@@ -52,7 +52,7 @@ impl ObjectHost for Host {
     fn edit(&mut self, entry: u32, edit: &mut dyn FnMut(&mut EeScenarioObjectFields), sim_world: &mut ee_sim::World) {
         let Some(id) = scenario_object(self.0, entry, sim_world) else { return };
         if let Some(object) = sim_world.scenario_mut().element_mut(id).and_then(|element| element.as_object_mut()) {
-            edit(&mut object.mFields);
+            edit(&mut object.fields);
         }
     }
     fn set_parent(&mut self, entry: u32, parent: u32, sim_world: &mut ee_sim::World) {
@@ -106,7 +106,7 @@ impl ObjectHost for Host {
         let Some(id) = scenario_object(self.0, entry, sim_world) else { return };
         let ids = ({
             let world = &*sim_world;
-            world.scenario().element(id).and_then(|element| element.as_object()).map(|o| o.mUnits.items.clone())
+            world.scenario().element(id).and_then(|element| element.as_object()).map(|o| o.units.items.clone())
         })
         .unwrap_or_default();
         for id in ids {

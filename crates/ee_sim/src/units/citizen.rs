@@ -3,6 +3,7 @@
 //! query can reenter the simulation and execute outside that borrow.
 
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
@@ -12,9 +13,6 @@ const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_RES_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
 const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-const CATEGORY_AMBIENT: u32 = 0;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL: u32 = 4;
 const FAMILY_ANIMAL: u32 = 0x11;
 const FAMILY_FISH: u32 = 0x12;
 const TERRAIN_CLIFF: i32 = 9;
@@ -29,23 +27,23 @@ const CITIZEN_FARM_RANGE: f32 = 20.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsCzUnit {
     pub obj: Option<UnitHandle>,
-    /// `mComplexUnit`, `mPlayer`, `mGoalState` (a complex unit's)
+    /// `complex_unit`, `player`, `goal_state` (a complex unit's)
     pub complex: Option<UnitHandle>,
     pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
-    /// the goal's `mKind` (-1: none)
+    /// the goal's `kind` (-1: none)
     pub goal_kind: i32,
     pub tile_x: i32,
     pub tile_y: i32,
     pub hit_points: i32,
     pub resource_type: u32,
-    /// `mTileNode != NULL`; a complex unit's `mIsDisabled`, `mIsBuilt`, `IsFoundation()`
+    /// `tile_node != NULL`; a complex unit's `is_disabled`, `is_built`, `IsFoundation()`
     pub on_map: u8,
     pub disabled: u8,
     pub built: u8,
     pub foundation: u8,
     // the class's
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub unit_type: u32,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub family: u32,
@@ -129,7 +127,8 @@ pub fn is_resource_of_kind(unit: &EeUnitsCzUnit, wanted: Option<&EeUnitsCzUnit>,
 
 /// The class dispatching the search can differ from the worker's class.
 pub(super) struct ResourceRequest<'a> {
-    pub category: u32,
+    /// the worker's; `None` without a class
+    pub category: Option<EEUnitCategory>,
     pub worker: UnitHandle,
     pub center: UnitHandle,
     pub wanted: Option<UnitHandle>,
@@ -175,7 +174,7 @@ impl<'a> ResourceSearch<'a> {
         let (width, height) = r.map_size();
         let size = c.tile_size;
         Self {
-            land: request.category == CATEGORY_LAND_CITIZEN,
+            land: request.category == Some(EEUnitCategory::kUnitCategoryLandCitizen),
             wanted,
             bounds: [width, height],
             center_xy: [size as f32 * 0.5 + c.tile_x as f32, size as f32 * 0.5 + c.tile_y as f32],
@@ -230,7 +229,7 @@ impl<'a> ResourceSearch<'a> {
                         && (ty as u32) < self.bounds[1]
                 } else {
                     (q.kind == 1 || o.resource_type == q.kind)
-                        && o.category == CATEGORY_NAVAL
+                        && o.category == EEUnitCategory::kUnitCategoryNaval
                         && (q.farms || o.family != FAMILY_ANIMAL)
                         && r.can_gather(q.worker, other, [tx, ty])
                 };
@@ -294,8 +293,13 @@ impl<'a> ResourceSearch<'a> {
 /// 20, else the owner's nearest built drop site that takes the load (docks and navy yards for a boat).
 pub(super) fn storage_search(r: &mut impl CitizenRecords, u: UnitHandle, any_storage: bool) -> StoragePhase {
     let s = r.unit(u);
-    let mut search =
-        StorageSearch { worker: u, player: s.player, land: s.category == CATEGORY_LAND_CITIZEN, own: None, best: None };
+    let mut search = StorageSearch {
+        worker: u,
+        player: s.player,
+        land: s.category == EEUnitCategory::kUnitCategoryLandCitizen,
+        own: None,
+        best: None,
+    };
     if s.goal_state.is_some() && s.goal_kind == GOAL_GATHER {
         let (resource, storage) = r.gather_units(s.goal_state);
         if let Some(storage) = storage.filter(|_| !any_storage) {
@@ -404,9 +408,9 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, x.category)
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, x.category as u32)
             && t != UNIT_TYPE_PATH_POINT
-            && x.category != CATEGORY_AMBIENT
+            && x.category != EEUnitCategory::kUnitCategoryAmbient
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)
         {
             return true;
@@ -455,7 +459,7 @@ pub fn find_gather_point(
     let water = center.is_some_and(|center| is_water(r.tile_terrain(center)));
     // A fishing boat still has an Explore goal while checking a newly
     // revealed school. The shore-building fallback would reject every water tile.
-    let scouting_boat = s.category == super::world::CATEGORY_NAVAL_CITIZEN as u32
+    let scouting_boat = s.category == EEUnitCategory::kUnitCategoryNavalCitizen
         && s.goal_kind == i32::from(super::rust_goal::GOAL_EXPLORE);
     if s.goal_state.is_some() && s.goal_kind != GOAL_GATHER && !scouting_boat && (water || tiles.is_empty()) {
         r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);

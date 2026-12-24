@@ -1,6 +1,8 @@
 //! Combat triggers and steps with stable CBTC and CBGS capture tags.
 use crate::app::minimap::OFF_MAP;
-use crate::unit_ids::{EEUnitActionID as Command, EEUnitFamily, EEUnitGoalKind, EEUnitTriggerID as Trigger};
+use crate::unit_ids::{
+    EEUnitActionID as Command, EEUnitCategory, EEUnitFamily, EEUnitGoalKind, EEUnitTriggerID as Trigger,
+};
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,11 +65,11 @@ pub struct EeCombatRead {
 pub struct EeCombatConditionIn {
     /// Capture tag
     pub kind: i32,
-    pub event: u32,
+    pub event: Trigger,
     pub unit_id: u32,
     /// the target's id (0 without one)
     pub target_id: u32,
-    /// the unit's goal's `mKind` (-1 without one)
+    /// the unit's goal's `kind` (-1 without one)
     pub goal_kind: i32,
     /// the unit's player `IsHuman`
     pub human: i32,
@@ -78,17 +80,17 @@ pub struct EeCombatConditionIn {
     pub reload_time: i32,
     /// `mStats->mCanFireOverWalls`
     pub fire_over_walls: i32,
-    /// `mHerd != NULL`
+    /// `herd != NULL`
     pub herd: i32,
     /// the unit's class `IsCrusader`
     pub crusader: i32,
     /// the attack goal's `mIsConvert`
     pub convert: i32,
-    /// the class's `mIsParatrooperBomber`
+    /// the class's `is_paratrooper_bomber`
     pub paratrooper_bomber: i32,
-    /// the unit's `mCloaked` (a missile's lifetime flag)
+    /// the unit's `cloaked` (a missile's lifetime flag)
     pub cloaked: u32,
-    /// `mFlightTime` and `mStats->mFlightTime`
+    /// `flight_time` and `mStats->mFlightTime`
     pub flight_time: i32,
     pub flight_time_max: i32,
     /// the class's `GetHealThreshold()`
@@ -105,18 +107,18 @@ pub struct EeCombatConditionIn {
     pub target_cloakable: i32,
     /// `GetIsCloaked()`
     pub target_cloaked: i32,
-    /// the target class's `mCloakRadius`
+    /// the target class's `cloak_radius`
     pub target_cloak_radius: i32,
     pub target_container: i32,
     /// the target's player is the unit's
     pub target_same_player: i32,
-    /// the unit's player is at war with the target's (`mEnemies[target player] != 0`)
+    /// the unit's player is at war with the target's (`enemies[target player] != 0`)
     pub target_enemy: i32,
     /// the target's player is at war with the unit's
     pub target_enemy_of: i32,
-    /// the target class's `mFamily`, `mCategory`, `IsLandBuilding()`
+    /// the target class's `family`, `category`, `IsLandBuilding()`
     pub target_family: u32,
-    pub target_category: u32,
+    pub target_category: Option<EEUnitCategory>,
     pub target_land_building: i32,
     /// the target's `mStats->mAttack`, `mStats->mMaxHitPoints`
     pub target_attack: f32,
@@ -167,7 +169,7 @@ pub struct EeCombatStepOp {
 pub struct EeCombatStepIn {
     /// CombatGoal capture tag
     pub kind: i32,
-    /// the unit's command's `mType` (0 without one)
+    /// the unit's command's `kind` (0 without one)
     pub command: u32,
     pub unit_id: u32,
     /// the target's id (0 without one; attack ground: 0)
@@ -300,9 +302,8 @@ pub(super) fn prepare<H: LocalConditions>(
     host: &mut H,
 ) -> Condition<H::Aim, H::Reach, H::Surface> {
     let i = *rec;
-    let Some(trigger) = Trigger::from_id(i.event) else { return Condition::Deferred };
     let mut r = Reads { rec, host };
-    let result = match (kind, trigger) {
+    let result = match (kind, i.event) {
         (CombatGoal::Projectile | CombatGoal::Missile | CombatGoal::Torpedo, Trigger::kTriggerProjectileHitGround) => {
             return Condition::Surface { water: false, sample: r.host.surface(false) }
         }
@@ -403,54 +404,49 @@ fn goal_base(trigger: Trigger) -> bool {
 }
 
 /// The answer of an attack goal to a trigger it leaves to the base goal. `None`: [`condition`] answers.
-pub(crate) fn known_answer(goal_kind: u8, event: u32) -> Option<bool> {
-    let trigger = Trigger::from_id(event);
+pub(crate) fn known_answer(goal_kind: u8, event: Trigger) -> Option<bool> {
     let own = match EEUnitGoalKind::from_id(goal_kind.into()) {
         Some(EEUnitGoalKind::kGoalAttackUnit) => matches!(
-            trigger,
-            Some(
-                Trigger::kTriggerUnitInWeaponRange
-                    | Trigger::kTriggerEnemyUnitReachable
-                    | Trigger::kTriggerEnemyUnitNoLongerVisible
-                    | Trigger::kTriggerEnemyUnitLeftLOS
-                    | Trigger::kTriggerUnitOnTileBorderingTarget
-                    | Trigger::kTriggerEnemyUnitInLOS
-                    | Trigger::kTriggerTargetIsSpecialEnemy
-                    | Trigger::kTriggerEnemyUnitMoving
-                    | Trigger::kTriggerFacingEnemyUnit
-                    | Trigger::kTriggerEnemyUnitInsideFiringArch
-                    | Trigger::kTriggerEnemyUnitDestroyed
-                    | Trigger::kTriggerEnemyUnitUndetectable
-                    | Trigger::kTriggerUnitNotOnMap
-                    | Trigger::kTriggerReadyToFireAgain
-                    | Trigger::kTriggerAttackerIsRangedUnit
-                    | Trigger::kTriggerTargetIsNotDefensiveBuilding
-                    | Trigger::kTriggerBlockedByWall
-                    | Trigger::kTriggerEnemyIsBuilding
-                    | Trigger::kTriggerCeaseFire
-                    | Trigger::kTriggerEnemyUnitMoved
-                    | Trigger::kTriggerEnemyUnitHasNotMovedOneTile
-            )
+            event,
+            Trigger::kTriggerUnitInWeaponRange
+                | Trigger::kTriggerEnemyUnitReachable
+                | Trigger::kTriggerEnemyUnitNoLongerVisible
+                | Trigger::kTriggerEnemyUnitLeftLOS
+                | Trigger::kTriggerUnitOnTileBorderingTarget
+                | Trigger::kTriggerEnemyUnitInLOS
+                | Trigger::kTriggerTargetIsSpecialEnemy
+                | Trigger::kTriggerEnemyUnitMoving
+                | Trigger::kTriggerFacingEnemyUnit
+                | Trigger::kTriggerEnemyUnitInsideFiringArch
+                | Trigger::kTriggerEnemyUnitDestroyed
+                | Trigger::kTriggerEnemyUnitUndetectable
+                | Trigger::kTriggerUnitNotOnMap
+                | Trigger::kTriggerReadyToFireAgain
+                | Trigger::kTriggerAttackerIsRangedUnit
+                | Trigger::kTriggerTargetIsNotDefensiveBuilding
+                | Trigger::kTriggerBlockedByWall
+                | Trigger::kTriggerEnemyIsBuilding
+                | Trigger::kTriggerCeaseFire
+                | Trigger::kTriggerEnemyUnitMoved
+                | Trigger::kTriggerEnemyUnitHasNotMovedOneTile
         ),
         Some(EEUnitGoalKind::kGoalAttackGround) => matches!(
-            trigger,
-            Some(
-                Trigger::kTriggerLocationInsideFiringArch
-                    | Trigger::kTriggerLocationInWeaponRange
-                    | Trigger::kTriggerAttackerIsRangedUnit
-                    | Trigger::kTriggerReadyToFireAgain
-                    | Trigger::kTriggerFlyOffMapAfterAttack
-            )
+            event,
+            Trigger::kTriggerLocationInsideFiringArch
+                | Trigger::kTriggerLocationInWeaponRange
+                | Trigger::kTriggerAttackerIsRangedUnit
+                | Trigger::kTriggerReadyToFireAgain
+                | Trigger::kTriggerFlyOffMapAfterAttack
         ),
         _ => return None,
     };
-    (!own).then(|| trigger.is_some_and(goal_base))
+    (!own).then(|| goal_base(event))
 }
 
 /// `EEUGAttackUnit::EvaluateCondition`.
 fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
-    let Some(trigger) = Trigger::from_id(i.event) else { return false };
+    let trigger = i.event;
     match trigger {
         // a living target falls through to the hidden test (the original's switch)
         Trigger::kTriggerEnemyUnitDestroyed => i.target_hp <= 0 || i.target_tile[0] == OFF_MAP || undetectable(&i),
@@ -485,7 +481,7 @@ fn undetectable(i: &EeCombatConditionIn) -> bool {
 /// `EEUGAttackGround::EvaluateCondition`.
 fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
-    let Some(trigger) = Trigger::from_id(i.event) else { return false };
+    let trigger = i.event;
     match trigger {
         Trigger::kTriggerLocationInWeaponRange => r.flag(Read::CanReachTile, |h| h.can_reach_tile(sim_world)),
         Trigger::kTriggerAttackerIsRangedUnit => i.range > 1.0,
@@ -498,9 +494,9 @@ fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World
 /// `EEUGHealUnit::EvaluateCondition`.
 fn heal<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
-    match Trigger::from_id(i.event) {
-        Some(Trigger::kTriggerHealeeDestroyed) => i.target_hp <= 0,
-        Some(Trigger::kTriggerGoalIsHeal) => true,
+    match i.event {
+        Trigger::kTriggerHealeeDestroyed => i.target_hp <= 0,
+        Trigger::kTriggerGoalIsHeal => true,
         _ => r.base(sim_world) != 0,
     }
 }
@@ -513,10 +509,10 @@ pub(super) enum ImpactTest {
 }
 
 impl ImpactTest {
-    pub(super) fn select(kind: CombatGoal, event: u32) -> Option<Self> {
-        match (kind, Trigger::from_id(event)) {
-            (CombatGoal::Projectile, Some(Trigger::kTriggerProjectileHitUnit)) => Some(Self::Projectile),
-            (CombatGoal::Missile, Some(Trigger::kTriggerProjectileHitUnit)) => Some(Self::Missile),
+    pub(super) fn select(kind: CombatGoal, event: Trigger) -> Option<Self> {
+        match (kind, event) {
+            (CombatGoal::Projectile, Trigger::kTriggerProjectileHitUnit) => Some(Self::Projectile),
+            (CombatGoal::Missile, Trigger::kTriggerProjectileHitUnit) => Some(Self::Missile),
             _ => None,
         }
     }
@@ -544,19 +540,19 @@ impl ImpactTest {
 /// `EEUCProjectile::EvaluateCondition` (`missile` false) and `EEUCMissile::EvaluateCondition`.
 fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool, sim_world: &mut crate::World) -> EeCombatConditionOut {
     let i = *r.rec;
-    let flag = match Trigger::from_id(i.event) {
-        Some(
-            Trigger::kTriggerDyingAnimationFinished
-            | Trigger::kTriggerResourcesRottedAway
-            | Trigger::kTriggerUnitRottedAway,
-        ) => i.goal_kind == EEUnitGoalKind::kGoalAttackUnit as i32 || r.base(sim_world) != 0,
-        Some(Trigger::kTriggerFlightTimeAlarm) if !missile => i.flight_time >= i.flight_time_max,
-        Some(Trigger::kTriggerUnitTargetNoLongerValid) => {
+    let flag = match i.event {
+        Trigger::kTriggerDyingAnimationFinished
+        | Trigger::kTriggerResourcesRottedAway
+        | Trigger::kTriggerUnitRottedAway => {
+            i.goal_kind == EEUnitGoalKind::kGoalAttackUnit as i32 || r.base(sim_world) != 0
+        }
+        Trigger::kTriggerFlightTimeAlarm if !missile => i.flight_time >= i.flight_time_max,
+        Trigger::kTriggerUnitTargetNoLongerValid => {
             i.goal_kind == EEUnitGoalKind::kGoalAttackUnit as i32
                 && (i.target_hp < 1 || (i.target_complex != 0 && i.target_container != 0))
         }
-        Some(Trigger::kTriggerNewTargetSelected) => true,
-        Some(Trigger::kTriggerUnitHitSpace) if missile => false,
+        Trigger::kTriggerNewTargetSelected => true,
+        Trigger::kTriggerUnitHitSpace if missile => false,
         // the base class's test, its `long` returned as it is
         _ => return EeCombatConditionOut { result: r.base(sim_world), action: TriggerAction::None },
     };
@@ -565,8 +561,8 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool, sim_world: &mut crate:
 
 /// `EEUCTorpedo::EvaluateCondition` (the other triggers: `EEUCMissile`'s test, a host read).
 fn torpedo<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> EeCombatConditionOut {
-    let result = match Trigger::from_id(r.rec.event) {
-        Some(Trigger::kTriggerProjectileHitWater) => 0,
+    let result = match r.rec.event {
+        Trigger::kTriggerProjectileHitWater => 0,
         _ => r.base(sim_world),
     };
     EeCombatConditionOut { result, action: TriggerAction::None }
@@ -593,8 +589,8 @@ impl PathEnd {
         if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             match self {
                 Self::Turn => {}
-                Self::FaceGround => unit.complex.mCurrentPhysicsAction = 1,
-                Self::Attack => unit.complex.mTargetSearchTimer = 0,
+                Self::FaceGround => unit.complex.current_physics_action = 1,
+                Self::Attack => unit.complex.target_search_timer = 0,
             }
         }
         step.drop_path();
@@ -708,8 +704,8 @@ impl StepAction {
             return 0;
         }
         step.key.and_then(|id| step.world.units_mut().get_mut(id)).map_or(0, |u| {
-            u.complex.mCurrentPhysicsAction = 1;
-            u.complex.mAnimation as i32
+            u.complex.current_physics_action = 1;
+            u.complex.animation as i32
         })
     }
 }

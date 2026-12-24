@@ -7,10 +7,8 @@ use std::collections::HashMap;
 use std::future::poll_fn;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
-use std::time::Duration;
 
 use ee_base::net_info;
 use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult, ANY};
@@ -100,62 +98,60 @@ struct UdpEntry {
 }
 
 enum SocketEntry {
-    UdpUnbound { non_blocking: bool, broadcast: bool },
+    UdpUnbound { non_blocking: bool },
     UdpBound(UdpEntry),
+}
+
+/// The open sockets by their number; no number comes twice.
+#[derive(Default)]
+struct Sockets {
+    last: Sock,
+    open: HashMap<Sock, SocketEntry>,
 }
 
 /// Async `ee_net_tcp::host::Host` backed by `tokio::net` tasks on a [`NetHandle`].
 pub struct TokioHost {
     handle: NetHandle,
-    next_sock: AtomicIsize,
-    sockets: Mutex<HashMap<Sock, SocketEntry>>,
+    sockets: Mutex<Sockets>,
     port_offset_override: Option<i32>,
 }
 
 impl TokioHost {
     /// Creates a new `TokioHost` running all socket tasks on `handle`.
     pub fn new(handle: NetHandle) -> Self {
-        Self { handle, next_sock: AtomicIsize::new(1), sockets: Mutex::new(HashMap::new()), port_offset_override: None }
+        Self { handle, sockets: Mutex::default(), port_offset_override: None }
     }
 
     /// Creates a `TokioHost` with a fixed port offset (for isolated loopback tests without touching global state).
     pub fn with_port_offset(handle: NetHandle, port_offset: i32) -> Self {
-        Self {
-            handle,
-            next_sock: AtomicIsize::new(1),
-            sockets: Mutex::new(HashMap::new()),
-            port_offset_override: Some(port_offset),
-        }
+        Self { handle, sockets: Mutex::default(), port_offset_override: Some(port_offset) }
     }
 
     /// A datagram socket bound to `address`.
-    fn new_udp(&self, address: SocketAddr, broadcast: bool) -> SocketResult<UdpSocket> {
+    fn new_udp(&self, address: SocketAddr) -> SocketResult<UdpSocket> {
         let udp = io_result(self.handle.block_on(UdpSocket::bind(address)))?;
         io_result(ee_base::plat_sys::udp::ignore_port_unreachable(&udp))?;
-        if broadcast {
-            io_result(udp.set_broadcast(true))?;
-        }
         Ok(udp)
     }
 
     /// Ensures a UDP socket is bound (auto-binding `UdpUnbound` to `0.0.0.0:0` as POSIX/Winsock do on `send_to`/`connect`).
     fn ensure_udp_bound(&self, socket: Sock) -> Result<BoundUdp, SocketError> {
-        let (non_blocking, broadcast) = {
+        let non_blocking = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get(&socket) {
+            match table.open.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => {
                     return Ok((Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()));
                 }
-                Some(SocketEntry::UdpUnbound { non_blocking, broadcast }) => (*non_blocking, *broadcast),
+                Some(SocketEntry::UdpUnbound { non_blocking }) => *non_blocking,
                 None => return Err(SocketError::NotASocket),
             }
         };
 
         let bind_addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0));
-        let arc = Arc::new(self.new_udp(bind_addr, broadcast)?);
+        let arc = Arc::new(self.new_udp(bind_addr)?);
 
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(entry @ SocketEntry::UdpUnbound { .. }) => {
                 *entry = SocketEntry::UdpBound(UdpEntry {
                     socket: Arc::clone(&arc),
@@ -167,14 +163,6 @@ impl TokioHost {
             }
             Some(SocketEntry::UdpBound(u)) => Ok((Arc::clone(&u.socket), u.non_blocking, u.rearm.clone())),
             None => Err(SocketError::NotASocket),
-        }
-    }
-
-    fn get_udp(&self, socket: Sock) -> Option<Arc<UdpSocket>> {
-        let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get(&socket) {
-            Some(SocketEntry::UdpBound(u)) => Some(Arc::clone(&u.socket)),
-            _ => None,
         }
     }
 }
@@ -189,16 +177,17 @@ impl Host for TokioHost {
     }
 
     fn open(&self) -> SocketResult<Sock> {
-        let id = self.next_sock.fetch_add(1, Ordering::Relaxed);
-        let entry = SocketEntry::UdpUnbound { non_blocking: false, broadcast: false };
-        self.sockets.lock().unwrap_or_else(|e| e.into_inner()).insert(id, entry);
-        Ok(id)
+        let mut sockets = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
+        sockets.last += 1;
+        let socket = sockets.last;
+        sockets.open.insert(socket, SocketEntry::UdpUnbound { non_blocking: false });
+        Ok(socket)
     }
 
     fn close(&self, socket: Sock) -> SocketResult {
         let removed = {
             let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            table.remove(&socket)
+            table.open.remove(&socket)
         };
         removed.map(drop).ok_or(SocketError::NotASocket)
     }
@@ -206,19 +195,19 @@ impl Host for TokioHost {
     fn bind(&self, socket: Sock, v4: SocketAddrV4) -> SocketResult {
         let target = SocketAddr::V4(v4);
 
-        let (non_blocking, broadcast) = {
+        let non_blocking = {
             let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get_mut(&socket) {
-                Some(SocketEntry::UdpUnbound { non_blocking, broadcast }) => (*non_blocking, *broadcast),
+            match table.open.get_mut(&socket) {
+                Some(SocketEntry::UdpUnbound { non_blocking }) => *non_blocking,
                 Some(_) => return Err(SocketError::InvalidArgument),
                 None => return Err(SocketError::NotASocket),
             }
         };
 
-        let udp = self.new_udp(target, broadcast)?;
+        let udp = self.new_udp(target)?;
 
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(entry @ SocketEntry::UdpUnbound { .. }) => {
                 *entry =
                     SocketEntry::UdpBound(UdpEntry { socket: Arc::new(udp), non_blocking, watcher: None, rearm: None });
@@ -237,7 +226,7 @@ impl Host for TokioHost {
     fn local_address(&self, socket: Sock) -> SocketResult<SocketAddrV4> {
         let local = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get(&socket) {
+            match table.open.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => u.socket.local_addr(),
                 Some(_) => return Err(SocketError::InvalidArgument),
                 None => return Err(SocketError::NotASocket),
@@ -248,27 +237,12 @@ impl Host for TokioHost {
 
     fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> SocketResult {
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(SocketEntry::UdpUnbound { non_blocking: nb, .. }) => *nb = non_blocking,
             Some(SocketEntry::UdpBound(u)) => u.non_blocking = non_blocking,
             None => return Err(SocketError::NotASocket),
         }
         Ok(())
-    }
-
-    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> SocketResult {
-        let udp = {
-            let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get_mut(&socket) {
-                Some(SocketEntry::UdpUnbound { broadcast: b, .. }) => {
-                    *b = broadcast;
-                    return Ok(());
-                }
-                Some(SocketEntry::UdpBound(u)) => Arc::clone(&u.socket),
-                None => return Err(SocketError::NotASocket),
-            }
-        };
-        io_result(udp.set_broadcast(broadcast))
     }
 
     fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> SocketResult<usize> {
@@ -281,7 +255,7 @@ impl Host for TokioHost {
     fn recv_from(&self, socket: Sock, data: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)> {
         let (udp, non_blocking, rearm) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get(&socket) {
+            match table.open.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => (Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()),
                 Some(_) => return Err(SocketError::InvalidArgument),
                 None => return Err(SocketError::NotASocket),
@@ -301,7 +275,7 @@ impl Host for TokioHost {
 
     fn select_event(&self, socket: Sock, event: &Event) -> SocketResult {
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(SocketEntry::UdpBound(u)) => {
                 let rearm = Arc::new(Notify::new());
                 let watcher =
@@ -314,27 +288,6 @@ impl Host for TokioHost {
             Some(SocketEntry::UdpUnbound { .. }) => Err(SocketError::InvalidArgument),
             None => Err(SocketError::NotASocket),
         }
-    }
-
-    fn collect_datagrams(&self, socket: Sock, window_ms: u32, on_datagram: &mut dyn FnMut(&mut [u8], SocketAddrV4)) {
-        let Some(udp) = self.get_udp(socket) else {
-            return;
-        };
-        self.handle.block_on(async {
-            let deadline = tokio::time::Instant::now() + Duration::from_millis(u64::from(window_ms));
-            let mut buffer = [0u8; 0x200];
-            loop {
-                match tokio::time::timeout_at(deadline, udp.recv_from(&mut buffer)).await {
-                    Ok(Ok((count, SocketAddr::V4(peer)))) if count > 0 => {
-                        on_datagram(&mut buffer[..count], peer);
-                    }
-                    Ok(Ok(_)) => continue,
-                    // (no ConnectionReset from an ICMP port-unreachable: the socket was made with
-                    // `ee_base::plat_sys::udp::ignore_port_unreachable`)
-                    Ok(Err(_)) | Err(_) => break,
-                }
-            }
-        });
     }
 
     fn host_name(&self) -> Option<Vec<u8>> {
@@ -361,10 +314,6 @@ impl Host for TokioHost {
             .take(max as usize)
             .map(|(description, address, netmask)| Adapter { description: description.into_bytes(), address, netmask })
             .collect()
-    }
-
-    fn sleep_ms(&self, milliseconds: u32) {
-        crate::net::native::sleep_real(milliseconds);
     }
 
     fn time_ms(&self) -> u32 {

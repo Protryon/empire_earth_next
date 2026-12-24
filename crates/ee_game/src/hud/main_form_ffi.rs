@@ -80,7 +80,7 @@ pub(crate) fn update_input(form: &WorldForm, pass: WorldInput, world: &mut World
     let form = Some(form.key());
     with_form_call(WorldScope::outputs(world), form, |call| match pass {
         WorldInput::Keyboard => {
-            let mode = crate::hud::main_form_fields::with_fields(form, |record| record.mUIState).unwrap_or_default();
+            let mode = crate::hud::main_form_fields::with_fields(form, |record| record.ui_state).unwrap_or_default();
             with_host(call, |host| crate::input::mouse_modes::update_keyboard(host, mode, world))
         }
         WorldInput::Mouse => with_host(call, |host| crate::input::mouse_modes::update_mouse(host, world)),
@@ -94,12 +94,12 @@ pub fn ee_screens_main_form_entity_group(call: &mut FormCallHead, group: main_fo
 
 /// Keep the active wall placement alive through nested form callbacks.
 pub(crate) fn ee_screens_wall_update(call: &mut FormCallHead, x: f32, y: f32, world: &mut World) {
-    let wall = call.o.mWall.clone().expect("active wall placement");
+    let wall = call.o.wall.clone().expect("active wall placement");
     with_host(call, |host| crate::input::mouse_modes::wall_update(host, &wall, [x, y], world));
 }
 
 /// Keep the active gate placement alive through nested form callbacks.
 pub(crate) fn ee_screens_gate_update(call: &mut FormCallHead, x: f32, y: f32, world: &mut World) {
-    let gate = call.o.mGate.clone().expect("active gate placement");
+    let gate = call.o.gate.clone().expect("active gate placement");
     with_host(call, |host| crate::input::mouse_modes::gate_update(host, &gate, [x, y], world));
 }

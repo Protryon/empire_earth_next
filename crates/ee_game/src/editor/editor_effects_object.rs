@@ -35,11 +35,11 @@ impl ObjectTypes {
             }
             DetailEvent::Store => {
                 if let Some(action) = c.choice(0).selected.and_then(ObjectAction::from_code) {
-                    c.fields.mObjectAction = action.code();
+                    c.fields.object_action = action.code();
                     self.action.set(Some(action));
                 }
                 if let Some(s) = c.target(1).selected {
-                    c.fields.mObject = s as u32;
+                    c.fields.object = s as u32;
                 }
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 self.sub(c, cur(), DetailEvent::Store, sim_world);
@@ -53,11 +53,11 @@ impl ObjectTypes {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
             }
             DetailEvent::Load => {
-                let action = c.fields.mObjectAction;
+                let action = c.fields.object_action;
                 self.action.set(ObjectAction::from_code(action));
                 c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
-                let o = c.fields.mObject;
+                let o = c.fields.object;
                 c.select_target(1, o as u32);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
@@ -156,15 +156,15 @@ fn task<H: DetailHost + ?Sized>(
         DetailEvent::Store => {
             if let Some(s) = c.target(scen).selected {
                 if area {
-                    c.fields.mTaskArea = s as u32;
+                    c.fields.task_area = s as u32;
                 } else {
-                    c.fields.mTaskObject = s as u32;
+                    c.fields.task_object = s as u32;
                 }
             }
             // the original indexes its list with an unset selection when there is none: nothing stored then
             if let Some(s) = c.choice(combo + 4).selected {
                 if let Some(a) = actions.get(s as usize) {
-                    c.fields.mTaskAction = a as u32;
+                    c.fields.task_action = a as u32;
                 }
             }
         }
@@ -177,8 +177,8 @@ fn task<H: DetailHost + ?Sized>(
             c.hide_choice(combo + 4);
         }
         DetailEvent::Load => {
-            let target = if area { c.fields.mTaskArea } else { c.fields.mTaskObject };
-            let value = c.fields.mTaskAction as i32;
+            let target = if area { c.fields.task_area } else { c.fields.task_object };
+            let value = c.fields.task_action as i32;
             c.select_target(scen, target as u32);
             let found = actions.position(value);
             match found {
@@ -231,7 +231,7 @@ fn stance<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
     match slot {
         DetailEvent::Store => {
             if let Some(s) = c.choice(5).selected {
-                c.fields.mStance = s as u32;
+                c.fields.stance = s as u32;
             }
         }
         DetailEvent::Hide => {
@@ -240,7 +240,7 @@ fn stance<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             c.hide_choice(5);
         }
         DetailEvent::Load => {
-            let s = c.fields.mStance;
+            let s = c.fields.stance;
             c.select_choice(5, s as u32);
         }
         DetailEvent::Show => {
@@ -261,16 +261,16 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: DetailEve
     match slot {
         DetailEvent::Store => {
             let percent = c.effect_check(0);
-            c.fields.mUsesPercent = percent;
+            c.fields.uses_percent = percent;
             // the original stores an unset selection when there is none: kept then
             if let Some(s) = c.choice(5).selected {
-                c.fields.mAttributeMode = s as u32;
+                c.fields.attribute_mode = s as u32;
             }
             if let Some(s) = c.choice(4).selected {
-                c.fields.mAttribute = if class { s.wrapping_add(0x14) as u32 } else { s as u32 };
+                c.fields.attribute = if class { s.wrapping_add(0x14) as u32 } else { s as u32 };
             }
             let amount = c.amount().value();
-            c.fields.mAttributeAmount = amount as u32;
+            c.fields.attribute_amount = amount as u32;
         }
         DetailEvent::Hide => {
             c.hide_choice(5);
@@ -281,7 +281,7 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: DetailEve
         }
         DetailEvent::Load => {
             let (a, mode, amount, percent) =
-                (c.fields.mAttribute, c.fields.mAttributeMode, c.fields.mAttributeAmount, c.fields.mUsesPercent);
+                (c.fields.attribute, c.fields.attribute_mode, c.fields.attribute_amount, c.fields.uses_percent);
             if class {
                 c.select_choice(4, a.wrapping_sub(0x14) as u32);
                 if c.choice(4).selected.is_none() {
@@ -323,12 +323,12 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: DetailEve
     }
 }
 
-/// `EESETSETSetObjectOwner`: the new owner (`mPlayers[0]`).
+/// `EESETSETSetObjectOwner`: the new owner (`players[0]`).
 fn owner<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
         DetailEvent::Store => {
             let p = c.player(0);
-            c.fields.mNewOwner = p as u32;
+            c.fields.new_owner = p as u32;
         }
         DetailEvent::Hide => {
             c.hide(Caption, 3);
@@ -337,7 +337,7 @@ fn owner<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &m
             c.display_player(0, false);
         }
         DetailEvent::Load => {
-            let p = c.fields.mNewOwner;
+            let p = c.fields.new_owner;
             c.set_player(0, p as u32);
         }
         DetailEvent::Show => {
@@ -382,9 +382,9 @@ fn face_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_wor
     match slot {
         DetailEvent::Store => {
             let degrees = c.amount().value();
-            c.fields.mAttributeAmount = degrees as u32;
+            c.fields.attribute_amount = degrees as u32;
             let snap = c.effect_check(0);
-            c.fields.mUsesPercent = snap;
+            c.fields.uses_percent = snap;
         }
         DetailEvent::Hide => {
             c.hide(Caption, 3);
@@ -393,7 +393,7 @@ fn face_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_wor
             c.hide_amount();
         }
         DetailEvent::Load => {
-            let (degrees, snap) = (c.fields.mAttributeAmount, c.fields.mUsesPercent);
+            let (degrees, snap) = (c.fields.attribute_amount, c.fields.uses_percent);
             c.set_amount(degrees as i32);
             c.set_checked(0, snap);
         }

@@ -42,7 +42,7 @@ pub(crate) fn closest_town_tile(
     continent: Option<u16>,
 ) -> Option<TilePoint> {
     let record = world.towns().get(town);
-    if continent.is_some_and(|c| record.map_or(0, |r| r.town.mContinent) != c) {
+    if continent.is_some_and(|c| record.map_or(0, |r| r.town.continent) != c) {
         return None;
     }
     Some(record.map_or(point, |r| r.area.tiles.set.closest_point(point)))
@@ -1344,7 +1344,6 @@ pub fn area_bytes(world: &crate::World, h: impl AreaKey) -> Vec<u8> {
 }
 
 /// Validate a portable herd's territory before allocating any player areas.
-#[cfg(not(test))]
 pub(crate) fn herd_serial(block: &[u8]) -> Option<u32> {
     let mut input = In { bytes: block, at: 0 };
     let mut base = crate::astar::objects::EeAStarAreaObj::default();

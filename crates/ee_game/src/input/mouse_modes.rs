@@ -125,21 +125,21 @@ pub(crate) trait MouseHost: FormHost {
 
     /// `gUnitPicker.PickUnit(at, 0)`, held: whether a unit was picked.
     fn pick(&mut self, at: [f32; 2], world: &mut World) -> bool;
-    /// `mUnitID`.
+    /// `unit_id`.
     fn picked_id(&mut self, world: &mut World) -> i32;
     /// Another player's unit, the current player's enemy, seen (`EEIsSeenBy(unit, player, true)`).
     fn picked_hostile_seen(&mut self, world: &mut World) -> bool;
-    /// Its class's `mFamily`.
+    /// Its class's `family`.
     fn picked_family(&mut self, world: &mut World) -> i64;
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool;
     fn picked_is_wall(&mut self, world: &mut World) -> bool;
     fn picked_position(&mut self, world: &mut World) -> [i64; 2];
     fn picked_has_complex(&mut self, world: &mut World) -> bool;
-    /// Its complex unit's `mIsBuilt`.
+    /// Its complex unit's `is_built`.
     fn picked_built(&mut self, world: &mut World) -> bool;
     /// Its complex unit has a garrison capacity.
     fn picked_garrisons(&mut self, world: &mut World) -> bool;
-    /// Its complex unit's capacity is not its `mGarrisonCount`.
+    /// Its complex unit's capacity is not its `garrison_count`.
     fn picked_has_room(&mut self, world: &mut World) -> bool;
     /// The first unit's wonder set holds its complex unit's type.
     fn picked_in_wonder_set(&mut self, world: &mut World) -> bool;
@@ -154,12 +154,12 @@ pub(crate) trait MouseHost: FormHost {
     fn hold_first(&mut self, world: &mut World) -> FirstSelected;
     /// The selected group's `GetFirstUnit()`, held: it exists.
     fn hold_first_of_group(&mut self, world: &mut World) -> bool;
-    /// `mHitPoints > 0`.
+    /// `hit_points > 0`.
     fn first_alive(&mut self, world: &mut World) -> bool;
     fn first_has_complex(&mut self, world: &mut World) -> bool;
-    /// The point is not nearer than its class's `mMinRange`.
+    /// The point is not nearer than its class's `min_range`.
     fn first_in_range(&mut self, point: [f32; 3], world: &mut World) -> bool;
-    /// Its class's `mCanSetRallyPoint`.
+    /// Its class's `can_set_rally_point`.
     fn first_can_rally(&mut self, world: &mut World) -> bool;
     /// `mUnitID == mCalamity->mCasterID`.
     fn first_is_caster(&mut self, world: &mut World) -> bool;
@@ -254,7 +254,7 @@ pub(crate) trait MouseHost: FormHost {
     fn take_screenshot(&mut self);
 }
 
-/// What the main game form is waiting for (`mUIState`): it decides what the mouse does on the map and whose keys
+/// What the main game form is waiting for (`ui_state`): it decides what the mouse does on the map and whose keys
 /// count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseMode {
@@ -288,7 +288,7 @@ pub enum MouseMode {
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
 /// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-/// cbindgen:field-names=[mState, mStart, mEnd, mTechnology, mPlayer, mEditor]
+/// cbindgen:field-names=[state, start, end, technology, player, editor]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBuildWallFields {
     pub state: u32,
@@ -303,10 +303,11 @@ pub struct EeScreensBuildWallFields {
 /// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
 /// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
 /// (`EESEUIBuildGate`).
-/// cbindgen:field-names=[mUnitClass, mTileX, mTileY, mTechnology, mWallType, mDirection, mPlayer, mEditor]
+/// cbindgen:field-names=[unit_class, tile_x, tile_y, technology, mWallType, mDirection, player, editor]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensBuildGateFields {
-    pub unit_class: usize,
+    /// None until the gate to build is chosen.
+    pub unit_class: Option<ee_sim::ids::UnitClassHandle>,
     pub tile_x: i32,
     pub tile_y: i32,
     /// None until one is started.
@@ -374,7 +375,7 @@ impl EeScreensBuildGateFields {
     /// `EEUIBuildGate()`: no class, no tile (-99), facing 2, no technology.
     pub const fn new(editor: bool) -> Self {
         Self {
-            unit_class: 0,
+            unit_class: None,
             tile_x: -99,
             tile_y: -99,
             technology: None,
@@ -630,7 +631,6 @@ impl Modes {
             return;
         }
         if b.left.released {
-            h.lock_ghosts();
             let count = h.ghost_count(world);
             let blocked = (0..count).any(|i| {
                 let farm = h.ghost_is_farm(i, world);
@@ -645,9 +645,8 @@ impl Modes {
                     h.switch_ui_state(MouseMode::Normal, world);
                 }
             }
-            h.unlock_ghosts();
         } else if !b.right.down() && b.right.released {
-            clear_ghosts(h, world);
+            h.clear_ghosts(world);
             h.switch_ui_state(MouseMode::Normal, world);
         }
     }
@@ -857,7 +856,7 @@ impl Modes {
             }
             _ => return,
         }
-        clear_ghosts(h, world);
+        h.clear_ghosts(world);
         self.leave(h, world);
     }
 
@@ -992,7 +991,7 @@ pub(crate) fn wall_update(
         }
     } else if !b.right.down() {
         if b.right.released {
-            clear_ghosts(h, world);
+            h.clear_ghosts(world);
             if wall.get(|w| w.state) <= 1 {
                 h.cancel_placement(world);
             }
@@ -1003,7 +1002,7 @@ pub(crate) fn wall_update(
         let off = |p: EeScreensPoint| floor(p.x) as f32 != tx || floor(p.y) as f32 != ty;
         if off(start) && off(end) {
             if wall.get(|w| w.state) == 0 {
-                preview_wall_tiles(h, &[[tile[0] as i32, tile[1] as i32]], world);
+                h.preview_wall(&[[tile[0] as i32, tile[1] as i32]], world);
             }
             if wall.get(|w| w.state) == 1 {
                 wall.set(|w| w.end = centre(tile));
@@ -1011,7 +1010,7 @@ pub(crate) fn wall_update(
                 let mut tiles = Vec::new();
                 Ge2DPoint::new(start.x, start.y)
                     .interpolate_to(Ge2DPoint::new(end.x, end.y), 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-                preview_wall_tiles(h, &tiles, world);
+                h.preview_wall(&tiles, world);
             }
         }
     }
@@ -1055,7 +1054,7 @@ pub(crate) fn gate_update(
             let direction = h.preview_gate(at, direction, world);
             gate.set(|g| g.direction = direction as i32);
         } else {
-            clear_ghosts(h, world);
+            h.clear_ghosts(world);
         }
     }
 }

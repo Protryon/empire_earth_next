@@ -113,7 +113,7 @@ fn no_effect_never_touches_form_controls() {
 fn trigger_store_keeps_fields_without_a_selection() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) =
-        (Mock::default(), EeScenarioEffectFields { mTrigger: 7, mTriggerState: 2, ..Default::default() });
+        (Mock::default(), EeScenarioEffectFields { trigger: 7, trigger_state: 2, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     run(&mut m, &mut e, |c| {
         types.call(c, Some(EffectKind::Trigger), DetailEvent::Show, sim_world);
@@ -121,12 +121,12 @@ fn trigger_store_keeps_fields_without_a_selection() {
     });
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Trigger), DetailEvent::Store, sim_world));
     // The mock has four entries, so line four is invalid and neither field should change.
-    assert_eq!((e.mTrigger, e.mTriggerState), (7, 2));
+    assert_eq!((e.trigger, e.trigger_state), (7, 2));
     run(&mut m, &mut e, |c| {
         c.select_target(0, 3);
         types.call(c, Some(EffectKind::Trigger), DetailEvent::Store, sim_world);
     });
-    assert_eq!((e.mTrigger, e.mTriggerState), (3, 2));
+    assert_eq!((e.trigger, e.trigger_state), (3, 2));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn a_named_effect_is_not_renamed() {
 fn task_area_lists_the_actions_then_the_calamities() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) =
-        (Mock::default(), EeScenarioEffectFields { mObjectAction: 6, mTaskAction: 18, ..Default::default() });
+        (Mock::default(), EeScenarioEffectFields { object_action: 6, task_action: 18, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Load, sim_world));
     let mut want: Vec<i32> = (IDS_NORMAL..=IDS_TRIGGER_GARRISON).map(|id| (id - 0x72bf) as i32).collect();
@@ -180,7 +180,7 @@ fn task_area_lists_the_actions_then_the_calamities() {
     assert_eq!(m.model.edit().trigger_draft.effect_choices[4].selected, Some(want.len() as u32 - 1));
     m.model.edit().trigger_draft.effect_choices[4].select(0);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Store, sim_world));
-    assert_eq!(e.mTaskAction, want[0] as u32);
+    assert_eq!(e.task_action, want[0] as u32);
 }
 
 #[test]
@@ -188,11 +188,11 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     m.behaviors = vec![ee_data::tables::EeDataCpBehavior {
-        mIsSettable: true,
-        mIntValue1Max: 10,
-        mIntValue2Min: 5,
-        mIntValue2Max: 5,
-        mFloatSliderMax: 50,
+        is_settable: true,
+        int_value1_max: 10,
+        int_value2_min: 5,
+        int_value2_max: 5,
+        float_slider_max: 50,
         ..Default::default()
     }];
     let ai = AiTypes::default();
@@ -233,7 +233,7 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
 fn loading_stance_selects_the_line_without_a_toolkit_event() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) =
-        (Mock::default(), EeScenarioEffectFields { mStance: 2, mObjectAction: 7, ..Default::default() });
+        (Mock::default(), EeScenarioEffectFields { stance: 2, object_action: 7, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Load, sim_world));
@@ -245,7 +245,7 @@ fn loading_stance_selects_the_line_without_a_toolkit_event() {
 #[test]
 fn the_action_menu_loads_and_stores_the_selected_family_action() {
     let sim_world = &mut ee_sim::World::new();
-    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { mGameAction: 6, ..Default::default() });
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { game_action: 6, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
@@ -253,7 +253,7 @@ fn the_action_menu_loads_and_stores_the_selected_family_action() {
     assert_eq!(m.model.edit().trigger_draft.effect_choices[0].selected, Some(6));
     m.model.edit().trigger_draft.effect_choices[0].select(1);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Store, sim_world));
-    assert_eq!((e.mGameAction, types.game.action.get()), (1, Some(GameAction::DayNightCycle)));
+    assert_eq!((e.game_action, types.game.action.get()), (1, Some(GameAction::DayNightCycle)));
 }
 
 #[test]
@@ -261,12 +261,12 @@ fn civilization_points_round_trip_through_the_effect_draft() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
-    e.mPlayerAction = 6;
+    e.player_action = 6;
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Load, sim_world));
     m.model.edit().trigger_draft.effect_amount.text = "300".into();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Store, sim_world));
-    assert_eq!(e.mCivPoints, 300);
+    assert_eq!(e.civ_points, 300);
     m.model.edit().trigger_draft.effect_amount.text = "".into();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Load, sim_world));
     assert_eq!(m.model.edit().trigger_draft.effect_amount.value(), 300);
@@ -277,14 +277,14 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
-    e.mGameAction = 6;
+    e.game_action = 6;
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
     assert_eq!(m.model.edit().trigger_draft.effect_checks[0].bounds, Some([220, 666, 419, 685]));
     m.model.edit().trigger_draft.effect_checks[0].checked = true;
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Store, sim_world));
-    assert!(e.mIsOn);
+    assert!(e.is_on);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Hide, sim_world));
     assert!(m.model.edit().trigger_draft.effect_checks[0].bounds.is_none());
     m.model.edit().trigger_draft.effect_checks[0].checked = false;
@@ -296,7 +296,7 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
 #[test]
 fn media_dialogue_and_message_keep_independent_multiline_drafts() {
     let sim_world = &mut ee_sim::World::new();
-    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { mMediaAction: 2, ..Default::default() });
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { media_action: 2, ..Default::default() });
     let media = crate::editor::editor_effects_more::MediaTypes::default();
     m.set(RecordText::EffectMessage, b"first\nsecond", sim_world);
     m.set(RecordText::EffectFile, b"voice.wav", sim_world);
@@ -310,7 +310,7 @@ fn media_dialogue_and_message_keep_independent_multiline_drafts() {
     assert_eq!(m.text(RecordText::EffectMessage, sim_world), b"one\ntwo\nthree");
     assert_eq!(m.text(RecordText::EffectFile, sim_world), b"voice.wav");
     assert!(m.model.edit().trigger_draft.effect_text.iter().all(|field| !field.visible));
-    e.mMediaAction = 3;
+    e.media_action = 3;
     run(&mut m, &mut e, |c| {
         media.call(c, DetailEvent::Load, sim_world);
         assert_eq!(&*c.edit_text(EffectText::Message), b"one\ntwo\nthree");
@@ -373,7 +373,7 @@ fn military_group_round_trips_object_ids_through_the_effect_host() {
     let id = sim_world.scenario_mut().new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects);
     let mut m = Mock { entry: Some(id), ..Mock::default() };
     Edit::Objects(&[2]).apply(sim_world.scenario_mut(), id).unwrap();
-    let mut e = EeScenarioEffectFields { mAIAction: 1, ..Default::default() };
+    let mut e = EeScenarioEffectFields { ai_action: 1, ..Default::default() };
     let types = run(&mut m, &mut e, EffectTypes::new);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Load, sim_world));
@@ -384,7 +384,7 @@ fn military_group_round_trips_object_ids_through_the_effect_host() {
         group.move_line(1, 0);
     }
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Store, sim_world));
-    assert_eq!(sim_world.scenario().element(id).unwrap().as_effect().unwrap().mObjects.items, [3]);
+    assert_eq!(sim_world.scenario().element(id).unwrap().as_effect().unwrap().objects.items, [3]);
     m.model.edit().trigger_draft.military = Default::default();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Load, sim_world));
     assert_eq!(m.model.edit().trigger_draft.military.lines(1), ["Target 3"]);
@@ -416,15 +416,15 @@ fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
 #[test]
 fn favorite_unit_choices_keep_class_order_and_prefer_air_for_mixed_domains() {
     let sim_world = &mut ee_sim::World::new();
+    use ee_sim::unit_ids::Domains;
     use ee_sim::units::uc_rest::ScenarioUnitType;
     let mut m = Mock {
         unit_types: [(17, 5), (13, 2), (8, 4), (9, 0x81)]
-            .map(|(unit_type, domains)| ScenarioUnitType { unit_type, domains })
+            .map(|(unit_type, domains)| ScenarioUnitType { unit_type, domains: Domains::from_bits(domains) })
             .to_vec(),
         ..Default::default()
     };
-    let mut e =
-        EeScenarioEffectFields { mAIAction: 6, mObject: 9, mIntValue1: 13, mIntValue2: 8, ..Default::default() };
+    let mut e = EeScenarioEffectFields { ai_action: 6, object: 9, int_value1: 13, int_value2: 8, ..Default::default() };
     let ai = AiTypes::default();
     run(&mut m, &mut e, |c| ai.call(c, DetailEvent::Load, sim_world));
     assert_eq!(m.units, [17, 9, 13, 8]);
@@ -450,7 +450,7 @@ fn effect_objects_clear_and_stale_ids_cannot_overwrite_replacements() {
         c.set_objects(&[2], world);
         c.set_record_text(RecordText::EffectName, b"stale", world);
         let effect = world.scenario().element(replacement).unwrap().as_effect().unwrap();
-        assert!(effect.mObjects.items.is_empty());
-        assert!(effect.mName.bytes_vec().is_empty());
+        assert!(effect.objects.items.is_empty());
+        assert!(effect.name.bytes_vec().is_empty());
     });
 }

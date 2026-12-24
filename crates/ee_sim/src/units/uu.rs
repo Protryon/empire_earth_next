@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu_tiles::{
@@ -41,14 +42,7 @@ pub mod k {
     pub const UU_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
     pub const UU_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
     pub const UU_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-    pub const UU_CATEGORY_RESOURCE: u32 = 1;
-    pub const UU_CATEGORY_LAND_CITIZEN: u32 = 6;
-    pub const UU_CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-    pub const UU_CATEGORY_GATE: u32 = 0x19;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_MOVEMENT_AIR: u8 = 1;
-    pub const UU_MOVEMENT_SEA: u8 = 4;
-    pub const UU_MOVEMENT_SPACE: u8 = 8;
     pub const UU_TERRAIN_SPACE: i32 = 12;
 }
 use k::*;
@@ -68,13 +62,13 @@ pub struct UuComplexFields {
 impl UuComplexFields {
     pub fn from_fields(f: &EeUnitsComplexUnitFields) -> Self {
         Self {
-            garrison_count: f.mGarrisonCount as i32,
-            animation: f.mAnimation as u32,
-            water_state: f.mWaterState as i32,
-            physics_action: f.mCurrentPhysicsAction as u32,
-            launch_yaw: f.mLaunchYaw,
-            num_builders: f.mNumBuilders as i32,
-            is_built: f.mIsBuilt,
+            garrison_count: f.garrison_count as i32,
+            animation: f.animation as u32,
+            water_state: f.water_state as i32,
+            physics_action: f.current_physics_action as u32,
+            launch_yaw: f.launch_yaw,
+            num_builders: f.num_builders as i32,
+            is_built: f.is_built,
         }
     }
 }
@@ -87,9 +81,9 @@ pub struct EeUnitsUuUnit {
     pub obj: Option<UnitHandle>,
     pub rts: EeUnitsRtsUnitFields,
     pub unit: EeUnitsUnitFields,
-    /// `mComplexUnit`'s record snapshot
+    /// `complex_unit`'s record snapshot
     pub cx: Option<UuComplexFields>,
-    /// `mUnitClass`'s record snapshot
+    /// `unit_class`'s record snapshot
     pub class_fields: Option<EeUnitsUnitClassFields>,
     pub class_obj: Option<UnitClassHandle>,
     pub complex: Option<UnitHandle>,
@@ -97,13 +91,13 @@ pub struct EeUnitsUuUnit {
     pub foundation: bool,
     pub own_foundation: bool,
     pub player: Option<PlayerHandle>,
-    /// `mTile` (`EETile*`)
+    /// `tile` (`EETile*`)
     pub tile: Option<TileHandle>,
-    /// the complex unit's `mActiveGroup`
+    /// the complex unit's `active_group`
     pub active_group: Option<GroupId>,
     /// `mPlayer->GetPlayerID()` (-1: no player)
     pub player_id: i32,
-    /// `mTileNode != NULL`
+    /// `tile_node != NULL`
     pub on_map: u8,
     /// the class's `IsLandBuilding()`, `FliesOver()` (virtuals)
     pub land_building: u8,
@@ -113,7 +107,7 @@ pub struct EeUnitsUuUnit {
     /// the complex unit's `mStats->mMaxVelocity`, `mStats->mAttack`
     pub stats_max_velocity: f32,
     pub stats_attack: f32,
-    /// the complex unit's `mStats != NULL`; its current command's `mType` (0: none)
+    /// the complex unit's `stats != NULL`; its current command's `kind` (0: none)
     pub has_stats: u8,
     pub command: i32,
 }
@@ -148,7 +142,7 @@ impl Default for EeUnitsUuUnit {
 
 /// A class's `IsLandBuilding()` and `FliesOver()` (the dispatch table's bodies, EEUnitClassKinds.cpp).
 pub(crate) fn class_flags(c: &ClassView<'_>) -> (u8, u8) {
-    let category = c.category() as usize;
+    let category = c.category();
     (
         u8::from(crate::units::cls_dispatch::is_land_building(category)),
         u8::from(crate::units::cls_dispatch::flies_over(category, c.domains())),
@@ -170,8 +164,8 @@ pub(crate) fn unit_record(world: &crate::World, obj: Option<UnitHandle>) -> EeUn
         class_fields: class.as_ref().map(|c| c.unit_class().fields),
         class_obj: class.as_ref().map(|c| c.handle()),
         complex: complex.map(|c| c.key()),
-        own_foundation: u.is_complex() && u.complex_fields().mIsFoundation,
-        foundation: complex.is_some_and(|c| c.is_complex() && c.complex_fields().mIsFoundation),
+        own_foundation: u.is_complex() && u.complex_fields().is_foundation,
+        foundation: complex.is_some_and(|c| c.is_complex() && c.complex_fields().is_foundation),
         player: player.as_ref().map(|p| p.key()),
         tile: u.tile_in(world).and_then(|t| t.as_tile().key()),
         player_id: player.as_ref().map_or(-1, |p| p.id() as i32),
@@ -183,10 +177,10 @@ pub(crate) fn unit_record(world: &crate::World, obj: Option<UnitHandle>) -> EeUn
     let Some(c) = complex else { return out };
     out.active_group = c.active_group_id();
     out.location = c.location_in(world);
-    if let Some(s) = world.upgrade(c.unit_fields().mStats) {
+    if let Some(s) = world.upgrade(c.unit_fields().stats) {
         let sf = &s.fields;
-        out.stats_max_velocity = sf.mMaxVelocity;
-        out.stats_attack = sf.mAttack;
+        out.stats_max_velocity = sf.max_velocity;
+        out.stats_attack = sf.attack;
         out.has_stats = 1;
     }
     out.command = c.command_type() as i32;
@@ -210,9 +204,12 @@ pub(super) fn inspect_unit(
     let unit = unit_record(world, obj);
     let allowed = overlap.is_some_and(|source| {
         let set = match source {
-            Overlap::Class(slot) => crate::units::rec::ClassRef::at(slot as usize)
-                .and_then(|id| id.resolve(world))
-                .map_or_else(|| EeUnitsUuClass::default().fields.mOverlapUnitSet, |class| class.fields.mOverlapUnitSet),
+            Overlap::Class(slot) => {
+                crate::units::rec::ClassRef::at(slot as usize).and_then(|id| id.resolve(world)).map_or_else(
+                    || EeUnitsUuClass::default().fields.overlap_unit_set,
+                    |class| class.fields.overlap_unit_set,
+                )
+            }
             Overlap::Set(set) => set,
         };
         crate::app::unit_sets::contains_in(world, set as u32 as usize, UuView(unit).class().unit_type())
@@ -253,36 +250,38 @@ impl UuClassView {
     fn fields(&self) -> &EeUnitsUnitClassFields {
         &self.0
     }
-    class_field!(unit_type, mUnitType, u32);
-    class_field!(category, mCategory, u32);
-    class_field!(family, mFamily, u32);
-    class_field!(tile_size, mTileSize, i32);
-    class_field!(domains, mDomains, u8);
-    class_field!(inner, mInnerCollisionSphere, f32);
-    class_field!(outer, mOuterCollisionSphere, f32);
-    class_field!(max_velocity, mMaxVelocity, f32);
-    class_field!(overlap_unit_set, mOverlapUnitSet, i32);
-    class_field!(cruise_altitude, mCruiseAltitude, f32);
-    class_field!(is_complex, mIsComplex, i32);
-    class_field!(air_traffic_type, mAirTrafficType, i32);
-    class_field!(garrison_capacity, mGarrisonCapacity, i32);
-    class_field!(garrison_bonus, mGarrisonBonus, f32);
-    class_flag!(is_wall, mIsWall);
-    class_flag!(is_tower, mIsTower);
-    class_flag!(is_tree, mIsTree);
-    class_flag!(is_decoration, mIsDecoration);
-    class_flag!(blocks_tile, mBlocksTile);
-    class_flag!(is_collidable, mIsCollidable);
-    class_flag!(can_fly, mCanFly);
-    class_flag!(builds_on_elevation, mBuildsOnElevation);
-    class_flag!(pitches_with_terrain, mPitchesWithTerrain);
-    class_flag!(rolls_with_terrain, mRollsWithTerrain);
-    /// `mTerrainTypes[terrain]` (the C++ indexes its 17 bools unchecked; another index is false here)
+    pub fn domains(&self) -> Domains {
+        self.0.domains
+    }
+    class_field!(unit_type, unit_type, u32);
+    class_field!(category, category, EEUnitCategory);
+    class_field!(family, family, u32);
+    class_field!(tile_size, tile_size, i32);
+    class_field!(inner, inner_collision_sphere, f32);
+    class_field!(outer, outer_collision_sphere, f32);
+    class_field!(max_velocity, max_velocity, f32);
+    class_field!(overlap_unit_set, overlap_unit_set, i32);
+    class_field!(cruise_altitude, cruise_altitude, f32);
+    class_field!(is_complex, is_complex, i32);
+    class_field!(air_traffic_type, air_traffic_type, i32);
+    class_field!(garrison_capacity, garrison_capacity, i32);
+    class_field!(garrison_bonus, garrison_bonus, f32);
+    class_flag!(is_wall, is_wall);
+    class_flag!(is_tower, is_tower);
+    class_flag!(is_tree, is_tree);
+    class_flag!(is_decoration, is_decoration);
+    class_flag!(blocks_tile, blocks_tile);
+    class_flag!(is_collidable, is_collidable);
+    class_flag!(can_fly, can_fly);
+    class_flag!(builds_on_elevation, builds_on_elevation);
+    class_flag!(pitches_with_terrain, pitches_with_terrain);
+    class_flag!(rolls_with_terrain, rolls_with_terrain);
+    /// `terrain_types[terrain]` (the C++ indexes its 17 bools unchecked; another index is false here)
     pub fn terrain(&self, terrain: i32) -> bool {
         if !(0..17).contains(&terrain) {
             return false;
         }
-        self.fields().mTerrainTypes[terrain as usize]
+        self.fields().terrain_types[terrain as usize]
     }
 }
 
@@ -302,28 +301,28 @@ impl UuView {
         &self.0.rts
     }
     pub fn id(&self) -> u32 {
-        self.rts().mUnitID as u32
+        self.rts().unit_id as u32
     }
     pub fn tile_x(&self) -> i32 {
-        self.rts().mTileX as i32
+        self.rts().tile_x as i32
     }
     pub fn tile_y(&self) -> i32 {
-        self.rts().mTileY as i32
+        self.rts().tile_y as i32
     }
     pub fn is_valid(&self) -> bool {
-        self.rts().mIsValid
+        self.rts().is_valid
     }
     fn unit_fields(&self) -> &EeUnitsUnitFields {
         &self.0.unit
     }
     pub fn hit_points(&self) -> i32 {
-        self.unit_fields().mHitPoints as i32
+        self.unit_fields().hit_points as i32
     }
     pub fn resource_type(&self) -> u32 {
-        self.unit_fields().mResourceType as u32
+        self.unit_fields().resource_type as u32
     }
     pub fn resource_amount(&self) -> i32 {
-        self.unit_fields().mResourceAmount as i32
+        self.unit_fields().resource_amount as i32
     }
     pub fn has_complex(&self) -> bool {
         self.0.cx.is_some()
@@ -494,7 +493,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
         UnitView::from_world_handle(self.0, unit).and_then(|u| u.goal_in(self.0)).map_or(-1, |g| i32::from(g.0))
     }
     fn range(&mut self, unit: Option<UnitHandle>) -> f32 {
-        super::unit_queries::UnitQueries { unit, class: None }.resolve(self.0).stats().map_or(0.0, |s| s.mRange)
+        super::unit_queries::UnitQueries { unit, class: None }.resolve(self.0).stats().map_or(0.0, |s| s.range)
     }
     fn placement_visible(&mut self, tile: TileHandle, player: Option<PlayerHandle>) -> bool {
         !crate::world::PlayerView::from_world_handle(self.0, player).is_some_and(|p| p.save_vis_map())
@@ -502,7 +501,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
     }
     fn linked_part(&mut self, complex: Option<UnitHandle>, next: bool) -> Option<UnitHandle> {
         let u = super::rec::unit_in(self.0, complex)?;
-        self.0.units().key_of_opt(if next { u.complex.mNextPart } else { u.complex.mPreviousPart })
+        self.0.units().key_of_opt(if next { u.complex.next_part } else { u.complex.previous_part })
     }
     fn excluded_part(&mut self, _piece: Option<UnitHandle>) -> bool {
         false
@@ -557,7 +556,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
     }
     fn id(&mut self, obj: Option<UnitHandle>) -> u32 {
         UnitView::from_world_handle(self.0, obj)
-            .map_or_else(|| UuView(EeUnitsUuUnit::default()).id(), |u| u.rts_fields().mUnitID as u32)
+            .map_or_else(|| UuView(EeUnitsUuUnit::default()).id(), |u| u.rts_fields().unit_id as u32)
     }
     fn reservation(&mut self, group: GroupId, point: [f32; 3]) -> bool {
         let group = self.0.groups().get(group).expect("live group handle");
@@ -761,19 +760,19 @@ pub trait UnitEdits: UuHost {
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
 pub trait UuHost {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader), sim_world: &crate::World);
-    /// `gWorld.mMap`
+    /// `gWorld.map`
     fn map(&mut self, sim_world: &crate::World) -> Option<MapHandle> {
         self.published_map(sim_world).handle
     }
     fn published_map(&mut self, sim_world: &crate::World) -> PublishedMap;
     /// `RTSMap::GetTile(x, y)` of `map` (its `unsigned long` bounds test; none off the map)
     fn map_tile(&mut self, map: Option<MapHandle>, x: i32, y: i32, sim_world: &crate::World) -> Option<TileHandle>;
-    /// the tile's `mTerrainType`, `GetHeight()`
+    /// the tile's `terrain_type`, `GetHeight()`
     #[cfg(test)]
     fn tile_terrain(&mut self, tile: TileHandle) -> i32;
     #[cfg(test)]
     fn tile_height(&mut self, tile: TileHandle) -> f32;
-    /// the tile's unit list in node order (`mUnits`, `mNext`): each node's unit
+    /// the tile's unit list in node order (`units`, `next`): each node's unit
     #[cfg(test)]
     fn tile_units(&mut self, tile: TileHandle) -> Vec<Option<UnitHandle>>;
     /// `RTSMap::IsEdgeTile(x, y)`
@@ -825,14 +824,14 @@ pub trait UuHost {
     fn reserved(&mut self, group: GroupId, point: [f32; 3], sim_world: &crate::World) -> bool {
         self.read_placement(|r| r.reservation(group, point), sim_world)
     }
-    /// the player's `mEnemies[id] != 0`, `IsHuman()`
+    /// the player's `enemies[id] != 0`, `IsHuman()`
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, sim_world: &crate::World) -> bool {
         self.read_placement(|reader| reader.hostile(player, other_id), sim_world)
     }
     fn is_human(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> bool {
         self.read_placement(|reader| reader.human(player), sim_world)
     }
-    /// a complex unit's `mPreviousPart` (`next` false) or `mNextPart`
+    /// a complex unit's `previous_part` (`next` false) or `next_part`
     #[cfg(test)]
     fn part(&mut self, complex: Option<UnitHandle>, next: bool) -> Option<UnitHandle>;
     /// `EEGetFacingQuarter(x, y)`
@@ -852,7 +851,7 @@ pub trait UuHost {
     /// The center and four corners of the ship's clearance square.
     #[cfg(test)]
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool;
-    /// a complex unit's goal's `mKind` (-1: none), `mStats->GetRange()`
+    /// a complex unit's goal's `kind` (-1: none), `mStats->GetRange()`
     fn goal_kind(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32 {
         self.read_placement(|reader| reader.goal(unit), sim_world)
     }
@@ -1262,7 +1261,7 @@ pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out
     let y = unit.tile_y() as u32;
     let mut size = cls.tile_size() as u32;
     let x = unit.tile_x() as u32;
-    if cls.category() == UU_CATEGORY_GATE {
+    if cls.category() == EEUnitCategory::kUnitCategoryGate {
         let mut piece = unit.0.complex;
         loop {
             let prev = reader.linked_part(piece, false);
@@ -1321,8 +1320,10 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: Option<Map
         }
         let free = h.occupants(map, t).into_iter().flatten().all(|u| {
             let other = h.record(Some(u));
-            matches!(other.class().category(), UU_CATEGORY_LAND_CITIZEN | UU_CATEGORY_NAVAL_CITIZEN)
-                || (h.passable(Some(u), unit.0.complex) && !other.0.own_foundation)
+            matches!(
+                other.class().category(),
+                EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+            ) || (h.passable(Some(u), unit.0.complex) && !other.0.own_foundation)
         });
         if free {
             out.push(t);
@@ -1438,8 +1439,8 @@ pub(super) fn available_farm(
 impl super::step::UnitStep<'_> {
     pub(super) fn farm_candidate(self, player: Option<PlayerHandle>, free_only: bool) -> Option<UnitHandle> {
         let unit = self.world.units().get(self.key?)?;
-        unit.rts.mTileNode?;
-        let farm = self.world.units().key_of_opt(unit.unit.mComplexUnit);
+        unit.rts.tile_node?;
+        let farm = self.world.units().key_of_opt(unit.unit.complex_unit);
         if super::rec::standalone_orders(self.world) && !installed_farm(self.world, farm) {
             return None;
         }
@@ -1877,7 +1878,7 @@ pub(super) fn standing_of(
     if cls.is_decoration() || t == UU_TYPE_WAYPOINT || t == UU_TYPE_PATH_POINT {
         return 0;
     }
-    if unit.hit_points() == 0 && cls.category() != UU_CATEGORY_RESOURCE {
+    if unit.hit_points() == 0 && cls.category() != EEUnitCategory::kUnitCategoryResource {
         return 0;
     }
     let complex = unit.0.complex.is_some();
@@ -2002,17 +2003,17 @@ pub(super) fn stand_on_tile(
     t: Option<TileHandle>,
 ) -> bool {
     let cls = unit.class();
-    if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
+    if cls.domains().has(Domains::AIR) && unit.0.flies_over == 0 {
         return true;
     }
     let actor = super::unit_queries::UnitQueries { unit: obj, class: unit.0.class_obj };
     if !t.is_some_and(|t| h.terrain_allows(at, t, actor)) {
         return false;
     }
-    if unit.0.flies_over != 0 || cls.domains() & UU_MOVEMENT_SPACE != 0 {
+    if unit.0.flies_over != 0 || cls.domains().has(Domains::SPACE) {
         return true;
     }
-    if cls.domains() & UU_MOVEMENT_SEA != 0 {
+    if cls.domains().has(Domains::SEA) {
         let flag = h.water_flag(at);
         if flag != 0 {
             let ok = if flag < 0 { unit.water_state() == 0 } else { unit.water_state() != 3 };
@@ -2288,7 +2289,7 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
                         || continent.is_none()
                         || continent == here
                         || reader.connected_for(obj, [here, continent])
-                        || (me.class().domains() & UU_MOVEMENT_SEA != 0 && reader.linked(here, continent)))
+                        || (me.class().domains().has(Domains::SEA) && reader.linked(here, continent)))
                 {
                     return false;
                 }
@@ -2439,7 +2440,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
                 }
                 if continent != other
                     && !reader.connected([continent, other], kind)
-                    && !((cls.domains() & UU_MOVEMENT_SEA != 0 || linked) && reader.linked(continent, other))
+                    && !((cls.domains().has(Domains::SEA) || linked) && reader.linked(continent, other))
                 {
                     return None;
                 }

@@ -12,12 +12,12 @@ use ee_sim::World;
 
 /// `gContinentManager.Clear(map)`.
 pub(crate) fn continents_clear(world: &mut World, owner: &'static WorldCell) {
-    let map = world.rts_record.mMap;
+    let map = world.rts_record.map;
     crate::gamecpp::app_direct::continents_clear(owner, map, world);
 }
 /// `gContinentManager.BuildRegions(map)`.
 pub(crate) fn continents_build(world: &mut World, owner: &'static WorldCell) {
-    let map = world.rts_record.mMap;
+    let map = world.rts_record.map;
     crate::gamecpp::app_direct::continents_build_regions(owner, map, world);
 }
 pub(crate) fn land_continents(world: &mut World, owner: &'static WorldCell) {
@@ -71,7 +71,7 @@ impl LoopHost for GameHost<'_, Ffi> {
         ee_base::time::current_time() as u32
     }
     fn quitting(&mut self) -> bool {
-        UI.matching(self.ui).is_none_or(|ui| ui.mIsQuitting.load(Ordering::Acquire))
+        UI.matching(self.ui).is_none_or(|ui| ui.is_quitting.load(Ordering::Acquire))
     }
     fn updating(&mut self) -> bool {
         UI.matching(self.ui).is_some_and(|ui| ui.is_updating())
@@ -99,7 +99,7 @@ impl LoopHost for GameHost<'_, Ffi> {
         self.ui.posts.next()
     }
     fn pump_window(&mut self) -> bool {
-        ee_base::ts::SCHEDULER.pump_here()
+        ee_base::ts::pump_event()
     }
     fn begin_message(&mut self) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());

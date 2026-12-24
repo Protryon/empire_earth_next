@@ -49,7 +49,7 @@ fn an_edited_table_reaches_the_screens_at_run_time() {
         let s = String::from_utf8(text).ok()?;
         let line = s.lines().find(|l| l.contains(",tahoma_16_bold,"))?.to_owned();
         let mut cells: Vec<&str> = line.split(',').collect();
-        // row,id,mFontName,mStringID,mSize,mQuality,mBold,mItalic,mUnderline,mStyle10,mStyle08
+        // row,id,mFontName,string_id,size,mQuality,mBold,mItalic,mUnderline,mStyle10,mStyle08
         cells[4] = "20";
         cells[6] = "0";
         cells[9] = "1";

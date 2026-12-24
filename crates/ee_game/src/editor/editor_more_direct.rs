@@ -22,7 +22,7 @@ pub(crate) fn editor_quick_save(name: &[u8]) -> GameAction {
 pub(crate) fn post_editor_quick_load() {
     crate::commands::runtime::post(GameAction::new_with(ActionKind::EditorQuick, |action| {
         action.data.name = editor_quick_name();
-        action.mIsLoad = true;
+        action.is_load = true;
     }));
 }
 
@@ -34,9 +34,9 @@ pub(crate) fn unit_status(
     let mut model = crate::iced_ui::hud_model::HudModel::default();
     let mut call = crate::hud::hud_direct::BoxCallHead {
         o: crate::hud::hud_fields::EeScreensStatusBoxCallObjects {
-            mBox: Default::default(),
-            mUnit: unit.and_then(|unit| sim_world.units().id_of_handle(unit.raw_u64())),
-            mComplex: None,
+            status_box: Default::default(),
+            unit: sim_world.units().id_of_handle(unit),
+            complex: None,
         },
         text: Default::default(),
     };

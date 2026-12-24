@@ -127,10 +127,10 @@ pub(crate) fn class_for(
 use super::sight_host::{complex_sight as sight, PreparedSight};
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: Option<UnitHandle>) -> bool {
-    rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation)
+    rec::unit_in(w, unit).is_some_and(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation)
 }
 
-/// `mPlayer` (an `EEPlayer*`)
+/// `player` (an `EEPlayer*`)
 pub(crate) fn owner_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
@@ -248,9 +248,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         rec::with_unit_and_class_in(
             self.world_owner(),
             unit,
-            |_, _, class| {
-                class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
-            },
+            |_, _, class| class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.category)),
             sim_world,
         )
         .unwrap_or_default()
@@ -304,9 +302,9 @@ impl Relocation for OwnedLiveUnit<'_> {
             unit,
             |w, u, c| {
                 let map = w.map()?;
-                map.tile_at_pos(u.rts.mTile?)?;
+                map.tile_at_pos(u.rts.tile?)?;
                 let class = c.map(|c| c.as_handle());
-                if c.is_some_and(|c| c.fields.mTileSize > 1) {
+                if c.is_some_and(|c| c.fields.tile_size > 1) {
                     return Some((false, class));
                 }
                 let size = map
@@ -369,13 +367,13 @@ impl UnitLife for OwnedLiveUnit<'_> {
         let reveal = |world: &crate::World, tile: Option<TileHandle>| {
             let (tile, image) = (tile?, unit?);
             let u = rec::unit_in(world, unit)?;
-            if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
+            if u.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT || !u.complex.is_foundation {
                 return None;
             }
             let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
             let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
             dm_body::get_doppelganger(world, tile, image, id)?;
-            let origin = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
+            let origin = (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y));
             dm_body::ShownTile::prepare(world, tile, owner.map(|p| p.key()), origin)
         };
 

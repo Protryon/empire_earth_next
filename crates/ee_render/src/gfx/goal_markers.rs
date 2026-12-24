@@ -10,6 +10,7 @@
 //! in the simulation tick (`EEEffectManager::Update`). Selected buildings with a common rally point share its flag.
 
 use crate::gfx::effect_reads::EffectScope;
+use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ee_base::math::types::Ge3DPoint;
@@ -46,12 +47,7 @@ impl std::fmt::Display for MarkerType {
     }
 }
 
-/// The unit categories and type `Rebuild` sorts units by (`EEUnitClassIDs.h`).
-const EE_GFX_MARKER_CATEGORY_BUILDING: u32 = 2;
-const EE_GFX_MARKER_CATEGORY_AIRPLANE: u32 = 3;
-const EE_GFX_MARKER_CATEGORY_NAVAL_BUILDING: u32 = 0x15;
-const EE_GFX_MARKER_CATEGORY_SPACE_BUILDING: u32 = 0x20;
-const EE_GFX_MARKER_CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
+/// The unit type `Rebuild` tells from the other buildings.
 const EE_GFX_MARKER_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 /// The goal kinds `Rebuild` tells apart (`EEUnitGoal.h`'s `kGoalLocation` 1, `kGoalAttackUnit` 2,
 /// `kGoalLoadGarrison` 12); any other is `Other`.
@@ -65,7 +61,7 @@ pub enum GoalKind {
 }
 
 impl GoalKind {
-    /// The kind of a goal record's `mKind`.
+    /// The kind of a goal record's `kind`.
     pub fn of(raw: i64) -> GoalKind {
         match raw {
             1 => GoalKind::Location,
@@ -100,12 +96,12 @@ pub struct EeGfxGoalPlayer {
 /// A selected unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGoalUnit {
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub unit_type: u32,
     pub air_traffic_type: i32,
-    /// `mTile != NULL`
+    /// `tile != NULL`
     pub on_tile: bool,
-    /// `mContainer != NULL`
+    /// `container != NULL`
     pub held: bool,
     pub queue_count: u32,
 }
@@ -243,16 +239,17 @@ enum UnitKind {
 }
 
 fn unit_kind(u: &EeGfxGoalUnit) -> UnitKind {
-    if u.category == EE_GFX_MARKER_CATEGORY_AIRPLANE || u.category == EE_GFX_MARKER_CATEGORY_PLANET_SPACESHIP {
+    if u.category == EEUnitCategory::kUnitCategoryAirplane || u.category == EEUnitCategory::kUnitCategoryPlanetSpaceship
+    {
         UnitKind::Aircraft
     } else if u.unit_type == EE_GFX_MARKER_TYPE_AIRPORT {
         UnitKind::Special
-    } else if (u.category == EE_GFX_MARKER_CATEGORY_NAVAL_BUILDING
-        || u.category == EE_GFX_MARKER_CATEGORY_SPACE_BUILDING)
+    } else if (u.category == EEUnitCategory::kUnitCategoryNavalBuilding
+        || u.category == EEUnitCategory::kUnitCategorySpaceBuilding)
         && u.air_traffic_type != 0
     {
         UnitKind::Carrier
-    } else if u.category == EE_GFX_MARKER_CATEGORY_BUILDING {
+    } else if u.category == EEUnitCategory::kUnitCategoryBuilding {
         UnitKind::Citizen
     } else {
         UnitKind::Other
@@ -580,7 +577,15 @@ mod tests {
 
     fn soldier(queues: Vec<Vec<EeGfxGoalStep>>) -> (EeGfxGoalUnit, Vec<Vec<EeGfxGoalStep>>) {
         let n = queues.len() as u32;
-        (EeGfxGoalUnit { category: 7, on_tile: true, queue_count: n, ..Default::default() }, queues)
+        (
+            EeGfxGoalUnit {
+                category: EEUnitCategory::kUnitCategoryHelicopter,
+                on_tile: true,
+                queue_count: n,
+                ..Default::default()
+            },
+            queues,
+        )
     }
 
     #[test]
@@ -632,7 +637,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
         let building = EeGfxGoalUnit {
-            category: EE_GFX_MARKER_CATEGORY_BUILDING,
+            category: EEUnitCategory::kUnitCategoryBuilding,
             on_tile: true,
             queue_count: 2,
             ..Default::default()

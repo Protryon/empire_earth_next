@@ -5,12 +5,15 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 use crate::units::gather::GOAL_GATHER;
 
 use crate::units::location::GOAL_LOCATION;
-use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalEffect, GoalUpdate};
+use crate::units::rust_goal::{EeUnitsGoalHost, EeUnitsGoalIo, GoalArchive, GoalContext, GoalEffect, GoalUpdate};
 use crate::world::goal::Goals;
 use crate::world::state::World;
 use ee_base::fs::ResultCode as _;
@@ -21,7 +24,7 @@ pub(super) fn with_goals_mut<R>(f: impl FnOnce(&mut Goals) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.goals_mut()))
 }
 
-/// A goal object's `mKind` in `w` (0 for none/stale).
+/// A goal object's `kind` in `w` (0 for none/stale).
 pub fn goal_kind_at_in(w: &World, goal: impl Into<Option<GoalId>>) -> u8 {
     w.goals().get(goal).map_or(0, |x| x.kind)
 }
@@ -33,7 +36,7 @@ pub fn checksum_entry(world: &World, goal: impl Into<Option<GoalId>>) -> (u8, u3
     (record.base.map_or(0, |g| g.kind), record.checksum() as u32)
 }
 
-/// A goal object's `mID` in `w` (0 for none/stale).
+/// A goal object's `id` in `w` (0 for none/stale).
 pub fn goal_id_at_in(w: &World, goal: impl Into<Option<GoalId>>) -> u32 {
     w.goals().get(goal).map_or(0, |x| x.id)
 }
@@ -109,12 +112,12 @@ pub fn goal_add_path_attempts_in(w: &mut World, goal: impl Into<Option<GoalId>>,
     }
 }
 
-/// A goal object's `mIsActive` flag in `w` (false for none/stale).
+/// A goal object's `is_active` flag in `w` (false for none/stale).
 pub fn goal_is_active_in(w: &World, goal: impl Into<Option<GoalId>>) -> bool {
     w.goals().get(goal).is_some_and(|x| x.is_active)
 }
 
-/// A goal object's `mStartTime` in `w` (0 for none/stale).
+/// A goal object's `start_time` in `w` (0 for none/stale).
 pub fn goal_start_time_in(w: &World, goal: impl Into<Option<GoalId>>) -> u32 {
     w.goals().get(goal).map_or(0, |x| x.start_time)
 }
@@ -124,14 +127,14 @@ pub fn goal_creation_time_in(w: &World, goal: impl Into<Option<GoalId>>) -> u32 
     w.goals().get(goal).map_or(0, |x| x.creation_time)
 }
 
-/// Sets a goal object's `mAction` in `w`.
+/// Sets a goal object's `action` in `w`.
 pub fn goal_set_action_in(w: &mut World, goal: impl Into<Option<GoalId>>, value: u32) {
     if let Some(x) = w.goals_mut().get_mut(goal) {
         x.action = value;
     }
 }
 
-/// Sets a goal object's `mStartTime` in `w`.
+/// Sets a goal object's `start_time` in `w`.
 pub fn goal_set_start_time_in(w: &mut World, goal: impl Into<Option<GoalId>>, value: u32) {
     if let Some(x) = w.goals_mut().get_mut(goal) {
         x.start_time = value;
@@ -140,19 +143,19 @@ pub fn goal_set_start_time_in(w: &mut World, goal: impl Into<Option<GoalId>>, va
 
 /// A unit action starts its current goal at the time read from the same World.
 pub(super) fn start_current(world: &mut World, unit: UnitHandle) {
-    let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return };
+    let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.goal_state) else { return };
     let now = world.game_time_ms();
     goal_set_start_time_in(world, goal, now);
 }
 
-/// Sets a goal object's `mID` in `w`.
+/// Sets a goal object's `id` in `w`.
 pub fn goal_set_id_in(w: &mut World, goal: impl Into<Option<GoalId>>, value: u32) {
     if let Some(x) = w.goals_mut().get_mut(goal) {
         x.id = value;
     }
 }
 
-/// Sets a goal object's `mID`.
+/// Sets a goal object's `id`.
 #[cfg(test)]
 pub fn goal_set_id(goal: impl Into<Option<GoalId>>, value: u32) {
     with_goals_mut(|g| {
@@ -167,11 +170,11 @@ pub fn goal_set_id(goal: impl Into<Option<GoalId>>, value: u32) {
 pub struct GoalBaseSnapshot {
     pub is_active: bool,
     pub kind: u8,
-    /// `mAction` (the action the goal starts: `kActionIdle` when made)
+    /// `action` (the action the goal starts: `kActionIdle` when made)
     pub action: u32,
     pub start_time: u32,
     pub creation_time: u32,
-    /// `mID`: the goal's number (`sGoalCounter`'s value when made)
+    /// `id`: the goal's number (`sGoalCounter`'s value when made)
     pub id: u32,
     pub path_attempts: i32,
     pub b1c: bool,
@@ -285,7 +288,7 @@ impl<'a> GoalRecord<'a> {
             }
             #[cfg(not(test))]
             (GOAL_BUILD_REPAIR, GoalAction::Evaluate, Some(GoalArgs::Event(Some(worker), event)))
-                if event == super::build::TRIGGER_BUILDING_REPAIRED =>
+                if event == EEUnitTriggerID::kTriggerBuildingRepaired =>
             {
                 Dispatch::Completion(super::build::BuildingCheck::read(self, worker))
             }
@@ -420,7 +423,7 @@ impl GoalSeed {
                 return Some(goal);
             }
             Self::BuildByWorker { worker, target } => {
-                let player = super::rec::unit_in(world, worker).and_then(|u| world.player_key(u.rts.mPlayer?));
+                let player = super::rec::unit_in(world, worker).and_then(|u| world.player_key(u.rts.player?));
                 return Self::Build { player, target: Some(target) }.insert_in(world, arg);
             }
             Self::Build { player, target } => {
@@ -635,7 +638,7 @@ impl GoalMutation for (Option<GoalId>, GoalUpdate) {
     }
 }
 
-/// The typed calls of a file the goals make ([`ee_base::fs::FileHandle`]; a test file in the tests).
+/// The typed calls of a file the goals make ([`ee_base::fs::GameFile`]; a test file in the tests).
 pub trait GoalFile {
     fn is_open(&mut self) -> bool;
     fn write_u32(&mut self, v: u32) -> i32;
@@ -648,33 +651,33 @@ pub trait GoalFile {
     fn read_bool(&mut self, v: &mut bool) -> i32;
 }
 
-impl GoalFile for ee_base::fs::FileHandle {
+impl GoalFile for std::cell::RefMut<'_, ee_base::fs::GameFile> {
     fn is_open(&mut self) -> bool {
-        ee_base::fs::FsFile::is_open(self)
+        ee_base::fs::GameFile::is_open(self)
     }
     fn write_u32(&mut self, v: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(self, v).code()
+        ee_base::fs::FsWrite::write_u32(&mut **self, v).code()
     }
     fn write_i32(&mut self, v: i32) -> i32 {
-        ee_base::fs::FsWrite::write_i32(self, v).code()
+        ee_base::fs::FsWrite::write_i32(&mut **self, v).code()
     }
     fn write_f32(&mut self, v: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(self, v).code()
+        ee_base::fs::FsWrite::write_f32(&mut **self, v).code()
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(self, v).code()
+        ee_base::fs::FsWrite::write_bool(&mut **self, v).code()
     }
     fn read_u32(&mut self, v: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self).store_in(v)
+        ee_base::fs::FsFile::read_u32(&mut **self).store_in(v)
     }
     fn read_i32(&mut self, v: &mut i32) -> i32 {
-        ee_base::fs::FsFile::read_i32(self).store_in(v)
+        ee_base::fs::FsFile::read_i32(&mut **self).store_in(v)
     }
     fn read_f32(&mut self, v: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(self).store_in(v)
+        ee_base::fs::FsFile::read_f32(&mut **self).store_in(v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(self).store_in(v)
+        ee_base::fs::FsFile::read_bool(&mut **self).store_in(v)
     }
 }
 
@@ -818,21 +821,23 @@ impl GoalOrder {
 
 /// A goal's answer to a trigger when its record and the units it names hold it: no search, no recorded query and no
 /// change to the world. `None` leaves the trigger to [`GoalAction::Evaluate`], which gives the same answers.
-fn known_answer(world: &World, goal: &crate::world::Goal, unit: &crate::world::Unit, event: u32) -> Option<bool> {
+fn known_answer(
+    world: &World,
+    goal: &crate::world::Goal,
+    unit: &crate::world::Unit,
+    event: EEUnitTriggerID,
+) -> Option<bool> {
     use super::rust_goal::{base_condition, GOAL_PATROL};
     use crate::world::GoalKind;
     #[cfg(test)]
     if !world.goals().executes_orders() {
         return None;
     }
-    let trigger = i64::from(event);
     match (goal.kind, &goal.state) {
-        (GOAL_GATHER, GoalKind::Gather(gather)) => gather.known_answer(world, unit, trigger),
-        (GOAL_LOCATION, GoalKind::Location(location)) => location.known_answer(trigger),
-        (GOAL_PATROL, _) => Some(base_condition(trigger)),
-        (super::build::GOAL_BUILD_REPAIR, _) if !super::build::is_site_trigger(trigger) => {
-            Some(base_condition(trigger))
-        }
+        (GOAL_GATHER, GoalKind::Gather(gather)) => gather.known_answer(world, unit, event),
+        (GOAL_LOCATION, GoalKind::Location(location)) => location.known_answer(event),
+        (GOAL_PATROL, _) => Some(base_condition(event)),
+        (super::build::GOAL_BUILD_REPAIR, _) if !super::build::is_site_trigger(event) => Some(base_condition(event)),
         // The combat conditions are recorded.
         (kind, _) if !world.shared.recording.active() => crate::combat::goals::known_answer(kind, event),
         _ => None,
@@ -880,12 +885,16 @@ impl<'w> GoalLink<'w> {
     }
 
     /// The goal's answer to a trigger of `unit`, or the call that finds it.
-    pub(super) fn evaluate(&self, unit: &crate::world::Unit, event: u32) -> super::cls_condition::GoalTrigger {
+    pub(super) fn evaluate(
+        &self,
+        unit: &crate::world::Unit,
+        event: EEUnitTriggerID,
+    ) -> super::cls_condition::GoalTrigger {
         use super::cls_condition::GoalTrigger;
         if let Some(answer) = self.record.and_then(|goal| known_answer(self.world, goal, unit, event)) {
             return GoalTrigger::Answered(answer);
         }
-        let args = GoalArgs::Event(unit.key(), i64::from(event));
+        let args = GoalArgs::Event(unit.key(), event);
         let record = GoalRecord::from_base(self.world, self.id, self.record);
         GoalTrigger::Call(record.prepare_targeted(self.id, GoalAction::Evaluate, Some(args)).2)
     }
@@ -897,7 +906,7 @@ impl<'w> GoalLink<'w> {
 
 impl crate::units::step::UnitStep<'_> {
     pub(super) fn current_goal_call(self, action: GoalAction) -> GoalCall {
-        let goal = self.key.and_then(|id| self.world.units().get(id)).and_then(|unit| unit.complex.mGoalState);
+        let goal = self.key.and_then(|id| self.world.units().get(id)).and_then(|unit| unit.complex.goal_state);
         GoalLink::read(self.world, goal).prepare(action)
     }
 }
@@ -947,16 +956,15 @@ impl GoalCall {
     pub(super) fn archive_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        file: ee_base::fs::FileHandle,
+        file: &mut ee_base::fs::GameFile,
         (major, minor): (u32, u32),
         sim_world: &mut crate::World,
     ) -> i32 {
-        let context = EeUnitsGoalContext { file, ..Default::default() };
         self.run_in(
             owner,
             GoalArgs::Version(major, minor),
             &mut EeUnitsGoalIo::default(),
-            &EeUnitsGoalHost { context },
+            &GoalArchive::new(file),
             sim_world,
         ) as i32
     }
@@ -1046,7 +1054,7 @@ impl GoalCall {
         owner: &dyn crate::world::game_hooks::GameWorld,
         args: GoalArgs,
         io: &mut EeUnitsGoalIo,
-        host: &EeUnitsGoalHost,
+        host: &dyn GoalContext,
         sim_world: &mut crate::World,
     ) -> i64 {
         use crate::units::rust_goal::{run_goal_in, run_record_in, OpHost};
@@ -1498,9 +1506,9 @@ mod tests {
         use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
         let mut world = World::new();
         world.goals_mut().enable_fixture_orders();
-        let (parent, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        let (part, child) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
-        world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(parent);
+        let (parent, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (part, child) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(parent);
         world.unit_ids.register(41, child);
         let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
@@ -1530,15 +1538,15 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let mut add = || {
             let mut carrier = Box::new(crate::world::Unit::new(true));
-            carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (key, handle) = world.units_mut().insert_unit(carrier, true);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            carrier.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (key, handle) = world.units_mut().insert(carrier, true);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             (key, handle)
         };
         let (loaded, saved) = add();
         let (registered, live) = add();
         let id = 0x0100_0007;
-        world.units_mut().get_mut(loaded).unwrap().rts.mUnitID = id;
+        world.units_mut().get_mut(loaded).unwrap().rts.unit_id = id;
         let mut player = Box::new(crate::world::Player::new());
         player.buckets[7].first = Some(saved);
         player.buckets[7].count = 1;
@@ -1601,10 +1609,10 @@ mod tests {
         let (point, sum, attempts, unchanged) = owner.update(|world| {
             world.goals_mut().enable_fixture_orders();
             let mut patient = Box::new(crate::world::Unit::new(true));
-            patient.rts.mUnitID = 41;
+            patient.rts.unit_id = 41;
             patient.physical_model.location.m[0][3] = -0.;
             patient.physical_model.location.m[1][3] = 8.5;
-            let (id, target) = world.units_mut().insert_unit(patient, false);
+            let (id, target) = world.units_mut().insert(patient, false);
             let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
             let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
             world.goals_mut().get_mut(attack).unwrap().path_attempts = i32::MAX;
@@ -1711,8 +1719,8 @@ mod tests {
         let mut world = World::new();
         let id = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mGoalState = Some(id);
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        unit.complex.goal_state = Some(id);
+        let (key, handle) = world.units_mut().insert(unit, false);
         let call = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Work);
         world.goals_mut().remove(id);
         let other = world.goals_mut().alloc(GOAL_GATHER, true, 0);
@@ -1732,8 +1740,8 @@ mod tests {
         let mut world = World::new();
         let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 123);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mGoalState = Some(goal);
-        let (_, handle) = world.units_mut().insert_unit(unit, false);
+        unit.complex.goal_state = Some(goal);
+        let (_, handle) = world.units_mut().insert(unit, false);
         world.goals_mut().get_mut(goal).unwrap().start_time = 42;
         start_current(&mut world, handle);
         assert_eq!(goal_start_time_in(&world, goal), 0);
@@ -1806,7 +1814,7 @@ mod tests {
         world.units_mut().name(&mut shipyard);
         crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
         shipyard.owned_goal_queue_mut(2).unwrap().goals.push(Some(goal));
-        let (_, unit) = world.units_mut().insert_unit(shipyard, false);
+        let (_, unit) = world.units_mut().insert(shipyard, false);
         for (index, expected) in [(0, false), (2, true)] {
             let order = CloneOrder { goal: Some(goal), dispatch_missing: false };
             let (clone, append) = (order, Some((unit, index))).prepare_in(&mut world);
@@ -2169,23 +2177,23 @@ mod tests {
                 }
                 let pid = crate::ids::PlayerId::new(1).unwrap();
                 let mut player = Box::new(crate::world::Player::new());
-                player.rts.mPlayerID = 1;
-                player.rts.mSeesAll = true;
+                player.rts.player_id = 1;
+                player.rts.sees_all = true;
                 w.set_player(pid, player);
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.mFamily = 1;
+                cls.fields.family = 1;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
-                u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                u.rts.mPlayer = Some(pid);
-                u.rts.mTileX = 2;
-                u.rts.mTileY = 3;
-                u.unit.mUnitClass = Some(cid);
-                u.complex.mGoalState = Some(goal);
-                u.complex.mCommand = Some(crate::units::script::fixture_command(w, 11002));
-                let (uid, uh) = w.units_mut().insert_unit(u, true);
-                w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
+                u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.rts.player = Some(pid);
+                u.rts.tile_x = 2;
+                u.rts.tile_y = 3;
+                u.unit.unit_class = Some(cid);
+                u.complex.goal_state = Some(goal);
+                u.complex.command = Some(crate::units::script::fixture_command(w, 11002));
+                let (uid, uh) = w.units_mut().insert(u, true);
+                w.units_mut().get_mut(uid).unwrap().unit.complex_unit = Some(uid);
                 (goal, uh)
             });
             (cell, goal, unit)
@@ -2241,17 +2249,17 @@ mod tests {
                 w.goals_mut().enable_fixture_orders();
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.mLoadRange = 2.0 + offset as f32;
+                cls.fields.load_range = 2.0 + offset as f32;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut insert_unit = |unit_id: u32, tx: i32, ty: i32| {
                     let mut u = Box::new(crate::world::Unit::new(true));
-                    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                    u.rts.mUnitID = unit_id;
-                    u.rts.mTileX = tx;
-                    u.rts.mTileY = ty;
-                    u.unit.mUnitClass = Some(cid);
-                    let (id, handle) = w.units_mut().insert_unit(u, true);
-                    w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+                    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    u.rts.unit_id = unit_id;
+                    u.rts.tile_x = tx;
+                    u.rts.tile_y = ty;
+                    u.unit.unit_class = Some(cid);
+                    let (id, handle) = w.units_mut().insert(u, true);
+                    w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
                     handle
                 };
                 let resource = insert_unit(100 + offset as u32, 3 + offset, 4 + offset);
@@ -2435,17 +2443,17 @@ mod tests {
                 w.goals_mut().enable_fixture_orders();
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.mCategory = 1;
+                cls.fields.category = EEUnitCategory::kUnitCategoryResource;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
-                u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                u.unit.mUnitClass = Some(cid);
+                u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.unit.unit_class = Some(cid);
                 u.physical_model.location.m[0][3] = pos[0];
                 u.physical_model.location.m[1][3] = pos[1];
                 u.physical_model.location.m[2][3] = pos[2];
-                let (id, handle) = w.units_mut().insert_unit(u, true);
+                let (id, handle) = w.units_mut().insert(u, true);
                 let u_mut = w.units_mut().get_mut(id).unwrap();
-                u_mut.unit.mComplexUnit = Some(id);
+                u_mut.unit.complex_unit = Some(id);
                 u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(handle), ..Default::default() }));
                 handle
             });

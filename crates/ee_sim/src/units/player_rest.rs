@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitCategory;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
@@ -188,12 +189,12 @@ pub fn checksum(world: &crate::World, player: PlayerHandle, out: &mut ErrorCheck
         super::player_units::checksum(pl, out);
     }
     let saved = &world.player_by_handle(player).expect("checksum player").saved;
-    let sum = saved.mResourceCaps.iter().fold(0_u32, |sum, &amount| sum.wrapping_add(amount as u32));
+    let sum = saved.resource_caps.iter().fold(0_u32, |sum, &amount| sum.wrapping_add(amount as u32));
     let tree = installed
-        .and_then(|pl| pl.objects.mTechnologies)
+        .and_then(|pl| pl.objects.technologies)
         .map(|tree| world.tech().tree_checksum(tree))
         .unwrap_or_default();
-    PlayerChecksum { tree, sum: sum.wrapping_add(saved.mPopulationCount as u32) }
+    PlayerChecksum { tree, sum: sum.wrapping_add(saved.population_count as u32) }
 }
 
 /// Remove the first matching ally for each player retained by the load.
@@ -212,7 +213,7 @@ pub fn finish_units(world: &mut crate::World, player: PlayerHandle, version: (u3
     let mut previous = None;
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
         let Some(row) = world.units().get_by_handle(unit) else { return };
-        if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT {
             RecordEdit::FinishFractions { legacy }.apply(world, unit);
         }
         super::step::UnitStep::for_tick(world, unit).finish_load();
@@ -232,16 +233,16 @@ pub(super) enum GoalFinish {
 impl super::step::UnitStep<'_> {
     pub(super) fn finish_goal(&mut self) -> GoalFinish {
         let Some(id) = self.key else { return GoalFinish::Done };
-        let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
+        let player = self.world.units().get(id).and_then(|u| u.rts.player);
         if let Some(owner) = player.and_then(|id| self.world.player(id)).filter(|p| p.is_computer()) {
             return GoalFinish::Computer(owner.handle());
         }
         let Some(u) = self.world.units_mut().get_mut(id) else { return GoalFinish::Done };
-        u.complex.mIsDetachedFromAI = false;
-        if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
+        u.complex.is_detached_from_ai = false;
+        if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.citizen_build_queue.is_empty() {
             return GoalFinish::Done;
         }
-        u.complex.mActiveGroup.map_or(GoalFinish::Done, GoalFinish::Leave)
+        u.complex.active_group.map_or(GoalFinish::Done, GoalFinish::Leave)
     }
 }
 
@@ -274,7 +275,7 @@ pub(super) fn town_needing_refresh(
 ) -> Option<TownHandle> {
     let lists = world.player_by_handle(player)?.lists.as_deref()?;
     let town = (*lists.towns.get(index)?)?;
-    if world.towns().get(town).and_then(|t| t.town.mPatrolGroup).is_some() {
+    if world.towns().get(town).and_then(|t| t.town.patrol_group).is_some() {
         return None;
     }
     if !adopt {
@@ -289,18 +290,18 @@ pub(super) fn town_needing_refresh(
                 .towns
                 .iter()
                 .flatten()
-                .filter_map(|&t| world.towns().get(t)?.town.mPatrolGroup)
+                .filter_map(|&t| world.towns().get(t)?.town.patrol_group)
                 .any(|id| id == group)
         {
             return false;
         }
         route.points().iter().any(|&unit| {
-            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
             hull.iter().any(|p| (p.x, p.y) == tile)
         })
     });
     let Some(group) = candidate else { return Some(town) };
-    world.towns_mut().get_mut(town).expect("live town").town.mPatrolGroup = Some(group);
+    world.towns_mut().get_mut(town).expect("live town").town.patrol_group = Some(group);
     world.patrol_groups_mut().get_mut(group).expect("live town patrol").retain();
     None
 }
@@ -351,7 +352,7 @@ impl TownRefresh {
     ) -> Option<TownHandle> {
         if remaining.is_none() {
             let pl = world.player_by_handle(player)?;
-            if matches!(self, Self::Normal) && pl.kind.mKind == super::player_kind::EeUnitsPlayerKindTag::Computer {
+            if matches!(self, Self::Normal) && pl.kind.kind == super::player_kind::EeUnitsPlayerKindTag::Computer {
                 return None;
             }
             *remaining = Some(pl.lists.as_deref().expect("live player for mLists").towns.len());
@@ -390,7 +391,7 @@ impl WonderChange {
         let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else { return };
         for unit in lists.wonders.clone() {
             if let Some(wonder) = world.units_mut().get_by_handle_mut(unit) {
-                let start = &mut wonder.complex.mCloaked;
+                let start = &mut wonder.complex.cloaked;
                 *start = change(*start);
             }
         }
@@ -399,7 +400,7 @@ impl WonderChange {
 
 /// `SetAllResources(value)`: resources 2..6.
 pub fn set_all_resources(world: &mut crate::World, player: PlayerHandle, value: i32) {
-    world.player_by_handle_mut(player).expect("resource owner").saved.mResourceCaps[2..7].fill(value);
+    world.player_by_handle_mut(player).expect("resource owner").saved.resource_caps[2..7].fill(value);
 }
 
 /// Silent results are stored immediately. Keep an owned name across
@@ -422,22 +423,22 @@ impl GameResult {
     pub(super) fn prepare_for(world: &mut crate::World, player: PlayerHandle, state: i32, local: bool) -> Option<Self> {
         let pl = world.player_by_handle(player).expect("game result player");
         let state = state as u32;
-        let announce = !local && matches!(state, 1 | 2) && pl.saved.mGameResult != state;
+        let announce = !local && matches!(state, 1 | 2) && pl.saved.game_result != state;
         if !announce {
             if state == 2 && local && world.defeat_guard.prevent_local_defeat() {
                 return None;
             }
-            world.player_by_handle_mut(player).expect("game result player").saved.mGameResult = state;
+            world.player_by_handle_mut(player).expect("game result player").saved.game_result = state;
             return None;
         }
         let announcement = {
             // Like the original name lookup, only installed slots supply names.
             let installed = world.player_id_of_addr(player).and_then(|id| world.player(id));
-            let name = installed.map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
+            let name = installed.map(|p| p.names.name.bytes_vec()).unwrap_or_default();
             if pl.is_human() {
                 name
             } else {
-                let civ = installed.map(|p| p.civilization.mName.bytes_vec()).unwrap_or_default();
+                let civ = installed.map(|p| p.civilization.name.bytes_vec()).unwrap_or_default();
                 [&civ[..], b" - (", &name[..], b")"].concat()
             }
         };
@@ -445,7 +446,7 @@ impl GameResult {
     }
 
     pub(super) fn store(self, world: &mut crate::World) {
-        world.player_by_handle_mut(self.player).expect("game result player").saved.mGameResult = self.state;
+        world.player_by_handle_mut(self.player).expect("game result player").saved.game_result = self.state;
     }
 }
 
@@ -544,10 +545,10 @@ fn restore_epochs(
     let id = crate::tech::nodes::active_tree(world, player)?;
     let tree = crate::tech::nodes::BoundTree::resolve(world, id)?;
     let fields = world.tech_mut().tree_fields_mut(id);
-    fields.mStartEpoch = start;
-    fields.mEndEpoch = end;
-    fields.mCurrentEpoch = start;
-    Some((tree, fields.mPlayer))
+    fields.start_epoch = start;
+    fields.end_epoch = end;
+    fields.current_epoch = start;
+    Some((tree, fields.player))
 }
 
 /// Only these operations can reenter the simulation during editor reload.
@@ -606,26 +607,25 @@ impl TechTreeReload {
     fn capture(&mut self, world: &crate::World) {
         // The range belongs to this allocation, even if a different player
         // currently occupies its slot and supplies the serialized tree.
-        let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) else { return };
+        let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.technologies) else { return };
         let store = world.tech();
         let fields = store.tree_fields(tree);
-        self.epoch_range = (fields.mStartEpoch, fields.mEndEpoch);
+        self.epoch_range = (fields.start_epoch, fields.end_epoch);
     }
 
     pub fn advance(&mut self, world: &mut crate::World) -> ReloadWork {
         use crate::tech::nodes::{active_tree, load_player_tree_in, save_player_tree_in};
-        use crate::units::player_save::SaveCtx;
-        use ee_base::fs::FileHandle;
+        use ee_base::fs::GameFile;
         match self.step {
             ReloadStep::Capture => {
                 self.capture(world);
                 if let Some(tree) = active_tree(world, self.player) {
                     // Editor reload ignores the save status, and still resets
                     // the database before testing the result of the load.
-                    FileHandle::lend_memory(&mut self.file, |file| save_player_tree_in(world, tree, SaveCtx::of(file)));
+                    save_player_tree_in(world, tree, GameFile::of_memory(&mut self.file));
                 }
                 super::player_units::share_bonus_in(world, true);
-                if let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) {
+                if let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.technologies) {
                     return ReloadWork::Copy(tree);
                 }
             }
@@ -633,9 +633,12 @@ impl TechTreeReload {
             ReloadStep::Load => {
                 let _ = self.file.state_mut().set_position(0, 0);
                 if let Some(tree) = active_tree(world, self.player) {
-                    let result = FileHandle::lend_memory(&mut self.file, |file| {
-                        load_player_tree_in(world, tree, SaveCtx::of(file), crate::save_versions::CURRENT)
-                    });
+                    let result = load_player_tree_in(
+                        world,
+                        tree,
+                        GameFile::of_memory(&mut self.file),
+                        crate::save_versions::CURRENT,
+                    );
                     if result != 0 {
                         return ReloadWork::Apply(None);
                     }
@@ -705,21 +708,21 @@ pub trait CloakHost {
 
 impl CloakHost for crate::world::unit::Units {
     fn change_cloakable(&mut self, unit: UnitHandle, value: bool) -> bool {
-        let Some(u) = self.get_by_handle_mut(unit).filter(|u| u.complex.mIsCloakable != value) else {
+        let Some(u) = self.get_by_handle_mut(unit).filter(|u| u.complex.is_cloakable != value) else {
             return false;
         };
-        u.complex.mIsCloakable = value;
+        u.complex.is_cloakable = value;
         true
     }
     fn change_cloaked(&mut self, unit: UnitHandle, value: bool) -> bool {
-        let Some(u) = self.get_by_handle_mut(unit).filter(|u| u.complex.mIsCloaked != value) else {
+        let Some(u) = self.get_by_handle_mut(unit).filter(|u| u.complex.is_cloaked != value) else {
             return false;
         };
-        u.complex.mIsCloaked = value;
+        u.complex.is_cloaked = value;
         true
     }
     fn next_part(&mut self, unit: UnitHandle) -> Option<UnitHandle> {
-        self.key_of(self.get_by_handle(unit)?.complex.mNextPart?)
+        self.key_of(self.get_by_handle(unit)?.complex.next_part?)
     }
 }
 
@@ -758,7 +761,7 @@ impl CloakChange {
     pub fn apply_to_complex(self, world: &mut crate::World, source: impl UnitHandleKey) {
         let units = world.units_mut();
         let Some(complex) =
-            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.key_of(id))
+            units.get_by_handle(source).and_then(|u| u.unit.complex_unit).and_then(|id| units.key_of(id))
         else {
             return;
         };
@@ -781,9 +784,9 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: Un
         CloakChange::Cloaked(false).apply_in(units, target);
     }
     if let Some(unit) = units.get_by_handle_mut(target) {
-        unit.complex.mCamouflageTimer = timer.unwrap_or(0);
+        unit.complex.camouflage_timer = timer.unwrap_or(0);
         if timer.is_none() {
-            unit.complex.mU32C = 0;
+            unit.complex.u32c = 0;
         }
     }
 }
@@ -817,12 +820,12 @@ pub fn leaked_units(w: &crate::World) -> Vec<LeakedUnit> {
         .filter(|(_, entry)| entry.pooled)
         .map(|(_, entry)| {
             let unit = &entry.unit;
-            let class = unit.unit.mUnitClass.and_then(|id| w.class(id));
+            let class = unit.unit.unit_class.and_then(|id| w.class(id));
             LeakedUnit {
-                tile: [unit.rts.mTileX, unit.rts.mTileY],
-                id: unit.rts.mUnitID,
-                command: crate::units::script::command_kind(w, unit.complex.mCommand),
-                growth: unit.complex.mGrowth,
+                tile: [unit.rts.tile_x, unit.rts.tile_y],
+                id: unit.rts.unit_id,
+                command: crate::units::script::command_kind(w, unit.complex.command),
+                growth: unit.complex.growth,
                 class_name: class.map(|c| c.name_str().to_owned()).unwrap_or_default(),
             }
         })
@@ -835,7 +838,7 @@ pub fn leaked_units(w: &crate::World) -> Vec<LeakedUnit> {
 /// cannot call unit teardown, so the roster and holder change together.
 pub(super) fn add_to_repatrol(world: &mut crate::World, unit: UnitHandle) {
     let Some(id) = world.units().id_of_handle(unit) else { return };
-    let Some(owner) = world.units().get(id).and_then(|u| u.rts.mPlayer) else { return };
+    let Some(owner) = world.units().get(id).and_then(|u| u.rts.player) else { return };
     // while a game loads, the owner is only staged for its slot
     let player = world.player_key(owner);
     let Some(lists) = world.player_by_handle_mut(player).and_then(|pl| pl.lists.as_deref_mut()) else { return };
@@ -862,29 +865,21 @@ pub fn set_player_color(
 /// `EEAddDeadUnitStatistic`: the statistics series a dead unit counts in (14 a citizen, 15 a hero, 13 another moving
 /// unit that is not a shot; 0 none: a resource, an ambient object, an animal, a path point) from its class's category,
 /// family and type and its upgrade's maximum velocity.
-pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_velocity: f32) -> i32 {
-    const AMBIENT: u64 = 0;
-    const RESOURCE: u64 = 1;
-    const LAND_CITIZEN: u64 = 6;
-    const PROJECTILE: u64 = 9;
-    const BOMB: u64 = 0xb;
-    const MISSILE: u64 = 0xc;
-    const TORPEDO: u64 = 0x14;
-    const NAVAL_CITIZEN: u64 = 0x16;
+pub fn dead_unit_statistic(category: EEUnitCategory, family: u64, unit_type: u64, max_velocity: f32) -> i32 {
+    use EEUnitCategory as C;
     const FAMILY_HERO: u64 = 8;
     const FAMILY_ANIMAL: u64 = 0x11;
     const TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-    if category == RESOURCE || category == AMBIENT || family == FAMILY_ANIMAL || unit_type == TYPE_PATH_POINT {
+    if family == FAMILY_ANIMAL || unit_type == TYPE_PATH_POINT {
         return 0;
     }
-    if category == LAND_CITIZEN || category == NAVAL_CITIZEN {
-        14
-    } else if family == FAMILY_HERO {
-        15
-    } else if ![PROJECTILE, MISSILE, BOMB, TORPEDO].contains(&category) && max_velocity > 0.0 {
-        13
-    } else {
-        0
+    match category {
+        C::kUnitCategoryResource | C::kUnitCategoryAmbient => 0,
+        C::kUnitCategoryLandCitizen | C::kUnitCategoryNavalCitizen => 14,
+        _ if family == FAMILY_HERO => 15,
+        C::kUnitCategoryProjectile | C::kUnitCategoryMissile | C::kUnitCategoryBomb | C::kUnitCategoryTorpedo => 0,
+        _ if max_velocity > 0.0 => 13,
+        _ => 0,
     }
 }
 
@@ -896,7 +891,7 @@ pub(super) fn death_series(world: &crate::World, unit: UnitHandle) -> i32 {
         return 0;
     }
     let Some(c) = u.class_in(world) else { return 0 };
-    let velocity = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
+    let velocity = u.stats().map_or(0.0, |s| s.upgrade().fields.max_velocity);
     dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
 }
 
@@ -906,7 +901,7 @@ pub fn wonder_time(world: &crate::World, player: PlayerHandle, index: usize) -> 
         .and_then(|p| p.lists.as_deref())
         .and_then(|lists| lists.wonders.get(index))
         .and_then(|&wonder| world.units().get_by_handle(wonder))
-        .map_or(0, |u| u.complex.mCloaked as i32)
+        .map_or(0, |u| u.complex.cloaked as i32)
 }
 
 mod clearance {
@@ -939,13 +934,13 @@ mod clearance {
         fn footprint(&mut self, building: UnitHandle) -> Option<Footprint> {
             let (unit, class) = rec::unit_and_class_in(self, building)?;
             let class = class?;
-            let kind = class.fields.mUnitType;
+            let kind = class.fields.unit_type;
             if class.fields.has_role(ee_data::unit_roles::Role::LeavesUnitsInFootprint)
                 || crate::app::unit_sets::contains_in(self, SET_NO_FOOTPRINT as usize, kind)
             {
                 return None;
             }
-            Some(Footprint { x: unit.rts.mTileX, y: unit.rts.mTileY, size: class.fields.mTileSize })
+            Some(Footprint { x: unit.rts.tile_x, y: unit.rts.tile_y, size: class.fields.tile_size })
         }
         fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
             let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
@@ -953,8 +948,8 @@ mod clearance {
             if handle == building {
                 return None;
             }
-            let fields = &unit.unit.mUnitClass.and_then(|cid| self.class(cid)).expect("a unit has a class").fields;
-            crate::units::uu_reads::is_unit_movable(unit.unit.mHitPoints.into(), fields).then_some(handle)
+            let fields = &unit.unit.unit_class.and_then(|cid| self.class(cid)).expect("a unit has a class").fields;
+            crate::units::uu_reads::is_unit_movable(unit.unit.hit_points.into(), fields).then_some(handle)
         }
         fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<UnitHandle>) {
             crate::units::uu_note::units_in_rectangle_in(&mut crate::units::uu_cases::View(self), bounds, units);
@@ -1023,27 +1018,27 @@ mod clearance {
 
         let mut world = crate::World::new();
         let mut building_class = UnitClass::new();
-        building_class.fields.mTileSize = 1;
+        building_class.fields.tile_size = 1;
         world.unit_classes_mut().insert(ClassId::new(1), building_class);
         let mut mobile_class = UnitClass::new();
-        mobile_class.fields.mCategory = 6;
-        mobile_class.fields.mDomains = 1;
+        mobile_class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+        mobile_class.fields.domains = crate::unit_ids::Domains::AIR;
         world.unit_classes_mut().insert(ClassId::new(2), mobile_class);
         let mut building = Box::new(Unit::new(true));
-        building.unit.mUnitClass = Some(ClassId::new(1));
-        building.rts.mTileX = 3;
-        building.rts.mTileY = 3;
+        building.unit.unit_class = Some(ClassId::new(1));
+        building.rts.tile_x = 3;
+        building.rts.tile_y = 3;
         let (_, building) = world.units_mut().insert(building, true);
         let mut mobile = Box::new(Unit::new(true));
-        mobile.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        mobile.unit.mUnitClass = Some(ClassId::new(2));
-        mobile.unit.mHitPoints = 1;
+        mobile.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mobile.unit.unit_class = Some(ClassId::new(2));
+        mobile.unit.hit_points = 1;
         mobile.physical_model.location.m[2][3] = 9.;
         let (id, occupant) = world.units_mut().insert(mobile, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
 
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 8;
+        map.rts.size = 8;
         map.reserve_tiles(3);
         map.reset_grid(64);
         map.terrain.create_flat_mesh(4, 4);
@@ -1051,8 +1046,8 @@ mod clearance {
             let (index, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 3, Some(index));
         }
-        map.tile_mut(3, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(occupant).unwrap());
-        map.tile_mut(2, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(building).unwrap());
+        map.tile_mut(3, 3).unwrap().add_unit_raw(occupant);
+        map.tile_mut(2, 3).unwrap().add_unit_raw(building);
         for x in 4..=5 {
             for y in 3..=4 {
                 map.terrain.set_z(x, y, 2.);
@@ -1063,7 +1058,7 @@ mod clearance {
         let step = &mut crate::units::step::UnitStep::new(&mut world, building, false);
         let mut pass = BuildingClearance::default();
         let movement = pass.advance(step).unwrap();
-        assert_eq!(movement.unit.raw_u64(), occupant);
+        assert_eq!(movement.unit, occupant);
         assert!(movement.idle);
         let matrix = movement.matrix.unwrap();
         assert_eq!([matrix[0][3], matrix[1][3], matrix[2][3]], [4.5, 3.5, 2.]);

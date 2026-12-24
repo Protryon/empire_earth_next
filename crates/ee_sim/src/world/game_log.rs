@@ -3,6 +3,7 @@
 //! sample, so neither a counter nor a line can wait for the file.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{mpsc, OnceLock};
@@ -250,9 +251,9 @@ impl GameLog {
         let Some(cx) = u.complex_unit_in(world) else { return };
         let attacker = cx
             .complex_fields()
-            .mLastAttacker
+            .last_attacker
             .and_then(|a| world.units().get(a))
-            .and_then(|a| a.rts.mPlayer)
+            .and_then(|a| a.rts.player)
             .and_then(|p| world.player(p));
         let by = match attacker {
             Some(p) if p.raw_id() != 0 => usize::from(!p.is_human()),
@@ -271,16 +272,18 @@ impl GameLog {
 }
 
 // ee/EEUnitClassIDs.h
-const EE_GAME_LOG_CATEGORY_AMBIENT: u64 = 0;
-pub const EE_GAME_LOG_CATEGORY_RESOURCE: u64 = 1;
-const EE_GAME_LOG_CATEGORY_PROJECTILE: u64 = 9;
-pub const EE_GAME_LOG_CATEGORY_LAND_CITIZEN: u64 = 6;
-pub const EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-const EE_GAME_LOG_BUILDINGS: [u64; 6] = [0x15, 0x18, 0x19, 0x1d, 0x1e, 0x20];
+const EE_GAME_LOG_BUILDINGS: [EEUnitCategory; 6] = [
+    EEUnitCategory::kUnitCategoryNavalBuilding,
+    EEUnitCategory::kUnitCategoryMiningBuilding,
+    EEUnitCategory::kUnitCategoryGate,
+    EEUnitCategory::kUnitCategoryFortress,
+    EEUnitCategory::kUnitCategoryBuildingPriest,
+    EEUnitCategory::kUnitCategorySpaceBuilding,
+];
 /// The unit kinds the samples count.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Kind {
-    pub category: u64,
+    pub category: EEUnitCategory,
     pub land_building: bool,
 }
 
@@ -292,13 +295,15 @@ impl Kind {
         self.land_building || EE_GAME_LOG_BUILDINGS.contains(&self.category)
     }
     pub fn citizen(self) -> bool {
-        matches!(self.category, EE_GAME_LOG_CATEGORY_LAND_CITIZEN | EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN)
+        matches!(self.category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
     }
     /// a unit of the player's (not an AI path point, a resource or a shot)
     pub fn counted(self) -> bool {
         !matches!(
             self.category,
-            EE_GAME_LOG_CATEGORY_AMBIENT | EE_GAME_LOG_CATEGORY_RESOURCE | EE_GAME_LOG_CATEGORY_PROJECTILE
+            EEUnitCategory::kUnitCategoryAmbient
+                | EEUnitCategory::kUnitCategoryResource
+                | EEUnitCategory::kUnitCategoryProjectile
         )
     }
 }
@@ -368,9 +373,9 @@ mod tests {
         let world = crate::World::new();
         let log = &world.shared.log;
         let mut one = Player::new();
-        one.rts.mPlayerID = 1;
+        one.rts.player_id = 1;
         let mut two = Player::new();
-        two.rts.mPlayerID = 2;
+        two.rts.player_id = 2;
         let ai = &world.ai_session.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
         let records = log.connect().unwrap();
@@ -396,28 +401,28 @@ mod tests {
     fn loss_resolves_attacker_in_supplying_world_before_removal() {
         let mut w = crate::World::new();
         let mut owner = Box::new(Player::new());
-        owner.rts.mPlayerID = 1;
+        owner.rts.player_id = 1;
         let handle = w.name_player(&mut owner);
         w.set_player(PlayerId::new(1).unwrap(), owner);
         let mut killer = Box::new(Player::new_computer());
-        killer.rts.mPlayerID = 2;
+        killer.rts.player_id = 2;
         let k = PlayerId::new(2).unwrap();
         w.set_player(k, killer);
         let mut enemy = Box::new(Unit::new(true));
-        enemy.rts.mPlayer = Some(k);
+        enemy.rts.player = Some(k);
         let (attacker, _) = w.units_mut().insert(enemy, false);
         let mut class = UnitClass::new();
-        class.fields.mCategory = 6;
+        class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
         w.unit_classes_mut().insert(ClassId::new(0), class);
         let mut victim = Box::new(Unit::new(true));
-        victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        victim.unit.mUnitClass = Some(ClassId::new(0));
-        victim.complex.mLastAttacker = Some(attacker);
-        let (id, unit) = w.units_mut().insert_unit(victim, false);
-        w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        victim.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        victim.unit.unit_class = Some(ClassId::new(0));
+        victim.complex.last_attacker = Some(attacker);
+        let (id, unit) = w.units_mut().insert(victim, false);
+        w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         w.shared.log.open.store(true, Ordering::SeqCst);
         w.shared.log.unit_lost(&w, Some(handle), unit);
-        w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
+        w.units_mut().get_mut(id).unwrap().complex.last_attacker = None;
         w.shared.log.unit_lost(&w, Some(handle), unit);
         let writer = &w.shared.log;
         let sample = writer.take(1);

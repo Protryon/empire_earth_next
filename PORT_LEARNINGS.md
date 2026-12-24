@@ -49060,3 +49060,128 @@ first, its stack walk can fault again before ASan can resolve the original acces
   (`ee_sim::netmsg::bodies`, `named.rs`).
 - **An order's sender is not always the one who wants it.** Before a check reads the sender, list every place that sends
   the message, the simulation's outputs as well as the interface (`Output::ProposeReplant` is the only one that does).
+
+## A deleted constant left its `#[cfg(test)]` on the next item (2026-12-24)
+
+- **Seen:** a script removed copied constants. In eight files the attribute above one of them stayed and moved to the
+  next constant or function. Where it was `#[cfg(test)]`, the build failed; `#[cfg(not(test))]` on a test module would
+  have removed the tests without a word.
+- **Fix:** put the attributes back by hand. A search of `git diff -U3` for an attribute followed by a removed line finds
+  them.
+- **When a script deletes or inserts an item,** treat the attributes and the doc comment above it as part of it, and
+  compare the number of tests before and after.
+
+## A building check that failed only on a release image: the driver never knew the window's size (2026-12-24)
+
+- **Seen:** `fixture_game.py --build` placed the house by its hot key, but "no barracks placed by its click". The same
+  check had passed on other commits, so the newest change was the suspect.
+- **Cause:** the driver scales its clicks by `g.state().get('window') or (1024, 768)`, and `state()` had no `window`.
+  A test-profile build is always windowed, 1024x768 on a 1280x960 screen, so the fallback fitted. A plain release build
+  runs full screen: the click at (493, 673) hit open ground, and the button was at (616, 842).
+- **Fix:** `state()` reads the fixture's `window` line; the self test's fixture case checks it.
+- **How it was told apart from the change:** the same image, run with the old driver and then with the fixed one.
+  Before comparing two live runs, compare their `GX: presenting ... frames into a ... window` lines as well.
+
+## Rewriting 700 calls by the compiler's messages: what looked done and was not (2026-12-24)
+
+- **Seen:** `Units::insert` gave a number, and `insert_unit` beside it the handle. One function was left, and a script
+  rewrote its callers from rustc's JSON messages, round after round, in about 290 files.
+- **A killed compiler looks like a clean tree.** It writes no error message, so a script that counts errors reads
+  zero. Look at the `build-finished` line too: no line, or no success without an error, means the compile has to run
+  again.
+- **One round does not show every place.** rustc names one element of an array at a time, and it checks a crate only
+  when the crates below it compile.
+- **`cargo check --workspace --all-targets` does not compile every test.** `ee_game` turns on `ee_sim`'s `test-world`
+  for the whole workspace, so a test under `cfg(not(feature = "test-world"))` is left out and its error shows only when
+  `ee_sim`'s own tests are built. Check `-p ee_sim --all-targets --features ee_sim/test-rng` as well.
+- **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
+  changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.
+
+## The mouse stood still in live runs: the test driver held the World over a file (2026-12-23)
+
+- **Seen:** under Xvfb the drawn pointer sometimes stopped for 0.3 to 0.7 s, in bursts, also in the main menu.
+- **Why:** the fixture's poll thread wrote and renamed `ui-state.txt` while it had the World. The UI thread takes the World
+  before every input event. On a busy disk a rename takes that long. A stack of all threads during a stall showed it.
+- **Fix:** the poll reads its command before it takes the World, and writes the state after. A player's game has no
+  such thread.
+- **Not every late event is a stall.** The time of a line in `game.log` is the time of a disk write, too. Judge by the
+  picture, and take the threads' stacks during a stall before naming a lock (`tools/harness/mouse_stalls.py`).
+
+## Two network tests that compiled and had never run since (2026-12-24)
+
+- **Seen:** the network messages became values, where a number 0 had been "no message". Every crate compiled and the number
+  of tests was the same. The first real run, a day later, failed two tests of `ee_net` and two of the editor.
+- **Why:** the conversion of the tests made real messages of the zeros. The queues' replay passed one where the original
+  passed NULL, and a test server's keep-alives (all 0) woke the joining client before each new try. The editor's tests
+  read a log by position, behind the entry of a lock that was gone.
+- **Fix:** 0 is no message in both tests again, and the log is read from its new first entry. The game's code was right.
+- **A count of tests says nothing about their result.** Run the tests of every crate a slice changes, with their results
+  in the report, before the next slice builds on it.
+- **When a type loses its "none",** look for every 0 in the tests' own hosts and records, not only in the code.
+
+## The click that brings the game back acted in the middle of the view (2026-12-24)
+
+- **Seen:** back in the window after Alt+Tab, with units selected, a right click sent them to the middle of the view.
+- **Why:** the original had the mouse for itself (DirectInput, exclusive). When the focus came or went no place of the
+  pointer was known, so it was put in the middle. Our window has the system's pointer in between: the player sees it
+  and clicks with it. The game's own pointer moves by raw motion only and never learned that place.
+- **Fix:** the focus event brings the pointer's last place in the window (`plat_winit/mouse.rs`), and the game's pointer
+  goes on from there. The system can tell the place after the focus (X11 with the focus, macOS with the click), so the
+  first motion and a click within half a second of the focus bring it again (`Event::PointerPlaced`). The middle is left
+  for a pointer that is nowhere in the window. When the focus goes, the pointer stays.
+- **What the middle did besides:** it stopped the scrolling at the window's edge. A suspended mouse does that now, and
+  it also holds no button any more, so a drag ends when the focus goes.
+- `tools/harness/focus_click.py` checks it with real X11 events. Not tried: Windows and macOS.
+
+## A number written as the wrong name in a test (2026-12-24)
+
+- **Seen:** the units' category became an enum in 774 hunks. Two tests that said `(7, 6.)` then said "airplane", and 7
+  is the helicopter: they failed. A third had a 5 (land) written as the airplane and still passed, because it only
+  compares a record with itself.
+- **Fix:** the right names. A script then read the whole diff: in each hunk, the numbers of the new names must be the
+  old numbers (constants looked up in the old tree), in the same order. It cleared 761 hunks and left 13 to read.
+- **A test that passes does not show that its numbers were converted rightly.** Run such a comparison after every
+  change of numbers to names.
+
+## Powers aimed at a unit were never cast (2026-12-24)
+
+- **Seen:** a game that lets every caster use its power (EE-SIM, `sim_oracle.py crossings`). The order was accepted, the
+  caster walked into range and turned to its target, and then went idle with all its power.
+- **Which:** fire, plague, nano virus, shield battery, time warp, logic bomb, SAS bomb, conscription, and the special
+  attacks (the capital ship's weapon, flaming arrows, the pilum). For people and computer players alike.
+- **Why:** the caster's script asks `CalamityTargetStillValid` right before `CastCalamity`. The original called the base
+  class there by name (`theClass->EECalamityClass::CanCastAt(..., NULL)`): the caster lives and has the power, the
+  order's tile is in sight and not protected. d617a079e6 (18 November) folded the three base classes into
+  `EECalamityClass`, whose `CanCastAt` then ran the rule of the class's kind. The call by name still compiled, but it
+  meant something else: "is NULL a good target?", and the answer was always no.
+- **Fix:** `Cast::of_any_class` asks the common part only. The order is still checked with its target.
+- **What the original does not ask at that moment:** the target. One that died, left the map or cloaked is caught just
+  before (`EnemyUnitDestroyed`); one that is gone from the world by the cast itself. One that changed its owner or walked
+  off the order's tile is hit. The port does the same.
+- **When classes are folded, look for calls that name a base** (`object->Base::Method()`). They asked for the base on
+  purpose, and no compiler reports them.
+- **No comparison game showed it,** because the same mistake was in both programs and no computer player used such a power.
+  The usual games (seeds 2-4, late 3 and 5) are the same to the end with the fix. "Accepted" is not "done": check that
+  the power fell and the target felt it.
+- **Checked in EE-SIM:** both players cast each of them on a unit but two, flaming arrows (it needs a civilization's
+  power) and the pilum (gone from the Dark Age on). Neither was reached.
+- **A volcano with soldiers on its site is cast before and after the fix:** units that can move do not block the site. The
+  original's last question does not ask for a free site at all, and now neither does ours. That matters only when a
+  building was put there after the order; no game has shown that case.
+
+## A square without ground under every rally flag (2026-12-24)
+
+- **Seen:** the tile under a building's rally flag looked as if its ground were not drawn. The ground was there: an
+  opaque plate of one colour (179, 197, 230) lay on it.
+- **Cause:** the ring that turns on the ground around the flag is a part of the flag's model with its own material, and
+  its texture is transparent but for the ring. dd3be00db0 (2026-12-22) moved the lookup of such parts from an effect's
+  creation to its drawing. The simulation's hosts got the new answer (`orbital_model`), the host of the drawing passes
+  (`DrawQueuedHost`) did not. The trait answered "no model" for it, so the part got no texture and did not turn.
+- **The same fault** left the rings of the priest tower's swirl without their texture (by its row and model; not
+  photographed) and stopped the parts of the hurricane, the anti-matter storm and the plague's animals.
+- **A default in a trait hides the host that forgot to answer.** `orbital_model` has none any more. The other answers
+  that a drawing pass needs have one only in the tests.
+- **The effects' own tests passed all the time:** their host also said "no model". The new tests draw through the
+  real `DrawQueuedHost`.
+- **In a scripted click test** the first click after a picture gets lost when the picture's pointer was parked over an
+  open panel. Click twice, or place the pointer again, before you call it a fault of the game.

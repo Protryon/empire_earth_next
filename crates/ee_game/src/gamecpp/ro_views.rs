@@ -8,6 +8,7 @@
 
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::renderer::scene_state::ShadingSource;
+use ee_sim::unit_ids::EEUnitCategory;
 
 use ee_base::math::types::GeRectangle;
 use ee_render::gfx::lighting::EeGfxLighting;
@@ -31,8 +32,6 @@ use ee_render::renderer::system::System;
 const GU_UNIT_PANEL_RIGHT: f32 = 0.17;
 const GU_PANEL_TOP: f32 = 0.716_666_64;
 const GU_RIGHT_PANEL_LEFT: f32 = 0.8275;
-/// `kUnitCategorySubmergedNaval`: no ground shadow.
-const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 // ---- EEROUserInterface
 
@@ -50,7 +49,7 @@ pub fn ui_frame_starting(
         && (super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
             || super::records::with_player(
                 crate::gamecpp::map::local(sim_world),
-                |p| p.objects.mSelectedViewedUnit,
+                |p| p.objects.selected_viewed_unit,
                 sim_world,
             )
             .is_some());
@@ -63,8 +62,8 @@ pub fn ui_scene_starting(g: &mut System, s: &Snapshot, camera: &ee_render::camer
     if camera.free() || s.cinematic {
         return;
     }
-    let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32 as f32;
-    let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as u32 as f32;
+    let width = (super::records::with_settings(|s| s.game_window_width) as i64) as u32 as f32;
+    let height = (super::records::with_settings(|s| s.game_window_height) as i64) as u32 as f32;
     let mut rectangle = GeRectangle {
         left: width * GU_RIGHT_PANEL_LEFT,
         top: height * GU_PANEL_TOP,
@@ -176,7 +175,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
     for pair in frame.unit_maps[Layer::Shadow as usize].iter() {
         let Some(list_u) = frame.unit(pair.slot) else { continue };
         let u = &list_u.head;
-        if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
+        if u.category == EEUnitCategory::kUnitCategorySubmergedNaval || !(u.shadow_scale > 0.0) {
             continue;
         }
         let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
@@ -186,7 +185,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
             transformation: u.transformation,
             model: ee_render::gfx::raster::EeGfxModel::loaded(object.shadow_model()),
             texture: ee_render::gfx::raster::EeGfxTexture::loaded(object.shadow_texture()),
-            category: u.category as i32,
+            category: u.category,
             shadow_scale: u.shadow_scale,
             ground_z: u.ground_z,
             scale: u.scale,
@@ -201,16 +200,16 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
-    owner: &crate::sim_world::WorldCell,
+    lists: &mut super::ro_lists::FrameLists,
     s: &Snapshot,
     graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
 ) {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
-    let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
+    let draw = super::global_objects::with_settings(|p| p.display_shadows);
     if draw {
-        gs_lists(&owner.frame_lists.lock().view(Some(graphics)), &mut shadows, &mut units);
+        gs_lists(&lists.view(Some(graphics)), &mut shadows, &mut units);
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -231,9 +230,9 @@ pub fn ground_shadows_render_scene(
 
 fn te_media() -> EeGfxTerrainMedia {
     EeGfxTerrainMedia {
-        mip_levels_to_drop: super::global_objects::with_settings(|p| p.mMIPLevelsToDrop as u32),
-        trilinear: super::global_objects::with_settings(|p| p.mTrilinearFilter),
-        draw_clouds: super::global_objects::with_settings(|p| p.mDisplayClouds),
+        mip_levels_to_drop: super::global_objects::with_settings(|p| p.mip_levels_to_drop as u32),
+        trilinear: super::global_objects::with_settings(|p| p.trilinear_filter),
+        draw_clouds: super::global_objects::with_settings(|p| p.display_clouds),
     }
 }
 
@@ -256,8 +255,8 @@ pub fn terrain_frame_starting(
     let dimensions = super::map::rts(map, sim_world);
     let frame = EeGfxTerrainFrame {
         time_of_day,
-        size: dimensions.mSize,
-        width: dimensions.mL195614,
+        size: dimensions.size,
+        width: dimensions.l195614,
         space_map: super::map::terrain_in(sim_world).is_space_map(),
         cloud_offset,
         media: te_media(),
@@ -272,10 +271,10 @@ pub fn terrain_frame_starting(
         environment.fog = [out.fog.red, out.fog.green, out.fog.blue];
         environment.env.cloud_offset = out.cloud_offset;
         super::render_object::terrain_setup(g, owner, camera, sim_world);
-        let all_seen = super::records::player_rts(current, sim_world).mSeesAll || camera.free();
+        let all_seen = super::records::player_rts(current, sim_world).sees_all || camera.free();
         let live = sim_world.map_by_handle(map).expect("frame map");
         owner.terrain_views.write(map).update_fog_of_war(&live.terrain, all_seen);
-        live.tile_runs.as_slice().iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect()
+        live.tile_runs.as_slice().iter().map(|r| [r.start_x, r.start_y, r.end_x, r.end_y]).collect()
     };
     sn_take_terrain(s, map, sim_world);
     #[cfg(not(test))]
@@ -383,14 +382,12 @@ fn te_terrain_frame(
         .collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
     let brush = s.brush.map(|tiles| (tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
-    let highlights: Vec<_> =
-        brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
+    let highlights: Vec<_> = brush.into_iter().chain(s.colored.iter().map(|c| (c.rect, c.color, c.opacity))).collect();
     let grid_runs = &s.grid_runs;
-    let grid_mode = crate::rts::render_objects::grid_mode() != 0;
     let grid_phase = g.renderer().game_scene().clocks.grid_phase;
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
-        super::global_objects::with_settings(|p| p.mTextureFiltering) as u32,
+        super::global_objects::with_settings(|p| p.texture_filtering) as u32,
     );
     {
         let r = g.renderer();
@@ -443,7 +440,7 @@ fn te_terrain_frame(
                         terrain.is_valid_tile(x, y)
                     }));
                 }
-                if grid_mode {
+                if s.grid_mode != 0 {
                     let start = draw.grid_corners.len() as u32;
                     draw.grid_corners.extend(grid_corners(bounds, visible));
                     let end = draw.grid_corners.len() as u32;
@@ -530,16 +527,16 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
-pub fn te_place_terrain(g: &mut System, owner: &crate::sim_world::WorldCell) {
+pub fn te_place_terrain(g: &mut System, lists: &super::ro_lists::FrameLists) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog(g.renderer());
-    let lines = owner.frame_lists.lock().lines.clone();
     let r = g.renderer();
     {
         // (the lines' texture at the frame it shows: the area-effect texture's one)
-        let resolved: Vec<_> = lines
+        let resolved: Vec<_> = lists
+            .lines
             .iter()
             .map(|line| {
                 let tex = line
@@ -625,10 +622,19 @@ pub struct Snapshot {
     brush: Option<[i32; 4]>,
     /// the map's tile runs as of the frame (four longs each)
     grid_runs: Vec<[i32; 4]>,
+    /// EEROTerrain's `mGridMode`: 0 without the terrain's grid. It stays from frame to frame, until a request steps it.
+    grid_mode: i32,
     /// `gUnitPanelActive`: the current player has a selection or a viewed unit, so the unit panel is shown
     pub(crate) unit_panel: bool,
     /// the HUD is in its cinematic mode
     cinematic: bool,
+}
+
+impl Snapshot {
+    /// The grid's mode one step forwards or backwards through 0..17, wrapping around.
+    pub(crate) fn step_grid(&mut self, backwards: bool) {
+        self.grid_mode = ee_render::gfx::terrain::grid_mode_step(self.grid_mode, backwards);
+    }
 }
 
 /// `gOrthographicView`.
@@ -641,12 +647,12 @@ fn orthographic() -> bool {
 /// render phase reads them after the world's lock is released.
 pub fn take_render_snapshot(g: &mut System, s: &mut Snapshot, sim_world: &ee_sim::World) {
     let rts = &sim_world.rts_record;
-    let camera = SceneCamera { transformation: rts.mTransformation, yaw: rts.mCameraYaw, pitch: rts.mCameraPitch };
+    let camera = SceneCamera { transformation: rts.transformation, yaw: rts.camera_yaw, pitch: rts.camera_pitch };
     scene_in(g, |scene| scene.camera = camera);
     let fields = &sim_world.world_record;
-    let map = rts.mMap;
-    s.in_cinematic = fields.mInCinematic;
-    s.collision_spheres = fields.mShowCollisionSpheres;
+    let map = rts.map;
+    s.in_cinematic = fields.in_cinematic;
+    s.collision_spheres = fields.show_collision_spheres;
     s.map = map;
     if map.is_none() {
         s.space_map = false;

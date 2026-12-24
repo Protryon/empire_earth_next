@@ -18,12 +18,12 @@ fn a_clear_leaves_one_zero_point_per_series_and_12_to_16_keep_their_history() {
 #[test]
 fn set_replaces_the_last_point_unless_the_series_keeps_its_history() {
     let mut s = EeUnitsPlayerStats::default();
-    s.set(3, 7, 100, 0);
-    s.set(3, 5, 200, 0);
+    s.set(3, 7, 100, Recording::On);
+    s.set(3, 5, 200, Recording::On);
     assert_eq!(s.series[3].points, vec![p(5, 200)]);
     assert_eq!(s.max(3), 7);
-    s.set(13, 7, 100, 0);
-    s.set(13, 5, 200, 0);
+    s.set(13, 7, 100, Recording::On);
+    s.set(13, 5, 200, Recording::On);
     assert_eq!(s.series[13].points, vec![p(0, 0), p(7, 100), p(5, 200)]);
     assert_eq!(s.last(13), 5);
     assert_eq!(s.count_increases(13), 1);
@@ -32,30 +32,30 @@ fn set_replaces_the_last_point_unless_the_series_keeps_its_history() {
 #[test]
 fn the_gate_drops_a_point_while_shutting_down_or_loading_and_most_series_in_the_editor() {
     let mut s = EeUnitsPlayerStats::default();
-    s.set(3, 7, 1, EE_UNITS_STATS_SHUTDOWN);
-    s.set(3, 7, 1, EE_UNITS_STATS_LOADING);
-    s.set(3, 7, 1, EE_UNITS_STATS_EDITOR);
+    s.set(3, 7, 1, Recording::ShuttingDown);
+    s.set(3, 7, 1, Recording::Loading);
+    s.set(3, 7, 1, Recording::Editor);
     assert_eq!(s.last(3), 0);
-    s.set(19, 7, 1, EE_UNITS_STATS_EDITOR);
-    s.set(12, 8, 1, EE_UNITS_STATS_EDITOR);
+    s.set(19, 7, 1, Recording::Editor);
+    s.set(12, 8, 1, Recording::Editor);
     assert_eq!((s.last(19), s.last(12)), (7, 8));
     // a series past the 31 is ignored
-    s.set(40, 1, 1, 0);
+    s.set(40, 1, 1, Recording::On);
 }
 
 #[test]
 fn raise_and_lower_move_the_last_value_and_lower_never_below_zero() {
     let mut s = EeUnitsPlayerStats::default();
-    s.raise(0x18, 3, 10, 0);
-    s.raise(0x18, 2, 20, 0);
+    s.raise(0x18, 3, 10, Recording::On);
+    s.raise(0x18, 2, 20, Recording::On);
     assert_eq!(s.series[0x18].points, vec![p(5, 20)]);
-    s.lower(0x18, 6, 30, 0);
+    s.lower(0x18, 6, 30, Recording::On);
     assert_eq!(s.last(0x18), 5);
-    s.lower(0x18, 5, 30, 0);
+    s.lower(0x18, 5, 30, Recording::On);
     assert_eq!(s.series[0x18].points, vec![p(0, 30)]);
     assert_eq!(s.max(0x18), 5);
     // a negative amount is the C++ unsigned long's wrap
-    s.raise(1, (-1i64) as u32, 1, 0);
+    s.raise(1, (-1i64) as u32, 1, Recording::On);
     assert_eq!(s.last(1), u32::MAX);
 }
 
@@ -64,7 +64,7 @@ fn the_last_value_of_a_series_without_points_is_zero() {
     let mut s = EeUnitsPlayerStats::default();
     s.series[4].points.clear();
     assert_eq!(s.last(4), 0);
-    s.raise(4, 2, 5, 0);
+    s.raise(4, 2, 5, Recording::On);
     assert_eq!(s.series[4].points, vec![p(2, 5)]);
 }
 
@@ -101,8 +101,8 @@ use crate::units::save_prim::WordFile as File;
 #[test]
 fn a_save_loads_back_equal_with_the_history_flags_as_they_were() {
     let mut s = EeUnitsPlayerStats::default();
-    s.set(13, 4, 10, 0);
-    s.set(2, 9, 11, 0);
+    s.set(13, 4, 10, Recording::On);
+    s.set(2, 9, 11, Recording::On);
     let mut f = File::default();
     assert_eq!(save(&s, 1234, &mut f), 0);
     // the end time, 31, then per series max, flag, count, points
@@ -140,9 +140,9 @@ fn a_load_past_31_series_reads_into_a_scratch_series_and_a_short_file_stops_it()
 #[test]
 fn an_accumulated_series_copies_points_and_numbers() {
     let mut s = EeUnitsPlayerStats::default();
-    s.set(14, 3, 100, 0);
-    s.raise(14, 2, 200, 0);
-    s.lower(14, 1, 300, 0);
+    s.set(14, 3, 100, Recording::On);
+    s.raise(14, 2, 200, Recording::On);
+    s.lower(14, 1, 300, Recording::On);
     assert_eq!(s.max(14), 5);
     assert_eq!(s.last(14), 4);
     assert_eq!(s.count_increases(14), 2);
@@ -174,15 +174,15 @@ fn tribute_separates_sent_and_received_resources_and_wraps() {
 fn recording_tribute_keeps_resource_totals_even_when_series_updates_are_suppressed() {
     let mut player = crate::world::Player::new();
     let transfer = Tribute { resource: 3, amount: 30 };
-    SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 111, EE_UNITS_STATS_LOADING);
-    assert_eq!(player.saved.mTributes[6], 30);
+    SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 111, Recording::Loading);
+    assert_eq!(player.saved.tributes[6], 30);
     assert_eq!(player.stats_store.last(0x12), 0);
-    SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 142, 0);
-    assert_eq!(player.saved.mTributes[6], 60);
+    SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 142, Recording::On);
+    assert_eq!(player.saved.tributes[6], 60);
     assert_eq!(player.stats_store.last(0x12), 30);
-    SeriesChange::Set(10).record(&mut player, 0x11, 200, 0);
-    SeriesChange::Raise(2).record(&mut player, 0x11, 201, 0);
-    SeriesChange::Lower(5).record(&mut player, 0x11, 202, 0);
+    SeriesChange::Set(10).record(&mut player, 0x11, 200, Recording::On);
+    SeriesChange::Raise(2).record(&mut player, 0x11, 201, Recording::On);
+    SeriesChange::Lower(5).record(&mut player, 0x11, 202, Recording::On);
     assert_eq!(player.stats_store.last(0x11), 7);
 }
 
@@ -191,13 +191,13 @@ fn saved_group_resets_share_recording_rules_and_support_staged_players() {
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::default());
     let mut state = RecordContext { shutdown: true, loading: true, editor: true, game_screen_active: false };
-    assert_eq!(state.flags(), EE_UNITS_STATS_SHUTDOWN);
+    assert_eq!(state.recording(), Recording::ShuttingDown);
     state.saved_group_reset(&mut world, Some(player), 1);
     state.shutdown = false;
-    assert_eq!(state.flags(), EE_UNITS_STATS_LOADING);
+    assert_eq!(state.recording(), Recording::Loading);
     state.saved_group_reset(&mut world, Some(player), 2);
     state.loading = false;
-    assert_eq!(state.flags(), EE_UNITS_STATS_EDITOR);
+    assert_eq!(state.recording(), Recording::Editor);
     state.saved_group_reset(&mut world, Some(player), 3);
     state.game_screen_active = true;
     state.saved_group_reset(&mut world, Some(player), 4);

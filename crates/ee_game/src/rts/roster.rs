@@ -2,7 +2,7 @@
 //! World.
 //!
 //! The network asks while it holds its communications tick lock, and another thread can wait for that lock with the
-//! World in hand. It also asks on the thread that has the World, when the host leaves or an edict vote ends. So the
+//! World in hand. It also asks on the thread that has the World, when the host leaves. So the
 //! answers are atomics: reading them never waits and never enters the World. Every change of the world's roster goes
 //! through [`Present::edit`], which writes the mask before the World's lock is released. The send slots follow at the end of
 //! each edit ([`Present::note`]): during one they are what the last edit left, or none for a player who has just come.
@@ -18,15 +18,15 @@ pub struct Roster<'a>(&'a mut EeRtsWorldFields);
 impl Roster<'_> {
     /// The player in `slot`.
     pub fn set_player(&mut self, slot: usize, player: Option<PlayerHandle>) {
-        self.0.mPlayers[slot] = player;
+        self.0.players[slot] = player;
     }
     /// The slots in use, player zero included.
     pub fn set_count(&mut self, count: u32) {
-        self.0.mNumPlayers = count;
+        self.0.num_players = count;
     }
     pub fn clear(&mut self) {
-        self.0.mPlayers.fill(None);
-        self.0.mNumPlayers = 0;
+        self.0.players.fill(None);
+        self.0.num_players = 0;
     }
 }
 
@@ -40,7 +40,7 @@ pub struct Present {
     send_slots: [AtomicU8; SLOTS],
 }
 
-/// `mPlayers`' length.
+/// `players`' length.
 const SLOTS: usize = 17;
 
 impl Default for Present {
@@ -65,20 +65,19 @@ impl Present {
     /// Follow the players' send slots at the end of an edit.
     pub(crate) fn note(&self, world: &ee_sim::World) {
         let record = &world.rts_record;
-        for (slot, &player) in self.send_slots.iter().zip(&record.mPlayers).take(record.mNumPlayers as usize) {
-            let to = player
-                .and_then(|player| world.player_by_handle(player))
-                .map_or(NO_SEND_SLOT, |player| player.rts.mSlot);
+        for (slot, &player) in self.send_slots.iter().zip(&record.players).take(record.num_players as usize) {
+            let to =
+                player.and_then(|player| world.player_by_handle(player)).map_or(NO_SEND_SLOT, |player| player.rts.slot);
             slot.store(to, Ordering::Release);
         }
     }
 
     /// Change the roster and this mask together. The caller has the record to itself.
     pub(crate) fn edit<R>(&self, record: &mut EeRtsWorldFields, edit: impl FnOnce(&mut Roster<'_>) -> R) -> R {
-        let before = record.mPlayers;
+        let before = record.players;
         let result = edit(&mut Roster(record));
         for (slot, _) in
-            self.send_slots.iter().zip(before.iter().zip(&record.mPlayers)).filter(|(_, (old, new))| old != new)
+            self.send_slots.iter().zip(before.iter().zip(&record.players)).filter(|(_, (old, new))| old != new)
         {
             slot.store(NO_SEND_SLOT, Ordering::Release);
         }
@@ -93,6 +92,6 @@ impl Present {
 }
 
 fn mask(record: &EeRtsWorldFields) -> u32 {
-    let slots = record.mPlayers.iter().take(record.mNumPlayers as usize).enumerate();
+    let slots = record.players.iter().take(record.num_players as usize).enumerate();
     slots.fold(0, |mask, (slot, player)| mask | u32::from(player.is_some()) << slot)
 }

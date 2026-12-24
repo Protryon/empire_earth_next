@@ -8,13 +8,15 @@
 //! last one's sound.
 //!
 //! Declared difference (unreachable from the game's selections): a unit that is not its own complex unit (a NULL
-//! `mComplexUnit`, which the original dereferenced; a simple `EEUnit`, whose built flag the original read past the
+//! `complex_unit`, which the original dereferenced; a simple `EEUnit`, whose built flag the original read past the
 //! object) is skipped. Every unit of a player's list is a complex unit that is its own (`EEUnit::Init` sets it;
 //! the store's check proves it each tick).
 
 use crate::ids::PlayerHandle;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::store::{UnitView, EE_UNIT_COMPLEX_SELF};
+use crate::units::store::UnitView;
 
 /// `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
 pub const EE_UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
@@ -25,12 +27,12 @@ pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: 
     let mut added: Vec<u32> = Vec::new();
     for &id in ids {
         let Some(unit) = view.unit(id) else { continue };
-        if unit.player != player || unit.object_kind != EE_OBJECT_COMPLEX_UNIT || unit.complex != EE_UNIT_COMPLEX_SELF {
+        if unit.player != player || unit.object_kind != EE_OBJECT_COMPLEX_UNIT || !unit.complex {
             continue;
         }
-        if !added.contains(&id) && unit.built != 0 && unit.unit_type != EE_UNIT_TYPE_PATH_POINT {
+        if !added.contains(&id) && unit.built && unit.unit_type != EE_UNIT_TYPE_PATH_POINT {
             out.push(id);
-            if unit.valid != 0 {
+            if unit.valid {
                 added.push(id);
             }
         }
@@ -40,7 +42,8 @@ pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_NONE};
+    use crate::unit_ids::Domains;
+    use crate::units::store::EeUnitRecord;
     use std::collections::BTreeMap;
 
     const P: Option<PlayerHandle> = Some(PlayerHandle::fixture(0x5000));
@@ -51,17 +54,17 @@ mod tests {
             owner: id >> 24,
             player: P,
             object_kind: EE_OBJECT_COMPLEX_UNIT,
-            complex: EE_UNIT_COMPLEX_SELF,
-            valid: 1,
-            built: 1,
+            complex: true,
+            valid: true,
+            built: true,
             goal_kind: -1,
             hit_points: 10,
             tile_x: 1,
             tile_y: 2,
-            category: 3,
+            category: Some(EEUnitCategory::kUnitCategoryAirplane),
             unit_type: 40,
-            domains: 2,
-            land_building: 0,
+            domains: Domains::LAND,
+            land_building: false,
             ..Default::default()
         }
     }
@@ -88,7 +91,7 @@ mod tests {
         let mut foreign = unit(0x0200_0001);
         foreign.player = Some(PlayerHandle::fixture(0x6000));
         let mut unbuilt = unit(0x0100_0002);
-        unbuilt.built = 0;
+        unbuilt.built = false;
         let mut path_point = unit(0x0100_0003);
         path_point.unit_type = EE_UNIT_TYPE_PATH_POINT;
         let units = [foreign, unbuilt, path_point, unit(0x0100_0004)];
@@ -101,7 +104,7 @@ mod tests {
     #[test]
     fn an_invalid_unit_is_picked_at_every_id() {
         let mut invalid = unit(0x0100_0005);
-        invalid.valid = 0;
+        invalid.valid = false;
         let units = [invalid, unit(0x0100_0006)];
         assert_eq!(
             pick(&units, &[0x0100_0005, 0x0100_0006, 0x0100_0005, 0x0100_0006]),
@@ -112,7 +115,7 @@ mod tests {
     #[test]
     fn skips_units_that_are_not_their_own_complex_unit() {
         let mut none = unit(0x0100_0007);
-        none.complex = EE_UNIT_COMPLEX_NONE;
+        none.complex = false;
         let mut simple = unit(0x0100_0008);
         simple.object_kind = crate::units::kinds::EE_OBJECT_UNIT;
         let units = [none, simple];

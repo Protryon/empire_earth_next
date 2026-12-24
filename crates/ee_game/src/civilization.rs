@@ -15,12 +15,6 @@ use ee_sim::tech::civ_session::{Replay, ReplayKind};
 #[cfg(test)]
 use ee_sim::tech::civilization::UpgradeBudget;
 
-use crate::gamecpp::persistent::Pf;
-
-/// `kErrorOK`; Reapply's and ApplyDeferred's failure.
-const OK: i64 = 0;
-const CIV_FAILED: i32 = 0xd;
-
 pub use ee_sim::units::player_civ::EeGameCivFields;
 
 pub(crate) mod profile;
@@ -50,15 +44,15 @@ fn replay(
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
 pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
-    if f.mName.is_null() {
-        f.mName = ee_sim::wide_text::WideText::new();
+    if f.name.is_null() {
+        f.name = ee_sim::wide_text::WideText::new();
     }
-    f.mName.assign_str("");
-    f.mAvailablePoints = 0;
-    f.mMaxPoints = 0;
-    f.mNoPointsAdded = true;
-    f.mUnchanged = true;
-    f.mDeferredUpgrades.clear();
+    f.name.assign_str("");
+    f.available_points = 0;
+    f.max_points = 0;
+    f.no_points_added = true;
+    f.unchanged = true;
+    f.deferred_upgrades.clear();
 }
 
 /// `AddPoints`: to both the available and the maximum points.
@@ -66,10 +60,10 @@ pub fn ee_gamecpp_civ_add_points(player: impl ee_sim::ids::PlayerKey, amount: i3
     Change::AddPoints(amount as u32).apply(player, sim_world);
 }
 
-/// `gGameOptions.mAllowCustomCivs` (the lobby's options: off, every upgrade is affordable).
+/// `gGameOptions.allow_custom_civs` (the lobby's options: off, every upgrade is affordable).
 pub(crate) fn allow_custom(sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::global_objects::with_lobby_options(&sim_world.shared, |options| {
-        options.fields_mut().mAllowCustomCivs
+        options.fields_mut().allow_custom_civs
     })
 }
 
@@ -102,12 +96,8 @@ pub fn ee_gamecpp_civ_apply_deferred(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: impl PlayerKey,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    if replay(owner, player.key(), ReplayKind::Deferred, sim_world) {
-        0
-    } else {
-        CIV_FAILED
-    }
+) {
+    replay(owner, player.key(), ReplayKind::Deferred, sim_world);
 }
 
 // ---- the wonder victory of the world's team `team` (were EEVCWonder's and EEVictoryCondition's, each team's
@@ -115,8 +105,8 @@ pub fn ee_gamecpp_civ_apply_deferred(
 
 /// Ordered HUD rows. Team eligibility and countdown arithmetic are shared
 /// with the simulation's result phase.
-pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
-    let needed = sim_world.world_record.mNumberOfWondersToWin;
+pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(PlayerHandle, u32)> {
+    let needed = sim_world.world_record.number_of_wonders_to_win;
     if needed == 0 {
         return Vec::new();
     }
@@ -127,26 +117,21 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
             .into_iter()
             .filter_map(|(_, slot, seconds)| {
                 let player = crate::gamecpp::records::player_in(sim_world, slot as usize)?;
-                Some((player.raw() as i64, seconds))
+                Some((player, seconds))
             })
             .collect()
     }
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
-pub fn wonder_load(major: u32, minor: u32, f: Pf) -> i64 {
-    let mut r = OK;
+pub fn wonder_load(major: u32, minor: u32, file: &mut ee_base::fs::GameFile) -> ee_base::fs::Result<()> {
+    use ee_base::fs::FsFile as _;
     if major == 0 && minor < 0xe1 {
-        let mut count: u32 = 0;
-        r = f.read_ulong(&mut count);
-        for _ in 0..count {
-            if r == OK {
-                let mut old: u32 = 0;
-                r = f.read_ulong(&mut old);
-            }
+        for _ in 0..file.read_u32()? {
+            file.read_u32()?;
         }
     }
-    r
+    Ok(())
 }
 
 #[cfg(test)]
@@ -158,8 +143,8 @@ mod tests {
         let cell = crate::sim_world::WorldCell::isolated();
         let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
         let mut staged = Box::new(ee_sim::world::player::Player::default());
-        staged.civilization.mAvailablePoints = 50;
-        staged.civilization.mUnchanged = true;
+        staged.civilization.available_points = 50;
+        staged.civilization.unchanged = true;
         let player = owner.update(|world| world.register_unplaced_player(staged));
         let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
         // A second World lookup while the player is borrowed would panic.
@@ -175,29 +160,29 @@ mod tests {
         assert!(owner.update(|sim_world| replay(owner, Some(player), ReplayKind::Refresh, sim_world)));
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
-            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
-            assert!(!civ.mUnchanged);
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[1]);
+            assert!(!civ.unchanged);
             assert!(!budget.commit(civ, 2, 7), "stale purchase list");
-            assert_eq!(civ.mAvailablePoints, 50);
+            assert_eq!(civ.available_points, 50);
         });
         let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
         let mut player = owner.update(|world| world.take_player_by_addr(player.raw())).unwrap();
-        player.civilization.mAvailablePoints = 49;
+        player.civilization.available_points = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");
-        assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);
+        assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[1]);
     }
 
     #[test]
     fn player_and_editor_start_with_an_allocated_empty_civilization() {
         let mut civ = EeGameCivFields::default();
-        civ.mDeferredUpgrades.push(12);
-        civ.mAvailablePoints = 50;
+        civ.deferred_upgrades.push(12);
+        civ.available_points = 50;
         ee_gamecpp_civ_init(&mut civ);
-        assert!(!civ.mName.is_null());
-        assert!(civ.mName.bytes().is_empty());
-        assert!(civ.mDeferredUpgrades.as_slice().is_empty());
-        assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (0, 0));
-        assert!(civ.mNoPointsAdded && civ.mUnchanged);
+        assert!(!civ.name.is_null());
+        assert!(civ.name.bytes().is_empty());
+        assert!(civ.deferred_upgrades.as_slice().is_empty());
+        assert_eq!((civ.max_points, civ.available_points), (0, 0));
+        assert!(civ.no_points_added && civ.unchanged);
     }
 }
 

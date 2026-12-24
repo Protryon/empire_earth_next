@@ -1,7 +1,7 @@
 //! The lobby's game options, start check and option events against the real C++ (`golden_lobby2.txt`): a scratch
 //! driver (`build/sc2/lobby2_driver.cpp`) ran the unmodified `EEUIELobbyEvents.cpp` over fake controls (every
 //! `SetCurrentSelection`, `SetText`, `SetChecked`, `SetDisplayMode` a trace line, omitting bitmap drawing), the real
-//! `UWideString`, fake rules lists, variants, starting resources and map generators, and fake messages and lock:
+//! `UWideString`, fake rules lists, variants, starting resources and map generators, and fake messages:
 //! 3,000 cases of random options, slots, rules (the unit limit's minimum and step), variants' flags and controls,
 //! each one `LobbyShowGameOptions` (the lobby's own options or another set, the host ready or not, the lobby the
 //! current form or not), `LobbyCheckStart` (random slots; a loaded game's file missing, unreadable, mismatched or
@@ -429,16 +429,13 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
             // no selection: nothing
         } else if k == 15 {
             // the map type (C++: the generator's name)
-            f.out.push("  writelock".to_string());
             let name = format!("M{}", (selection as u64) % 4);
             if name != o.map {
                 f.out.push(format!("  message 2 {selection} {name}"));
                 f.out.push("  send 255".to_string());
                 o.map = name;
             }
-            f.out.push("  writeunlock".to_string());
         } else {
-            f.out.push("  writelock".to_string());
             let option = OPTIONS[k as usize];
             let c = option_change(option, selection as u32, &state, &selectable);
             for (m, msg) in c.messages.iter().enumerate() {
@@ -470,7 +467,6 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
                     other => unreachable!("{other:?}"),
                 }
             }
-            f.out.push("  writeunlock".to_string());
         }
     }
     f.out.push(o.line("options"));

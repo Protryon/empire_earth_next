@@ -5,8 +5,8 @@ use crate::combat::goal_attack as attack;
 use crate::combat::goal_attack::attack_of_for;
 use crate::combat::goal_heal::{self as heal, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
-    goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, EeCombatGoalTable,
-    GoalCapture, GoalHost, TableHost,
+    goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, GoalCapture,
+    GoalHost, TableHost,
 };
 use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, UnitHandle};
@@ -177,7 +177,7 @@ impl CombatRead {
         goal: Option<GoalId>,
         args: GoalArgs,
         io: &mut EeCombatGoalIo,
-        table: &EeCombatGoalTable,
+        table: &dyn crate::units::rust_goal::GoalContext,
         sim_world: &mut crate::World,
     ) -> i64 {
         let mut texts = Vec::new();
@@ -372,7 +372,7 @@ fn heal_body<H: GoalHost>(
             h.step(CombatGoal::Heal, unit, goal, sim_world);
             0
         }
-        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, unit, args.event() as u32, goal, sim_world)),
+        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, unit, args.event(), goal, sim_world)),
         GoalAction::Repair => i64::from(heal::repair(h, goal, sim_world)),
         GoalAction::ReplaceUnit => {
             let [old, new, _] = args.replace();
@@ -504,7 +504,7 @@ pub fn body<H: GoalHost>(
             h.step(combat_kind, unit, goal, sim_world);
             0
         }
-        GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, unit, args.event() as u32, goal, sim_world)),
+        GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, unit, args.event(), goal, sim_world)),
         GoalAction::Repair => {
             if ground {
                 0
@@ -550,7 +550,7 @@ pub(crate) fn run_combat_goal(
     goal: Option<GoalId>,
     args: GoalArgs,
     io: &mut EeCombatGoalIo,
-    table: &EeCombatGoalTable,
+    table: &dyn crate::units::rust_goal::GoalContext,
     sim_world: &mut crate::World,
 ) -> i64 {
     let (op, kind) = dispatch;

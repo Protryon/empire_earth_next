@@ -5,6 +5,7 @@ use crate::combat::store::EeCombatStoredUnit;
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::unit_ids::Domains;
 
 #[derive(Clone, Copy, Default)]
 struct Unit {
@@ -15,7 +16,7 @@ struct Unit {
     model: bool,
     built: bool,
     unit_type: u32,
-    category: u32,
+    category: EEUnitCategory,
     wall: bool,
     projectile: bool,
     melee: bool,
@@ -86,7 +87,7 @@ impl FixtureReads for World {
             Field::Model => u.model as u32,
             Field::Built => u.built as u32,
             Field::UnitType => u.unit_type,
-            Field::Category => u.category,
+            Field::Category => u.category as u32,
             Field::Wall => u.wall as u32,
             Field::Melee => u.melee as u32,
             Field::Targetable => u.targetable as u32,
@@ -170,7 +171,7 @@ impl ImpactWalk for World {
         Body {
             complex: object,
             player: u.player,
-            category: u.category,
+            category: Some(u.category),
             unit_type: u.unit_type,
             wall: u.wall,
             projectile: u.projectile,
@@ -313,7 +314,7 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     let [friend, shot, building] = [6, 7, 8].map(UnitHandle::from_raw);
     w.units.insert(friend, Unit { player: P1, ..w.unit(OTHER) });
     w.units.insert(shot, Unit { projectile: true, ..w.unit(OTHER) });
-    w.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding as u32, ..w.unit(OTHER) });
+    w.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding, ..w.unit(OTHER) });
     w.units.insert(UnitHandle::from_raw(9), Unit { targetable: false, ..w.unit(OTHER) });
     w.region = Some(vec![LAUNCHER, UnitHandle::from_raw(9), friend, shot, building, OTHER]);
     w.intersecting = vec![friend, shot, building, OTHER, LAUNCHER];
@@ -325,8 +326,8 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     // a bomb hits buildings
     let mut w2 = shot_world();
     w2.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
-    w2.units.get_mut(&SHOT).unwrap().category = EEUnitCategory::kUnitCategoryBomb as u32;
-    w2.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding as u32, ..w2.unit(OTHER) });
+    w2.units.get_mut(&SHOT).unwrap().category = EEUnitCategory::kUnitCategoryBomb;
+    w2.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding, ..w2.unit(OTHER) });
     w2.region = Some(vec![building]);
     w2.intersecting = vec![building];
     assert_eq!(impact_unit(&mut w2, SHOT, sim_world), building);
@@ -441,44 +442,39 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut gate = crate::world::UnitClass::new();
-    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
+    gate.fields.category = EEUnitCategory::kUnitCategoryGate;
     world.unit_classes_mut().insert(class, gate);
     let [(head, first), (middle, target), (next, _), (tail, _)] = [(); 4].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(class);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(class);
         world.units_mut().insert(u, false)
     });
     let goal = world.goals_mut().alloc(2, false, 0);
-    world.goals_mut().set_kind_state(
-        goal,
-        GoalKind::AttackUnit(EeCombatAttackGoal { target: UnitHandle::from_u64(target), ..Default::default() }),
-    );
+    world
+        .goals_mut()
+        .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));
     let gate = world.units_mut().get_mut(middle).unwrap();
-    gate.unit.mComplexUnit = Some(middle);
-    gate.complex.mPreviousPart = Some(head);
-    gate.complex.mNextPart = Some(next);
-    world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
-    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
+    gate.unit.complex_unit = Some(middle);
+    gate.complex.previous_part = Some(head);
+    gate.complex.next_part = Some(next);
+    world.units_mut().get_mut(next).unwrap().complex.next_part = Some(tail);
+    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.combat_records.put_unit(EeCombatStoredUnit {
-        object: UnitHandle::from_u64(first),
+        object: Some(first),
         command: EEUnitActionID::kActionClosed as u32,
         ..Default::default()
     });
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
-    world.combat_records.put_unit(EeCombatStoredUnit {
-        object: UnitHandle::from_u64(first),
-        command: 0,
-        ..Default::default()
-    });
-    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
-    world.units_mut().get_mut(next).unwrap().complex.mNextPart = None;
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
-    world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
-    world.class_mut(class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
+    world.combat_records.put_unit(EeCombatStoredUnit { object: Some(first), command: 0, ..Default::default() });
+    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
+    world.units_mut().get_mut(next).unwrap().complex.next_part = None;
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
+    world.units_mut().get_mut(next).unwrap().complex.next_part = Some(tail);
+    world.class_mut(class).unwrap().fields.category = EEUnitCategory::kUnitCategoryBuilding;
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.goals_mut().remove(goal);
-    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
 }
 
 impl EnemyWalk for World {
@@ -707,11 +703,11 @@ fn plain_reads_come_from_the_unit_store() {
         melee: true,
         goal_kind: -1,
         reload_timer: 40,
-        domains: 6,
+        domains: Domains::LAND | Domains::SEA,
         container: 1,
         land_building: 1,
         unit_type: Some(0x2dc),
-        category: 0x19,
+        category: Some(EEUnitCategory::kUnitCategoryGate),
         command: 15001,
         built: 1,
         ..Default::default()
@@ -732,7 +728,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(u32::from(h.has_container(UnitHandle::from_raw(61))), 1);
         assert_eq!(u32::from(h.land_building(UnitHandle::from_raw(61))), 1);
         assert_eq!(h.unit_type(UnitHandle::from_raw(61)), 0x2dc);
-        assert_eq!(h.category(UnitHandle::from_raw(61)), 0x19);
+        assert_eq!(h.category(UnitHandle::from_raw(61)), Some(EEUnitCategory::kUnitCategoryGate));
         assert_eq!(h.command_type(UnitHandle::from_raw(61)), 15001);
         assert_eq!(u32::from(h.built(UnitHandle::from_raw(61))), 1);
         assert_eq!(
@@ -849,16 +845,16 @@ fn healing_uses_current_class_range_and_three_dimensional_positions() {
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let [(_, healer), (_, target)] = [0., 4.].map(|z| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class);
         unit.physical_model.location.m[0][3] = if z == 0. { 0. } else { 3. };
         unit.physical_model.location.m[2][3] = z;
         world.units_mut().insert(unit, false)
     });
-    world.class_mut(class).unwrap().fields.mHealRange = 5.;
-    assert!(heal_in_range(&world, UnitHandle::from_u64(healer), UnitHandle::from_u64(target)));
-    world.class_mut(class).unwrap().fields.mHealRange = 3.;
-    assert!(!heal_in_range(&world, UnitHandle::from_u64(healer), UnitHandle::from_u64(target)));
+    world.class_mut(class).unwrap().fields.heal_range = 5.;
+    assert!(heal_in_range(&world, Some(healer), Some(target)));
+    world.class_mut(class).unwrap().fields.heal_range = 3.;
+    assert!(!heal_in_range(&world, Some(healer), Some(target)));
 }
 
 #[test]
@@ -870,40 +866,39 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let [(head, owner), (middle, part), (tail, shot)] = [1., 2., 3.].map(|x| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(class);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(class);
         u.physical_model.location.m[0][3] = x;
         u.physical_model.scale = 0.5;
         world.units_mut().insert(u, false)
     });
     let goal = world.goals_mut().alloc(2, false, 0);
-    world.goals_mut().set_kind_state(
-        goal,
-        GoalKind::AttackUnit(EeCombatAttackGoal { target: UnitHandle::from_u64(part), ..Default::default() }),
-    );
-    world.units_mut().get_mut(middle).unwrap().complex.mPreviousPart = Some(head);
+    world
+        .goals_mut()
+        .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(part), ..Default::default() }));
+    world.units_mut().get_mut(middle).unwrap().complex.previous_part = Some(head);
     let cx = &mut world.units_mut().get_mut(tail).unwrap().complex;
-    cx.mOwner = Some(head);
-    cx.mPreviousPart = Some(middle);
-    cx.mInitialContactLocation = Ge3DPoint::new(5., 6., 7.);
-    cx.mGoalState = Some(goal);
-    let read = Projectile::read(&world, UnitHandle::from_u64(shot));
-    assert_eq!((read.owner, read.target), (UnitHandle::from_u64(owner), UnitHandle::from_u64(part)));
+    cx.owner = Some(head);
+    cx.previous_part = Some(middle);
+    cx.initial_contact_location = Ge3DPoint::new(5., 6., 7.);
+    cx.goal_state = Some(goal);
+    let read = Projectile::read(&world, Some(shot));
+    assert_eq!((read.owner, read.target), (Some(owner), Some(part)));
     assert_eq!((read.position.x, read.goal, read.scale), (3., Ge3DPoint::new(5., 6., 7.), 0.5));
-    assert_eq!(first_part_in(&world, UnitHandle::from_u64(shot)), UnitHandle::from_u64(owner));
-    assert_eq!(impact_in(&mut world, UnitHandle::from_u64(shot)), None);
-    assert!(!world.units().get(head).unwrap().complex.mIsFiringHigh);
-    world.units_mut().get_mut(tail).unwrap().unit.mComplexUnit = Some(tail);
-    assert!(crate::combat::leaves::is_attacked_by(&world, UnitHandle::from_u64(part), UnitHandle::from_u64(shot)));
-    world.class_mut(class).unwrap().fields.mIsTower = true;
-    assert!(!crate::combat::leaves::is_attacked_by(&world, UnitHandle::from_u64(part), UnitHandle::from_u64(shot)));
-    world.class_mut(class).unwrap().fields.mIsTower = false;
-    assert!(!crate::combat::leaves::is_attacked_by(&world, UnitHandle::from_u64(owner), UnitHandle::from_u64(shot)));
+    assert_eq!(first_part_in(&world, Some(shot)), Some(owner));
+    assert_eq!(impact_in(&mut world, Some(shot)), None);
+    assert!(!world.units().get(head).unwrap().complex.is_firing_high);
+    world.units_mut().get_mut(tail).unwrap().unit.complex_unit = Some(tail);
+    assert!(crate::combat::leaves::is_attacked_by(&world, Some(part), Some(shot)));
+    world.class_mut(class).unwrap().fields.is_tower = true;
+    assert!(!crate::combat::leaves::is_attacked_by(&world, Some(part), Some(shot)));
+    world.class_mut(class).unwrap().fields.is_tower = false;
+    assert!(!crate::combat::leaves::is_attacked_by(&world, Some(owner), Some(shot)));
     world.units_mut().remove(head);
     world.goals_mut().remove(goal);
-    assert_eq!(first_part_in(&world, UnitHandle::from_u64(shot)), UnitHandle::from_u64(part));
-    assert!(!crate::combat::leaves::is_attacked_by(&world, UnitHandle::from_u64(part), UnitHandle::from_u64(shot)));
-    let stale = Projectile::read(&world, UnitHandle::from_u64(shot));
+    assert_eq!(first_part_in(&world, Some(shot)), Some(part));
+    assert!(!crate::combat::leaves::is_attacked_by(&world, Some(part), Some(shot)));
+    let stale = Projectile::read(&world, Some(shot));
     assert_eq!((stale.owner, stale.target), (None, None));
 }
 

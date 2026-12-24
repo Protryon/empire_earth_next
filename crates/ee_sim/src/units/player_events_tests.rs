@@ -424,20 +424,20 @@ fn event_visibility_requires_two_present_allies_sharing_sight() {
     let mut world = crate::World::default();
     let [a, b] = [1, 2].map(|id| {
         let mut pl = Box::new(Player::new());
-        pl.rts.mPlayerID = id as _;
-        pl.saved.mSharedLOS = true;
-        pl.saved.mEnemies.fill(0);
+        pl.rts.player_id = id as _;
+        pl.saved.shared_los = true;
+        pl.saved.enemies.fill(0);
         let handle = world.name_player(&mut pl);
         world.set_player(PlayerId::new(id).unwrap(), pl);
         handle
     });
     assert!(allied_sight(&world, a, b));
     let id = PlayerId::new(2).unwrap();
-    world.player_mut(id).unwrap().saved.mEnemies[1] = 1;
+    world.player_mut(id).unwrap().saved.enemies[1] = 1;
     assert!(!allied_sight(&world, a, b));
     assert!(!allied_sight(&world, b, a));
-    world.player_mut(id).unwrap().saved.mEnemies[1] = 0;
-    world.player_mut(id).unwrap().saved.mSharedLOS = false;
+    world.player_mut(id).unwrap().saved.enemies[1] = 0;
+    world.player_mut(id).unwrap().saved.shared_los = false;
     assert!(!allied_sight(&world, a, b));
     world.take_player(id);
     assert!(!allied_sight(&world, a, b));
@@ -452,30 +452,30 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     let slot = crate::ids::PlayerId::new(1).unwrap();
     w.set_player(slot, player);
     let mut victim = Unit::new(false);
-    victim.rts.mPlayer = Some(slot);
-    victim.rts.mTileX = 7;
-    victim.rts.mTileY = 8;
+    victim.rts.player = Some(slot);
+    victim.rts.tile_x = 7;
+    victim.rts.tile_y = 8;
     let mut source = Box::new(Unit::new(true));
-    source.rts.mTileX = -5;
-    source.rts.mTileY = 6;
-    let (id, attacker) = w.units_mut().insert_unit(source, false);
+    source.rts.tile_x = -5;
+    source.rts.tile_y = 6;
+    let (id, attacker) = w.units_mut().insert(source, false);
     let text = UnitAlert::Text(19).prepare(&w, &victim).unwrap();
     assert_eq!((text.player, text.kind, text.text, text.from), (handle, 2, 19, (-10000, -10000)));
     let damage = UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap();
     assert_eq!((damage.tile, damage.from), ((7, 8), (7, 8)));
     assert_eq!(UnitAlert::Conversion(attacker).prepare(&w, &victim).unwrap().from, (-5, 6));
     let mut container = Box::new(Unit::new(true));
-    container.rts.mTileX = 21;
-    container.rts.mTileY = 22;
-    let carrier = w.units_mut().insert_unit(container, false).0;
-    let owner = w.units_mut().insert_unit(Box::new(Unit::new(true)), false).0;
-    w.units_mut().get_mut(owner).unwrap().complex.mContainer = Some(carrier);
+    container.rts.tile_x = 21;
+    container.rts.tile_y = 22;
+    let carrier = w.units_mut().insert(container, false).0;
+    let owner = w.units_mut().insert(Box::new(Unit::new(true)), false).0;
+    w.units_mut().get_mut(owner).unwrap().complex.container = Some(carrier);
     let u = w.units_mut().get_mut(id).unwrap();
-    u.rts.mTileNode = Some(id);
-    u.unit.mComplexUnit = Some(id);
-    u.complex.mOwner = Some(owner);
+    u.rts.tile_node = Some(id);
+    u.unit.complex_unit = Some(id);
+    u.complex.owner = Some(owner);
     assert_eq!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap().from, (21, 22));
-    victim.rts.mTileX = -10000;
+    victim.rts.tile_x = -10000;
     assert!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).is_none());
     assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_some());
     w.units_mut().remove(id);
@@ -492,10 +492,10 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     player.events = EeUnitsPlayerEventList::new(&mut w);
     w.set_player(slot, player);
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mPlayer = Some(slot);
-    unit.rts.mTileX = 10;
-    unit.rts.mTileY = 11;
-    let (_, u) = w.units_mut().insert_unit(unit, false);
+    unit.rts.player = Some(slot);
+    unit.rts.tile_x = 10;
+    unit.rts.tile_y = 11;
+    let (_, u) = w.units_mut().insert(unit, false);
     let missing = crate::ids::UnitHandle::fixture(usize::MAX);
     assert!(UnitAlert::Conversion(missing).begin(&mut w, u).is_none());
     assert!(w.player(slot).unwrap().events.deferred.is_none());
@@ -519,9 +519,9 @@ fn standalone_attacks_share_temporary_sight_without_a_viewer() {
     world.set_standalone_rate(2, 1.);
     let seats = [1, 2, 3].map(|id| {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = u32::from(id);
-        player.saved.mSharedLOS = id != 3;
-        player.saved.mEnemies.fill(0);
+        player.rts.player_id = u32::from(id);
+        player.saved.shared_los = id != 3;
+        player.saved.enemies.fill(0);
         player.lists = Some(Box::default());
         player.events.events = Some(Box::default());
         let seat = crate::ids::PlayerId::new(id).unwrap();
@@ -592,23 +592,23 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         map
     };
     let published = world.install_map(make_map());
-    header.rts.mMap = Some(published);
+    header.rts.map = Some(published);
     // The editor may install another map while the RTS game is still published.
     world.install_map(make_map());
     let [local, ally] = [1, 2].map(|id| {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = id as _;
-        player.saved.mSharedLOS = true;
-        player.saved.mEnemies.fill(0);
+        player.rts.player_id = id as _;
+        player.saved.shared_los = true;
+        player.saved.enemies.fill(0);
         player.events.events = Some(Box::default());
         let handle = world.name_player(&mut player);
         world.set_player(PlayerId::new(id).unwrap(), player);
         handle
     });
-    header.fields.mCurrentPlayer = 1;
-    header.rts.mNumPlayers = 3;
-    header.rts.mPlayers[1] = Some(local);
-    header.rts.mPlayers[2] = Some(ally);
+    header.fields.current_player = 1;
+    header.rts.num_players = 3;
+    header.rts.players[1] = Some(local);
+    header.rts.players[2] = Some(ally);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let store = WorldStore::new(world);
 
@@ -641,7 +641,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     store.update(|sim_world| drive(&store, EventBatch::clear(ally, true), sim_world)).unwrap();
     assert_eq!(counts(), (1, 0));
 
-    store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mSharedLOS = false);
+    store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.shared_los = false);
     store.update(|sim_world| drive(&store, attack(), sim_world)).unwrap();
     assert_eq!(counts(), (1, 0));
     assert!(store.update(crate::World::take_outputs).is_none());
@@ -682,10 +682,10 @@ fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
     let owner = world.name_player(&mut builder);
     world.set_player(slot, builder);
     let mut site = Box::new(crate::world::Unit::new(true));
-    site.rts.mPlayer = crate::ids::PlayerId::new(2);
-    site.rts.mTileX = 8;
-    site.rts.mTileY = 11;
-    let (_, handle) = world.units_mut().insert_unit(site, false);
+    site.rts.player = crate::ids::PlayerId::new(2);
+    site.rts.tile_x = 8;
+    site.rts.tile_y = 11;
+    let (_, handle) = world.units_mut().insert(site, false);
     for (target, repair) in [(Some(handle), false), (None, true)] {
         let mut batch = EventBatch::site(&world, owner, target, repair);
         assert!(batch.advance(&mut world).is_none());
@@ -705,10 +705,10 @@ fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reent
     let handle = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut u = Box::new(crate::world::Unit::new(false));
-    u.rts.mPlayer = Some(slot);
-    u.rts.mTileX = 8;
-    u.rts.mTileY = 9;
-    let (_, unit) = world.units_mut().insert_unit(u, false);
+    u.rts.player = Some(slot);
+    u.rts.tile_x = 8;
+    u.rts.tile_y = 9;
+    let (_, unit) = world.units_mut().insert(u, false);
     assert!(EventBatch::scenario_flare(handle, (5, 7), Some(true)).advance(&mut world).is_none());
     assert!(EventBatch::unit(&mut world, unit, UnitAlert::Text(11)).advance(&mut world).is_none());
     let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();

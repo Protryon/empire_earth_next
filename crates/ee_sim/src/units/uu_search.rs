@@ -12,6 +12,8 @@ use crate::combat::walks::{
     choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
 };
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::tech_tree_ids::EETechKind;
 use crate::world::unit::{Before, RtsUnitLink};
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
@@ -65,21 +67,21 @@ pub(super) fn candidate(
     let Some(target) = target else {
         return Candidate::default();
     };
-    let player = |unit: &crate::world::Unit| unit.rts.mPlayer.and_then(|id| w.player(id));
+    let player = |unit: &crate::world::Unit| unit.rts.player.and_then(|id| w.player(id));
     let them = player(target);
-    let enemy = observer.rts.mPlayer != target.rts.mPlayer
-        && player(observer).zip(them).is_some_and(|(us, them)| us.saved.mEnemies[them.raw_id() as usize] != 0);
+    let enemy = observer.rts.player != target.rts.player
+        && player(observer).zip(them).is_some_and(|(us, them)| us.saved.enemies[them.raw_id() as usize] != 0);
     Candidate {
         enemy,
         nature: them.is_some_and(|p| p.raw_id() == 0),
         kind_six: false,
-        hp: target.unit.mHitPoints,
-        disabled: target.complex.mIsDisabled && !matches!(target.complex.mDisabledReason, 0x1a | 0x1c),
+        hp: target.unit.hit_points,
+        disabled: target.complex.is_disabled && !target.complex.is_in_a_spell(),
     }
 }
 
 pub(super) fn neighbors(units: &crate::world::unit::Units, unit: Option<UnitHandle>) -> RtsUnitLink {
-    units.get_by_handle(unit).and_then(|u| units.get(u.rts.mTileNode?)?.tile_node).unwrap_or_default()
+    units.get_by_handle(unit).and_then(|u| units.get(u.rts.tile_node?)?.tile_node).unwrap_or_default()
 }
 
 /// Keep targeting weights with the rest of the search snapshot, even if the source unit is gone.
@@ -92,18 +94,18 @@ pub(super) fn search_stats(
     u: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
 ) -> EeCombatSearchIn {
-    let stats = w.upgrade(u.unit.mStats);
+    let stats = w.upgrade(u.unit.stats);
     EeCombatSearchIn {
-        attack: stats.map_or(0., |s| s.fields.mAttack),
-        reach: stats.map_or(0., |s| s.fields.mLineOfSight) + u.complex.mSight,
-        max_velocity: stats.map_or(0., |s| s.fields.mMaxVelocity),
-        range: stats.map_or(0., |s| s.fields.mRange),
-        min_range: class.map_or(0., |c| c.fields.mMinRange),
-        melee: i32::from(class.is_some_and(|c| c.fields.mIsMelee)),
-        shoots_high: i32::from(class.is_some_and(|c| c.fields.mShootsHigh)),
-        over_walls: i32::from(stats.is_some_and(|s| s.fields.mCanFireOverWalls)),
-        unit_x: u.rts.mTileX,
-        unit_y: u.rts.mTileY,
+        attack: stats.map_or(0., |s| s.fields.attack),
+        reach: stats.map_or(0., |s| s.fields.line_of_sight) + u.complex.sight,
+        max_velocity: stats.map_or(0., |s| s.fields.max_velocity),
+        range: stats.map_or(0., |s| s.fields.range),
+        min_range: class.map_or(0., |c| c.fields.min_range),
+        melee: i32::from(class.is_some_and(|c| c.fields.is_melee)),
+        shoots_high: i32::from(class.is_some_and(|c| c.fields.shoots_high)),
+        over_walls: i32::from(stats.is_some_and(|s| s.fields.can_fire_over_walls)),
+        unit_x: u.rts.tile_x,
+        unit_y: u.rts.tile_y,
         ..search_defaults(w)
     }
 }
@@ -266,7 +268,7 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
         )
     }
 
-    /// a handle's complex unit: the region's own, a list unit's `mComplexUnit`
+    /// a handle's complex unit: the region's own, a list unit's `complex_unit`
     fn complex(&mut self, handle: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle> {
         if self.kind == Kind::Regions {
             handle
@@ -593,15 +595,15 @@ impl TargetScreen {
         area: &EeCombatFindTargetIn,
     ) -> Option<(RegionCandidate, ScreenCheck)> {
         let (u, class) = super::rec::unit_and_class_in(world, candidate).expect("a candidate unit");
-        if !area.contains((u.rts.mTileX, u.rts.mTileY)) {
+        if !area.contains((u.rts.tile_x, u.rts.tile_y)) {
             return None;
         }
-        let entry = RegionCandidate { id: u.rts.mUnitID, multiple: class.is_some_and(|c| c.fields.mTileSize > 1) };
+        let entry = RegionCandidate { id: u.rts.unit_id, multiple: class.is_some_and(|c| c.fields.tile_size > 1) };
         let check = match self {
             Self::NearOld { target, range } => {
                 ScreenCheck::NearOld(crate::combat::cg_query::near_old_in(world, u, [candidate, target], range))
             }
-            Self::Melee { unit, range } => ScreenCheck::Melee { unit, hp: u.unit.mHitPoints, range },
+            Self::Melee { unit, range } => ScreenCheck::Melee { unit, hp: u.unit.hit_points, range },
         };
         Some((entry, check))
     }
@@ -706,7 +708,7 @@ impl SearchGrid {
             None => (None, None),
         };
         let regions = map.and_then(|m| m.unit_regions_ref()).filter(|r| r.size() > 0).map(|r| r.search_window(area));
-        Self { regions, tick_random: physics.map_or(0, |p| p.mTickRandom) }
+        Self { regions, tick_random: physics.map_or(0, |p| p.tick_random) }
     }
     fn regions(&self) -> Option<&crate::combat::regions::EeCombatUnitRegions> {
         self.regions.as_ref()
@@ -771,7 +773,7 @@ pub mod game {
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
     impl SearchData for crate::units::uu_cases::View<'_> {
         fn tile(&self, t: Option<UnitHandle>) -> (i32, i32) {
-            rec::unit_in(self.0, t).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
+            rec::unit_in(self.0, t).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y))
         }
         fn position(&self, t: Option<UnitHandle>) -> (f32, f32) {
             let (_, u) = rec::UnitKey::ComplexOf(t).resolve(self.0).expect("a candidate with a complex unit");
@@ -781,12 +783,12 @@ pub mod game {
         fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget {
             let (u, class) = rec::unit_and_class_in(self.0, t).expect("a candidate");
             let class = &class.expect("a candidate's class").fields;
-            let stats = &self.0.upgrade(u.unit.mStats).expect("a candidate's stats").fields;
+            let stats = &self.0.upgrade(u.unit.stats).expect("a candidate's stats").fields;
             EeCombatSearchTarget {
-                multiple: i32::from(class.mTileSize > 1),
-                unit_type: class.mUnitType as i32,
-                attack: stats.mAttack,
-                max_velocity: stats.mMaxVelocity,
+                multiple: i32::from(class.tile_size > 1),
+                unit_type: class.unit_type as i32,
+                attack: stats.attack,
+                max_velocity: stats.max_velocity,
             }
         }
         fn nature(&self, t: Option<UnitHandle>) -> bool {
@@ -798,7 +800,7 @@ pub mod game {
         }
         fn wall(&self, t: Option<UnitHandle>) -> bool {
             let class = rec::unit_and_class_in(self.0, t).and_then(|(_, class)| class).expect("a candidate's class");
-            class.fields.mIsWall && !class.fields.mIsTower
+            class.fields.is_wall && !class.fields.is_tower
         }
         fn candidate(
             &mut self,
@@ -817,12 +819,12 @@ pub mod game {
                 TechnologyOwner::Observer => Some(observer),
             };
             let kind_six = owner.zip(class).is_some_and(|(owner, class)| {
-                let player = rec::player_key_in(w, owner.rts.mPlayer);
+                let player = rec::player_key_in(w, owner.rts.player);
                 player.is_some()
-                    && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology)
+                    && crate::tech::nodes::PlayerTechnology(class.fields.technology)
                         .read(w, player)
                         .and_then(|node| w.tech().node_data(node))
-                        .is_some_and(|data| data.fields.mKind == 6)
+                        .is_some_and(|data| data.fields.kind() == Some(EETechKind::kTechKindWall))
             });
             Candidate { kind_six, ..candidate(w, observer, Some(target)) }
         }
@@ -846,11 +848,11 @@ pub mod game {
             }
             let complex = if mode == TargetMode::List { rec::complex_of(w, t) } else { t };
             if (complex.is_some() && cu_fwd_view::is_foundation_in(w, complex))
-                || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
+                || (mode == TargetMode::List && target.unit.hit_points <= 0)
             {
                 return None;
             }
-            let player = rec::player_key_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
+            let player = rec::player_key_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.player));
             let class = class.as_handle();
             (crate::combat::leaves::seen_by_in(w, complex, Some(player), true)
                 && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
@@ -878,7 +880,7 @@ pub mod game {
             rec::complex_of(self.0, unit)
         }
         fn id(&mut self, unit: Option<UnitHandle>) -> i32 {
-            rec::unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
+            rec::unit_in(self.0, unit).map_or(0, |u| u.rts.unit_id as i32)
         }
         fn class(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle> {
             rec::unit_class_handle_in(self.0, unit)
@@ -890,7 +892,7 @@ pub mod game {
             crate::units::uh_body::attack_class(self.0, unit, class)
         }
         fn has_ignored(&mut self, unit: Option<UnitHandle>) -> bool {
-            rec::unit_in(self.0, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty())
+            rec::unit_in(self.0, unit).is_some_and(|u| !u.complex.ignored_targets.is_empty())
         }
     }
 

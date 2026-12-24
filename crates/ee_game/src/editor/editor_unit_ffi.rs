@@ -17,6 +17,7 @@ use crate::ui_host::sgvw::EditorOp;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -70,9 +71,6 @@ struct Host<'a> {
     form: FormKey,
 }
 
-/// A tech tree node's kind of a wall.
-const NODE_KIND_WALL: i32 = 6;
-
 /// A line of the class list for a player.
 struct Choice<'w> {
     /// None for a slot without a player.
@@ -96,7 +94,7 @@ impl<'a> Host<'a> {
         let player = player_in(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
         let technology =
-            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.mTechnology);
+            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.technology);
         Choice {
             player: player
                 .map(|player| crate::gamecpp::player_id(player, world))
@@ -127,7 +125,6 @@ impl<'a> Host<'a> {
             _ => return,
         };
         let tiles = build::wall_tiles(start, mouse);
-        self.lock_ghosts(true);
         crate::ui_host::ui15a_direct::preview_wall_rust(
             self.owner,
             self.session,
@@ -136,7 +133,6 @@ impl<'a> Host<'a> {
             wall.player,
             sim_world,
         );
-        self.lock_ghosts(false);
     }
 
     /// The gate tool's ghost on the wall under the mouse, else no ghost.
@@ -144,9 +140,7 @@ impl<'a> Host<'a> {
         let tile = self.mouse_tile(sim_world);
         let found = ucb_gate::find_gate_wall(&mut OwnedGate(self.owner), tile, sim_world).filter(|d| *d >= 0);
         let Some(found) = found else {
-            self.lock_ghosts(true);
             self.clear_ghosts(sim_world);
-            self.lock_ghosts(false);
             return;
         };
         let gate = self.tools.gate.snapshot();
@@ -154,7 +148,7 @@ impl<'a> Host<'a> {
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
-            ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
+            gate.unit_class,
             player,
             sim_world,
         );
@@ -216,8 +210,9 @@ impl UnitHost for Host<'_> {
     fn place_choice(&mut self, player: PlayerId, line: usize, sim_world: &ee_sim::World) -> PlaceChoice {
         traced(sim_world, EditorOp::PlaceInfo, [player.index() as i32, line as i32, 0, 0], |world| {
             let choice = self.choice(player, line, world);
-            let wall =
-                choice.node.is_some_and(|n| crate::tech_tree::objects::nd(n, world).mKind as i32 == NODE_KIND_WALL);
+            let wall = choice
+                .node
+                .is_some_and(|n| crate::tech_tree::objects::nd(n, world).kind() == Some(EETechKind::kTechKindWall));
             build::place_choice(choice.player, choice.class, wall)
         })
     }
@@ -228,9 +223,9 @@ impl UnitHost for Host<'_> {
             use crate::input::placement_ffi::{ee_screens_gate_initialize, ee_screens_wall_initialize};
             let Choice { player, class, node } = self.choice(player, line, world);
             let player_id = player.map_or(-1, |player| player.index() as i32);
-            let class = class.map_or(0, |c| c.as_handle().raw());
+            let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
-            let technology = crate::tech_tree::objects::nd(node, world).mID as i32;
+            let technology = crate::tech_tree::objects::nd(node, world).id as i32;
             match tool {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
@@ -266,11 +261,11 @@ impl UnitHost for Host<'_> {
             crate::ui_runtime::ui_objects::main_game_form(),
             |call| match tool {
                 BuildTool::Wall => {
-                    call.o.mWall = Some(self.tools.wall.clone());
+                    call.o.wall = Some(self.tools.wall.clone());
                     ee_screens_wall_update(call, at.x, at.y, sim_world);
                 }
                 BuildTool::Gate => {
-                    call.o.mGate = Some(self.tools.gate.clone());
+                    call.o.gate = Some(self.tools.gate.clone());
                     ee_screens_gate_update(call, at.x, at.y, sim_world);
                 }
             },
@@ -282,7 +277,7 @@ impl UnitHost for Host<'_> {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
-            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.mTechnology, world) {
+            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.technology, world) {
                 gate.set(|tool| tool.technology = Some(technology));
                 let player = owner_of(unit, world);
                 if player.is_some() {
@@ -292,7 +287,7 @@ impl UnitHost for Host<'_> {
                 }
             }
             let class = crate::gamecpp::records::class_of(unit, world);
-            gate.set(|tool| tool.unit_class = ee_sim::ids::UnitClassHandle::opt_raw(class));
+            gate.set(|tool| tool.unit_class = class);
             ee_sim::units::unit_calls::game::kill_for(self.owner, unit, false, false, false, world);
             let player = crate::editor::editor_tech::owner_id(unit, world);
             crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, gate, player, world);
@@ -329,16 +324,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn clear_ghosts(&mut self, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::world::clear_ghosts(self.owner, sim_world);
-    }
-
-    fn lock_ghosts(&mut self, lock: bool) {
-        let section = &self.owner.ghost_section;
-        if lock {
-            section.enter();
-        } else {
-            section.leave();
-        }
+        ee_sim::app::ghosts::clear_in(sim_world);
     }
 
     fn set_game_view(&mut self, beside_panel: bool) {
@@ -369,7 +355,7 @@ impl UnitHost for Host<'_> {
         traced_at(sim_world, EditorOp::Pick, ([0; 4], [at.x, at.y, 0.0, 0.0]), |world| {
             // The pick references the unit.
             let unit = crate::gamecpp::picker::pick_default_at(self.owner, [at.x, at.y], 0, true, world)?;
-            let id = try_with_unit_in(unit, |u| u.rts.mUnitID, world).filter(|&id| id != u32::MAX);
+            let id = try_with_unit_in(unit, |u| u.rts.unit_id, world).filter(|&id| id != u32::MAX);
             let gate = try_with_unit_class_in(unit, build::is_gate, world).unwrap_or(false);
             crate::gamecpp::unit_dereference(self.owner, unit, world);
             id.map(|id| Picked { id: SavedUnitId::new(id), gate })
@@ -403,8 +389,8 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::CargoCount, [carrier, 0, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             ee_sim::units::ffi::resolve_unit_in(world, id)
-                .and_then(|u| world.units().get(u.unit.mComplexUnit?))
-                .map_or(0, |u| u.complex.mCargo.len() as i32)
+                .and_then(|u| world.units().get(u.unit.complex_unit?))
+                .map_or(0, |u| u.complex.cargo.len() as i32)
         })
     }
 
@@ -489,12 +475,12 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::CargoAdd, [carrier, index, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             let selected = ee_sim::units::ffi::resolve_unit_in(world, id)?;
-            let complex = world.units().get(selected.unit.mComplexUnit?)?;
-            let cargo = complex.complex.mCargo.get(index as usize).copied().flatten()?;
+            let complex = world.units().get(selected.unit.complex_unit?)?;
+            let cargo = complex.complex.cargo.get(index as usize).copied().flatten()?;
             let unit = world.units().get(cargo)?;
-            let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
-            let name = class.map_or(0, |class| i64::from(class.fields.mNameStringID));
-            Some((unit.rts.mUnitID, crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec()))
+            let class = unit.unit.unit_class.and_then(|key| world.class(key));
+            let name = class.map_or(0, |class| i64::from(class.fields.name_string_id));
+            Some((unit.rts.unit_id, crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec()))
         })
     }
 
@@ -503,10 +489,10 @@ impl UnitHost for Host<'_> {
             let record = world.class(class);
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
-                UnitSort::Epoch => class.fields.mEpoch as i32,
-                UnitSort::Family => class.fields.mFamily as i32,
+                UnitSort::Epoch => class.fields.epoch as i32,
+                UnitSort::Family => class.fields.family as i32,
             });
-            let name = record.map_or(0, |class| i64::from(class.fields.mNameStringID));
+            let name = record.map_or(0, |class| i64::from(class.fields.name_string_id));
             let name = crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec();
             classes::ClassRow { class, rank, name }
         })

@@ -8,6 +8,7 @@
 //! case an FNV-1a 64 of its log. This test draws the same stream, runs each case through `pick.rs` and the C++ glue
 //! rewritten here, and compares the digests.
 
+use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::math::transform::RotationOrder;
@@ -25,7 +26,7 @@ struct Class {
     land: bool,
     family: u32,
     wall: bool,
-    category: u32,
+    category: EEUnitCategory,
     unit_type: u32,
     projectile: bool,
 }
@@ -99,7 +100,7 @@ struct Case {
     by_id: BTreeMap<u32, usize>,
     complex: Vec<usize>,
     players: [Player; 4],
-    /// gWorld.mPlayers[0] (the current player is mPlayers[1], player 1)
+    /// gWorld.players[0] (the current player is players[1], player 1)
     gaia: usize,
     entries: [Entry; 32],
     answers: [Answer; 32],
@@ -152,7 +153,7 @@ impl Case {
     }
 
     fn make_world(&mut self) {
-        let cats = [6, 0x16, 3, 9, 1, 0, 12];
+        let cats = [6, 0x16, 3, 9, 1, 0, 12].map(|n| EEUnitCategory::from_id(n).unwrap());
         for _ in 0..8 {
             let land = self.g.b(30);
             let _pickable = self.g.b(80);
@@ -610,7 +611,7 @@ fn picker_matches_the_cpp_golden() {
                 unit_type: class.unit_type,
                 category: class.category,
                 projectile: class.projectile,
-                player_missile: Role::PlayerMissile.is_given(class.unit_type as i32, class.category),
+                player_missile: Role::PlayerMissile.is_given(class.unit_type as i32, class.category as u32),
                 free_camera: c.free_camera,
             };
             if !c.units[u].complex {

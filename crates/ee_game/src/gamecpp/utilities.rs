@@ -14,15 +14,10 @@ use ee_audio::sound::managerobj::Node;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
+use ee_net::net::server::{STATE_OPEN, STATE_PAUSED, STATE_RUNNING};
+use ee_sim::game_ids::EEGraphicEffectID;
 use ee_sim::ids::UnitHandleKey;
 
-/// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
-const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
-const EFFECT_CLICK_UNIT: i64 = 0xd3;
-/// `kServerStateOpen`, `kServerStateRunning`, `kServerStatePaused`.
-const SERVER_OPEN: i64 = 0;
-const SERVER_RUNNING: i64 = 3;
-const SERVER_PAUSED: i64 = 4;
 /// The renderer's name and the display's in the settings' lists: there is one of each.
 pub const RENDERER_NAME: &str = "Direct3D Hardware TnL";
 pub const DISPLAY_NAME: &str = "wgpu display";
@@ -137,8 +132,8 @@ pub fn play_animation_sound(
     let graphic = crate::preload_media::graphic(go, sim_world);
     let Some(graphic) = graphic.filter(|graphic| anim < graphic.sounds[0].len()) else { return result };
     let sound = |index: usize| graphic.sounds[index][anim];
-    let (first, first_frame) = (sound(0), graphic.fields.mSound1Frames[anim]);
-    let (second, second_frame) = (sound(1), graphic.fields.mSound2Frames[anim]);
+    let (first, first_frame) = (sound(0), graphic.fields.sound1_frames[anim]);
+    let (second, second_frame) = (sound(1), graphic.fields.sound2_frames[anim]);
     if start {
         let sound = if frame == first_frame {
             first
@@ -203,11 +198,13 @@ pub fn make_click_effect(
     let unit = unit.key();
     let mut at = *location;
     let graphic = if unit.is_none() {
-        let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
+        let graphic =
+            session.graphic_effects.id(EEGraphicEffectID::kGraphicEffectCommandConfirmationMouseClickNoUnit as u32);
         at.z = super::map::terrain_in(sim_world).mesh_z(at.x, at.y);
         graphic
     } else {
-        let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
+        let graphic =
+            session.graphic_effects.id(EEGraphicEffectID::kGraphicEffectCommandConfirmationMouseClickUnit as u32);
         let target = if crate::gamecpp::gameops_direct::has_tile_node(unit, sim_world) {
             crate::gamecpp::records::complex_unit(unit, sim_world)
         } else {
@@ -222,7 +219,7 @@ pub fn make_click_effect(
         sim_world,
     );
     let local = crate::gamecpp::map::local(sim_world);
-    let id = super::records::player_rts(local, sim_world).mPlayerID;
+    let id = super::records::player_rts(local, sim_world).player_id;
     if let Some(handle) = made {
         super::fx_world::set_local(handle, id as i32, sim_world);
     }
@@ -299,8 +296,8 @@ pub(super) fn point_unit_or_tile_on(
 pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.is_some_and(|client| client.is_connected()) {
-            if super::session_objs::with_current_client(|t| t.mIsServerLost) {
-                let me = sim_world.world_record.mCurrentPlayer;
+            if super::session_objs::with_current_client(|t| t.is_server_lost) {
+                let me = sim_world.world_record.current_player;
                 super::session_objs::remove_player(me as u8, false, false, true, sim_world);
             } else {
                 let val: u32 = 1;
@@ -309,8 +306,8 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
             }
         }
     } else {
-        let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64;
-        if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
+        let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as u8;
+        if matches!(state, STATE_OPEN | STATE_RUNNING | STATE_PAUSED) {
             super::post_action(super::app_direct::remove_player_action(0xfe, true));
         }
     }

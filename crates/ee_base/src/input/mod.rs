@@ -412,7 +412,8 @@ mod tests {
             (Event::MouseUp(right), Some(DeviceEvent::MouseButton { button: 3, down: false, shift: true })),
             (Event::MouseWheel { x: 0, y: 0, notches: -1.5, modifiers }, Some(DeviceEvent::MouseWheel(-1.5))),
             (Event::FocusLost, Some(DeviceEvent::FocusLost)),
-            (Event::FocusGained, None),
+            (Event::FocusGained { pointer: None }, None),
+            (Event::PointerPlaced([5, 6]), None),
             (Event::Text("a".into()), None),
         ] {
             assert_eq!(DeviceEvent::from_window_event(&event), expected, "{event:?}");

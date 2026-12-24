@@ -3,13 +3,18 @@
 //! so the decision layer keeps no arena borrow across them. Live goals carry an arena
 //! generation while dry runs use a local vector of simulated goals.
 
+use crate::game_ids::EECalamityEnum;
 use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::Domains;
+use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
 use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
+use ee_data::known;
 
 /// A missing unit in a group command.
 pub const EE_UNIT_ID_NONE: u32 = u32::MAX;
@@ -148,7 +153,7 @@ impl OrderWarning {
 pub struct LoadCarrier {
     pub id: u32,
     pub goal: LoadGoalRef,
-    pub traits: u8,
+    pub traits: LoadTraits,
 }
 
 /// A pending goal is consumed once by an order, a queue or explicit release.
@@ -302,7 +307,7 @@ impl BuildingRequest {
         }
     }
     pub(super) fn blocked(class: i32, capitols: i32) -> bool {
-        class == super::commands::EE_UNIT_TYPE_CAPITOL && capitols != 0
+        class == known::unit::B_CAPITOL && capitols != 0
     }
 }
 
@@ -450,7 +455,7 @@ pub trait Host {
         group: GroupRef,
         target: u32,
         player: Option<PlayerHandle>,
-        command: i32,
+        command: CommandMarker,
         queue: i32,
         sim_world: &mut crate::World,
     );
@@ -480,7 +485,7 @@ pub trait Host {
     }
     /// `EEActiveGroup::SpreadAroundTile(x, y)`
     fn group_spread_around_tile(&mut self, group: GroupRef, tile: [i64; 2], sim_world: &mut crate::World);
-    /// `unit->mComplexUnit->AddBuildTarget(target)`, then its `mHasShiftQueuedBuild = true`
+    /// `unit->mComplexUnit->AddBuildTarget(target)`, then its `has_shift_queued_build = true`
     fn unit_add_build_target(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `unit->mComplexUnit`'s `OrderRepair(target)`, `StartAction(kActionIdle)`, `mUnitClass->ActionChanged(it)`
     fn unit_order_repair(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
@@ -554,7 +559,7 @@ pub trait Host {
     /// `EEActiveGroup::SpreadForUnload(x, y)`
     fn group_spread_for_unload(&mut self, group: GroupRef, tile: [i64; 2], sim_world: &mut crate::World);
     /// the unit carries cargo it can unload: `(mUnitClass->IsTransport() || mUnitClass->mIsParatrooperBomber) &&
-    /// mComplexUnit->GetNumCargoUnits() > 0`, read on the object
+    /// complex_unit->GetNumCargoUnits() > 0`, read on the object
     fn unit_can_unload(&mut self, unit: u32, sim_world: &mut crate::World) -> bool;
     /// Select the first carrier with cargo, and assign it to the goal if present.
     fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>, sim_world: &mut crate::World)
@@ -608,13 +613,13 @@ pub trait Host {
     /// Queue the group before retiring its goal and publishing completion.
     fn finish_pending_group(&mut self, player: Option<PlayerHandle>, group: GroupRef, sim_world: &mut crate::World);
     /// the calamity class of the technology's node (`EECalamityManager::GetCalamityClass(node->mData->mCalamity)`):
-    /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
+    /// the class, its kind, its `is_cast_by_all_selected` (None: no node, or no class)
     fn calamity_of(
         &mut self,
         player: Option<PlayerHandle>,
         technology: i32,
         sim_world: &crate::World,
-    ) -> Option<(Option<CalamityClassHandle>, i32, bool)>;
+    ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)>;
     /// Check the target and the selected caster before issuing the order.
     fn cast_member(
         &mut self,
@@ -684,7 +689,7 @@ pub trait Host {
     /// `unit->mGoalState->Clone()` (the unit's active goal)
     fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// EEMSetRallyGoal's garrison: a new load garrison goal with no units (`EEUGRust::NewLoad`); when
-    /// `IsLoadGarrisonValid`, the garrison takes it (`SetGoal(goal, 0, 0)`, `StartAction(mMaxVelocity > 0 ?
+    /// `IsLoadGarrisonValid`, the garrison takes it (`SetGoal(goal, 0, 0)`, `StartAction(max_velocity > 0 ?
     /// PrepareToMove : PickedUpLoadableUnits)`, `ActionChanged`) and its clone comes back; else it is deleted (None)
     fn garrison_rally_load(&mut self, garrison: u32, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// A unit the store does not hold, read on the object (a selected unit already out of its list): its id, hit
@@ -704,9 +709,8 @@ pub trait Host {
     fn unit_action_changed(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->Halt()`
     fn unit_halt(&mut self, unit: u32, sim_world: &mut crate::World);
-    /// The class flags the load orders read on the object: `EE_UNITS_LOAD_CAN_GARRISON` (`mUnitClass->mCanGarrison`),
-    /// `EE_UNITS_LOAD_TRANSPORT` (`mUnitClass->IsTransport()`), `EE_UNITS_LOAD_MOVES` (`mStats->mMaxVelocity > 0.0f`)
-    fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> u8;
+    /// What the load orders read on the object; nothing for no unit
+    fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> LoadTraits;
     /// Resolve the complex carrier and its current load goal in one read.
     fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier>;
     /// `goal->AddLoadUnits(units)` on a load goal
@@ -783,16 +787,16 @@ pub trait ConstructionHost: Host {
     fn hack_create_building(&mut self, unit_type: i32, tile: [i64; 2], player_id: i64, sim_world: &mut crate::World);
 }
 
-/// `Host::unit_load_traits`' bits
-pub const EE_UNITS_LOAD_CAN_GARRISON: u8 = 1;
-pub const EE_UNITS_LOAD_TRANSPORT: u8 = 2;
-pub const EE_UNITS_LOAD_MOVES: u8 = 4;
-/// `Host::research_node`'s bits: the node was found, `ResearchNode`'s flags
-pub const EE_UNITS_RESEARCH_FOUND: u8 = 1;
-pub const EE_UNITS_RESEARCH_HERO: u8 = 2;
-pub const EE_UNITS_RESEARCH_BUNDESWEHR: u8 = 4;
-pub const EE_UNITS_RESEARCH_MAKES_UNIT: u8 = 8;
-pub const EE_UNITS_RESEARCH_EPOCH: u8 = 16;
+/// What the load orders ask of a unit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoadTraits {
+    /// `mUnitClass->mCanGarrison`
+    pub can_garrison: bool,
+    /// `mUnitClass->IsTransport()`
+    pub transport: bool,
+    /// `mStats->mMaxVelocity > 0.0f`
+    pub moves: bool,
+}
 
 /// The sweep records patrol decisions as part of USGC. Its town hull queries
 /// still run, but only the live host emits independent geometry records.
@@ -877,14 +881,14 @@ pub mod game {
         EeUnitRecord {
             id: unit,
             hit_points: u.hit_points(),
-            category: class.map_or(-1, |c| c.category() as i64),
+            category: class.map(|c| c.category()),
             unit_type: class.map_or(-1, |c| c.unit_type() as i64),
             command: if u.is_complex() { i64::from(u.command_type()) } else { 0 },
             tile_x: x,
             tile_y: y,
             goal_kind: -1,
-            domains: class.map_or(0, |c| c.domains()),
-            land_building: u8::from(class.is_some_and(|c| c.land_building())),
+            domains: class.map_or(Domains::NONE, |c| c.domains()),
+            land_building: class.is_some_and(|c| c.land_building()),
             ..EeUnitRecord::default()
         }
     }
@@ -1076,7 +1080,7 @@ pub mod game {
             group: GroupRef,
             target: u32,
             player: Option<PlayerHandle>,
-            command: i32,
+            command: CommandMarker,
             queue: i32,
             sim_world: &mut crate::World,
         ) {
@@ -1225,7 +1229,7 @@ pub mod game {
             )
         }
         fn unit_complex_id(&mut self, unit: u32, sim_world: &crate::World) -> u32 {
-            // `GetComplexUnit()`: `mComplexUnit`
+            // `GetComplexUnit()`: `complex_unit`
             self.view_of(unit, |world, u| u.complex_unit_in(world).map_or(EE_UNIT_ID_NONE, |c| c.id()), sim_world)
                 .unwrap_or(EE_UNIT_ID_NONE)
         }
@@ -1387,7 +1391,7 @@ pub mod game {
                         sites.extend(
                             handles
                                 .iter()
-                                .map(|&site| order.world.units().get_by_handle(site).map_or(0, |u| u.rts.mUnitID)),
+                                .map(|&site| order.world.units().get_by_handle(site).map_or(0, |u| u.rts.unit_id)),
                         );
                     }
                     farm
@@ -1437,9 +1441,9 @@ pub mod game {
             player: Option<PlayerHandle>,
             technology: i32,
             sim_world: &crate::World,
-        ) -> Option<(Option<CalamityClassHandle>, i32, bool)> {
-            let (class, class_enum, all) = uh::calamity_of(&mut UhGame(self.owner), player, technology, sim_world);
-            class.map(|class| (Some(class), class_enum, all))
+        ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)> {
+            let (class, kind, all) = uh::calamity_of(&mut UhGame(self.owner), player, technology, sim_world);
+            class.map(|class| (Some(class), kind, all))
         }
         fn cast_member(
             &mut self,
@@ -1466,7 +1470,7 @@ pub mod game {
             }
         }
         fn unit_player(&mut self, unit: u32, sim_world: &crate::World) -> Option<PlayerHandle> {
-            // the unit's mPlayer
+            // the unit's player
             self.view_of(unit, |world, u| u.player_in(world).map(|p| p.key()), sim_world).flatten()
         }
         fn group_split_calamity_casters(
@@ -1508,7 +1512,7 @@ pub mod game {
             {
                 let world = sim_world;
                 crate::world::PlayerView::from_world_handle(world, player).map_or(GroupRef::default(), |p| {
-                    p.player().objects.mActiveGroup.map_or(GroupRef::Missing, GroupRef::Live)
+                    p.player().objects.active_group.map_or(GroupRef::Missing, GroupRef::Live)
                 })
             }
         }
@@ -1526,12 +1530,13 @@ pub mod game {
             )
         }
         fn unit_max_hit_points(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
-            self.view_of(unit, |_, u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints), sim_world).unwrap_or(0)
+            self.view_of(unit, |_, u| u.stats().map_or(0, |s| s.upgrade().fields.max_hit_points), sim_world)
+                .unwrap_or(0)
         }
         fn unit_garrison_capacity(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
             self.view_of(
                 unit,
-                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.mGarrisonCapacity),
+                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.garrison_capacity),
                 sim_world,
             )
             .unwrap_or(0)
@@ -1592,7 +1597,7 @@ pub mod game {
             (unit, QueueCommand::Timer { index: queue as usize, update }).commit_for(self.owner, sim_world);
         }
         fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle> {
-            // mGoalState->Clone()
+            // goal_state->Clone()
             let goal = self.view_of(unit, |_, u| u.goal_id(), sim_world).flatten()?;
             // SAFETY: the unit's live goal
             GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal, sim_world))
@@ -1606,7 +1611,7 @@ pub mod game {
         fn unit_air_traffic_type(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
             self.view_of(
                 unit,
-                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.mAirTrafficType),
+                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.air_traffic_type),
                 sim_world,
             )
             .unwrap_or(0)
@@ -1649,7 +1654,7 @@ pub mod game {
                 sim_world,
             );
         }
-        fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> u8 {
+        fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> LoadTraits {
             UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_traits(), sim_world)
         }
         fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {
@@ -1795,16 +1800,16 @@ pub mod game {
                                 crate::units::cls_answers::shares_research(&c.unit_class().fields, building_type)
                             })
                         },
-                        // The fallback object record deliberately has built=0.
-                        || world.unit_record(complex).is_some_and(|record| record.built != 0),
+                        // The fallback object record deliberately is not built.
+                        || world.unit_record(complex).is_some_and(|record| record.built),
                     )
                 })
                 .unwrap_or(crate::units::research::Candidate { complex: EE_UNIT_ID_NONE, eligible: false })
         }
         fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-            // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
+            // GetBuildQueueSize(), current_research, is_disabled
             self.command_member(unit)
-                .map(|u| (u.build_queue_len(), u.complex_fields().mCurrentResearch, u.complex_fields().mIsDisabled))
+                .map(|u| (u.build_queue_len(), u.complex_fields().current_research, u.complex_fields().is_disabled))
                 .unwrap_or((0, 0, false))
         }
 
@@ -1840,7 +1845,7 @@ pub mod game {
             }
             UnitQueries { unit: building, class: None }.inspect_target_for(
                 self.owner,
-                |target| target.unit().map_or(0, |u| u.rts.mUnitID),
+                |target| target.unit().map_or(0, |u| u.rts.unit_id),
                 sim_world,
             )
         }
@@ -1870,6 +1875,7 @@ pub mod game {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::unit_ids::EEUnitCategory;
     use std::collections::BTreeMap;
 
     /// A host call as the mock saw it (goals by kind)
@@ -1889,7 +1895,7 @@ pub(crate) mod tests {
         Acknowledge(Option<PlayerHandle>, GroupRef, i32),
         MapHeight(u32, u32),
         KeepGround(GroupRef),
-        Send(GroupRef, u32, Option<PlayerHandle>, i32, i32),
+        Send(GroupRef, u32, Option<PlayerHandle>, CommandMarker, i32),
         AcknowledgeUnit(Option<PlayerHandle>, u32),
         TownPoint(u32),
         AddUnitTile(u32, u32, Option<PlayerHandle>),
@@ -2041,9 +2047,9 @@ pub(crate) mod tests {
         pub load_farms: BTreeMap<u32, u32>,
         pub drop_sites: BTreeMap<u32, Vec<u32>>,
         pub takes: Vec<u32>,
-        /// the calamity (class, enum, cast by all); CanCastAt's answers by unit (absent: 1); the unit types the node
+        /// the calamity (class, kind, cast by all); CanCastAt's answers by unit (absent: 1); the unit types the node
         /// contains; the units' power; the class's cost; hit points read on the objects
-        pub calamity: Option<(usize, i32, bool)>,
+        pub calamity: Option<(usize, Option<EECalamityEnum>, bool)>,
         pub cast_at: BTreeMap<u32, i32>,
         pub contains: Vec<i64>,
         pub power: BTreeMap<u32, i32>,
@@ -2070,7 +2076,7 @@ pub(crate) mod tests {
         pub air_traffic: BTreeMap<u32, i32>,
         /// the load orders: the units' class flags; the carriers' load goals (by address); the load goals' fields by
         /// address (new ones at 0x9001, ...: `new_load` gives their fields); the units a transport rejects
-        pub load_traits: BTreeMap<u32, u8>,
+        pub load_traits: BTreeMap<u32, LoadTraits>,
         pub load_goals: BTreeMap<u32, usize>,
         pub load_fields: BTreeMap<usize, (bool, i32, i32)>,
         pub new_load: (bool, i32, i32),
@@ -2084,7 +2090,7 @@ pub(crate) mod tests {
         /// the cheat: the class table's size, its classes (category, land building), the sender's cheat class, the
         /// classes' scale, the map's size (tiles 0..size on both axes)
         pub class_count: usize,
-        pub classes: BTreeMap<i32, (u32, bool)>,
+        pub classes: BTreeMap<i32, (EEUnitCategory, bool)>,
         pub hack_class: i32,
         pub scale: f32,
         pub map_size: i64,
@@ -2271,7 +2277,7 @@ pub(crate) mod tests {
             group: GroupRef,
             target: u32,
             player: Option<PlayerHandle>,
-            command: i32,
+            command: CommandMarker,
             queue: i32,
             _sim_world: &mut crate::World,
         ) {
@@ -2470,7 +2476,7 @@ pub(crate) mod tests {
             let first = builder.first(|group| self.groups.get(&(group.simulated()))?.first().copied())?;
             self.calls.push(Call::TechClass(technology));
             let class = self.tech_classes.get(&technology).copied()?;
-            if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
+            if class == known::unit::B_CAPITOL {
                 self.calls.push(Call::Capitols);
             }
             if matches!(builder, BuildingRequest::Group(_)) {
@@ -2564,9 +2570,9 @@ pub(crate) mod tests {
             _player: Option<PlayerHandle>,
             technology: i32,
             _sim_world: &crate::World,
-        ) -> Option<(Option<CalamityClassHandle>, i32, bool)> {
+        ) -> Option<(Option<CalamityClassHandle>, Option<EECalamityEnum>, bool)> {
             self.calls.push(Call::CalamityOf(technology));
-            self.calamity.map(|(class, class_enum, all)| (CalamityClassHandle::from_raw(class), class_enum, all))
+            self.calamity.map(|(class, kind, all)| (CalamityClassHandle::from_raw(class), kind, all))
         }
         fn cast_member(
             &mut self,
@@ -2787,8 +2793,8 @@ pub(crate) mod tests {
         fn unit_halt(&mut self, unit: u32, _sim_world: &mut crate::World) {
             self.calls.push(Call::Halt(unit));
         }
-        fn unit_load_traits(&mut self, unit: u32, _sim_world: &crate::World) -> u8 {
-            self.load_traits.get(&unit).copied().unwrap_or(0)
+        fn unit_load_traits(&mut self, unit: u32, _sim_world: &crate::World) -> LoadTraits {
+            self.load_traits.get(&unit).copied().unwrap_or_default()
         }
         fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {
             let id = self.unit_complex_id(part, sim_world);
@@ -2900,7 +2906,7 @@ pub(crate) mod tests {
                 selected,
                 building_type,
                 || shares,
-                || crate::units::rally::selected(self, complex, sim_world).is_some_and(|record| record.built != 0),
+                || crate::units::rally::selected(self, complex, sim_world).is_some_and(|record| record.built),
             )
         }
         fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {

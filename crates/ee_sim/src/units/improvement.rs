@@ -1,6 +1,6 @@
 //! `EEUnitClassImprovement`'s bodies and `EEUnitClassUpgrade`'s saved-game members (the groups lane, round 2; were
 //! EEUnitClassImprovement.cpp and EEUnitClassUpgrade.cpp): the constructor's levels, `CopyLevelsTo`, `Reapply`,
-//! `Load` and `Save` over the record's levels (`mLevels`, 16 4-byte words, saved as 0x40 raw bytes) and points
+//! `Load` and `Save` over the record's levels (`levels`, 16 4-byte words, saved as 0x40 raw bytes) and points
 //! spent (`mTotalCost`), and the upgrade's `Load` and `Save` (its name, then the levels).
 
 use crate::world::{UnitClass, UnitClassUpgrade};
@@ -67,24 +67,24 @@ impl<File> LevelHost for Record<'_, File> {
     }
 }
 #[cfg(not(test))]
-impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
+impl ImprovementHost for Record<'_, &mut ee_base::fs::GameFile> {
     fn read_levels(&mut self, out: &mut [i32; LEVELS]) -> i32 {
-        crate::units::save_prim::read_levels(&mut self.file, out)
+        crate::units::save_prim::read_levels(self.file, out)
     }
     fn write_levels(&mut self, levels: &[i32; LEVELS]) -> i32 {
-        crate::units::save_prim::write_levels(&mut self.file, levels)
+        crate::units::save_prim::write_levels(self.file, levels)
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(&mut self.file, value)
+        crate::units::save_prim::SaveIo::read_long(self.file, value)
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
+        crate::units::save_prim::SaveIo::write_long(self.file, value)
     }
     fn name_load(&mut self) -> ee_base::fs::Result<()> {
-        self.upgrade.name_mut().load(&mut self.file.file())
+        self.upgrade.name_mut().load(self.file)
     }
     fn name_save(&mut self) -> ee_base::fs::Result<()> {
-        self.upgrade.name().save(&mut self.file.file())
+        self.upgrade.name().save(self.file)
     }
 }
 
@@ -97,7 +97,7 @@ pub fn change_level_with_classes(
     delta: i32,
 ) {
     let Some(cls) = cls else { return };
-    let imps = cls.links.mImprovements.and_then(|table| table.fields(data));
+    let imps = cls.links.improvements.and_then(|table| table.fields(data));
     crate::units::improve::ee_units_improve_change_level_records(
         &cls.fields,
         imps.as_ref(),

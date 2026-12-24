@@ -108,18 +108,18 @@ impl TextHost for TextFiles<'_> {
     }
 
     fn import_errors(&mut self) -> Vec<Vec<u8>> {
-        self.manager(|data| data.mImportErrors.items.iter().map(|error| error.bytes_vec()).collect())
+        self.manager(|data| data.import_errors.items.iter().map(|error| error.bytes_vec()).collect())
             .unwrap_or_default()
     }
 
     fn is_new_export_name(&mut self, file: &mut TempSpec) -> bool {
         let file = file.0.file_name_bytes().to_vec();
-        self.manager(|data| file.as_slice() != data.mExportFileName.bytes_vec().as_slice()).unwrap_or(false)
+        self.manager(|data| file.as_slice() != data.export_file_name.bytes_vec().as_slice()).unwrap_or(false)
     }
 
     fn set_export_name(&mut self, file: &mut TempSpec) {
         let file = file.0.file_name_bytes().to_vec();
-        self.manager(|data| data.mExportFileName.assign_bytes(file.as_slice()));
+        self.manager(|data| data.export_file_name.assign_bytes(file.as_slice()));
     }
 
     fn store_group(&mut self) {
@@ -178,9 +178,9 @@ impl LoadHost for Worker<'_> {
     fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
         self.owner.command(|world| {
             crate::gamecpp::records::with_class_at_in(world, class.index(), |class| PlacementClass {
-                name_id: class.fields().get().mNameStringID as u32,
+                name_id: class.fields().get().name_string_id as u32,
                 unit_type: class.unit_type() as i32,
-                land_building: is_land_building(class.category() as u32),
+                land_building: is_land_building(class.category()),
             })
         })
     }
@@ -193,12 +193,12 @@ impl LoadHost for Worker<'_> {
     }
 
     fn has_map(&mut self) -> bool {
-        self.owner.command(|world| world.rts_record.mMap.is_some())
+        self.owner.command(|world| world.rts_record.map.is_some())
     }
 
     fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.owner.command(|world| {
-            let map = world.rts_record.mMap;
+            let map = world.rts_record.map;
             crate::gamecpp::db_media::terrain_mesh(Some(terrain), &mut self.owner.terrain_views.write(map), load);
         });
     }

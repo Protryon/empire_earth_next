@@ -2,6 +2,8 @@
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
 use crate::ids::{BehaviorId, GoalId, UnitHandle, UnitId};
+use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind as Goal;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
@@ -10,7 +12,6 @@ use crate::world::Unit;
 const TECH_NONE: i32 = 100000;
 const TECH_LIMIT: i32 = 200000;
 const ACTION_IDLE: i64 = 5000;
-const NODE_KIND_WONDER: i32 = 4;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
 #[derive(Copy, Clone)]
@@ -38,10 +39,10 @@ impl RecordUpdate for BeginRepair {
 
     fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let record = super::rec::unit_in(world, unit)?;
-        if record.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if record.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        let phase = if record.complex.mCommand.is_none() && record.unit.mUnitClass.is_some() {
+        let phase = if record.complex.command.is_none() && record.unit.unit_class.is_some() {
             RepairPhase::StartIdle
         } else {
             RestoreLinks.apply(world, unit)
@@ -58,7 +59,7 @@ impl RecordUpdate for RestoreLinks {
     type Output = RepairPhase;
     fn apply(self, world: &mut crate::World, unit: UnitHandle) -> RepairPhase {
         let Some(record) = super::rec::unit_mut_in(world, unit) else { return RepairPhase::Classless };
-        if record.unit.mUnitClass.is_none() {
+        if record.unit.unit_class.is_none() {
             UnitEdit::ClearClassless.apply(record);
             RepairPhase::Classless
         } else {
@@ -72,22 +73,22 @@ pub(super) fn clear_classless(u: &mut Unit) {
     UnitEdit::ClearCitizens.apply(u);
     UnitEdit::ClearCargo.apply(u);
     let c = &mut u.complex;
-    c.mPatrolGroup = None;
-    c.mCurrentResearch = TECH_NONE;
-    c.mBuildQueue.clear();
-    c.mPreviousPart = None;
-    c.mNextPart = None;
-    c.mHomeBase = None;
-    c.mContainer = None;
-    c.mGatheredResource = None;
-    c.mLastResource = None;
-    c.mLastAttacker = None;
-    c.mOwner = None;
-    c.mMine = None;
-    c.mHolder = None;
-    c.mBehavior = None;
-    c.mHerd = None;
-    c.mHeldUnits.fill(None);
+    c.patrol_group = None;
+    c.current_research = TECH_NONE;
+    c.build_queue.clear();
+    c.previous_part = None;
+    c.next_part = None;
+    c.home_base = None;
+    c.container = None;
+    c.gathered_resource = None;
+    c.last_resource = None;
+    c.last_attacker = None;
+    c.owner = None;
+    c.mine = None;
+    c.holder = None;
+    c.behavior = None;
+    c.herd = None;
+    c.held_units.fill(None);
 }
 
 /// The caller snapshots the queue before technology checks and commits it
@@ -96,7 +97,7 @@ fn repair_build_queue(
     mut queue: Vec<EeUnitsProductionEntry>,
     mut exists: impl FnMut(i32) -> bool,
 ) -> Vec<EeUnitsProductionEntry> {
-    queue.retain(|entry| entry.mTechnology < TECH_LIMIT && exists(entry.mTechnology));
+    queue.retain(|entry| entry.technology < TECH_LIMIT && exists(entry.technology));
     queue
 }
 
@@ -127,14 +128,13 @@ impl RecordUpdate for AfterGoals {
 pub(super) fn repair_research_in(world: &mut crate::World, key: UnitId) {
     use super::tech_cases::repair_technology;
     let Some(record) = world.units_mut().get_mut(key) else { return };
-    let current = record.complex.mCurrentResearch;
-    let class = record.unit.mUnitClass;
-    let owner = record.rts.mPlayer;
-    let queue = std::mem::take(&mut record.complex.mBuildQueue);
+    let current = record.complex.current_research;
+    let class = record.unit.unit_class;
+    let owner = record.rts.player;
+    let queue = std::mem::take(&mut record.complex.build_queue);
     let player = owner.and_then(|id| world.player_key(id));
-    let building = class
-        .and_then(|id| world.class(id))
-        .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+    let building =
+        class.and_then(|id| world.class(id)).is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category));
     // Special production actions at and above TECH_LIMIT can be current,
     // but the pending build queue contains only technology orders.
     let mut repaired = |tech, building| player.is_some_and(|player| repair_technology(world, player, tech, building));
@@ -142,10 +142,10 @@ pub(super) fn repair_research_in(world: &mut crate::World, key: UnitId) {
     let queue = repair_build_queue(queue, |tech| repaired(tech, true));
     let record = world.units_mut().get_mut(key).expect("queue repair retains its unit");
     if clear {
-        record.complex.mCurrentResearch = TECH_NONE;
-        record.complex.mProductionTime = 0;
+        record.complex.current_research = TECH_NONE;
+        record.complex.production_time = 0;
     }
-    record.complex.mBuildQueue = queue;
+    record.complex.build_queue = queue;
 }
 
 #[test]
@@ -153,9 +153,9 @@ fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
     fn setup() -> (crate::World, UnitId) {
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.complex.mCurrentResearch = 42;
-        unit.complex.mProductionTime = 44;
-        unit.complex.mBuildQueue.push(super::cu_records::production_entry(42, 0));
+        unit.complex.current_research = 42;
+        unit.complex.production_time = 44;
+        unit.complex.build_queue.push(super::cu_records::production_entry(42, 0));
         let (key, _) = world.units_mut().insert(unit, true);
         (world, key)
     }
@@ -163,29 +163,29 @@ fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
     let (second, other) = setup();
     repair_research_in(&mut first, unit);
     let repaired = &first.units().get(unit).unwrap().complex;
-    assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (TECH_NONE, 0));
-    assert!(repaired.mBuildQueue.is_empty());
+    assert_eq!((repaired.current_research, repaired.production_time), (TECH_NONE, 0));
+    assert!(repaired.build_queue.is_empty());
     let retained = &second.units().get(other).unwrap().complex;
-    assert_eq!((retained.mCurrentResearch, retained.mProductionTime), (42, 44));
-    assert_eq!(retained.mBuildQueue.len(), 1);
+    assert_eq!((retained.current_research, retained.production_time), (42, 44));
+    assert_eq!(retained.build_queue.len(), 1);
 }
 
 pub(super) fn resize_turrets(c: &mut EeUnitsComplexUnitFields, parts: usize) {
-    if c.mNumTurretAngles as i64 != parts as i64 {
+    if c.num_turret_angles as i64 != parts as i64 {
         // The serialized count is retained. Only the angle storage is adapted.
-        c.mTurretAngles.truncate(c.mNumTurretAngles as u32 as usize);
-        c.mTurretAngles.resize(parts, 0.);
+        c.turret_angles.truncate(c.num_turret_angles as u32 as usize);
+        c.turret_angles.resize(parts, 0.);
     }
 }
 
 fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
-    carrier.complex.mCargo.contains(&Some(passenger))
+    carrier.complex.cargo.contains(&Some(passenger))
         || carrier.pending_load_refs().is_some_and(|refs| refs.cargo.contains(&id))
 }
 
 /// The research that the save interrupted: its graphics can load.
 fn research_post(world: &crate::World, unit: UnitHandle) -> Option<crate::world::preload::PreloadPost> {
-    let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
+    let tech = super::rec::unit_in(world, unit)?.complex.current_research;
     (tech != TECH_NONE).then(|| crate::world::preload::PreloadPost::read(world, Some(unit), tech))
 }
 
@@ -195,22 +195,23 @@ fn repair_wonder(
     version: Version,
 ) -> Option<super::player_units::wonders::Pending> {
     let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
-    let tech = class.map_or(0, |c| c.fields.mTechnology);
+    let tech = class.map_or(0, |c| c.fields.technology);
     let kind = unit
         .rts
-        .mPlayer
+        .player
         .and_then(|id| world.player(id))
-        .and_then(|p| p.objects.mTechnologies)
+        .and_then(|p| p.objects.technologies)
         .and_then(|tree| world.tech().tree_get(tree, tech))
         .and_then(|node| world.tech().node_data(node))
-        .map(|n| n.fields.mKind);
-    let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
-    let player = unit.rts.mPlayer.and_then(|id| world.player_key(id)).expect("a player host");
+        .and_then(|n| n.fields.kind());
+    let loading = wonder_timer(version, kind, unit.unit.hit_points, unit.complex.is_built)?;
+    let player = unit.rts.player.and_then(|id| world.player_key(id)).expect("a player host");
     Some(super::player_units::wonders::Pending::added(player, handle, loading))
 }
 
-fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Option<bool> {
-    (kind == Some(NODE_KIND_WONDER) && hp > 0 && built).then_some(!(version.major == 0 && version.minor < 0xe2))
+fn wonder_timer(version: Version, kind: Option<EETechKind>, hp: i32, built: bool) -> Option<bool> {
+    (kind == Some(EETechKind::kTechKindWonder) && hp > 0 && built)
+        .then_some(!(version.major == 0 && version.minor < 0xe2))
 }
 
 #[cfg(not(test))]
@@ -221,7 +222,7 @@ pub(super) fn restored_behavior(
     (major, minor): (u32, u32),
 ) -> Option<BehaviorId> {
     let index = unit.pending_load_refs().map_or(0, |p| p.behavior);
-    behavior(Version { major, minor }, index, unit.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
+    behavior(Version { major, minor }, index, unit.complex.behavior, class.and_then(|c| c.links.behavior), |i| {
         crate::world::unit_fields::behavior_id_from_index(world, i)
     })
 }
@@ -385,7 +386,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
             }
             Returned::Cleared(0)
                 if classed
-                    && super::rec::unit_in(world, unit).is_some_and(|u| u.unit.mUnitClass.is_some())
+                    && super::rec::unit_in(world, unit).is_some_and(|u| u.unit.unit_class.is_some())
                     && crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type())
                         != 6000 =>
             {
@@ -393,7 +394,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
             }
             Returned::Idled => {
                 if let Some(u) = super::rec::unit_mut_in(world, unit) {
-                    if u.complex.mCurrentPhysicsAction != PHYSICS_ACTION_REPAIRED {
+                    if u.complex.current_physics_action != PHYSICS_ACTION_REPAIRED {
                         UnitEdit::PhysicsAction(PHYSICS_ACTION_REPAIRED).apply(u);
                     }
                 }
@@ -477,11 +478,11 @@ impl RepairTail {
     fn begin(world: &mut crate::World, unit: UnitHandle, version: Version) -> Self {
         use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
         let record = world.units().get_by_handle(unit).expect("live effect owner");
-        if record.unit.mHitPoints < 1 {
+        if record.unit.hit_points < 1 {
             return Self::Expired(AreaLinks::clear_unit(world, unit, UnitEffectList::Generated));
         }
         let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
-            .then_some(record.complex.mNumAreaEffects);
+            .then_some(record.complex.num_area_effects);
         Self::Live(crate::units::cu_world::UnitEffects::rebuild(Some(unit)), saved)
     }
 
@@ -534,8 +535,8 @@ impl RepairTail {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
-        let rot = class.map_or(0, |c| c.fields.mRottingTime);
-        if rot < u.complex.mRottingAwayTime {
+        let rot = class.map_or(0, |c| c.fields.rotting_time);
+        if rot < u.complex.rotting_away_time {
             RecordEdit::Unit(UnitEdit::RottingTime(rot)).apply(world, unit);
         }
         if version.major == 0 && version.minor <= 0xca {
@@ -544,9 +545,13 @@ impl RepairTail {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
-        if class.is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16))
-            && crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.command_type() == 6001)
-            && u.unit.mResourceAmount != 0
+        if class.is_some_and(|c| {
+            matches!(
+                c.fields.category,
+                EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+            )
+        }) && crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.command_type() == 6001)
+            && u.unit.resource_amount != 0
         {
             RecordEdit::Unit(UnitEdit::Resource(0)).apply(world, unit);
         }

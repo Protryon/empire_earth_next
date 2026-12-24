@@ -88,7 +88,7 @@ impl Edit {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     let unit = step.handle;
                     let w = &mut *step.world;
-                    let Some(effect) = w.unit_classes().by_handle(action.host.class).and_then(|c| c.links.mDeathEffect)
+                    let Some(effect) = w.unit_classes().by_handle(action.host.class).and_then(|c| c.links.death_effect)
                     else {
                         return;
                     };
@@ -157,7 +157,7 @@ impl ActionReads<'_> {
         );
         #[cfg(test)]
         for edit in edits {
-            edit.apply(self, &mut crate::units::step::UnitStep::new(sim_world, 0, false));
+            edit.apply(self, &mut crate::units::step::UnitStep::new(sim_world, None::<crate::ids::UnitHandle>, false));
         }
     }
     fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64, sim_world: &mut crate::World) {

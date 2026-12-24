@@ -3,6 +3,7 @@
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
 use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
+use crate::unit_ids::UnitKinds;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
     ids::{GroupId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle},
@@ -34,9 +35,9 @@ type Counts = BTreeMap<i64, i64>;
 fn handles(p: &Player) -> [Option<GroupId>; SLOTS] {
     let o = &p.objects;
     std::array::from_fn(|i| match i {
-        0 => o.mActiveGroup,
-        1 => o.mSelectedGroup,
-        _ => o.mGroups[i - 2],
+        0 => o.active_group,
+        1 => o.selected_group,
+        _ => o.groups[i - 2],
     })
 }
 
@@ -55,7 +56,7 @@ struct Slot {
     saved: u8,
     time: i32,
     sort: bool,
-    flags: i32,
+    flags: UnitKinds,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -77,7 +78,7 @@ impl Selection {
                     && g.saved == NONE
                     && g.time == 0
                     && !g.sort
-                    && g.flags == 0
+                    && g.flags.is_empty()
                     && g.shape == Shape::Owned(EeFormationFields::default())
             })
     }
@@ -93,7 +94,7 @@ impl Selection {
     fn capture(w: &World, p: &Player, ids: &UnitsById, with_group_routes: bool) -> Result<Option<Self>, &'static str> {
         let saved = |h: UnitHandle| ids.saved(w, h).map_err(|_| "unresolved selection member");
         let view = |unit: Option<UnitHandle>| unit.map(saved).transpose();
-        let views = [view(p.objects.mViewedUnit)?, view(p.objects.mSelectedViewedUnit)?];
+        let views = [view(p.objects.viewed_unit)?, view(p.objects.selected_viewed_unit)?];
         let mut keys = handles(p).to_vec();
         let lists = p.group_lists.as_ref().map(|l| GroupLists::capture(l, &mut keys)).transpose()?.unwrap_or_default();
         // Two one-byte tags distinguish new and absent formations.
@@ -151,20 +152,20 @@ impl Selection {
             };
             let mut counts = Counts::new();
             let mut members = Vec::new();
-            let mut flags = 0;
+            let mut flags = UnitKinds::NONE;
             for &unit in &group.units {
                 let id = saved(unit)?;
-                if active && w.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGroup) != key {
+                if active && w.units().get_by_handle(unit).and_then(|u| u.complex.active_group) != key {
                     return Err("unlinked active member");
                 }
                 let class = w
                     .units()
                     .get_by_handle(unit)
-                    .and_then(|u| u.unit.mUnitClass)
+                    .and_then(|u| u.unit.unit_class)
                     .and_then(|id| w.class(id))
                     .ok_or("missing selection class")?;
-                flags |= class.fields.mKindFlags;
-                *counts.entry(i64::from(class.fields.mUnitType as i32)).or_default() += 1;
+                flags |= class.fields.kind_flags;
+                *counts.entry(i64::from(class.fields.unit_type as i32)).or_default() += 1;
                 members.push(id);
             }
             if group.type_counts != counts || flags != group.kind_flags {
@@ -248,7 +249,7 @@ impl Selections {
         let linked = world
             .units()
             .iter()
-            .filter(|(_, u)| u.complex.mActiveGroup.is_some() && player.is_none_or(|seat| u.rts.mPlayer == Some(seat)))
+            .filter(|(_, u)| u.complex.active_group.is_some() && player.is_none_or(|seat| u.rts.player == Some(seat)))
             .count();
         if linked != expected {
             return Err("unowned active membership");
@@ -284,14 +285,14 @@ impl Selections {
                         return Err("invalid shared formation")
                     }
                     Shape::Owned(f)
-                        if !(0..8).contains(&f.mType)
-                            || f.mMinRadius < 0.
+                        if !(0..8).contains(&f.kind)
+                            || f.min_radius < 0.
                             || !f
-                                .mOrientation
+                                .orientation
                                 .iter()
                                 .flatten()
-                                .chain(&f.mCenter)
-                                .chain([&f.mHeading, &f.mMinRadius])
+                                .chain(&f.center)
+                                .chain([&f.heading, &f.min_radius])
                                 .all(|v| v.is_finite()) =>
                     {
                         return Err("invalid selection formation")
@@ -321,10 +322,10 @@ impl Selections {
                 return Err("missing selection owner");
             }
             for group in &s.slots {
-                let mut flags = 0;
+                let mut flags = UnitKinds::NONE;
                 for member in &group.members {
                     let class = archive.rows[member].binding.class.as_ref().expect("validated class");
-                    flags |= world.class(class.id).ok_or("missing selection class")?.fields.mKindFlags;
+                    flags |= world.class(class.id).ok_or("missing selection class")?.fields.kind_flags;
                 }
                 if flags != group.flags {
                     return Err("changed selection flags");
@@ -381,15 +382,15 @@ impl Selections {
             };
             let [view, network] = desired.map_or([None; 2], |s| s.views).map(|id| id.map(&mut retain));
             let p = w.player_mut(seat).unwrap();
-            p.objects.mViewedUnit = view;
-            p.objects.mSelectedViewedUnit = network;
+            p.objects.viewed_unit = view;
+            p.objects.selected_viewed_unit = network;
 
             for (i, &key) in keys.iter().enumerate() {
                 let slot = desired.map(|s| &s.slots[i]);
                 let initial = Shape::Owned(EeFormationFields::default());
                 match slot.map_or(&initial, |g| &g.shape) {
                     Shape::Owned(f) => {
-                        let shape = formations::replace_group_in(w, key.unwrap(), FormationSource::New(f.mType));
+                        let shape = formations::replace_group_in(w, key.unwrap(), FormationSource::New(f.kind));
                         *formations::formation_fields_mut_in(w, shape) = *f;
                     }
                     Shape::Missing => {
@@ -409,17 +410,17 @@ impl Selections {
                     let unit = ids.resolve(id).unwrap();
                     w.units_mut().add_holder(unit).unwrap();
                     if i >= SLOTS {
-                        w.units_mut().get_mut(unit).unwrap().complex.mActiveGroup = key;
+                        w.units_mut().get_mut(unit).unwrap().complex.active_group = key;
                     }
                     let row = w.units().get(unit).unwrap();
-                    let class = w.class(row.unit.mUnitClass.unwrap()).unwrap();
-                    *counts.entry(i64::from(class.fields.mUnitType as i32)).or_default() += 1;
+                    let class = w.class(row.unit.unit_class.unwrap()).unwrap();
+                    *counts.entry(i64::from(class.fields.unit_type as i32)).or_default() += 1;
                     members.extend(row.key());
                 }
                 let group = w.groups_mut().get_mut(key).unwrap();
                 group.units = members;
                 group.type_counts = counts;
-                group.kind_flags = slot.map_or(0, |g| g.flags);
+                group.kind_flags = slot.map_or(UnitKinds::NONE, |g| g.flags);
                 group.needs_sort = slot.is_some_and(|g| g.sort);
                 group.change_time = slot.map_or(0, |g| g.time);
                 group.saved_group = slot
@@ -447,21 +448,21 @@ impl Selections {
                 }
                 f.write_u8(slot.saved)?;
                 f.write_i32(slot.time)?;
-                f.write_i32(slot.flags)?;
+                f.write_i32(slot.flags.bits() as i32)?;
                 f.write_u8(u8::from(slot.sort))?;
                 match &slot.shape {
                     Shape::Missing => f.write_u8(NONE)?,
                     Shape::Shared(index) => f.write_u8(*index)?,
                     Shape::Owned(shape) => {
                         f.write_u8(owned_tag(orders))?;
-                        f.write_u8(shape.mType as u8)?;
-                        f.write_u8(u8::from(shape.mB5C))?;
+                        f.write_u8(shape.kind as u8)?;
+                        f.write_u8(u8::from(shape.b5c))?;
                         for &v in shape
-                            .mOrientation
+                            .orientation
                             .iter()
                             .flatten()
-                            .chain(&shape.mCenter)
-                            .chain([&shape.mHeading, &shape.mMinRadius])
+                            .chain(&shape.center)
+                            .chain([&shape.heading, &shape.min_radius])
                         {
                             f.write_f32(v)?;
                         }
@@ -503,19 +504,19 @@ impl Selections {
                 let order = (index >= SLOTS).then(|| GroupOrder::read(f, extended, rows)).transpose()?;
                 let saved = f.read_u8()?;
                 let time = f.read_i32()?;
-                let flags = f.read_i32()?;
+                let flags = UnitKinds::from_bits(f.read_i32()? as u32);
                 let sort = flag(f)?;
                 let shape = match f.read_u8()? {
                     NONE => Shape::Missing,
                     tag if tag == owned_tag(orders) => {
                         let mut shape =
-                            EeFormationFields { mType: i32::from(f.read_u8()?), mB5C: flag(f)?, ..Default::default() };
+                            EeFormationFields { kind: i32::from(f.read_u8()?), b5c: flag(f)?, ..Default::default() };
                         for v in shape
-                            .mOrientation
+                            .orientation
                             .iter_mut()
                             .flatten()
-                            .chain(&mut shape.mCenter)
-                            .chain([&mut shape.mHeading, &mut shape.mMinRadius])
+                            .chain(&mut shape.center)
+                            .chain([&mut shape.heading, &mut shape.min_radius])
                         {
                             *v = f.read_f32()?;
                         }

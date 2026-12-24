@@ -10,7 +10,6 @@ fn an_airport_brings_three_runways() {
     let mut h = Mock::default();
     create(&mut h, UNIT_TYPE_AIRPORT, Some(PlayerHandle::fixture(9)), 0.5, false, sim_world);
     assert_eq!(h.count(), 4);
-    assert!(!h.locked.get());
     let mut expected = GhostObj::default();
     expected.yaw(0.5);
     for (i, (c, o)) in h.records.iter().enumerate() {
@@ -29,7 +28,7 @@ fn a_granary_brings_its_farms_and_robotic_pieces_turn() {
     let mut expected = GhostObj::default();
     expected.yaw(WALL_ROTATIONS[2]);
     assert_eq!(h.records[5].1.transformation, expected.transformation);
-    assert_eq!(h.records[5].1.fields.mAnimation, ANIMATION_CORNER as i32);
+    assert_eq!(h.records[5].1.fields.animation, ANIMATION_CORNER as i32);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(nth(3)).tile, crate::units::uu_tiles::slot_tile([10, 10], 2));
     create(&mut h, UNIT_TYPE_GRANARY, Some(PlayerHandle::fixture(9)), 0.5, true, sim_world);
@@ -83,7 +82,6 @@ fn a_preview_whose_class_is_missing_makes_no_ghost() {
     assert_eq!((h.count(), h.edits, h.turns.len()), (0, 0, 0));
     build_wall_ghosts(&mut h, &[[4, 5], [5, 5]], &[1, 2], 0, player, 0., sim_world);
     assert_eq!((h.count(), h.edits, h.corners.len()), (0, 0, 0));
-    assert!(!h.locked.get());
     // The ghosts of the preview before are gone all the same.
     create(&mut h, 7, player, 0.5, false, sim_world);
     assert_eq!(h.count(), 1);

@@ -45,7 +45,11 @@ mod tests {
 
     #[test]
     fn the_table_is_whole() {
-        assert_eq!(CLASSES.len(), 104 + 2, "the original's and the port's (EEMComputerAI, EEMModCommand)");
+        assert_eq!(
+            CLASSES.len(),
+            104 - 5 + 2,
+            "the original's without the edict votes', and the port's (EEMComputerAI, EEMModCommand)"
+        );
         // every class starts with the selection id, and each class but one imports what it exports
         for c in &CLASSES {
             assert_eq!(c.fields[0].name, "mFastSelectionID", "{}", c.name);

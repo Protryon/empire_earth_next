@@ -15,7 +15,7 @@ use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
 pub struct EeCombatFlightIn {
     /// the unit's location (`mMatrix`, row by row) (Step2, Accelerate, Home)
     pub location: [f32; 16],
-    /// the projectile's launch point (`mProjectileStart`) (Step0)
+    /// the projectile's launch point (`projectile_start`) (Step0)
     pub start: [f32; 3],
     /// the drop target's point (Home)
     pub target: [f32; 3],
@@ -25,7 +25,7 @@ pub struct EeCombatFlightIn {
     pub move_y: f32,
     pub move_z: f32,
     pub pitch: f32,
-    /// the class's gravity (`mAcceleration`) (Step2)
+    /// the class's gravity (`acceleration`) (Step2)
     pub gravity: f32,
     /// the tick's seconds
     pub step: f32,

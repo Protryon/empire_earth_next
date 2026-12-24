@@ -23,7 +23,7 @@ pub struct ChatLogEntry {
 
 /// The chat log's display time (`gWorldTable.GetLongValue(kWorldChatLogDisplayTime)`).
 fn chat_time(data: &ee_data::tables::SimulationData) -> u32 {
-    data.entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32).mLongValue as u32
+    data.entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32).long_value as u32
 }
 
 /// Borrow the producer's bytes only until a live queue is available.
@@ -363,7 +363,7 @@ mod tests {
         let row = ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as usize;
         let mut data = ee_data::tables::SimulationData::default();
         data.world_entries.resize(row + 1, Default::default());
-        data.world_entries[row].mLongValue = 900;
+        data.world_entries[row].long_value = 900;
         let ui = UiRegistration::default();
         ui.set_chat_time(&data);
         assert_eq!(ChatMessage::announcement(ui.chat_time(), [1.; 3], b"A", b"notice").time, 1800);

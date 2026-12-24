@@ -253,8 +253,8 @@ fn a_conversion_is_told_when_the_new_unit_has_its_id() {
     world.mods.install(Some(handlers.clone()), events, properties());
     let mut add = |id| {
         let mut unit = Unit::new(true);
-        unit.rts.mUnitID = id;
-        crate::ids::UnitHandle::from_u64(world.units_mut().insert(Box::new(unit), false).1).unwrap()
+        unit.rts.unit_id = id;
+        world.units_mut().insert(Box::new(unit), false).1
     };
     let (old, new) = (add(12), add(u32::MAX));
     world.mods.set_property(0, 12, Whole(5));
@@ -266,7 +266,7 @@ fn a_conversion_is_told_when_the_new_unit_has_its_id() {
     assert!(handlers.0.lock().unwrap().is_empty());
     assert_eq!(world.mods.property(0, 12), Whole(5));
 
-    world.units_mut().get_by_handle_mut(new).unwrap().rts.mUnitID = 40;
+    world.units_mut().get_by_handle_mut(new).unwrap().rts.unit_id = 40;
     world.unit_arrives(new);
     let told = [(SimEvent::UnitPlaced, vec![Whole(40)]), (SimEvent::UnitConverted, vec![Whole(12), Whole(40)])];
     assert_eq!(*handlers.0.lock().unwrap(), told);

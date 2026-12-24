@@ -221,7 +221,14 @@ fn hiding_rechecks_duplicate_units_after_registering_each_image() {
     w.viewer.id = 3;
     w.sources.insert(
         unit(40),
-        Source { tile: Some(t), category: CATEGORY_RESOURCE, scaled: true, size: 1, at: (1, 1), ..Default::default() },
+        Source {
+            tile: Some(t),
+            category: EEUnitCategory::kUnitCategoryResource,
+            scaled: true,
+            size: 1,
+            at: (1, 1),
+            ..Default::default()
+        },
     );
     w.units.insert(t, vec![unit(40); 2]);
     let hidden = HiddenTile::prepare(&w, t, PLAYER).unwrap();
@@ -242,7 +249,7 @@ fn unseen_replacement_checks_the_viewer_and_only_reopens_after_disposal() {
         Source {
             tile: Some(t),
             player: PLAYER,
-            category: CATEGORY_RESOURCE,
+            category: EEUnitCategory::kUnitCategoryResource,
             scaled: true,
             size: 1,
             at: (1, 1),
@@ -275,7 +282,14 @@ fn a_hidden_tile_remembers_a_resource_out_of_sight() {
     w.viewer.current = true;
     w.sources.insert(
         unit,
-        Source { tile: Some(t), category: CATEGORY_RESOURCE, scaled: true, size: 1, at: (1, 1), ..Default::default() },
+        Source {
+            tile: Some(t),
+            category: EEUnitCategory::kUnitCategoryResource,
+            scaled: true,
+            size: 1,
+            at: (1, 1),
+            ..Default::default()
+        },
     );
     w.units.insert(t, vec![unit]);
     tile_hidden(&mut w, t, PLAYER, sim_world);
@@ -348,8 +362,8 @@ fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
     let image = world.register_doppelganger(Default::default());
     let mut map = |image: Option<DoppelgangerId>| {
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 1;
-        map.rts.mU19561C = 1;
+        map.rts.size = 1;
+        map.rts.u19561c = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (index, _) = map.take_next_tile(0.0).unwrap();
@@ -361,9 +375,9 @@ fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
     };
     let old = map(Some(image));
     let loaded = map(None);
-    world.rts_record.mMap = Some(old);
+    world.rts_record.map = Some(old);
     world.set_standalone_rate(20, 1.);
-    world.doppelganger_mut(image).unwrap().base.mPlayer = crate::units::obj_fields::ImageLink::Live(player);
+    world.doppelganger_mut(image).unwrap().base.player = crate::units::obj_fields::ImageLink::Live(player);
     let _ = crate::units::ffi::set_clearing_in(&mut world, true);
     let found = ImageSweep::prepare(&world, Some(player)).pending.map(|(image, ..)| image);
     assert_eq!(found, Some(image));
@@ -387,16 +401,18 @@ fn tile_images_queue_in_order_even_when_a_nested_record_is_short() {
     assert!(world.restorables.at(2).is_none());
     let a = world.doppelganger(first).unwrap();
     let b = world.doppelganger(second).unwrap();
-    assert!(!a.base.mIsComplex && b.base.mIsComplex);
-    assert_eq!((a.base.mUnit, a.base.mPlayer), (ImageLink::Saved(0xf2345678), ImageLink::Saved(-2i32 as u32)));
-    assert_eq!((b.base.mUnit, b.base.mPlayer), (ImageLink::Saved(7), ImageLink::Saved(0)));
-    assert_eq!(b.complex.mTileX, -10000);
+    assert!(!a.base.is_complex && b.base.is_complex);
+    assert_eq!((a.base.unit, a.base.player), (ImageLink::Saved(0xf2345678), ImageLink::Saved(-2i32 as u32)));
+    assert_eq!((b.base.unit, b.base.player), (ImageLink::Saved(7), ImageLink::Saved(0)));
+    assert_eq!(b.complex.tile_x, -10000);
 }
 
 #[test]
-fn failed_file_binding_stops_before_allocating() {
+fn a_file_that_ends_stops_before_allocating() {
+    use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
     let mut world = crate::World::new();
-    load_tile(&mut world, ee_base::fs::FileHandle::NULL, (1, 0), TILE, 1);
+    let mut empty = MemoryFile::new(MemoryBuffer::new(16, true, 1));
+    load_tile(&mut world, GameFile::of_memory(&mut empty), (1, 0), TILE, 1);
     assert!(world.restorables.at(0).is_none());
 }
 
@@ -436,7 +452,7 @@ fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
 #[test]
 fn one_tile_load_registers_both_images_on_the_supplied_world() {
     use crate::world::restore::Restorable;
-    use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
+    use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
     let data = [0, 17, 0, 0, 0, 3, 0, 0, 0, 0, 41, 0, 0, 0, 2, 0, 0, 0];
     let mut file = MemoryFile::new(MemoryBuffer::over(Box::new(data), 64, false));
     let mut world = crate::World::new();
@@ -445,13 +461,13 @@ fn one_tile_load_registers_both_images_on_the_supplied_world() {
     map.reserve_tiles(1);
     let (index, tile) = map.take_next_tile(0.).unwrap();
     world.install_map(map);
-    FileHandle::lend_memory(&mut file, |h| load_tile(&mut world, h, (0, 280), tile.unwrap(), 2));
+    load_tile(&mut world, GameFile::of_memory(&mut file), (0, 280), tile.unwrap(), 2);
     assert_eq!(file.state().position(), 18);
     for (i, expected) in [(0, (17, 3)), (1, (41, 2))] {
         let Some(Restorable::Doppelganger(id)) = world.restorables.at(i) else { panic!("missing saved image") };
         let image = &world.doppelganger(id).unwrap().base;
-        assert_eq!(image.mTile, Some(index));
-        assert_eq!((image.mUnit.saved(), image.mPlayer.saved()), expected);
+        assert_eq!(image.tile, Some(index));
+        assert_eq!((image.unit.saved(), image.player.saved()), expected);
         // The file's numbers name nobody until the repair.
         let shown = world.image(id);
         assert_eq!((shown.unit, shown.player), (None, None));

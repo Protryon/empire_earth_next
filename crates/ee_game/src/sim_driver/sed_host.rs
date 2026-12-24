@@ -4,8 +4,8 @@
 use crate::commands::game_actions::ActionKind;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
-use ee_base::fs::FileHandle;
-use std::ffi::CString;
+use crate::lle::nemsg::NetMessage;
+use ee_base::fs::spec::{FileSpec, TempSpec};
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text).
 #[repr(u32)]
@@ -406,9 +406,9 @@ fn scenario(
             let Some(mgr) = world.scenario().manager(mgr_id()) else { return 0 };
             match op {
                 O::SmTimedCount => mgr.timed.entries.len() as u32 as i64,
-                O::SmTimedEffect => mgr.timed.entries[a[0] as u32 as usize].mEffectIndex as i64,
-                O::SmTimedTime => mgr.timed.entries[a[0] as u32 as usize].mTime as i64,
-                _ => mgr.data.mImportErrors.items.len() as i64,
+                O::SmTimedEffect => mgr.timed.entries[a[0] as u32 as usize].effect_index as i64,
+                O::SmTimedTime => mgr.timed.entries[a[0] as u32 as usize].time as i64,
+                _ => mgr.data.import_errors.items.len() as i64,
             }
         })(sim_world),
         O::SmAddTimedEffect | O::SmClearImportErrors => {
@@ -417,7 +417,7 @@ fn scenario(
                 if op == O::SmAddTimedEffect {
                     mgr.timed.add(a[0] as i32, a[1] as u32, false);
                 } else {
-                    mgr.data.mImportErrors.clear();
+                    mgr.data.import_errors.clear();
                 }
             })(sim_world);
             0
@@ -453,8 +453,8 @@ fn scenario(
         O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => (|world: &ee_sim::World| {
             let Some(row) = world.scenario().element(elem_id()) else { return 0 };
             let ids = match op {
-                O::EffectObjectCount | O::EffectObjectAt => row.as_effect().map(|e| &e.mObjects.items),
-                _ => row.as_object().map(|o| &o.mUnits.items),
+                O::EffectObjectCount | O::EffectObjectAt => row.as_effect().map(|e| &e.objects.items),
+                _ => row.as_object().map(|o| &o.units.items),
             };
             let Some(ids) = ids else { return 0 };
             if matches!(op, O::EffectObjectCount | O::ObjectUnitCount) {
@@ -466,11 +466,11 @@ fn scenario(
         O::AreaSelectMode | O::AreaHasRectangle | O::AreaHasAnchor | O::AreaAnchorX | O::AreaAnchorY => {
             let Some(fields) = Fields::read(owner, elem_id(), sim_world).and_then(Fields::area) else { return Some(0) };
             match op {
-                O::AreaSelectMode => fields.mSelectMode as i64,
-                O::AreaHasRectangle => fields.mHasRectangle as i64,
-                O::AreaHasAnchor => fields.mHasAnchor as i64,
-                O::AreaAnchorX => fields.mAnchor.mX as i64,
-                _ => fields.mAnchor.mY as i64,
+                O::AreaSelectMode => fields.select_mode as i64,
+                O::AreaHasRectangle => fields.has_rectangle as i64,
+                O::AreaHasAnchor => fields.has_anchor as i64,
+                O::AreaAnchorX => fields.anchor.x as i64,
+                _ => fields.anchor.y as i64,
             }
         }
         O::AreaSetRectangle => commit(Edit::Rectangle(*f), sim_world),
@@ -494,9 +494,9 @@ fn scenario_text(
             return (|world: &ee_sim::World| {
                 let manager = world.scenario().manager(ScenarioManagerId::from_raw(p as u64)?)?;
                 Some(if op == O::SmImportError {
-                    manager.data.mImportErrors.items[a as usize].bytes_vec()
+                    manager.data.import_errors.items[a as usize].bytes_vec()
                 } else {
-                    manager.data.mExportFileName.bytes_vec()
+                    manager.data.export_file_name.bytes_vec()
                 })
             })(sim_world)
         }
@@ -783,13 +783,13 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::Brush
 // ------------------------------------------------------------------------------------------------ the actions
 
 /// Post a click of the editor or its trigger tab that has selected what `message` says.
-pub(crate) fn post_click(kind: ActionKind, message: usize) {
-    gc::post_action(GameAction::new_with(kind, |click| click.mMessage = std::num::NonZeroUsize::new(message)));
+pub(crate) fn post_click(kind: ActionKind, message: NetMessage) {
+    gc::post_action(GameAction::new_with(kind, |click| click.message = Some(message)));
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
 #[allow(clippy::unnecessary_cast)] // (c_ulong is 64-bit on LP64)
-pub fn record(kind: i64, id: Option<u32>) -> usize {
+pub fn record(kind: i64, id: Option<u32>) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     match id {
         Some(id) => new_record(kind as u8, &[V::integer(id as u32 as i64)]),
@@ -801,7 +801,7 @@ pub fn record(kind: i64, id: Option<u32>) -> usize {
 
 /// The scenario manager as the subject of a driver operation, 0 for none.
 pub fn sm(sim_world: &ee_sim::World) -> usize {
-    sim_world.world_record.mScenarioManager.map_or(0, |id| id.to_raw() as usize)
+    sim_world.world_record.scenario_manager.map_or(0, |id| id.to_raw() as usize)
 }
 
 /// The scenario manager's name list `which` (GetNames).
@@ -826,74 +826,32 @@ pub fn sm_names(
 
 // ------------------------------------------------------------------------------------------------ the files
 
-/// A file spec in the startup directory's `dir` (its volume and directory set).
-pub fn spec_in(dir: &str) -> FileHandle {
-    let spec = gc::file_spec_new();
-    gc::set_volume_startup(spec);
-    spec.with(|file| {
-        if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-            spec.directory = ee_base::ustring::startup_path(true).clone();
-            spec.directory.append_bytes(dir.as_bytes());
-        }
-    });
-    spec
-}
-
 /// data\Scenarios\`name`.
-pub fn scenario_spec(name: &str) -> FileHandle {
-    let spec = spec_in("data\\Scenarios\\");
-    gc::server_direct::file_set_file(spec, name.as_bytes());
-    spec
+pub fn scenario_spec(name: &str) -> TempSpec {
+    TempSpec::startup_file(b"data\\Scenarios\\", name.as_bytes())
 }
 
 /// The trigger text file `index` (data\Scenarios\smtext<index>.lcl).
-pub fn text_spec(index: i64) -> FileHandle {
+pub fn text_spec(index: i64) -> TempSpec {
     scenario_spec(&format!("smtext{index}.lcl"))
-}
-
-/// The spec's `FOpen(mode)` ("r", "w").
-pub fn spec_fopen(spec: FileHandle, mode: &str) -> ee_base::fs::Result<()> {
-    let mode = CString::new(mode).unwrap_or_default();
-    spec.with(|f| f.as_file_mut().fopen(&mode))
-}
-
-/// Read the text-mode stream through the file object that owns it.
-pub fn spec_text(spec: FileHandle) -> Vec<u8> {
-    spec.with(|file| match file.as_file_mut() {
-        ee_base::fs::spec::FsFileMut::Spec(s) => s.read_stream(),
-        ee_base::fs::spec::FsFileMut::Mem(_) => Vec::new(),
-    })
-}
-
-/// `fputs` to an FOpen'ed spec.
-pub fn spec_puts(spec: FileHandle, text: &[u8]) {
-    let first = ee_base::ustring::until_nul(text);
-    spec.try_with(|f| f.spec_mut().write_stream(first));
 }
 
 /// The scenario manager's trigger texts exported to (`ExportTriggerText`) or imported from
 /// (`ImportTriggerText`) an FOpen'ed spec: the export's or import's result.
 pub fn transfer_text(
     owner: &'static crate::sim_world::WorldCell,
-    file: FileHandle,
+    file: &mut FileSpec,
     action: ee_sim::scenario::text_file::Action,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
-    file.with(|file| {
-        gc::scenario_text::transfer_text(
-            owner,
-            sim_world.published(),
-            Some(sim_world.world_record.mScenarioManager.expect("live text manager")),
-            file.spec_mut(),
-            action,
-            sim_world,
-        )
-    }) as i64
-}
-
-/// A memory file's position (0 when it has none).
-pub fn mem_position(file: FileHandle) -> i32 {
-    file.position().unwrap_or(0)
+    gc::scenario_text::transfer_text(
+        owner,
+        sim_world.published(),
+        Some(sim_world.world_record.scenario_manager.expect("live text manager")),
+        file,
+        action,
+        sim_world,
+    ) as i64
 }
 
 #[cfg(test)]

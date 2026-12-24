@@ -4,8 +4,8 @@ use crate::lobby::lobby_form::{
     EeScreensLobbyOptionsRecord, LoadOutcome, LobbyCall, LobbyLoad, LobbyPlayer, LobbySource,
 };
 use crate::menu::single_player::StartSlot;
+use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
-use ee_base::fs::FileHandle;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
 
 pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
@@ -19,8 +19,6 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
     use LobbyCall::*;
 
     match request {
-        Lock(lock) => game::le_lock(c, lock, world),
-        Unlock(lock) => game::le_unlock(c, lock, world),
         Rule(rule) => return Some(game::le_rule(c, rule)),
         PlayerInfo { field, slot, value } => {
             game::le_player_info(c, PlayerInformation { field, slot, value: value as i32 })
@@ -139,7 +137,7 @@ pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World)
 }
 
 /// The random map's and the single player's slots into the world's lobby options (a single player game; a closed
-/// slot a new slot with its number), the options' write lock released (`ee_screenscpp_lobby_fill`).
+/// slot a new slot with its number) (`ee_screenscpp_lobby_fill`).
 pub(crate) fn fill<C: Cpp + ?Sized>(
     c: &mut C,
     slots: &[StartSlot; 16],
@@ -163,7 +161,6 @@ pub(crate) fn fill<C: Cpp + ?Sized>(
         }
         c.lobby_player_set_slot(i, place, sim_world);
     }
-    c.lobby_options_write_unlock(sim_world);
 }
 
 /// A save file's header and the options check. The missing lines are kept for
@@ -180,12 +177,8 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(
         LobbyLoad::Start => None,
     };
     let header = c.header_new(sim_world);
-    let result = match c.ll_open(Text::of(file), Text::of(directory)) {
-        Ok(spec) => {
-            let result = ll_check(c, &header, spec, load_type, sim_world);
-            c.spec_delete(spec);
-            result
-        }
+    let result = match c.open_save_game_file(Text::of(file), Text::of(directory)) {
+        Ok(mut file) => ll_check(c, &header, &mut file, load_type, sim_world),
         Err(_) => LoadOutcome::NotFound,
     };
     // the lobby keeps the header whatever came of the load
@@ -199,12 +192,12 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(
 fn ll_check<C: Cpp + ?Sized>(
     c: &mut C,
     header: &crate::gamecpp::persist_parts::Header,
-    spec: FileHandle,
+    file: &mut DataFile,
     load_type: Option<u32>,
     sim_world: &ee_sim::World,
 ) -> LoadOutcome {
     c.header_set_versions(header);
-    if c.header_load(header, spec, sim_world) != 0 {
+    if c.header_load(header, file, sim_world) != 0 {
         return LoadOutcome::ReadError;
     }
     let mut problems = Vec::new();
@@ -225,7 +218,7 @@ mod tests {
 
     #[test]
     fn typed_lobby_calls_match_recorded_game_operations() {
-        use crate::lobby::lobby_form::{LobbyRule, OptionsLock};
+        use crate::lobby::lobby_form::LobbyRule;
         use LobbyCall::*;
 
         fn recording() -> Fake {
@@ -240,10 +233,6 @@ mod tests {
 
         let world = &mut ee_sim::World::new();
         for request in [
-            Lock(OptionsLock::Read),
-            Unlock(OptionsLock::Read),
-            Lock(OptionsLock::Write),
-            Unlock(OptionsLock::Write),
             Rule(LobbyRule::SpeedName(7)),
             PlayerInfo { field: SlotField::Citizens, slot: 12, value: u32::MAX },
             FindGenerator(LobbySource::Header),
@@ -381,34 +370,30 @@ mod tests {
         let calls = f.calls();
         assert!(calls.starts_with("world_lobby_single()\nlobby_player_reset(0)\nlobby_player_set_type(0, Human)"));
         assert!(calls.contains("lobby_player_set_name(0, \"Me\")\nlobby_player_set_slot(0, 0)\nlobby_player_reset(1)"));
-        assert!(calls.contains("lobby_player_reset(15)\nlobby_player_set_slot(15, 4)\nlobby_options_write_unlock()"));
+        assert!(calls.contains("lobby_player_reset(15)\nlobby_player_set_slot(15, 4)"));
     }
 
     #[test]
     fn a_load_checks_the_header_and_keeps_the_missing_lines() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        f.answer("ll_open", &[-1]);
+        f.answer("open_save_game_file", &[-1]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), LoadOutcome::NotFound);
-        assert_eq!(f.calls(), "header_new()\nll_open(\"a\", \"b\")\nlobby_keep_save(header)");
+        assert_eq!(f.calls(), "header_new()\nopen_save_game_file(\"a\", \"b\")\nlobby_keep_save(header)");
         let mut f = Fake::default();
-        f.answer("ll_open", &[0x80]);
+        f.answer("open_save_game_file", &[128]);
         f.text("ll_problems", b"a").text("ll_problems", b"b");
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), LoadOutcome::Mismatch);
         let calls = f.calls();
-        assert!(calls.contains("header_load(header, FileHandle(128))\nll_problems(header, Some(2), []"), "{calls}");
-        assert!(
-            calls.ends_with("lobby_missing_set([[97], [98]])\nspec_delete(FileHandle(128))\nlobby_keep_save(header)"),
-            "{calls}"
-        );
+        assert!(calls.contains("header_load(header, DataFile(\"128\"))\nll_problems(header, Some(2), []"), "{calls}");
+        assert!(calls.ends_with("lobby_missing_set([[97], [98]])\nlobby_keep_save(header)"), "{calls}");
         let mut f = Fake::default();
-        f.answer("ll_open", &[0x91]);
+        f.answer("open_save_game_file", &[145]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), LoadOutcome::Loaded);
-        // the start's check leaves the lobby its header
-        assert!(f.calls().ends_with("ll_problems(header, None, [])\nspec_delete(FileHandle(145))"));
+        assert!(f.calls().ends_with("ll_problems(header, None, [])"));
         let mut f = Fake::default();
-        f.answer("ll_open", &[0x91]).answer("header_load", &[1]);
+        f.answer("open_save_game_file", &[145]).answer("header_load", &[1]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), LoadOutcome::ReadError);
-        assert!(f.calls().ends_with("header_load(header, FileHandle(145))\nspec_delete(FileHandle(145))"));
+        assert!(f.calls().ends_with("header_load(header, DataFile(\"145\"))"));
     }
 }

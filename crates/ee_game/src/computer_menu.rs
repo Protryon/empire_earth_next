@@ -30,7 +30,7 @@ pub struct ComputerAi {
 /// machine reads the same world options, so Diplomacy's menu and the change's receivers (gamecpp message.rs) agree.
 pub fn difficulty_locked(sim_world: &ee_sim::World) -> bool {
     let o = crate::gamecpp::records::world_options(crate::gamecpp::records::world_handle(&sim_world.shared));
-    o.mIsMultiplayer && o.mLockDifficulty
+    o.is_multiplayer && o.lock_difficulty
 }
 
 /// The AIs the menu offers in its order ([`cp_engine::lobby_ais`]), each with the difficulties the rules list.

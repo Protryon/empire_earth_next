@@ -50,9 +50,9 @@ pub struct EeAStarSectorRecord {
     pub lists: EeAStarSectorLists,
     /// `mBounds` (`U2DRectangle<long>`'s layout)
     pub bounds: EeHullRect,
-    /// `mCenter` (`U2DPoint<long>`'s layout)
+    /// `center` (`U2DPoint<long>`'s layout)
     pub center: EeHullPoint,
-    /// `mID`: its index in the manager's sectors
+    /// `id`: its index in the manager's sectors
     pub id: u16,
 }
 
@@ -61,19 +61,19 @@ pub struct EeAStarSectorRecord {
 pub struct EeAStarSubSectorRecord {
     /// the lists (`ee_astar_sub_sector_*`)
     pub lists: EeAStarSubSectorLists,
-    /// `mLocation`: the tiles' center
+    /// `location`: the tiles' center
     pub location: EeHullPoint,
     /// `mSector`: the `EEAIPathSector*`
     pub sector: Option<AreaHandle>,
     /// `mNumTiles`
     pub num_tiles: i32,
-    /// `mContinentID`, `mPathAreaID`, `mID`
+    /// `mContinentID`, `mPathAreaID`, `id`
     pub continent_id: u16,
     pub path_area_id: u16,
     pub id: u16,
-    /// `mKind`: the tile kind
+    /// `kind`: the tile kind
     pub kind: i32,
-    /// `mPlayerID`
+    /// `player_id`
     pub player_id: i32,
     /// `mIsStale`: its path area is being repaired
     pub is_stale: bool,

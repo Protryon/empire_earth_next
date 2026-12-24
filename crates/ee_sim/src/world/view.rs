@@ -13,6 +13,7 @@ use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -29,6 +30,7 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 // `RTSUnit::mObjectKind`'s values: an `EEUnit`, an `EEComplexUnit` (0: an `RTSUnit`).
+use crate::units::hidden::HiddenFlags;
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT as OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT as OBJECT_UNIT};
 /// The world's player slots (`RTSWorld::mPlayers`).
 pub const EE_WORLD_PLAYER_SLOTS: usize = 17;
@@ -370,17 +372,17 @@ fn a_header_shows_the_clock_of_its_world_while_a_worker_is_registered() {
     let mut world = crate::World::new();
     world.publish(WorldView::fixture(&header).fixture_records());
     let header = world.published().unwrap();
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 35, ..world.saved_physics() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 35, ..world.saved_physics() });
     assert!(header.of(&world).physics().is_none());
     assert_eq!(header.of(&world).game_time(), 0);
     world.publish_clock();
     assert_eq!(header.of(&world).game_time(), 35);
     let frozen = header.of(&world).physics().unwrap();
     world.set_time_of_day_running(true);
-    assert!(header.of(&world).physics().unwrap().mTimeOfDayRuns);
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 89, mTickTimeMs: 12, ..world.saved_physics() });
+    assert!(header.of(&world).physics().unwrap().time_of_day_runs);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 89, tick_time_ms: 12, ..world.saved_physics() });
     assert_eq!(header.of(&world).tick_ms(), 12);
-    assert_eq!((frozen.mGameTime, header.of(&world).game_time()), (35, 89));
+    assert_eq!((frozen.game_time, header.of(&world).game_time()), (35, 89));
     world.retire_clock();
     assert!(header.of(&world).physics().is_none());
 }
@@ -471,7 +473,7 @@ impl<'t> UnitView<'t> {
     }
 
     fn of_record(world: &'t crate::World, unit_id: crate::ids::UnitId, unit: &'t crate::world::Unit) -> Option<Self> {
-        let kind = unit.rts.mObjectKind.mValue;
+        let kind = unit.rts.object_kind.value;
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {unit_id:?} is not a unit (kind byte {kind})");
         Some(Self { object: unit.key()?, unit_id, kind, world, unit })
     }
@@ -480,7 +482,7 @@ impl<'t> UnitView<'t> {
         if !std::ptr::eq(world, self.world) {
             return None;
         }
-        self.view_of_id(self.unit_fields().mComplexUnit)
+        self.view_of_id(self.unit_fields().complex_unit)
     }
 
     /// Returns the generational [`crate::ids::UnitId`] of this unit.
@@ -523,7 +525,7 @@ impl<'t> UnitView<'t> {
     pub fn key(&self) -> crate::ids::UnitHandle {
         self.object
     }
-    /// `mObjectKind` (ee_sim::units::kinds' `EE_OBJECT_*`: 0 an `RTSUnit`, 1 an `EEUnit`, 2 an `EEComplexUnit`).
+    /// `object_kind` (ee_sim::units::kinds' `EE_OBJECT_*`: 0 an `RTSUnit`, 1 an `EEUnit`, 2 an `EEComplexUnit`).
     pub fn kind(&self) -> u8 {
         self.kind
     }
@@ -561,121 +563,117 @@ impl<'t> UnitView<'t> {
     }
 
     // -- RTSUnit
-    /// `mUnitID` (0xffffffff: none; the owner in its top byte)
+    /// `unit_id` (0xffffffff: none; the owner in its top byte)
     pub fn id(&self) -> u32 {
-        self.rts_fields().mUnitID
+        self.rts_fields().unit_id
     }
-    /// `mTileX`, `mTileY` (-10000: off the map)
+    /// `tile_x`, `tile_y` (-10000: off the map)
     pub fn tile_xy(&self) -> (i64, i64) {
         let rts = self.rts_fields();
-        (rts.mTileX as i64, rts.mTileY as i64)
+        (rts.tile_x as i64, rts.tile_y as i64)
     }
     pub fn valid(&self) -> bool {
-        self.rts_fields().mIsValid
+        self.rts_fields().is_valid
     }
     pub fn queued_for_delete(&self) -> bool {
-        self.rts_fields().mIsQueuedForDelete
+        self.rts_fields().is_queued_for_delete
     }
     pub fn node_freed(&self) -> bool {
-        self.rts_fields().mIsNodeFreed
+        self.rts_fields().is_node_freed
     }
-    /// `mNext`'s [`crate::ids::UnitId`]
+    /// `next`'s [`crate::ids::UnitId`]
     pub fn next_id(&self) -> Option<crate::ids::UnitId> {
-        self.rts_fields().mNext
+        self.rts_fields().next
     }
-    /// `mNext`: the next unit of its owner's list
+    /// `next`: the next unit of its owner's list
     pub fn next(&self) -> Option<UnitView<'t>> {
-        self.view_of_id(self.rts_fields().mNext)
+        self.view_of_id(self.rts_fields().next)
     }
-    /// `mNext` resolved against `world` without re-entering the global world lock.
+    /// `next` resolved against `world` without re-entering the global world lock.
     pub fn next_in(&self, world: &crate::World) -> Option<UnitView<'t>> {
-        let id = self.rts_fields().mNext?;
+        let id = self.rts_fields().next?;
         if !std::ptr::eq(world, self.world) {
             return None;
         }
         Self::from_world_id(self.world, id)
     }
-    /// `mTile`'s [`crate::ids::TilePos`] (`None` off the map)
+    /// `tile`'s [`crate::ids::TilePos`] (`None` off the map)
     pub fn tile_pos(&self) -> Option<crate::ids::TilePos> {
-        self.rts_fields().mTile
+        self.rts_fields().tile
     }
-    /// `mTile` resolved against `world` without re-entering the global world lock (`None` off the map).
+    /// `tile` resolved against `world` without re-entering the global world lock (`None` off the map).
     pub fn tile_in<'a>(&self, world: &'a crate::World) -> Option<TileView<'a>> {
-        let pos = self.rts_fields().mTile?;
+        let pos = self.rts_fields().tile?;
         TileView::from_world(world, pos)
     }
-    /// `mTile` (None off the map)
+    /// `tile` (None off the map)
     pub fn tile(&self) -> Option<TileView<'t>> {
         self.tile_pos()?;
         self.tile_in(self.world)
     }
-    /// `mPlayer`'s [`crate::ids::PlayerId`]
+    /// `player`'s [`crate::ids::PlayerId`]
     pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
-        self.rts_fields().mPlayer
+        self.rts_fields().player
     }
-    /// `mPlayer` resolved against `world` without re-entering the global world lock.
+    /// `player` resolved against `world` without re-entering the global world lock.
     pub fn player_in<'a>(&self, world: &'a crate::World) -> Option<PlayerView<'a>> {
-        let pid = self.rts_fields().mPlayer?;
+        let pid = self.rts_fields().player?;
         PlayerView::from_slot_in(world, pid)
     }
-    /// `mPlayer` (its owner)
+    /// `player` (its owner)
     pub fn player(&self) -> Option<PlayerView<'t>> {
         self.player_id()?;
         self.player_in(self.world)
     }
-    /// `mTileNode != NULL` (0: not a valid target)
+    /// `tile_node != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
-        self.rts_fields().mTileNode.is_some()
+        self.rts_fields().tile_node.is_some()
     }
 
     // -- EEUnit
-    /// `mHitPoints` (> 0: alive)
+    /// `hit_points` (> 0: alive)
     pub fn hit_points(&self) -> i64 {
-        self.unit_fields().mHitPoints as i64
+        self.unit_fields().hit_points as i64
     }
     pub fn resource_amount(&self) -> i64 {
-        self.unit_fields().mResourceAmount as i64
+        self.unit_fields().resource_amount as i64
     }
     pub fn resource_type(&self) -> u64 {
-        self.unit_fields().mResourceType as u64
+        self.unit_fields().resource_type as u64
     }
-    pub fn hidden_flags(&self) -> u8 {
+    pub fn hidden_flags(&self) -> HiddenFlags {
         self.need_unit();
-        self.unit_ref().hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
+        self.unit_ref().hidden_flags.get()
     }
-    pub fn set_hidden_flags(&self, flags: u8) {
+    pub fn set_hidden_flags(&self, flags: HiddenFlags) {
         self.need_unit();
-        self.unit_ref().hidden_flags.store(flags, std::sync::atomic::Ordering::Relaxed);
+        self.unit_ref().hidden_flags.set(flags);
     }
-    pub fn or_hidden_flags(&self, bits: u8) {
-        self.need_unit();
-        self.unit_ref().hidden_flags.fetch_or(bits, std::sync::atomic::Ordering::Relaxed);
-    }
-    /// `mUnitClass`'s [`crate::ids::ClassId`]
+    /// `unit_class`'s [`crate::ids::ClassId`]
     pub fn class_id(&self) -> Option<crate::ids::ClassId> {
-        self.unit_fields().mUnitClass
+        self.unit_fields().unit_class
     }
-    /// `mUnitClass` resolved against `world`.
+    /// `unit_class` resolved against `world`.
     pub fn class_in<'a>(&self, world: &'a crate::World) -> Option<ClassView<'a>> {
-        let cid = self.unit_fields().mUnitClass?;
+        let cid = self.unit_fields().unit_class?;
         ClassView::from_world(world, cid)
     }
-    /// `mUnitClass`
+    /// `unit_class`
     pub fn class(&self) -> Option<ClassView<'t>> {
         self.class_id()?;
         self.class_in(self.world)
     }
-    /// `mStats` (its player's upgrade of its class)
+    /// `stats` (its player's upgrade of its class)
     pub fn stats(&self) -> Option<StatsView<'t>> {
-        StatsView::from_world_handle(self.world, self.unit_fields().mStats)
+        StatsView::from_world_handle(self.world, self.unit_fields().stats)
     }
-    /// `mComplexUnit`'s [`crate::ids::UnitId`] (`None`: not a complex unit)
+    /// `complex_unit`'s [`crate::ids::UnitId`] (`None`: not a complex unit)
     pub fn complex_unit_id(&self) -> Option<crate::ids::UnitId> {
-        self.unit_fields().mComplexUnit
+        self.unit_fields().complex_unit
     }
-    /// `mComplexUnit`'s handle resolved against `world` without re-entering the global world lock.
+    /// `complex_unit`'s handle resolved against `world` without re-entering the global world lock.
     pub fn complex_key_in(&self, world: &crate::World) -> Option<crate::ids::UnitHandle> {
-        match self.unit_fields().mComplexUnit? {
+        match self.unit_fields().complex_unit? {
             id if self.unit_id == id => Some(self.object),
             id => world.units().key_of(id),
         }
@@ -684,9 +682,9 @@ impl<'t> UnitView<'t> {
     pub fn complex_key(&self) -> Option<crate::ids::UnitHandle> {
         self.complex_key_in(self.world)
     }
-    /// `mComplexUnit`
+    /// `complex_unit`
     pub fn complex_unit(&self) -> Option<UnitView<'t>> {
-        match self.unit_fields().mComplexUnit {
+        match self.unit_fields().complex_unit {
             None => None,
             Some(id) if self.unit_id == id => Some(*self),
             Some(id) => self.view_of_id(Some(id)),
@@ -695,34 +693,34 @@ impl<'t> UnitView<'t> {
 
     // -- EEComplexUnit
     pub fn height(&self) -> f32 {
-        self.complex_fields().mHeight
+        self.complex_fields().height
     }
     pub fn sight(&self) -> f32 {
-        self.complex_fields().mSight
+        self.complex_fields().sight
     }
     pub fn facing(&self) -> u64 {
-        self.complex_fields().mFacing as u64
+        self.complex_fields().facing as u64
     }
     pub fn is_built(&self) -> bool {
-        self.complex_fields().mIsBuilt
+        self.complex_fields().is_built
     }
     pub fn commandable(&self) -> bool {
-        self.complex_fields().mIsCommandable
+        self.complex_fields().is_commandable
     }
     pub fn cloaked(&self) -> bool {
-        self.complex_fields().mIsCloaked
+        self.complex_fields().is_cloaked
     }
     pub fn cloakable(&self) -> bool {
-        self.complex_fields().mIsCloakable
+        self.complex_fields().is_cloakable
     }
     pub fn experience(&self) -> u16 {
-        self.complex_fields().mExperience
+        self.complex_fields().experience
     }
     pub fn formation_slot(&self) -> u64 {
-        self.complex_fields().mFormationSlot as u64
+        self.complex_fields().formation_slot as u64
     }
     pub fn power(&self) -> i64 {
-        self.complex_fields().mPower as i64
+        self.complex_fields().power as i64
     }
     /// `mPhysicalModel.GetLocation()` resolved against `world`.
     pub fn transform_in(&self, world: &crate::World) -> [[f32; 4]; 4] {
@@ -747,27 +745,27 @@ impl<'t> UnitView<'t> {
         let m = self.transform();
         [m[0][3], m[1][3], m[2][3]]
     }
-    /// `mCommand`'s handle (an `EEUnitAction*`)
+    /// `command`'s handle (an `EEUnitAction*`)
     pub fn command_key(&self) -> Option<crate::ids::ActionHandle> {
-        self.complex_fields().mCommand
+        self.complex_fields().command
     }
     /// `mCommand ? mCommand->mType : 0`
     pub fn command_type(&self) -> u32 {
-        crate::units::script::command_kind(self.world, self.complex_fields().mCommand)
+        crate::units::script::command_kind(self.world, self.complex_fields().command)
     }
     /// Number of queued waypoints in the unit's movement path.
     pub(crate) fn waypoint_count(&self) -> usize {
         self.unit_ref().waypoints.as_deref().map_or(0, |path| path.len())
     }
-    /// `mGoalState`'s [`GoalId`]
+    /// `goal_state`'s [`GoalId`]
     pub fn goal_id(&self) -> Option<GoalId> {
-        self.complex_fields().mGoalState
+        self.complex_fields().goal_state
     }
-    /// `mGoalState`'s `mKind` and `mID` (None: no goal)
+    /// `goal_state`'s `kind` and `id` (None: no goal)
     pub fn goal(&self) -> Option<(u8, u32)> {
         self.goal_in(self.world)
     }
-    /// `mGoalState`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
+    /// `goal_state`'s `kind` and `id` resolved against `world` (no re-entrant lock).
     pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
         goal_kind_id_in(world, self.goal_id())
     }
@@ -778,21 +776,21 @@ impl<'t> UnitView<'t> {
         }
         world.units().get(self.unit_id).unwrap_or(self.unit_ref()).goal_queue_count()
     }
-    /// `mActiveGoal`'s [`GoalId`]
+    /// `active_goal`'s [`GoalId`]
     pub fn active_goal_id(&self) -> Option<GoalId> {
-        self.complex_fields().mActiveGoal
+        self.complex_fields().active_goal
     }
-    /// `mActiveGoal`'s `mKind` and `mID` (None: none)
+    /// `active_goal`'s `kind` and `id` (None: none)
     pub fn active_goal(&self) -> Option<(u8, u32)> {
         self.active_goal_in(self.world)
     }
-    /// `mActiveGoal`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
+    /// `active_goal`'s `kind` and `id` resolved against `world` (no re-entrant lock).
     pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
         goal_kind_id_in(world, self.active_goal_id())
     }
-    /// `mActiveGroup`'s [`crate::ids::GroupId`]
+    /// `active_group`'s [`crate::ids::GroupId`]
     pub fn active_group_id(&self) -> Option<crate::ids::GroupId> {
-        self.complex_fields().mActiveGroup
+        self.complex_fields().active_group
     }
     fn key_of(&self, id: Option<crate::ids::UnitId>) -> Option<crate::ids::UnitHandle> {
         self.world.units().key_of(id?)
@@ -807,71 +805,71 @@ impl<'t> UnitView<'t> {
         Self::from_world_id(self.world, id)
     }
 
-    /// `mContainer`'s [`crate::ids::UnitId`]
+    /// `container`'s [`crate::ids::UnitId`]
     pub fn container_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mContainer
+        self.complex_fields().container
     }
-    /// `mContainer`'s handle
+    /// `container`'s handle
     pub fn container_key(&self) -> Option<crate::ids::UnitHandle> {
-        self.key_of(self.complex_fields().mContainer)
+        self.key_of(self.complex_fields().container)
     }
-    /// `mContainer` (an airport holding an aircraft, a transport its cargo)
+    /// `container` (an airport holding an aircraft, a transport its cargo)
     pub fn container(&self) -> Option<UnitView<'t>> {
-        self.view_of_id(self.complex_fields().mContainer)
+        self.view_of_id(self.complex_fields().container)
     }
-    /// `mPreviousPart`'s [`crate::ids::UnitId`]
+    /// `previous_part`'s [`crate::ids::UnitId`]
     pub fn previous_part_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mPreviousPart
+        self.complex_fields().previous_part
     }
-    /// `mPreviousPart`'s handle (none: the first part of a linked group or a single unit)
+    /// `previous_part`'s handle (none: the first part of a linked group or a single unit)
     pub fn previous_part_key(&self) -> Option<crate::ids::UnitHandle> {
-        self.key_of(self.complex_fields().mPreviousPart)
+        self.key_of(self.complex_fields().previous_part)
     }
-    /// `mPreviousPart`
+    /// `previous_part`
     pub fn previous_part(&self) -> Option<UnitView<'t>> {
-        self.view_of_id(self.complex_fields().mPreviousPart)
+        self.view_of_id(self.complex_fields().previous_part)
     }
-    /// `mNextPart`'s [`crate::ids::UnitId`]
+    /// `next_part`'s [`crate::ids::UnitId`]
     pub fn next_part_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mNextPart
+        self.complex_fields().next_part
     }
-    /// `mNextPart`'s handle
+    /// `next_part`'s handle
     pub fn next_part_key(&self) -> Option<crate::ids::UnitHandle> {
-        self.key_of(self.complex_fields().mNextPart)
+        self.key_of(self.complex_fields().next_part)
     }
-    /// `mCurrentResearch`
+    /// `current_research`
     pub fn current_research(&self) -> i64 {
-        self.complex_fields().mCurrentResearch as i64
+        self.complex_fields().current_research as i64
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {
-        self.complex_fields().mBuildQueue.len()
+        self.complex_fields().build_queue.len()
     }
-    /// `mBuildQueue[i].mTechnology` (None past the end)
+    /// `build_queue[i].technology` (None past the end)
     pub fn build_queue_technology(&self, i: usize) -> Option<i64> {
-        self.complex_fields().mBuildQueue.get(i).map(|e| e.mTechnology as i64)
+        self.complex_fields().build_queue.get(i).map(|e| e.technology as i64)
     }
     /// The complex unit's record (its containers: units round 18).
     pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
         self.complex().get()
     }
-    /// `mCargo.size()`
+    /// `cargo.size()`
     pub fn cargo_len(&self) -> usize {
-        self.complex_fields().mCargo.len()
+        self.complex_fields().cargo.len()
     }
-    /// `mCargo[i]`'s [`crate::ids::UnitId`] (`None` past the end or for a NULL entry).
+    /// `cargo[i]`'s [`crate::ids::UnitId`] (`None` past the end or for a NULL entry).
     pub fn cargo_id(&self, i: usize) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mCargo.get(i).copied().flatten()
+        self.complex_fields().cargo.get(i).copied().flatten()
     }
-    /// `mCargo[i]`'s handle (none past the end or for a NULL entry)
+    /// `cargo[i]`'s handle (none past the end or for a NULL entry)
     pub fn cargo_key(&self, i: usize) -> Option<crate::ids::UnitHandle> {
         self.key_of(self.cargo_id(i))
     }
-    /// `mCargo[i]` resolved against `world` without re-entering the global world lock.
+    /// `cargo[i]` resolved against `world` without re-entering the global world lock.
     pub fn cargo_in(&self, world: &'t crate::World, i: usize) -> Option<UnitView<'t>> {
         UnitView::from_world_id(world, self.cargo_id(i)?)
     }
-    /// `mCargo[i]`
+    /// `cargo[i]`
     pub fn cargo(&self, i: usize) -> Option<UnitView<'t>> {
         self.view_of_id(self.cargo_id(i))
     }
@@ -879,50 +877,50 @@ impl<'t> UnitView<'t> {
 
 /// The members the units' saves read (the units' state lane, round 1: unit_save_views.rs).
 impl<'t> UnitView<'t> {
-    /// `mLauncherClass`'s [`crate::ids::ClassId`]
+    /// `launcher_class`'s [`crate::ids::ClassId`]
     pub fn launcher_class_id(&self) -> Option<crate::ids::ClassId> {
-        self.complex_fields().mLauncherClass
+        self.complex_fields().launcher_class
     }
     pub fn patrol_group_id(&self) -> Option<crate::ids::PatrolGroupId> {
-        self.complex_fields().mPatrolGroup
+        self.complex_fields().patrol_group
     }
     pub fn home_base_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mHomeBase
+        self.complex_fields().home_base
     }
     pub fn gathered_resource_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mGatheredResource
+        self.complex_fields().gathered_resource
     }
     pub fn last_attacker_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mLastAttacker
+        self.complex_fields().last_attacker
     }
     pub fn owner_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mOwner
+        self.complex_fields().owner
     }
     pub fn mine_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mMine
+        self.complex_fields().mine
     }
     pub fn holder_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mHolder
+        self.complex_fields().holder
     }
     pub fn behavior_id(&self) -> Option<crate::ids::BehaviorId> {
-        self.complex_fields().mBehavior
+        self.complex_fields().behavior
     }
     pub fn last_resource_id(&self) -> Option<crate::ids::UnitId> {
-        self.complex_fields().mLastResource
+        self.complex_fields().last_resource
     }
-    /// `mHeldUnits`' [`crate::ids::UnitId`]s
+    /// `held_units`' [`crate::ids::UnitId`]s
     pub fn held_unit_ids(&self) -> &[Option<crate::ids::UnitId>] {
-        &self.complex_fields().mHeldUnits
+        &self.complex_fields().held_units
     }
-    /// `mUnitVariables` (`long`s)
+    /// `unit_variables` (`long`s)
     pub fn unit_variables(&self) -> Vec<i64> {
-        self.complex_fields().mUnitVariables.iter().map(|&v| v as i64).collect()
+        self.complex_fields().unit_variables.iter().map(|&v| v as i64).collect()
     }
-    /// `mBoundedPathTiles` (`U2DPoint<long>`s: x, y)
+    /// `bounded_path_tiles` (`U2DPoint<long>`s: x, y)
     pub fn bounded_path_tiles(&self) -> Vec<(i64, i64)> {
-        self.complex_fields().mBoundedPathTiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
+        self.complex_fields().bounded_path_tiles.iter().map(|t| (t.x as i64, t.y as i64)).collect()
     }
-    /// `mContacts.mCount` and the contact unit handles in H5 prepend order, resolved against `world`.
+    /// `mContacts.count` and the contact unit handles in H5 prepend order, resolved against `world`.
     pub fn contacts_in(&self, world: &crate::World) -> (u64, Vec<crate::ids::UnitHandle>) {
         self.need_complex();
         if let Some(u) = world.units().get(self.unit_id) {
@@ -931,20 +929,20 @@ impl<'t> UnitView<'t> {
         }
         (0, Vec::new())
     }
-    /// `mContacts.mCount` and the contact unit handles in H5 prepend order (from `Unit::contacts`).
+    /// `mContacts.count` and the contact unit handles in H5 prepend order (from `Unit::contacts`).
     pub fn contacts(&self) -> (u64, Vec<crate::ids::UnitHandle>) {
         self.need_complex();
         let list = self.unit_ref().contacts().to_vec();
         (list.len() as u64, list)
     }
-    /// `mCollisionTile`'s x and y
+    /// `collision_tile`'s x and y
     pub fn collision_tile(&self) -> (i64, i64) {
-        let t = self.complex_fields().mCollisionTile;
-        (t.mX as i64, t.mY as i64)
+        let t = self.complex_fields().collision_tile;
+        (t.x as i64, t.y as i64)
     }
-    /// `mInitialContactLocation`'s x, y, z
+    /// `initial_contact_location`'s x, y, z
     pub fn contact_location(&self) -> [f32; 3] {
-        let p = self.complex_fields().mInitialContactLocation;
+        let p = self.complex_fields().initial_contact_location;
         [p.x, p.y, p.z]
     }
     /// `mPhysicalModel.GetScale()` resolved against `world`.
@@ -973,21 +971,21 @@ impl<'t> UnitView<'t> {
         self.need_complex();
         self.unit_ref().physical_model.frame as u64
     }
-    /// `mConversionEffect.mValue`
+    /// `conversion_effect.value`
     pub fn conversion_effect(&self) -> u32 {
-        self.complex_fields().mConversionEffect.mValue
+        self.complex_fields().conversion_effect.value
     }
-    /// `mHealEffect.mValue`
+    /// `heal_effect.value`
     pub fn heal_effect(&self) -> u32 {
-        self.complex_fields().mHealEffect.mValue
+        self.complex_fields().heal_effect.value
     }
-    /// `mBuildQueue[i]`'s `mTechnology` and `mFlag`, in order
+    /// `build_queue[i]`'s `technology` and `flag`, in order
     pub fn build_queue(&self) -> Vec<(i64, i64)> {
-        self.complex_fields().mBuildQueue.iter().map(|e| (e.mTechnology as i64, e.mFlag as i64)).collect()
+        self.complex_fields().build_queue.iter().map(|e| (e.technology as i64, e.flag as i64)).collect()
     }
 }
 
-/// A goal's `mKind` and `mID` resolved against `world` (None for 0).
+/// A goal's `kind` and `id` resolved against `world` (None for 0).
 fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(u8, u32)> {
     goal.map(|id| world.goals().kind_id(id))
 }
@@ -1029,55 +1027,55 @@ impl<'t> ClassView<'t> {
     pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
         &self.unit_class().links
     }
-    pub fn category(&self) -> u64 {
-        self.unit_class().fields.mCategory as u64
+    pub fn category(&self) -> EEUnitCategory {
+        self.unit_class().fields.category
     }
     pub fn unit_type(&self) -> u64 {
-        self.unit_class().fields.mUnitType as u64
+        self.unit_class().fields.unit_type as u64
     }
     pub fn family(&self) -> u64 {
-        self.unit_class().fields.mFamily as u64
+        self.unit_class().fields.family as u64
     }
     pub fn range(&self) -> f32 {
-        self.unit_class().fields.mRange
+        self.unit_class().fields.range
     }
     pub fn technology(&self) -> i64 {
-        self.unit_class().fields.mTechnology as i64
+        self.unit_class().fields.technology as i64
     }
-    pub fn ai_kind(&self) -> u64 {
-        self.unit_class().fields.mAIKind as u64
+    pub fn ai_kind(&self) -> crate::unit_ids::AiKind {
+        self.unit_class().fields.ai_kind
     }
-    /// `IsLandBuilding()` (`mIsLandBuildingClass`)
+    /// `IsLandBuilding()` (`is_land_building_class`)
     pub fn land_building(&self) -> bool {
-        self.unit_class().fields.mIsLandBuildingClass
+        self.unit_class().fields.is_land_building_class
     }
     pub fn vital(&self) -> bool {
-        self.unit_class().fields.mIsVital
+        self.unit_class().fields.is_vital
     }
     pub fn inactive(&self) -> bool {
-        self.unit_class().fields.mIsInactive
+        self.unit_class().fields.is_inactive
     }
     pub fn blocks_tile(&self) -> bool {
-        self.unit_class().fields.mBlocksTile
+        self.unit_class().fields.blocks_tile
     }
     pub fn wall(&self) -> bool {
-        self.unit_class().fields.mIsWall
+        self.unit_class().fields.is_wall
     }
     pub fn tree(&self) -> bool {
-        self.unit_class().fields.mIsTree
+        self.unit_class().fields.is_tree
     }
-    /// `mTileSize` (tiles per side)
+    /// `tile_size` (tiles per side)
     pub fn tile_size(&self) -> i64 {
-        self.unit_class().fields.mTileSize as i64
+        self.unit_class().fields.tile_size as i64
     }
     pub fn unload_range(&self) -> f32 {
-        self.unit_class().fields.mUnloadRange
+        self.unit_class().fields.unload_range
     }
     pub fn inner_collision_sphere(&self) -> f32 {
-        self.unit_class().fields.mInnerCollisionSphere
+        self.unit_class().fields.inner_collision_sphere
     }
-    pub fn domains(&self) -> u8 {
-        self.unit_class().fields.mDomains
+    pub fn domains(&self) -> Domains {
+        self.unit_class().fields.domains
     }
 }
 
@@ -1108,16 +1106,16 @@ impl<'t> StatsView<'t> {
         &self.upgrade().links
     }
     pub fn range(&self) -> f32 {
-        self.upgrade().fields.mRange
+        self.upgrade().fields.range
     }
     pub fn scale(&self) -> f32 {
-        self.upgrade().fields.mScale
+        self.upgrade().fields.scale
     }
     pub fn max_hit_points(&self) -> i64 {
-        self.upgrade().fields.mMaxHitPoints as i64
+        self.upgrade().fields.max_hit_points as i64
     }
     pub fn power(&self) -> i64 {
-        self.upgrade().fields.mPower as i64
+        self.upgrade().fields.power as i64
     }
 }
 
@@ -1140,8 +1138,8 @@ impl<'t> GroupView<'t> {
     pub fn id(&self) -> GroupId {
         self.id
     }
-    pub fn kind_flags(&self) -> i32 {
-        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or(0)
+    pub fn kind_flags(&self) -> crate::unit_ids::UnitKinds {
+        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or_default()
     }
     pub fn unit_type_count(&self, unit_type: i32) -> i32 {
         self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&i64::from(unit_type)).copied()).unwrap_or(0)
@@ -1163,7 +1161,7 @@ impl<'t> GroupView<'t> {
     pub fn first_unit_key(&self) -> Option<UnitHandle> {
         self.unit_key(0)
     }
-    /// `Contains(unit)` (`EEGroup`'s: the first equal pointer in `mUnits`)
+    /// `Contains(unit)` (`EEGroup`'s: the first equal pointer in `units`)
     pub fn contains(&self, unit: UnitHandle) -> bool {
         self.token.inspect(|w| w.groups().get(self.id).map(|g| g.units.contains(&unit))).unwrap_or(false)
     }
@@ -1224,76 +1222,76 @@ impl<'t> PlayerView<'t> {
     pub fn objects(&self) -> Record<'t, EeUnitsPlayerObjects> {
         Record::from_ref(&self.player().objects)
     }
-    /// `mPlayerID` (the index into another player's `mEnemies`)
+    /// `player_id` (the index into another player's `enemies`)
     pub fn id(&self) -> u32 {
-        self.player().rts.mPlayerID as u32
+        self.player().rts.player_id as u32
     }
-    /// `mSlot` (the lobby slot, 0xff none)
+    /// `slot` (the lobby slot, 0xff none)
     pub fn slot(&self) -> u8 {
-        self.player().rts.mSlot
+        self.player().rts.slot
     }
     pub fn sees_all(&self) -> bool {
-        self.player().rts.mSeesAll
+        self.player().rts.sees_all
     }
     pub fn observer(&self) -> bool {
-        self.player().rts.mObserverMode
+        self.player().rts.observer_mode
     }
-    /// `mColor`'s red, green, blue
+    /// `color`'s red, green, blue
     pub fn color(&self) -> [f32; 3] {
-        let c = self.player().objects.mColor;
+        let c = self.player().objects.color;
         [c.red, c.green, c.blue]
     }
-    /// `mSelectedGroup`'s id
+    /// `selected_group`'s id
     pub fn selected_group_id(&self) -> Option<GroupId> {
-        self.player().objects.mSelectedGroup
+        self.player().objects.selected_group
     }
-    /// `mSelectedGroup`
+    /// `selected_group`
     pub fn selected_group(&self, token: &'t RecordRead<'t>) -> Option<GroupView<'t>> {
         GroupView::of(token, self.selected_group_id()?)
     }
-    /// `mViewedUnit`'s handle (an `RTSUnit*`)
+    /// `viewed_unit`'s handle (an `RTSUnit*`)
     pub fn viewed_unit_key(&self) -> Option<UnitHandle> {
-        self.player().objects.mViewedUnit
+        self.player().objects.viewed_unit
     }
-    /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`)
+    /// `selected_viewed_unit`'s handle (an `RTSUnit*`)
     pub fn selected_viewed_unit_key(&self) -> Option<UnitHandle> {
-        self.player().objects.mSelectedViewedUnit
+        self.player().objects.selected_viewed_unit
     }
-    /// `mComputerPlayer != NULL`
+    /// `computer_player != NULL`
     pub fn has_computer_player(&self) -> bool {
-        self.player().objects.mComputerPlayer.is_some()
+        self.player().objects.computer_player.is_some()
     }
-    /// `mComputerPlayer`'s handle (none: a human player)
+    /// `computer_player`'s handle (none: a human player)
     pub fn computer_player_key(&self) -> Option<PlayerHandle> {
-        self.player().objects.mComputerPlayer
+        self.player().objects.computer_player
     }
-    /// `mActiveGroup`'s id
+    /// `active_group`'s id
     pub fn active_group_id(&self) -> Option<GroupId> {
-        self.player().objects.mActiveGroup
+        self.player().objects.active_group
     }
-    /// `mGroups[i]`: a hot-key group (none past the 20)
+    /// `groups[i]`: a hot-key group (none past the 20)
     pub fn hot_key_group_id(&self, i: usize) -> Option<GroupId> {
-        self.player().objects.mGroups.get(i).copied().flatten()
+        self.player().objects.groups.get(i).copied().flatten()
     }
-    /// `mEnemies[player]` (non-zero: at war; 0 past the table)
+    /// `enemies[player]` (non-zero: at war; 0 past the table)
     pub fn enemy(&self, player: usize) -> u64 {
-        self.player().saved.mEnemies.get(player).map_or(0, |&v| v as u64)
+        self.player().saved.enemies.get(player).map_or(0, |&v| v as u64)
     }
-    /// `mFirstUnit` resolved against `world` without re-entering the global world lock.
+    /// `first_unit` resolved against `world` without re-entering the global world lock.
     pub fn first_unit_in(&self, world: &'t crate::World) -> Option<UnitView<'t>> {
-        UnitView::from_world_handle(world, self.player().objects.mFirstUnit)
+        UnitView::from_world_handle(world, self.player().objects.first_unit)
     }
     /// Its units in list order resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = UnitView<'t>> + 't {
         std::iter::successors(self.first_unit_in(world), UnitView::next)
     }
-    /// `mSharedLOS` (the saved record's)
+    /// `shared_los` (the saved record's)
     pub fn shared_los(&self) -> bool {
-        self.player().saved.mSharedLOS
+        self.player().saved.shared_los
     }
-    /// `mSaveVisMap`
+    /// `save_vis_map`
     pub fn save_vis_map(&self) -> bool {
-        self.player().rts.mSaveVisMap
+        self.player().rts.save_vis_map
     }
     fn list<T>(&self, list: impl FnOnce(&EeUnitsPlayerLists) -> &Vec<T>) -> &[T] {
         self.player().lists.as_deref().map_or(&[], |lists| list(lists))
@@ -1377,13 +1375,13 @@ impl<'t> WorldView<'t> {
     pub fn fields(&self) -> Record<'t, EeWorldFields> {
         Record::from_ref(self.records.fields())
     }
-    /// `mNumPlayers`
+    /// `num_players`
     pub fn num_players(&self) -> u64 {
-        self.records.rts().mNumPlayers as u64
+        self.records.rts().num_players as u64
     }
-    /// `mCurrentPlayer` (the local player's index)
+    /// `current_player` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
-        self.records.fields().mCurrentPlayer as i64
+        self.records.fields().current_player as i64
     }
     /// Read an installed slot by index, even when a different player is published there.
     pub fn player_in(&self, world: &'t crate::World, index: usize) -> Option<PlayerView<'t>> {
@@ -1406,7 +1404,7 @@ impl<'t> WorldView<'t> {
     }
     /// Published identity only. Reading a handle never follows a pointer.
     pub fn player_key(&self, index: usize) -> Option<PlayerHandle> {
-        *self.records.rts().mPlayers.get(index)?
+        *self.records.rts().players.get(index)?
     }
     /// [`Self::player_key`] as an integer, for the callers that still pass one.
     pub fn player_handle(&self, index: usize) -> Option<u64> {
@@ -1420,23 +1418,23 @@ impl<'t> WorldView<'t> {
         self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<MapHandle> {
-        self.records.rts().mMap
+        self.records.rts().map
     }
-    /// `mGameSpeed`
+    /// `game_speed`
     pub fn game_speed(&self) -> f32 {
-        self.records.rts().mGameSpeed
+        self.records.rts().game_speed
     }
-    /// `mPopulationLimit`
+    /// `population_limit`
     pub fn population_limit(&self) -> i64 {
-        self.records.rts().mPopulationLimit as i64
+        self.records.rts().population_limit as i64
     }
-    /// `mPlayerPopulationLimit`
+    /// `player_population_limit`
     pub fn player_population_limit(&self) -> i64 {
-        self.records.rts().mPlayerPopulationLimit as i64
+        self.records.rts().player_population_limit as i64
     }
-    /// `mNumberOfWondersToWin`
+    /// `number_of_wonders_to_win`
     pub fn wonders_to_win(&self) -> u64 {
-        self.records.fields().mNumberOfWondersToWin as u64
+        self.records.fields().number_of_wonders_to_win as u64
     }
     pub fn game_options(&self) -> HeaderValue<EeAppOptionsFields> {
         HeaderValue(self.records.game_options())
@@ -1445,32 +1443,32 @@ impl<'t> WorldView<'t> {
         HeaderValue(self.records.lobby_options())
     }
     pub fn victory_enabled(&self) -> bool {
-        self.records.fields().mVictoryEnabled
+        self.records.fields().victory_enabled
     }
     pub fn game_screen_active(&self) -> bool {
-        self.records.fields().mGameScreenActive
+        self.records.fields().game_screen_active
     }
     pub fn loading_saved_game(&self) -> bool {
-        self.records.fields().mLoadingSavedGame
+        self.records.fields().loading_saved_game
     }
     pub fn cheats_enabled(&self) -> bool {
-        self.records.fields().mCheatsEnabled
+        self.records.fields().cheats_enabled
     }
     pub fn in_cinematic(&self) -> bool {
-        self.records.fields().mInCinematic
+        self.records.fields().in_cinematic
     }
     pub fn user_paused(&self) -> bool {
-        self.records.fields().mUserPaused
+        self.records.fields().user_paused
     }
     pub fn using_carbon(&self) -> bool {
-        self.records.fields().mUsingCarbon
+        self.records.fields().using_carbon
     }
     pub fn teams_locked(&self) -> bool {
-        self.records.fields().mTeamsLocked
+        self.records.fields().teams_locked
     }
-    /// `mClearing`
+    /// `clearing`
     pub fn clearing(&self) -> bool {
-        self.records.fields().mClearing
+        self.records.fields().clearing
     }
     /// The clock's record, while a physics worker is registered.
     pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
@@ -1483,11 +1481,11 @@ impl<'t> WorldView<'t> {
 
     /// `gPhysics->mGameTime` (0 before the physics exists)
     pub fn game_time(&self) -> i64 {
-        self.physics().map_or(0, |p| p.mGameTime as i64)
+        self.physics().map_or(0, |p| p.game_time as i64)
     }
     /// `gPhysics->mTickTimeMs` (0 before the physics exists)
     pub fn tick_ms(&self) -> i64 {
-        self.physics().map_or(0, |p| p.mTickTimeMs as i64)
+        self.physics().map_or(0, |p| p.tick_time_ms as i64)
     }
     /// Borrow the published header without following links.
     pub fn header_of(world: &'t crate::World) -> Option<Self> {
@@ -1528,19 +1526,19 @@ impl<'t> ArenaView<'t> {
         let rts = self.rts();
         let arena = self.arena;
         rts.get()
-            .mPlayers
+            .players
             .into_iter()
-            .take(rts.get().mNumPlayers as usize)
+            .take(rts.get().num_players as usize)
             .filter_map(move |player| PlayerView::from_world_handle(arena, player))
     }
-    /// `mPlayers[index]` (None past the 17 slots or for an empty slot)
+    /// `players[index]` (None past the 17 slots or for an empty slot)
     pub fn player(&self, index: usize) -> Option<PlayerView<'t>> {
         if index >= EE_WORLD_PLAYER_SLOTS {
             return None;
         }
         PlayerView::from_world_handle(self.arena, self.player_key(index)?)
     }
-    /// `GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]`
+    /// `GetCurrentPlayer()`: `players[current_player]`
     pub fn current_player(&self) -> Option<PlayerView<'t>> {
         usize::try_from(self.current_player_index()).ok().and_then(|i| self.player(i))
     }
@@ -1555,7 +1553,7 @@ impl crate::World {
     /// Unlike game_time_ms, these follow the simulation's own running
     /// clock even when a different header is visible during a load.
     pub(crate) fn simulation_time_ms(&self) -> u32 {
-        self.simulation_clock().map_or(0, |p| p.mGameTime as u32)
+        self.simulation_clock().map_or(0, |p| p.game_time as u32)
     }
 
     /// Installed maps and rosters may substitute for published records
@@ -1585,8 +1583,8 @@ impl crate::World {
 /// A standalone match has its own selection even when it shares the data.
 pub fn game_variant_id(world: &crate::World) -> usize {
     WorldView::from_world(world).map_or_else(
-        || world.standalone_options.as_ref().map_or(world.standalone_variant, |options| options.mVariant),
-        |view| view.game_options().get().mVariant,
+        || world.standalone_options.as_ref().map_or(world.standalone_variant, |options| options.variant),
+        |view| view.game_options().get().variant,
     ) as usize
 }
 
@@ -1634,11 +1632,11 @@ impl<'t> MapView<'t> {
     pub fn fields(&self) -> Record<'t, EeUnitsMapFields> {
         Record::from_ref(&self.map.fields)
     }
-    /// `mSize` (tiles per side)
+    /// `size` (tiles per side)
     pub fn size(&self) -> i64 {
         self.map.size()
     }
-    /// `mU19561C`: the player count the tiles' visibility words are for
+    /// `u19561c`: the player count the tiles' visibility words are for
     pub fn player_count(&self) -> u64 {
         self.map.player_count()
     }
@@ -1684,11 +1682,11 @@ impl<'t> TileView<'t> {
     pub fn key(&self) -> Option<TileHandle> {
         self.tile.key()
     }
-    /// `mTerrainType`
+    /// `terrain_type`
     pub fn terrain_type(&self) -> i64 {
         i64::from(self.tile.terrain_type())
     }
-    /// `mHeight`
+    /// `height`
     pub fn height(&self) -> f32 {
         self.tile.height()
     }

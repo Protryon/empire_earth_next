@@ -40,7 +40,7 @@ impl Order {
     }
 
     fn queue(self, fields: &EeUnitsPlayerFields) -> &[u32] {
-        fields.mQueued.map.get(&self.unit_type).map_or(&[], |entry| entry.1.as_slice())
+        fields.queued.map.get(&self.unit_type).map_or(&[], |entry| entry.1.as_slice())
     }
 
     pub fn progress(self, base: i32, queue: &[u32]) -> (i32, i32) {
@@ -112,7 +112,7 @@ impl PlayerQuery for Order {
         let (table, quote) = Quote(self.unit_type, self.index).read(world, player)?;
         let row = table.and_then(|table| table.fields(&world.data));
         let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
-        let improvement = quote.priced(self.index as usize, row.as_ref(), world.data.entry(limit as u32).mLongValue);
+        let improvement = quote.priced(self.index as usize, row.as_ref(), world.data.entry(limit as u32).long_value);
         let queue = self.queue(&world.player_by_handle(player)?.fields);
         let (level, _) = self.progress(improvement.level, queue);
         let points = queue
@@ -130,7 +130,7 @@ impl PlayerQuery for ClassCharge {
     type Output = (u32, Option<(TechNodeId, f32)>);
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let unit_type =
-            crate::units::rec::ClassRef::Handle(Some(self.class)).resolve(world).map_or(0, |c| c.fields.mUnitType);
+            crate::units::rec::ClassRef::Handle(Some(self.class)).resolve(world).map_or(0, |c| c.fields.unit_type);
         (unit_type, Charge(Order { unit_type, index: self.index }).read(world, player))
     }
 }
@@ -167,9 +167,9 @@ pub(super) fn duration(world: &crate::World, index: u32, second: bool) -> i32 {
     let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32;
     let entry = world.data.entry(row.wrapping_add(index));
     if second {
-        entry.mLongValue2 as i32
+        entry.long_value2 as i32
     } else {
-        entry.mLongValue
+        entry.long_value
     }
 }
 
@@ -219,7 +219,7 @@ impl PlayerEdit<'_> {
         }
     }
     pub(super) fn queue(&mut self) -> &mut EeUnitsQueued {
-        &mut self.world.player_by_handle_mut(self.player).expect("improvement owner").fields.mQueued
+        &mut self.world.player_by_handle_mut(self.player).expect("improvement owner").fields.queued
     }
 
     #[cfg(test)]
@@ -263,7 +263,7 @@ impl PlayerEdit<'_> {
         let world = &mut *self.world;
         let player = self.player;
         let fields = &world.player_by_handle(player).expect("improvement owner").fields;
-        let Some(entry) = fields.mQueued.map.get(&unit_type) else { return Advance::Missing };
+        let Some(entry) = fields.queued.map.get(&unit_type) else { return Advance::Missing };
         let Some(&index) = entry.1.first() else { return Advance::Empty };
         if ClassAt(unit_type as usize).read(world, Some(player)).is_none() {
             return Advance::Empty;
@@ -272,8 +272,8 @@ impl PlayerEdit<'_> {
         let Some(offer) = order.read(world, Some(player)).filter(Offer::can_improve) else {
             return Advance::Missing;
         };
-        let time = if fields.mInstantBuild { 1. } else { duration(world, index, offer.improvement.level != 1) as f32 };
-        world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(unit_type).0 = time;
+        let time = if fields.instant_build { 1. } else { duration(world, index, offer.improvement.level != 1) as f32 };
+        world.player_by_handle_mut(player).unwrap().fields.queued.entry(unit_type).0 = time;
         if CurrentPlayer.read(world, Some(player)) == Some(player) {
             crate::world::ui_posts::UiPost::RefreshGroup.queue(world);
         }
@@ -301,7 +301,7 @@ impl PlayerEdit<'_> {
                 );
                 None
             }
-            9 if old != 0 => Some((old, upgrade.fields.mMaxHitPoints)),
+            9 if old != 0 => Some((old, upgrade.fields.max_hit_points)),
             _ => None,
         }
     }
@@ -340,15 +340,15 @@ fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
     let units = [(3, true), (7, false), (0, true)].map(|(hp, built)| {
         let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let u = world.units_mut().get_mut(id).unwrap();
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mComplexUnit = Some(id);
-        u.unit.mHitPoints = hp;
-        u.complex.mIsBuilt = built;
-        (id, UnitHandle::from_u64(handle).unwrap())
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.complex_unit = Some(id);
+        u.unit.hit_points = hp;
+        u.complex.is_built = built;
+        (id, handle)
     });
     let mut change = HealthChange { units: units.map(|(_, handle)| handle).to_vec().into_iter(), old: 10, new: 15 };
     assert!(change.resume(&mut world).is_none());
-    assert_eq!(units.map(|(id, _)| world.units().get(id).unwrap().unit.mHitPoints), [5, 7, 0]);
+    assert_eq!(units.map(|(id, _)| world.units().get(id).unwrap().unit.hit_points), [5, 7, 0]);
 }
 
 impl<H: PlayerHost + ?Sized> Player<'_, H> {

@@ -8,6 +8,7 @@
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
 };
@@ -22,9 +23,13 @@ const UNIT_TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i6
 const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
-const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
-/// `kMovementSpace`
-const MOVEMENT_SPACE: i64 = 8;
+const BUILDING_CATEGORIES: [EEUnitCategory; 5] = [
+    EEUnitCategory::kUnitCategoryBuilding,
+    EEUnitCategory::kUnitCategoryBuilding19,
+    EEUnitCategory::kUnitCategoryGate,
+    EEUnitCategory::kUnitCategoryMiningBuilding,
+    EEUnitCategory::kUnitCategoryFortress,
+];
 /// `kTechNone`
 const TECH_NONE: i64 = 100000;
 /// `kActionDying`, `kActionKill` (the dying actions' range)
@@ -46,7 +51,7 @@ pub struct AnimationModel {
 impl AnimationModel {
     pub(super) fn read(world: &crate::World, handle: Option<UnitHandle>) -> Self {
         let graphic = world.units().get_by_handle(handle).and_then(|unit| {
-            let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
+            let class = unit.unit.unit_class.and_then(|id| world.class(id));
             super::uu_body::linked_graphic(world, unit, class)
         });
         Self {
@@ -75,7 +80,7 @@ pub struct AreaTemplate {
 
 impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: Option<crate::ids::StatsHandle>, slot: usize) -> Option<Self> {
-        let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
+        let index = *world.upgrade(upgrade)?.fields.area_effect_templates.get(slot)?;
         (index > 0).then(|| Self {
             variant: crate::tech::area_records::AreaVariant::capture(world, index as u32),
             #[cfg(test)]
@@ -407,8 +412,8 @@ impl DeathCount {
         if read(Query::Class(ClassField::UnitType)) == UNIT_TYPE_PATH_POINT || special {
             return None;
         }
-        let category = read(Query::Class(ClassField::Category));
-        Some(if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 })
+        let category = EEUnitCategory::from_id(read(Query::Class(ClassField::Category)) as u32);
+        Some(if category.is_some_and(|c| BUILDING_CATEGORIES.contains(&c)) { 1 } else { 4 })
     }
 }
 
@@ -1183,7 +1188,7 @@ impl RecordQuery for CamouflageSet {
         if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power) {
             return None;
         }
-        let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+        let index = world.tech().civ.power(power).map_or(0, |r| r.unit_set as u32 as usize);
         crate::app::unit_sets::set_handle_in(world, index)
     }
 
@@ -1206,9 +1211,9 @@ impl Insurance {
     const POWER: i32 = crate::tech_consts::EECivPowerID::kCivPowerInsurance as i32;
 
     fn coverage(power: &crate::tech::civ::EeTechCivPower, mut query: impl FnMut(Query) -> i64) -> Option<f32> {
-        (query(Query::InUnitSet(power.mUnitSet as u32)) != 0
+        (query(Query::InUnitSet(power.unit_set as u32)) != 0
             && (query(Query::Class(ClassField::UnitType)) != UNIT_TYPE_FARM || query(Query::Built) != 0))
-            .then_some(power.mAmount)
+            .then_some(power.amount)
     }
 }
 
@@ -1564,7 +1569,7 @@ impl LinkDrain {
         // Invalidation walks the live citizen queue without popping it:
         // each final release may change the remaining targets.
         while let Some(index) = self.targets {
-            let queue = &step.world.units().get(key)?.complex.mCitizenBuildQueue;
+            let queue = &step.world.units().get(key)?.complex.citizen_build_queue;
             let Some(&entry) = queue.get(index) else {
                 step.change(Change::Field(Field::ClearBuildTargets));
                 self.targets = None;
@@ -1863,18 +1868,18 @@ impl Product {
         let selected = if class.is_some() {
             Some(ClassRef::Handle(class))
         } else {
-            t.unit().and_then(|u| u.unit.mUnitClass).map(ClassRef::Slot)
+            t.unit().and_then(|u| u.unit.unit_class).map(ClassRef::Slot)
         };
         let selected = selected.and_then(|id| id.resolve(world));
         if selected.is_some_and(|aircraft| {
             crate::units::cls_dispatch::is_aircraft(aircraft)
-                && aircraft.fields.mWeight > Query::AtcCargoRoom(class).get(world, unit) as i32
+                && aircraft.fields.weight > Query::AtcCargoRoom(class).get(world, unit) as i32
         }) {
             return None;
         }
         Some(Self {
             scale,
-            citizen: selected.is_some_and(|unit| i64::from(unit.fields.mUnitType) == UNIT_TYPE_CITIZEN),
+            citizen: selected.is_some_and(|unit| i64::from(unit.fields.unit_type) == UNIT_TYPE_CITIZEN),
         })
     }
 
@@ -1912,7 +1917,7 @@ impl RecordQuery for FemaleCitizen {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         use super::player::PlayerQuery;
         let class = world.class(crate::ids::ClassId::new(UNIT_TYPE_FEMALE_CITIZEN as u16))?;
-        let technology = class.fields.mTechnology;
+        let technology = class.fields.technology;
         let node = crate::tech::nodes::PlayerTechnology(technology as i32)
             .query_in(world, super::player_units::Roster::OwnerOf(unit))?;
         world.tech_available(node).then_some(i64::from(technology))
@@ -1940,7 +1945,7 @@ impl RecordQuery for FemaleCitizen {
 #[cfg(not(test))]
 fn producer(world: &crate::World, handle: Option<UnitHandle>) -> (Option<PlayerHandle>, i32) {
     let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (None, 0) };
-    (unit.rts.mPlayer.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.mUnitType as i32))
+    (unit.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type as i32))
 }
 
 #[cfg(not(test))]
@@ -2153,15 +2158,15 @@ impl super::step::UnitStep<'_> {
             let Some(part) = self.world.units_mut().get_mut(key) else {
                 break;
             };
-            part.complex.mIsBuilt = false;
-            next = part.complex.mNextPart;
+            part.complex.is_built = false;
+            next = part.complex.next_part;
         }
     }
 
     fn pay_part(&mut self) -> Option<crate::ids::UnitId> {
         let record = self.world.units_mut().get_mut(self.key?)?;
-        record.complex.mIsPaidFor = true;
-        record.complex.mNextPart
+        record.complex.is_paid_for = true;
+        record.complex.next_part
     }
 }
 
@@ -2212,7 +2217,7 @@ impl Completion {
         loop {
             match self.phase {
                 PartPhase::ResolveComplex => {
-                    let Some(key) = step.key.and_then(|id| step.world.units().get(id)?.unit.mComplexUnit) else {
+                    let Some(key) = step.key.and_then(|id| step.world.units().get(id)?.unit.complex_unit) else {
                         return PartAction::Done;
                     };
                     step = super::step::UnitStep::retained(step.world, key);
@@ -2229,14 +2234,14 @@ impl Completion {
                         self.phase = PartPhase::Finished;
                         continue;
                     };
-                    if !part.complex.mIsBuilt {
-                        self.phase = PartPhase::Build(super::rec::player_key_in(step.world, part.rts.mPlayer));
+                    if !part.complex.is_built {
+                        self.phase = PartPhase::Build(super::rec::player_key_in(step.world, part.rts.player));
                         if self.update_sight
                             && part
                                 .unit
-                                .mUnitClass
+                                .unit_class
                                 .and_then(|id| step.world.class(id))
-                                .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+                                .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category))
                         {
                             if let Some(action) = Self::sight(&step, false) {
                                 return action;
@@ -2304,7 +2309,7 @@ impl Completion {
 
     fn sight(step: &super::step::UnitStep<'_>, on: bool) -> Option<PartAction> {
         #[cfg(test)]
-        if step.world.units().get(step.key?)?.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if step.world.units().get(step.key?)?.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
         Some(PartAction::Sight {
@@ -2381,9 +2386,9 @@ impl RecordQuery for CurrentCommand {
     type Value = u32;
     fn resolve(self, w: &crate::World, unit: Option<UnitHandle>) -> u32 {
         let Some((u, class)) = super::rec::unit_and_class_in(w, unit) else { return 0 };
-        if u.complex.mCommand.is_none()
+        if u.complex.command.is_none()
             || (matches!(self, Self::ForAction)
-                && class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize)))
+                && class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category)))
         {
             return 0;
         }
@@ -2537,8 +2542,8 @@ impl CommandPass {
                 let linked = matches!(request, OrderAction::Linked(_));
                 self.recipient = Some(ActionRecipient::Order { id, linked });
                 let action = request.resolve(|| {
-                    let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
-                    step.world.upgrade(stats).map_or(0., |stats| stats.fields.mMaxVelocity)
+                    let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.stats);
+                    step.world.upgrade(stats).map_or(0., |stats| stats.fields.max_velocity)
                 }) as i32;
                 if linked {
                     actor = super::rec::complex_of(step.world, actor);
@@ -2553,7 +2558,7 @@ impl CommandPass {
                 self.recipient = Some(ActionRecipient::Actor(unit));
                 let action = if attack {
                     if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
-                        u.complex.mIsSpecialAttack = true;
+                        u.complex.is_special_attack = true;
                     }
                     EEUnitActionID::kActionAttackEnemyUnit
                 } else {
@@ -2714,7 +2719,7 @@ pub fn start_action<H: CuHost + ?Sized>(
 #[cfg(not(test))]
 pub(super) fn announce_action(world: &mut crate::World, unit: impl crate::ids::UnitHandleKey, action: i32) {
     if world.hears(SimEvent::UnitActionChanging) {
-        let command = world.units().get_by_handle(unit).and_then(|u| u.complex.mCommand);
+        let command = world.units().get_by_handle(unit).and_then(|u| u.complex.command);
         let now = super::script::action_kind_in(&world.scripts, command);
         let actions = [i64::from(now.unwrap_or(0)), i64::from(action)].map(ScriptValue::Whole);
         world.announce_unit(SimEvent::UnitActionChanging, unit, &actions);
@@ -2728,12 +2733,12 @@ impl super::step::UnitStep<'_> {
             .world
             .units()
             .get(id)
-            .and_then(|u| self.world.class(u.unit.mUnitClass?))
+            .and_then(|u| self.world.class(u.unit.unit_class?))
             .and_then(|class| super::script::class_action(self.world, class, action));
         #[cfg(not(test))]
         announce_action(self.world, self.handle, action);
         if let Some(u) = self.world.units_mut().get_mut(id) {
-            u.complex.mCommand = command;
+            u.complex.command = command;
         }
         self.world.announce_unit(SimEvent::UnitActionChanged, self.handle, &[ScriptValue::Whole(action.into())]);
     }
@@ -2741,21 +2746,21 @@ impl super::step::UnitStep<'_> {
     fn switch_part(&mut self, part: i64, paused: bool) -> Option<bool> {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return Some(false) };
         let cx = &mut unit.complex;
-        if matches!(part, 2 | 0xd) && i64::from(cx.mAnimation) == part {
+        if matches!(part, 2 | 0xd) && i64::from(cx.animation) == part {
             return None;
         }
-        cx.mAnimation = part as u32;
-        if cx.mIsFoundation {
-            cx.mAnimationTime = 0;
-            cx.mIsAnimationPaused = paused;
+        cx.animation = part as u32;
+        if cx.is_foundation {
+            cx.animation_time = 0;
+            cx.is_animation_paused = paused;
         }
-        Some(cx.mIsFoundation)
+        Some(cx.is_foundation)
     }
 
     fn advance_animation(&mut self, frame: i32) -> bool {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return false };
-        unit.complex.mNextFrame = frame;
-        unit.complex.mSound.is_some()
+        unit.complex.next_frame = frame;
+        unit.complex.sound.is_some()
     }
 }
 
@@ -2781,7 +2786,7 @@ impl ActionAnimation {
                 super::uc_body::UnitEdit::PhysicsAction(2).apply_in(step.world, step.handle);
                 let wall = super::rec::unit_and_class_in(step.world, step.handle)
                     .and_then(|(_, class)| class)
-                    .is_some_and(|class| class.fields.mIsWall);
+                    .is_some_and(|class| class.fields.is_wall);
                 if wall {
                     step.finish_dying();
                     None
@@ -2837,9 +2842,9 @@ struct AnimationChange {
 
 impl AnimationChange {
     fn next_frame(self, frame: i64, fields: Option<&ee_data::tables::EeDataGraphicObjectFields>) -> i32 {
-        let last = fields.map_or(0, |g| i64::from(g.mLastFrames[self.part as usize] as i32));
+        let last = fields.map_or(0, |g| i64::from(g.last_frames[self.part as usize] as i32));
         if frame == last {
-            fields.map_or(0, |g| g.mStartFrames[self.part as usize] as i32)
+            fields.map_or(0, |g| g.start_frames[self.part as usize] as i32)
         } else {
             frame.wrapping_add(1) as i32
         }
@@ -2881,7 +2886,7 @@ impl AnimationChange {
                     }
                     let model = AnimationModel::read(step.world, unit);
                     let frame = if requested == -1 {
-                        model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+                        model.fields().map_or(0, |g| i64::from(g.start_frames[part as usize] as i32))
                     } else {
                         requested
                     };
@@ -3010,8 +3015,8 @@ impl RecordQuery for RefundBalances {
     type Value = Balances;
     fn resolve(self, w: &crate::World, _: Option<UnitHandle>) -> Balances {
         super::player::with_player_in(w, super::player::PlayerLookup::SlotOf(self.0), |p| Balances {
-            totals: p.saved.mInsuranceRefunds,
-            resources: std::array::from_fn(|i| p.saved.mResourceCaps[i + 2]),
+            totals: p.saved.insurance_refunds,
+            resources: std::array::from_fn(|i| p.saved.resource_caps[i + 2]),
         })
         .unwrap_or_default()
     }
@@ -3032,8 +3037,8 @@ impl Balances {
     }
     fn credit(&self, w: &mut crate::World, player: Option<PlayerHandle>) {
         super::player::with_player_mut_in(w, super::player::PlayerLookup::SlotOf(player), |p| {
-            for (i, total) in p.saved.mInsuranceRefunds.iter_mut().enumerate() {
-                *total = total.wrapping_add(self.resource_gain(i, p.saved.mResourceCaps[i + 2]));
+            for (i, total) in p.saved.insurance_refunds.iter_mut().enumerate() {
+                *total = total.wrapping_add(self.resource_gain(i, p.saved.resource_caps[i + 2]));
             }
         });
     }
@@ -3091,7 +3096,7 @@ impl RecordQuery for NextNotice {
     type Value = Option<RefundNotice>;
     fn resolve(self, w: &crate::World, _: Option<UnitHandle>) -> Self::Value {
         let totals = super::player::with_player_in(w, super::player::PlayerLookup::SlotOf(self.player), |p| {
-            p.saved.mInsuranceRefunds
+            p.saved.insurance_refunds
         })
         .unwrap_or_default();
         let (index, shown) = self.find(|i| totals[i])?;
@@ -3120,8 +3125,8 @@ impl RecordQuery for InsuranceQuote {
     fn resolve(self, world: &crate::World, handle: Option<UnitHandle>) -> Self::Value {
         use super::player::PlayerQuery;
         let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
-        let player = super::rec::player_key_in(world, unit.rts.mPlayer);
-        let node = crate::tech::nodes::PlayerTechnology(class?.fields.mTechnology as i32).read(world, player)?;
+        let player = super::rec::player_key_in(world, unit.rts.player);
+        let node = crate::tech::nodes::PlayerTechnology(class?.fields.technology as i32).read(world, player)?;
         Some((player, node, RefundBalances(player).resolve(world, handle)))
     }
     #[cfg(test)]
@@ -3146,7 +3151,7 @@ fn pay_insurance_in(
     let (player, node, before) = InsuranceQuote.resolve(world, unit)?;
     refund_order(world, unit, Some(node), fraction);
     before.credit(world, player);
-    let owner = crate::units::rec::player_key_in(world, world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer));
+    let owner = crate::units::rec::player_key_in(world, world.units().get_by_handle(unit).and_then(|u| u.rts.player));
     let current = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
     (owner == current).then(|| {
         (
@@ -3219,10 +3224,10 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: Option<UnitHandle
                     continue;
                 }
                 let Some(peer) = rec::unit_in(world, other) else { continue };
-                if peer.complex.mIsCollidable == 0
-                    || peer.unit.mHitPoints <= 0
-                    || (peer.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT
-                        && peer.complex.mIsFoundation)
+                if peer.complex.is_collidable == 0
+                    || peer.unit.hit_points <= 0
+                    || (peer.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT
+                        && peer.complex.is_foundation)
                 {
                     continue;
                 }
@@ -3239,17 +3244,17 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: Option<UnitHandle
 struct Layer {
     flies: bool,
     air: bool,
-    domains: i64,
+    domains: Domains,
     interplanetary: bool,
 }
 impl Layer {
     fn read(world: &crate::World, unit: Option<UnitHandle>, selected: Option<UnitClassHandle>) -> Self {
         // A missing peer class falls back to the source, as in SelectedClass.
         let read = |field| Query::SelectedClass(selected, field).get(world, unit);
-        let category = read(ClassField::Category);
-        let domains = read(ClassField::Domains);
+        let category = EEUnitCategory::from_id(read(ClassField::Category) as u32);
+        let domains = Domains::from_bits(read(ClassField::Domains) as u8);
         Self {
-            flies: super::cls_dispatch::flies_over(category as usize, domains as u8),
+            flies: category.is_some_and(|c| super::cls_dispatch::flies_over(c, domains)),
             air: read(ClassField::AirCategory) != 0,
             domains,
             interplanetary: read(ClassField::TravelsBetweenPlanets) != 0,
@@ -3258,8 +3263,8 @@ impl Layer {
     fn overlaps(&self, peer: Self) -> bool {
         self.flies == peer.flies
             && self.air == peer.air
-            && (self.domains ^ peer.domains) & 0xc == 0
-            && !(self.domains & MOVEMENT_SPACE != 0 && (self.interplanetary || peer.interplanetary))
+            && [Domains::SEA, Domains::SPACE].iter().all(|&d| self.domains.has(d) == peer.domains.has(d))
+            && !(self.domains.has(Domains::SPACE) && (self.interplanetary || peer.interplanetary))
     }
 }
 
@@ -3326,7 +3331,7 @@ pub mod game {
                 unit,
                 |u| {
                     let m = &u.physical_model.location.m;
-                    ([m[0][3], m[1][3], m[2][3]], u.unit.mStats)
+                    ([m[0][3], m[1][3], m[2][3]], u.unit.stats)
                 },
                 sim_world,
             )

@@ -110,7 +110,7 @@ pub struct EeAStarCmRecord {
     pub tile_flags: Option<Box<[bool]>>,
     /// `mNextIDs`: the continental chains' next numbers by kind
     pub next_ids: [u16; 7],
-    /// `mState` (2 while `Rebuild` repairs the path areas)
+    /// `state` (2 while `Rebuild` repairs the path areas)
     pub state: i32,
     /// `mLastSerial`: the last area serial handed out
     pub last_serial: u32,
@@ -120,7 +120,7 @@ pub struct EeAStarCmRecord {
     pub next_path_area_id: u16,
     /// `mLastSubSectorID`
     pub last_sub_sector_id: u16,
-    /// `mChecksum`
+    /// `checksum`
     pub checksum: i32,
     /// `mNextID124`..`mNextID130`: the next land mass, water body, space region and surface region ids
     pub next_land_mass: i32,
@@ -133,10 +133,10 @@ pub struct EeAStarCmRecord {
     pub num_space_tiles: i32,
     /// `mFlagsWidth`: the adjacency matrix's side (the continent count)
     pub flags_width: i32,
-    /// `mWidth`, `mHeight`: the map's tiles
+    /// `mWidth`, `height`: the map's tiles
     pub width: u32,
     pub height: u32,
-    /// `mClearing` (between `Clear` and the end of `BuildRegions`)
+    /// `clearing` (between `Clear` and the end of `BuildRegions`)
     pub clearing: bool,
     /// the sector grid (was `EEAIPathSectorRegionInformation`): tiles per sector side, its square, sectors per side
     pub sector_size: i32,

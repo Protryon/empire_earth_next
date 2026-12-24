@@ -81,7 +81,7 @@ fn install_roster(roster: Roster) -> Rc<WorldStore> {
         let tree = world.tech_mut().new_tree();
         world.tech_mut().prepare_epoch(tree, 0);
         world.tech_mut().finish_database(tree, 1);
-        world.player_mut(seat.id).unwrap().objects.mTechnologies = Some(tree);
+        world.player_mut(seat.id).unwrap().objects.technologies = Some(tree);
     }
     world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
     let mut modules = LuaModules::default();
@@ -111,7 +111,7 @@ fn start(store: &WorldStore) {
 
 fn tick(store: &Rc<WorldStore>, mut replies: ReplyReplay) -> Vec<LlmRequestId> {
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() })
     });
     let scripts = offline::Scripts { catalog: &catalog(), civilizations: &Default::default(), replies: &mut replies };
     let inputs = offline::Inputs { scripts: Some(scripts), ..Default::default() };
@@ -224,7 +224,7 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     let active = install(&[2, 3]);
     assert_eq!(AiCheckpoint::decode(&bytes).unwrap().restore(&active, None), Err("missing AI unit state"));
     let started = dormant();
-    started.update(|world| world.computer_player_mut(id(3)).unwrap().fields.mIsStarted = true);
+    started.update(|world| world.computer_player_mut(id(3)).unwrap().fields.is_started = true);
     assert_eq!(AiCheckpoint::decode(&bytes).unwrap().restore(&started, None), Err("missing AI unit state"));
 
     let restored = dormant();
@@ -232,17 +232,17 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     assert_eq!(AiCheckpoint::save(&restored).unwrap(), bytes);
     restored.update(|world| {
         let player = world.player_key(id(3)).unwrap();
-        assert!(world.computer_player(id(3)).unwrap().objects.mUnitsState.is_none());
+        assert!(world.computer_player(id(3)).unwrap().objects.units_state.is_none());
         set_active_in(world, player, true);
     });
     assert!(AiCheckpoint::save(&restored).is_err());
     // The first tick is before the restored deadline.
     assert!(tick(&restored, ReplyReplay::default()).is_empty());
-    restored.inspect(|world| assert!(!world.computer_player(id(3)).unwrap().fields.mIsStarted));
+    restored.inspect(|world| assert!(!world.computer_player(id(3)).unwrap().fields.is_started));
     assert!(tick(&restored, ReplyReplay::default()).is_empty());
     restored.inspect(|world| {
-        assert!(world.computer_player(id(3)).unwrap().fields.mIsStarted);
-        assert!(!world.computer_player(id(2)).unwrap().fields.mIsStarted);
+        assert!(world.computer_player(id(3)).unwrap().fields.is_started);
+        assert!(!world.computer_player(id(2)).unwrap().fields.is_started);
     });
     retire(&live);
     retire(&restored);
@@ -346,10 +346,10 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
             teams_ffi::set_team_in(world, team, &[1, 2]);
         }
         teams_ffi::set_team_in(world, 32, &[2, 3]);
-        world.player_mut(id(2)).unwrap().saved.mResourceCaps[2] = 20;
-        world.player_mut(id(2)).unwrap().saved.mEnemies[3] = 0;
-        world.player_mut(id(3)).unwrap().saved.mEnemies[2] = 0;
-        world.player_mut(id(1)).unwrap().saved.mResourceCaps[2] = 0;
+        world.player_mut(id(2)).unwrap().saved.resource_caps[2] = 20;
+        world.player_mut(id(2)).unwrap().saved.enemies[3] = 0;
+        world.player_mut(id(3)).unwrap().saved.enemies[2] = 0;
+        world.player_mut(id(1)).unwrap().saved.resource_caps[2] = 0;
     });
     let saved = AiCheckpoint::save(&live).unwrap();
     let roster = live.inspect(Roster::capture).unwrap().encode().unwrap();
@@ -361,9 +361,9 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
         let _ = tick(store, ReplyReplay::default());
         store.inspect(|world| {
             let sender = world.player(id(2)).unwrap();
-            assert_eq!(sender.saved.mEnemies[3], 1);
-            assert_eq!(sender.saved.mResourceCaps[2], 9);
-            assert_eq!(world.player(id(1)).unwrap().saved.mResourceCaps[2], 11);
+            assert_eq!(sender.saved.enemies[3], 1);
+            assert_eq!(sender.saved.resource_caps[2], 9);
+            assert_eq!(world.player(id(1)).unwrap().saved.resource_caps[2], 11);
             assert!(!teams_ffi::all_in(world).iter().any(|t| t.contains(&2) && t.contains(&3)));
         });
         retire(store);
@@ -422,19 +422,19 @@ fn live_manager_rules_and_deadlines_survive_without_native_startup_or_rebasing()
     assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
     let expected = live.update(|world| {
         let fields = &mut world.computer_player_mut(id(2)).unwrap().fields;
-        fields.mIsCheating = true;
-        fields.mUnitCostReductionEasy = 25;
-        fields.mSeed = 7;
-        fields.mTowerSpacing = 8.5;
-        fields.mNextEnableTime = u32::MAX;
-        fields.mNextAttackTime = 42;
-        fields.mNextExpansionTime = 27;
-        fields.mLastDamagedTime = 13;
-        fields.mRegroupPending = true;
-        fields.mCitizenDamaged = true;
-        fields.mBuildingDamaged = true;
-        fields.mIsEnableTimeSet = true;
-        fields.mFavoriteLandType = 123;
+        fields.is_cheating = true;
+        fields.unit_cost_reduction_easy = 25;
+        fields.seed = 7;
+        fields.tower_spacing = 8.5;
+        fields.next_enable_time = u32::MAX;
+        fields.next_attack_time = 42;
+        fields.next_expansion_time = 27;
+        fields.last_damaged_time = 13;
+        fields.regroup_pending = true;
+        fields.citizen_damaged = true;
+        fields.building_damaged = true;
+        fields.is_enable_time_set = true;
+        fields.favorite_land_type = 123;
         fields.lists_mut().history.extend([(123, 3), (456, 4), (123, 5)]);
         fields.clone()
     });
@@ -447,14 +447,14 @@ fn live_manager_rules_and_deadlines_survive_without_native_startup_or_rebasing()
         let rules = &world.computer_player(id(2)).unwrap().fields;
         assert_eq!(rules.scale_cost(100), expected.scale_cost(100));
         assert_eq!(rules, &expected);
-        assert_ne!(world.computer_player(id(3)).unwrap().fields.mSeed, 7);
+        assert_ne!(world.computer_player(id(3)).unwrap().fields.seed, 7);
     });
     checkpoint.restore(&restored, Some(config())).unwrap();
     restored.inspect(|world| assert_eq!(world.computer_player(id(2)).unwrap().fields, expected));
     let mut truncated = saved.clone();
     truncated.remove(truncated.len() - 6);
     assert!(AiCheckpoint::decode(&truncated).is_err());
-    live.update(|world| world.computer_player_mut(id(2)).unwrap().fields.mTowerSpacing = f32::NAN);
+    live.update(|world| world.computer_player_mut(id(2)).unwrap().fields.tower_spacing = f32::NAN);
     assert!(AiCheckpoint::save(&live).is_err());
     retire(&live);
     retire(&restored);

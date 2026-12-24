@@ -143,7 +143,7 @@ impl EeGfxEffectRecord {
         storm_lists(self).map_or(&[], |l| l.tiles.as_slice())
     }
 
-    /// The storm's number of tiles (`mTiles.size()`).
+    /// The storm's number of tiles (`tiles.size()`).
     pub fn storm_tile_count(&self) -> u32 {
         storm_lists(self).map_or(0, |l| l.tiles.len() as u32)
     }

@@ -4,6 +4,7 @@
 #![cfg(not(test))]
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
@@ -114,7 +115,7 @@ fn firing_tiles(
     range: i32,
 ) -> Vec<Tile> {
     let square = super::rec::unit_and_class_in(reader.0, target)
-        .map(|(u, class)| [u.rts.mTileX, u.rts.mTileY, class.map_or(0, |c| c.fields.mTileSize)])
+        .map(|(u, class)| [u.rts.tile_x, u.rts.tile_y, class.map_or(0, |c| c.fields.tile_size)])
         .unwrap_or_default();
     let [x, y, size] = square;
     let [inner, outer] = [range, range.wrapping_add(1)].map(|radius| {
@@ -514,7 +515,7 @@ fn adjacent_tiles(
     let dst = UnitView::from_world_handle(world, target);
     let destination = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
     let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
-    let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
+    let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.tile_size);
     let n = Note::begin(world, 5);
     n.i(actor).i(destination).i(1).i(0).b(false);
     let tiles = uu::surrounding(reader, actors, [x as i32, y as i32], size, (1, 0), false, sim_world);
@@ -673,7 +674,7 @@ pub fn can_build_at(
         return false;
     };
     let Some(map) = sim_world.map() else { return false };
-    let size = class.fields.mTileSize as i64;
+    let size = class.fields.tile_size as i64;
     let [x, y] = tile.map(i64::from);
     if !(y..y + size).all(|j| (x..x + size).all(|i| map.terrain.is_valid_tile(i as u32, j as u32))) {
         return false;
@@ -870,12 +871,12 @@ pub(crate) fn unit_tiles_matching(
     world: &crate::World,
     unit: Option<UnitHandle>,
     margin: f32,
-    domains: Option<u8>,
+    domains: Option<Domains>,
 ) -> Vec<Tile> {
     if let Some(domains) = domains {
         let matches = super::rec::unit_and_class_in(world, unit)
             .and_then(|(_, class)| class)
-            .is_some_and(|class| class.fields.mDomains & domains != 0);
+            .is_some_and(|class| class.fields.domains.has(domains));
         if !matches {
             return Vec::new();
         }
@@ -1294,13 +1295,13 @@ fn deposit_trace(
     let cp = crate::ai::CpHandle::for_player(pl)?;
     let target = super::unit_queries::UnitQueries { unit: carrier, class: None }.resolve(world);
     let unit = target.unit();
-    let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+    let class = unit.and_then(|u| world.class(u.unit.unit_class?));
     let store = crate::units::rec::unit_in(world, container);
     let now = world.simulation_time_ms() as i32;
 
-    let b_id = unit.map_or(0, |u| u.rts.mUnitID);
-    let b_cls = class.map_or(0, |c| c.fields.mUnitType);
-    let a_id = store.map_or(0, |u| u.rts.mUnitID);
+    let b_id = unit.map_or(0, |u| u.rts.unit_id);
+    let b_cls = class.map_or(0, |c| c.fields.unit_type);
+    let a_id = store.map_or(0, |u| u.rts.unit_id);
     let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
     let msg = format!(
         "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
@@ -1408,7 +1409,7 @@ impl uu_reads::VolcanoSite {
         part: Option<UnitHandle>,
         tiles: &mut Vec<Tile>,
     ) -> Option<Displacement> {
-        let unit = world.units().key_of(world.units().get_by_handle(part)?.unit.mComplexUnit?)?;
+        let unit = world.units().key_of(world.units().get_by_handle(part)?.unit.complex_unit?)?;
         let actor = UnitView::from_world_handle(world, unit)?;
         let class = actor.class_in(world).expect("a unit has a class");
         if !uu_reads::is_unit_movable(actor.hit_points(), &class.unit_class().fields) {
@@ -1432,9 +1433,9 @@ impl uu_reads::VolcanoSite {
                 continue;
             }
             let actor = world.units().get_by_handle(unit).expect("displaced unit");
-            let class = world.class(actor.unit.mUnitClass.expect("displaced unit class")).expect("live class");
+            let class = world.class(actor.unit.unit_class.expect("displaced unit class")).expect("live class");
             let mut point = [x as f32 + 0.5, y as f32 + 0.5, z];
-            if class.fields.mDomains & uu::k::UU_MOVEMENT_AIR != 0 {
+            if class.fields.domains.has(Domains::AIR) {
                 point[2] = super::ucn_noted::height_at_in(world, Some(class.as_handle()), Some(unit), point);
             } else if map.terrain.is_valid_tile(x as u32, y as u32) {
                 point[2] = map.terrain.mesh_z(point[0], point[1]);
@@ -1513,8 +1514,8 @@ pub(crate) fn collect_matching(
     };
     let footprint = |handle| {
         let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
-        let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
-        ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
+        let size = u.unit.unit_class.and_then(|class| world.class(class)).map_or(0, |c| c.fields.tile_size);
+        ([u.rts.tile_x, u.rts.tile_y], u.rts.unit_id, size)
     };
     let keep = |handle| {
         let unit = || UnitView::from_world_handle(world, handle);

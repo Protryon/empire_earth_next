@@ -278,9 +278,10 @@ def aliases_in(code):
     return aliases
 
 
-# Kind is the fieldless physics model enum. Keep checking nested storage.
+# Kind (the physics models) and EEUnitTriggerID are fieldless enums. Keep checking nested storage.
 REVIEWED_DECLARATIONS = {
     ('src/units/pm.rs', 'MODELS', '[Kind; 12]'): {'Kind'},
+    ('src/units/script_names.rs', 'TRIGGER_NAMES', '[(&[u8], EEUnitTriggerID); 250]'): {'EEUnitTriggerID'},
 }
 
 

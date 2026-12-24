@@ -49,8 +49,8 @@ pub fn mfb_release_grab_scroll() {
 
 /// `gWorld.ClearGhostUnits()`.
 pub fn world_clear_ghosts(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
-    if let Some(owner) = rec.owner {
-        crate::gamecpp::world::clear_ghosts(owner, sim_world);
+    if rec.owner.is_some() {
+        ee_sim::app::ghosts::clear_in(sim_world);
     }
 }
 
@@ -84,9 +84,9 @@ pub fn sc_cl_unpause() {
     crate::gamecpp::world::pause(false);
 }
 
-/// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
+/// `gWorld.SetNumPlayers(gWorld.max_players)` (game core 24: was EEUserInterface.cpp's shim).
 pub fn ug_max_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let max = sim_world.world_record.mMaxPlayers;
+    let max = sim_world.world_record.max_players;
     crate::gamecpp::world::set_player_count(owner, max as u32, sim_world);
 }
 

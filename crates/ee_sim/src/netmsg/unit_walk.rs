@@ -260,7 +260,7 @@ impl Members {
     fn finish_jit(&mut self, world: &mut crate::World) {
         let Walk::Jit { changed } = &mut self.orders.walk else { return };
         if let Some(player) = world.player_by_handle_mut(self.orders.player) {
-            player.fields.mJITManufacturing = !player.fields.mJITManufacturing;
+            player.fields.jit_manufacturing = !player.fields.jit_manufacturing;
             *changed = true;
         }
     }
@@ -374,7 +374,7 @@ impl Pass {
                     (None, None)
                 } else {
                     let p = command_sender(world, slot)?;
-                    (Some(p.handle()), p.objects.mActiveGroup)
+                    (Some(p.handle()), p.objects.active_group)
                 };
                 Members::start(&mut View(world), input, selection, map)?
             }

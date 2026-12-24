@@ -454,7 +454,6 @@ fn the_model_backed_screens_and_the_others() {
 
 #[test]
 fn nav_events_queued_from_a_callback_follow_the_existing_events() {
-    queue_nav_event(0);
     queue_nav_event(7);
     queue_nav_event(11);
     let mut seen = Vec::new();
@@ -1444,7 +1443,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             Vec::new()
         }
         fn set_rasterizer_setting(&mut self, _: &[u8]) {}
-        fn modes(&mut self, _rasterizer: u32, _screen: Option<u32>) -> Vec<crate::menu::settings::EeScreensVideoMode> {
+        fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
             Vec::new()
         }
         fn current_mode(&mut self, _screen: u32) -> crate::menu::settings::EeScreensVideoMode {

@@ -13,6 +13,8 @@ use crate::editor::editor_players::options::GameOptions;
 #[cfg(not(test))]
 use crate::editor::editor_players::SliderField;
 use crate::gamecpp as gc;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
+use ee_base::fs::spec::TempSpec;
 use std::cell::RefCell;
 
 use ee_base::math::transform::RotationOrder;
@@ -34,7 +36,6 @@ use crate::editor::editor_whole::{SewActionRef, SewKind};
 #[cfg(not(test))]
 use crate::editor::editor_whole::{SewGate, SewWall};
 use crate::gamecpp::editor_actions_host::{post, sea_new};
-use crate::gamecpp::game_actions_cpp_host::GameAction;
 #[cfg(not(test))]
 use crate::hud::hud_ctl::EeScreensPoint;
 #[cfg(not(test))]
@@ -276,6 +277,12 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
     t
 }
 
+/// Whether the map has a tile at the point. The map is a diamond in its square grid.
+fn is_on_map(at: [f32; 2], sim_world: &ee_sim::World) -> bool {
+    let [x, y] = at.map(|v| v.floor() as i64);
+    sim_world.map().is_some_and(|map| map.tile(x, y).is_some())
+}
+
 /// A tile's height, 0 off the map.
 fn tile_height(tx: i32, ty: i32, sim_world: &ee_sim::World) -> f32 {
     crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world)
@@ -314,7 +321,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if sim_world.rts_record.mMap.is_none() {
+    if sim_world.rts_record.map.is_none() {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
@@ -337,7 +344,6 @@ fn put_ghosts(
     ty: i32,
     sim_world: &mut ee_sim::World,
 ) {
-    let guard = owner.ghost_section.lock();
     session.ghost_units.set_visible(true);
     use ee_sim::{app::ghosts, units::obj_fields::GhostKey};
     let n = ghosts::count_in(sim_world);
@@ -345,7 +351,7 @@ fn put_ghosts(
         let Some((id, class, multiple)) = (|world: &mut ee_sim::World| {
             let id = ghosts::at_in(world, i)?;
             let fields = &mut world.ghost_mut(id)?.fields;
-            (fields.mTileX, fields.mTileY) = (tx, ty);
+            (fields.tile_x, fields.tile_y) = (tx, ty);
             let class = GhostKey::Id(id).snapshot_in(world)?.class;
             Some((id, class, ghosts::count_in(world) != 1))
         })(sim_world) else {
@@ -357,7 +363,7 @@ fn put_ghosts(
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {
-                    (ghost.fields.mTileX, ghost.fields.mTileY) = (slot[0], slot[1]);
+                    (ghost.fields.tile_x, ghost.fields.tile_y) = (slot[0], slot[1]);
                 }
             });
             slot
@@ -394,17 +400,15 @@ fn put_ghosts(
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {
-                    ghost.fields.mCanPlace = false;
+                    ghost.fields.can_place = false;
                 }
             });
         }
     }
-    drop(guard);
 }
 
 /// Copy each tile and its placement result from the same world, in list order.
-fn ghost_text(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> String {
-    let _guard = owner.ghost_section.lock();
+fn ghost_text(sim_world: &ee_sim::World) -> String {
     {
         let world = sim_world;
         use ee_sim::units::obj_fields::GhostKey;
@@ -417,22 +421,20 @@ fn ghost_text(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::W
             s += &format!(
                 " {}@{},{}{}",
                 g.class.kind as i32,
-                g.fields.mTileX,
-                g.fields.mTileY,
-                if g.fields.mCanPlace { "+" } else { "-" }
+                g.fields.tile_x,
+                g.fields.tile_y,
+                if g.fields.can_place { "+" } else { "-" }
             );
         }
         s
     }
 }
 
-fn clear_ghosts(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    #[cfg(test)]
-    let _ = owner;
-    let guard = owner.ghost_section.lock();
+fn clear_ghosts(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::gamecpp::world::clear_ghosts(owner, sim_world);
-    drop(guard);
+    ee_sim::app::ghosts::clear_in(sim_world);
+    #[cfg(test)]
+    let _ = sim_world;
 }
 
 /// An elevation file's heights: a ridge of land rising to 300 across the middle, water down to -200 at the two
@@ -449,23 +451,18 @@ pub fn elevation_heights(width: i32, height: i32) -> Vec<i16> {
 
 /// An elevation file pair: NAME.txt holds "W H", NAME.dat W x H shorts.
 fn write_elevation_file(name: &str, width: i32, height: i32) {
-    const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
-    let dir = x::spec_in(DIRECTORY);
-    let _ = dir.with(|f| f.spec_mut().create_directory());
-    gc::file_spec_delete(dir);
+    const DIRECTORY: &[u8] = b"data\\Scenarios\\Elevation Maps\\";
+    let _ = TempSpec::startup_file(DIRECTORY, b"").0.create_directory();
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");
     for (extension, bytes) in [(".dat", data.as_slice()), (".txt", info.as_bytes())] {
-        let file = x::spec_in(DIRECTORY);
-        gc::server_direct::file_set_file(file, format!("{name}{extension}").as_bytes());
-        gc::spec_create(file);
-        if file.open(2).is_ok() {
-            file.with(|f| {
-                let _ = f.as_file_mut().write(bytes);
-            });
+        let mut file = TempSpec::startup_file(DIRECTORY, format!("{name}{extension}").as_bytes());
+        let mut file = file.0.as_file_mut();
+        let _ = file.create();
+        if file.open(ee_base::lle_enums::FileAccess::Write).is_ok() {
+            let _ = file.write(bytes);
             let _ = file.close();
         }
-        gc::file_spec_delete(file);
     }
 }
 
@@ -602,8 +599,12 @@ fn with_command(
             #[cfg(test)]
             let _ = a;
         }),
-        "place" => Box::new(|_, sim_world| {
+        "place" => Box::new(|out, sim_world| {
             // place PLAYER TYPE X Y YAW [ANIMATION]
+            if !is_on_map([f(3), f(4)], sim_world) {
+                out.push(format!("  refused: the map has no tile at {} {}", f(3), f(4)));
+                return;
+            }
             let a = sea_new(SewKind::PlaceUnit(Default::default()), sim_world);
             let t = placed(f(5), f(3), f(4), tile_height(f(3) as i32, f(4) as i32, sim_world));
             let animation = if w.len() > 6 { l(6) } else { 7 };
@@ -658,7 +659,7 @@ fn with_command(
             let mut lasso = GameAction::new(ActionKind::EditorLasso);
             let message =
                 gc::msg_objs::ee_gamecpp_msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
-            lasso.mMessage = std::num::NonZeroUsize::new(message);
+            lasso.message = Some(message);
             gc::post_action(lasso);
         }),
         "lassorect" => Box::new(|_, sim_world| {
@@ -682,8 +683,8 @@ fn with_command(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u, sim_world) as u32,
                         super::dump::unit_type_raw(u, sim_world) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX, sim_world) as i64) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64) as i32
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64) as i32,
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64) as i32
                     ));
                     next = crate::gamecpp::records::next_unit(u, sim_world);
                 }
@@ -716,8 +717,6 @@ fn with_command(
         "putdown" => Box::new(|_, sim_world| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
             let Some(a) = moving() else { return };
-            let guard = target().0.ghost_section.lock();
-            let _world = target().0;
             let count = ee_sim::app::ghosts::count_in(sim_world);
             for k in 0..count {
                 let id = {
@@ -729,12 +728,11 @@ fn with_command(
                     let w = &mut *sim_world;
                     if let Some(ghost) = id.and_then(|id| w.ghost_mut(id)) {
                         ghost.transformation = t;
-                        (ghost.fields.mTileX, ghost.fields.mTileY) = (l(1) as i32, l(2) as i32);
-                        ghost.fields.mCanPlace = true;
+                        (ghost.fields.tile_x, ghost.fields.tile_y) = (l(1) as i32, l(2) as i32);
+                        ghost.fields.can_place = true;
                     }
                 });
             }
-            drop(guard);
             sim_world.editor.unit_under_mouse = None;
             #[cfg(not(test))]
             a.put_down(placement(), sim_world);
@@ -804,11 +802,11 @@ fn with_command(
                 );
             }
             put_ghosts(target().0, owner(), l(3), l(4), sim_world);
-            out.push(ghost_text(target().0, sim_world));
+            out.push(ghost_text(sim_world));
         }),
         "ghostat" => Box::new(|out, sim_world| {
             put_ghosts(target().0, owner(), l(1), l(2), sim_world);
-            out.push(ghost_text(target().0, sim_world));
+            out.push(ghost_text(sim_world));
         }),
         "placeghost" | "drop" => Box::new(|out, sim_world| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
@@ -832,7 +830,7 @@ fn with_command(
                 let _ = a;
             }
             sim_world.editor.unit_under_mouse = None;
-            clear_ghosts(target().0, sim_world);
+            clear_ghosts(sim_world);
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
         "cancelmove" => Box::new(|_, sim_world| {
@@ -840,7 +838,7 @@ fn with_command(
             if let Some(action) = moving() {
                 action.cancel(sim_world);
             }
-            clear_ghosts(target().0, sim_world);
+            clear_ghosts(sim_world);
         }),
         // check ID 0|1: SetChecked, which fires the box's checked or unchecked event. The hide-UI box (0x12) shows
         // the UI while checked: EESEEHideUI posts the check state as EESEEChangeViewport's flag, which calls

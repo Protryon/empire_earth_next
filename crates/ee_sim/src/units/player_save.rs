@@ -17,7 +17,6 @@
 //! array's size (resource caps 7, tributes 10, trade and refunds 5) reads its extra words into a scratch word
 //! where the original wrote past the array (every save writes 7, 2 x 5 and 5).
 
-#![allow(non_snake_case)]
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
@@ -34,21 +33,6 @@ pub struct EeUnitsPlayerSaveIo {
     pub i: i64,
     pub f: f32,
     pub b: u8,
-}
-
-/// An open save stream: its file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SaveCtx(pub ee_base::fs::FileHandle);
-
-impl SaveCtx {
-    #[inline]
-    pub fn of(file: ee_base::fs::FileHandle) -> Self {
-        Self(file)
-    }
-    #[inline]
-    pub fn file(self) -> ee_base::fs::FileHandle {
-        self.0
-    }
 }
 
 const OK: i32 = 0;
@@ -78,7 +62,7 @@ struct SavedTree;
 impl crate::units::player::PlayerQuery for SavedTree {
     type Output = (u32, Option<crate::ids::TechTreeId>);
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        (world.goal_counter(), world.player_by_handle(player).and_then(|p| p.objects.mTechnologies))
+        (world.goal_counter(), world.player_by_handle(player).and_then(|p| p.objects.technologies))
     }
 }
 
@@ -96,15 +80,15 @@ impl ArchiveTree {
                 if let Some(value) = goal_counter {
                     world.goals_mut().set_counter(value);
                 }
-                world.player_by_handle(player)?.objects.mTechnologies
+                world.player_by_handle(player)?.objects.technologies
             }
             Self::AfterCopy { player } => {
                 let p = world.player_by_handle(player).expect("loading player");
-                let index = p.rts.mPlayerID as i32;
-                let tree = p.objects.mTechnologies.expect("live tech tree");
+                let index = p.rts.player_id as i32;
+                let tree = p.objects.technologies.expect("live tech tree");
                 let fields = world.tech_mut().tree_fields_mut(tree);
-                fields.mPlayerIndex = index;
-                fields.mPlayer = Some(player);
+                fields.player_index = index;
+                fields.player = Some(player);
                 Some(tree)
             }
         }
@@ -128,12 +112,12 @@ fn record_section<R>(
 ) -> R {
     let pl = world.player_by_handle(player);
     let mut saved = pl.map(|p| p.saved).unwrap_or_default();
-    let queue = queued.get_or_insert_with(|| pl.map(|p| p.fields.mQueued.clone()).unwrap_or_default());
+    let queue = queued.get_or_insert_with(|| pl.map(|p| p.fields.queued.clone()).unwrap_or_default());
     let result = phase(world, &mut saved, queue);
     if let Some(pl) = world.player_by_handle_mut(player) {
         pl.saved = saved;
         if commit == QueueCommit::Publish {
-            pl.fields.mQueued = std::mem::take(queue);
+            pl.fields.queued = std::mem::take(queue);
         }
     }
     result
@@ -304,7 +288,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
     let (mut upgrade_result, has_dummy) = h.records(
         |h, s| {
             while i < 10 && result == OK {
-                result = h.read_ulong(&mut s.mScenarioVariables[i as usize]);
+                result = h.read_ulong(&mut s.scenario_variables[i as usize]);
                 i += 1;
             }
             h.read_ulong(&mut count);
@@ -364,7 +348,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                         return false;
                     }
                 }
-                result = h.read_long(&mut s.mPopLimit);
+                result = h.read_long(&mut s.pop_limit);
                 if result == OK {
                     result = h.read_ulong(&mut count);
                 }
@@ -372,7 +356,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     i = 0;
                     while i < count && result == OK {
                         result = if i < 7 {
-                            h.read_long(&mut s.mResourceCaps[i as usize])
+                            h.read_long(&mut s.resource_caps[i as usize])
                         } else {
                             h.read_long(&mut scratch_long)
                         };
@@ -401,10 +385,10 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
     h.records(
         |h, s| {
             h.load_saved_groups();
-            h.read_long(&mut s.mPopulationCount);
-            result = h.read_long(&mut s.mEndOfGameCount);
+            h.read_long(&mut s.population_count);
+            result = h.read_long(&mut s.end_of_game_count);
 
-            for (stance, chat) in s.mEnemies.iter_mut().zip(&mut s.mSendChatMessage) {
+            for (stance, chat) in s.enemies.iter_mut().zip(&mut s.send_chat_message) {
                 if result != OK {
                     break;
                 }
@@ -413,7 +397,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     result = h.read_bool(chat);
                 }
             }
-            h.store_player_table(s.mEnemies, s.mSendChatMessage);
+            h.store_player_table(s.enemies, s.send_chat_message);
             if result == OK {
                 result = h.read_ulong(&mut count);
             }
@@ -428,16 +412,16 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 result = h.load_active();
             }
             if result == OK {
-                result = h.read_ulong(&mut s.mCombatState);
+                result = h.read_ulong(&mut s.combat_state);
                 if result == OK {
-                    // the saved mNumCapitols word, read and dropped
+                    // the saved num_capitols word, read and dropped
                     result = h.read_ulong(&mut format_version);
                 }
                 if result == OK {
-                    result = h.read_bool(&mut s.mSharedLOS);
+                    result = h.read_bool(&mut s.shared_los);
                 }
                 if result == OK {
-                    result = h.read_ulong(&mut s.mChatType);
+                    result = h.read_ulong(&mut s.chat_type);
                 }
                 if result == OK {
                     result = h.load_civ();
@@ -511,7 +495,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                         while c < columns as u32 && result == OK {
                             let at = r.wrapping_mul(5).wrapping_add(c);
                             result = if at < 10 {
-                                h.read_ulong(&mut s.mTributes[at as usize])
+                                h.read_ulong(&mut s.tributes[at as usize])
                             } else {
                                 h.read_ulong(&mut scratch_ulong)
                             };
@@ -522,28 +506,28 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 }
             }
             if result == OK {
-                result = h.read_ulong(&mut s.mGameResult);
+                result = h.read_ulong(&mut s.game_result);
             }
             if result == OK {
                 result = h.load_events();
             }
             if result == OK {
-                result = h.read_float(&mut s.mHighGroundBonus);
+                result = h.read_float(&mut s.high_ground_bonus);
             }
             if result == OK {
-                result = h.read_float(&mut s.mHealTimer);
+                result = h.read_float(&mut s.heal_timer);
             }
             if result == OK {
-                result = h.read_bool(&mut s.mDisconnected);
+                result = h.read_bool(&mut s.disconnected);
             }
             if result == OK {
-                result = h.read_bool(&mut s.mCivilizationLocked);
+                result = h.read_bool(&mut s.civilization_locked);
             }
             if result == OK {
-                result = h.read_bool(&mut s.mCivilizationChosen);
+                result = h.read_bool(&mut s.civilization_chosen);
             }
             if result == OK {
-                result = h.read_bool(&mut s.mCivUpgradesPurchased);
+                result = h.read_bool(&mut s.civ_upgrades_purchased);
             }
             if era == 1 {
                 return result;
@@ -581,16 +565,16 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 return result;
             }
             if major == 0 && minor < 0xe9 {
-                s.mFreeUnitCounter = 0;
+                s.free_unit_counter = 0;
             } else {
-                result = h.read_ulong(&mut s.mFreeUnitCounter);
+                result = h.read_ulong(&mut s.free_unit_counter);
             }
             if result == OK {
                 if major != 0 || minor > 0xf0 {
                     i = 0;
                     while i < columns as u32 && result == OK {
                         result = if i < 5 {
-                            h.read_long(&mut s.mResourceTrade[i as usize])
+                            h.read_long(&mut s.resource_trade[i as usize])
                         } else {
                             h.read_long(&mut scratch_long)
                         };
@@ -601,7 +585,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     i = 0;
                     while i < columns as u32 && result == OK {
                         result = if i < 5 {
-                            h.read_long(&mut s.mInsuranceRefunds[i as usize])
+                            h.read_long(&mut s.insurance_refunds[i as usize])
                         } else {
                             h.read_long(&mut scratch_long)
                         };
@@ -609,10 +593,10 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     }
                 }
                 if result == OK && (major != 0 || minor >= 0xf5) {
-                    result = h.read_long(&mut s.mNumVitalBuildings);
+                    result = h.read_long(&mut s.num_vital_buildings);
                 }
                 if result == OK && (major != 0 || minor > 0xf5) {
-                    result = h.read_ulong(&mut s.mFreeUnitInterval);
+                    result = h.read_ulong(&mut s.free_unit_interval);
                 }
             }
             result
@@ -631,7 +615,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
 pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut crate::World) -> i32 {
     h.records(
         |h, saved| {
-            for value in saved.mScenarioVariables {
+            for value in saved.scenario_variables {
                 if h.write_ulong(value) != OK {
                     break;
                 }
@@ -667,11 +651,11 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             if result != OK {
                 return (result, Vec::new());
             }
-            result = h.write_long(saved.mPopLimit);
+            result = h.write_long(saved.pop_limit);
             if result == OK {
                 result = h.write_ulong(7);
             }
-            for cap in saved.mResourceCaps {
+            for cap in saved.resource_caps {
                 if result != OK {
                     break;
                 }
@@ -702,11 +686,11 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
         |h, saved| {
             h.save_saved_groups();
 
-            h.write_long(saved.mPopulationCount);
-            h.write_long(saved.mEndOfGameCount);
+            h.write_long(saved.population_count);
+            h.write_long(saved.end_of_game_count);
             for e in 0..17 {
-                h.write_ulong(saved.mEnemies[e]);
-                h.write_bool(saved.mSendChatMessage[e]);
+                h.write_ulong(saved.enemies[e]);
+                h.write_bool(saved.send_chat_message[e]);
             }
             result = h.write_ulong(4);
             let mut i = 0;
@@ -718,16 +702,16 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 result = h.save_active();
             }
             if result == OK {
-                result = h.write_ulong(saved.mCombatState);
+                result = h.write_ulong(saved.combat_state);
             }
             if result == OK {
-                result = h.write_long(saved.mNumCapitols);
+                result = h.write_long(saved.num_capitols);
             }
             if result == OK {
-                result = h.write_bool(saved.mSharedLOS);
+                result = h.write_bool(saved.shared_los);
             }
             if result == OK {
-                result = h.write_ulong(saved.mChatType);
+                result = h.write_ulong(saved.chat_type);
             }
             if result == OK {
                 result = h.save_civ();
@@ -800,13 +784,13 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             if result == OK {
                 result = h.write_ulong(5);
                 if result == OK {
-                    for tribute in saved.mTributes {
+                    for tribute in saved.tributes {
                         result = h.write_ulong(tribute);
                         if result != OK {
                             return result;
                         }
                     }
-                    result = h.write_ulong(saved.mGameResult);
+                    result = h.write_ulong(saved.game_result);
                 }
             }
             if result == OK {
@@ -816,21 +800,21 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 return result;
             }
 
-            result = h.write_float(saved.mHighGroundBonus);
+            result = h.write_float(saved.high_ground_bonus);
             if result == OK {
-                result = h.write_float(saved.mHealTimer);
+                result = h.write_float(saved.heal_timer);
             }
             if result == OK {
-                result = h.write_bool(saved.mDisconnected);
+                result = h.write_bool(saved.disconnected);
             }
             if result == OK {
-                result = h.write_bool(saved.mCivilizationLocked);
+                result = h.write_bool(saved.civilization_locked);
             }
             if result == OK {
-                result = h.write_bool(saved.mCivilizationChosen);
+                result = h.write_bool(saved.civilization_chosen);
             }
             if result == OK {
-                result = h.write_bool(saved.mCivUpgradesPurchased);
+                result = h.write_bool(saved.civ_upgrades_purchased);
             }
             if result == OK {
                 let (records, wonders) = h.offmap_and_wonders();
@@ -852,27 +836,27 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 }
             }
             if result == OK {
-                result = h.write_ulong(saved.mFreeUnitCounter);
+                result = h.write_ulong(saved.free_unit_counter);
             }
             if result == OK {
                 let mut k = 0;
                 while k < 5 && result == OK {
-                    result = h.write_long(saved.mResourceTrade[k]);
+                    result = h.write_long(saved.resource_trade[k]);
                     k += 1;
                 }
             }
             if result == OK {
                 let mut k = 0;
                 while k < 5 && result == OK {
-                    result = h.write_long(saved.mInsuranceRefunds[k]);
+                    result = h.write_long(saved.insurance_refunds[k]);
                     k += 1;
                 }
             }
             if result == OK {
-                result = h.write_long(saved.mNumVitalBuildings);
+                result = h.write_long(saved.num_vital_buildings);
             }
             if result == OK {
-                result = h.write_ulong(saved.mFreeUnitInterval);
+                result = h.write_ulong(saved.free_unit_interval);
             }
             result
         },
@@ -892,12 +876,12 @@ pub(super) struct SavedUnit {
 impl SavedUnit {
     pub(super) fn read(world: &crate::World, handle: crate::ids::UnitHandle) -> Self {
         let u = world.units().get_by_handle(handle).expect("saved unit");
-        let class = u.unit.mUnitClass.and_then(|id| world.class(id)).expect("saved unit class");
+        let class = u.unit.unit_class.and_then(|id| world.class(id)).expect("saved unit class");
         Self {
             handle,
             snapshot: Box::new(super::unit_save::UnitSnapshot::capture(u)),
-            unit_type: class.fields.mUnitType,
-            complex: u.unit.mComplexUnit.is_some(),
+            unit_type: class.fields.unit_type,
+            complex: u.unit.complex_unit.is_some(),
         }
     }
 }
@@ -937,60 +921,67 @@ fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, m
 }
 
 /// The active saved game's file and version.
-#[derive(Clone, Copy)]
-pub struct SaveFile {
+pub struct SaveFile<'f> {
     pub source: crate::save_versions::LoadSource,
-    pub file: ee_base::fs::FileHandle,
+    pub file: &'f mut ee_base::fs::GameFile,
     pub major: u32,
     pub minor: u32,
 }
 
+impl SaveFile<'_> {
+    /// The same file and version for a part of the save.
+    pub fn reborrow(&mut self) -> SaveFile<'_> {
+        SaveFile { source: self.source, file: self.file, major: self.major, minor: self.minor }
+    }
+}
+
 #[cfg(not(test))]
-pub struct PlayerFile<W = (), Q = Option<EeUnitsQueued>> {
+pub struct PlayerFile<'f, W = (), Q = Option<EeUnitsQueued>> {
     owner: W,
     queued: Q,
     player: PlayerHandle,
-    file: SaveFile,
+    file: SaveFile<'f>,
     dummy: Option<crate::ids::StatsHandle>,
 }
 
 /// A section cannot outlive its world borrow or its archive's detached queue.
 #[cfg(not(test))]
-pub type ArchiveRecords<'a> = PlayerFile<&'a mut crate::World, &'a mut EeUnitsQueued>;
+pub type ArchiveRecords<'a> = PlayerFile<'a, &'a mut crate::World, &'a mut EeUnitsQueued>;
 
 #[cfg(not(test))]
-impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
+impl<W, Q> PlayerSaveHost for PlayerFile<'_, W, Q> {
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
-        crate::units::save_prim::SaveIo::read_ulong(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_ulong(self.file.file, v)
     }
     fn write_ulong(&mut self, v: u32) -> i32 {
-        crate::units::save_prim::SaveIo::write_ulong(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_ulong(self.file.file, v)
     }
     fn read_long(&mut self, v: &mut i32) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_long(self.file.file, v)
     }
     fn write_long(&mut self, v: i32) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_long(self.file.file, v)
     }
     fn read_float(&mut self, v: &mut f32) -> i32 {
-        crate::units::save_prim::SaveIo::read_float(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_float(self.file.file, v)
     }
     fn write_float(&mut self, v: f32) -> i32 {
-        crate::units::save_prim::SaveIo::write_float(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_float(self.file.file, v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        crate::units::save_prim::SaveIo::read_bool(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_bool(self.file.file, v)
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        crate::units::save_prim::SaveIo::write_bool(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_bool(self.file.file, v)
     }
 }
 #[cfg(not(test))]
 #[path = "player_archive.rs"]
 mod archive;
 #[cfg(not(test))]
-pub(super) fn write_unit_header(player: PlayerHandle, file: SaveFile, unit: &SavedUnit) -> Result<bool, i32> {
-    save_unit_header(&mut PlayerFile::new(player, file), unit, file.major, file.minor)
+pub(super) fn write_unit_header(player: PlayerHandle, file: SaveFile<'_>, unit: &SavedUnit) -> Result<bool, i32> {
+    let (major, minor) = (file.major, file.minor);
+    save_unit_header(&mut PlayerFile::new(player, file), unit, major, minor)
 }
 
 #[cfg(test)]

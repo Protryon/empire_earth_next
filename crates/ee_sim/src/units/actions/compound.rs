@@ -24,7 +24,7 @@ fn remember_contact(at: &GeTransformation, position: &mut Ge3DPoint, heading: &m
 }
 
 fn next_part<'a>(world: &'a crate::World, part: Option<&crate::world::Unit>) -> Option<&'a crate::world::Unit> {
-    world.units().get(part?.complex.mNextPart?)
+    world.units().get(part?.complex.next_part?)
 }
 
 fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> Option<UnitHandle> {
@@ -52,20 +52,20 @@ pub(super) fn kill_chain(step: &mut crate::units::step::UnitStep<'_>) {
     let player = Roster::OwnerOf(step.handle).resolve_key(world);
     let mut current = step.key;
     while let Some(key) = current {
-        current = world.units().get(key).and_then(|unit| unit.complex.mNextPart);
+        current = world.units().get(key).and_then(|unit| unit.complex.next_part);
         queue_kill_key(world, player, key, false);
     }
 }
 
 fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::AtcId, crate::ids::UnitId)> {
-    let saved = i64::from(unit.complex.mExitingUnitID as u32);
+    let saved = i64::from(unit.complex.exiting_unit_id as u32);
     let (_, plane) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
     let plane = world.units().id_of_handle(plane)?;
     let u = world.units().get(plane)?;
-    let owner = world.player_key(u.rts.mPlayer?);
-    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-    let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
-    Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, plane))
+    let owner = world.player_key(u.rts.player?);
+    let class = u.unit.unit_class.and_then(|id| world.class(id));
+    let idx = class.map_or(1, |c| c.fields.air_traffic_type as usize) - 1;
+    Some((world.player_by_handle(owner)?.objects.air_traffic[idx]?, plane))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,10 +89,10 @@ impl crate::units::step::UnitStep<'_> {
     /// order to SetGoal, which can release the previous goal and re-enter.
     fn return_goal(self) -> Option<crate::ids::GoalId> {
         let contact = &self.world.units().get(self.key?)?.complex;
-        let at = contact.mInitialContactLocation;
+        let at = contact.initial_contact_location;
         let order = crate::units::location::EeUnitsLocationGoal {
             location: [at.x, at.y, at.z],
-            yaw: contact.mInitialContactHeading,
+            yaw: contact.initial_contact_heading,
             forced_move: false,
             should_face: true,
             auto_waypoint: false,
@@ -116,8 +116,8 @@ impl crate::units::step::UnitStep<'_> {
 
     fn finish_height(mut self, height: Height, value: f32) {
         if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
-            if u.complex.mHeight != value {
-                u.complex.mHeight = value;
+            if u.complex.height != value {
+                u.complex.height = value;
             }
         }
         if height == Height::HereAndClearHeading {
@@ -131,8 +131,8 @@ impl crate::units::step::UnitStep<'_> {
         if let Some(u) = self.key.and_then(|key| self.world.units_mut().get_mut(key)) {
             remember_contact(
                 &u.physical_model.location,
-                &mut u.complex.mInitialContactLocation,
-                &mut u.complex.mInitialContactHeading,
+                &mut u.complex.initial_contact_location,
+                &mut u.complex.initial_contact_heading,
             );
         }
     }
@@ -180,7 +180,7 @@ impl ActionReads<'_> {
                 .inspect_target(
                     |t| {
                         t.inspect_class(|world, unit, _| {
-                            Some(world.units().key_of_opt(unit.complex_fields().mNextPart))
+                            Some(world.units().key_of_opt(unit.complex_fields().next_part))
                         })
                     },
                     sim_world,
@@ -272,7 +272,7 @@ impl ActionReads<'_> {
         {
             let attack = self.host.inspect_link(
                 |world, unit| {
-                    let id = unit?.complex.mGoalState?;
+                    let id = unit?.complex.goal_state?;
                     let goal = world.goals().get(id)?;
                     if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
                         return None;
@@ -307,7 +307,7 @@ impl ActionReads<'_> {
             let Some(request) = self.host.inspect_target(
                 |order| {
                     let exiting =
-                        order.inspect_class(|_, u, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default();
+                        order.inspect_class(|_, u, _| Some(u.complex_fields().exiting_unit_id)).unwrap_or_default();
                     (exiting != -1).then(|| order.unit().and_then(|u| takeoff(order.world, u)))
                 },
                 sim_world,
@@ -365,9 +365,9 @@ mod tests {
         let mut w = crate::World::new();
         w.goals_mut().enable_fixture_orders();
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.complex.mInitialContactLocation = Ge3DPoint { x: 2., y: 3., z: 4. };
-        u.complex.mInitialContactHeading = -0.0;
-        let (id, unit) = w.units_mut().insert_unit(u, false);
+        u.complex.initial_contact_location = Ge3DPoint { x: 2., y: 3., z: 4. };
+        u.complex.initial_contact_heading = -0.0;
+        let (id, unit) = w.units_mut().insert(u, false);
         let goal = UnitStep::for_tick(&mut w, unit).return_goal().unwrap();
         w.units_mut().remove(id).unwrap();
         let order = crate::units::goal_calls::location_goal_of_in(&w, goal);
@@ -382,11 +382,11 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut w = crate::World::new();
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.complex.mHeight = -0.;
-        u.complex.mInitialContactHeading = 3.;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.complex.height = -0.;
+        u.complex.initial_contact_heading = 3.;
         u.physical_model.location.m[0][3] = 4.;
-        let (id, handle) = w.units_mut().insert_unit(u, true);
+        let (id, handle) = w.units_mut().insert(u, true);
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(10);
         w.unit_notes().action_begin(10);
@@ -395,8 +395,8 @@ mod tests {
         assert_eq!(UnitStep::new(&mut w, handle, true).height_point(mode).unwrap()[0], 4.);
         UnitStep::new(&mut w, handle, true).finish_height(mode, 0.);
         let u = w.units().get(id).unwrap();
-        assert!(u.complex.mHeight.is_sign_negative());
-        assert_eq!(u.complex.mInitialContactHeading, -10000.);
+        assert!(u.complex.height.is_sign_negative());
+        assert_eq!(u.complex.initial_contact_heading, -10000.);
         for note in [ActionNote::HeightAtNextWaypoint, ActionNote::HeightHere, ActionNote::ClearHeading] {
             expected.action(note as i32, 0, 0);
         }
@@ -408,26 +408,26 @@ mod tests {
     #[test]
     fn starting_one_door_can_remove_or_replace_its_neighbor() {
         let mut world = crate::World::new();
-        let mut insert = || world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let (head, _) = insert();
         let (first, a) = insert();
         let (next, _) = insert();
         let (replacement, b) = insert();
         let (last, c) = insert();
-        world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(first);
-        world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(next);
-        world.units_mut().get_mut(replacement).unwrap().complex.mNextPart = Some(last);
+        world.units_mut().get_mut(head).unwrap().complex.next_part = Some(first);
+        world.units_mut().get_mut(first).unwrap().complex.next_part = Some(next);
+        world.units_mut().get_mut(replacement).unwrap().complex.next_part = Some(last);
         let select = |second, w: &crate::World| door(w, w.units().get(head), second);
         let mut started = vec![];
         start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
-            sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
+            sim_world.units_mut().get_mut(head).unwrap().complex.next_part = Some(replacement);
         });
         assert_eq!(started, [a, c]);
         started.clear();
         start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
-            sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = None;
+            sim_world.units_mut().get_mut(head).unwrap().complex.next_part = None;
         });
         assert_eq!(started, [b]);
         start_doors(&mut world, select, |_, _sim_world| panic!("missing gate door"));
@@ -441,18 +441,18 @@ mod tests {
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::default());
         world.set_player(player, owner);
-        let mut insert = || world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let (root, a) = insert();
         let (part, b) = insert();
         let (tail, c) = insert();
         let u = world.units_mut().get_mut(root).unwrap();
-        u.rts.mPlayer = Some(player);
-        u.complex.mNextPart = Some(part);
-        world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
+        u.rts.player = Some(player);
+        u.complex.next_part = Some(part);
+        world.units_mut().get_mut(part).unwrap().complex.next_part = Some(tail);
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap().killed, [a, b, c]);
-        assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
+        assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.is_queued_for_delete));
     }
 
     #[test]
@@ -461,15 +461,15 @@ mod tests {
         let player = crate::ids::PlayerId::new(1).unwrap();
         let control = world.atcs_mut().insert(Default::default());
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.mAirTraffic[0] = Some(control);
+        p.objects.air_traffic[0] = Some(control);
         world.set_player(player, p);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mPlayer = Some(player);
-        u.rts.mUnitID = 0xffff_1234;
-        let (id, _) = world.units_mut().insert_unit(u, true);
+        u.rts.player = Some(player);
+        u.rts.unit_id = 0xffff_1234;
+        let (id, _) = world.units_mut().insert(u, true);
         let mut carrier = crate::world::Unit::new(true);
-        carrier.complex.mExitingUnitID = 0xffff_1234u32 as _;
-        carrier.complex.mCargo.push(Some(id));
+        carrier.complex.exiting_unit_id = 0xffff_1234u32 as _;
+        carrier.complex.cargo.push(Some(id));
         assert_eq!(takeoff(&world, &carrier), Some((control, id)));
         world.units_mut().remove(id);
         assert!(takeoff(&world, &carrier).is_none());

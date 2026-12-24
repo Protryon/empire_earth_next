@@ -4,6 +4,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -175,18 +176,18 @@ impl Mock {
         player: u64,
         f: impl FnOnce(&mut EeUnitsUnitClassFields),
     ) -> UnitHandle {
-        let mut class = EeUnitsUnitClassFields { mUnitType: unit_type as _, mTileSize: 1, ..Default::default() };
-        class.mInnerCollisionSphere = 0.5;
+        let mut class = EeUnitsUnitClassFields { unit_type: unit_type as _, tile_size: 1, ..Default::default() };
+        class.inner_collision_sphere = 0.5;
         f(&mut class);
         let id = self.units.len() as u64 + 1;
         self.units.push(MockUnit {
             rts: Box::new(EeUnitsRtsUnitFields {
-                mTileX: x as _,
-                mTileY: y as _,
-                mUnitID: (id * 10) as _,
+                tile_x: x as _,
+                tile_y: y as _,
+                unit_id: (id * 10) as _,
                 ..Default::default()
             }),
-            unit: Box::new(EeUnitsUnitFields { mHitPoints: 10, ..Default::default() }),
+            unit: Box::new(EeUnitsUnitFields { hit_points: 10, ..Default::default() }),
             cx: Box::default(),
             class: Box::new(class),
             player,
@@ -269,7 +270,7 @@ impl SearchTerrain for Mock {
 
     fn surrounding_tiles(&mut self, target: Option<UnitHandle>, _virtual_call: bool) -> Vec<Tile> {
         let u = self.u(target.unwrap());
-        square_ring(u.rts.mTileX as i32, u.rts.mTileY as i32, 1, 1)
+        square_ring(u.rts.tile_x as i32, u.rts.tile_y as i32, 1, 1)
     }
 
     fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> Option<AreaHandle> {
@@ -341,7 +342,7 @@ impl FarmScan for Mock {
 impl crate::units::uu::UnitEdits for Mock {
     fn set_animation(&mut self, complex: Option<UnitHandle>, animation: i32, _sim_world: &mut crate::World) {
         let i = complex.unwrap().raw() / 0x100 - 1;
-        self.units[i].cx.mAnimation = animation as _;
+        self.units[i].cx.animation = animation as _;
     }
     fn set_transformation(
         &mut self,
@@ -412,7 +413,7 @@ impl UuHost for Mock {
             class_obj: class_of(obj.unwrap()),
             complex: obj,
             player: PlayerHandle::from_u64(u.player),
-            tile: Some(tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32)),
+            tile: Some(tile_handle(u.rts.tile_x as i32, u.rts.tile_y as i32)),
             player_id: u.player as i32,
             on_map: 1,
             location: u.position,
@@ -422,7 +423,7 @@ impl UuHost for Mock {
         }
     }
     fn class_of_type(&mut self, unit_type: i32, _sim_world: &crate::World) -> EeUnitsUuClass {
-        let found = self.units.iter().position(|u| u.class.mUnitType as i32 == unit_type);
+        let found = self.units.iter().position(|u| u.class.unit_type as i32 == unit_type);
         match found {
             Some(i) => EeUnitsUuClass {
                 obj: UnitClassHandle::from_u64((i as u64 + 1) * 0x100 + 1),
@@ -549,7 +550,7 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
     assert_eq!(units_on_tiles_in(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
     assert_eq!(out, vec![a, b, c]);
     // a big unit: by descending id, once each
-    m.units[0].class.mTileSize = 2;
+    m.units[0].class.tile_size = 2;
     m.tiles.get_mut(&(3, 2)).unwrap().2.push(Some(a));
     let mut out = Vec::new();
     assert_eq!(units_on_tiles_in(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
@@ -562,7 +563,7 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
     assert_eq!(out, vec![a, a]);
     assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), Some(b));
     assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, Some(PlayerHandle::from_raw(2)), sim_world), None);
-    m.units[1].unit.mHitPoints = 0;
+    m.units[1].unit.hit_points = 0;
     assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), None);
     let mut out = Vec::new();
     let roster = (0..m.units.len())
@@ -577,8 +578,8 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
 fn the_corners_close_between_two_walls() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(8, 8);
-    m.add(2, 3, 9, 1, |c| c.mIsWall = true);
-    m.add(3, 2, 9, 1, |c| c.mIsWall = true);
+    m.add(2, 3, 9, 1, |c| c.is_wall = true);
+    m.add(3, 2, 9, 1, |c| c.is_wall = true);
     assert!(is_corner_blocked(&mut m, 2, 3, 3, 2, sim_world));
     assert!(!is_corner_blocked(&mut m, 2, 3, 4, 4, sim_world));
     assert!(!is_corner_blocked(&mut m, 2, 3, 30, 4, sim_world));
@@ -628,7 +629,7 @@ fn a_wall_line_extends_along_the_players_walls() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
     for x in 6..9 {
-        m.add(x, 5, 9, 1, |c| c.mIsWall = true);
+        m.add(x, 5, 9, 1, |c| c.is_wall = true);
     }
     let mut out = Vec::new();
     extend_wall(&mut m, [4, 5], [5, 5], PlayerHandle::from_raw(1), 9, &mut out, sim_world);
@@ -656,18 +657,18 @@ fn flat_wall_lines_have_flat_pieces_and_junctions_take_the_plain_piece() {
     assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 2], [4, 2]], sim_world), vec![0, 1, 0]);
     assert_eq!(pick_wall_pieces(&mut m, MAP, &[[2, 2], [3, 3], [4, 4]], sim_world), vec![0, 4, 0]);
     assert!(pick_wall_pieces(&mut m, MAP, &[], sim_world).is_empty());
-    let w = m.add(5, 5, 9, 1, |c| c.mIsWall = true);
-    m.add(4, 5, 9, 1, |c| c.mIsWall = true);
-    m.add(6, 5, 9, 1, |c| c.mIsWall = true);
+    let w = m.add(5, 5, 9, 1, |c| c.is_wall = true);
+    m.add(4, 5, 9, 1, |c| c.is_wall = true);
+    m.add(6, 5, 9, 1, |c| c.is_wall = true);
     let before = m.reads;
     make_wall_junctions(&mut m, &[w], &[], PlayerHandle::from_raw(1), MAP, sim_world);
     assert_eq!(m.reads - before, 1, "one read for all adjacent wall tiles");
-    assert_eq!(m.u(w).cx.mAnimation, 0);
+    assert_eq!(m.u(w).cx.animation, 0);
     // a placed tile below-right counts (the unsigned difference 0 or 1); one above-left does not
     make_wall_junctions(&mut m, &[w], &[[4, 4]], PlayerHandle::from_raw(1), MAP, sim_world);
-    assert_eq!(m.u(w).cx.mAnimation, 0);
+    assert_eq!(m.u(w).cx.animation, 0);
     make_wall_junctions(&mut m, &[w], &[[6, 6]], PlayerHandle::from_raw(1), MAP, sim_world);
-    assert_eq!(m.u(w).cx.mAnimation, 0xb);
+    assert_eq!(m.u(w).cx.animation, 0xb);
 }
 
 #[test]
@@ -679,12 +680,12 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     let foe = m.add(3, 3, 42, 2, |_| {});
     // a friendly unit with no speed blocks; with speed it makes way
     assert_eq!(tile_unit_standing(&mut m, Some(friend), PlayerHandle::from_raw(1), 40, false, sim_world), 2);
-    m.units[1].cx.mCurrentPhysicsAction = 1;
+    m.units[1].cx.current_physics_action = 1;
     assert_eq!(tile_unit_standing(&mut m, Some(foe), PlayerHandle::from_raw(1), 40, false, sim_world), 1);
-    m.units[2].cx.mCurrentPhysicsAction = 1;
+    m.units[2].cx.current_physics_action = 1;
     assert_eq!(tile_unit_standing(&mut m, Some(foe), PlayerHandle::from_raw(1), 40, false, sim_world), 2);
     assert_eq!(tile_unit_standing(&mut m, Some(foe), None, 40, false, sim_world), 2);
-    m.units[2].class.mIsDecoration = true;
+    m.units[2].class.is_decoration = true;
     assert_eq!(tile_unit_standing(&mut m, Some(foe), PlayerHandle::from_raw(1), 40, false, sim_world), 0);
     let mut out = Vec::new();
     let t = m.map_tile(MAP, 3, 3, sim_world);
@@ -737,8 +738,8 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
     assert!(find_place_on_tile(&mut m, Some(me), None, 2, 2, 1, 5, 5, 0, &mut at, sim_world));
     assert_eq!(at, [5.25, 5.25, 7.0]);
     // a collidable unit in the middle of the tile takes every spot of a big unit
-    m.add(5, 5, 52, 2, |c| c.mIsCollidable = true);
-    m.units[0].class.mInnerCollisionSphere = 1.0;
+    m.add(5, 5, 52, 2, |c| c.is_collidable = true);
+    m.units[0].class.inner_collision_sphere = 1.0;
     assert!(!find_place_on_tile(&mut m, Some(me), None, 5, 5, 1, 5, 5, 0, &mut at, sim_world));
 }
 
@@ -857,7 +858,7 @@ fn a_farm_without_a_size_has_no_drop_sites() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
     m.add(0, 0, UU_TYPE_GRANARY, 1, |_| {});
-    let flat = m.add(5, 5, 80, 1, |c| c.mTileSize = 0);
+    let flat = m.add(5, 5, 80, 1, |c| c.tile_size = 0);
     let flat = UuView(m.unit(Some(flat), sim_world));
     let mut out = Vec::new();
     assert!(!farm_drop_sites(&mut m, flat, &mut out));
@@ -869,7 +870,7 @@ fn a_farm_without_a_size_has_no_drop_sites() {
 fn footprints_and_resource_spots() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
-    let big = m.add(4, 4, 80, 1, |c| c.mTileSize = 2);
+    let big = m.add(4, 4, 80, 1, |c| c.tile_size = 2);
     let mut out = vec![[0, 0]];
     footprint_tiles(&mut m, Some(big), &mut out, sim_world);
     assert_eq!(out, vec![[4, 4], [4, 5], [5, 4], [5, 5]]);
@@ -897,7 +898,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
     let sim_world = &mut crate::World::new();
     use crate::units::uu_place::{block_takes, can_place_unit_on_tile};
     let mut m = Mock::with_tiles(8, 8);
-    m.add(7, 7, 90, 1, |c| c.mTerrainTypes[0] = true);
+    m.add(7, 7, 90, 1, |c| c.terrain_types[0] = true);
     let mut flag = None;
     assert!(can_place_unit_on_tile(
         &mut m,
@@ -1003,7 +1004,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
 fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
     use crate::units::uu_place::naval_path;
     let mut m = Mock::with_tiles(32, 32);
-    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
+    let ship = m.add(1, 1, 93, 1, |c| c.domains = Domains::SEA);
     let path: Vec<[f32; 3]> = (0..10).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     // on one row: from the fifth point the start's row matches, so each is dropped until three are
     let kept = naval_path(&mut m, Some(ship), &path);
@@ -1035,8 +1036,8 @@ fn a_launch_from_a_free_dock_faces_its_first_yaw() {
     let mut m = Mock::with_tiles(32, 32);
     let dock = m.add(10, 10, 94, 1, |_| {});
     let ship = m.add(20, 20, 95, 1, |c| {
-        c.mInnerCollisionSphere = 1.0;
-        c.mOuterCollisionSphere = 2.0;
+        c.inner_collision_sphere = 1.0;
+        c.outer_collision_sphere = 2.0;
     });
     let mut t = GeTransformation::IDENTITY;
     let site = crate::units::uu_place::DockSite::read(&mut m, class_of(ship), Some(dock));
@@ -1054,10 +1055,10 @@ fn a_launch_from_a_free_dock_faces_its_first_yaw() {
 fn space_launch_uses_the_full_dock_footprint_without_requesting_another_scan() {
     use crate::units::uu_place::{dock_ship_placement, DockSite};
     let mut m = Mock::with_tiles(32, 32);
-    let dock = m.add(10, 10, 94, 1, |c| c.mTileSize = 4);
+    let dock = m.add(10, 10, 94, 1, |c| c.tile_size = 4);
     let ship = m.add(20, 20, 95, 1, |c| {
-        c.mInnerCollisionSphere = 1.0;
-        c.mOuterCollisionSphere = 2.0;
+        c.inner_collision_sphere = 1.0;
+        c.outer_collision_sphere = 2.0;
     });
     let mut t = GeTransformation::IDENTITY;
     let site = DockSite::read(&mut m, class_of(ship), Some(dock));
@@ -1072,17 +1073,17 @@ fn launch_commit_writes_the_actor_but_captures_its_current_producer() {
     use crate::units::{step::UnitStep, uu_place::DockLaunch};
     let mut world = crate::World::new();
     let mut producer = Box::new(crate::world::Unit::new(true));
-    producer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    producer.complex.mLaunchYaw = 1.25;
+    producer.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    producer.complex.launch_yaw = 1.25;
     let (parent, _) = world.units_mut().insert(producer, true);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    actor.unit.mComplexUnit = Some(parent);
+    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.unit.complex_unit = Some(parent);
     let (id, unit) = world.units_mut().insert(actor, true);
     let launch = DockLaunch { found: true, yaw: Some(0.75) };
     assert_eq!(launch.finish(UnitStep::new(&mut world, unit, false), true), Some(1.25));
-    assert_eq!(world.units().get(id).unwrap().complex.mLaunchYaw, 0.75);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    assert_eq!(world.units().get(id).unwrap().complex.launch_yaw, 0.75);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let unchanged = DockLaunch { found: false, yaw: None };
     assert_eq!(unchanged.finish(UnitStep::new(&mut world, unit, false), true), Some(0.75));
     world.units_mut().remove(id);
@@ -1096,8 +1097,8 @@ fn an_open_spot_is_the_nearest_free_point_around_the_target() {
     let sim_world = &mut crate::World::new();
     use crate::units::uu_spots::{find_open_spot, units_near_tile};
     let mut m = Mock::with_tiles(16, 16);
-    let me = m.add(2, 5, 96, 1, |c| c.mInnerCollisionSphere = 1.0);
-    let target = m.add(5, 5, 97, 2, |c| c.mInnerCollisionSphere = 1.0);
+    let me = m.add(2, 5, 96, 1, |c| c.inner_collision_sphere = 1.0);
+    let target = m.add(5, 5, 97, 2, |c| c.inner_collision_sphere = 1.0);
     m.units[0].position = [2.5, 5.5, 0.0];
     let near = units_near_tile(&mut m, [5.5, 5.5, 0.0], 2.5);
     assert_eq!(near, vec![target]);
@@ -1108,7 +1109,7 @@ fn an_open_spot_is_the_nearest_free_point_around_the_target() {
     assert_eq!(at, [4.5, 5.5, 9.0]);
     // a collidable blocker on that spot: the next nearest, the corner listed first of the two at the same distance
     // (the sort of eight is an insertion sort: ties keep the list's order)
-    let b = m.add(4, 5, 98, 2, |c| c.mIsCollidable = true);
+    let b = m.add(4, 5, 98, 2, |c| c.is_collidable = true);
     m.units[2].position = [4.5, 5.5, 0.0];
     assert!(find_open_spot(&mut m, Some(me), Some(target), &mut at, sim_world));
     assert_eq!(at, [4.5, 4.5, 9.0]);
@@ -1169,35 +1170,35 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     let mut world = crate::World::new();
     let owner = PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 2;
+    player.rts.player_id = 2;
     world.set_player(owner, player);
     let class = ClassId::new(3);
     let mut c = UnitClass::new();
-    c.fields.mWeight = 4;
-    c.fields.mIsWall = true;
+    c.fields.weight = 4;
+    c.fields.is_wall = true;
     world.unit_classes_mut().insert(class, c);
     let mut upgrade = UnitClassUpgrade::new(Some(class));
-    upgrade.fields.mAttack = 45.0;
+    upgrade.fields.attack = 45.0;
     let stats = world.register_upgrade(upgrade);
     let mut link = Box::new(Unit::new(true));
-    link.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    link.unit.mStats = Some(stats);
-    link.complex.mIsBuilt = true;
+    link.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    link.unit.stats = Some(stats);
+    link.complex.is_built = true;
     link.physical_model.location.m[0][3] = 5.5;
-    let (complex, cx) = world.units_mut().insert_unit(link, true);
+    let (complex, cx) = world.units_mut().insert(link, true);
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    unit.rts.mPlayer = Some(owner);
-    unit.unit.mUnitClass = Some(class);
-    unit.unit.mComplexUnit = Some(complex);
-    let (id, obj) = world.units_mut().insert_unit(unit, false);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    unit.rts.player = Some(owner);
+    unit.unit.unit_class = Some(class);
+    unit.unit.complex_unit = Some(complex);
+    let (id, obj) = world.units_mut().insert(unit, false);
     let linked = world.units_mut().get_mut(complex).unwrap();
-    linked.complex.mContainer = Some(id);
-    linked.complex.mPreviousPart = Some(id);
+    linked.complex.container = Some(id);
+    linked.complex.previous_part = Some(id);
 
     let utility = unit_record(&world, Some(obj));
     let mut placed = UnitClass::new();
-    placed.fields.mOverlapUnitSet = 2;
+    placed.fields.overlap_unit_set = 2;
     world.unit_classes_mut().insert(ClassId::new(4), placed);
     assert!(!inspect_unit(&world, Some(obj), Some(Overlap::Class(4))).1);
     for _ in 0..2 {
@@ -1252,23 +1253,23 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(4);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mUnitType = UU_TYPE_FARM;
+    class.fields.unit_type = UU_TYPE_FARM;
     world.unit_classes_mut().insert(id, class);
     let mut farm = Box::new(crate::world::Unit::new(true));
-    farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    farm.unit.mUnitClass = Some(id);
-    farm.unit.mHitPoints = 5;
-    farm.complex.mIsBuilt = true;
-    let (key, f) = world.units_mut().insert_unit(farm, true);
+    farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    farm.unit.unit_class = Some(id);
+    farm.unit.hit_points = 5;
+    farm.complex.is_built = true;
+    let (key, f) = world.units_mut().insert(farm, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
-    piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    piece.rts.mTileNode = Some(key);
-    piece.unit.mComplexUnit = Some(key);
+    piece.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    piece.rts.tile_node = Some(key);
+    piece.unit.complex_unit = Some(key);
     let (_, u) = world.units_mut().insert(piece, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, true), Some(f));
     let mut worker = Box::new(crate::world::Unit::new(true));
-    worker.complex.mGatheredResource = Some(key);
+    worker.complex.gathered_resource = Some(key);
     let (_, h) = world.units_mut().insert(worker, true);
     world.units_mut().set_gathering(h, true);
     assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, true), None);
@@ -1281,7 +1282,7 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
 fn headerless_wall_reads_the_diagonal_slope_from_the_installed_mesh() {
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
-    map.rts.mSize = 32;
+    map.rts.size = 32;
     map.terrain.create_flat_mesh(16, 16);
     map.reserve_tiles(3);
     map.reset_grid(32 * 32);
@@ -1312,13 +1313,13 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     use crate::world::{Map, Unit};
     let mut w = crate::World::new();
     let mut live = Box::new(Unit::new(false));
-    live.rts.mUnitID = 92;
-    let (_, first) = w.units_mut().insert_unit(live, false);
+    live.rts.unit_id = 92;
+    let (_, first) = w.units_mut().insert(live, false);
     let mut duplicate = Box::new(Unit::new(false));
-    duplicate.rts.mUnitID = 92;
-    let (_, second) = w.units_mut().insert_unit(duplicate, false);
+    duplicate.rts.unit_id = 92;
+    let (_, second) = w.units_mut().insert(duplicate, false);
     let mut map = Box::new(Map::new(1.0));
-    map.rts.mSize = 8;
+    map.rts.size = 8;
     map.reserve_tiles(1);
     map.reset_grid(64);
     let (slot, _) = map.take_next_tile(0.0).unwrap();
@@ -1343,13 +1344,13 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
 fn a_plain_piece_only_inherits_foundation_through_its_link() {
     let mut world = crate::World::new();
     let mut building = Box::new(crate::world::Unit::new(true));
-    building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    building.complex.mIsFoundation = true;
-    let (key, building) = world.units_mut().insert_unit(building, true);
+    building.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    building.complex.is_foundation = true;
+    let (key, building) = world.units_mut().insert(building, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
-    piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    piece.unit.mComplexUnit = Some(key);
-    let (_, piece) = world.units_mut().insert_unit(piece, false);
+    piece.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    piece.unit.complex_unit = Some(key);
+    let (_, piece) = world.units_mut().insert(piece, false);
     let linked = unit_record(&world, Some(piece));
     assert!(linked.foundation);
     assert!(!linked.own_foundation);
@@ -1360,8 +1361,8 @@ fn a_plain_piece_only_inherits_foundation_through_its_link() {
 fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(12, 12);
-    let resource = m.add(4, 4, 80, 1, |c| c.mTileSize = 2);
-    m.add(2, 2, 81, 1, |c| c.mCategory = UU_CATEGORY_LAND_CITIZEN as _);
+    let resource = m.add(4, 4, 80, 1, |c| c.tile_size = 2);
+    m.add(2, 2, 81, 1, |c| c.category = EEUnitCategory::kUnitCategoryLandCitizen);
     m.add(2, 7, 82, 1, |_| {});
     m.units[2].passable = true;
     m.units[2].foundation = true;
@@ -1382,8 +1383,8 @@ fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
 fn gate_links_append_and_airport_facing_replaces_in_one_read_each() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
-    let first = m.add(3, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
-    let second = m.add(4, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
+    let first = m.add(3, 3, 80, 1, |c| c.category = EEUnitCategory::kUnitCategoryGate);
+    let second = m.add(4, 3, 80, 1, |c| c.category = EEUnitCategory::kUnitCategoryGate);
     m.parts = vec![first, second];
     let mut out = vec![[0, 0]];
     footprint_tiles(&mut m, Some(second), &mut out, sim_world);
@@ -1422,7 +1423,7 @@ fn firing_ring_joins_the_rings_and_sorts_by_distance() {
 #[test]
 fn routing_ship_keeps_the_last_bend_before_its_start_tile() {
     let mut m = Mock::with_tiles(32, 32);
-    let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
+    let ship = m.add(1, 1, 93, 1, |c| c.domains = Domains::SEA);
     // Routes are stored destination first. Dropping point five cuts the corner.
     let mut path: Vec<_> = (0..6).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     path.push([7.5, 3.5, 0.]);

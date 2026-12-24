@@ -18,6 +18,7 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_base::lle_enums::KeyCode;
+use ee_sim::ids::{PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -29,7 +30,7 @@ pub(crate) struct Host<'a, 'scope, C: Cpp> {
 
 impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     fn form(&self) -> Option<FormKey> {
-        self.rec.o.mForm
+        self.rec.o.form
     }
     /// A read of the form's record; the default for a form that is gone.
     fn read<R: Default>(&mut self, read: impl FnOnce(&EeScreensMainFormFields) -> R) -> R {
@@ -68,7 +69,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
 }
 
 impl<C: Cpp> StatusHost for Host<'_, '_, C> {
-    fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)> {
+    fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(PlayerHandle, u32)> {
         self.rec.owner.map(|_| crate::civilization::wonder_countdowns(world)).unwrap_or_default()
     }
 }
@@ -88,8 +89,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn hold_game_time(&mut self) {
         self.c.mf_text_time(self.rec);
     }
-    fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, world: &mut World) {
-        self.c.mf_wonder_print(self.rec, winner, seconds.into(), world);
+    fn hold_wonder_countdown(&mut self, winner: PlayerHandle, seconds: u32, world: &mut World) {
+        self.c.mf_wonder_print(self.rec, winner, seconds, world);
     }
     fn hold_epoch_title(&mut self, world: &mut World) {
         self.c.mf_text_epoch_title(self.rec, world);
@@ -109,11 +110,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn show_title(&mut self) {
         hud_model::record_label(CTL_TITLE, self.rec.text.bytes());
     }
-    fn color_label(&mut self, label: HudControl, player: i64, world: &mut World) {
-        self.c.mf_label_player_color(self.rec, label.id().into(), player, world);
+    fn color_label(&mut self, label: HudControl, player: PlayerHandle, world: &mut World) {
+        self.c.mf_label_player_color(self.rec, label.id(), player, world);
     }
-    fn color_lag_icon(&mut self, icon: HudControl, index: i64, world: &mut World) {
-        self.c.mf_lag_color(self.rec, icon.id().into(), index, world);
+    fn color_lag_icon(&mut self, icon: HudControl, player: PlayerId, world: &mut World) {
+        self.c.mf_lag_color(self.rec, icon.id(), player, world);
     }
     fn set_shown(&mut self, control: HudControl, shown: bool) {
         hud_model::record_visible(control.id(), shown);
@@ -146,25 +147,25 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the form's record
 
     fn elapsed(&mut self) -> u32 {
-        self.read(|r| r.mElapsed)
+        self.read(|r| r.elapsed)
     }
     fn set_elapsed(&mut self, ticks: u32) {
-        self.write(|r| r.mElapsed = ticks);
+        self.write(|r| r.elapsed = ticks);
     }
     fn refresh_group_wanted(&mut self) -> bool {
-        self.read(|r| r.mRefreshGroup)
+        self.read(|r| r.refresh_group)
     }
     fn set_refresh_group_wanted(&mut self, wanted: bool) {
-        self.write(|r| r.mRefreshGroup = wanted);
+        self.write(|r| r.refresh_group = wanted);
     }
     fn refresh_main_form(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.refresh_group = true);
     }
     fn ui_state(&mut self) -> MouseMode {
-        self.read(|r| r.mUIState)
+        self.read(|r| r.ui_state)
     }
     fn set_ui_state_field(&mut self, mode: MouseMode) {
-        self.write(|r| r.mUIState = mode);
+        self.write(|r| r.ui_state = mode);
         if let Some(owner) = self.rec.owner {
             owner.ui.set_cinematic_mode(mode == MouseMode::Cinematic);
         }
@@ -176,10 +177,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         hud_model::clock_mode(Some(mode));
     }
     fn cursor_locked(&mut self) -> bool {
-        self.read(|r| r.mIsCursorLocked)
+        self.read(|r| r.is_cursor_locked)
     }
     fn set_cursor_locked(&mut self, locked: bool) {
-        self.write(|r| r.mIsCursorLocked = locked);
+        self.write(|r| r.is_cursor_locked = locked);
     }
     fn info_blinking(&mut self) -> bool {
         self.blinking().is_some_and(|blinking| blinking.get().0)
@@ -197,25 +198,25 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_set_tooltip_shadow(self.rec, shadow);
     }
     fn entity_group(&mut self) -> Option<ControlGroup> {
-        self.read(|r| r.mEntityGroup)
+        self.read(|r| r.entity_group)
     }
     fn set_entity_group_field(&mut self, group: ControlGroup) {
-        self.write(|r| r.mEntityGroup = Some(group));
+        self.write(|r| r.entity_group = Some(group));
     }
     fn clear_entity_group(&mut self) {
-        self.write(|r| r.mEntityGroup = None);
+        self.write(|r| r.entity_group = None);
     }
     fn set_main_panel(&mut self, panel: MainPanel) {
-        self.write(|r| r.mCurrentGroup = panel);
+        self.write(|r| r.current_group = panel);
     }
     fn set_b5f0(&mut self, value: bool) {
-        self.write(|r| r.mB5F0 = value);
+        self.write(|r| r.b5f0 = value);
     }
     fn hot_key_mode(&mut self) -> HotKeyMode {
-        self.read(|r| r.mHotKeyMode)
+        self.read(|r| r.hot_key_mode)
     }
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
-        self.write(|r| r.mHotKeyMode = mode);
+        self.write(|r| r.hot_key_mode = mode);
     }
     fn set_build_technology(&mut self, technology: i64) {
         self.c.mf_set_build_tech(self.rec, technology);
@@ -317,16 +318,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_form_gate_create_ghost(self.rec, world);
         self.c.gate_preview_at_mouse(self.rec, OutL::of(&mut direction), world);
         direction.into()
-    }
-    fn lock_ghosts(&mut self) {
-        if let (true, Some(owner)) = (self.has_session(), self.rec.owner) {
-            owner.ghost_section.enter();
-        }
-    }
-    fn unlock_ghosts(&mut self) {
-        if let (true, Some(owner)) = (self.has_session(), self.rec.owner) {
-            owner.ghost_section.leave();
-        }
     }
     fn clear_ghosts(&mut self, world: &mut World) {
         if self.has_session() {
@@ -670,7 +661,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     fn mouse_and_mode(&mut self) -> ([f32; 2], MouseMode) {
         let at = [self.c.mf_mouse_x(self.rec), self.c.mf_mouse_y(self.rec)];
-        (at, self.read(|r| r.mUIState))
+        (at, self.read(|r| r.ui_state))
     }
     fn buttons(&mut self) -> MouseButtons {
         MouseButtons {

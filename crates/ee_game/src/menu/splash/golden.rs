@@ -1,6 +1,6 @@
 //! The loading screen against the real C++: a scratch driver (`build/sc11/ss_driver.cpp`) ran the unmodified
 //! `EEUIESSEOpen.cpp` over a fake form 23 (labels, status bars with their vertex arrays, background 0x84), the lobby
-//! options' 16 slots (type, colour, local flag, name) and read lock, the communications' human count, the decryption
+//! options' 16 slots (type, colour, local flag, name), the communications' human count, the decryption
 //! (`D:` and the first six characters), the registered name and the player colours: one session of 2,000 cases, each
 //! drawing that state (printed) and firing the open event (`golden_splash.txt`). The replay prints what the driver's
 //! fakes print for each host call. The driver relinked over `EEScreens.cpp` and this crate prints the same file, and
@@ -28,12 +28,6 @@ fn bits_of(colour: [f32; 3]) -> String {
 }
 
 impl SplashHost for World {
-    fn lock_options(&mut self, _: &mut ee_sim::World) {
-        self.out.push("  readlock".into());
-    }
-    fn unlock_options(&mut self, _: &mut ee_sim::World) {
-        self.out.push("  readunlock".into());
-    }
     fn human_count(&mut self, _: &mut ee_sim::World) -> u32 {
         self.humans
     }
@@ -150,8 +144,6 @@ fn observer_before_local_player_takes_a_row_and_no_player_colour() {
     session.slots[4] = (1, 3, true, "local".into());
     open(&mut session, &mut ee_sim::World::new());
     assert_eq!(session.local, 1);
-    assert_eq!(session.out.first().unwrap(), "  readlock");
-    assert_eq!(session.out.last().unwrap(), "  readunlock");
     let colours: Vec<_> =
         session.out.iter().filter(|line| line.starts_with("  playercolor")).map(String::as_str).collect();
     assert_eq!(colours, ["  playercolor 3"]);

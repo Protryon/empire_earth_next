@@ -31,7 +31,7 @@ impl Claim {
     }
 }
 
-/// Whether the sender in `slot` may give this order. The world alone decides, so every machine answers alike.
+/// Whether the sender in `slot` may give this order, and the map has the place that a new unit is put on. The world alone decides, so every machine answers alike.
 pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
     let own_seat = |index: i32| {
         let Some(sender) = sender(world, slot) else { return Claim::Late };
@@ -63,8 +63,15 @@ pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
         },
         // A click on a friend's unit takes it aboard (-1: the sender's selection).
         t::LOAD_TRANSPORT if record.i32(2) != -1 => is_friends_unit(world, slot, record.u32(2)),
+        // (the other orders look for the tile themselves, and a move ends at the edge of the map)
+        t::HACK_A_NEW_UNIT => Claim::of(is_on_map(world, record.point(2))),
         _ => Claim::Holds,
     }
+}
+
+/// Whether the map has a tile at the place. Its grid is a square and the map a diamond in it.
+fn is_on_map(world: &World, (x, y): (f32, f32)) -> bool {
+    x >= 0.0 && y >= 0.0 && world.map().is_some_and(|map| map.tile(x as i64, y as i64).is_some())
 }
 
 /// Whether the machine in `slot` asks for this finished granary's fields.
@@ -79,20 +86,20 @@ fn is_own_unit(world: &World, slot: u8, id: u32) -> bool {
 
 /// The player that has the unit now. Its number still names the first one.
 fn owner(world: &World, id: u32) -> Option<PlayerHandle> {
-    world.player_key(world.units().get_by_handle(linked_unit(world, id)?)?.rts.mPlayer?)
+    world.player_key(world.units().get_by_handle(linked_unit(world, id)?)?.rts.player?)
 }
 
 /// Whether the player that has the unit counts the sender a friend. A player is its own friend.
 fn is_friends_unit(world: &World, slot: u8, id: u32) -> Claim {
     let (Some(owner), Some(sender)) = (owner(world, id), sender(world, slot)) else { return Claim::Late };
-    let index = sender.rts.mPlayerID as usize;
-    Claim::of(world.player_by_handle(owner).is_some_and(|owner| owner.saved.mEnemies.get(index) == Some(&0)))
+    let index = sender.rts.player_id as usize;
+    Claim::of(world.player_by_handle(owner).is_some_and(|owner| owner.saved.enemies.get(index) == Some(&0)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{PlayerId, UnitHandle};
+    use crate::ids::PlayerId;
     use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
     use crate::units::game_over::Migration;
     use crate::world::Unit;
@@ -112,18 +119,18 @@ mod tests {
         let id = |index| PlayerId::new(index).unwrap();
         for (index, slot) in [(1, 0xfe), (2, SLOT), (4, 5)] {
             let mut player = Box::new(Player::new());
-            (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
+            (player.rts.player_id, player.rts.slot) = (index.into(), slot);
             world.set_player(id(index), player);
         }
         for (one, other) in [(2, 4_usize), (4, 2)] {
-            world.player_mut(id(one)).unwrap().saved.mEnemies[other] = 1;
+            world.player_mut(id(one)).unwrap().saved.enemies[other] = 1;
         }
         for (number, owner) in [(FRIENDS, 1), (OWN, 2), (ENEMYS, 4), (LOST, 4), (WON, 2)] {
             let mut unit = Box::new(Unit::new(false));
-            (unit.rts.mUnitID, unit.rts.mPlayer) = (number, Some(id(owner)));
+            (unit.rts.unit_id, unit.rts.player) = (number, Some(id(owner)));
             let (_, handle) = world.units_mut().insert(unit, false);
             let bucket = &mut world.player_mut(id((number >> 24) as u8)).unwrap().buckets[(number & 127) as usize];
-            (bucket.first, bucket.count) = (UnitHandle::from_u64(handle), 1);
+            (bucket.first, bucket.count) = (Some(handle), 1);
         }
         world
     }
@@ -244,7 +251,7 @@ mod tests {
     #[test]
     fn a_granary_is_planted_when_the_host_does_not_play() {
         let mut world = table();
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 0xff;
         assert!(plants(&world, SLOT_SERVER, ENEMYS));
     }
 
@@ -252,7 +259,7 @@ mod tests {
     #[test]
     fn the_machine_that_took_the_game_over_plants_for_every_player() {
         let mut world = table();
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 0xff;
         assert!(Migration { seat: 2, slot: SLOT_SERVER }.begin(&mut world).is_none());
         for granary in [OWN, FRIENDS, ENEMYS] {
             assert!(plants(&world, SLOT_SERVER, granary), "{granary:#x}");
@@ -326,5 +333,37 @@ mod tests {
         let mut record = Record::new(t::LOAD_TRANSPORT, &mut fields);
         record.set_i32(2, -1);
         assert!(holds(&table(), SLOT, &record));
+    }
+
+    /// A small map: the middle of the grid's 8 by 8 places is on it, the grid's corners are not.
+    #[test]
+    fn a_new_unit_is_put_on_the_map() {
+        let mut world = table();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.size = 8;
+        map.terrain.create_flat_mesh(4, 4);
+        map.reserve_tiles(64);
+        map.reset_grid(64);
+        for (x, y) in (0..64).map(|at| (at % 8, at / 8)) {
+            if map.terrain.is_valid_tile(x, y) {
+                let (index, _) = map.take_next_tile(0.0).unwrap();
+                map.set_grid_slot(x as _, y as _, Some(index));
+            }
+        }
+        let puts = |world: &World, x: f32, y: f32| {
+            let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+            let at = crate::netmsg::records::record_member(t::HACK_A_NEW_UNIT, 2).offset as usize;
+            fields[at..at + 4].copy_from_slice(&x.to_le_bytes());
+            fields[at + 4..at + 8].copy_from_slice(&y.to_le_bytes());
+            claim(world, SLOT, &Record::new(t::HACK_A_NEW_UNIT, &mut fields))
+        };
+        assert_eq!(puts(&world, 4.5, 4.5), Claim::Fails, "no map yet");
+        world.install_map(map);
+        assert_eq!(puts(&world, 4.5, 4.5), Claim::Holds);
+        for (x, y) in
+            [(0.5, 0.5), (-0.5, 4.5), (4.5, -0.5), (8.0, 4.5), (4.5, 1e9), (f32::NAN, 4.5), (4.5, f32::INFINITY)]
+        {
+            assert_eq!(puts(&world, x, y), Claim::Fails, "{x}, {y}");
+        }
     }
 }

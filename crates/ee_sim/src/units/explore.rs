@@ -8,6 +8,7 @@
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
@@ -17,11 +18,9 @@ use crate::world::goal::GoalKind;
 use std::sync::Arc;
 mod checkpoint;
 
-/// `kActionFindUnexploredArea`; the triggers the goal answers
+/// `kActionFindUnexploredArea`
 pub(super) const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
 const ACTION_IDLE: i64 = 5000;
-const TRIGGER_NO_UNEXPLORED_AREAS_LEFT: i64 = 8009;
-const TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE: i64 = 11003;
 /// `kUnitFamilyShip`
 const FAMILY_SHIP: i64 = 9;
 /// a tile off the map
@@ -53,7 +52,7 @@ pub(super) fn can_scout_fish(world: &crate::World, worker: UnitHandle, goal: Goa
         && u.valid()
         && u.resource_amount() == 0
         && u.container_id().is_none()
-        && u.class_in(world).is_some_and(|c| c.category() == super::world::CATEGORY_NAVAL_CITIZEN as u64)
+        && u.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalCitizen)
         && u.player_in(world).is_some_and(|p| p.player().is_human() && !p.sees_all())
         && super::goals::with_queue_in(world, worker, 0, |q| q.len() == 1 && q.goal(0) == Some(Some(goal)))
             == Some(true)
@@ -233,15 +232,15 @@ pub(super) fn screened(world: &crate::World, unit: UnitHandle, (x, y): (i32, i32
     };
     let border = world.map().is_some_and(|map| {
         let m = &map.rts;
-        let h = m.mL195610;
-        x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
+        let h = m.l195610;
+        x + y == m.l195608 || y - x == h || x + y == m.l19560c || x - y == h
     });
     if border || crate::units::tile_sight::VisibleTile(tile.key()).for_owner(world, unit) {
         return true;
     }
     let u = crate::world::UnitView::from_world_handle(world, unit);
     let class = u.as_ref().and_then(|u| u.class_in(world));
-    let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
+    let airborne = class.as_ref().is_some_and(|c| c.domains().has(Domains::AIR))
         && (!super::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
             || u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
                 crate::units::cls_answers::can_move_on_terrain(
@@ -450,10 +449,10 @@ impl Explore {
     }
 }
 
-fn condition(searching: bool, event: i64) -> bool {
+fn condition(searching: bool, event: EEUnitTriggerID) -> bool {
     match event {
-        TRIGGER_NO_UNEXPLORED_AREAS_LEFT => false,
-        TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE => searching,
+        EEUnitTriggerID::kTriggerNoUnexploredAreasLeft => false,
+        EEUnitTriggerID::kTriggerSearchingForAreaToExplore => searching,
         _ => base_condition(event),
     }
 }
@@ -487,9 +486,9 @@ impl ExploreRead {
 }
 
 #[cfg(test)]
-pub fn evaluate(goal: GoalId, event: i64, sim_world: &crate::World) -> bool {
+pub fn evaluate(goal: GoalId, event: EEUnitTriggerID, sim_world: &crate::World) -> bool {
     condition(
-        event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE
+        event == EEUnitTriggerID::kTriggerSearchingForAreaToExplore
             && state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world).radius != 0,
         event,
     )
@@ -634,7 +633,8 @@ pub fn body(
         (GoalAction::Evaluate, _) => {
             let event = args.event();
             return i64::from(condition(
-                event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && host.search_state(goal, sim_world).radius != 0,
+                event == EEUnitTriggerID::kTriggerSearchingForAreaToExplore
+                    && host.search_state(goal, sim_world).radius != 0,
                 event,
             ));
         }
@@ -668,7 +668,7 @@ mod tests {
 
         let mut w = crate::World::new();
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 4;
+        map.rts.size = 4;
         map.reserve_tiles(1);
         map.reset_grid(16);
         let (idx, _) = map.take_next_tile(0.).unwrap();
@@ -701,17 +701,17 @@ mod tests {
         tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
         crate::astar::pm::install_standalone(&mut w, cm);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileX = 1;
-        unit.rts.mTileY = 1;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.tile_x = 1;
+        unit.rts.tile_y = 1;
         let (_, handle) = w.units_mut().insert(unit, false);
 
-        assert_eq!(area_bounds(&w, UnitHandle::from_u64(handle).unwrap()), None);
+        assert_eq!(area_bounds(&w, handle), None);
         w.set_standalone_rate(2, 1.);
         assert_eq!(w.continent_of(handle), 1);
         assert_eq!(w.continent_at(1, 1), 8);
         assert_eq!(View(&w).path_area([1, 1]), 1);
-        assert_eq!(area_bounds(&w, UnitHandle::from_u64(handle).unwrap()), Some([0, 2, 1, 3]));
+        assert_eq!(area_bounds(&w, handle), Some([0, 2, 1, 3]));
         let u = UnitView::from_world_handle(&w, handle).unwrap();
         let Fallback::OnMap(Some(choice)) = Explore::default().fallback_in(&w, &u) else {
             panic!("expected a reachable continent");
@@ -731,13 +731,13 @@ mod tests {
         let group = world.groups_mut().alloc(Default::default());
         let goal = world.goals_mut().alloc(GOAL_EXPLORE, false, 0);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mActiveGroup = Some(group);
+        unit.complex.active_group = Some(group);
         let (id, handle) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().rts.mUnitID = 42;
+        world.units_mut().get_mut(id).unwrap().rts.unit_id = 42;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        for (radius, claim) in [(5, None), (0, UnitHandle::from_u64(handle))] {
+        for (radius, claim) in [(5, None), (0, Some(handle))] {
             host.world_owner().update(|world| world.goals_mut().get_mut(goal).unwrap().path_attempts = 3);
             let search = Explore { x: 20, y: 11, radius, ..Default::default() };
             host.finish_search(goal, search.clone(), claim, &mut session.0.lock().unwrap());
@@ -965,38 +965,38 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let id = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+        player.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         world.set_player(id, player);
         let class = crate::ids::ClassId::new(1);
         let mut boat = crate::world::UnitClass::new();
-        boat.fields.mCategory = super::super::world::CATEGORY_NAVAL_CITIZEN as u32;
+        boat.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
         world.unit_classes_mut().insert(class, boat);
         let goal = super::super::goal_obj::GoalSeed::ScoutFish.insert_in(&mut world, false).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mIsValid = true;
-        unit.rts.mPlayer = Some(id);
-        unit.unit.mUnitClass = Some(class);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.is_valid = true;
+        unit.rts.player = Some(id);
+        unit.unit.unit_class = Some(class);
         unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (key, worker) = world.units_mut().insert(unit, false);
-        (world, id, key, UnitHandle::from_u64(worker).unwrap(), goal)
+        (world, id, key, worker, goal)
     }
 
     #[test]
     fn a_new_school_replaces_the_search_with_a_single_fishing_order() {
         let (mut world, _, key, worker, goal) = fishing_boat();
         let mut fish = Box::new(crate::world::Unit::new(false));
-        fish.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        fish.rts.mIsValid = true;
+        fish.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        fish.rts.is_valid = true;
         let (_, fish) = world.units_mut().insert(fish, false);
         let mut h = human();
-        h.fish = Some(UnitHandle::from_u64(fish));
+        h.fish = Some(Some(fish));
         step(goal, worker, &mut h, &mut world);
         let q = world.units().get(key).unwrap().owned_goal_queue(0).unwrap();
         assert_eq!(q.len(), 1);
         let order = world.goals().get(q.goal(0).unwrap()).unwrap();
         let GoalKind::Gather(gather) = &order.state else { panic!("expected a fishing order") };
-        assert_eq!(gather.handles(), (UnitHandle::from_u64(fish), None));
+        assert_eq!(gather.handles(), (Some(fish), None));
         assert_eq!(h.log, [format!("start {worker:x} {}", crate::units::gather::ACTION_MOVE_TO_WAITING_AREA)]);
     }
 
@@ -1005,12 +1005,12 @@ mod tests {
         let (mut world, id, key, worker, goal) = fishing_boat();
         assert!(can_scout_fish(&world, worker, goal));
         assert!(!can_scout_fish(&world, worker, GoalId::fixture(0)));
-        world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 2;
+        world.units_mut().get_mut(key).unwrap().unit.resource_amount = 2;
         assert!(!can_scout_fish(&world, worker, goal));
-        world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 0;
-        world.player_mut(id).unwrap().rts.mSeesAll = true;
+        world.units_mut().get_mut(key).unwrap().unit.resource_amount = 0;
+        world.player_mut(id).unwrap().rts.sees_all = true;
         assert!(!can_scout_fish(&world, worker, goal));
-        world.player_mut(id).unwrap().rts.mSeesAll = false;
+        world.player_mut(id).unwrap().rts.sees_all = false;
         let mut h = human();
         h.fish = Some(None);
         h.sees_all = true;
@@ -1050,19 +1050,19 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
-        player.rts.mSeesAll = false;
+        player.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+        player.rts.sees_all = false;
         world.set_player(id, player);
         let mut carrier = Box::new(crate::world::Unit::new(true));
-        carrier.rts.mTileX = 7;
-        carrier.rts.mTileY = 9;
+        carrier.rts.tile_x = 7;
+        carrier.rts.tile_y = 9;
         let (container, _) = world.units_mut().insert(carrier, false);
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        actor.rts.mPlayer = Some(id);
-        actor.rts.mTileX = TILE_NONE;
-        actor.complex.mSight = 3.;
-        actor.complex.mContainer = Some(container);
+        actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.player = Some(id);
+        actor.rts.tile_x = TILE_NONE;
+        actor.complex.sight = 3.;
+        actor.complex.container = Some(container);
         let (key, _) = world.units_mut().insert(actor, true);
         let mut search = Explore::default();
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
@@ -1070,7 +1070,7 @@ mod tests {
         let scan = search.rings_in(&world, &u).unwrap();
         assert_eq!((scan.center, scan.maximum, scan.sight), ((7, 9), 30, 3.));
         assert_eq!(world.gameplay_seed(), seed);
-        world.player_mut(id).unwrap().rts.mSeesAll = true;
+        world.player_mut(id).unwrap().rts.sees_all = true;
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
         assert!(search.rings_in(&world, &u).is_none());
         assert!(search.no_nonvisible);
@@ -1135,9 +1135,9 @@ mod tests {
         assert!(!e.bad.contains(point(52, 52)));
         assert_eq!(e.radius, 0);
         assert_eq!(w.log, ["ring 2", "notice", "tell [49.5, 52.5, 0.0]", "attempts 0"]);
-        assert!(evaluate(goal, TRIGGER_UNIT_FACING_NOT_REQUIRED, sim_world));
-        assert!(!evaluate(goal, TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE, sim_world));
-        assert!(!evaluate(goal, TRIGGER_NO_UNEXPLORED_AREAS_LEFT, sim_world));
+        assert!(evaluate(goal, EEUnitTriggerID::kTriggerUnitFacingNotRequired, sim_world));
+        assert!(!evaluate(goal, EEUnitTriggerID::kTriggerSearchingForAreaToExplore, sim_world));
+        assert!(!evaluate(goal, EEUnitTriggerID::kTriggerNoUnexploredAreasLeft, sim_world));
         destroy(goal, sim_world);
     }
 
@@ -1151,7 +1151,7 @@ mod tests {
         w.screened = (0..200).flat_map(|x| (0..200).map(move |y| (x, y))).collect();
         step(goal, UnitHandle::fixture(0x900), &mut w, sim_world);
         assert_eq!(get(goal, sim_world).radius, 5);
-        assert!(evaluate(goal, TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE, sim_world));
+        assert!(evaluate(goal, EEUnitTriggerID::kTriggerSearchingForAreaToExplore, sim_world));
         assert_eq!(w.log.len(), 6);
         assert_eq!(w.log[5], "attempts 0");
         // the path area's diagonal: 3-4-5 -> 5; the radius is held to 5 - 2 = 3, the rings 0..5 reach it: the
@@ -1231,7 +1231,12 @@ mod tests {
         assert_eq!(world.log, ["tell [-12.0, 5.0, 1.0]"]);
         assert_eq!(checksum.run(GoalArgs::None, &mut io, &mut world, sim_world), -1);
         assert_eq!(
-            evaluate.run(GoalArgs::Event(None, TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE), &mut io, &mut world, sim_world),
+            evaluate.run(
+                GoalArgs::Event(None, EEUnitTriggerID::kTriggerSearchingForAreaToExplore),
+                &mut io,
+                &mut world,
+                sim_world
+            ),
             1
         );
     }

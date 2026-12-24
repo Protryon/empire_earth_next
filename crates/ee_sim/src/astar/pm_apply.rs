@@ -54,8 +54,8 @@ pub fn unit_goal_count(n: usize) -> usize {
 }
 
 pub(crate) fn complete_path(unit: &mut crate::world::Unit) {
-    unit.complex.mIsPathDone = true;
-    unit.complex.mBoundedPathTiles.clear();
+    unit.complex.is_path_done = true;
+    unit.complex.bounded_path_tiles.clear();
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -69,11 +69,11 @@ struct UnitPath {
 fn prepare_unit_path(world: &mut crate::World, unit: UnitHandle) -> Option<UnitPath> {
     use crate::world::goal::GoalKind;
     let u = world.units().get_by_handle(unit)?;
-    let on_tile = u.rts.mTile.is_some();
+    let on_tile = u.rts.tile.is_some();
     let queue = u.owned_goal_queue(0);
     let queued = queue.map_or(0, |q| q.len());
     let back = queue.and_then(|q| q.goals.last().copied());
-    let (attack, forced) = match u.complex.mGoalState.and_then(|id| world.goals_mut().get_mut(id)) {
+    let (attack, forced) = match u.complex.goal_state.and_then(|id| world.goals_mut().get_mut(id)) {
         Some(goal) => {
             goal.b1d = true;
             let forced = goal.kind != GOAL_LOCATION || matches!(&goal.state,GoalKind::Location(l) if l.forced_move);
@@ -107,16 +107,16 @@ pub(super) fn capture_facts_in(world: &crate::World, unit: UnitHandle) -> Option
     let u = world.units().get_by_handle(unit)?;
     let queued = u.owned_goal_queue(0).map_or(0, |queue| queue.len() as u32);
     use crate::world::goal::{Goal, GoalKind};
-    let xy = match u.complex.mGoalState.and_then(|id| world.goals().get(id)) {
+    let xy = match u.complex.goal_state.and_then(|id| world.goals().get(id)) {
         Some(Goal { kind: GOAL_LOCATION, state: GoalKind::Location(l), .. }) => (l.location[0], l.location[1]),
         _ => (0.0, 0.0),
     };
     // No handle is -1 on the wire. A stale nonzero handle was encoded as 0.
-    let kind = u.complex.mGoalState.map_or(-1, |id| i32::from(world.goals().kind_id(id).0));
+    let kind = u.complex.goal_state.map_or(-1, |id| i32::from(world.goals().kind_id(id).0));
     Some(PathCapture {
-        done: u.complex.mIsPathDone,
-        requests: u.complex.mNumPathRequests,
-        bounded: u.complex.mBoundedPathTiles.len() as u32,
+        done: u.complex.is_path_done,
+        requests: u.complex.num_path_requests,
+        bounded: u.complex.bounded_path_tiles.len() as u32,
         queued,
         kind,
         xy,
@@ -254,12 +254,12 @@ mod tests {
         let mut location = EeUnitsLocationGoal { location: [1.25, -2.5, 4.0], forced_move: true, ..Default::default() };
         world.goals_mut().set_kind_state(original, GoalKind::Location(location));
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.complex.mGoalState = Some(original);
-        let (id, handle) = world.units_mut().insert_unit(u, false);
+        u.complex.goal_state = Some(original);
+        let (id, handle) = world.units_mut().insert(u, false);
         assert_eq!(prepare_unit_path(&mut world, handle), None);
         assert!(world.goals().get(original).unwrap().b1d);
         let u = world.units_mut().get_mut(id).unwrap();
-        u.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+        u.rts.tile = Some(crate::ids::TilePos::new(0, 0));
         u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
             unit: Some(handle),
             goals: vec![Some(original)],
@@ -271,7 +271,7 @@ mod tests {
         location.auto_waypoint = true;
         world.goals_mut().set_kind_state(original, GoalKind::Location(location));
         assert_eq!(prepare_unit_path(&mut world, handle), None);
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(attack);
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(attack);
         assert_eq!(prepare_unit_path(&mut world, handle), None);
         world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.insert(0, Some(attack));
         assert_eq!(prepare_unit_path(&mut world, handle), Some(UnitPath { attack: true, forced: true }));
@@ -285,26 +285,26 @@ mod tests {
     fn path_capture_keeps_absent_and_stale_goals_distinct() {
         let mut world = crate::World::new();
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.complex.mIsPathDone = true;
-        u.complex.mNumPathRequests = -2;
-        u.complex.mBoundedPathTiles.push(Default::default());
-        let (id, handle) = world.units_mut().insert_unit(u, false);
+        u.complex.is_path_done = true;
+        u.complex.num_path_requests = -2;
+        u.complex.bounded_path_tiles.push(Default::default());
+        let (id, handle) = world.units_mut().insert(u, false);
         assert_eq!(capture_facts_in(&world, UnitHandle::fixture(1)), None);
         let facts = capture_facts_in(&world, handle).unwrap();
         assert_eq!((facts.done, facts.requests, facts.bounded, facts.kind), (true, -2, 1, -1));
         let other = crate::World::new().goals_mut().alloc(GOAL_LOCATION, false, 0);
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(other);
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(other);
         assert_eq!(capture_facts_in(&world, handle).unwrap().kind, 0);
     }
 
     #[test]
     fn completed_path_discards_its_bounded_tiles() {
         let mut u = crate::world::Unit::new(true);
-        u.complex.mIsPathDone = false;
-        u.complex.mBoundedPathTiles.push(Default::default());
+        u.complex.is_path_done = false;
+        u.complex.bounded_path_tiles.push(Default::default());
         complete_path(&mut u);
-        assert!(u.complex.mIsPathDone);
-        assert!(u.complex.mBoundedPathTiles.is_empty());
+        assert!(u.complex.is_path_done);
+        assert!(u.complex.bounded_path_tiles.is_empty());
     }
 
     #[test]

@@ -41,24 +41,24 @@ impl Construction {
     fn site(&self, w: &World, owner: SavedUnitId, id: ClassId) -> Result<Site, &'static str> {
         let player = w.player(owner.player().ok_or("invalid builder")?).ok_or("missing builder seat")?.handle();
         let class = w.class(id).ok_or("missing building class")?;
-        if self.target_type != class.fields.mUnitType as i32
-            || self.scale != class.fields.mTileSize
+        if self.target_type != class.fields.unit_type as i32
+            || self.scale != class.fields.tile_size
             || self.technology != building_technology_in(w, Some(player), class)
         {
             return Err("mismatched building class");
         }
         let node = building_node_in(w, Some(player), self.technology).ok_or("missing building technology")?;
         let data = &w.tech().node_data(node).ok_or("missing building data")?.fields;
-        if data.mID != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
+        if data.id != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
             return Err("invalid building technology");
         }
-        Ok(Site { player, class: class.as_handle(), node, time: data.mBuildTime })
+        Ok(Site { player, class: class.as_handle(), node, time: data.build_time })
     }
 
     pub fn capture(w: &World, ids: &UnitsById, owner: SavedUnitId, g: Build) -> Result<Self, &'static str> {
         let Held::Object(handle) = g.target else { return Err("missing building") };
         let target = ids.saved(w, handle).map_err(|_| "unresolved building")?;
-        let id = w.units().get_by_handle(handle).and_then(|u| u.unit.mUnitClass).ok_or("classless building")?;
+        let id = w.units().get_by_handle(handle).and_then(|u| u.unit.unit_class).ok_or("classless building")?;
         let mut order = Self {
             target,
             location: g.location,
@@ -100,7 +100,7 @@ impl Construction {
         let key = ids.resolve(self.target).expect("installed building");
         let target = w.units().get(key).unwrap();
         let handle = w.units().key_of(key).unwrap();
-        let site = self.site(w, owner, target.unit.mUnitClass.unwrap()).expect("validated building");
+        let site = self.site(w, owner, target.unit.unit_class.unwrap()).expect("validated building");
         if fresh {
             w.units_mut().add_holder(key).expect("retained building");
         }

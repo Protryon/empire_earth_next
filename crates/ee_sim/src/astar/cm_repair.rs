@@ -393,7 +393,7 @@ mod tests {
 
             owner.update(|w| {
                 let mut map = Box::new(crate::world::Map::new(1.0));
-                map.rts.mSize = 2;
+                map.rts.size = 2;
                 map.reserve_tiles(2);
                 map.reset_grid(4);
                 for x in 0..2 {
@@ -427,7 +427,7 @@ mod tests {
                 w.areas_mut().insert_payload_for_test(SUB_SECTOR, objects::AreaPayload::SubSector(sub));
 
                 w.towns_mut().insert_town_for_test(TOWN, None::<crate::ids::PlayerHandle>);
-                objects::with_town_fields_mut_in(w, TOWN, |t| t.mTownID = town_id).unwrap();
+                objects::with_town_fields_mut_in(w, TOWN, |t| t.town_id = town_id).unwrap();
             });
             r.last_serial = 10;
             r.next_path_area_id = 2;
@@ -444,7 +444,7 @@ mod tests {
         // Flip tile (0, 0) in `first` only (shallow water on a land continent -> kind change) and repair.
         owner_first.update(|w| {
             w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_SHALLOW_WATER as i32);
-            objects::with_town_fields_mut_in(w, TOWN, |t| t.mValue = 500).unwrap();
+            objects::with_town_fields_mut_in(w, TOWN, |t| t.value = 500).unwrap();
         });
         let before = first.1.load(Ordering::Relaxed);
         drop(
@@ -463,8 +463,8 @@ mod tests {
                 w.areas().sub(SUB_SECTOR).unwrap().is_stale,
                 objects::area_ref_in(w.areas(), w.towns(), AREA_INITIAL).unwrap().tiles.set.size(),
                 objects::area_ref_in(w.areas(), w.towns(), new_handle).unwrap().tiles.set.size(),
-                w.towns().get(TOWN).unwrap().town.mTownID,
-                w.towns().get(TOWN).unwrap().town.mValue,
+                w.towns().get(TOWN).unwrap().town.town_id,
+                w.towns().get(TOWN).unwrap().town.value,
             )),
             (true, 1, 1, 11, 500)
         );
@@ -475,8 +475,8 @@ mod tests {
             owner_second.inspect(|w| (
                 w.areas().sub(SUB_SECTOR).unwrap().is_stale,
                 objects::area_ref_in(w.areas(), w.towns(), AREA_INITIAL).unwrap().tiles.set.size(),
-                w.towns().get(TOWN).unwrap().town.mTownID,
-                w.towns().get(TOWN).unwrap().town.mValue,
+                w.towns().get(TOWN).unwrap().town.town_id,
+                w.towns().get(TOWN).unwrap().town.value,
             )),
             (false, 2, 22, 0)
         );

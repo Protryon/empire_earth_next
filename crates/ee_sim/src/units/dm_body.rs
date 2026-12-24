@@ -7,14 +7,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 /// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 const UNIT_TYPE_WAYPOINT: i64 = ee_data::known::unit::WAYPOINT as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-/// `kUnitCategoryResource`, `kUnitCategoryAmbient`
-const CATEGORY_RESOURCE: i64 = 1;
-const CATEGORY_AMBIENT: i64 = 0;
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
 /// a tile out of a player's sight (`GetVisibility` at most this)
@@ -42,7 +40,7 @@ pub struct Source {
     pub at: (i64, i64),
     pub size: i64,
     pub kind: i64,
-    pub category: i64,
+    pub category: EEUnitCategory,
     pub family: i64,
     pub transient: bool,
     pub scaled: bool,
@@ -109,14 +107,11 @@ struct ImageSource {
 /// until after every image is registered and the world borrow has ended.
 pub fn load_tile(
     world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     version: (u32, u32),
     tile: TileHandle,
     count: u32,
 ) {
-    if file.is_null() {
-        return;
-    }
     let mut fields = ee_base::fs::field_io::FileFieldIo(file);
     for _ in 0..count {
         load(world, &mut fields, version, tile);
@@ -207,7 +202,7 @@ pub fn remembered_built(world: &crate::World, unit: &crate::world::Unit) -> Opti
     if viewer.sees_all() || world.shared.camera.free() {
         return None;
     }
-    let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
+    let tile = world.map()?.tile_at_pos(unit.rts.tile?)?;
     let image = get_doppelganger(world, tile.key()?, unit.key()?, viewer.id().into())?;
     Some(world.doppelganger(image)?.is_built())
 }
@@ -349,7 +344,8 @@ pub fn tile_hidden<H: ImageManager + ?Sized>(
 
 impl Source {
     fn natural(&self) -> bool {
-        matches!(self.category, CATEGORY_RESOURCE | CATEGORY_AMBIENT) || self.family == FAMILY_FISH
+        matches!(self.category, EEUnitCategory::kUnitCategoryResource | EEUnitCategory::kUnitCategoryAmbient)
+            || self.family == FAMILY_FISH
     }
 }
 
@@ -743,15 +739,15 @@ mod multi_world_tests {
         let class_id = ClassId::new(1);
         let mut cls = UnitClass::new();
         // Category 2 is a land building with 1x1 footprint and non-zero scale.
-        cls.fields.mCategory = 2;
-        cls.fields.mUnitType = 43;
-        cls.fields.mTileSize = 1;
-        cls.fields.mScale = 1.0;
+        cls.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+        cls.fields.unit_type = 43;
+        cls.fields.tile_size = 1;
+        cls.fields.scale = 1.0;
         world.unit_classes_mut().insert(class_id, cls);
 
         let mut map = Box::new(Map::new(1.0));
         world.name_map(&mut map);
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.set_player_count(2);
         map.reserve_tiles(1);
         map.reset_grid(4);
@@ -761,26 +757,26 @@ mod multi_world_tests {
         map.tile_by_array_index_mut(idx as usize).unwrap().set_visibility_word(0, 0x0001_0000);
 
         let mut sim_player = Box::new(Player::new());
-        sim_player.rts.mPlayerID = 1;
-        sim_player.rts.mSaveVisMap = true;
+        sim_player.rts.player_id = 1;
+        sim_player.rts.save_vis_map = true;
         let player = world.name_player(&mut sim_player);
         let player_id = PlayerId::new(1).unwrap();
         world.set_player(player_id, sim_player);
 
         let mut u = Box::new(Unit::new(true));
-        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        u.rts.mUnitID = 0x0100_0001;
-        u.rts.mIsValid = true;
-        u.rts.mPlayer = Some(player_id);
-        u.rts.mTile = Some(TilePos::new(0, 0));
-        u.rts.mTileX = 0;
-        u.rts.mTileY = 0;
-        u.unit.mHitPoints = hit_points;
-        u.unit.mUnitClass = Some(class_id);
-        u.complex.mIsBuilt = true;
+        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.unit_id = 0x0100_0001;
+        u.rts.is_valid = true;
+        u.rts.player = Some(player_id);
+        u.rts.tile = Some(TilePos::new(0, 0));
+        u.rts.tile_x = 0;
+        u.rts.tile_y = 0;
+        u.unit.hit_points = hit_points;
+        u.unit.unit_class = Some(class_id);
+        u.complex.is_built = true;
         u.physical_model.scale = 1.0;
-        let (unit_id, unit) = world.units_mut().insert_unit(u, true);
-        world.units_mut().get_mut(unit_id).unwrap().unit.mComplexUnit = Some(unit_id);
+        let (unit_id, unit) = world.units_mut().insert(u, true);
+        world.units_mut().get_mut(unit_id).unwrap().unit.complex_unit = Some(unit_id);
         map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
         world.install_map(map);
 
@@ -797,9 +793,9 @@ mod multi_world_tests {
         let before = owner.update(|world| {
             let stats = world.register_upgrade(crate::world::unit_class_upgrade::UnitClassUpgrade::new(None));
             let unit = world.units_mut().get_mut(h.unit_id).unwrap();
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-            unit.unit.mComplexUnit = None;
-            unit.unit.mStats = Some(stats);
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.unit.complex_unit = None;
+            unit.unit.stats = Some(stats);
             world.units().holders(h.unit_id).unwrap()
         });
         let mut walk = ImageWalk::new(Images::Single {
@@ -835,9 +831,9 @@ mod multi_world_tests {
         let owner: &dyn GameWorld = &cell;
         owner.update(|world| {
             let unit = world.units_mut().get_mut(h.unit_id).unwrap();
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-            unit.unit.mComplexUnit = None;
-            unit.unit.mStats = None;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.unit.complex_unit = None;
+            unit.unit.stats = None;
             let before = world.units().holders(h.unit_id).unwrap();
             let mut walk = ImageWalk::new(Images::Unseen(h.unit));
             assert!(walk.advance(world, PublicationStep::Create).is_none());
@@ -889,9 +885,9 @@ mod multi_world_tests {
         let dop_id = dop_a;
 
         let packed_a =
-            game::Game::for_owner(&owner_a).read(|w| w.doppelganger(dop_id).unwrap().complex.mPackedHitPoints);
+            game::Game::for_owner(&owner_a).read(|w| w.doppelganger(dop_id).unwrap().complex.packed_hit_points);
         let packed_b =
-            game::Game::for_owner(&owner_b).read(|w| w.doppelganger(dop_id).unwrap().complex.mPackedHitPoints);
+            game::Game::for_owner(&owner_b).read(|w| w.doppelganger(dop_id).unwrap().complex.packed_hit_points);
         assert_eq!(packed_a & i32::MAX, 120);
         assert_eq!(packed_b & i32::MAX, 340);
 
@@ -902,7 +898,7 @@ mod multi_world_tests {
         assert!(game::Game::for_owner(&owner_a).read(|w| w.doppelganger(dop_id).is_none()));
         assert!(game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, b.tile, b.unit)));
         assert_eq!(
-            game::Game::for_owner(&owner_b).read(|w| w.doppelganger(dop_id).unwrap().complex.mPackedHitPoints)
+            game::Game::for_owner(&owner_b).read(|w| w.doppelganger(dop_id).unwrap().complex.packed_hit_points)
                 & i32::MAX,
             340
         );

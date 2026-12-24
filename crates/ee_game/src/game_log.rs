@@ -6,11 +6,9 @@
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
 use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::unit_ids::EEUnitCategory;
 pub use ee_sim::world::game_log::Kind;
-use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
 use ee_sim::world::game_log::{GameLog, LogRecord, Schedule, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
-#[cfg(test)]
-use ee_sim::world::game_log::{EE_GAME_LOG_CATEGORY_LAND_CITIZEN, EE_GAME_LOG_CATEGORY_RESOURCE};
 use ee_sim::world::{PlayerView, WorldView};
 
 use std::io::Write;
@@ -118,14 +116,36 @@ fn wide_text(member: P) -> String {
     String::from_utf8_lossy(&crate::gamecpp::preferences::get_text(member, true)).into_owned()
 }
 
-/// The log's file name in local time: "/game-%Y%m%d-%H%M%S.log".
+/// The log's file name in local time, without its ".log": "game-%Y%m%d-%H%M%S".
 pub fn file_name(t: &ee_base::plat_core::time::DateTime) -> String {
-    format!("/game-{:04}{:02}{:02}-{:02}{:02}{:02}.log", t.year, t.month, t.day, t.hour, t.minute, t.second)
+    format!("game-{:04}{:02}{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second)
+}
+
+/// A new file in `dir` (in the game's form) and its path. Where another game took the name in the same second, the
+/// process' number follows it: two games never write to one log.
+fn create(dir: &str, name: &str) -> Result<(String, std::fs::File), String> {
+    let process = std::process::id();
+    let mut path = format!("{dir}/{name}.log");
+    let mut again = 0;
+    loop {
+        let file = native(&path).ok_or_else(|| format!("{path}: not a path"))?;
+        match std::fs::File::create_new(file) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{path}: {e}")),
+        }
+        again += 1;
+        path = if again == 1 {
+            format!("{dir}/{name}-{process}.log")
+        } else {
+            format!("{dir}/{name}-{process}-{again}.log")
+        };
+    }
 }
 
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
 fn wanted() -> Option<String> {
-    let on = gobj::with_settings(|s| s.mGameLog != 0);
+    let on = gobj::with_settings(|s| s.game_log != 0);
     if !on || ee_base::plat_core::sim::SIM_MODE.get() {
         return None;
     }
@@ -195,7 +215,7 @@ fn upgrades(p: &PlayerView, world: &ee_sim::World) -> String {
     let keys: Vec<_> = p
         .player()
         .civilization
-        .mPurchasedUpgrades
+        .purchased_upgrades
         .as_slice()
         .iter()
         .map(|&id| {
@@ -227,14 +247,10 @@ fn open(l: &mut Writer<'_>) {
         let _ = std::fs::create_dir(d);
     }
     let now = ee_base::plat_core::time::local_time();
-    let path = format!("{dir}{}", file_name(&now));
-    let opened = native(&path)
-        .ok_or_else(|| "not a path".to_string())
-        .and_then(|n| std::fs::File::create(n).map_err(|e| e.to_string()));
-    let file = match opened {
-        Ok(f) => f,
+    let (path, file) = match create(&dir, &file_name(&now)) {
+        Ok(made) => made,
         Err(e) => {
-            crate::fixture::host::stderr(&format!("EE-GAME: cannot write the game log {path}: {e}\n"));
+            crate::fixture::host::stderr(&format!("EE-GAME: cannot write the game log {e}\n"));
             return;
         }
     };
@@ -255,8 +271,8 @@ fn write_header(
     l.write(&format!(
         "EE-GAME 0 p0 start map={} size={} difficulty={} players={} seed={} local={}\n",
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
-        o.mMapSize,
-        o.mDifficulty,
+        o.map_size,
+        o.difficulty,
         world.num_players() as u32,
         sim_world.ai_game_seed(),
         world.current_player_index()
@@ -285,7 +301,7 @@ fn write_header(
             let settings = p.player().ai_switches(data.clone());
             let rule = settings.rule(id);
             let name = ee_base::ustring::until_nul(&rule.id);
-            (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.mDifficulty))
+            (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.difficulty))
         } else {
             ("-".to_string(), "-".to_string())
         };
@@ -305,7 +321,7 @@ fn write_header(
             engine
         ));
         if i < EE_GAME_LOG_MAX_PLAYERS {
-            l.state.civ[i] = (narrow(&civ), p.player().civilization.mPurchasedUpgrades.as_slice().to_vec());
+            l.state.civ[i] = (narrow(&civ), p.player().civilization.purchased_upgrades.as_slice().to_vec());
         }
     }
 }
@@ -339,7 +355,7 @@ pub fn count(
     }
     if kind.citizen() {
         c.citizens += 1;
-        if kind.category == EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN {
+        if kind.category == EEUnitCategory::kUnitCategoryNavalCitizen {
             c.boats += 1;
         }
         match goal {
@@ -423,7 +439,7 @@ fn sample(
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {
         let Some(p) = world.in_arena(sim_world).player(i) else { continue };
         let civ = civilization(owner, &p, sim_world);
-        let purchases = p.player().civilization.mPurchasedUpgrades.as_slice();
+        let purchases = p.player().civilization.purchased_upgrades.as_slice();
         if civ != l.state.civ[i].0 || purchases != l.state.civ[i].1 {
             // chosen after the start (the civilization screen opens in the game)
             l.write(&format!("EE-GAME {time} p{i} civ name={civ} upgrades={}\n", upgrades(&p, sim_world)));
@@ -450,12 +466,12 @@ fn sample(
                     }
                     if !kind.citizen() && !kind.building() {
                         if let Some(stats) = u.stats() {
-                            let power = u.hit_points() as f32 * stats.upgrade().fields.mAttack;
+                            let power = u.hit_points() as f32 * stats.upgrade().fields.attack;
                             strength = strength.wrapping_add(ee_sim::units::player::trunc_long(power));
                         }
                     }
                 }
-                let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
+                let tower = u.class().is_some_and(|k| k.unit_class().fields.is_tower);
                 let goal = x.active_goal_id();
                 let goal_kind = x.active_goal().map(|g| g.0);
                 let goal_kind = if goal.is_none() { None } else { goal_kind.or(Some(0xff)) };
@@ -475,9 +491,9 @@ fn sample(
         let value = classes.into_iter().fold(0i32, |total, ((tech, class), n)| {
             total.wrapping_add(n.wrapping_mul(unit_value(p.key(), tech, class, sim_world)))
         });
-        let result = p.player().saved.mGameResult;
-        let s: [i32; 7] = p.player().saved.mResourceCaps;
-        let population: i32 = p.player().saved.mPopulationCount;
+        let result = p.player().saved.game_result;
+        let s: [i32; 7] = p.player().saved.resource_caps;
+        let population: i32 = p.player().saved.population_count;
         let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.log.take(i);
         let g = c.gather;
         l.write(&format!(
@@ -657,8 +673,8 @@ mod tests {
         use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
         let mut first = ee_sim::World::new();
         let mut other = ee_sim::World::new();
-        first.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 123, ..Default::default() });
-        other.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 456, ..Default::default() });
+        first.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 123, ..Default::default() });
+        other.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 456, ..Default::default() });
         let path = std::env::temp_dir().join(format!("ee-chat-{}.log", std::process::id()));
         let file = std::fs::File::create_new(&path).unwrap();
         start(&first.shared.log, file);
@@ -688,7 +704,22 @@ mod tests {
             second: 4,
             ..Default::default()
         };
-        assert_eq!(file_name(&t), "/game-20260309-070504.log");
+        assert_eq!(file_name(&t), "game-20260309-070504");
+    }
+
+    #[test]
+    fn games_of_the_same_second_write_to_logs_of_their_own() {
+        let process = std::process::id();
+        let folder = std::env::temp_dir().join(format!("ee_game_log_{process}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for text in ["one", "two", "three"] {
+            create(folder.to_str().unwrap(), "game-20260309-070504").unwrap().1.write_all(text.as_bytes()).unwrap();
+        }
+        let read = |end: &str| std::fs::read_to_string(folder.join(format!("game-20260309-070504{end}.log"))).unwrap();
+        let logs = [read(""), read(&format!("-{process}")), read(&format!("-{process}-2"))];
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(logs, ["one", "two", "three"]);
+        assert!(create(folder.to_str().unwrap(), "game").is_err(), "without its folder");
     }
 
     #[test]
@@ -700,18 +731,32 @@ mod tests {
     #[test]
     fn counts_by_kind_and_work() {
         let mut c = Counts::default();
-        let citizen = Kind { category: EE_GAME_LOG_CATEGORY_LAND_CITIZEN, land_building: false };
-        let boat = Kind { category: EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN, land_building: false };
-        let house = Kind { category: 2, land_building: true };
-        let tower = Kind { category: 0x1d, land_building: false };
+        let citizen = Kind { category: EEUnitCategory::kUnitCategoryLandCitizen, land_building: false };
+        let boat = Kind { category: EEUnitCategory::kUnitCategoryNavalCitizen, land_building: false };
+        let house = Kind { category: EEUnitCategory::kUnitCategoryBuilding, land_building: true };
+        let tower = Kind { category: EEUnitCategory::kUnitCategoryFortress, land_building: false };
         count(&mut c, citizen, true, false, None, || 0);
         count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 3);
         count(&mut c, boat, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 99);
         count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_BUILD_REPAIR), || 0);
         count(&mut c, house, false, false, None, || 0);
         count(&mut c, tower, true, true, None, || 0);
-        count(&mut c, Kind { category: 4, land_building: false }, true, false, None, || 0);
-        count(&mut c, Kind { category: EE_GAME_LOG_CATEGORY_RESOURCE, land_building: false }, true, false, None, || 0);
+        count(
+            &mut c,
+            Kind { category: EEUnitCategory::kUnitCategoryNaval, land_building: false },
+            true,
+            false,
+            None,
+            || 0,
+        );
+        count(
+            &mut c,
+            Kind { category: EEUnitCategory::kUnitCategoryResource, land_building: false },
+            true,
+            false,
+            None,
+            || 0,
+        );
         assert_eq!(
             c,
             Counts {

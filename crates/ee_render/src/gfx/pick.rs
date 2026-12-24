@@ -10,6 +10,7 @@
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::unit_ids::EEUnitCategory;
 
 /// `kU441C28`: the depth tolerance, in clipping ranges.
 pub const PICK_TOLERANCE: f32 = 3.0;
@@ -30,10 +31,7 @@ pub const TREE_PICK_SCALE: f32 = 0.9;
 pub const RESOURCE_FOOD: u32 = 2;
 pub const RESOURCE_WOOD: u32 = 3;
 pub const RESOURCE_STONE: u32 = 4;
-/// The unit categories, family and types the picker tests (`EEUnitClassIDs.h`).
-pub const CATEGORY_AMBIENT: u32 = 0;
-pub const CATEGORY_LAND_CITIZEN: u32 = 6;
-pub const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
+/// The unit family and types the picker tests (`EEUnitClassIDs.h`).
 pub const FAMILY_AA_BUILDING: u32 = 0x2e;
 pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 
@@ -175,15 +173,15 @@ pub fn choose(
 pub struct EeGfxPickUnit {
     /// `GetComplexUnit() != NULL`
     pub complex: bool,
-    /// `mPlayer == gWorld.mPlayers[0]`
+    /// `player == gWorld.players[0]`
     pub gaia: bool,
     /// its stats' attack is positive (a wild animal that fights)
     pub armed: bool,
-    /// the class's `mIsWall`
+    /// the class's `is_wall`
     pub wall: bool,
     pub hit_points: i32,
     pub family: u32,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub resource_type: u32,
     pub resource_amount: i32,
 }
@@ -221,8 +219,8 @@ pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(E
         result = 3;
     }
     if prefer_resources
-        && u.category != CATEGORY_LAND_CITIZEN
-        && u.category != CATEGORY_NAVAL_CITIZEN
+        && u.category != EEUnitCategory::kUnitCategoryLandCitizen
+        && u.category != EEUnitCategory::kUnitCategoryNavalCitizen
         && u.resource_type >= RESOURCE_FOOD
         && u.resource_type < 7
         && u.resource_amount > 0
@@ -239,7 +237,7 @@ pub struct EeGfxPickAdd {
     pub capacity: u32,
     pub pixel_size: f32,
     pub unit_type: u32,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub projectile: bool,
     /// the class has the role `player_missile`
     pub player_missile: bool,
@@ -252,7 +250,8 @@ pub fn admits(a: &EeGfxPickAdd) -> bool {
     !(!(a.count < a.capacity)
         || !(a.pixel_size >= MIN_PICK_PIXEL_SIZE)
         || a.unit_type == TYPE_PATH_POINT
-        || (!a.free_camera && (a.category == CATEGORY_AMBIENT || (a.projectile && !a.player_missile))))
+        || (!a.free_camera
+            && (a.category == EEUnitCategory::kUnitCategoryAmbient || (a.projectile && !a.player_missile))))
 }
 
 /// `GetIsEntryInView`'s first test: which of the side planes 2..5 (`planes[0..4]`) the model's centre lies below.
@@ -410,7 +409,7 @@ mod tests {
         assert_eq!(view_lod(2), 1);
         let mut a = EeGfxPickAdd { count: 0, capacity: 4, pixel_size: 1.0, ..Default::default() };
         assert!(!admits(&a));
-        a.category = 3;
+        a.category = EEUnitCategory::kUnitCategoryAirplane;
         assert!(admits(&a));
         a.pixel_size = 0.3;
         assert!(!admits(&a));

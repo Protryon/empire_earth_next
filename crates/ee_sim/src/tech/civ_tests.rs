@@ -4,6 +4,7 @@
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
+use crate::unit_ids::EEUnitCategory;
 use ee_base::fs::Error;
 use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::rules::Rules;
@@ -25,14 +26,14 @@ fn load_database(source: CivDatabase, bytes: &[u8]) -> ee_base::fs::Result<()> {
 fn database_install_targets_only_the_supplied_store() {
     let mut destination = super::store::TechStore::default();
     let before = destination.civ.clone();
-    let mut made = EeTechCivEntry { mNameID: 37, mEraNameID: 99, ..Default::default() };
-    made.mFileName[0] = b'a' as _;
+    let mut made = EeTechCivEntry { name_id: 37, era_name_id: 99, ..Default::default() };
+    made.file_name[0] = b'a' as _;
     // (a row without a file is one that a mod took out)
-    let taken_out = EeTechCivEntry { mNameID: 38, mEraNameID: 98, mIndex: 1, ..Default::default() };
+    let taken_out = EeTechCivEntry { name_id: 38, era_name_id: 98, index: 1, ..Default::default() };
     assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes_of(&[made, taken_out])), Ok(()));
     assert!(before.civilizations.is_empty());
     assert_eq!((destination.civ.eras.as_slice(), destination.civ.civilizations.len()), (&[99][..], 1));
-    assert_eq!(destination.civ.civilizations[0].mNameID, 37);
+    assert_eq!(destination.civ.civilizations[0].name_id, 37);
 }
 
 /// Each worker already has a private test world. Save and restore its tables
@@ -68,20 +69,20 @@ fn builder_catalog_outlives_a_reload_and_keeps_its_original_prices() {
     let _fixture = CivFixture::empty();
     with_tables_mut(|tables| {
         tables.eras.push(5);
-        tables.levels.push(vec![EeTechCivLevel { mBonus: 0.5, mValue: 1. }]);
+        tables.levels.push(vec![EeTechCivLevel { bonus: 0.5, value: 1. }]);
     });
     let old = catalog();
     assert!(std::sync::Arc::ptr_eq(&old, &catalog()));
     with_tables_mut(|tables| {
         tables.eras.clear();
-        tables.levels[0][0].mBonus = 0.75;
+        tables.levels[0][0].bonus = 0.75;
     });
     let new = catalog();
     assert!(!std::sync::Arc::ptr_eq(&old, &new));
     assert_eq!(old.eras, [5]);
-    assert_eq!(old.levels[0][0].mBonus, 0.5);
+    assert_eq!(old.levels[0][0].bonus, 0.5);
     assert!(new.eras.is_empty());
-    assert_eq!(new.levels[0][0].mBonus, 0.75);
+    assert_eq!(new.levels[0][0].bonus, 0.75);
 }
 
 #[test]
@@ -98,15 +99,15 @@ fn nested_fixtures_restore_the_outer_civilization_tables() {
 
 fn category(index: i32, set: i32, cost: i32, levels: &[(f32, f32)]) -> EeTechCivCategory {
     let mut c = EeTechCivCategory {
-        mDatabaseID: index + 100,
-        mIndex: index,
-        mUnitSet: set,
-        mCost: cost,
-        mNameID: 9000 + index,
+        database_id: index + 100,
+        index,
+        unit_set: set,
+        cost,
+        name_id: 9000 + index,
         ..Default::default()
     };
     for (k, (v, b)) in levels.iter().enumerate() {
-        c.mLevels[k] = EeTechCivLevel { mValue: *v, mBonus: *b };
+        c.levels[k] = EeTechCivLevel { value: *v, bonus: *b };
     }
     c
 }
@@ -128,22 +129,15 @@ fn name(text: &str) -> [c_char; 100] {
 }
 
 fn power(id: i32, bonus: f32) -> EeTechCivPower {
-    EeTechCivPower {
-        mID: id,
-        mBonus: bonus,
-        mTechnology: 7000 + id,
-        mMiningLimit: 4,
-        mAmount: 12.5,
-        ..Default::default()
-    }
+    EeTechCivPower { id, bonus, technology: 7000 + id, mining_limit: 4, amount: 12.5, ..Default::default() }
 }
 
 /// 23 powers (ids 0x26..0x3c) and three categories (the second with index 0: skipped)
 fn load_standard() {
     use crate::app::unit_sets::{replace_records, DbUnitSet};
     let mut rows = vec![DbUnitSet::default(); 6];
-    rows[5].mID = 5;
-    rows[5].mUnitTypes[..2].copy_from_slice(&[3, 2]);
+    rows[5].id = 5;
+    rows[5].unit_types[..2].copy_from_slice(&[3, 2]);
     replace_records(&rows);
     let powers: Vec<EeTechCivPower> = (0..23).map(|i| power(0x26 + i, 0.25 + i as f32)).collect();
     assert_eq!(load_database(CivDatabase::Powers, &bytes_of(&powers)), Ok(()));
@@ -156,17 +150,17 @@ fn records_keep_the_cpp_sizes() {
     assert_eq!(std::mem::size_of::<EeTechCivCategory>(), 600);
     assert_eq!(std::mem::size_of::<EeTechCivEntry>(), 120);
     assert_eq!(std::mem::size_of::<EeTechCivPower>(), 152);
-    assert_eq!(std::mem::offset_of!(EeTechCivCategory, mLevels), 0x78);
-    assert_eq!(std::mem::offset_of!(EeTechCivEntry, mChecksum), 0x6c);
-    assert_eq!(std::mem::offset_of!(EeTechCivPower, mAmount), 0x84);
-    assert_eq!(std::mem::offset_of!(EeTechCivPower, mUnitType), 0x94);
+    assert_eq!(std::mem::offset_of!(EeTechCivCategory, levels), 0x78);
+    assert_eq!(std::mem::offset_of!(EeTechCivEntry, checksum), 0x6c);
+    assert_eq!(std::mem::offset_of!(EeTechCivPower, amount), 0x84);
+    assert_eq!(std::mem::offset_of!(EeTechCivPower, unit_type), 0x94);
 }
 
 #[test]
 fn reader_reads_nothing_past_the_end() {
     let mut r = Reader::new(&[1, 0, 0, 0, 9]);
     assert_eq!(r.u32(), Ok(1));
-    let mut e = EeTechCivEntry { mIndex: 4, ..Default::default() };
+    let mut e = EeTechCivEntry { index: 4, ..Default::default() };
     assert_eq!(r.record(&mut e), Err(Error::EndOfFile));
     assert_eq!(e, EeTechCivEntry::default());
     assert_eq!(r.u32(), Err(Error::EndOfFile));
@@ -184,13 +178,13 @@ fn load_skips_unindexed_categories_and_appends_the_powers() {
         assert_eq!(t.powers_category, 2);
         let p = t.category(2).unwrap();
         // the last indexed category's ids plus one; the rules' name, set and level value; the C++'s cost
-        assert_eq!((p.mDatabaseID, p.mIndex, p.mNameID, p.mUnitSet, p.mCost), (103, 3, 32850, 102, 77));
+        assert_eq!((p.database_id, p.index, p.name_id, p.unit_set, p.cost), (103, 3, 32850, 102, 77));
         // flaming arrows at level 38: its power's bonus, the rules' level value
-        assert_eq!(t.category_level(2, 38), Some(EeTechCivLevel { mValue: 0.01, mBonus: 0.25 }));
-        assert_eq!(t.category_level(2, 60), Some(EeTechCivLevel { mValue: 0.01, mBonus: 22.25 }));
+        assert_eq!(t.category_level(2, 38), Some(EeTechCivLevel { value: 0.01, bonus: 0.25 }));
+        assert_eq!(t.category_level(2, 60), Some(EeTechCivLevel { value: 0.01, bonus: 22.25 }));
         assert_eq!(t.category_level(2, 1), Some(EeTechCivLevel::default()));
         assert_eq!(t.level_count(0), 60);
-        assert_eq!(t.lookup_level(make_upgrade(0, 2)), Some(EeTechCivLevel { mValue: 0.2, mBonus: 3.0 }));
+        assert_eq!(t.lookup_level(make_upgrade(0, 2)), Some(EeTechCivLevel { value: 0.2, bonus: 3.0 }));
         assert_eq!(t.lookup_level(make_upgrade(0, 61)), Some(EeTechCivLevel::default()));
         assert_eq!(t.lookup_level(make_upgrade(3, 1)), None);
         assert_eq!(t.extra_cost(make_upgrade(1, 1)), 5);
@@ -258,41 +252,41 @@ fn premade_civilizations_sort_by_index_and_match_their_checksums() {
     let _fixture = CivFixture::empty();
     let civs = [
         EeTechCivEntry {
-            mIndex: 3,
-            mFileName: name("Rome"),
-            mChecksum: 0,
-            mNameID: 11,
-            mEraNameID: 501,
+            index: 3,
+            file_name: name("Rome"),
+            checksum: 0,
+            name_id: 11,
+            era_name_id: 501,
             ..Default::default()
         },
         EeTechCivEntry {
-            mIndex: 1,
-            mFileName: name("Greece"),
-            mChecksum: 0,
-            mNameID: 12,
-            mEraNameID: 500,
+            index: 1,
+            file_name: name("Greece"),
+            checksum: 0,
+            name_id: 12,
+            era_name_id: 500,
             ..Default::default()
         },
         EeTechCivEntry {
-            mIndex: 2,
-            mFileName: name("Egypt"),
-            mChecksum: 0,
-            mNameID: 13,
-            mEraNameID: 501,
+            index: 2,
+            file_name: name("Egypt"),
+            checksum: 0,
+            name_id: 13,
+            era_name_id: 501,
             ..Default::default()
         },
     ];
     assert_eq!(load_database(CivDatabase::Premade, &bytes_of(&civs)), Ok(()));
     let snapshot = premade_civilizations();
     with_tables_mut(|t| {
-        assert_eq!(t.civilizations.iter().map(|c| c.mIndex).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(t.civilizations.iter().map(|c| c.index).collect::<Vec<_>>(), vec![1, 2, 3]);
         assert_eq!(t.eras, vec![500, 501]);
-        assert_eq!(t.civilizations_of_type(501).iter().map(|c| c.mNameID).collect::<Vec<_>>(), vec![13, 11]);
+        assert_eq!(t.civilizations_of_type(501).iter().map(|c| c.name_id).collect::<Vec<_>>(), vec![13, 11]);
         // checksum: the count, the characters, the legacy ids
         let upgrades = [make_upgrade(1, 3), make_upgrade(0, 38)];
         let characters: Vec<c_char> = "Ab".bytes().map(|b| b as c_char).collect();
         let sum = 2 + 65 + 98 + ((1 << 6) | 3) + 38;
-        t.civilizations[2].mChecksum = sum;
+        t.civilizations[2].checksum = sum;
         assert_eq!(t.matches_premade(b"Rome", &characters, &upgrades), (true, 11));
         assert_eq!(t.matches_premade(b"Rome", &characters, &upgrades[..1]), (false, 11));
         assert_eq!(t.matches_premade(b"Nowhere", &characters, &upgrades), (false, 0));
@@ -335,13 +329,13 @@ fn powers_by_id() {
     let _fixture = CivFixture::empty();
     load_standard();
     with_tables(|t| {
-        assert_eq!(t.power(0x27).map(|p| p.mTechnology), Some(7039));
+        assert_eq!(t.power(0x27).map(|p| p.technology), Some(7039));
         assert_eq!(t.power(0x25), None);
         assert_eq!(t.power(0x3d), None);
     });
-    with_tables_mut(|t| t.powers[1].mID = 0);
+    with_tables_mut(|t| t.powers[1].id = 0);
     assert_eq!(with_tables(|t| t.power(0x27).copied()), None);
-    assert_eq!(with_tables(|t| t.powers[1].mID), 0);
+    assert_eq!(with_tables(|t| t.powers[1].id), 0);
     let mut w = World::new();
     apply_power(&mut w, 1, 0x27, sim_world);
     assert!(w.log.is_empty());
@@ -404,7 +398,7 @@ impl World {
             class_gather_times: [100, 200, 300, 400, 500, 600, 700],
             class_repair_rate: 7,
             class_area_effect_scale: 4.0,
-            class_category: 5,
+            class_category: EEUnitCategory::kUnitCategoryLand,
         };
         World {
             stats: vec![s; 5],
@@ -541,7 +535,7 @@ fn each_eligible_class_researches_the_power_and_an_empty_row_suppresses_it() {
     assert!(!expected.log.is_empty());
     assert_eq!(h.log, expected.log);
     h.log.clear();
-    with_tables_mut(|t| t.powers[0].mID = 0);
+    with_tables_mut(|t| t.powers[0].id = 0);
     assert!(UpgradePlan::prepare(level).apply(&mut h, 1, sim_world));
     assert!(h.log.is_empty());
 }
@@ -614,7 +608,7 @@ fn share_rules_per_stat() {
     assert_eq!(w.stats[1].up_area_effect, 3.0);
     apply_upgrade_level(&mut w, 9, 1, 0.1, 1, sim_world); // gather slots 5 and 4, not the naval citizens
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
-    w.stats[1].class_category = 22;
+    w.stats[1].class_category = EEUnitCategory::kUnitCategoryNavalCitizen;
     apply_upgrade_level(&mut w, 9, 1, 0.1, 1, sim_world);
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
     apply_upgrade_level(&mut w, 17, 1, 0.1, 1, sim_world); // fishing: only the naval citizens
@@ -777,10 +771,10 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
 fn only_the_premade_filename_selects_a_localized_name() {
     let _fixture = CivFixture::empty();
     let civs = [EeTechCivEntry {
-        mIndex: 1,
-        mFileName: name("Rome"),
-        mChecksum: 2 + 65 + 98 + 3 + 4,
-        mNameID: 44,
+        index: 1,
+        file_name: name("Rome"),
+        checksum: 2 + 65 + 98 + 3 + 4,
+        name_id: 44,
         ..Default::default()
     }];
     with_tables_mut(|t| t.load_premade(&bytes_of(&civs))).unwrap();
@@ -796,19 +790,19 @@ fn only_the_premade_filename_selects_a_localized_name() {
 fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
     let mut world = crate::World::new();
     let civs = [EeTechCivEntry {
-        mIndex: 1,
-        mFileName: name("Ab"),
-        mChecksum: 1 + 65 + 98 + 7,
-        mNameID: 55,
+        index: 1,
+        file_name: name("Ab"),
+        checksum: 1 + 65 + 98 + 7,
+        name_id: 55,
         ..Default::default()
     }];
     let tables = world.tech_mut().civ_mut();
     tables.load_premade(&bytes_of(&civs)).unwrap();
-    let mut category = EeTechCivCategory { mCost: 4, ..Default::default() };
-    category.mLevels[6].mBonus = 0.25;
+    let mut category = EeTechCivCategory { cost: 4, ..Default::default() };
+    category.levels[6].bonus = 0.25;
     tables.add_category(&category);
     let mut player = Box::new(crate::world::Player::new());
-    player.civilization.mAvailablePoints = 25;
+    player.civilization.available_points = 25;
     let handle = Some(world.register_unplaced_player(player));
     let mut rules = RequestRules { game: Some(RequestOptions::default()), editor: false, lobby_custom: true };
     let grant = |world: &crate::World, rules, upgrades: &[u32]| {
@@ -823,9 +817,9 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
     rules.lobby_custom = false;
     assert_eq!(grant(&world, rules, &[7, 7]), Some(0));
     let player = world.player_by_handle_mut(handle).unwrap();
-    assert!(player.civilization.mPurchasedUpgrades.as_slice().is_empty());
-    assert_eq!(player.civilization.mAvailablePoints, 25);
-    player.saved.mCivUpgradesPurchased = true;
+    assert!(player.civilization.purchased_upgrades.as_slice().is_empty());
+    assert_eq!(player.civilization.available_points, 25);
+    player.saved.civ_upgrades_purchased = true;
     assert_eq!(grant(&world, rules, &[8]), None);
     rules.game = Some(RequestOptions { scenario: true, allow_custom: false });
     assert_eq!(grant(&world, rules, &[8]), Some(0));

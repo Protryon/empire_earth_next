@@ -29,7 +29,7 @@ use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Weak};
 
-use ee_base::fs::{FileHandle, FsFile, FsWrite};
+use ee_base::fs::{FsFile, FsWrite, GameFile};
 
 use crate::astar::pm_record::PathRecord;
 
@@ -1826,18 +1826,18 @@ pub trait FileIn {
     fn bytes(&mut self, len: usize) -> Result<Vec<u8>, i32>;
 }
 
-/// A saved game's file ([`FileHandle`]): each typed value as the bytes of its C++ type (the memory and disk
+/// A saved game's file: each typed value as the bytes of its C++ type (the memory and disk
 /// files' typed calls write `sizeof(T)` bytes of the value, as these do); a read answers the file's status.
-pub struct CFile(pub FileHandle);
+pub struct CFile<'f>(pub &'f mut GameFile);
 
-impl CFile {
+impl CFile<'_> {
     fn get<const N: usize>(&mut self) -> Result<[u8; N], i32> {
         let mut b = [0u8; N];
-        self.0.read_bytes(&mut b).map(|_| b).map_err(|e| e.code())
+        FsFile::read_bytes(self.0, &mut b).map(|_| b).map_err(|e| e.code())
     }
 }
 
-impl FileOut for CFile {
+impl FileOut for CFile<'_> {
     fn put(&mut self, item: Item) {
         let _ = match item {
             Item::U32(v) => self.0.write_u32(v),
@@ -1850,7 +1850,7 @@ impl FileOut for CFile {
     }
 }
 
-impl FileIn for CFile {
+impl FileIn for CFile<'_> {
     fn u32(&mut self) -> Result<u32, i32> {
         self.0.read_u32().map_err(|e| e.code())
     }
@@ -1867,7 +1867,7 @@ impl FileIn for CFile {
         self.u32().map(f32::from_bits)
     }
     fn bytes(&mut self, len: usize) -> Result<Vec<u8>, i32> {
-        super::cm_file::read_sized(&mut self.0, len).map_err(|e| e.code())?.ok_or(1)
+        super::cm_file::read_sized(self.0, len).map_err(|e| e.code())?.ok_or(1)
     }
 }
 
@@ -2038,7 +2038,7 @@ impl RequestRecord {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathSavedMachine {
     pub tile: [i32; 2],
-    /// `mType`, `mRevs`, `mNumRuns`, `mSteps`, `mMapWidth`, `mMapHeight`, the storage's `mWidth`, `mHeight`
+    /// `kind`, `mRevs`, `mNumRuns`, `mSteps`, `mMapWidth`, `mMapHeight`, the storage's `mWidth`, `height`
     pub fields: [i32; 8],
     pub check_corners: bool,
     pub found: bool,
@@ -2071,7 +2071,7 @@ pub struct EePathSavedLists {
 pub struct SavedSearch {
     pub unit: u32,
     pub tile: [i32; 2],
-    /// `mPasses`, `mL04`, `mL20`, `mL24`, `mL28`, `mL2C`
+    /// `mPasses`, `mL04`, `l20`, `l24`, `l28`, `l2c`
     pub node: [i32; 6],
     pub m: EePathSavedMachine,
     pub lists: EePathSavedLists,
@@ -2172,10 +2172,10 @@ pub const EE_PATH_MODIFIER_STORM_SNOW: i32 = 10;
 /// A graph search's machine, goal and modifier as the saved game holds them (save 0.278).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathSavedGraph {
-    /// `mTile`'s x, y, `mType`, `mRevs`, `mNumRuns`, `mSteps`, `mSector`, `mNodeCount`, `mCount`
+    /// `tile`'s x, y, `kind`, `mRevs`, `mNumRuns`, `mSteps`, `mSector`, `mNodeCount`, `count`
     pub machine: [i32; 9],
     pub found: bool,
-    /// start x, y, goal x, y, `mPoint38`, `mPoint40`, `mPlayerID`, `mRevLimit`, `mMaxRevs`, `mGoalSector`,
+    /// start x, y, goal x, y, `mPoint38`, `mPoint40`, `player_id`, `mRevLimit`, `mMaxRevs`, `mGoalSector`,
     /// `mStartSector`, `mL70`, the goal unit's id (-1 none), the from and to sub sectors (-1 none)
     pub goal: [i32; 17],
     /// `mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`
@@ -2206,7 +2206,7 @@ pub struct SavedGraph {
     /// -1 none
     pub unit: i32,
     pub request: Option<RequestRecord>,
-    /// `mL04`, tile x, y, `mL20`, `mL24`, `mL28`, `mL2C`, `mPasses`, `mL34`
+    /// `mL04`, tile x, y, `l20`, `l24`, `l28`, `l2c`, `mPasses`, `mL34`
     pub node: [i32; 9],
     pub g: EePathSavedGraph,
     pub storage: Vec<u8>,
@@ -2807,7 +2807,7 @@ pub fn install_standalone(
     mut terrain: super::cm::EeAStarCmRecord,
 ) -> Arc<super::cm::EeAStarCmRecord> {
     assert!(world.path_manager.is_none(), "path manager already installed");
-    let size = world.map().expect("standalone paths require an installed map").rts.mSize as u32;
+    let size = world.map().expect("standalone paths require an installed map").rts.size as u32;
     assert_eq!((terrain.width, terrain.height), (size, size));
     terrain.tables_mut().recording = Some(world.shared.recording.clone());
     let terrain = Arc::new(terrain);
@@ -3784,7 +3784,7 @@ impl QueueOp {
                 if world
                     .units()
                     .get_by_handle(unit)
-                    .is_some_and(|u| u.rts.mUnitID == crate::units::store::EE_UNIT_ID_UNLISTED) =>
+                    .is_some_and(|u| u.rts.unit_id == crate::units::store::EE_UNIT_ID_UNLISTED) =>
             {
                 Self::NoWork
             }
@@ -4033,7 +4033,7 @@ pub(crate) fn restore_pending(
     drop(run_call(
         owner,
         |world| {
-            let unit = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
+            let unit = world.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id);
             Some((PathCall::AddPending { unit, tile }, ()))
         },
         sim_world,
@@ -4333,7 +4333,7 @@ pub enum LoadedPaths {
 }
 
 impl LoadedPaths {
-    pub fn read(part: SavedPart, file: FileHandle) -> Result<Self, i32> {
+    pub fn read(part: SavedPart, file: &mut GameFile) -> Result<Self, i32> {
         Self::decode(part, &mut CFile(file))
     }
 

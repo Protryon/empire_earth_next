@@ -1,10 +1,7 @@
 //! Shared simulation records and reexports used by the game and simulation crates.
 
-#![allow(non_snake_case)]
-
 pub use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 pub use crate::app::storm::EeAppStormFields;
-pub use crate::app::voting::EeAppVoting;
 pub use crate::astar::area::EeAStarAreaRecord;
 pub use crate::astar::area_kinds::{
     EeAStarChokeRecord, EeAStarForestRecord, EeAStarHillRecord, EeAStarPathAreaRecord, EeAStarRectRecord,
@@ -51,22 +48,7 @@ pub use crate::world::unit_fields::{
 pub use crate::units::atc::EeUnitsAtc;
 pub use crate::units::goals::EeUnitsGoalQueue;
 pub use crate::units::group_obj::EeUnitsPlayerGroups;
-pub use crate::units::kinds::{
-    EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_AIR_ANIMAL, EE_CLASS_KIND_AMBIENT, EE_CLASS_KIND_BASIC_CITIZEN,
-    EE_CLASS_KIND_BASIC_PRIEST, EE_CLASS_KIND_BOMB, EE_CLASS_KIND_BUILDING, EE_CLASS_KIND_BUILDING_PRIEST,
-    EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_GATE, EE_CLASS_KIND_HELICOPTER, EE_CLASS_KIND_HELICOPTER_PRIEST,
-    EE_CLASS_KIND_HELICOPTER_TRANSPORT, EE_CLASS_KIND_LAND, EE_CLASS_KIND_LANDABLE, EE_CLASS_KIND_LAND_CITIZEN,
-    EE_CLASS_KIND_LAND_MILITARY_HERO, EE_CLASS_KIND_LAND_PRIEST, EE_CLASS_KIND_LAND_TRANSPORT,
-    EE_CLASS_KIND_MINING_BUILDING, EE_CLASS_KIND_MISSILE, EE_CLASS_KIND_NAVAL, EE_CLASS_KIND_NAVAL_BUILDING,
-    EE_CLASS_KIND_NAVAL_CITIZEN, EE_CLASS_KIND_NAVAL_PRIEST, EE_CLASS_KIND_NAVAL_TRANSPORT,
-    EE_CLASS_KIND_PLANET_SPACESHIP, EE_CLASS_KIND_PROJECTILE, EE_CLASS_KIND_RESOURCE, EE_CLASS_KIND_SEA_ANIMAL,
-    EE_CLASS_KIND_SPACESHIP, EE_CLASS_KIND_SPACE_BUILDING, EE_CLASS_KIND_SPACE_TRANSPORT,
-    EE_CLASS_KIND_SUBMERGED_NAVAL, EE_CLASS_KIND_TORPEDO, EE_CLASS_KIND_TRANSPORT, EE_GOAL_KIND_ATTACK_GROUND,
-    EE_GOAL_KIND_ATTACK_UNIT, EE_GOAL_KIND_BUILD_REPAIR, EE_GOAL_KIND_CAST_CALAMITY, EE_GOAL_KIND_EXPLORE,
-    EE_GOAL_KIND_GATHER, EE_GOAL_KIND_HEAL_UNIT, EE_GOAL_KIND_LOAD_CONTAINER, EE_GOAL_KIND_LOAD_GARRISON,
-    EE_GOAL_KIND_LOAD_TRANSPORT, EE_GOAL_KIND_LOCATION, EE_GOAL_KIND_PATROL, EE_GOAL_KIND_UNLOAD_TRANSPORT,
-    EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_KIND_COMPLEX_UNIT, EE_OBJECT_KIND_UNIT, EE_OBJECT_RTS_UNIT, EE_OBJECT_UNIT,
-};
+pub use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_RTS_UNIT, EE_OBJECT_UNIT};
 pub use crate::units::patrol_group::EeUnitsPatrolGroup;
 pub use crate::units::player::EeUnitsPlayerRefs;
 pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList, EeUnitsPlayerEvents};
@@ -82,23 +64,23 @@ use ee_base::math::types as m;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeRtsWorldFields {
-    /// the players by index (`mNumPlayers` used)
-    pub mPlayers: [Option<crate::ids::PlayerHandle>; 17],
+    /// the players by index (`num_players` used)
+    pub players: [Option<crate::ids::PlayerHandle>; 17],
     /// the installed map's handle (0: none)
-    pub mMap: Option<crate::ids::MapHandle>,
+    pub map: Option<crate::ids::MapHandle>,
     /// 1.0 (EEPWorldHelper's "TheGameSpeed")
-    pub mGameSpeed: f32,
-    pub mCameraYaw: f32,
-    pub mCameraPitch: f32,
-    pub mNumPlayers: u32,
+    pub game_speed: f32,
+    pub camera_yaw: f32,
+    pub camera_pitch: f32,
+    pub num_players: u32,
     /// 800 (EEPWorldHelper's "ThePopulationLimit")
-    pub mPopulationLimit: i32,
+    pub population_limit: i32,
     /// the limit split among the active players (`UpdatePlayerPopulationLimit`)
-    pub mPlayerPopulationLimit: i32,
+    pub player_population_limit: i32,
     /// the camera (`SetCameraTransformation`; the original's +0x1c)
-    pub mTransformation: m::GeTransformation,
+    pub transformation: m::GeTransformation,
     /// the camera's line of sight (the original's +0x5c)
-    pub mLine: m::Ge3DLine,
+    pub line: m::Ge3DLine,
 }
 
 /// `EEWorld`'s plain members, their C++ names and types, in the class's order (ee/EEWorld.h; the original's
@@ -107,66 +89,66 @@ pub struct EeRtsWorldFields {
 #[derive(Clone, Copy, Debug)]
 pub struct EeWorldFields {
     /// Preserve record offsets. The shared World owns the placement lock.
-    pub mReservedGhostLock: usize,
+    pub reserved_ghost_lock: usize,
     /// what ee/EEEffectManager.h calls gEffectManager
-    pub mEffectManager: usize,
+    pub effect_manager: usize,
     /// Preserve record offsets. World owns the live influence table.
-    pub mReservedInfluenceTable: usize,
+    pub reserved_influence_table: usize,
     /// "The Scenario Manager"
-    pub mScenarioManager: Option<crate::ids::ScenarioManagerId>,
-    pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
+    pub scenario_manager: Option<crate::ids::ScenarioManagerId>,
+    pub environment_manager: Option<crate::ids::EnvironmentHandle>,
     /// the saved calamities (its +0xc is the contagion manager)
-    pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
+    pub calamity_helper: Option<crate::ids::CalamityHelperHandle>,
     /// all 1
-    pub mUB30: [i32; 10],
+    pub ub30: [i32; 10],
     /// 2
-    pub mUB58: i32,
+    pub ub58: i32,
     /// Preserve the header offsets after moving both area sequences into World.
-    pub mReservedAreaIds: [u32; 2],
-    pub mSavedGameSpeed: f32,
+    pub reserved_area_ids: [u32; 2],
+    pub saved_game_speed: f32,
     /// "TheTimeOfDay"
-    pub mTimeOfDay: f32,
-    pub mWindYaw: f32,
+    pub time_of_day: f32,
+    pub wind_yaw: f32,
     /// Preserve offsets after moving collision settings into the simulation.
-    pub mReservedCollisionFlags: i32,
-    pub mUB80: i32,
+    pub reserved_collision_flags: i32,
+    pub ub80: i32,
     /// the local player's index
-    pub mCurrentPlayer: i32,
+    pub current_player: i32,
     /// "TheNumberOfWondersToWin" (1)
-    pub mNumberOfWondersToWin: u32,
+    pub number_of_wonders_to_win: u32,
     /// 3
-    pub mMaxPlayers: i32,
-    pub mStartTime: i32,
-    pub mLagStatus: u16,
+    pub max_players: i32,
+    pub start_time: i32,
+    pub lag_status: u16,
     /// "TheVictoryEnabled"
-    pub mVictoryEnabled: bool,
-    pub mGameScreenActive: bool,
-    pub mLoadingSavedGame: bool,
-    pub mClearing: bool,
+    pub victory_enabled: bool,
+    pub game_screen_active: bool,
+    pub loading_saved_game: bool,
+    pub clearing: bool,
     /// "TheCheatCodesAllowed"
-    pub mCheatsEnabled: bool,
+    pub cheats_enabled: bool,
     /// "TheUnitImprovementsAllowed" (true)
-    pub mUnitImprovementsAllowed: bool,
-    pub mShowCollisionSpheres: bool,
+    pub unit_improvements_allowed: bool,
+    pub show_collision_spheres: bool,
     /// true
-    pub mBB9D: bool,
-    pub mReservedSelectionFlag: bool,
+    pub bb9d: bool,
+    pub reserved_selection_flag: bool,
     /// "TheTeamsLocked"
-    pub mTeamsLocked: bool,
+    pub teams_locked: bool,
     /// the wheel/hot-key zoom skip the camera-mode reset
-    pub mInCinematic: bool,
-    pub mUserPaused: bool,
+    pub in_cinematic: bool,
+    pub user_paused: bool,
     /// "UsingCarbon"
-    pub mUsingCarbon: bool,
+    pub using_carbon: bool,
     /// the original's +0x928 (a vector or point: three fldz)
-    pub mU928: m::GeVector,
-    pub mU934: m::GeVector,
-    pub mU940: m::GeTransformation,
+    pub u928: m::GeVector,
+    pub u934: m::GeVector,
+    pub u940: m::GeTransformation,
     /// the sky's directions (the time of day's transformation of the sun's and moon's)
-    pub mMoonDirection: m::GeVector,
-    pub mSunDirection: m::GeVector,
+    pub moon_direction: m::GeVector,
+    pub sun_direction: m::GeVector,
     /// the wind (10 readers each of the original's +0x998/+0x99c/+0x9a0)
-    pub mWindDirection: m::GeVector,
+    pub wind_direction: m::GeVector,
 }
 
 /// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the
@@ -175,70 +157,63 @@ pub struct EeWorldFields {
 #[derive(Clone, Copy, Debug)]
 pub struct EeGameStateFields {
     /// `Create`: new EEMap
-    pub mMap: Option<crate::ids::MapHandle>,
-    pub mScenarioManager: Option<crate::ids::ScenarioManagerId>,
-    pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
-    pub mEffectManager: usize,
-    pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
+    pub map: Option<crate::ids::MapHandle>,
+    pub scenario_manager: Option<crate::ids::ScenarioManagerId>,
+    pub environment_manager: Option<crate::ids::EnvironmentHandle>,
+    pub effect_manager: usize,
+    pub calamity_helper: Option<crate::ids::CalamityHelperHandle>,
     /// `Init`: 1.0
-    pub mZoom: f32,
+    pub zoom: f32,
     /// `Init`: 0.35
-    pub mTimeOfDay: f32,
+    pub time_of_day: f32,
     /// `Init`: 1.0
-    pub mGameSpeed: f32,
-    pub mLocalPlayer: i32,
-    pub mRandomSeed: i32,
-    pub mMajorVersion: i32,
-    pub mMinorVersion: u32,
+    pub game_speed: f32,
+    pub local_player: i32,
+    pub random_seed: i32,
+    pub major_version: i32,
+    pub minor_version: u32,
     /// `Init`: 3; `Create`: 0
-    pub mNumPlayersMade: i32,
-    pub mTownIDCounter: i32,
-    pub mHerdIDCounter: i16,
+    pub num_players_made: i32,
+    pub town_id_counter: i32,
+    pub herd_id_counter: i16,
     /// EEPWorldHelper::Restore copies its signed char byte for byte
-    pub mC4FA: i8,
-    pub mB4FB: bool,
-    pub mIsLoadedGame: bool,
-    pub mInScenarioEditor: bool,
+    pub c4fa: i8,
+    pub b4fb: bool,
+    pub is_loaded_game: bool,
+    pub in_scenario_editor: bool,
     /// `Init`: true
-    pub mTeamsLocked: bool,
+    pub teams_locked: bool,
     /// `Init`: true
-    pub mUnitImprovementsAllowed: bool,
-    pub mUsingCarbon: bool,
-    pub mB501: bool,
-    pub mRevealMap: bool,
+    pub unit_improvements_allowed: bool,
+    pub using_carbon: bool,
+    pub b501: bool,
+    pub reveal_map: bool,
     /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
-    pub mMapCenter: m::Ge3DPoint,
+    pub map_center: m::Ge3DPoint,
 }
 
-/// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
-/// loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
+/// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d without its
+/// votes on edicts): the loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
 /// `NESynchronousServer`; gamecpp session_objs.rs `server_tail`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeServerFields {
-    /// `CastVote`: who voted, by index
-    pub mVoted: [bool; 256],
-    pub mVoteEdict: u16,
-    pub mYesVotes: u16,
-    pub mNoVotes: u16,
-    pub mLagMask: u16,
-    /// `CastVote`: the votes so far
-    pub mNumVotes: u8,
+    pub lag_mask: u16,
     /// the load responses so far (`EEMStartLoadingResponse`); the lobby's Start clears it
-    pub mNumLoadResponses: u8,
+    pub num_load_responses: u8,
     /// 2 when all have loaded, 0 at the start; the lobby's Start sets it
-    pub mLoadState: u8,
+    pub load_state: u8,
     /// `BootPlayer` counts the dropped loaders
-    pub mNumDroppedLoaders: u8,
+    pub num_dropped_loaders: u8,
     /// the last selection id of each player (indexed by player id)
-    pub mFastSelection: [u8; 16],
-    pub mU348: u8,
+    pub fast_selection: [u8; 16],
+    pub u348: u8,
     /// the local player's
-    pub mFastSelectionID: u8,
+    pub fast_selection_id: u8,
     /// some selection messages execute twice when set
-    pub mIsExecutingSelection: bool,
-    pub mIsMigrating: bool,
-    pub mHasLeftGame: bool,
+    pub is_executing_selection: bool,
+    pub is_migrating: bool,
+    pub has_left_game: bool,
 }
 
 /// `EEClient`'s plain members, in the class's order (ee/EEClient.h; the original's +0xe0..+0xfc; the client's
@@ -247,24 +222,24 @@ pub struct EeServerFields {
 #[derive(Clone, Copy, Debug)]
 pub struct EeClientFields {
     /// set once the local player has left
-    pub mHasLeftGame: bool,
+    pub has_left_game: bool,
     /// 0xff
-    pub mUISlotNumber: u8,
+    pub ui_slot_number: u8,
     /// the last selection id of each player (indexed by player id)
-    pub mFastSelection: [u8; 16],
-    pub mUF2: u8,
+    pub fast_selection: [u8; 16],
+    pub uf2: u8,
     /// the local player's
-    pub mFastSelectionID: u8,
+    pub fast_selection_id: u8,
     /// some selection messages execute twice when set
-    pub mIsExecutingSelection: bool,
-    pub mIsMigrating: bool,
+    pub is_executing_selection: bool,
+    pub is_migrating: bool,
     /// true
-    pub mAllowServerMigration: bool,
-    pub mIgnoreConnectionTimeout: bool,
-    pub mIsServerLost: bool,
-    pub mHasLoaded: bool,
-    pub mServerLostAfterLoading: bool,
-    pub mWasBooted: bool,
+    pub allow_server_migration: bool,
+    pub ignore_connection_timeout: bool,
+    pub is_server_lost: bool,
+    pub has_loaded: bool,
+    pub server_lost_after_loading: bool,
+    pub was_booted: bool,
 }
 
 /// `EEEnvironmentManager`'s numeric prefix, in the class's order (ee/EEEnvironmentManager.h; the
@@ -272,24 +247,24 @@ pub struct EeClientFields {
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct EeEnvironmentFields {
-    pub mState: i32,
-    pub mWind: f32,
-    pub mWindTarget: f32,
-    pub mWindRate: f32,
+    pub state: i32,
+    pub wind: f32,
+    pub wind_target: f32,
+    pub wind_rate: f32,
     /// 0.25
-    pub mF40: f32,
+    pub f40: f32,
     /// 0.75
-    pub mF44: f32,
-    pub mNextStep: u32,
+    pub f44: f32,
+    pub next_step: u32,
     /// 3
-    pub mMaxStorms: i32,
-    pub mL50: u32,
+    pub max_storms: i32,
+    pub l50: u32,
     /// 5000
-    pub mInterval: i32,
-    pub mIsEnabled: bool,
+    pub interval: i32,
+    pub is_enabled: bool,
     /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
-    pub mC18: m::GeColor,
-    pub mC24: m::GeColor,
+    pub c18: m::GeColor,
+    pub c24: m::GeColor,
     /// Kept through loading, activation and teardown. Only the preceding
     /// weather values are serialized by the manager's field-wise codec.
     pub environment: std::sync::Arc<crate::world::environment::Environment>,
@@ -299,31 +274,31 @@ impl Default for EeGameStateFields {
     /// All zero (no objects made).
     fn default() -> Self {
         Self {
-            mMap: None,
-            mScenarioManager: None,
-            mEnvironmentManager: None,
-            mEffectManager: 0,
-            mCalamityHelper: None,
-            mZoom: 0.0,
-            mTimeOfDay: 0.0,
-            mGameSpeed: 0.0,
-            mLocalPlayer: 0,
-            mRandomSeed: 0,
-            mMajorVersion: 0,
-            mMinorVersion: 0,
-            mNumPlayersMade: 0,
-            mTownIDCounter: 0,
-            mHerdIDCounter: 0,
-            mC4FA: 0,
-            mB4FB: false,
-            mIsLoadedGame: false,
-            mInScenarioEditor: false,
-            mTeamsLocked: false,
-            mUnitImprovementsAllowed: false,
-            mUsingCarbon: false,
-            mB501: false,
-            mRevealMap: false,
-            mMapCenter: m::Ge3DPoint::default(),
+            map: None,
+            scenario_manager: None,
+            environment_manager: None,
+            effect_manager: 0,
+            calamity_helper: None,
+            zoom: 0.0,
+            time_of_day: 0.0,
+            game_speed: 0.0,
+            local_player: 0,
+            random_seed: 0,
+            major_version: 0,
+            minor_version: 0,
+            num_players_made: 0,
+            town_id_counter: 0,
+            herd_id_counter: 0,
+            c4fa: 0,
+            b4fb: false,
+            is_loaded_game: false,
+            in_scenario_editor: false,
+            teams_locked: false,
+            unit_improvements_allowed: false,
+            using_carbon: false,
+            b501: false,
+            reveal_map: false,
+            map_center: m::Ge3DPoint::default(),
         }
     }
 }
@@ -332,16 +307,16 @@ impl Default for EeRtsWorldFields {
     /// All zero (no players, no map).
     fn default() -> Self {
         Self {
-            mPlayers: [None; 17],
-            mMap: None,
-            mGameSpeed: 0.0,
-            mCameraYaw: 0.0,
-            mCameraPitch: 0.0,
-            mNumPlayers: 0,
-            mPopulationLimit: 0,
-            mPlayerPopulationLimit: 0,
-            mTransformation: m::GeTransformation::default(),
-            mLine: m::Ge3DLine::default(),
+            players: [None; 17],
+            map: None,
+            game_speed: 0.0,
+            camera_yaw: 0.0,
+            camera_pitch: 0.0,
+            num_players: 0,
+            population_limit: 0,
+            player_population_limit: 0,
+            transformation: m::GeTransformation::default(),
+            line: m::Ge3DLine::default(),
         }
     }
 }
@@ -350,44 +325,44 @@ impl Default for EeWorldFields {
     /// All zero (no managers, every flag false).
     fn default() -> Self {
         Self {
-            mReservedGhostLock: 0,
-            mEffectManager: 0,
-            mReservedInfluenceTable: 0,
-            mScenarioManager: None,
-            mEnvironmentManager: None,
-            mCalamityHelper: None,
-            mUB30: [0; 10],
-            mUB58: 0,
-            mReservedAreaIds: [0; 2],
-            mSavedGameSpeed: 0.0,
-            mTimeOfDay: 0.0,
-            mWindYaw: 0.0,
-            mReservedCollisionFlags: 0,
-            mUB80: 0,
-            mCurrentPlayer: 0,
-            mNumberOfWondersToWin: 0,
-            mMaxPlayers: 0,
-            mStartTime: 0,
-            mLagStatus: 0,
-            mVictoryEnabled: false,
-            mGameScreenActive: false,
-            mLoadingSavedGame: false,
-            mClearing: false,
-            mCheatsEnabled: false,
-            mUnitImprovementsAllowed: false,
-            mShowCollisionSpheres: false,
-            mBB9D: false,
-            mReservedSelectionFlag: false,
-            mTeamsLocked: false,
-            mInCinematic: false,
-            mUserPaused: false,
-            mUsingCarbon: false,
-            mU928: m::GeVector::default(),
-            mU934: m::GeVector::default(),
-            mU940: m::GeTransformation::default(),
-            mMoonDirection: m::GeVector::default(),
-            mSunDirection: m::GeVector::default(),
-            mWindDirection: m::GeVector::default(),
+            reserved_ghost_lock: 0,
+            effect_manager: 0,
+            reserved_influence_table: 0,
+            scenario_manager: None,
+            environment_manager: None,
+            calamity_helper: None,
+            ub30: [0; 10],
+            ub58: 0,
+            reserved_area_ids: [0; 2],
+            saved_game_speed: 0.0,
+            time_of_day: 0.0,
+            wind_yaw: 0.0,
+            reserved_collision_flags: 0,
+            ub80: 0,
+            current_player: 0,
+            number_of_wonders_to_win: 0,
+            max_players: 0,
+            start_time: 0,
+            lag_status: 0,
+            victory_enabled: false,
+            game_screen_active: false,
+            loading_saved_game: false,
+            clearing: false,
+            cheats_enabled: false,
+            unit_improvements_allowed: false,
+            show_collision_spheres: false,
+            bb9d: false,
+            reserved_selection_flag: false,
+            teams_locked: false,
+            in_cinematic: false,
+            user_paused: false,
+            using_carbon: false,
+            u928: m::GeVector::default(),
+            u934: m::GeVector::default(),
+            u940: m::GeTransformation::default(),
+            moon_direction: m::GeVector::default(),
+            sun_direction: m::GeVector::default(),
+            wind_direction: m::GeVector::default(),
         }
     }
 }
@@ -399,11 +374,11 @@ mod tests {
     #[test]
     fn the_records_are_plain_c_layouts() {
         // the links first, then the 32-bit members without a gap, in the original's order
-        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, mMap), 17 * std::mem::size_of::<usize>());
-        let first = std::mem::offset_of!(EeWorldFields, mUB30);
-        assert!(std::mem::offset_of!(EeWorldFields, mScenarioManager) < first);
+        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, map), 17 * std::mem::size_of::<usize>());
+        let first = std::mem::offset_of!(EeWorldFields, ub30);
+        assert!(std::mem::offset_of!(EeWorldFields, scenario_manager) < first);
         let l = std::mem::size_of::<i32>();
-        assert_eq!(std::mem::offset_of!(EeWorldFields, mSavedGameSpeed), first + 13 * l);
-        assert_eq!(std::mem::offset_of!(EeWorldFields, mUB58), first + 10 * l);
+        assert_eq!(std::mem::offset_of!(EeWorldFields, saved_game_speed), first + 13 * l);
+        assert_eq!(std::mem::offset_of!(EeWorldFields, ub58), first + 10 * l);
     }
 }

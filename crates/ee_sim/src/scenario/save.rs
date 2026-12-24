@@ -20,83 +20,83 @@ pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: 
     let mut q = Seq::new(s);
     q.string(SavedText::Name);
     q.string(SavedText::Text);
-    q.ulong(&mut f.mDuration);
+    q.ulong(&mut f.duration);
     q.string(SavedText::Message);
     q.string(SavedText::S64);
     q.string(SavedText::S78);
     q.string(SavedText::NewName);
     q.string(SavedText::FileName);
     q.string(SavedText::Description);
-    q.ulong(&mut f.mPlayerAttribute);
-    q.ulong(&mut f.mDiplomacy);
-    q.ulong(&mut f.mMessagePlayer);
-    q.ulong(&mut f.mNewOwner);
-    q.ulong(&mut f.mPlayer);
-    q.ulong(&mut f.mDiplomacyPlayer);
-    q.ulong(&mut f.mMediaAction);
-    q.ulong(&mut f.mULF4);
-    q.ulong(&mut f.mPlayerAction);
+    q.ulong(&mut f.player_attribute);
+    q.ulong(&mut f.diplomacy);
+    q.ulong(&mut f.message_player);
+    q.ulong(&mut f.new_owner);
+    q.ulong(&mut f.player);
+    q.ulong(&mut f.diplomacy_player);
+    q.ulong(&mut f.media_action);
+    q.ulong(&mut f.ulf4);
+    q.ulong(&mut f.player_action);
     // a later player action moves down by 2, then to Victory (0)
-    if f.mPlayerAction >= PlayerAction::ALL.len() as u32 {
-        f.mPlayerAction -= 2;
+    if f.player_action >= PlayerAction::ALL.len() as u32 {
+        f.player_action -= 2;
     }
-    if f.mPlayerAction >= PlayerAction::ALL.len() as u32 {
-        f.mPlayerAction = 0;
+    if f.player_action >= PlayerAction::ALL.len() as u32 {
+        f.player_action = 0;
     }
-    q.ulong(&mut f.mTriggerState);
-    q.ulong(&mut f.mType);
-    q.ulong(&mut f.mObjectAction);
-    q.long(&mut f.mTechnology);
-    q.ulong(&mut f.mPlacedEffect);
-    q.ulong(&mut f.mPlaceArea);
-    q.ulong(&mut f.mPlaceObject);
-    q.ulong(&mut f.mDaylightHour);
-    q.ulong(&mut f.mCycleTime);
-    q.ulong(&mut f.mGameAction);
-    q.ulong(&mut f.mTextObject);
-    q.ulong(&mut f.mAttribute);
-    if q.ok() && major == 0 && minor < 0xcd && f.mAttribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
-        f.mAttribute += 3;
+    q.ulong(&mut f.trigger_state);
+    q.ulong(&mut f.kind);
+    q.ulong(&mut f.object_action);
+    q.long(&mut f.technology);
+    q.ulong(&mut f.placed_effect);
+    q.ulong(&mut f.place_area);
+    q.ulong(&mut f.place_object);
+    q.ulong(&mut f.daylight_hour);
+    q.ulong(&mut f.cycle_time);
+    q.ulong(&mut f.game_action);
+    q.ulong(&mut f.text_object);
+    q.ulong(&mut f.attribute);
+    if q.ok() && major == 0 && minor < 0xcd && f.attribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
+        f.attribute += 3;
     }
-    q.long(&mut f.mAttributePlayer);
-    q.ulong(&mut f.mAttributeUnitType);
-    q.ulong(&mut f.mAttributeUnit);
-    q.ulong(&mut f.mAttributeMode);
-    q.ulong(&mut f.mAttributeAmount);
-    q.ulong(&mut f.mObject);
-    q.ulong(&mut f.mStance);
-    q.ulong(&mut f.mTaskAction);
-    q.ulong(&mut f.mTaskArea);
-    q.ulong(&mut f.mTaskObject);
-    q.ulong(&mut f.mCivPoints);
-    q.ulong(&mut f.mPlayerAttributeMode);
-    q.ulong(&mut f.mPlayerAttributeAmount);
-    q.ulong(&mut f.mLocationArea);
-    q.ulong(&mut f.mLocationObject);
-    q.ulong(&mut f.mTrigger);
-    q.bool(&mut f.mB18D);
-    q.bool(&mut f.mIsClearText);
-    q.bool(&mut f.mUsesLocationArea);
-    q.bool(&mut f.mUsesPercent);
-    q.bool(&mut f.mIsAddTechnology);
-    q.bool(&mut f.mUsesPlaceArea);
-    q.bool(&mut f.mB193);
-    q.ulong(&mut f.mAIAction);
-    q.ulong(&mut f.mTargetArea);
-    q.ulong(&mut f.mAIAttribute);
-    q.bool(&mut f.mIsOn);
-    q.float(&mut f.mFloatValue);
-    q.long(&mut f.mIntValue1);
-    q.long(&mut f.mIntValue2);
+    q.long(&mut f.attribute_player);
+    q.ulong(&mut f.attribute_unit_type);
+    q.ulong(&mut f.attribute_unit);
+    q.ulong(&mut f.attribute_mode);
+    q.ulong(&mut f.attribute_amount);
+    q.ulong(&mut f.object);
+    q.ulong(&mut f.stance);
+    q.ulong(&mut f.task_action);
+    q.ulong(&mut f.task_area);
+    q.ulong(&mut f.task_object);
+    q.ulong(&mut f.civ_points);
+    q.ulong(&mut f.player_attribute_mode);
+    q.ulong(&mut f.player_attribute_amount);
+    q.ulong(&mut f.location_area);
+    q.ulong(&mut f.location_object);
+    q.ulong(&mut f.trigger);
+    q.bool(&mut f.b18d);
+    q.bool(&mut f.is_clear_text);
+    q.bool(&mut f.uses_location_area);
+    q.bool(&mut f.uses_percent);
+    q.bool(&mut f.is_add_technology);
+    q.bool(&mut f.uses_place_area);
+    q.bool(&mut f.b193);
+    q.ulong(&mut f.ai_action);
+    q.ulong(&mut f.target_area);
+    q.ulong(&mut f.ai_attribute);
+    q.bool(&mut f.is_on);
+    q.float(&mut f.float_value);
+    q.long(&mut f.int_value1);
+    q.long(&mut f.int_value2);
     q.list_replace();
-    q.ulong(&mut f.mULD0);
-    q.ulong(&mut f.mTargetObject);
-    q.ulong(&mut f.mAIToggle);
-    q.bool(&mut f.mUsesTargetArea);
-    q.bool(&mut f.mIsAddTarget);
-    q.ulong(&mut f.mID);
-    q.bool(&mut f.mIsAttack);
-    q.bool(&mut f.mUsesFavorites);
+    q.ulong(&mut f.uld0);
+    q.ulong(&mut f.target_object);
+    q.ulong(&mut f.ai_toggle);
+    q.bool(&mut f.uses_target_area);
+    q.bool(&mut f.is_add_target);
+    q.ulong(&mut f.id);
+    q.bool(&mut f.is_attack);
+    q.bool(&mut f.uses_favorites);
     q.r
 }
 
@@ -105,77 +105,77 @@ pub fn effect_save<S: Stream>(s: &mut S, f: &EeScenarioEffectFields, major: u32,
     let mut q = Seq::new(s);
     q.put_string(SavedText::Name);
     q.put_string(SavedText::Text);
-    q.put_ulong(f.mDuration);
+    q.put_ulong(f.duration);
     q.put_string(SavedText::Message);
     q.put_string(SavedText::S64);
     q.put_string(SavedText::S78);
     q.put_string(SavedText::NewName);
     q.put_string(SavedText::FileName);
     q.put_string(SavedText::Description);
-    q.put_ulong(f.mPlayerAttribute);
-    q.put_ulong(f.mDiplomacy);
-    q.put_ulong(f.mMessagePlayer);
-    q.put_ulong(f.mNewOwner);
-    q.put_ulong(f.mPlayer);
-    q.put_ulong(f.mDiplomacyPlayer);
-    q.put_ulong(f.mMediaAction);
-    q.put_ulong(f.mULF4);
-    q.put_ulong(f.mPlayerAction);
-    q.put_ulong(f.mTriggerState);
-    q.put_ulong(f.mType);
-    q.put_ulong(f.mObjectAction);
-    q.put_long(f.mTechnology);
-    q.put_ulong(f.mPlacedEffect);
-    q.put_ulong(f.mPlaceArea);
-    q.put_ulong(f.mPlaceObject);
-    q.put_ulong(f.mDaylightHour);
-    q.put_ulong(f.mCycleTime);
-    q.put_ulong(f.mGameAction);
-    q.put_ulong(f.mTextObject);
-    q.put_ulong(f.mAttribute);
-    q.put_long(f.mAttributePlayer);
-    q.put_ulong(f.mAttributeUnitType);
-    q.put_ulong(f.mAttributeUnit);
-    q.put_ulong(f.mAttributeMode);
-    q.put_ulong(f.mAttributeAmount);
-    q.put_ulong(f.mObject);
-    q.put_ulong(f.mStance);
-    q.put_ulong(f.mTaskAction);
-    q.put_ulong(f.mTaskArea);
-    q.put_ulong(f.mTaskObject);
+    q.put_ulong(f.player_attribute);
+    q.put_ulong(f.diplomacy);
+    q.put_ulong(f.message_player);
+    q.put_ulong(f.new_owner);
+    q.put_ulong(f.player);
+    q.put_ulong(f.diplomacy_player);
+    q.put_ulong(f.media_action);
+    q.put_ulong(f.ulf4);
+    q.put_ulong(f.player_action);
+    q.put_ulong(f.trigger_state);
+    q.put_ulong(f.kind);
+    q.put_ulong(f.object_action);
+    q.put_long(f.technology);
+    q.put_ulong(f.placed_effect);
+    q.put_ulong(f.place_area);
+    q.put_ulong(f.place_object);
+    q.put_ulong(f.daylight_hour);
+    q.put_ulong(f.cycle_time);
+    q.put_ulong(f.game_action);
+    q.put_ulong(f.text_object);
+    q.put_ulong(f.attribute);
+    q.put_long(f.attribute_player);
+    q.put_ulong(f.attribute_unit_type);
+    q.put_ulong(f.attribute_unit);
+    q.put_ulong(f.attribute_mode);
+    q.put_ulong(f.attribute_amount);
+    q.put_ulong(f.object);
+    q.put_ulong(f.stance);
+    q.put_ulong(f.task_action);
+    q.put_ulong(f.task_area);
+    q.put_ulong(f.task_object);
     if from(major, minor, 0x2a) {
-        q.put_ulong(f.mCivPoints);
+        q.put_ulong(f.civ_points);
     }
-    q.put_ulong(f.mPlayerAttributeMode);
-    q.put_ulong(f.mPlayerAttributeAmount);
-    q.put_ulong(f.mLocationArea);
-    q.put_ulong(f.mLocationObject);
-    q.put_ulong(f.mTrigger);
-    q.put_bool(f.mB18D);
-    q.put_bool(f.mIsClearText);
-    q.put_bool(f.mUsesLocationArea);
-    q.put_bool(f.mUsesPercent);
-    q.put_bool(f.mIsAddTechnology);
-    q.put_bool(f.mUsesPlaceArea);
+    q.put_ulong(f.player_attribute_mode);
+    q.put_ulong(f.player_attribute_amount);
+    q.put_ulong(f.location_area);
+    q.put_ulong(f.location_object);
+    q.put_ulong(f.trigger);
+    q.put_bool(f.b18d);
+    q.put_bool(f.is_clear_text);
+    q.put_bool(f.uses_location_area);
+    q.put_bool(f.uses_percent);
+    q.put_bool(f.is_add_technology);
+    q.put_bool(f.uses_place_area);
     if from(major, minor, 0x14) {
-        q.put_bool(f.mB193);
+        q.put_bool(f.b193);
     }
-    q.put_ulong(f.mAIAction);
-    q.put_ulong(f.mTargetArea);
-    q.put_ulong(f.mAIAttribute);
-    q.put_bool(f.mIsOn);
-    q.put_float(f.mFloatValue);
-    q.put_long(f.mIntValue1);
-    q.put_long(f.mIntValue2);
+    q.put_ulong(f.ai_action);
+    q.put_ulong(f.target_area);
+    q.put_ulong(f.ai_attribute);
+    q.put_bool(f.is_on);
+    q.put_float(f.float_value);
+    q.put_long(f.int_value1);
+    q.put_long(f.int_value2);
     q.put_list();
-    q.put_ulong(f.mULD0);
-    q.put_ulong(f.mTargetObject);
-    q.put_ulong(f.mAIToggle);
-    q.put_bool(f.mUsesTargetArea);
-    q.put_bool(f.mIsAddTarget);
-    q.put_ulong(f.mID);
-    q.put_bool(f.mIsAttack);
-    q.put_bool(f.mUsesFavorites);
+    q.put_ulong(f.uld0);
+    q.put_ulong(f.target_object);
+    q.put_ulong(f.ai_toggle);
+    q.put_bool(f.uses_target_area);
+    q.put_bool(f.is_add_target);
+    q.put_ulong(f.id);
+    q.put_bool(f.is_attack);
+    q.put_bool(f.uses_favorites);
     q.r
 }
 
@@ -187,34 +187,34 @@ pub fn condition_load<S: Stream>(s: &mut S, f: &mut EeScenarioConditionFields) -
     q.string(SavedText::Text);
     if q.ok() {
         q.s.load_string(SavedText::ChatText);
-        q.ulong(&mut f.mType);
+        q.ulong(&mut f.kind);
     }
-    q.ulong(&mut f.mObjectIndex);
-    q.ulong(&mut f.mPlayer);
-    q.ulong(&mut f.mAttribute);
-    q.ulong(&mut f.mOperator);
-    q.ulong(&mut f.mAmount);
-    q.ulong(&mut f.mOtherPlayer);
-    q.ulong(&mut f.mOtherAttribute);
-    q.long(&mut f.mTechnology);
-    q.ulong(&mut f.mTrigger);
-    q.bool(&mut f.mIsTriggerOn);
-    q.bool(&mut f.mHasTriggerFired);
-    q.bool(&mut f.mUsesPlayerAttribute);
-    q.ulong(&mut f.mMaxTime);
-    q.ulong(&mut f.mMinTime);
-    q.ulong(&mut f.mHour);
-    q.bool(&mut f.mUsesDifficulty);
-    q.bool(&mut f.mUsesElapsedTime);
-    q.bool(&mut f.mUsesHour);
-    q.ulong(&mut f.mDifficulty);
+    q.ulong(&mut f.object_index);
+    q.ulong(&mut f.player);
+    q.ulong(&mut f.attribute);
+    q.ulong(&mut f.operator);
+    q.ulong(&mut f.amount);
+    q.ulong(&mut f.other_player);
+    q.ulong(&mut f.other_attribute);
+    q.long(&mut f.technology);
+    q.ulong(&mut f.trigger);
+    q.bool(&mut f.is_trigger_on);
+    q.bool(&mut f.has_trigger_fired);
+    q.bool(&mut f.uses_player_attribute);
+    q.ulong(&mut f.max_time);
+    q.ulong(&mut f.min_time);
+    q.ulong(&mut f.hour);
+    q.bool(&mut f.uses_difficulty);
+    q.bool(&mut f.uses_elapsed_time);
+    q.bool(&mut f.uses_hour);
+    q.ulong(&mut f.difficulty);
     if q.ok() {
-        q.ulong(&mut f.mDiplomacy);
-        if f.mDiplomacy >= 2 {
-            f.mDiplomacy = 1;
+        q.ulong(&mut f.diplomacy);
+        if f.diplomacy >= 2 {
+            f.diplomacy = 1;
         }
     }
-    q.ulong(&mut f.mID);
+    q.ulong(&mut f.id);
     q.r
 }
 
@@ -224,28 +224,28 @@ pub fn condition_save<S: Stream>(s: &mut S, f: &EeScenarioConditionFields) -> i3
     q.put_string(SavedText::Name);
     q.put_string(SavedText::Text);
     q.put_string(SavedText::ChatText);
-    q.put_ulong(f.mType);
-    q.put_ulong(f.mObjectIndex);
-    q.put_ulong(f.mPlayer);
-    q.put_ulong(f.mAttribute);
-    q.put_ulong(f.mOperator);
-    q.put_ulong(f.mAmount);
-    q.put_ulong(f.mOtherPlayer);
-    q.put_ulong(f.mOtherAttribute);
-    q.put_long(f.mTechnology);
-    q.put_ulong(f.mTrigger);
-    q.put_bool(f.mIsTriggerOn);
-    q.put_bool(f.mHasTriggerFired);
-    q.put_bool(f.mUsesPlayerAttribute);
-    q.put_ulong(f.mMaxTime);
-    q.put_ulong(f.mMinTime);
-    q.put_ulong(f.mHour);
-    q.put_bool(f.mUsesDifficulty);
-    q.put_bool(f.mUsesElapsedTime);
-    q.put_bool(f.mUsesHour);
-    q.put_ulong(f.mDifficulty);
-    q.put_ulong(f.mDiplomacy);
-    q.put_ulong(f.mID);
+    q.put_ulong(f.kind);
+    q.put_ulong(f.object_index);
+    q.put_ulong(f.player);
+    q.put_ulong(f.attribute);
+    q.put_ulong(f.operator);
+    q.put_ulong(f.amount);
+    q.put_ulong(f.other_player);
+    q.put_ulong(f.other_attribute);
+    q.put_long(f.technology);
+    q.put_ulong(f.trigger);
+    q.put_bool(f.is_trigger_on);
+    q.put_bool(f.has_trigger_fired);
+    q.put_bool(f.uses_player_attribute);
+    q.put_ulong(f.max_time);
+    q.put_ulong(f.min_time);
+    q.put_ulong(f.hour);
+    q.put_bool(f.uses_difficulty);
+    q.put_bool(f.uses_elapsed_time);
+    q.put_bool(f.uses_hour);
+    q.put_ulong(f.difficulty);
+    q.put_ulong(f.diplomacy);
+    q.put_ulong(f.id);
     q.r
 }
 
@@ -268,38 +268,38 @@ pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: 
             i += 1;
         }
     }
-    q.bool(&mut f.mIsSelectOnMap);
-    q.ulong(&mut f.mOwner);
-    q.ulong(&mut f.mFamily);
-    q.ulong(&mut f.mClass);
+    q.bool(&mut f.is_select_on_map);
+    q.ulong(&mut f.owner);
+    q.ulong(&mut f.family);
+    q.ulong(&mut f.class);
     if minor >= 0x2a {
-        q.ulong(&mut f.mParent);
+        q.ulong(&mut f.parent);
     }
-    q.ulong(&mut f.mMinCount);
-    q.ulong(&mut f.mMaxCount);
-    q.bool(&mut f.mIsDynamic);
-    q.ulong(&mut f.mInAreaCheck);
-    q.ulong(&mut f.mNearCheck);
-    q.ulong(&mut f.mHasAttributeCheck);
-    q.ulong(&mut f.mVisibleByCheck);
-    q.ulong(&mut f.mHasStateCheck);
-    q.ulong(&mut f.mSelectedByCheck);
-    q.ulong(&mut f.mArea);
-    q.ulong(&mut f.mNearMode);
-    q.ulong(&mut f.mNearObject);
-    q.ulong(&mut f.mAttribute);
-    if q.ok() && major == 0 && minor < 0xcd && f.mAttribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
-        f.mAttribute += 3;
+    q.ulong(&mut f.min_count);
+    q.ulong(&mut f.max_count);
+    q.bool(&mut f.is_dynamic);
+    q.ulong(&mut f.in_area_check);
+    q.ulong(&mut f.near_check);
+    q.ulong(&mut f.has_attribute_check);
+    q.ulong(&mut f.visible_by_check);
+    q.ulong(&mut f.has_state_check);
+    q.ulong(&mut f.selected_by_check);
+    q.ulong(&mut f.area);
+    q.ulong(&mut f.near_mode);
+    q.ulong(&mut f.near_object);
+    q.ulong(&mut f.attribute);
+    if q.ok() && major == 0 && minor < 0xcd && f.attribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
+        f.attribute += 3;
     }
-    q.ulong(&mut f.mAttributeMin);
-    q.ulong(&mut f.mAttributeMax);
-    q.ulong(&mut f.mVisibleByPlayer);
-    q.ulong(&mut f.mState);
-    q.ulong(&mut f.mSelectedByPlayer);
+    q.ulong(&mut f.attribute_min);
+    q.ulong(&mut f.attribute_max);
+    q.ulong(&mut f.visible_by_player);
+    q.ulong(&mut f.state);
+    q.ulong(&mut f.selected_by_player);
     if minor >= 0x15 {
-        q.bool(&mut f.mIsAttributePercent);
+        q.bool(&mut f.is_attribute_percent);
     }
-    q.ulong(&mut f.mL64);
+    q.ulong(&mut f.l64);
     q.r
 }
 
@@ -308,35 +308,35 @@ pub fn object_save<S: Stream>(s: &mut S, f: &EeScenarioObjectFields, minor: u32)
     let mut q = Seq::new(s);
     q.put_string(SavedText::Name);
     q.put_list();
-    q.put_bool(f.mIsSelectOnMap);
-    q.put_ulong(f.mOwner);
-    q.put_ulong(f.mFamily);
-    q.put_ulong(f.mClass);
+    q.put_bool(f.is_select_on_map);
+    q.put_ulong(f.owner);
+    q.put_ulong(f.family);
+    q.put_ulong(f.class);
     if minor >= 0x2a {
-        q.put_ulong(f.mParent);
+        q.put_ulong(f.parent);
     }
-    q.put_ulong(f.mMinCount);
-    q.put_ulong(f.mMaxCount);
-    q.put_bool(f.mIsDynamic);
-    q.put_ulong(f.mInAreaCheck);
-    q.put_ulong(f.mNearCheck);
-    q.put_ulong(f.mHasAttributeCheck);
-    q.put_ulong(f.mVisibleByCheck);
-    q.put_ulong(f.mHasStateCheck);
-    q.put_ulong(f.mSelectedByCheck);
-    q.put_ulong(f.mArea);
-    q.put_ulong(f.mNearMode);
-    q.put_ulong(f.mNearObject);
-    q.put_ulong(f.mAttribute);
-    q.put_ulong(f.mAttributeMin);
-    q.put_ulong(f.mAttributeMax);
-    q.put_ulong(f.mVisibleByPlayer);
-    q.put_ulong(f.mState);
-    q.put_ulong(f.mSelectedByPlayer);
+    q.put_ulong(f.min_count);
+    q.put_ulong(f.max_count);
+    q.put_bool(f.is_dynamic);
+    q.put_ulong(f.in_area_check);
+    q.put_ulong(f.near_check);
+    q.put_ulong(f.has_attribute_check);
+    q.put_ulong(f.visible_by_check);
+    q.put_ulong(f.has_state_check);
+    q.put_ulong(f.selected_by_check);
+    q.put_ulong(f.area);
+    q.put_ulong(f.near_mode);
+    q.put_ulong(f.near_object);
+    q.put_ulong(f.attribute);
+    q.put_ulong(f.attribute_min);
+    q.put_ulong(f.attribute_max);
+    q.put_ulong(f.visible_by_player);
+    q.put_ulong(f.state);
+    q.put_ulong(f.selected_by_player);
     if minor >= 0x15 {
-        q.put_bool(f.mIsAttributePercent);
+        q.put_bool(f.is_attribute_percent);
     }
-    q.put_ulong(f.mL64);
+    q.put_ulong(f.l64);
     q.r
 }
 
@@ -352,13 +352,13 @@ pub fn trigger_load<S: Stream>(s: &mut S, f: &mut EeScenarioTriggerFields) -> i3
     let mut q = Seq::new(s);
     q.string(SavedText::Name);
     q.string(SavedText::Text);
-    q.bool(&mut f.mIsOn);
-    q.bool(&mut f.mIsLooping);
-    q.bool(&mut f.mHasFired);
-    q.bool(&mut f.mIsInCinematic);
-    q.ulong(&mut f.mConditionDuration);
-    q.ulong(&mut f.mConditionStartTime);
-    q.ulong(&mut f.mID);
+    q.bool(&mut f.is_on);
+    q.bool(&mut f.is_looping);
+    q.bool(&mut f.has_fired);
+    q.bool(&mut f.is_in_cinematic);
+    q.ulong(&mut f.condition_duration);
+    q.ulong(&mut f.condition_start_time);
+    q.ulong(&mut f.id);
     q.ulong(&mut count);
     if !q.ok() {
         return q.r;
@@ -416,13 +416,13 @@ pub fn trigger_save<S: Stream>(
     let mut q = Seq::new(s);
     q.put_string(SavedText::Name);
     q.put_string(SavedText::Text);
-    q.put_bool(f.mIsOn);
-    q.put_bool(f.mIsLooping);
-    q.put_bool(f.mHasFired);
-    q.put_bool(f.mIsInCinematic);
-    q.put_ulong(f.mConditionDuration);
-    q.put_ulong(f.mConditionStartTime);
-    q.put_ulong(f.mID);
+    q.put_bool(f.is_on);
+    q.put_bool(f.is_looping);
+    q.put_bool(f.has_fired);
+    q.put_bool(f.is_in_cinematic);
+    q.put_ulong(f.condition_duration);
+    q.put_ulong(f.condition_start_time);
+    q.put_ulong(f.id);
     q.put_ulong(conditions.len() as u32);
     for e in conditions {
         q.put_bool(e.first != 0);
@@ -705,15 +705,15 @@ mod tests {
 
     fn effect_sample() -> EeScenarioEffectFields {
         let mut f = effect_defaults();
-        f.mType = 5;
-        f.mPlayerAction = 3;
-        f.mTechnology = -2;
-        f.mFloatValue = 1.25;
-        f.mIntValue1 = -7;
-        f.mAttribute = 20;
-        f.mID = 0x1234;
-        f.mB193 = true;
-        f.mUsesFavorites = true;
+        f.kind = 5;
+        f.player_action = 3;
+        f.technology = -2;
+        f.float_value = 1.25;
+        f.int_value1 = -7;
+        f.attribute = 20;
+        f.id = 0x1234;
+        f.b193 = true;
+        f.uses_favorites = true;
         f
     }
 
@@ -749,23 +749,23 @@ mod tests {
         assert_eq!(full.data.len() - b.data.len(), 5);
         // an old file's attribute after Construction Complete moves up 3; the player action 13 down 2
         let mut g = f;
-        g.mPlayerAction = 13;
+        g.player_action = 13;
         let mut c = Bytes::default();
         effect_save(&mut c, &g, 1, 0);
         let mut r = Bytes::over(c.data.clone());
         let mut h = effect_defaults();
         assert_eq!(effect_load(&mut r, &mut h, 0, 0xcc), 0);
-        assert_eq!((h.mAttribute, h.mPlayerAction), (23, 11));
+        assert_eq!((h.attribute, h.player_action), (23, 11));
         let mut r = Bytes::over(c.data.clone());
         let mut h = effect_defaults();
         effect_load(&mut r, &mut h, 1, 0);
-        assert_eq!((h.mAttribute, h.mPlayerAction), (20, 11));
+        assert_eq!((h.attribute, h.player_action), (20, 11));
     }
 
     #[test]
     fn a_short_effect_stops_at_its_first_error_but_fixes_the_player_action() {
         let mut g = effect_sample();
-        g.mPlayerAction = 50;
+        g.player_action = 50;
         let mut c = Bytes::default();
         effect_save(&mut c, &g, 0, 0x100);
         // cut inside the trigger state, after the player action
@@ -773,18 +773,18 @@ mod tests {
         let mut r = Bytes::over(c.data[..cut + 2].to_vec());
         let mut h = effect_defaults();
         assert_eq!(effect_load(&mut r, &mut h, 0, 0x100), 9);
-        assert_eq!(h.mPlayerAction, 0);
-        assert_eq!(h.mTriggerState, effect_defaults().mTriggerState);
-        assert_eq!(h.mID, 0);
+        assert_eq!(h.player_action, 0);
+        assert_eq!(h.trigger_state, effect_defaults().trigger_state);
+        assert_eq!(h.id, 0);
     }
 
     #[test]
     fn a_condition_round_trips_and_clamps_its_diplomacy() {
         let mut f = condition_defaults();
-        f.mTechnology = -3;
-        f.mDiplomacy = 5;
-        f.mUsesHour = true;
-        f.mID = 77;
+        f.technology = -3;
+        f.diplomacy = 5;
+        f.uses_hour = true;
+        f.id = 77;
         let mut b = Bytes::default();
         b.set_strings([(SavedText::Name, b"a"), (SavedText::Text, b"bb"), (SavedText::ChatText, b"chat")]);
         assert_eq!(condition_save(&mut b, &f), 0);
@@ -792,7 +792,7 @@ mod tests {
         let mut r = Bytes::over(b.data.clone());
         let mut g = condition_defaults();
         assert_eq!(condition_load(&mut r, &mut g), 0);
-        f.mDiplomacy = 1;
+        f.diplomacy = 1;
         assert_eq!(g, f);
         assert_eq!(r.strings, b.strings);
     }
@@ -800,10 +800,10 @@ mod tests {
     #[test]
     fn an_object_appends_its_units_and_round_trips_by_version() {
         let mut f = object_defaults();
-        f.mParent = 3;
-        f.mAttribute = 17;
-        f.mIsAttributePercent = true;
-        f.mL64 = 9;
+        f.parent = 3;
+        f.attribute = 17;
+        f.is_attribute_percent = true;
+        f.l64 = 9;
         let mut b = Bytes::default();
         b.set_strings([(SavedText::Name, b"obj")]);
         b.ids = vec![11, 12];
@@ -822,17 +822,17 @@ mod tests {
         let mut r = Bytes::over(old.data.clone());
         let mut g = object_defaults();
         assert_eq!(object_load(&mut r, &mut g, 0, 0x14), 0);
-        assert_eq!((g.mParent, g.mAttribute, g.mIsAttributePercent), (0, 20, false));
+        assert_eq!((g.parent, g.attribute, g.is_attribute_percent), (0, 20, false));
     }
 
     #[test]
     fn a_trigger_round_trips_its_entries_and_maps_none_to_0() {
         let f = EeScenarioTriggerFields {
-            mConditionDuration: 5,
-            mConditionStartTime: 9,
-            mID: 3,
-            mIsOn: true,
-            mIsInCinematic: true,
+            condition_duration: 5,
+            condition_start_time: 9,
+            id: 3,
+            is_on: true,
+            is_in_cinematic: true,
             ..Default::default()
         };
         let mut b = Bytes::default();
@@ -980,7 +980,7 @@ mod tests {
             let mut w = MemWriter { mem: &mut mem, sound: b"" };
             assert_eq!(media_strings(&mut w, true), 0);
         }
-        // minor >= 0x14: mIsMovingCamera (bool), mStartX (f32), mStartY (f32), mShowDebugIDs (bool)
+        // minor >= 0x14: is_moving_camera (bool), start_x (f32), start_y (f32), show_debug_ids (bool)
         assert_eq!(mem.write_bytes(&[0]).code(), 0);
         write_u32(&mut mem, 0);
         write_u32(&mut mem, 0);

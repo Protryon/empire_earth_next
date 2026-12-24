@@ -37,24 +37,23 @@ pub enum StormKind {
 const MAXIMUM_STAY: f32 = 45000.0;
 
 /// The storm's plain members (names and order the C++ class's).
-#[allow(non_snake_case)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppStormFields {
     /// = 1; clamped to [0, 2]
-    pub mTargetIntensity: f32,
+    pub target_intensity: f32,
     /// = 1; the weather effect's intensity follows it
-    pub mIntensity: f32,
+    pub intensity: f32,
     /// = 0.02: the fade's relative step
-    pub mStep: f32,
+    pub step: f32,
     /// the kind (1..4)
-    pub mType: i32,
+    pub kind: i32,
     /// = 1; the step's state (2 routing, 3 moving, 4 pausing, 5 dying, 6 over, 7 lingering, 8 to route again)
-    pub mState: i32,
-    pub mNextMoveTime: u32,
+    pub state: i32,
+    pub next_move_time: u32,
     /// = -1
-    pub mEndTime: u32,
+    pub end_time: u32,
     /// a hurricane or a blizzard
-    pub mIsSevere: bool,
+    pub is_severe: bool,
 }
 
 #[path = "storm_state.rs"]
@@ -81,14 +80,14 @@ pub fn type_name(kind: i32) -> &'static CStr {
 /// The constructor's members for a kind (a known kind then begins).
 pub fn new_fields(kind: i32) -> EeAppStormFields {
     EeAppStormFields {
-        mTargetIntensity: 1.0,
-        mIntensity: 1.0,
-        mStep: 0.02,
-        mType: kind,
-        mState: 1,
-        mNextMoveTime: 0,
-        mEndTime: 0xffff_ffff,
-        mIsSevere: kind == STORM_HURRICANE || kind == STORM_BLIZZARD,
+        target_intensity: 1.0,
+        intensity: 1.0,
+        step: 0.02,
+        kind,
+        state: 1,
+        next_move_time: 0,
+        end_time: 0xffff_ffff,
+        is_severe: kind == STORM_HURRICANE || kind == STORM_BLIZZARD,
     }
 }
 
@@ -104,28 +103,28 @@ pub fn set_target_intensity(s: &mut EeAppStormFields, intensity: f32) {
     } else {
         2.0
     };
-    s.mTargetIntensity = v;
+    s.target_intensity = v;
 }
 
 /// `Grow`: one step up toward the target (from nothing straight to 0.15).
 pub fn grow(s: &mut EeAppStormFields) {
-    let mut v = (if s.mIntensity != 0.0 { s.mStep * s.mIntensity } else { 0.15 }) + s.mIntensity;
-    if v > s.mTargetIntensity {
-        v = s.mTargetIntensity;
+    let mut v = (if s.intensity != 0.0 { s.step * s.intensity } else { 0.15 }) + s.intensity;
+    if v > s.target_intensity {
+        v = s.target_intensity;
     }
-    s.mIntensity = v;
+    s.intensity = v;
 }
 
 /// `Shrink`: one step down toward the target, nothing at 0.005 or below.
 pub fn shrink(s: &mut EeAppStormFields) {
-    let mut v = s.mIntensity - s.mStep * s.mIntensity;
-    if v < s.mTargetIntensity {
-        v = s.mTargetIntensity;
+    let mut v = s.intensity - s.step * s.intensity;
+    if v < s.target_intensity {
+        v = s.target_intensity;
     }
     if v <= 0.005 {
         v = 0.0;
     }
-    s.mIntensity = v;
+    s.intensity = v;
 }
 
 /// The AI's tile kinds (ee/EEAIKindIDs.h) the planners price.

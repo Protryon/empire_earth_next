@@ -1,0 +1,7 @@
+study,base,policy,method,maps,pairs,mean,median_map,median_pair,above,below,positive,negative,low,high
+follow,home,nearhand,normal,8,32,4424.8438,1889.125,4830.0,5,2,17,11,1329.3214,6145.9643
+follow,home,nearhand,victims,8,32,4182.6562,1314.125,3780.0,5,2,18,10,1011.4643,5953.1071
+follow,home,nearhand,flow_half,8,32,3311.3906,636.9375,1977.75,5,2,18,10,585.8571,4676.4464
+follow,home,nearhand,flow_free,8,32,2197.9375,-188.875,0.0,3,4,15,13,-157.6071,3206.9286
+follow,home,nearhand,stock_half,8,32,3288.5469,617.875,1942.75,5,2,18,10,466.2857,4726.9643
+follow,home,nearhand,stock_free,8,32,2152.25,-144.5,0.0,3,4,15,13,-396.75,3307.9643

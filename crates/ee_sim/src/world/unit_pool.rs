@@ -64,7 +64,7 @@ impl PoolCheckpoint {
         }
         for (_, entry) in units.entries().filter(|(_, e)| e.pooled) {
             let slot = entry.pool_slot.map(|(chunk, index)| chunk as u32 * saved.size + index as u32);
-            let id = SavedUnitId::new(entry.unit.rts.mUnitID);
+            let id = SavedUnitId::new(entry.unit.rts.unit_id);
             if !entry.unit.is_complex_alloc() || saved.owners.insert(id, slot).is_some() {
                 return Err("invalid pooled unit identity");
             }
@@ -199,7 +199,7 @@ impl PoolCheckpoint {
         units.contact_loc_pool = pool;
         units.heap_complex_units = self.heap;
         for entry in units.arena.values_mut() {
-            let slot = self.owners.get(&SavedUnitId::new(entry.unit.rts.mUnitID));
+            let slot = self.owners.get(&SavedUnitId::new(entry.unit.rts.unit_id));
             entry.pooled = slot.is_some();
             entry.pool_slot = slot.copied().flatten().map(|n| ((n / self.size) as usize, (n % self.size) as usize));
         }

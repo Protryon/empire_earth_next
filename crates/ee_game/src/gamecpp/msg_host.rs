@@ -6,20 +6,22 @@ use ee_sim::netmsg::batch::{FastSelection, SelectionStep};
 use ee_sim::netmsg::bodies::*;
 
 use super::message::*;
-use super::P;
+use crate::lle::nemsg::NetMessage;
 
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
 fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
     if super::net::global().is_server() {
-        super::session_objs::with_current_server(|t| edit(t.mFastSelectionID, &mut t.mFastSelection))
+        super::session_objs::with_current_server(|t| edit(t.fast_selection_id, &mut t.fast_selection))
     } else {
-        super::session_objs::with_current_client(|t| edit(t.mFastSelectionID, &mut t.mFastSelection))
+        super::session_objs::with_current_client(|t| edit(t.fast_selection_id, &mut t.fast_selection))
     }
 }
 
 pub struct Network<'a> {
     pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) shared: &'a ee_sim::world::game_hooks::SharedWorld,
+    /// The message that runs.
+    pub(super) message: &'a NetMessage,
 }
 impl MsgHost for Network<'_> {
     type Server = Option<super::session_objs::SessionId>;
@@ -41,8 +43,8 @@ impl MsgHost for Network<'_> {
 
     fn executing_selection(&mut self) -> bool {
         let comms = super::net::global();
-        (comms.is_client() && super::session_objs::with_current_client(|t| t.mIsExecutingSelection))
-            || (comms.is_server() && super::session_objs::with_current_server(|t| t.mIsExecutingSelection))
+        (comms.is_client() && super::session_objs::with_current_client(|t| t.is_executing_selection))
+            || (comms.is_server() && super::session_objs::with_current_server(|t| t.is_executing_selection))
     }
     fn is_server(&mut self) -> bool {
         super::net::global().is_server()
@@ -51,16 +53,16 @@ impl MsgHost for Network<'_> {
         super::message::COLLISION_SPHERE_MODE
     }
     fn loaded_humans(&mut self) -> i16 {
-        i16::from(self.humans()) - i16::from(super::session_objs::with_current_server(|t| t.mNumDroppedLoaders))
+        i16::from(self.humans()) - i16::from(super::session_objs::with_current_server(|t| t.num_dropped_loaders))
     }
     fn load_responses(&mut self) -> u8 {
-        super::session_objs::with_current_server(|t| t.mNumLoadResponses)
+        super::session_objs::with_current_server(|t| t.num_load_responses)
     }
     fn humans(&mut self) -> u8 {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
     }
-    fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world)
+    fn sender(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(self.message)), sim_world)
     }
     fn player(&mut self, index: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         crate::gamecpp::records::player_in(sim_world, index as usize)
@@ -69,7 +71,7 @@ impl MsgHost for Network<'_> {
         crate::gamecpp::map::local(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
-        super::records::try_with_player(player, |p| p.objects.mActiveGroup, sim_world)?
+        super::records::try_with_player(player, |p| p.objects.active_group, sim_world)?
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -77,19 +79,19 @@ impl MsgHost for Network<'_> {
     fn sound(&mut self, sound: MessageSound) {
         msg_sound(sound);
     }
-    fn game_message(&mut self, message: u64, body: GameMessage, sim_world: &mut ee_sim::World) {
-        msg_body(self.owner, body, message as P, self.shared, sim_world);
+    fn game_message(&mut self, body: GameMessage, sim_world: &mut ee_sim::World) {
+        msg_body(self.owner, body, self.message, self.shared, sim_world);
     }
     fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut ee_sim::World) {
         msg_player_act(self.owner, command, player, sim_world);
     }
-    fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
-        msg_world_act(message as P, command, self.owner, sim_world);
+    fn world_command(&mut self, command: WorldCommand, sim_world: &mut ee_sim::World) {
+        msg_world_act(self.message, command, sim_world);
     }
-    fn option(&mut self, message: u64, option: LobbyOption, value: i64) {
+    fn option(&mut self, option: LobbyOption, value: i64) {
         if option == LobbyOption::MapType {
             let map_type = super::records::lobby_options_ptr(self.shared) + super::global_objects::OPT_MAP_TYPE;
-            super::wstr::assign(map_type, &super::mrecord::string(message as P));
+            super::wstr::assign(map_type, super::mrecord::string(self.message));
         } else {
             super::records::edit_lobby_options(self.shared, |o| option.set(o, value));
         }
@@ -97,7 +99,6 @@ impl MsgHost for Network<'_> {
 }
 
 pub(super) struct Frame<'a> {
-    pub message: u64,
     pub kind: u8,
     pub slot: u8,
     pub fast: u8,
@@ -110,7 +111,7 @@ impl Network<'_> {
         if framing == Framing::Raw {
             return self.apply(frame, sim_world);
         }
-        let Some(sender) = self.sender(frame.message, sim_world) else { return };
+        let Some(sender) = self.sender(sim_world) else { return };
         let server = self.is_server();
         let local = framing == Framing::Selection && {
             let current = self.current(sim_world);
@@ -163,14 +164,14 @@ impl Network<'_> {
     /// Stay inside both selection scopes through the player edit and its
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>, sim_world: &mut ee_sim::World) {
-        let Frame { message, kind, slot, fields, list, .. } = frame;
+        let Frame { kind, slot, fields, list, .. } = frame;
         match ee_sim::netmsg::bodies::claim(sim_world, slot, &Record::new(kind, fields)) {
             Claim::Holds => {}
             Claim::Late => return,
             Claim::Fails => return self.shared.log.refused(slot, kind),
         }
         let owner = self.owner;
-        match execute(owner, self, message, kind, slot, fields, list, sim_world) {
+        match execute(owner, self, kind, slot, fields, list, sim_world) {
             Some(AcceptedEdit::Player(edit)) => {
                 let next = {
                     let world = &mut *sim_world;
@@ -181,7 +182,7 @@ impl Network<'_> {
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
                         order.finish(self.owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
-                        announce_stance(sender, message as P, sim_world);
+                        announce_stance(sender, self.message, sim_world);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
                     None => {}
@@ -216,7 +217,7 @@ impl Network<'_> {
                     let player = Some(player);
                     super::world::finish_result(self.owner, loss, sim_world);
                     if player != self.current(sim_world) {
-                        self.world_command(message, WorldCommand::ResignText { player }, sim_world);
+                        self.world_command(WorldCommand::ResignText { player }, sim_world);
                     }
                 }
             }
@@ -241,21 +242,22 @@ mod tests {
         const THEIRS: u32 = 0x0400_0001;
         for (index, slot) in [(2, 3), (4, 5)] {
             let mut player = Box::new(ee_sim::world::Player::new());
-            (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
+            (player.rts.player_id, player.rts.slot) = (index.into(), slot);
             if index == 4 {
                 let mut unit = Box::new(ee_sim::world::Unit::new(false));
-                (unit.rts.mUnitID, unit.rts.mPlayer) = (THEIRS, ee_sim::ids::PlayerId::new(index));
+                (unit.rts.unit_id, unit.rts.player) = (THEIRS, ee_sim::ids::PlayerId::new(index));
                 let (_, handle) = world.units_mut().insert(unit, false);
-                (player.buckets[1].first, player.buckets[1].count) = (ee_sim::ids::UnitHandle::from_u64(handle), 1);
+                (player.buckets[1].first, player.buckets[1].count) = (Some(handle), 1);
             }
             world.set_player(ee_sim::ids::PlayerId::new(index).unwrap(), player);
         }
-        let mut host = Network { owner, shared: &shared };
         let kind = ee_sim::message_ids::EEMessageID::kMessageImproveUnit as u8;
+        let message = crate::gamecpp::mrecord::new_record(kind, &[]);
+        let mut host = Network { owner, shared: &shared, message: &message };
         for unit in [THEIRS + 1, THEIRS, THEIRS] {
             let mut fields = [0; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES];
             Record::new(kind, &mut fields).set_u32(1, unit);
-            host.apply(Frame { message: 0, kind, slot: 3, fast: 0, fields: &mut fields, list: &[] }, &mut world);
+            host.apply(Frame { kind, slot: 3, fast: 0, fields: &mut fields, list: &[] }, &mut world);
         }
         let lines: Vec<_> = records
             .try_iter()
@@ -269,12 +271,13 @@ mod tests {
     fn a_number_that_names_no_player_has_no_player_and_no_group() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
-        let mut host = Network { owner, shared: &shared };
+        let message = crate::gamecpp::mrecord::new_record(0xb0, &[]);
+        let mut host = Network { owner, shared: &shared, message: &message };
         let mut world = ee_sim::World::new();
         let mut player = Box::new(ee_sim::world::Player::new());
         let handle = world.name_player(&mut player);
         world.register_unplaced_player(player);
-        world.rts_record.mPlayers[1] = Some(handle);
+        world.rts_record.players[1] = Some(handle);
         assert_eq!(host.player(1, &world), Some(handle));
         for index in [-1, 0, 2, 17, 255, i64::from(i32::MAX)] {
             let player = host.player(index, &world);

@@ -10,12 +10,15 @@
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
+use crate::units::host::LoadTraits;
 use crate::units::host::{
     EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupRef, GroupStart, GroupTransfer, Host, LoadGoalRef, OrderWarning,
 };
 use crate::units::host::{LoadCarrier, OrderMember, PatrolInsert, PatrolTarget, EE_UNIT_ID_NONE};
+use ee_data::known;
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
@@ -237,19 +240,19 @@ impl Member {
         order.handle?;
         let unit = order.unit();
         let mobile = unit.is_some_and(|u| {
-            if !u.complex.mIsCommandable || u.unit.mHitPoints <= 0 {
+            if !u.complex.is_commandable || u.unit.hit_points <= 0 {
                 return false;
             }
-            let stats = u.unit.mStats.and_then(|stats| world.upgrade(stats));
-            stats.is_some_and(|stats| stats.fields.mMaxVelocity != 0.0)
-                || u.unit.mUnitClass.and_then(|class| world.class(class)).is_some_and(|class| {
-                    class.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
+            let stats = u.unit.stats.and_then(|stats| world.upgrade(stats));
+            stats.is_some_and(|stats| stats.fields.max_velocity != 0.0)
+                || u.unit.unit_class.and_then(|class| world.class(class)).is_some_and(|class| {
+                    class.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
                 })
         });
         Some(Self {
             mobile,
-            tile: unit.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY))),
-            goal: unit.and_then(|u| u.complex.mGoalState).and_then(|g| world.goals().get(g)).map_or(0, |g| g.kind),
+            tile: unit.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y))),
+            goal: unit.and_then(|u| u.complex.goal_state).and_then(|g| world.goals().get(g)).map_or(0, |g| g.kind),
             ground: MemberFilter::GroundAttackers.matches_object(world, id),
             citizen: MemberFilter::Citizens.matches_object(world, id),
             other: MemberFilter::NonCitizens.matches_object(world, id),
@@ -269,7 +272,7 @@ impl SweepInputs {
                 let first = points
                     .first()
                     .and_then(|&handle| world.units().get_by_handle(handle))
-                    .map_or(EE_UNIT_ID_NONE, |unit| unit.rts.mUnitID);
+                    .map_or(EE_UNIT_ID_NONE, |unit| unit.rts.unit_id);
                 (id, [points.len() as u32 + 1, first])
             })
             .collect();
@@ -659,7 +662,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         group: GroupRef,
         target: u32,
         player: Option<PlayerHandle>,
-        command: i32,
+        command: CommandMarker,
         queue: i32,
         _sim_world: &mut crate::World,
     ) {
@@ -668,7 +671,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             tag(group) as u32,
             target,
             self.game.pid(self.inputs, player),
-            command as u32,
+            command.effect(),
             queue as u32,
         ]);
     }
@@ -873,7 +876,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             u32::from(choice.is_some()),
             choice.map_or(-1, |(_, class, _)| class) as u32,
         ]);
-        if let Some((_, crate::units::commands::EE_UNIT_TYPE_CAPITOL, n)) = choice {
+        if let Some((_, known::unit::B_CAPITOL, n)) = choice {
             self.log(&[CAPITOLS, pid, n as u32]);
         }
         let (_, class, capitols) = choice?;
@@ -954,15 +957,15 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         player: Option<PlayerHandle>,
         technology: i32,
         sim_world: &crate::World,
-    ) -> Option<(Option<crate::ids::CalamityClassHandle>, i32, bool)> {
+    ) -> Option<(Option<crate::ids::CalamityClassHandle>, Option<crate::game_ids::EECalamityEnum>, bool)> {
         let c = self.game.calamity_of(player, technology, sim_world);
-        let (class_enum, all) = c.map_or((0, false), |(_, e, a)| (e, a));
+        let (kind, all) = c.map_or((None, false), |(_, kind, all)| (kind, all));
         self.log(&[
             CALAMITY_OF,
             self.game.pid(self.inputs, player),
             technology as u32,
             u32::from(c.is_some()),
-            class_enum as u32,
+            crate::tech::calamity_class::kind_number(kind) as u32,
             u32::from(all),
         ]);
         c
@@ -1139,7 +1142,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_halt(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.log(&[HALT, unit]);
     }
-    fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> u8 {
+    fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> LoadTraits {
         self.game.unit_load_traits(unit, sim_world)
     }
     fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {

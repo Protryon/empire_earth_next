@@ -104,181 +104,188 @@ fn plan(behaviour: i32) -> (&'static [Store], bool) {
         };
     }
     let writes: &'static [Store] = match behaviour {
-        1 => w![Long(|c| &mut c.mInitialAttackDelayMax, Max), Long(|c| &mut c.mInitialAttackDelayMin, Min)],
-        2 => w![Long(|c| &mut c.mAttackDelayModifierEasy, I1), Long(|c| &mut c.mAttackDelayModifierHard, I2)],
+        1 => w![Long(|c| &mut c.initial_attack_delay_max, Max), Long(|c| &mut c.initial_attack_delay_min, Min)],
+        2 => w![Long(|c| &mut c.attack_delay_modifier_easy, I1), Long(|c| &mut c.attack_delay_modifier_hard, I2)],
         4 => w![
-            Long(|c| &mut c.mAssistAlliesDelayEasy, I1Minutes),
-            Long(|c| &mut c.mAssistAlliesDelayMedium, I2Minutes),
-            Long(|c| &mut c.mAssistAlliesDelayHard, FMinutes),
+            Long(|c| &mut c.assist_allies_delay_easy, I1Minutes),
+            Long(|c| &mut c.assist_allies_delay_medium, I2Minutes),
+            Long(|c| &mut c.assist_allies_delay_hard, FMinutes),
         ],
-        6 => w![Long(|c| &mut c.mAttackFrequencyMin, Min), Long(|c| &mut c.mAttackFrequencyMax, Max), NextAttackNow,],
-        7 => w![Long(|c| &mut c.mAttackFrequencyModifierEasy, I1), Long(|c| &mut c.mAttackFrequencyModifierHard, I2)],
-        8 => w![Long(|c| &mut c.mNumLandExplorers, I1)],
-        9 => w![Long(|c| &mut c.mNumSeaExplorers, I1)],
-        10 => w![Long(|c| &mut c.mNumAirExplorers, I1)],
-        11 => w![
-            Long(|c| &mut c.mAttackGroupModifierEasy, I1),
-            Long(|c| &mut c.mAttackGroupModifierMedium, I2),
-            Long(|c| &mut c.mAttackGroupModifierHard, FCut),
-        ],
-        12 => w![Float(|c| &mut c.mMilitaryCountWeight, I1Percent), Float(|c| &mut c.mWorkerCountWeight, I2Percent)],
-        13 => w![Long(|c| &mut c.mAttackGroupSizeMin, Min), Long(|c| &mut c.mAttackGroupSizeMax, Max)],
-        14 => w![Long(|c| &mut c.mDropOffDistance, I1)],
-        15 => w![Long(|c| &mut c.mResearchFrequency, I1)],
-        46 => w![Long(|c| &mut c.mNumImprovedUnitTypes, I1)],
-        47 => w![Long(|c| &mut c.mNumImprovedAttributes, I1)],
-        0x10 => w![Long(|c| &mut c.mLD7C, Min), Long(|c| &mut c.mLD78, Max)],
-        18 => w![Long(|c| &mut c.mInitialAttackDelayPerEpoch, I1)],
-        19 => w![Long(|c| &mut c.mAttackDelayFloor, Min), Long(|c| &mut c.mAttackDelayCeiling, Max)],
-        20 => w![Float(|c| &mut c.mDefensiveUnitCap, F)],
-        21 => w![Long(|c| &mut c.mAttackFrequencyFloor, Min), Long(|c| &mut c.mAttackFrequencyCeiling, Max)],
-        22 => w![Float(|c| &mut c.mAttackFrequencyPerEpoch, F)],
-        23 => {
-            w![Long(|c| &mut c.mResearchFrequencyModifierEasy, I1), Long(|c| &mut c.mResearchFrequencyModifierHard, I2)]
+        6 => w![Long(|c| &mut c.attack_frequency_min, Min), Long(|c| &mut c.attack_frequency_max, Max), NextAttackNow,],
+        7 => {
+            w![Long(|c| &mut c.attack_frequency_modifier_easy, I1), Long(|c| &mut c.attack_frequency_modifier_hard, I2)]
         }
-        25 => w![Long(|c| &mut c.mAttackEnemyChance, I1)],
-        26 => w![Long(|c| &mut c.mAttackToClaimResourceChance, I1)],
-        27 => w![Long(|c| &mut c.mAttackForRevengeChance, I1)],
-        28 => w![Long(|c| &mut c.mEpochFrequencyMin, Min), Long(|c| &mut c.mEpochFrequencyMax, Max)],
+        8 => w![Long(|c| &mut c.num_land_explorers, I1)],
+        9 => w![Long(|c| &mut c.num_sea_explorers, I1)],
+        10 => w![Long(|c| &mut c.num_air_explorers, I1)],
+        11 => w![
+            Long(|c| &mut c.attack_group_modifier_easy, I1),
+            Long(|c| &mut c.attack_group_modifier_medium, I2),
+            Long(|c| &mut c.attack_group_modifier_hard, FCut),
+        ],
+        12 => w![Float(|c| &mut c.military_count_weight, I1Percent), Float(|c| &mut c.worker_count_weight, I2Percent)],
+        13 => w![Long(|c| &mut c.attack_group_size_min, Min), Long(|c| &mut c.attack_group_size_max, Max)],
+        14 => w![Long(|c| &mut c.drop_off_distance, I1)],
+        15 => w![Long(|c| &mut c.research_frequency, I1)],
+        46 => w![Long(|c| &mut c.num_improved_unit_types, I1)],
+        47 => w![Long(|c| &mut c.num_improved_attributes, I1)],
+        0x10 => w![Long(|c| &mut c.ld7c, Min), Long(|c| &mut c.ld78, Max)],
+        18 => w![Long(|c| &mut c.initial_attack_delay_per_epoch, I1)],
+        19 => w![Long(|c| &mut c.attack_delay_floor, Min), Long(|c| &mut c.attack_delay_ceiling, Max)],
+        20 => w![Float(|c| &mut c.defensive_unit_cap, F)],
+        21 => w![Long(|c| &mut c.attack_frequency_floor, Min), Long(|c| &mut c.attack_frequency_ceiling, Max)],
+        22 => w![Float(|c| &mut c.attack_frequency_per_epoch, F)],
+        23 => {
+            w![
+                Long(|c| &mut c.research_frequency_modifier_easy, I1),
+                Long(|c| &mut c.research_frequency_modifier_hard, I2)
+            ]
+        }
+        25 => w![Long(|c| &mut c.attack_enemy_chance, I1)],
+        26 => w![Long(|c| &mut c.attack_to_claim_resource_chance, I1)],
+        27 => w![Long(|c| &mut c.attack_for_revenge_chance, I1)],
+        28 => w![Long(|c| &mut c.epoch_frequency_min, Min), Long(|c| &mut c.epoch_frequency_max, Max)],
         // the building counts
-        30 => count!(mUnitsPerBarracks, mBarracksMax),
-        31 => count!(mUnitsPerArcheryRange, mArcheryRangeMax),
-        32 => count!(mUnitsPerStable, mStableMax),
-        33 => count!(mUnitsPerDock, mDockMax),
-        34 => count!(mUnitsPerSiegeFactory, mSiegeFactoryMax),
-        35 => count!(mUnitsPerNavalYard, mNavalYardMax),
-        36 => count!(mUnitsPerAirport, mAirportMax),
-        37 => count!(mUnitsPerCyberFactory, mCyberFactoryMax),
-        38 => count!(mUnitsPerUniversity, mUniversityMax),
-        39 => count!(mUnitsPerTemple, mTempleMax),
-        40 => count!(mUnitsPerHospital, mHospitalMax),
-        41 => count!(mUnitsPerGranary, mGranaryMax),
-        42 => count!(mUnitsPerCyberLab, mCyberLabMax),
-        117 => count!(mUnitsPerSpaceDock, mSpaceDockMax),
-        43 => w![Float(|c| &mut c.mMilitaryPopPercentage, F)],
-        45 => w![Float(|c| &mut c.mSpecializedUnitPercentage, F)],
+        30 => count!(units_per_barracks, barracks_max),
+        31 => count!(units_per_archery_range, archery_range_max),
+        32 => count!(units_per_stable, stable_max),
+        33 => count!(units_per_dock, dock_max),
+        34 => count!(units_per_siege_factory, siege_factory_max),
+        35 => count!(units_per_naval_yard, naval_yard_max),
+        36 => count!(units_per_airport, airport_max),
+        37 => count!(units_per_cyber_factory, cyber_factory_max),
+        38 => count!(units_per_university, university_max),
+        39 => count!(units_per_temple, temple_max),
+        40 => count!(units_per_hospital, hospital_max),
+        41 => count!(units_per_granary, granary_max),
+        42 => count!(units_per_cyber_lab, cyber_lab_max),
+        117 => count!(units_per_space_dock, space_dock_max),
+        43 => w![Float(|c| &mut c.military_pop_percentage, F)],
+        45 => w![Float(|c| &mut c.specialized_unit_percentage, F)],
         // the triggers compare it with squared distances: squared as EECPBehaviorTable::Load squares the database's
-        48 => w![Float(|c| &mut c.mMaxAttackResponseRange, FSquared)],
+        48 => w![Float(|c| &mut c.max_attack_response_range, FSquared)],
         49 => {
             w![
-                Long(|c| &mut c.mPriestMaxPerGroup, I1),
-                Float(|c| &mut c.mPriestChance, I2Percent),
-                Float(|c| &mut c.mPriestPopPercentage, F),
+                Long(|c| &mut c.priest_max_per_group, I1),
+                Float(|c| &mut c.priest_chance, I2Percent),
+                Float(|c| &mut c.priest_pop_percentage, F),
             ]
         }
         50 => w![
-            Long(|c| &mut c.mProphetMaxPerGroup, I1),
-            Float(|c| &mut c.mProphetChance, I2Percent),
-            Float(|c| &mut c.mProphetPopPercentage, F),
+            Long(|c| &mut c.prophet_max_per_group, I1),
+            Float(|c| &mut c.prophet_chance, I2Percent),
+            Float(|c| &mut c.prophet_pop_percentage, F),
         ],
         51 => w![
-            Long(|c| &mut c.mHeroMaxPerGroup, I1),
-            Float(|c| &mut c.mHeroChance, I2Percent),
-            Float(|c| &mut c.mHeroPopPercentage, F)
+            Long(|c| &mut c.hero_max_per_group, I1),
+            Float(|c| &mut c.hero_chance, I2Percent),
+            Float(|c| &mut c.hero_pop_percentage, F)
         ],
         52 => w![
-            Long(|c| &mut c.mCarrierMaxPerGroup, I1),
-            Float(|c| &mut c.mCarrierChance, I2Percent),
-            Float(|c| &mut c.mCarrierPopPercentage, F),
+            Long(|c| &mut c.carrier_max_per_group, I1),
+            Float(|c| &mut c.carrier_chance, I2Percent),
+            Float(|c| &mut c.carrier_pop_percentage, F),
         ],
-        53 => w![Float(|c| &mut c.mRPSSelectionNonIslands, F)],
-        55 => w![Long(|c| &mut c.mEnableStockCivilization, I1)],
-        56 => w![Long(|c| &mut c.mEnableStockResource, I1)],
-        57 => w![Long(|c| &mut c.mEnableStockResearch, I1)],
-        58 => w![Long(|c| &mut c.mEnableStockProduction, I1)],
-        59 => w![Long(|c| &mut c.mEnableStockBuild, I1)],
-        0x3c => w![Long(|c| &mut c.mLE80, I1)],
-        61 => w![Long(|c| &mut c.mEnableStockDefense, I1)],
-        62 => w![Long(|c| &mut c.mEnableStockExploration, I1)],
-        63 => w![Long(|c| &mut c.mEnableStockCombat, I1)],
-        64 => w![Long(|c| &mut c.mManagerEpochAdvanceWait, I1)],
-        65 => w![Long(|c| &mut c.mManagerAttackWait, I1)],
-        66 => w![Long(|c| &mut c.mMaxEnabledManagers, I1)],
+        53 => w![Float(|c| &mut c.rps_selection_non_islands, F)],
+        55 => w![Long(|c| &mut c.enable_stock_civilization, I1)],
+        56 => w![Long(|c| &mut c.enable_stock_resource, I1)],
+        57 => w![Long(|c| &mut c.enable_stock_research, I1)],
+        58 => w![Long(|c| &mut c.enable_stock_production, I1)],
+        59 => w![Long(|c| &mut c.enable_stock_build, I1)],
+        0x3c => w![Long(|c| &mut c.le80, I1)],
+        61 => w![Long(|c| &mut c.enable_stock_defense, I1)],
+        62 => w![Long(|c| &mut c.enable_stock_exploration, I1)],
+        63 => w![Long(|c| &mut c.enable_stock_combat, I1)],
+        64 => w![Long(|c| &mut c.manager_epoch_advance_wait, I1)],
+        65 => w![Long(|c| &mut c.manager_attack_wait, I1)],
+        66 => w![Long(|c| &mut c.max_enabled_managers, I1)],
         // a percentage, as Init (the user scales it by 0.01)
-        67 => w![Float(|c| &mut c.mUnitCostMedium, F)],
-        68 => w![Float(|c| &mut c.mEnableInterval, F)],
-        69 => w![Float(|c| &mut c.mAidThreatThreshold, F)],
-        70 => w![Float(|c| &mut c.mGuardChokepointPercentage, F)],
-        71 => w![Float(|c| &mut c.mGuardContinentPercentage, F)],
-        72 => w![Float(|c| &mut c.mGuardHighGroundPercentage, F)],
-        73 => w![Float(|c| &mut c.mGuardTownLandPercentage, F)],
-        0x4a => w![Float(|c| &mut c.mFC44, F)],
-        0x4b => w![Float(|c| &mut c.mFC50, F)],
-        0x4c => w![Float(|c| &mut c.mFC58, F)],
-        77 => w![Float(|c| &mut c.mGuardChokepointAirPercentage, F)],
-        78 => w![Float(|c| &mut c.mGuardTownPercentage, F)],
-        0x4f => w![Float(|c| &mut c.mFC38, F)],
-        0x50 => w![Float(|c| &mut c.mFC40, F)],
-        0x51 => w![Float(|c| &mut c.mFC4C, F)],
-        82 => w![Float(|c| &mut c.mGuardWaterwayPercentage, F)],
-        0x53 => w![Float(|c| &mut c.mFC3C, F)],
-        0x54 => w![Float(|c| &mut c.mFC48, F)],
-        0x55 => w![Float(|c| &mut c.mFC54, F)],
-        86 => w![Long(|c| &mut c.mNumChokePointsToGuard, I1)],
-        87 => w![Long(|c| &mut c.mDefenseGroupSizeMin, Min), Long(|c| &mut c.mDefenseGroupSizeMax, Max)],
+        67 => w![Float(|c| &mut c.unit_cost_medium, F)],
+        68 => w![Float(|c| &mut c.enable_interval, F)],
+        69 => w![Float(|c| &mut c.aid_threat_threshold, F)],
+        70 => w![Float(|c| &mut c.guard_chokepoint_percentage, F)],
+        71 => w![Float(|c| &mut c.guard_continent_percentage, F)],
+        72 => w![Float(|c| &mut c.guard_high_ground_percentage, F)],
+        73 => w![Float(|c| &mut c.guard_town_land_percentage, F)],
+        0x4a => w![Float(|c| &mut c.fc44, F)],
+        0x4b => w![Float(|c| &mut c.fc50, F)],
+        0x4c => w![Float(|c| &mut c.fc58, F)],
+        77 => w![Float(|c| &mut c.guard_chokepoint_air_percentage, F)],
+        78 => w![Float(|c| &mut c.guard_town_percentage, F)],
+        0x4f => w![Float(|c| &mut c.fc38, F)],
+        0x50 => w![Float(|c| &mut c.fc40, F)],
+        0x51 => w![Float(|c| &mut c.fc4c, F)],
+        82 => w![Float(|c| &mut c.guard_waterway_percentage, F)],
+        0x53 => w![Float(|c| &mut c.fc3c, F)],
+        0x54 => w![Float(|c| &mut c.fc48, F)],
+        0x55 => w![Float(|c| &mut c.fc54, F)],
+        86 => w![Long(|c| &mut c.num_choke_points_to_guard, I1)],
+        87 => w![Long(|c| &mut c.defense_group_size_min, Min), Long(|c| &mut c.defense_group_size_max, Max)],
         88 => w![
-            Long(|c| &mut c.mDefensiveUnitUpdateEasy, I1),
-            Long(|c| &mut c.mDefensiveUnitUpdateMedium, I2),
-            Long(|c| &mut c.mDefensiveUnitUpdateHard, FCut),
+            Long(|c| &mut c.defensive_unit_update_easy, I1),
+            Long(|c| &mut c.defensive_unit_update_medium, I2),
+            Long(|c| &mut c.defensive_unit_update_hard, FCut),
         ],
-        89 => w![Long(|c| &mut c.mReplenishDelayMin, Min), Long(|c| &mut c.mReplenishDelayMax, Max)],
-        90 => w![Float(|c| &mut c.mTownGuardPercentage, F)],
-        91 => w![Float(|c| &mut c.mComputerAggression, F)],
-        95 => count!(mUnitsPerTower, mTowerMax),
-        96 => w![Long(|c| &mut c.mUnitCostReductionEasy, I1), Long(|c| &mut c.mUnitCostReductionHard, I2)],
-        29 => w![Long(|c| &mut c.mEpochFrequencyModifierEasy, I1), Long(|c| &mut c.mEpochFrequencyModifierHard, I2)],
+        89 => w![Long(|c| &mut c.replenish_delay_min, Min), Long(|c| &mut c.replenish_delay_max, Max)],
+        90 => w![Float(|c| &mut c.town_guard_percentage, F)],
+        91 => w![Float(|c| &mut c.computer_aggression, F)],
+        95 => count!(units_per_tower, tower_max),
+        96 => w![Long(|c| &mut c.unit_cost_reduction_easy, I1), Long(|c| &mut c.unit_cost_reduction_hard, I2)],
+        29 => {
+            w![Long(|c| &mut c.epoch_frequency_modifier_easy, I1), Long(|c| &mut c.epoch_frequency_modifier_hard, I2)]
+        }
         97 => w![
-            Long(|c| &mut c.mExpansionTimerEasy, I1),
-            Long(|c| &mut c.mExpansionTimerMedium, I2),
-            Long(|c| &mut c.mExpansionTimerHard, FRound),
+            Long(|c| &mut c.expansion_timer_easy, I1),
+            Long(|c| &mut c.expansion_timer_medium, I2),
+            Long(|c| &mut c.expansion_timer_hard, FRound),
         ],
         98 => w![
-            Long(|c| &mut c.mPopLimitAdjustmentEasy, I1),
-            Long(|c| &mut c.mPopLimitAdjustmentMedium, I2),
-            Long(|c| &mut c.mPopLimitAdjustmentHard, FRound),
+            Long(|c| &mut c.pop_limit_adjustment_easy, I1),
+            Long(|c| &mut c.pop_limit_adjustment_medium, I2),
+            Long(|c| &mut c.pop_limit_adjustment_hard, FRound),
         ],
-        99 => w![Long(|c| &mut c.mTownCenterUpgradeTimer, I1)],
-        100 => w![Long(|c| &mut c.mCapitolUpgradeTimer, I1)],
-        102 => w![Long(|c| &mut c.mEpochCatchUpMin, I1), Long(|c| &mut c.mEpochCatchUpMax, I2)],
-        103 => w![Long(|c| &mut c.mMinMilitaryBuildingsEasy, I1)],
-        104 => w![Long(|c| &mut c.mMinMilitaryBuildingsHard, I1)],
-        105 => w![Float(|c| &mut c.mDMEarlyAttackScale, I1Percent)],
-        106 => w![Long(|c| &mut c.mMinMilitaryBuildingsMedium, I1)],
-        108 => count!(mUnitsPerTankFactory, mTankFactoryMax),
-        109 => count!(mUnitsPerAntiAirBuilding, mAntiAirMax),
-        54 => w![Float(|c| &mut c.mSpecializedUnitChance, F)],
-        110 => w![Float(|c| &mut c.mRPSSelectionIslands, F)],
-        111 => w![Float(|c| &mut c.mNavalUnitWeight, F)],
-        112 => w![Float(|c| &mut c.mAirUnitWeight, F)],
-        113 => w![Long(|c| &mut c.mMaxFlameThrowers, I1)],
+        99 => w![Long(|c| &mut c.town_center_upgrade_timer, I1)],
+        100 => w![Long(|c| &mut c.capitol_upgrade_timer, I1)],
+        102 => w![Long(|c| &mut c.epoch_catch_up_min, I1), Long(|c| &mut c.epoch_catch_up_max, I2)],
+        103 => w![Long(|c| &mut c.min_military_buildings_easy, I1)],
+        104 => w![Long(|c| &mut c.min_military_buildings_hard, I1)],
+        105 => w![Float(|c| &mut c.dm_early_attack_scale, I1Percent)],
+        106 => w![Long(|c| &mut c.min_military_buildings_medium, I1)],
+        108 => count!(units_per_tank_factory, tank_factory_max),
+        109 => count!(units_per_anti_air_building, anti_air_max),
+        54 => w![Float(|c| &mut c.specialized_unit_chance, F)],
+        110 => w![Float(|c| &mut c.rps_selection_islands, F)],
+        111 => w![Float(|c| &mut c.naval_unit_weight, F)],
+        112 => w![Float(|c| &mut c.air_unit_weight, F)],
+        113 => w![Long(|c| &mut c.max_flame_throwers, I1)],
         114 => w![
-            Long(|c| &mut c.mTownGuardUpdateEasy, I1),
-            Long(|c| &mut c.mTownGuardUpdateMedium, I2),
-            Long(|c| &mut c.mTownGuardUpdateHard, FCut),
+            Long(|c| &mut c.town_guard_update_easy, I1),
+            Long(|c| &mut c.town_guard_update_medium, I2),
+            Long(|c| &mut c.town_guard_update_hard, FCut),
         ],
         115 => w![
-            Long(|c| &mut c.mDMTownGuardUpdateEasy, I1),
-            Long(|c| &mut c.mDMTownGuardUpdateMedium, I2),
-            Long(|c| &mut c.mDMTownGuardUpdateHard, FCut),
+            Long(|c| &mut c.dm_town_guard_update_easy, I1),
+            Long(|c| &mut c.dm_town_guard_update_medium, I2),
+            Long(|c| &mut c.dm_town_guard_update_hard, FCut),
         ],
         116 => w![
-            Long(|c| &mut c.mDMDefensiveUnitUpdateEasy, I1),
-            Long(|c| &mut c.mDMDefensiveUnitUpdateMedium, I2),
-            Long(|c| &mut c.mDMDefensiveUnitUpdateHard, FCut),
+            Long(|c| &mut c.dm_defensive_unit_update_easy, I1),
+            Long(|c| &mut c.dm_defensive_unit_update_medium, I2),
+            Long(|c| &mut c.dm_defensive_unit_update_hard, FCut),
         ],
-        118 => w![Long(|c| &mut c.mShipMaintenanceTimer, I1)],
+        118 => w![Long(|c| &mut c.ship_maintenance_timer, I1)],
         5 => w![
-            Long(|c| &mut c.mShipsToMaintainEasy, I1),
-            Long(|c| &mut c.mShipsToMaintainMedium, I2),
-            Long(|c| &mut c.mShipsToMaintainHard, FCut),
+            Long(|c| &mut c.ships_to_maintain_easy, I1),
+            Long(|c| &mut c.ships_to_maintain_medium, I2),
+            Long(|c| &mut c.ships_to_maintain_hard, FCut),
         ],
         44 => w![
-            Long(|c| &mut c.mShipsToMaintainDMEasy, I1),
-            Long(|c| &mut c.mShipsToMaintainDMMedium, I2),
-            Long(|c| &mut c.mShipsToMaintainDMHard, FCut),
+            Long(|c| &mut c.ships_to_maintain_dm_easy, I1),
+            Long(|c| &mut c.ships_to_maintain_dm_medium, I2),
+            Long(|c| &mut c.ships_to_maintain_dm_hard, FCut),
         ],
-        119 => w![Float(|c| &mut c.mSiegeWeaponPercentage, F)],
-        120 => w![Long(|c| &mut c.mBonzaiAttackLevel, I1)],
+        119 => w![Float(|c| &mut c.siege_weapon_percentage, F)],
+        120 => w![Long(|c| &mut c.bonzai_attack_level, I1)],
         121 => w![IslandExpansionTimer(I1)],
         122 => w![DmAttackFrequencyModifier(F)],
         123 => w![DmInitialAttackModifier(F)],
@@ -290,7 +297,7 @@ fn plan(behaviour: i32) -> (&'static [Store], bool) {
 /// A value of the effect's numbers, as the original's expression (`long` wrapping arithmetic, the C cast's
 /// truncation, `lrintf`, `f32` products).
 fn whole(v: Whole, e: &EeScenarioEffectFields) -> i32 {
-    let (i1, i2, fl) = (e.mIntValue1, e.mIntValue2, e.mFloatValue);
+    let (i1, i2, fl) = (e.int_value1, e.int_value2, e.float_value);
     match v {
         Whole::I1 => i1,
         Whole::I2 => i2,
@@ -306,10 +313,10 @@ fn whole(v: Whole, e: &EeScenarioEffectFields) -> i32 {
 
 fn real(v: Real, e: &EeScenarioEffectFields) -> f32 {
     match v {
-        Real::F => e.mFloatValue,
-        Real::FSquared => e.mFloatValue * e.mFloatValue,
-        Real::I1Percent => e.mIntValue1 as f32 * 0.01,
-        Real::I2Percent => e.mIntValue2 as f32 * 0.01,
+        Real::F => e.float_value,
+        Real::FSquared => e.float_value * e.float_value,
+        Real::I1Percent => e.int_value1 as f32 * 0.01,
+        Real::I2Percent => e.int_value2 as f32 * 0.01,
     }
 }
 
@@ -318,23 +325,23 @@ pub(super) fn supported_variable(
     e: &EeScenarioEffectFields,
     options: Option<&crate::app::options_fields::EeAppOptionsFields>,
 ) -> bool {
-    let (writes, _) = plan(e.mAIAttribute as i32);
+    let (writes, _) = plan(e.ai_attribute as i32);
     !writes.is_empty()
         && writes.iter().all(|write| {
             !matches!(write, Store::NextAttackNow)
                 || options.is_some_and(|o| {
-                    o.mEpochEnd
-                        .checked_sub(o.mEpochStart)
+                    o.epoch_end
+                        .checked_sub(o.epoch_start)
                         .and_then(|span| span.checked_add(1))
                         .is_some_and(|span| span > 0)
                 })
         })
 }
 
-/// `EESMEffect::SetAIVariable`'s stores for the effect's behaviour (`mAIAttribute`) into `out`, in order; returns
+/// `EESMEffect::SetAIVariable`'s stores for the effect's behaviour (`ai_attribute`) into `out`, in order; returns
 /// whether the effect is kept for a saved game (`AddV134Effect` once per computer player it applies to).
 pub fn ai_variable(e: &EeScenarioEffectFields, out: &mut Vec<AiWrite>) -> bool {
-    let (writes, deferred) = plan(e.mAIAttribute as i32);
+    let (writes, deferred) = plan(e.ai_attribute as i32);
     out.extend(writes.iter().map(|&write| match write {
         Store::Long(field, v) => AiWrite::Long(field, whole(v, e)),
         Store::Float(field, v) => AiWrite::Float(field, real(v, e)),
@@ -353,10 +360,10 @@ mod tests {
 
     fn effect(attribute: u32, i1: i32, i2: i32, f: f32) -> EeScenarioEffectFields {
         let mut e = effect_defaults();
-        e.mAIAttribute = attribute as _;
-        e.mIntValue1 = i1;
-        e.mIntValue2 = i2;
-        e.mFloatValue = f;
+        e.ai_attribute = attribute as _;
+        e.int_value1 = i1;
+        e.int_value2 = i2;
+        e.float_value = f;
         e
     }
 
@@ -368,75 +375,116 @@ mod tests {
     }
 
     macro_rules! named {
-        ($kind:ty: $($field:ident)*) => {
-            [$((stringify!($field), (|c| &mut c.$field) as $kind)),*]
+        ($kind:ty: $($name:literal $field:ident)*) => {
+            [$(($name, (|c| &mut c.$field) as $kind)),*]
         };
     }
 
     /// Every field the effect can set, by the name in the golden's lines; the buildings' counts are in `BUILDINGS`.
     const LONGS: [(&str, LongField); 96] = named! { LongField:
-            mInitialAttackDelayMax mInitialAttackDelayMin mAttackDelayModifierEasy
-            mAttackDelayModifierHard mAssistAlliesDelayEasy mAssistAlliesDelayMedium
-            mAssistAlliesDelayHard mAttackFrequencyMin mAttackFrequencyMax
-            mAttackFrequencyModifierEasy mAttackFrequencyModifierHard mNumLandExplorers
-            mNumSeaExplorers mNumAirExplorers mAttackGroupModifierEasy
-            mAttackGroupModifierMedium mAttackGroupModifierHard mAttackGroupSizeMin
-            mAttackGroupSizeMax mDropOffDistance mResearchFrequency mNumImprovedUnitTypes
-            mNumImprovedAttributes mLD7C mLD78 mInitialAttackDelayPerEpoch mAttackDelayFloor
-            mAttackDelayCeiling mAttackFrequencyFloor mAttackFrequencyCeiling
-            mResearchFrequencyModifierEasy mResearchFrequencyModifierHard mAttackEnemyChance
-            mAttackToClaimResourceChance mAttackForRevengeChance mEpochFrequencyMin
-            mEpochFrequencyMax mPriestMaxPerGroup mProphetMaxPerGroup mHeroMaxPerGroup
-            mCarrierMaxPerGroup mEnableStockCivilization mEnableStockResource
-            mEnableStockResearch mEnableStockProduction mEnableStockBuild mLE80
-            mEnableStockDefense mEnableStockExploration mEnableStockCombat
-            mManagerEpochAdvanceWait mManagerAttackWait mMaxEnabledManagers
-            mNumChokePointsToGuard mDefenseGroupSizeMin mDefenseGroupSizeMax
-            mDefensiveUnitUpdateEasy mDefensiveUnitUpdateMedium mDefensiveUnitUpdateHard
-            mReplenishDelayMin mReplenishDelayMax mUnitCostReductionEasy mUnitCostReductionHard
-            mEpochFrequencyModifierEasy mEpochFrequencyModifierHard mExpansionTimerEasy
-            mExpansionTimerMedium mExpansionTimerHard mPopLimitAdjustmentEasy
-            mPopLimitAdjustmentMedium mPopLimitAdjustmentHard mTownCenterUpgradeTimer
-            mCapitolUpgradeTimer mEpochCatchUpMin mEpochCatchUpMax mMinMilitaryBuildingsEasy
-            mMinMilitaryBuildingsHard mMinMilitaryBuildingsMedium mMaxFlameThrowers
-            mTownGuardUpdateEasy mTownGuardUpdateMedium mTownGuardUpdateHard
-            mDMTownGuardUpdateEasy mDMTownGuardUpdateMedium mDMTownGuardUpdateHard
-            mDMDefensiveUnitUpdateEasy mDMDefensiveUnitUpdateMedium mDMDefensiveUnitUpdateHard
-            mShipMaintenanceTimer mShipsToMaintainEasy mShipsToMaintainMedium
-            mShipsToMaintainHard mShipsToMaintainDMEasy mShipsToMaintainDMMedium
-            mShipsToMaintainDMHard mBonzaiAttackLevel
+            "mInitialAttackDelayMax" initial_attack_delay_max "mInitialAttackDelayMin" initial_attack_delay_min
+            "mAttackDelayModifierEasy" attack_delay_modifier_easy "mAttackDelayModifierHard" attack_delay_modifier_hard
+            "mAssistAlliesDelayEasy" assist_allies_delay_easy "mAssistAlliesDelayMedium" assist_allies_delay_medium
+            "mAssistAlliesDelayHard" assist_allies_delay_hard "mAttackFrequencyMin" attack_frequency_min
+            "mAttackFrequencyMax" attack_frequency_max "mAttackFrequencyModifierEasy" attack_frequency_modifier_easy
+            "mAttackFrequencyModifierHard" attack_frequency_modifier_hard "mNumLandExplorers" num_land_explorers
+            "mNumSeaExplorers" num_sea_explorers "mNumAirExplorers" num_air_explorers
+            "mAttackGroupModifierEasy" attack_group_modifier_easy
+            "mAttackGroupModifierMedium" attack_group_modifier_medium
+            "mAttackGroupModifierHard" attack_group_modifier_hard "mAttackGroupSizeMin" attack_group_size_min
+            "mAttackGroupSizeMax" attack_group_size_max "mDropOffDistance" drop_off_distance
+            "mResearchFrequency" research_frequency "mNumImprovedUnitTypes" num_improved_unit_types
+            "mNumImprovedAttributes" num_improved_attributes "mLD7C" ld7c "mLD78" ld78
+            "mInitialAttackDelayPerEpoch" initial_attack_delay_per_epoch "mAttackDelayFloor" attack_delay_floor
+            "mAttackDelayCeiling" attack_delay_ceiling "mAttackFrequencyFloor" attack_frequency_floor
+            "mAttackFrequencyCeiling" attack_frequency_ceiling
+            "mResearchFrequencyModifierEasy" research_frequency_modifier_easy
+            "mResearchFrequencyModifierHard" research_frequency_modifier_hard "mAttackEnemyChance" attack_enemy_chance
+            "mAttackToClaimResourceChance" attack_to_claim_resource_chance
+            "mAttackForRevengeChance" attack_for_revenge_chance "mEpochFrequencyMin" epoch_frequency_min
+            "mEpochFrequencyMax" epoch_frequency_max "mPriestMaxPerGroup" priest_max_per_group
+            "mProphetMaxPerGroup" prophet_max_per_group "mHeroMaxPerGroup" hero_max_per_group
+            "mCarrierMaxPerGroup" carrier_max_per_group "mEnableStockCivilization" enable_stock_civilization
+            "mEnableStockResource" enable_stock_resource "mEnableStockResearch" enable_stock_research
+            "mEnableStockProduction" enable_stock_production "mEnableStockBuild" enable_stock_build "mLE80" le80
+            "mEnableStockDefense" enable_stock_defense "mEnableStockExploration" enable_stock_exploration
+            "mEnableStockCombat" enable_stock_combat "mManagerEpochAdvanceWait" manager_epoch_advance_wait
+            "mManagerAttackWait" manager_attack_wait "mMaxEnabledManagers" max_enabled_managers
+            "mNumChokePointsToGuard" num_choke_points_to_guard "mDefenseGroupSizeMin" defense_group_size_min
+            "mDefenseGroupSizeMax" defense_group_size_max "mDefensiveUnitUpdateEasy" defensive_unit_update_easy
+            "mDefensiveUnitUpdateMedium" defensive_unit_update_medium
+            "mDefensiveUnitUpdateHard" defensive_unit_update_hard "mReplenishDelayMin" replenish_delay_min
+            "mReplenishDelayMax" replenish_delay_max "mUnitCostReductionEasy" unit_cost_reduction_easy
+            "mUnitCostReductionHard" unit_cost_reduction_hard "mEpochFrequencyModifierEasy" epoch_frequency_modifier_easy
+            "mEpochFrequencyModifierHard" epoch_frequency_modifier_hard "mExpansionTimerEasy" expansion_timer_easy
+            "mExpansionTimerMedium" expansion_timer_medium "mExpansionTimerHard" expansion_timer_hard
+            "mPopLimitAdjustmentEasy" pop_limit_adjustment_easy "mPopLimitAdjustmentMedium" pop_limit_adjustment_medium
+            "mPopLimitAdjustmentHard" pop_limit_adjustment_hard "mTownCenterUpgradeTimer" town_center_upgrade_timer
+            "mCapitolUpgradeTimer" capitol_upgrade_timer "mEpochCatchUpMin" epoch_catch_up_min
+            "mEpochCatchUpMax" epoch_catch_up_max "mMinMilitaryBuildingsEasy" min_military_buildings_easy
+            "mMinMilitaryBuildingsHard" min_military_buildings_hard
+            "mMinMilitaryBuildingsMedium" min_military_buildings_medium "mMaxFlameThrowers" max_flame_throwers
+            "mTownGuardUpdateEasy" town_guard_update_easy "mTownGuardUpdateMedium" town_guard_update_medium
+            "mTownGuardUpdateHard" town_guard_update_hard "mDMTownGuardUpdateEasy" dm_town_guard_update_easy
+            "mDMTownGuardUpdateMedium" dm_town_guard_update_medium "mDMTownGuardUpdateHard" dm_town_guard_update_hard
+            "mDMDefensiveUnitUpdateEasy" dm_defensive_unit_update_easy
+            "mDMDefensiveUnitUpdateMedium" dm_defensive_unit_update_medium
+            "mDMDefensiveUnitUpdateHard" dm_defensive_unit_update_hard "mShipMaintenanceTimer" ship_maintenance_timer
+            "mShipsToMaintainEasy" ships_to_maintain_easy "mShipsToMaintainMedium" ships_to_maintain_medium
+            "mShipsToMaintainHard" ships_to_maintain_hard "mShipsToMaintainDMEasy" ships_to_maintain_dm_easy
+            "mShipsToMaintainDMMedium" ships_to_maintain_dm_medium "mShipsToMaintainDMHard" ships_to_maintain_dm_hard
+            "mBonzaiAttackLevel" bonzai_attack_level
     };
     const FLOATS: [(&str, FloatField); 43] = named! { FloatField:
-            mDefensiveUnitCap mAttackFrequencyPerEpoch mMilitaryCountWeight mWorkerCountWeight
-            mMilitaryPopPercentage mSpecializedUnitPercentage mMaxAttackResponseRange
-            mPriestChance mPriestPopPercentage mProphetChance mProphetPopPercentage mHeroChance
-            mHeroPopPercentage mCarrierChance mCarrierPopPercentage mRPSSelectionNonIslands
-            mUnitCostMedium mEnableInterval mAidThreatThreshold mGuardChokepointPercentage
-            mGuardContinentPercentage mGuardHighGroundPercentage mGuardTownLandPercentage mFC44
-            mFC50 mFC58 mGuardChokepointAirPercentage mGuardTownPercentage mFC38 mFC40 mFC4C
-            mGuardWaterwayPercentage mFC3C mFC48 mFC54 mTownGuardPercentage mComputerAggression
-            mDMEarlyAttackScale mSpecializedUnitChance mRPSSelectionIslands mNavalUnitWeight
-            mAirUnitWeight mSiegeWeaponPercentage
+            "mDefensiveUnitCap" defensive_unit_cap "mAttackFrequencyPerEpoch" attack_frequency_per_epoch
+            "mMilitaryCountWeight" military_count_weight "mWorkerCountWeight" worker_count_weight
+            "mMilitaryPopPercentage" military_pop_percentage "mSpecializedUnitPercentage" specialized_unit_percentage
+            "mMaxAttackResponseRange" max_attack_response_range "mPriestChance" priest_chance
+            "mPriestPopPercentage" priest_pop_percentage "mProphetChance" prophet_chance
+            "mProphetPopPercentage" prophet_pop_percentage "mHeroChance" hero_chance
+            "mHeroPopPercentage" hero_pop_percentage "mCarrierChance" carrier_chance
+            "mCarrierPopPercentage" carrier_pop_percentage "mRPSSelectionNonIslands" rps_selection_non_islands
+            "mUnitCostMedium" unit_cost_medium "mEnableInterval" enable_interval
+            "mAidThreatThreshold" aid_threat_threshold "mGuardChokepointPercentage" guard_chokepoint_percentage
+            "mGuardContinentPercentage" guard_continent_percentage
+            "mGuardHighGroundPercentage" guard_high_ground_percentage
+            "mGuardTownLandPercentage" guard_town_land_percentage "mFC44" fc44 "mFC50" fc50 "mFC58" fc58
+            "mGuardChokepointAirPercentage" guard_chokepoint_air_percentage "mGuardTownPercentage" guard_town_percentage
+            "mFC38" fc38 "mFC40" fc40 "mFC4C" fc4c "mGuardWaterwayPercentage" guard_waterway_percentage
+            "mFC3C" fc3c "mFC48" fc48 "mFC54" fc54 "mTownGuardPercentage" town_guard_percentage
+            "mComputerAggression" computer_aggression "mDMEarlyAttackScale" dm_early_attack_scale
+            "mSpecializedUnitChance" specialized_unit_chance "mRPSSelectionIslands" rps_selection_islands
+            "mNavalUnitWeight" naval_unit_weight "mAirUnitWeight" air_unit_weight
+            "mSiegeWeaponPercentage" siege_weapon_percentage
     };
     /// The buildings' `m<Building>Max` and `mUnitsPer<Building>`, and the unit type of the golden's second copy.
     const BUILDINGS: [([(&str, LongField); 2], u32); 17] = [
-        (named! { LongField: mBarracksMax mUnitsPerBarracks }, 0x22),
-        (named! { LongField: mArcheryRangeMax mUnitsPerArcheryRange }, 0x36),
-        (named! { LongField: mStableMax mUnitsPerStable }, 0x40),
-        (named! { LongField: mDockMax mUnitsPerDock }, 0x24),
-        (named! { LongField: mSiegeFactoryMax mUnitsPerSiegeFactory }, 0x3f),
-        (named! { LongField: mNavalYardMax mUnitsPerNavalYard }, 0x41),
-        (named! { LongField: mAirportMax mUnitsPerAirport }, 0x42),
-        (named! { LongField: mCyberFactoryMax mUnitsPerCyberFactory }, 0x45),
-        (named! { LongField: mUniversityMax mUnitsPerUniversity }, 0x3c),
-        (named! { LongField: mTempleMax mUnitsPerTemple }, 0x27),
-        (named! { LongField: mHospitalMax mUnitsPerHospital }, 0x3e),
-        (named! { LongField: mGranaryMax mUnitsPerGranary }, 0x2a),
-        (named! { LongField: mCyberLabMax mUnitsPerCyberLab }, 0x24a),
-        (named! { LongField: mSpaceDockMax mUnitsPerSpaceDock }, 0x2d8),
-        (named! { LongField: mTowerMax mUnitsPerTower }, 0x2f),
-        (named! { LongField: mTankFactoryMax mUnitsPerTankFactory }, 0x44),
-        (named! { LongField: mAntiAirMax mUnitsPerAntiAirBuilding }, 0x91),
+        (named! { LongField: "mBarracksMax" barracks_max "mUnitsPerBarracks" units_per_barracks }, 0x22),
+        (
+            named! { LongField: "mArcheryRangeMax" archery_range_max "mUnitsPerArcheryRange" units_per_archery_range },
+            0x36,
+        ),
+        (named! { LongField: "mStableMax" stable_max "mUnitsPerStable" units_per_stable }, 0x40),
+        (named! { LongField: "mDockMax" dock_max "mUnitsPerDock" units_per_dock }, 0x24),
+        (
+            named! { LongField: "mSiegeFactoryMax" siege_factory_max "mUnitsPerSiegeFactory" units_per_siege_factory },
+            0x3f,
+        ),
+        (named! { LongField: "mNavalYardMax" naval_yard_max "mUnitsPerNavalYard" units_per_naval_yard }, 0x41),
+        (named! { LongField: "mAirportMax" airport_max "mUnitsPerAirport" units_per_airport }, 0x42),
+        (
+            named! { LongField: "mCyberFactoryMax" cyber_factory_max "mUnitsPerCyberFactory" units_per_cyber_factory },
+            0x45,
+        ),
+        (named! { LongField: "mUniversityMax" university_max "mUnitsPerUniversity" units_per_university }, 0x3c),
+        (named! { LongField: "mTempleMax" temple_max "mUnitsPerTemple" units_per_temple }, 0x27),
+        (named! { LongField: "mHospitalMax" hospital_max "mUnitsPerHospital" units_per_hospital }, 0x3e),
+        (named! { LongField: "mGranaryMax" granary_max "mUnitsPerGranary" units_per_granary }, 0x2a),
+        (named! { LongField: "mCyberLabMax" cyber_lab_max "mUnitsPerCyberLab" units_per_cyber_lab }, 0x24a),
+        (named! { LongField: "mSpaceDockMax" space_dock_max "mUnitsPerSpaceDock" units_per_space_dock }, 0x2d8),
+        (named! { LongField: "mTowerMax" tower_max "mUnitsPerTower" units_per_tower }, 0x2f),
+        (named! { LongField: "mTankFactoryMax" tank_factory_max "mUnitsPerTankFactory" units_per_tank_factory }, 0x44),
+        (named! { LongField: "mAntiAirMax" anti_air_max "mUnitsPerAntiAirBuilding" units_per_anti_air_building }, 0x91),
     ];
     /// A golden value: a `long` or the bits of a `float` (any NaN one value).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -464,7 +512,7 @@ mod tests {
 
     /// A computer player with every field that the effect can set at one value. Its difficulty takes no call.
     fn model(long: i32, float: f32) -> EeCpFields {
-        let mut model = EeCpFields { mDifficulty: 99, ..Default::default() };
+        let mut model = EeCpFields { difficulty: 99, ..Default::default() };
         for (_, field) in LONGS.into_iter().chain(BUILDINGS.into_iter().flat_map(|(counts, _)| counts)) {
             *field(&mut model) = long;
         }
@@ -576,22 +624,22 @@ mod tests {
     #[test]
     fn ranges_take_min_and_max_and_minutes_wrap() {
         let (f, kept) = stored(1, 9, 4, 0.0);
-        assert_eq!((f.mInitialAttackDelayMax, f.mInitialAttackDelayMin, kept), (9, 4, false));
+        assert_eq!((f.initial_attack_delay_max, f.initial_attack_delay_min, kept), (9, 4, false));
         let (f, _) = stored(4, 2, 100_000, 1.5);
-        let got = [f.mAssistAlliesDelayEasy, f.mAssistAlliesDelayMedium, f.mAssistAlliesDelayHard];
+        let got = [f.assist_allies_delay_easy, f.assist_allies_delay_medium, f.assist_allies_delay_hard];
         assert_eq!(got, [120_000, 100_000i32.wrapping_mul(60000), 90_000]);
     }
 
     #[test]
     fn building_counts_round_the_float_and_most_are_kept() {
         let (f, kept) = stored(30, 6, 0, 2.5);
-        assert_eq!((f.mUnitsPerBarracks, f.mBarracksMax, kept), (6, 2, true));
+        assert_eq!((f.units_per_barracks, f.barracks_max, kept), (6, 2, true));
         let most: [(u32, LongField, bool); 5] = [
-            (42, |f| &mut f.mCyberLabMax, true),
-            (117, |f| &mut f.mSpaceDockMax, true),
-            (95, |f| &mut f.mTowerMax, false),
-            (108, |f| &mut f.mTankFactoryMax, false),
-            (109, |f| &mut f.mAntiAirMax, false),
+            (42, |f| &mut f.cyber_lab_max, true),
+            (117, |f| &mut f.space_dock_max, true),
+            (95, |f| &mut f.tower_max, false),
+            (108, |f| &mut f.tank_factory_max, false),
+            (109, |f| &mut f.anti_air_max, false),
         ];
         for (behaviour, field, kept) in most {
             let (mut f, was_kept) = stored(behaviour, 1, 0, 3.5);
@@ -601,10 +649,10 @@ mod tests {
 
     #[test]
     fn floats_percentages_squares_cuts_and_calls() {
-        assert_eq!(stored(48, 0, 0, 3.0).0.mMaxAttackResponseRange, 9.0);
+        assert_eq!(stored(48, 0, 0, 3.0).0.max_attack_response_range, 9.0);
         let (f, _) = stored(49, 3, 25, 0.5);
-        assert_eq!((f.mPriestChance, f.mPriestPopPercentage), (25.0f32 * 0.01, 0.5));
-        assert_eq!(stored(11, 1, 2, -2.7).0.mAttackGroupModifierHard, -2);
+        assert_eq!((f.priest_chance, f.priest_pop_percentage), (25.0f32 * 0.01, 0.5));
+        assert_eq!(stored(11, 1, 2, -2.7).0.attack_group_modifier_hard, -2);
         let mut out = Vec::new();
         ai_variable(&effect(6, 5, 3, 0.0), &mut out);
         assert!(matches!(out[..], [AiWrite::Long(_, 3), AiWrite::Long(_, 5), AiWrite::NextAttackNow]));

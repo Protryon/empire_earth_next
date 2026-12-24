@@ -206,16 +206,16 @@ pub mod rast;
 //
 //
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
-/// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
+/// Player `pl`'s `color` (red, green, blue; its `EeUnitsPlayerObjects` record).
 pub fn pcolor(pl: impl PlayerKey, sim_world: &ee_sim::World) -> [f32; 3] {
-    let c = records::with_player(pl, |p| p.objects.mColor, sim_world);
+    let c = records::with_player(pl, |p| p.objects.color, sim_world);
     [c.red, c.green, c.blue]
 }
 
@@ -242,7 +242,7 @@ pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags:
 }
 pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(not(test))]
-    let _ = crate::rts::graphics::request_pause(!resume);
+    crate::rts::graphics::request_pause(!resume);
     #[cfg(test)]
     let _ = resume;
 }
@@ -258,8 +258,8 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32
     rng.generate_int(lo, hi)
 }
 /// Only the initialized part of the file can be read, and only during this call.
-pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) -> R {
-    p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
+pub(crate) fn with_mem_bytes<R>(p: &mut GameFile, read: impl FnOnce(&[u8]) -> R) -> R {
+    read(p.as_memory().expect("a memory file").state().contents())
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
@@ -269,17 +269,10 @@ pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: 
         pl,
         |p| {
             let po = &mut p.objects;
-            ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+            ee_sim::units::player_rest::set_player_color(&mut po.color, &mut po.shade_color, c);
         },
         sim_world,
     );
-}
-
-/// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
-pub(crate) fn fwrite_bytes(file: FileHandle, bytes: &[u8], _: &mut ee_sim::World) {
-    if !file.is_null() && !bytes.is_empty() {
-        file.with(|f| f.spec_mut().write_stream(bytes));
-    }
 }
 
 /// Generates a uniform float in `[0, 1)` from a live `LcgRandom`.
@@ -295,7 +288,7 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
 /// Saves the live calamity `calamity` (`ee_gamecpp_calamity_io`).
 pub(crate) fn calamity_save(
     calamity: ee_sim::ids::CastHandle,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let mut record = records::calamity(calamity, sim_world).clone();
@@ -322,44 +315,6 @@ impl<K: Copy> Drop for OwnedPtr<K> {
     }
 }
 
-/// A new file spec ([`file_spec_new`]) freed on drop.
-pub(crate) struct OwnedSpec(FileHandle);
-
-impl OwnedSpec {
-    pub(crate) fn new() -> Self {
-        Self(file_spec_new())
-    }
-
-    /// The spec's handle (the spec stays this one's).
-    pub(crate) fn handle(&self) -> FileHandle {
-        self.0
-    }
-}
-
-impl Drop for OwnedSpec {
-    fn drop(&mut self) {
-        file_spec_delete(self.0);
-    }
-}
-
-/// Allocates a new `FSFileSpec` handle.
-pub(crate) fn file_spec_new() -> FileHandle {
-    ee_base::fs::path_obj::spec_object_new()
-}
-
-/// Frees an `FSFileSpec` or memory file handle (`delete_found_file`; NULL: nothing).
-pub(crate) fn file_spec_delete(p: FileHandle) {
-    p.free();
-}
-
-/// Sets a file spec's volume to the startup volume.
-pub(crate) fn set_volume_startup(spec: FileHandle) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::set_volume_startup(spec);
-    #[cfg(test)]
-    let _ = spec;
-}
-
 /// Registers a new empty text.
 pub(crate) fn str_new() -> P {
     global_objects::new_wide(ee_sim::wide_text::WideText::new())
@@ -380,11 +335,6 @@ pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
 }
 
-/// Write the same prefix as fputs, bounded by the borrowed string.
-pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
-    fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
-}
-
 pub(crate) fn options_player_new() -> P {
     global_objects::opt_slot(global_objects::new_options(), 0)
 }
@@ -401,7 +351,7 @@ pub(crate) fn entry_client_start_threads() {
     }
 }
 
-/// Replaces `world.mMap`, deleting any previous map.
+/// Replaces `world.map`, deleting any previous map.
 pub(crate) fn world_set_map(
     owner: &crate::sim_world::WorldCell,
     w: P,
@@ -409,10 +359,10 @@ pub(crate) fn world_set_map(
     sim_world: &mut ee_sim::World,
 ) {
     let _ = w;
-    if let Some(old) = sim_world.rts_record.mMap {
+    if let Some(old) = sim_world.rts_record.map {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    sim_world.rts_record.mMap = map;
+    sim_world.rts_record.map = map;
 }
 
 pub(crate) use weather::delete_manager as delete_environment;
@@ -424,7 +374,7 @@ pub(crate) fn delete_scenario(manager: ee_sim::ids::ScenarioManagerId, sim_world
 
 /// Take the world's scenario manager away and delete it.
 pub(crate) fn drop_world_scenario(sim_world: &mut ee_sim::World) {
-    if let Some(manager) = sim_world.world_record.mScenarioManager.take() {
+    if let Some(manager) = sim_world.world_record.scenario_manager.take() {
         delete_scenario(manager, sim_world);
     }
 }
@@ -436,7 +386,7 @@ pub(crate) fn entry_new_client(world_cell: &'static crate::sim_world::WorldCell)
 
 /// Creates a single player game's server and makes its session the current one.
 pub(crate) fn entry_new_server(world_cell: &'static crate::sim_world::WorldCell) {
-    session_objs::server_new(b"EEName", None, 0, 0, world_cell);
+    session_objs::server_new(None, 0, 0, world_cell);
 }
 
 /// Deletes the current network session (which stays current unless `detach` is true).
@@ -448,13 +398,11 @@ pub(crate) fn comm_delete(detach: bool) {
 }
 
 /// Deletes the graphics object.
-pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
+pub(crate) fn gfx_delete(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    {
-        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-            crate::rts::graphics::destruct_direct(graphics, sim_world);
-        }
-    }
+    crate::rts::graphics::destruct_direct(owner, sim_world);
+    #[cfg(test)]
+    let _ = (owner, sim_world);
 }
 
 /// Computes sound attenuation/pan/pitch at `at` for `volume`.
@@ -491,7 +439,8 @@ pub(crate) fn window_os_op(op: u8) {
     let _ = op;
 }
 
-/// The game window: None before it is made and after it is deleted.
+/// The game window: None before it is made and after it is deleted. Its lock stays: any thread may ask, and it is held
+/// while one handle is copied.
 static GAME_WINDOW: std::sync::Mutex<Option<ee_render::window::SharedWindow>> = std::sync::Mutex::new(None);
 
 /// The game window, or None before the window is made and after it is deleted.
@@ -622,12 +571,12 @@ pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
 
 /// `gOrthographicView`.
 pub(crate) fn orthographic() -> bool {
-    global_objects::with_settings(|p| p.mB5D6)
+    global_objects::with_settings(|p| p.b5d6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).
 pub(crate) fn unit_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
-    unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.mUnitID as i64, sim_world))
+    unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.unit_id as i64, sim_world))
 }
 
 /// `player->GetPlayerID()`.
@@ -639,7 +588,7 @@ pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> i64 {
 pub(crate) fn complex_cast(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
     u.key().filter(|&u| {
-        let kind = records::with_unit_in(u, |unit| unit.rts.mObjectKind.mValue as usize, sim_world);
+        let kind = records::with_unit_in(u, |unit| unit.rts.object_kind.value as usize, sim_world);
         EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0
     })
 }
@@ -670,11 +619,11 @@ pub(crate) fn goal_cast(
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.
-pub(crate) fn mem_file_rewind(file: FileHandle) {
-    let _ = file.with(|f| f.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0));
+pub(crate) fn mem_file_rewind(file: &mut GameFile) {
+    let _ = file.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0);
 }
 
-/// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
+/// Copies an `EEGameOptionsPlayer` slot (`fields` + `name`).
 pub(crate) fn opt_player_assign(dst: P, src: P) {
     {
         let value = crate::gamecpp::records::options_player(src);
@@ -689,22 +638,6 @@ pub(crate) fn post_action(action: game_actions_cpp_host::GameAction) {
     crate::commands::runtime::post(action);
     #[cfg(test)]
     let _ = action;
-}
-
-/// Binds an archive to a file spec (`fs_direct::archive_set`).
-pub(crate) fn archive_set(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::archive_set_file(archive, file);
-    #[cfg(test)]
-    let _ = (archive, file);
-}
-
-/// Sets a file spec's directory to `<startup> + tail` (`fs_direct::set_directory_startup`).
-pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::set_directory_startup(spec, tail);
-    #[cfg(test)]
-    let _ = (spec, tail);
 }
 
 /// The scenario editor's form (none under tests).
@@ -765,23 +698,6 @@ pub(crate) fn ui_editor_clear_selection(owner: &crate::sim_world::WorldCell, sim
 pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
     crate::civilization::profile::Change::Civilization(&name).apply(pl, sim_world);
-}
-
-/// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
-pub(crate) fn spec_set_file(spec: FileHandle, name: &[u8]) {
-    spec.with(|f| f.spec_mut().file.assign_bytes(name));
-}
-
-/// `spec->SetDirectory(gStartupDirectory + subdir)`.
-pub(crate) fn spec_set_startup_dir(spec: FileHandle, subdir: &[u8]) {
-    let mut dir = ee_base::ustring::startup_path(true).bytes().to_vec();
-    dir.extend_from_slice(subdir);
-    spec.with(|f| f.spec_mut().directory.assign_bytes(&dir));
-}
-
-/// `((FSFileSpec*)spec)->Create()`.
-pub(crate) fn spec_create(spec: FileHandle) {
-    let _ = spec.create();
 }
 
 /// A transformation's position.

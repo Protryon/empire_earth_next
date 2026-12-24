@@ -98,8 +98,8 @@ mod imp {
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
         let r = rec::with_unit(u, |rec| rec.rts, sim_world);
-        let tile = r.mTile.and_then(|tile| sim_world.map()?.tile_at_pos(tile)).expect("live map tile");
-        Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: tile.height() }
+        let tile = r.tile.and_then(|tile| sim_world.map()?.tile_at_pos(tile)).expect("live map tile");
+        Ge3DPoint { x: r.tile_x as f32 + 0.5, y: r.tile_y as f32 + 0.5, z: tile.height() }
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
@@ -108,19 +108,19 @@ mod imp {
         sim_world: &ee_sim::World,
     ) -> Option<ee_sim::ids::GraphicObjectHandle> {
         let u = u.key();
-        if complex_cast(u, sim_world).is_some_and(|cx| rec::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world)) {
+        if complex_cast(u, sim_world).is_some_and(|cx| rec::with_unit(cx, |rec| rec.complex.is_foundation, sim_world)) {
             return rec::read_unit_in(
                 rec::UnitKey::of(u),
                 |world, unit| {
-                    let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
-                    ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class)
+                    let class = unit.unit.unit_class.and_then(|id| world.class(id));
+                    ee_sim::units::uu_body::foundation_graphic(world, unit.rts.player, class)
                 },
                 sim_world,
             );
         }
         crate::gamecpp::records::with_upgrade(
-            crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats, sim_world),
-            |rec| rec.links.mModel,
+            crate::gamecpp::records::with_unit(u, |rec| rec.unit.stats, sim_world),
+            |rec| rec.links.model,
             sim_world,
         )
     }
@@ -137,7 +137,7 @@ mod imp {
     }
 
     pub(crate) fn has_tile_node(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> bool {
-        rec::with_unit(unit, |unit| unit.rts.mTileNode.is_some(), sim_world)
+        rec::with_unit(unit, |unit| unit.rts.tile_node.is_some(), sim_world)
     }
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
@@ -163,7 +163,7 @@ mod imp {
         rec::try_with_unit_in(
             p,
             |unit| {
-                if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                     unit.goal_queue_count()
                 } else {
                     0
@@ -180,12 +180,12 @@ mod imp {
         sim_world: &mut ee_sim::World,
     ) {
         let id = ee_sim::units::rec::ClassRef::Handle(class).resolve(sim_world).map(ee_sim::world::UnitClass::id);
-        crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.mLauncherClass = id, sim_world);
+        crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.launcher_class = id, sim_world);
     }
 
     pub(crate) fn cx_set_velocity(p: UnitHandle, velocity: f32, sim_world: &mut ee_sim::World) {
-        let stats = rec::with_unit(p, |rec| rec.unit.mStats, sim_world);
-        let bc = stats.map_or(0.0, |s| rec::with_upgrade(s, |u| u.fields.mBC, sim_world));
+        let stats = rec::with_unit(p, |rec| rec.unit.stats, sim_world);
+        let bc = stats.map_or(0.0, |s| rec::with_upgrade(s, |u| u.fields.bc, sim_world));
         rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, velocity), sim_world);
     }
     pub(crate) fn sound_object_get(index: u32) -> Option<SoundObjectHandle> {
@@ -194,7 +194,7 @@ mod imp {
     /// The sound started: its node, referenced for the caller.
     pub(crate) fn so_play_node(sound: SoundObjectHandle, [volume, pan, pitch]: [f32; 3]) -> Option<Node> {
         let row = crate::preload_media::sound_obj(sound)?;
-        sound_manager()?.play_node(row.sample()?, volume, pan, pitch, row.fields().mLooping)
+        sound_manager()?.play_node(row.sample()?, volume, pan, pitch, row.fields().looping)
     }
     fn play_sample(
         sound: SoundObjectHandle,
@@ -202,7 +202,7 @@ mod imp {
         once: bool,
     ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         let row = crate::preload_media::sound_obj(sound)?;
-        sound_manager()?.play(row.sample()?, volume, pan, pitch, !once && row.fields().mLooping)
+        sound_manager()?.play(row.sample()?, volume, pan, pitch, !once && row.fields().looping)
     }
     pub(crate) fn so_play(
         sound: SoundObjectHandle,
@@ -234,6 +234,6 @@ mod imp {
         }
     }
     pub(crate) fn so_volume(sound: SoundObjectHandle) -> f32 {
-        crate::preload_media::sound_fields(sound).mVolume
+        crate::preload_media::sound_fields(sound).volume
     }
 }

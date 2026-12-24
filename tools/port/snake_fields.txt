@@ -1,0 +1,5 @@
+# The commits that gave a crate's fields Rust's names, in the trunk's order (snake_fields.py verify prints a line).
+a1a4dc03c1a59b9fdf13affbfddba9caa018341f ee_render
+3d38a6e57215b1138b43d4631d647044db29864c ee_game
+33678daf5eeff21cb09dc86f452f946e53a9956e ee_data
+98f159c6a739afcdf3c0fb09dfb7d99470ef66c9 ee_sim

@@ -73,7 +73,7 @@ The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4
 - An active group is `Option<GroupId>`, not the number of its handle.
 - At a border to code that still uses `u64`, convert in the call: `UnitHandle::from_u64(x)` on the way in, `.raw_u64()` or `UnitHandle::opt_u64(x)` on the way out. Do not give the other side a second version of its function.
 - `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
-- Tests take a handle from `units_mut().insert_unit(..)`, or an unissued one from `UnitHandle::fixture(n)`.
+- Tests take a handle from `units_mut().insert(..)`, or an unissued one from `UnitHandle::fixture(n)`.
 
 To delete at the end:
 
@@ -135,8 +135,34 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - An action on a goal takes a `GoalArgs`. It was two `u64`, and each action read its own meaning into them: a unit, a pair, an event, a save's version, a place in a list. Each form has a name now, and an action that needs a unit and gets none does nothing.
 - `Cast::new` takes the caster and the target one by one.
 - A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
-- `Units::insert` still gives a `u64`. `Units::insert_unit` gives the `UnitHandle`.
+- `Units::insert` gives the `UnitHandle`; the form that gave a `u64` is gone.
 - Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`; 147 with the typed player lists, `rust-paths1` and `rust-handles2`.
+
+### Units still named by a number
+
+Outside `ee_sim`'s tests no lookup of a unit takes a number any more. About fifty places had the handle, made a number of it, and the lookup made a handle again; the `u64` forms of the lookups hid that.
+
+The number forms themselves are deleted: `UnitHandleKey for u64` (`ids.rs`), `UnitAddress for u64` (`units/unit_queries.rs`), `From<u64>` for `UnitKey` and for `UnitRef` (`world/unit.rs`). A test names a unit by its `UnitHandle`, as the game does.
+
+`UnitHandle::from_u64` and `from_raw` stood 1,798 times before that slice:
+
+| Where the number comes from | Count | What becomes of it |
+| --- | --- | --- |
+| The live tests' driver (`fixture/`): its calls carry numbers | 5, now 9 | Stays. It becomes a handle where the driver reads it |
+| Saves, messages, Lua | 0 | |
+| Tests: a plain number or a constant | 1,151 | `UnitHandle::fixture(n)`; in `ee_sim/src` only, `fixture` is private to its tests |
+| Tests: six helpers that return a `u64` (`unit` in `group_obj_tests.rs`, `add` in three `cls_*` files, `training_session`, `carrier_world`, `land_transport`, `soldier`) | 195 | Change what the helper returns |
+| Tests: `from_u64(x.as_handle())` | 64 | `x.key()` |
+| Tests, mocks and replays: the rest | 374 | With the file, when somebody is in it |
+
+The tests that used the four forms are done, 51 files of `ee_sim`. Next come the plain numbers, then the helpers. Rules for such a script:
+
+- Change the text first and let the compiler name the rest: it stops at a crate's first broken layer, and names one element of an array per run.
+- A 0 for "no unit" is `None`. `fixture(0)` panics.
+- Change where a name is made (its `let`, its constant, the helper), not each use of it.
+- A golden, a log or a recorder that compares numbers keeps them: the handle becomes a number at the comparison.
+- Afterwards compare the number literals, the asserts and the `#[test]` lines of every hunk with the version before. Only a 0 that became `None` may differ, or a suffix that went (`99u64`).
+- Compile twice: the whole workspace, and `cargo check -p ee_sim --all-targets --features ee_sim/test-rng`. In the workspace `ee_game` turns on `ee_sim`'s `test-world`, so a test under `cfg(not(feature = "test-world"))` is left out there without a word.
 
 ### Patrols, the player's bookkeeping, hits, images and models
 
@@ -562,6 +588,20 @@ The number forms that were kept for other lanes (`player_at`, `map::local_player
 
 What remains there: the editor gate tool's `unit_class`, and the `player` of the render lists.
 
+### The scenario editor's triggers and areas
+
+The trigger page and the area page get a place in the scenario's list from their combo box. Each action looks it up once (`trigger_at`, `area_at`), and everything after that takes the `ScenarioElementId`. Lines with `trigger: u32` or `area: u32` in the pages' four files, tests included, went from 34 to 0:
+
+```
+cat crates/ee_game/src/editor/editor_{trigger,trigger_ffi,area,area_ffi}.rs | grep -cE '\b(trigger|area): u32'
+```
+
+The places themselves stay numbers: the selection, `ListEdit`, and the condition and effect that a trigger's clause holds, which the scenario saves as places in its lists.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A row's button with no trigger selected | Wrote nothing, but could move the first shown row | Does nothing |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
@@ -589,12 +629,29 @@ The key types have `fixture(n)` as well. The recorder in `cu_recorder.rs` and th
 
 Watch for mocks that returned 0 by default from a function that always creates a goal. The typed function cannot return "none", so the test has to supply a key. Two tests needed that. One more read a clone's key from the old return value.
 
+`crates/ee_game/tests/click_orders.rs` goes from a right click to the order in the message the simulation gets, with the game's own host. That host is left out of the crate's unit tests, so only an integration test reaches it. The unit under the pointer is given, because nothing is drawn: what the pointer is over (`gfx/pick.rs`) is not tested here.
+
+Its first runs failed on what the test expected, not on the game:
+
+- A citizen's click on an own barracks is a walk. Only a building whose class takes a resource is a drop-off.
+- A resource out of sight is gathered only if the player remembers it: its tile must hold that player's image of it. That the tile was once explored is not enough.
+
 ## What remains
 
-- The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
+- The integer forms that are left: `PlayerKey` for `u64` and `usize`, `AreaKey` for `u64`, and `Unit::as_handle`. In the tests, the plain numbers and the helpers that return one (above).
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
+
+## Numbers that stay
+
+These are borders. A number here is the format, so it is read into a handle or an id right behind the border and not before it.
+
+- **Messages:** the fields of a record up to `decode_order` (`ee_sim::netmsg::bodies`), and the network slots (`NESlot`) of `ee_net`. A slot is a machine and not a player.
+- **Lua:** the arguments and results in `ai/units_bind.rs` and in `ee_mods`. A script sees numbers.
+- **Files:** saved games, `config.yaml`, the rows and ids of the db tables in `ee_data`, and the places a scenario saves.
+- **The test driver:** the lines of `test.command`, the simulation driver's dumps and digests, and the recorded traces that the golden tests replay.
+- **Text ids:** the number of a line in the language catalogs. They are the largest group left and stay on purpose: a type for them is much work for little.
 
 ## Validation
 

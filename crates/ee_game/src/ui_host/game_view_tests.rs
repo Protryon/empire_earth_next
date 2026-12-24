@@ -61,7 +61,7 @@ fn each_speed_entry_is_its_own() {
 #[test]
 fn a_world_without_players_has_no_current_one() {
     let world = &World::new();
-    let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 3, ..Default::default() };
+    let fields = ee_sim::records::EeWorldFields { current_player: 3, ..Default::default() };
     let _world = with_test_world(&Default::default(), &fields);
     assert_eq!((current_player(world), has_player(world)), (3, false));
     assert!(!current_airport_selected(world) && !chat_observer(world));

@@ -5,6 +5,8 @@
 use super::player::PlayerQuery;
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::ids::{PlayerHandle, TileHandle};
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::dm_body;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::rec::MapSource;
@@ -215,7 +217,7 @@ pub(super) struct NativeReveal {
 
 impl NativeReveal {
     pub(super) fn prepare(world: &crate::World) -> Option<Self> {
-        if !world.standalone_options.as_ref()?.mRevealMap {
+        if !world.standalone_options.as_ref()?.reveal_map {
             return None;
         }
         let size = world.map()?.size() as i32;
@@ -421,7 +423,7 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
                 || (shared
                     && w.player_by_handle(local)
                         .zip(w.player_by_handle(player))
-                        .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS));
+                        .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.shared_los && b.saved.shared_los));
             let mut tiles = Vec::new();
             #[cfg(not(test))]
             crate::units::uu_ffi::tiles_near_point_recorded(w, [x, y, 0.], radius, &mut tiles);
@@ -527,15 +529,15 @@ mod tests {
 
         let class_id = ClassId::new(1);
         let mut cls = UnitClass::new();
-        cls.fields.mCategory = 2;
-        cls.fields.mUnitType = 43;
-        cls.fields.mTileSize = 1;
-        cls.fields.mScale = 1.0;
+        cls.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+        cls.fields.unit_type = 43;
+        cls.fields.tile_size = 1;
+        cls.fields.scale = 1.0;
         world.unit_classes_mut().insert(class_id, cls);
 
         let mut map = Box::new(Map::new(1.0));
         world.name_map(&mut map);
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.set_player_count(2);
         map.reserve_tiles(1);
         map.reset_grid(4);
@@ -543,26 +545,26 @@ mod tests {
         map.set_grid_slot(0, 0, Some(idx));
 
         let mut sim_player = Box::new(Player::new());
-        sim_player.rts.mPlayerID = 1;
-        sim_player.rts.mSaveVisMap = true;
+        sim_player.rts.player_id = 1;
+        sim_player.rts.save_vis_map = true;
         let player = world.name_player(&mut sim_player);
         let player_id = PlayerId::new(1).unwrap();
         world.set_player(player_id, sim_player);
 
         let mut u = Box::new(Unit::new(true));
-        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        u.rts.mUnitID = 0x0100_0001;
-        u.rts.mIsValid = true;
-        u.rts.mPlayer = Some(player_id);
-        u.rts.mTile = Some(TilePos::new(0, 0));
-        u.rts.mTileX = 0;
-        u.rts.mTileY = 0;
-        u.unit.mHitPoints = hit_points;
-        u.unit.mUnitClass = Some(class_id);
-        u.complex.mIsBuilt = true;
+        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.unit_id = 0x0100_0001;
+        u.rts.is_valid = true;
+        u.rts.player = Some(player_id);
+        u.rts.tile = Some(TilePos::new(0, 0));
+        u.rts.tile_x = 0;
+        u.rts.tile_y = 0;
+        u.unit.hit_points = hit_points;
+        u.unit.unit_class = Some(class_id);
+        u.complex.is_built = true;
         u.physical_model.scale = 1.0;
-        let (unit_id, unit) = world.units_mut().insert_unit(u, true);
-        world.units_mut().get_mut(unit_id).unwrap().unit.mComplexUnit = Some(unit_id);
+        let (unit_id, unit) = world.units_mut().insert(u, true);
+        world.units_mut().get_mut(unit_id).unwrap().unit.complex_unit = Some(unit_id);
         map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
         world.install_map(map);
 
@@ -613,7 +615,7 @@ mod tests {
         session.update(|world| {
             world.set_standalone_rate(2, 1.);
             let mut other = Box::new(Player::new());
-            other.rts.mPlayerID = 4;
+            other.rts.player_id = 4;
             world.set_player(PlayerId::new(4).unwrap(), other);
             world.map_mut().unwrap().tile_by_array_index_mut(0).unwrap().resize_visibility(3);
         });
@@ -701,7 +703,7 @@ mod tests {
             world.set_player(PlayerId::new(0).unwrap(), Box::new(Player::new()));
             world.standalone_options = Some(Default::default());
             assert!(NativeReveal::prepare(world).is_none());
-            world.standalone_options.as_mut().unwrap().mRevealMap = true;
+            world.standalone_options.as_mut().unwrap().reveal_map = true;
         });
         session.update(|sim_world| NativeReveal::prepare(sim_world).unwrap().run(session, sim_world));
         session.inspect(|world| {
@@ -773,10 +775,10 @@ mod tests {
         assert_eq!(dop_a, dop_b);
         let dop_id = dop_a;
 
-        let hp_a =
-            dm_body::game::Game::for_owner(&owner_a).read(|w| w.doppelganger(dop_id).unwrap().complex.mPackedHitPoints);
-        let hp_b =
-            dm_body::game::Game::for_owner(&owner_b).read(|w| w.doppelganger(dop_id).unwrap().complex.mPackedHitPoints);
+        let hp_a = dm_body::game::Game::for_owner(&owner_a)
+            .read(|w| w.doppelganger(dop_id).unwrap().complex.packed_hit_points);
+        let hp_b = dm_body::game::Game::for_owner(&owner_b)
+            .read(|w| w.doppelganger(dop_id).unwrap().complex.packed_hit_points);
         assert_eq!(hp_a & i32::MAX, 150);
         assert_eq!(hp_b & i32::MAX, 275);
 

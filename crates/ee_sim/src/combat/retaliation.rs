@@ -16,17 +16,17 @@ pub(super) struct Behavior {
 
 impl Behavior {
     pub(super) fn read(world: &World, unit: &crate::world::Unit) -> Option<Self> {
-        let b = crate::world::unit_fields::behavior_fields(world, unit.complex.mBehavior)?;
-        let melee = world.class(unit.unit.mUnitClass?)?.fields.mIsMelee;
+        let b = crate::world::unit_fields::behavior_fields(world, unit.complex.behavior)?;
+        let melee = world.class(unit.unit.unit_class?)?.fields.is_melee;
         Some(Self {
-            targets_enemies: b.mCanTargetEnemies,
-            moves_freely: b.mCanMoveFreely || if melee { b.mMeleeCanMoveFreely } else { b.mRangedCanMoveFreely },
+            targets_enemies: b.can_target_enemies,
+            moves_freely: b.can_move_freely || if melee { b.melee_can_move_freely } else { b.ranged_can_move_freely },
         })
     }
 }
 
 fn attacker_in(world: &World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-    world.units().key_of(world.units().get_by_handle(unit)?.complex.mLastAttacker?)
+    world.units().key_of(world.units().get_by_handle(unit)?.complex.last_attacker?)
 }
 
 #[derive(Clone, Copy)]
@@ -41,9 +41,9 @@ impl Retaliation {
         let attacker = world
             .units()
             .get_by_handle(unit)
-            .and_then(|u| u.complex.mLastAttacker)
+            .and_then(|u| u.complex.last_attacker)
             .and_then(|id| world.units().get(id));
-        let (target, attacker_id) = attacker.map_or((None, 0), |u| (u.key(), u.rts.mUnitID));
+        let (target, attacker_id) = attacker.map_or((None, 0), |u| (u.key(), u.rts.unit_id));
         let player = UnitView::from_world_handle(world, unit).and_then(|u| u.player_in(world)).map(|p| p.key());
         (Self { unit, target, attacker_id }, sight_in(world, target, Some(player), true))
     }
@@ -70,7 +70,7 @@ impl Retaliation {
             return None;
         }
         if matches!(
-            EEUnitCategory::from_id(caller.category),
+            caller.category,
             Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
         ) {
             let other = unit_of_in(world, self.target)?;
@@ -88,7 +88,7 @@ fn eligible_in(world: &World, helper: Option<UnitHandle>, player: Option<PlayerH
     let Some(unit) = unit_of_in(world, helper) else { return false };
     if unit.hit_points <= 0
         || unit.player != player
-        || unit.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+        || unit.category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
         || unit.projectile
     {
         return false;
@@ -110,7 +110,7 @@ fn available_in(world: &World, helper: Option<UnitHandle>) -> bool {
     if unit.goal_kind != EEUnitGoalKind::kGoalAttackUnit as i32 {
         return false;
     }
-    let Some(goal) = world.units().get_by_handle(helper).and_then(|u| u.complex.mGoalState) else { return false };
+    let Some(goal) = world.units().get_by_handle(helper).and_then(|u| u.complex.goal_state) else { return false };
     if crate::units::goal_obj::goal_b1c_in(world, goal) {
         return false;
     }
@@ -134,7 +134,7 @@ impl Retaliation {
 
     fn clear_attacker(self, world: &mut World) {
         if let Some(u) = world.units_mut().get_by_handle_mut(self.unit) {
-            u.complex.mLastAttacker = None;
+            u.complex.last_attacker = None;
         }
     }
 
@@ -258,54 +258,54 @@ mod tests {
         let mut data = SimulationData::default();
         data.behaviors.push(Some((
             1,
-            EeDataUnitBehaviorFields { mCanTargetEnemies: true, mRangedCanMoveFreely: true, ..Default::default() },
+            EeDataUnitBehaviorFields { can_target_enemies: true, ranged_can_move_freely: true, ..Default::default() },
         )));
-        data.behaviors.push(Some((2, EeDataUnitBehaviorFields { mCanMoveFreely: true, ..Default::default() })));
+        data.behaviors.push(Some((2, EeDataUnitBehaviorFields { can_move_freely: true, ..Default::default() })));
         w.install_data(std::sync::Arc::new(data));
         for slot in [1u8, 2] {
             let mut p = Box::new(Player::new());
-            p.rts.mPlayerID = u32::from(slot);
+            p.rts.player_id = u32::from(slot);
             w.set_player(PlayerId::new(slot).unwrap(), p);
         }
         let handles = [1u16, 2, 3].map(|n| {
             let class = ClassId::new(n);
             w.unit_classes_mut().insert(class, UnitClass::new());
             let mut u = Box::new(Unit::new(true));
-            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mPlayer = PlayerId::new(if n == 2 { 2 } else { 1 });
-            u.unit.mHitPoints = 10;
-            u.unit.mUnitClass = Some(class);
-            u.complex.mBehavior = Some(BehaviorId::new(0));
+            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.player = PlayerId::new(if n == 2 { 2 } else { 1 });
+            u.unit.hit_points = 10;
+            u.unit.unit_class = Some(class);
+            u.complex.behavior = Some(BehaviorId::new(0));
             u.physical_model.location.m[0][3] = f32::from(n);
             u.physical_model.location.m[1][3] = 5.;
             u.physical_model.location.m[2][3] = 8.;
             let (id, h) = w.units_mut().insert(u, false);
-            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             h
         });
         let target = w.units().id_of_handle(handles[1]);
-        w.units_mut().get_by_handle_mut(handles[0]).unwrap().complex.mLastAttacker = target;
-        (w, handles.map(UnitHandle::from_u64))
+        w.units_mut().get_by_handle_mut(handles[0]).unwrap().complex.last_attacker = target;
+        (w, handles.map(Some))
     }
 
     #[test]
     fn hidden_attacker_gets_a_ground_goal_only_for_a_mobile_defender() {
         let (mut w, [unit, target, helper]) = arena();
-        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 55;
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.unit_id = 55;
         let (response, sight) = Retaliation::begin(&w, unit);
-        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 56;
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.unit_id = 56;
         assert_eq!(response.attacker_id, 55);
         assert_eq!(sight, Sight::Visible(true));
         assert_eq!(response.target, target);
         assert_eq!(response.destination(&w, false), None);
         let mut stats = UnitClassUpgrade::new(None);
-        stats.fields.mMaxVelocity = 1.5;
+        stats.fields.max_velocity = 1.5;
         let id = Some(w.register_upgrade(stats));
-        w.units_mut().get_by_handle_mut(unit).unwrap().unit.mStats = id;
+        w.units_mut().get_by_handle_mut(unit).unwrap().unit.stats = id;
         assert_eq!(response.destination(&w, true), None);
         assert_eq!(response.destination(&w, false), Some([2., 5., 0.]));
         let next = w.units().id_of_handle(helper);
-        w.units_mut().get_by_handle_mut(unit).unwrap().complex.mLastAttacker = next;
+        w.units_mut().get_by_handle_mut(unit).unwrap().complex.last_attacker = next;
         assert_eq!(attacker_in(&w, unit), helper);
         w.units_mut().remove(next.unwrap());
         assert_eq!(attacker_in(&w, unit), None);
@@ -318,7 +318,7 @@ mod tests {
         let (mut w, [unit, target, _]) = arena();
         w.goals_mut().enable_fixture_orders();
         crate::units::goals::grow_unit_goal_queues(w.units_mut().get_by_handle_mut(unit).unwrap(), 1);
-        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 123;
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.unit_id = 123;
         let (response, pending) = Retaliation::order(&mut w, unit);
         assert_eq!((response.target, response.attacker_id), (target, 123));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
@@ -332,10 +332,10 @@ mod tests {
     #[test]
     fn retaliation_releases_the_current_link_and_preserves_the_original_capture_id() {
         let (mut w, [unit, target, helper]) = arena();
-        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 77;
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.unit_id = 77;
         let response = Retaliation::begin(&w, unit).0;
         let changed = w.units().id_of_handle(helper).unwrap();
-        w.units_mut().get_by_handle_mut(unit).unwrap().complex.mLastAttacker = Some(changed);
+        w.units_mut().get_by_handle_mut(unit).unwrap().complex.last_attacker = Some(changed);
         w.units_mut().add_holder(changed);
         assert!(response.release_attacker(&mut w).is_none());
         assert_eq!(w.units().holders(changed), Some(1));
@@ -351,13 +351,13 @@ mod tests {
         let (mut w, [unit, _, _]) = arena();
         let (response, _) = Retaliation::begin(&w, unit);
         let second = PlayerId::new(2).unwrap();
-        w.player_mut(second).unwrap().rts.mPlayerID = 0;
+        w.player_mut(second).unwrap().rts.player_id = 0;
         assert_eq!(response.recruit_for(&w), w.player_key(PlayerId::new(1).unwrap()));
-        w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCategory =
-            EEUnitCategory::kUnitCategoryNavalCitizen as u32;
+        w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.category =
+            EEUnitCategory::kUnitCategoryNavalCitizen;
         assert_eq!(response.recruit_for(&w), None);
-        w.units_mut().get_by_handle_mut(unit).unwrap().rts.mPlayer = Some(second);
-        w.player_mut(second).unwrap().rts.mPlayerID = 2;
+        w.units_mut().get_by_handle_mut(unit).unwrap().rts.player = Some(second);
+        w.player_mut(second).unwrap().rts.player_id = 2;
         assert_eq!(response.recruit_for(&w), w.player_key(second));
     }
 
@@ -368,17 +368,17 @@ mod tests {
         assert!(eligible_in(&w, helper, Some(player)));
         assert!(!eligible_in(&w, helper, PlayerHandle::from_u64(w.player_handle(PlayerId::new(2).unwrap()))));
         let class = ClassId::new(3);
-        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsMelee = true;
+        w.unit_classes_mut().get_mut(class).unwrap().fields.is_melee = true;
         assert!(!eligible_in(&w, helper, Some(player)));
-        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsMelee = false;
-        w.units_mut().get_by_handle_mut(helper).unwrap().complex.mBehavior = Some(BehaviorId::new(1));
+        w.unit_classes_mut().get_mut(class).unwrap().fields.is_melee = false;
+        w.units_mut().get_by_handle_mut(helper).unwrap().complex.behavior = Some(BehaviorId::new(1));
         assert!(!eligible_in(&w, helper, Some(player)));
-        w.units_mut().get_by_handle_mut(helper).unwrap().complex.mBehavior = Some(BehaviorId::new(0));
-        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsProjectile = true;
+        w.units_mut().get_by_handle_mut(helper).unwrap().complex.behavior = Some(BehaviorId::new(0));
+        w.unit_classes_mut().get_mut(class).unwrap().fields.is_projectile = true;
         assert!(!eligible_in(&w, helper, Some(player)));
-        w.unit_classes_mut().get_mut(class).unwrap().fields.mIsProjectile = false;
+        w.unit_classes_mut().get_mut(class).unwrap().fields.is_projectile = false;
         assert!(eligible_in(&w, helper, Some(player)));
-        w.units_mut().get_by_handle_mut(helper).unwrap().unit.mHitPoints = 0;
+        w.units_mut().get_by_handle_mut(helper).unwrap().unit.hit_points = 0;
         assert!(!eligible_in(&w, helper, Some(player)));
     }
 
@@ -389,18 +389,18 @@ mod tests {
         let (mut w, [_, target, helper]) = arena();
         assert!(available_in(&w, helper));
         let goal = w.goals_mut().alloc(2, false, 0);
-        w.units_mut().get_by_handle_mut(helper).unwrap().complex.mGoalState = Some(goal);
+        w.units_mut().get_by_handle_mut(helper).unwrap().complex.goal_state = Some(goal);
         w.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
         assert!(!available_in(&w, helper));
-        w.unit_classes_mut().get_mut(ClassId::new(2)).unwrap().fields.mIsLandBuildingClass = true;
+        w.unit_classes_mut().get_mut(ClassId::new(2)).unwrap().fields.is_land_building_class = true;
         assert!(available_in(&w, helper));
         w.goals_mut().get_mut(goal).unwrap().b1c = true;
         assert!(!available_in(&w, helper));
         w.goals_mut().get_mut(goal).unwrap().b1c = false;
         let mut stats = UnitClassUpgrade::new(None);
-        stats.fields.mAttack = 4.;
+        stats.fields.attack = 4.;
         let id = Some(w.register_upgrade(stats));
-        w.units_mut().get_by_handle_mut(target).unwrap().unit.mStats = id;
+        w.units_mut().get_by_handle_mut(target).unwrap().unit.stats = id;
         assert!(!available_in(&w, helper));
         w.goals_mut().remove(goal);
         assert!(!available_in(&w, helper));

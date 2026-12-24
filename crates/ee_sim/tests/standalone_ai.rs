@@ -2,6 +2,7 @@
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
@@ -174,11 +175,17 @@ fn session_offline(
                 end
                 if memory.width == 24 then
                     local buildings = {0x01000002}
+                    local opening = ai.stock()
                     local status, _, count = ai.train(buildings, 17, 2)
                     memory.trained = status == "ok" and count == 1
+                    local spent = ai.stock()
                     memory.exhausted = ai.research(buildings, 1074) == "refused"
                     memory.cancelled = ai.cancel(buildings, 1074) == "ok"
+                    local refunded = ai.stock()
                     memory.replaced = ai.research(buildings, 1074) == "ok"
+                    local left = memory.trained and 0 or 7
+                    memory.balances = opening.wood == 7 and spent.wood == left
+                        and refunded.wood == 7 and ai.stock().wood == left
                 end
                 if memory.width == 22 then
                     local status, why, count = ai.farm({0x01000001}, 0x01000002, {queue=true})
@@ -287,14 +294,14 @@ fn session_offline(
     world.ai_session().configure_modules(modules);
     let mut seat = Box::new(Player::new_computer());
     let player = world.name_player(&mut seat);
-    seat.computer_mut().unwrap().fields.mActive = true;
+    seat.computer_mut().unwrap().fields.active = true;
     seat.lists = Some(Box::default());
-    seat.rts.mPlayerID = 1;
+    seat.rts.player_id = 1;
     let published = header.is_some();
     if let Some(header) = header {
-        seat.objects.mComputerPlayer = Some(player);
-        header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = Some(world.name_player(&mut seat));
+        seat.objects.computer_player = Some(player);
+        header.rts.num_players = 2;
+        header.rts.players[1] = Some(world.name_player(&mut seat));
         let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
         GameSession::publish(&mut world, publication);
     }
@@ -330,7 +337,7 @@ fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
 
 fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickCompletion<'_>, AiTick<'_>) {
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() })
     });
     let admitted = TickDriver::begin(store, start).unwrap();
     let (tick, capture) = store.update(|sim_world| {
@@ -395,8 +402,8 @@ fn installed_script_observes_dispatch_time_on_load_and_each_micro_call() {
         // A restored game clock can differ from the already scheduled turn.
         let scheduled = store.update(|world| {
             let saved = world.saved_physics();
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: now, ..saved });
-            saved.mGameTime
+            world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: now, ..saved });
+            saved.game_time
         });
         assert_ne!(now, scheduled);
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -577,7 +584,7 @@ fn play(store: &Rc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Llm
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs, Scripts};
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() })
     });
     let scripts = Scripts { catalog: &catalog, civilizations: &Default::default(), replies };
     let input = TickInputs { scripts: Some(scripts), ..Default::default() };
@@ -614,7 +621,7 @@ fn offline_admission_rejects_missing_scripts_before_advancing_micro() {
     use ee_sim::units::tick_driver::offline::{advance, Error, Inputs};
     let (store, player) = session_with_micro(None, Some("memory.draw = ai.random(1000)"), false);
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() })
     });
     let before = script_save(&store, player);
     assert_eq!(advance(&store, Inputs::default()).err(), Some(Error::MissingScripts));
@@ -639,22 +646,22 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
         let (store, player) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         let slots = [1, 2, 3].map(|slot| PlayerId::new(slot).unwrap());
         store.update(|world| {
-            world.player_mut(slots[0]).unwrap().saved.mResourceCaps[2] = 20;
+            world.player_mut(slots[0]).unwrap().saved.resource_caps[2] = 20;
             for id in &slots[1..] {
                 let mut p = Box::new(Player::new());
-                p.rts.mPlayerID = u32::from(id.raw());
+                p.rts.player_id = u32::from(id.raw());
                 p.lists = Some(Box::default());
-                p.saved.mResourceCaps[2] = 0;
+                p.saved.resource_caps[2] = 0;
                 // A staged controller may have only the typed kind or only
                 // the legacy link. The active source selects exactly one.
                 if *id == slots[1] {
-                    p.kind.mKind = EeUnitsPlayerKindTag::Human;
+                    p.kind.kind = EeUnitsPlayerKindTag::Human;
                 } else {
-                    p.objects.mHumanPlayer = Some(world.name_player(&mut p));
+                    p.objects.human_player = Some(world.name_player(&mut p));
                 }
                 if published {
-                    header.rts.mNumPlayers = 4;
-                    header.rts.mPlayers[id.index()] = Some(world.name_player(&mut p));
+                    header.rts.num_players = 4;
+                    header.rts.players[id.index()] = Some(world.name_player(&mut p));
                     world.rts_record = header.rts;
                 }
                 world.set_player(*id, p);
@@ -665,7 +672,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
         store.update(|sim_world| end.finish(501, sim_world));
-        let food = store.inspect(|world| slots.map(|id| world.player(id).unwrap().saved.mResourceCaps[2]));
+        let food = store.inspect(|world| slots.map(|id| world.player(id).unwrap().saved.resource_caps[2]));
         assert_eq!(food, if published { [13, 0, 7] } else { [13, 7, 0] });
         retire(&store, player);
     }
@@ -702,23 +709,23 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
             world.population_rules = Some(POPULATION);
         }
         let origin = world.player_mut(sender).unwrap();
-        origin.saved.mResourceCaps[2] = 20;
-        origin.saved.mEnemies[3] = 0;
-        origin.rts.mSaveVisMap = true;
+        origin.saved.resource_caps[2] = 20;
+        origin.saved.enemies[3] = 0;
+        origin.rts.save_vis_map = true;
         let mut p = Box::new(Player::new_computer());
-        p.rts.mPlayerID = 3;
-        p.rts.mSaveVisMap = true;
+        p.rts.player_id = 3;
+        p.rts.save_vis_map = true;
         p.lists = Some(Box::default());
         if wonder_with_rules.is_some() {
-            p.fields.mWonderState.powers.push(4);
+            p.fields.wonder_state.powers.push(4);
         }
-        p.saved.mEnemies[1] = 1;
-        p.saved.mResourceCaps[2] = 0;
+        p.saved.enemies[1] = 1;
+        p.saved.resource_caps[2] = 0;
         let handle = world.name_player(&mut p);
         if published {
-            p.objects.mComputerPlayer = Some(handle);
-            header.rts.mNumPlayers = 4;
-            header.rts.mPlayers[3] = Some(world.name_player(&mut p));
+            p.objects.computer_player = Some(handle);
+            header.rts.num_players = 4;
+            header.rts.players[3] = Some(world.name_player(&mut p));
             world.rts_record = header.rts;
         }
         world.set_player(receiver, p);
@@ -742,8 +749,8 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
     let mut bytes = Vec::new();
     assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
     let events = next_save::decode(&bytes, 0).unwrap().events;
-    let stock = store.inspect(|world| [sender, receiver].map(|id| world.player(id).unwrap().saved.mResourceCaps[2]));
-    let enemy = store.inspect(|world| world.player(sender).unwrap().saved.mEnemies[3]);
+    let stock = store.inspect(|world| [sender, receiver].map(|id| world.player(id).unwrap().saved.resource_caps[2]));
+    let enemy = store.inspect(|world| world.player(sender).unwrap().saved.enemies[3]);
     retire(&store, player);
     retire(&store, target);
     assert_eq!(enemy, u32::from(ready && (published || wonder_with_rules != Some(false))));
@@ -760,10 +767,10 @@ fn headerless_micro_rejects_a_mismatched_player_before_taking_the_reply() {
     let mut replies = answer(&store, request.id);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     let seat = PlayerId::new(1).unwrap();
-    store.update(|world| world.player_mut(seat).unwrap().rts.mPlayerID = 2);
+    store.update(|world| world.player_mut(seat).unwrap().rts.player_id = 2);
     assert_eq!(ai.replay(&store, &catalog, &Default::default(), &mut replies), Err("AI replay computer slot mismatch"));
     assert!(replies.take(slot).unwrap().is_some());
-    store.update(|world| world.player_mut(seat).unwrap().rts.mPlayerID = 1);
+    store.update(|world| world.player_mut(seat).unwrap().rts.player_id = 1);
     store.update(|sim_world| end.finish(2001, sim_world));
     retire(&store, player);
 }
@@ -867,8 +874,8 @@ fn unstarted_seat(scenario: bool) -> (Rc<WorldStore>, PlayerHandle) {
         data.rules.game_options.difficulties[1].ai_cheats = 2 | 8; // reveal and starting resources
         world.install_data(data.into());
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 2;
-        map.fields.mMapCharacteristics = 2; // waterless
+        map.rts.size = 2;
+        map.fields.map_characteristics = 2; // waterless
         map.set_player_count(2);
         map.reserve_tiles(4);
         map.reset_grid(4);
@@ -883,25 +890,25 @@ fn unstarted_seat(scenario: bool) -> (Rc<WorldStore>, PlayerHandle) {
         let tree = tech.new_tree();
         tech.prepare_epoch(tree, 0);
         tech.finish_database(tree, 1);
-        tech.tree_mut(tree).unwrap().mCurrentEpoch = 0;
+        tech.tree_mut(tree).unwrap().current_epoch = 0;
         let p = world.player_mut(slot).unwrap();
-        p.objects.mTechnologies = Some(tree);
-        p.saved.mResourceCaps[5] = 12;
-        p.saved.mResourceCaps[6] = 34;
+        p.objects.technologies = Some(tree);
+        p.saved.resource_caps[5] = 12;
+        p.saved.resource_caps[6] = 34;
         if scenario {
-            p.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
-            p.names.mCivilizationFile.assign_bytes(b"original");
+            p.names.civilization_file = ee_sim::units::player_objects::CivilizationFile::allocated();
+            p.names.civilization_file.assign_bytes(b"original");
         }
         let cp = p.computer_mut().unwrap();
-        cp.fields.mIsStarted = false;
-        cp.fields.mExtraResources = 7;
-        cp.fields.mLists = Some(Box::default());
+        cp.fields.is_started = false;
+        cp.fields.extra_resources = 7;
+        cp.fields.lists = Some(Box::default());
         cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player)));
         assert!(schedule::start_installed_players(world).is_err());
         world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
         world.standalone_options = Some(EeAppOptionsFields {
-            mLoadType: u32::from(scenario),
-            mIsScenarioGame: scenario,
+            load_type: u32::from(scenario),
+            is_scenario_game: scenario,
             ..Default::default()
         });
         assert!(schedule::restore_installed_players(world, Default::default()).is_err());
@@ -918,7 +925,7 @@ fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
         store.update(|world| {
             set_active_in(world, player, false);
             let cp = world.player_mut(slot).unwrap().computer_mut().unwrap();
-            cp.fields.mIsStarted = started;
+            cp.fields.is_started = started;
             let placement = cp.objects.placement.take();
             assert!(schedule::restore_installed_players(world, Default::default()).is_err());
             world.player_mut(slot).unwrap().computer_mut().unwrap().objects.placement = placement;
@@ -929,8 +936,8 @@ fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
             assert!(play(&store, tick, &mut ReplyReplay::default()).is_empty());
             store.inspect(|world| {
                 let p = world.player(slot).unwrap();
-                assert_eq!(p.computer().unwrap().fields.mIsStarted, started);
-                assert_eq!(&p.saved.mResourceCaps[5..=6], &[12, 34]);
+                assert_eq!(p.computer().unwrap().fields.is_started, started);
+                assert_eq!(&p.saved.resource_caps[5..=6], &[12, 34]);
             });
         }
         assert_eq!(store.inspect(schedule::snapshot).next_time, 2500);
@@ -939,10 +946,10 @@ fn restored_inactive_seat_defers_only_its_first_start_until_activation() {
             play(&store, tick, &mut ReplyReplay::default());
             store.inspect(|world| {
                 let p = world.player(slot).unwrap();
-                assert_eq!(p.computer().unwrap().fields.mIsStarted, started || tick >= 5);
+                assert_eq!(p.computer().unwrap().fields.is_started, started || tick >= 5);
                 let expected = if started || tick < 5 { [12, 34] } else { [19, 41] };
-                assert_eq!(&p.saved.mResourceCaps[5..=6], &expected);
-                assert_eq!(p.names.mCivilizationFile.bytes_vec(), b"original");
+                assert_eq!(&p.saved.resource_caps[5..=6], &expected);
+                assert_eq!(p.names.civilization_file.bytes_vec(), b"original");
             });
         }
         retire(&store, player);
@@ -961,10 +968,10 @@ fn fresh_seats_apply_installed_difficulty_and_civilization_once() {
             play(&store, tick, &mut ReplyReplay::default());
             store.inspect(|world| {
                 let p = world.player(slot).unwrap();
-                assert!(p.computer().unwrap().fields.mIsStarted);
-                assert_eq!(&p.saved.mResourceCaps[5..=6], &[19, 41]);
+                assert!(p.computer().unwrap().fields.is_started);
+                assert_eq!(&p.saved.resource_caps[5..=6], &[19, 41]);
                 assert_eq!(world.map().unwrap().tile(1, 1).unwrap().visibility(1), 1);
-                let name = p.names.mCivilizationFile.bytes_vec();
+                let name = p.names.civilization_file.bytes_vec();
                 if scenario {
                     assert_eq!(name, b"original");
                 } else {
@@ -987,9 +994,9 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         ai::next_game::schedule, cp::placement::EeCpPlacementObj, units::world_save::SavedSchedule, world::Unit,
     };
     let mut header = Box::<Header>::default();
-    header.options.mEpochEnd = 1;
-    header.options.mResources = 4;
-    header.rts.mPlayerPopulationLimit = 30;
+    header.options.epoch_end = 1;
+    header.options.resources = 4;
+    header.rts.player_population_limit = 30;
     let (live, player) = session(Some(&mut header));
     let (restored, other) = session(None);
     restored.update(|world| {
@@ -1005,9 +1012,9 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     for store in [&live, &restored] {
         store.update(|world| {
             let rules = ee_data::tables::EeDataGameVariantFields {
-                mEpochCostFactor: 1.,
-                mFirstEpochCostFactor: 1.,
-                mSecondEpochCostFactor: 1.,
+                epoch_cost_factor: 1.,
+                first_epoch_cost_factor: 1.,
+                second_epoch_cost_factor: 1.,
                 ..Default::default()
             };
             world.install_data(ee_data::tables::SimulationData { variants: vec![rules], ..Default::default() }.into());
@@ -1016,26 +1023,26 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
                 world.tech_mut().prepare_epoch(tree, i);
             }
             world.tech_mut().finish_database(tree, 3);
-            world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 2;
+            world.tech_mut().tree_mut(tree).unwrap().end_epoch = 2;
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_UNIT;
-            unit.rts.mPlayer = Some(slot);
-            unit.unit.mHitPoints = 10;
+            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.player = Some(slot);
+            unit.unit.hit_points = 10;
             let (_, head) = world.units_mut().insert(unit, false);
             let p = world.player_mut(slot).unwrap();
-            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
-            p.objects.mTechnologies = Some(tree);
-            p.saved.mResourceCaps[5] = 10_000;
-            p.saved.mResourceCaps[3] = 0;
-            p.saved.mResourceTrade[1] = 0;
-            p.rts.mSlot = 7;
-            p.fields.mPopulationLimitBonus = 1;
+            p.objects.first_unit = Some(head);
+            p.objects.technologies = Some(tree);
+            p.saved.resource_caps[5] = 10_000;
+            p.saved.resource_caps[3] = 0;
+            p.saved.resource_trade[1] = 0;
+            p.rts.slot = 7;
+            p.fields.population_limit_bonus = 1;
             let handle = p.as_handle();
             let cp = p.computer_mut().unwrap();
-            cp.fields.mIsStarted = true;
-            cp.fields.mLists = Some(Box::default());
-            cp.fields.mPopulationCap = 0;
-            cp.fields.mNextPopulationTime = 0;
+            cp.fields.is_started = true;
+            cp.fields.lists = Some(Box::default());
+            cp.fields.population_cap = 0;
+            cp.fields.next_population_time = 0;
             cp.objects.placement =
                 Some(Arc::new(EeCpPlacementObj::new(ee_sim::ids::PlayerHandle::from_u64(handle).unwrap())));
         });
@@ -1048,7 +1055,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
 
     for (tick, food) in [(1u32, 11), (2, 22), (3, 33)] {
         for store in [&live, &restored] {
-            store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[2] = food);
+            store.update(|world| world.player_mut(slot).unwrap().saved.resource_caps[2] = food);
         }
         // A published seat writes the due activity report. The installed
         // one skips it. Both must finish the strategy and commit just once.
@@ -1070,9 +1077,9 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         for store in [&live, &restored] {
             store.inspect(|world| {
                 let player = world.player(slot).unwrap();
-                assert_eq!(player.saved.mResourceCaps[3], 500);
-                assert_eq!(player.saved.mResourceTrade[1], 500);
-                assert_eq!(player.rts.mSlot, 7);
+                assert_eq!(player.saved.resource_caps[3], 500);
+                assert_eq!(player.saved.resource_trade[1], 500);
+                assert_eq!(player.rts.slot, 7);
             });
         }
         let saved = script_save(&restored, other);
@@ -1112,7 +1119,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     assert_eq!(restored.inspect(schedule::snapshot), SavedSchedule::default());
 }
 
-fn resource_on_map(world: &mut World) -> u64 {
+fn resource_on_map(world: &mut World) -> UnitHandle {
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::kinds::EE_OBJECT_UNIT,
@@ -1121,21 +1128,21 @@ fn resource_on_map(world: &mut World) -> u64 {
     let gaia = PlayerId::new(0).unwrap();
     let class = ClassId::new(3);
     let mut row = UnitClass::new();
-    row.fields.mUnitType = 3;
+    row.fields.unit_type = 3;
     world.unit_classes_mut().insert(class, row);
     let mut resource = Box::new(Unit::new(false));
-    resource.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-    resource.rts.mUnitID = 7;
-    resource.rts.mPlayer = Some(gaia);
-    resource.rts.mIsValid = true;
+    resource.rts.object_kind.value = EE_OBJECT_UNIT;
+    resource.rts.unit_id = 7;
+    resource.rts.player = Some(gaia);
+    resource.rts.is_valid = true;
     let middle = (world.map().unwrap().size() / 2) as u16;
-    resource.rts.mTile = Some(TilePos::new(middle, middle));
-    resource.rts.mTileX = i32::from(middle);
-    resource.rts.mTileY = i32::from(middle);
-    resource.unit.mUnitClass = Some(class);
-    resource.unit.mHitPoints = 1;
-    resource.unit.mResourceType = 3;
-    resource.unit.mResourceAmount = 275;
+    resource.rts.tile = Some(TilePos::new(middle, middle));
+    resource.rts.tile_x = i32::from(middle);
+    resource.rts.tile_y = i32::from(middle);
+    resource.unit.unit_class = Some(class);
+    resource.unit.hit_points = 1;
+    resource.unit.resource_type = 3;
+    resource.unit.resource_amount = 275;
     let (_, handle) = world.units_mut().insert(resource, false);
     let mut neutral = Box::new(Player::new());
     neutral.lists = Some(Box::default());
@@ -1144,13 +1151,13 @@ fn resource_on_map(world: &mut World) -> u64 {
     handle
 }
 
-fn install_resource(world: &mut World) -> u64 {
+fn install_resource(world: &mut World) -> UnitHandle {
     let handle = resource_on_map(world);
     let neutral = world.player_mut(PlayerId::new(0).unwrap()).unwrap();
-    neutral.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    neutral.buckets[7].first = Some(handle);
     neutral.buckets[7].count = 1;
-    neutral.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
-    neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
+    neutral.objects.first_unit = Some(handle);
+    neutral.objects.last_unit = neutral.objects.first_unit;
     handle
 }
 
@@ -1160,10 +1167,10 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
     let (store, player) = session(None);
     store.update(|world| {
         let me = world.player_mut(PlayerId::new(1).unwrap()).unwrap().computer_mut().unwrap();
-        me.fields.mLists = Some(Box::default());
+        me.fields.lists = Some(Box::default());
         me.fields.lists_mut().zones.push(Default::default());
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 1;
+        map.rts.size = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (tile, _) = map.take_next_tile(0.).unwrap();
@@ -1173,7 +1180,7 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         install_resource(world);
     });
     for tick in 1..=2 {
-        store.update(|w| w.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSeesAll = tick == 2);
+        store.update(|w| w.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.sees_all = tick == 2);
         play(&store, tick, &mut ReplyReplay::default());
         let saved = script_save(&store, player);
         let state = next_save::decode(&saved.strategy, 0).unwrap();
@@ -1226,7 +1233,7 @@ fn remembered_armed_filter_uses_known_types_before_applying_the_limit() {
             let class = ClassId::new(id);
             world.unit_classes_mut().insert(class, UnitClass::new());
             let mut upgrade = UnitClassUpgrade::new(Some(class));
-            upgrade.fields.mAttack = attack;
+            upgrade.fields.attack = attack;
             upgrades.push(Some(world.register_upgrade(upgrade)));
         }
         world.player_by_handle_mut(player).unwrap().objects.upgrades = upgrades;
@@ -1257,16 +1264,16 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
         let (store, player) = session(None);
         store.update(|world| {
             let mut map = Box::new(Map::new(1.));
-            map.rts.mSize = 8;
+            map.rts.size = 8;
             map.reset_grid(64);
             world.install_map(map);
             let class = ClassId::new(0);
             world.unit_classes_mut().insert(class, UnitClass::new());
             let mut upgrade = UnitClassUpgrade::new(Some(class));
-            upgrade.fields.mAttack = attack;
+            upgrade.fields.attack = attack;
             let mut opponent = Box::new(Player::new());
             opponent.lists = Some(Box::default());
-            opponent.rts.mPlayerID = 2;
+            opponent.rts.player_id = 2;
             opponent.objects.upgrades = vec![Some(world.register_upgrade(upgrade))];
             world.set_player(PlayerId::new(2).unwrap(), opponent);
             world.initialize_player_groups(PlayerId::new(2).unwrap());
@@ -1380,59 +1387,59 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
         let key = store.update(|world| {
             let other = PlayerId::new(2).unwrap();
             let mut enemy = Box::new(Player::new());
-            enemy.rts.mPlayerID = 2;
+            enemy.rts.player_id = 2;
             enemy.lists = Some(Box::default());
             world.set_player(other, enemy);
             world.initialize_player_groups(other);
             let class = ClassId::new(3);
             let mut row = UnitClass::new();
-            row.fields.mUnitType = 3;
-            row.fields.mCategory = 5;
-            row.fields.mMaxVelocity = 1.;
-            row.fields.mTerrainTypes[9] = true;
-            row.fields.mInfluence = 7;
+            row.fields.unit_type = 3;
+            row.fields.category = EEUnitCategory::kUnitCategoryLand;
+            row.fields.max_velocity = 1.;
+            row.fields.terrain_types[9] = true;
+            row.fields.influence = 7;
             world.unit_classes_mut().insert(class, row);
             let mut stats = UnitClassUpgrade::new(Some(class));
             // The upgrade overrides the class. It crosses forest, not cliff.
-            stats.fields.mTerrainMask = 1 << 14;
-            stats.fields.mAttack = 2.;
+            stats.fields.terrain_mask = 1 << 14;
+            stats.fields.attack = 2.;
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = 0x0200_0007;
-            unit.rts.mPlayer = Some(other);
-            unit.rts.mIsValid = true;
-            unit.rts.mTile = Some(TilePos::new(2, 2));
-            unit.rts.mTileX = 2;
-            unit.rts.mTileY = 2;
-            unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-            unit.unit.mUnitClass = Some(class);
+            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.unit_id = 0x0200_0007;
+            unit.rts.player = Some(other);
+            unit.rts.is_valid = true;
+            unit.rts.tile = Some(TilePos::new(2, 2));
+            unit.rts.tile_x = 2;
+            unit.rts.tile_y = 2;
+            unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+            unit.unit.unit_class = Some(class);
             let stats = Some(world.register_upgrade(stats));
-            unit.unit.mStats = stats;
-            unit.unit.mHitPoints = 25;
-            let (key, handle) = world.units_mut().insert_unit(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            unit.unit.stats = stats;
+            unit.unit.hit_points = 25;
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let bucket = &mut world.player_mut(other).unwrap().buckets[7];
             bucket.first = Some(handle);
             bucket.count = 1;
             let mut attacker = Box::new(Unit::new(true));
-            attacker.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            attacker.rts.mUnitID = 0x0100_0001;
-            attacker.rts.mPlayer = Some(me);
-            attacker.rts.mIsValid = true;
-            attacker.rts.mTileX = 2;
-            attacker.rts.mTileY = 2;
-            attacker.unit.mUnitClass = Some(class);
-            attacker.unit.mStats = stats;
-            attacker.unit.mHitPoints = 20;
+            attacker.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            attacker.rts.unit_id = 0x0100_0001;
+            attacker.rts.player = Some(me);
+            attacker.rts.is_valid = true;
+            attacker.rts.tile_x = 2;
+            attacker.rts.tile_y = 2;
+            attacker.unit.unit_class = Some(class);
+            attacker.unit.stats = stats;
+            attacker.unit.hit_points = 20;
             world.units_mut().add_holder(key).unwrap();
-            attacker.complex.mLastAttacker = Some(key);
+            attacker.complex.last_attacker = Some(key);
             let (soldier, own) = world.units_mut().insert(attacker, false);
-            world.units_mut().get_mut(soldier).unwrap().unit.mComplexUnit = Some(soldier);
+            world.units_mut().get_mut(soldier).unwrap().unit.complex_unit = Some(soldier);
             let bucket = &mut world.player_mut(me).unwrap().buckets[1];
-            bucket.first = ee_sim::ids::UnitHandle::from_u64(own);
+            bucket.first = Some(own);
             bucket.count = 1;
             let mut map = Box::new(Map::new(1.));
-            map.rts.mSize = 9;
+            map.rts.size = 9;
             map.reserve_tiles(1);
             map.reset_grid(81);
             let (tile, _) = map.take_next_tile(0.).unwrap();
@@ -1442,15 +1449,15 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             // An armed carcass still occupies the same region. When the live
             // enemy stops searching at 2000 ms the site must become available.
             let mut carcass = Box::new(Unit::new(true));
-            carcass.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            carcass.rts.mIsValid = true;
-            carcass.rts.mTileX = 2;
-            carcass.rts.mTileY = 2;
-            carcass.unit.mUnitClass = Some(class);
-            carcass.unit.mStats = stats;
-            carcass.unit.mHitPoints = 0;
-            carcass.complex.mTargetSearchTimer = 0;
-            let (_, dead) = world.units_mut().insert_unit(carcass, false);
+            carcass.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            carcass.rts.is_valid = true;
+            carcass.rts.tile_x = 2;
+            carcass.rts.tile_y = 2;
+            carcass.unit.unit_class = Some(class);
+            carcass.unit.stats = stats;
+            carcass.unit.hit_points = 0;
+            carcass.complex.target_search_timer = 0;
+            let (_, dead) = world.units_mut().insert(carcass, false);
             map.unit_regions_mut().unwrap().add(0, 0, Some(dead));
             world.install_map(map);
             key
@@ -1458,9 +1465,9 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), sees_all, ..Default::default() }];
         for (ms, war, timer, near) in [(1000, 1, 60000, sees_all), (2000, 1, 60001, false), (3000, 0, 0, false)] {
             store.update(|world| {
-                world.player_mut(me).unwrap().saved.mEnemies[2] = war;
-                world.player_mut(me).unwrap().rts.mSeesAll = ms == 2000;
-                world.units_mut().get_mut(key).unwrap().complex.mTargetSearchTimer = timer;
+                world.player_mut(me).unwrap().saved.enemies[2] = war;
+                world.player_mut(me).unwrap().rts.sees_all = ms == 2000;
+                world.units_mut().get_mut(key).unwrap().complex.target_search_timer = timer;
             });
             let (end, ai) = turn(&store, ms);
             ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -1509,7 +1516,7 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
             let mut sites = EeCpPlacementObj::new(player);
             sites.town = [7, 7];
             p.computer_mut().unwrap().objects.placement = Some(Arc::new(sites));
-            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.tile = Some(ee_sim::ids::TilePos::new(2, 2));
             if terrain {
                 StormTerrain {
                     continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
@@ -1584,7 +1591,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     };
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 12;
+    map.rts.size = 12;
     map.terrain.create_flat_mesh(6, 6);
     map.terrain.set_is_space(6, 6, true);
     map.reserve_tiles(144);
@@ -1600,33 +1607,33 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     world.set_standalone_rate(2, 1.);
     let id = ClassId::new(1);
     let mut class = UnitClass::new();
-    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane as u32;
-    class.fields.mDomains = 1;
+    class.fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane;
+    class.fields.domains = Domains::AIR;
     world.unit_classes_mut().insert(id, class);
     let mut stats = UnitClassUpgrade::new(Some(id));
-    stats.fields.mMaxVelocity = 2.;
-    stats.fields.mMaxAngularVelocity = 1.;
-    stats.fields.mTerrainMask = 1 << 12;
+    stats.fields.max_velocity = 2.;
+    stats.fields.max_angular_velocity = 1.;
+    stats.fields.terrain_mask = 1 << 12;
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mTileY = 6;
-    unit.unit.mStats = Some(world.register_upgrade(stats));
-    unit.unit.mUnitClass = Some(id);
+    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.tile_y = 6;
+    unit.unit.stats = Some(world.register_upgrade(stats));
+    unit.unit.unit_class = Some(id);
     unit.physical_model.location = ee_base::math::types::GeTransformation::IDENTITY;
     unit.physical_model.location.m[1][3] = 6.5;
     let (key, handle) = world.units_mut().insert(unit, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let store = WorldStore::new(world);
     store.update(|world| world.restore_gameplay_seed(123));
     for (x, side) in [(0, Some(0)), (11, Some(1)), (5, None)] {
         store.update(|world| {
             let plane = world.units_mut().get_mut(key).unwrap();
-            plane.rts.mTileX = x;
+            plane.rts.tile_x = x;
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
-            plane.complex.mCurrentPhysicsOrder = 99;
+            plane.complex.current_physics_order = 99;
         });
-        store.update(|sim_world| ee_units_cr_circle_side(&store, UnitHandle::from_u64(handle), sim_world));
-        let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
+        store.update(|sim_world| ee_units_cr_circle_side(&store, Some(handle), sim_world));
+        let order = store.inspect(|world| world.units().get(key).unwrap().complex.current_physics_order);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);
             assert_eq!(store.inspect(|world| world.gameplay_seed()), 123);
@@ -1642,7 +1649,7 @@ fn wall_route_session(script: &str) -> (Rc<WorldStore>, PlayerHandle) {
     store.update(|world| {
         let slot = PlayerId::new(2).unwrap();
         let mut enemy = Box::new(Player::new());
-        enemy.rts.mPlayerID = 2;
+        enemy.rts.player_id = 2;
         enemy.lists = Some(Box::default());
         world.set_player(slot, enemy);
         world.initialize_player_groups(slot);
@@ -1748,11 +1755,11 @@ fn installed_citizen_places_and_pays_for_one_wall_foundation() {
     check_wall_order(true);
 }
 
-fn citizen_session(width: usize, funded: bool) -> (Rc<WorldStore>, PlayerHandle, u64) {
+fn citizen_session(width: usize, funded: bool) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
     citizen_with_micro(width, funded, None)
 }
 
-fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Rc<WorldStore>, PlayerHandle, u64) {
+fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
     citizen_fixture(width, funded, micro, false)
 }
 
@@ -1761,7 +1768,7 @@ fn citizen_fixture(
     funded: bool,
     micro: Option<&str>,
     test_spawn: bool,
-) -> (Rc<WorldStore>, PlayerHandle, u64) {
+) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
     use ee_sim::{
         ids::ClassId,
         units::{
@@ -1775,8 +1782,8 @@ fn citizen_fixture(
     let worker = store.update(|world| {
         install_test_graphics(world, [b"foundation", b"wall"]);
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = width as i32;
-        map.terrain.create_flat_mesh(map.rts.mSize / 2, map.rts.mSize / 2);
+        map.rts.size = width as i32;
+        map.terrain.create_flat_mesh(map.rts.size / 2, map.rts.size / 2);
         map.reserve_tiles(width * width);
         map.reset_grid(width * width);
         for y in 0..width {
@@ -1795,94 +1802,98 @@ fn citizen_fixture(
         for (tech, class) in [(citizen, 17), (1130, 32), (1132, 34)] {
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-            fields.mID = tech;
-            fields.mUnitClass = class;
+            fields.id = tech;
+            fields.unit_class = class;
             if funded && class == 32 {
-                fields.mMakesUnit = true;
-                fields.mCosts[3] = 7;
+                fields.makes_unit = true;
+                fields.costs[3] = 7;
                 world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(32);
-                world.tech_mut().fields_mut(node).mIsAvailable = true;
+                world.tech_mut().fields_mut(node).is_available = true;
             }
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.tech_mut().finish_database(tree, 1);
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(32)));
-        stats.fields.mMaxHitPoints = 100;
-        stats.fields.mScale = 1.;
-        stats.fields.mCostScale = 1.;
+        stats.fields.max_hit_points = 100;
+        stats.fields.scale = 1.;
+        stats.fields.cost_scale = 1.;
         let upgrade = world.register_upgrade(stats);
         let mut citizen_stats = UnitClassUpgrade::new(Some(ClassId::new(17)));
-        citizen_stats.fields.mMaxVelocity = 1.;
-        citizen_stats.fields.mAcceleration = 2.;
-        citizen_stats.fields.mInverseAcceleration = 0.5;
-        citizen_stats.fields.mMaxAngularVelocity = 8.;
-        citizen_stats.fields.mAngularAcceleration = 8.;
-        citizen_stats.fields.mInverseAngularAcceleration = 0.125;
-        citizen_stats.fields.mTerrainMask = 1;
-        citizen_stats.fields.mMaxHitPoints = 50;
-        citizen_stats.fields.mScale = 1.;
+        citizen_stats.fields.max_velocity = 1.;
+        citizen_stats.fields.acceleration = 2.;
+        citizen_stats.fields.inverse_acceleration = 0.5;
+        citizen_stats.fields.max_angular_velocity = 8.;
+        citizen_stats.fields.angular_acceleration = 8.;
+        citizen_stats.fields.inverse_angular_acceleration = 0.125;
+        citizen_stats.fields.terrain_mask = 1;
+        citizen_stats.fields.max_hit_points = 50;
+        citizen_stats.fields.scale = 1.;
         let worker_stats = world.register_upgrade(citizen_stats);
         let owner = world.player_mut(me).unwrap();
         owner.objects.upgrades.resize(47, None);
         owner.objects.upgrades[17] = Some(worker_stats);
         owner.objects.upgrades[32] = Some(upgrade);
-        owner.rts.mNextUniqueID = 2;
-        owner.saved.mResourceCaps[3] = 7;
-        owner.objects.mTechnologies = Some(tree);
-        owner.computer_mut().unwrap().fields.mLists = Some(Box::default());
-        owner.rts.mSeesAll = true;
-        owner.rts.mSlot = 8;
-        let category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        owner.rts.next_unique_id = 2;
+        owner.saved.resource_caps[3] = 7;
+        owner.objects.technologies = Some(tree);
+        owner.computer_mut().unwrap().fields.lists = Some(Box::default());
+        owner.rts.sees_all = true;
+        owner.rts.slot = 8;
+        let (land, building, gate) = (
+            EEUnitCategory::kUnitCategoryLandCitizen,
+            EEUnitCategory::kUnitCategoryBuilding,
+            EEUnitCategory::kUnitCategoryGate,
+        );
         // The period gate (46) exists in the class table but not the player's technology tree.
         for (class, kind, tech) in
-            [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132), (46, 0x19, 1133)]
+            [(17, land, citizen), (32, building, 1130), (33, building, 1131), (34, gate, 1132), (46, gate, 1133)]
         {
             let mut row = UnitClass::new();
-            row.fields.mCategory = kind;
-            row.fields.mUnitType = class;
-            row.fields.mTechnology = tech;
-            row.fields.mIsWall = class == 32;
-            row.fields.mTileSize = 1;
-            row.fields.mBuildsOnElevation = true;
-            row.fields.mTerrainTypes[0] = class == 33 || (funded && class == 32);
+            row.fields.category = kind;
+            row.fields.unit_type = class;
+            row.fields.technology = tech;
+            row.fields.is_wall = class == 32;
+            row.fields.tile_size = 1;
+            row.fields.builds_on_elevation = true;
+            row.fields.terrain_types[0] = class == 33 || (funded && class == 32);
             if class == 17 {
-                row.fields.mIsComplex = 1;
-                row.fields.mDomains = ee_sim::units::group::EE_MOVEMENT_LAND;
-                row.fields.mTerrainTypes[0] = true;
-                row.fields.mMaxVelocity = 1.;
+                row.fields.is_complex = 1;
+                row.fields.domains = Domains::LAND;
+                row.fields.terrain_types[0] = true;
+                row.fields.max_velocity = 1.;
             }
             if class == 32 {
-                row.fields.mIsComplex = 1;
-                row.fields.mIsLandBuildingClass = true;
-                row.fields.mHitPoints = 100;
+                row.fields.is_complex = 1;
+                row.fields.is_land_building_class = true;
+                row.fields.hit_points = 100;
             }
             world.unit_classes_mut().insert(ClassId::new(class as u16), row);
         }
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mPlayer = Some(me);
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = 0x0100_0001;
-        unit.rts.mIsValid = true;
-        unit.rts.mTileX = 2;
-        unit.rts.mTileY = 2;
-        unit.unit.mHitPoints = 50;
-        unit.unit.mUnitClass = Some(ClassId::new(17));
-        unit.unit.mStats = Some(worker_stats);
-        unit.complex.mIsCommandable = true;
-        unit.complex.mIsBuilt = true;
+        unit.rts.player = Some(me);
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = 0x0100_0001;
+        unit.rts.is_valid = true;
+        unit.rts.tile_x = 2;
+        unit.rts.tile_y = 2;
+        unit.unit.hit_points = 50;
+        unit.unit.unit_class = Some(ClassId::new(17));
+        unit.unit.stats = Some(worker_stats);
+        unit.complex.is_commandable = true;
+        unit.complex.is_built = true;
         let queued = world.units_mut().name(&mut unit);
         unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
-            unit: UnitHandle::from_u64(queued),
+            unit: Some(queued),
             ..Default::default()
         }));
-        let (key, worker) = world.units_mut().insert_unit(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let (key, worker) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         worker
     });
     with_ref(&refs_of(store.as_ref(), Some(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), worker, true, sim_world))
     });
-    (store, player, worker.raw_u64())
+    (store, player, worker)
 }
 
 #[test]
@@ -1909,26 +1920,24 @@ fn installed_gather_orders_require_explored_registered_resources() {
         let registered = !matches!(patch, Patch::Hidden | Patch::Unregistered);
         let (store, player, worker) = citizen_session(18, false);
         let (neutral, resource) = store.update(|world| {
-            world.player_by_handle_mut(player).unwrap().rts.mSeesAll = visible;
-            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+            world.player_by_handle_mut(player).unwrap().rts.sees_all = visible;
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.tile = Some(ee_sim::ids::TilePos::new(2, 2));
             // Gaia has no citizen technology in this standalone match.
             let resource = if registered { resource_on_map(world) } else { install_resource(world) };
             if matches!(patch, Patch::OffMesh) {
                 let rts = &mut world.units_mut().get_by_handle_mut(resource).unwrap().rts;
-                rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
-                rts.mTileX = 0;
-                rts.mTileY = 0;
+                rts.tile = Some(ee_sim::ids::TilePos::new(0, 0));
+                rts.tile_x = 0;
+                rts.tile_y = 0;
             }
             (world.player_handle(PlayerId::new(0).unwrap()), resource)
         });
         if registered {
             with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
-                store.update(|sim_world| {
-                    p.add_unit(store.as_ref(), ee_sim::ids::UnitHandle::from_u64(resource).unwrap(), true, sim_world)
-                })
+                store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
             });
             if matches!(patch, Patch::Classless) {
-                store.update(|world| world.units_mut().get_by_handle_mut(resource).unwrap().unit.mUnitClass = None);
+                store.update(|world| world.units_mut().get_by_handle_mut(resource).unwrap().unit.unit_class = None);
             }
         }
         let (end, ai) = turn(&store, 500);
@@ -1947,12 +1956,9 @@ fn installed_gather_orders_require_explored_registered_resources() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if reason == "none" {
                 let group = *groups.next().expect("worker order");
-                assert_eq!(
-                    world.groups().get(group).unwrap().units,
-                    [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
-                );
+                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
                 let goal = group_obj::goal_of(world, group);
-                assert_eq!(gather::gather_units_in(world, goal), (ee_sim::ids::UnitHandle::from_u64(resource), None));
+                assert_eq!(gather::gather_units_in(world, goal), (Some(resource), None));
             }
             assert_eq!(groups.next(), None);
         });
@@ -1960,7 +1966,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
     }
 }
 
-fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
+fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHandle {
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::{
@@ -1972,41 +1978,41 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
     let granary = store.update(|world| {
         let class = ClassId::new(52);
         let mut row = UnitClass::new();
-        row.fields.mUnitType = 52;
-        row.fields.mTileSize = 2;
-        row.fields.mIsComplex = 1;
+        row.fields.unit_type = 52;
+        row.fields.tile_size = 2;
+        row.fields.is_complex = 1;
         world.unit_classes_mut().insert(class, row);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mPlayer = PlayerId::new(1);
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = 0x0100_0002;
-        unit.rts.mIsValid = true;
-        unit.rts.mTile = Some(TilePos::new(8, 8));
-        unit.rts.mTileX = 8;
-        unit.rts.mTileY = 8;
-        unit.unit.mHitPoints = 50;
-        unit.unit.mUnitClass = Some(class);
-        unit.complex.mIsBuilt = built;
-        let (key, granary) = world.units_mut().insert_unit(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        unit.rts.player = PlayerId::new(1);
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = 0x0100_0002;
+        unit.rts.is_valid = true;
+        unit.rts.tile = Some(TilePos::new(8, 8));
+        unit.rts.tile_x = 8;
+        unit.rts.tile_y = 8;
+        unit.unit.hit_points = 50;
+        unit.unit.unit_class = Some(class);
+        unit.complex.is_built = built;
+        let (key, granary) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         granary
     });
     with_ref(&refs_of(store, Some(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, granary, true, sim_world))
     });
-    granary.raw_u64()
+    granary
 }
 
-fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
+fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHandle {
     use ee_sim::{ids::ClassId, unit_ids::EEUnitCategory};
     let building = add_granary(store, player, built);
     store.update(|world| {
         let class = &mut world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields;
-        class.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
-        class.mIsLandBuildingClass = true;
+        class.category = EEUnitCategory::kUnitCategoryBuilding;
+        class.is_land_building_class = true;
         let producer = world.units_mut().get_by_handle_mut(building).unwrap();
-        producer.complex.mCurrentResearch = 100000;
-        producer.complex.mIsCommandable = true;
+        producer.complex.current_research = 100000;
+        producer.complex.is_commandable = true;
     });
     building
 }
@@ -2021,18 +2027,18 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
         let seat = PlayerId::new(1).unwrap();
         store.update(|world| {
             let owner = world.player(seat).unwrap();
-            let tree = owner.objects.mTechnologies.unwrap();
+            let tree = owner.objects.technologies.unwrap();
             let stats = owner.objects.upgrades[17];
-            world.upgrade_mut(stats).unwrap().fields.mCostScale = 1.;
+            world.upgrade_mut(stats).unwrap().fields.cost_scale = 1.;
             let node = world.tech().tree_get(tree, citizen).unwrap();
             let data = world.tech_mut().node_data_mut(node).unwrap();
-            data.fields.mKind = 0;
-            data.fields.mMakesUnit = true;
-            data.fields.mCosts[3] = 7;
+            data.fields.kind = 0;
+            data.fields.makes_unit = true;
+            data.fields.costs[3] = 7;
             data.classes.classes.push(17);
             let fields = world.tech_mut().fields_mut(node);
-            fields.mIsAvailable = true;
-            fields.mIsAllowed = true;
+            fields.is_available = true;
+            fields.is_allowed = true;
         });
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
@@ -2041,23 +2047,25 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
-        for (name, expected) in [("trained", built), ("exhausted", true), ("cancelled", built), ("replaced", built)] {
+        for (name, expected) in
+            [("trained", built), ("exhausted", true), ("cancelled", built), ("replaced", built), ("balances", true)]
+        {
             assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Bool(expected))), "{values:?}");
         }
         store.inspect(|world| {
-            let queue = &world.units().get_by_handle(building).unwrap().complex.mBuildQueue;
+            let queue = &world.units().get_by_handle(building).unwrap().complex.build_queue;
             assert_eq!(queue.len(), usize::from(built));
             if built {
-                assert_eq!(queue[0].mTechnology, citizen);
+                assert_eq!(queue[0].technology, citizen);
             }
-            assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], if built { 0 } else { 7 });
+            assert_eq!(world.player(seat).unwrap().saved.resource_caps[3], if built { 0 } else { 7 });
         });
         if built {
             use ee_sim::units::{cu_body::game::Game, cu_cargo::remove_research, tick_driver::offline::UnitArchive};
             let bytes = store.update(|world| {
                 // This micro fixture gives the producer a tile coordinate without
                 // placing a tile node and retains both creation references.
-                world.units_mut().get_by_handle_mut(building).unwrap().rts.mTile = None;
+                world.units_mut().get_by_handle_mut(building).unwrap().rts.tile = None;
                 for handle in [worker, building] {
                     let key = world.units().id_of_handle(handle).unwrap();
                     world.units_mut().release_holder(key);
@@ -2067,18 +2075,10 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
             let archive = UnitArchive::decode(&bytes).unwrap();
             store.update(|world| archive.restore(world)).unwrap();
             let mut host = Game::for_owner(store.as_ref());
-            store.update(|sim_world| {
-                remove_research(
-                    &mut host,
-                    ee_sim::ids::UnitHandle::from_u64(building),
-                    i64::from(citizen),
-                    0,
-                    sim_world,
-                )
-            });
+            store.update(|sim_world| remove_research(&mut host, Some(building), i64::from(citizen), 0, sim_world));
             store.inspect(|world| {
-                assert!(world.units().get_by_handle(building).unwrap().complex.mBuildQueue.is_empty());
-                assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], 7);
+                assert!(world.units().get_by_handle(building).unwrap().complex.build_queue.is_empty());
+                assert_eq!(world.player(seat).unwrap().saved.resource_caps[3], 7);
             });
         }
         retire(&store, player);
@@ -2093,10 +2093,7 @@ fn installed_rally_updates_only_the_production_goal_queue() {
     store.update(|world| {
         let producer = world.units_mut().get_by_handle_mut(building).unwrap();
         for _ in 0..2 {
-            producer.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(building),
-                ..Default::default()
-            }));
+            producer.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(building), ..Default::default() }));
         }
     });
     let (end, ai) = turn(&store, 500);
@@ -2139,15 +2136,15 @@ fn run_order_with_manifest(store: &Rc<WorldStore>, player: PlayerHandle, accepte
     }
 }
 
-fn prepare_group_actor(store: &WorldStore, worker: u64) {
+fn prepare_group_actor(store: &WorldStore, worker: UnitHandle) {
     use ee_sim::ids::{ClassId, TilePos};
     store.update(|world| {
         let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
-        class.mCanAttackGround = true;
+        class.can_attack_ground = true;
         let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
-        actor.rts.mTile = Some(TilePos::new(14, 14));
-        actor.rts.mTileX = 14;
-        actor.rts.mTileY = 14;
+        actor.rts.tile = Some(TilePos::new(14, 14));
+        actor.rts.tile_x = 14;
+        actor.rts.tile_y = 14;
     });
 }
 
@@ -2198,22 +2195,19 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
         store.inspect(|world| {
             if width == 28 {
                 let actor = world.units().get_by_handle(worker).unwrap();
-                assert!(actor.complex.mHasShiftQueuedBuild);
-                let queue = &actor.complex.mCitizenBuildQueue;
+                assert!(actor.complex.has_shift_queued_build);
+                let queue = &actor.complex.citizen_build_queue;
                 assert_eq!(queue.len(), 1);
-                assert_eq!(world.units().get(queue[0].unwrap()).unwrap().as_handle(), target);
+                assert_eq!(world.units().get(queue[0].unwrap()).unwrap().key(), Some(target));
                 return;
             }
             let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             let group = *groups.pending.iter().chain(&groups.running).next().expect("group order");
-            assert_eq!(
-                world.groups().get(group).unwrap().units,
-                [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
-            );
+            assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
             let goal = group_obj::goal_of(world, group);
             match world.goals().kind_state(goal).unwrap() {
                 GoalKind::Heal(heal) if width == 30 => {
-                    assert_eq!(heal.target, ee_sim::ids::UnitHandle::from_u64(target))
+                    assert_eq!(heal.target, Some(target))
                 }
                 GoalKind::AttackGround(attack) if width == 32 => {
                     let [x, y, _] = attack.target.map(f32::from_bits);
@@ -2238,29 +2232,29 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
         let (store, player, worker) = citizen_session(34, false);
         store.update(|world| {
             let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
-            class.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
-            class.mCanPatrol = true;
+            class.category = EEUnitCategory::kUnitCategoryLand;
+            class.can_patrol = true;
             let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
-            actor.rts.mTile = Some(TilePos::new(16, 16));
-            actor.rts.mTileX = 16;
-            actor.rts.mTileY = 16;
+            actor.rts.tile = Some(TilePos::new(16, 16));
+            actor.rts.tile_x = 16;
+            actor.rts.tile_y = 16;
             if available {
                 let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
                 let mut point = UnitClass::new();
-                point.fields.mUnitType = id.index() as u32;
-                point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
-                point.fields.mTileSize = 1;
-                point.fields.mHitPoints = 1;
-                point.fields.mTerrainTypes[0] = true;
+                point.fields.unit_type = id.index() as u32;
+                point.fields.category = EEUnitCategory::kUnitCategoryAmbient;
+                point.fields.tile_size = 1;
+                point.fields.hit_points = 1;
+                point.fields.terrain_types[0] = true;
                 world.unit_classes_mut().insert(id, point);
                 let mut stats = UnitClassUpgrade::new(Some(id));
-                stats.fields.mMaxHitPoints = 1;
-                stats.fields.mScale = 0.25;
+                stats.fields.max_hit_points = 1;
+                stats.fields.scale = 0.25;
                 let upgrade = world.register_upgrade(stats);
                 let owner = world.player_mut(seat).unwrap();
                 owner.objects.upgrades.resize(id.index() + 1, None);
                 owner.objects.upgrades[id.index()] = Some(upgrade);
-                owner.rts.mNextUniqueID = next;
+                owner.rts.next_unique_id = next;
             }
         });
         run_order_probe(&store, player, accepted);
@@ -2270,7 +2264,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
             if !accepted {
                 assert!(routes.is_empty());
                 assert!(world.patrol_groups().is_empty());
-                assert_eq!(owner.rts.mNextUniqueID, next);
+                assert_eq!(owner.rts.next_unique_id, next);
                 return;
             }
             assert_eq!(routes.len(), 1);
@@ -2282,8 +2276,8 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
                 .iter()
                 .map(|&handle| {
                     let point = world.units().get_by_handle(handle).unwrap();
-                    assert_eq!(point.rts.mPlayer, Some(seat));
-                    (point.rts.mTileX, point.rts.mTileY)
+                    assert_eq!(point.rts.player, Some(seat));
+                    (point.rts.tile_x, point.rts.tile_y)
                 })
                 .collect();
             assert_eq!(positions, [(17, 16), (18, 17)]);
@@ -2312,12 +2306,12 @@ fn installed_stance_only_changes_eligible_members() {
         data.behaviors.resize(4, None);
         data.behaviors[3] = Some((0x1000, Default::default()));
         world.install_data(data.into());
-        world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.mCanChangeBehavior = true;
+        world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.can_change_behavior = true;
     });
     run_order_probe(&store, player, true);
     store.inspect(|world| {
-        assert_eq!(world.units().get_by_handle(worker).unwrap().complex.mBehavior, Some(BehaviorId::new(3)));
-        assert!(world.units().get_by_handle(fixed).unwrap().complex.mBehavior.is_none());
+        assert_eq!(world.units().get_by_handle(worker).unwrap().complex.behavior, Some(BehaviorId::new(3)));
+        assert!(world.units().get_by_handle(fixed).unwrap().complex.behavior.is_none());
     });
     retire(&store, player);
 }
@@ -2353,7 +2347,7 @@ fn installed_explore_needs_routes_and_stop_clears_the_goal() {
             if routes {
                 install_order_routes(world);
             }
-            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(TilePos::new(2, 2));
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.tile = Some(TilePos::new(2, 2));
         });
         run_order_probe(&store, player, routes);
         store.inspect(|world| {
@@ -2364,7 +2358,7 @@ fn installed_explore_needs_routes_and_stop_clears_the_goal() {
                 assert!(matches!(world.goals().kind_state(queue.goals[0]), Some(GoalKind::Explore(_))));
             } else {
                 assert!(queue.goals.is_empty());
-                assert!(unit.complex.mActiveGoal.is_none());
+                assert!(unit.complex.active_goal.is_none());
             }
         });
         retire(&store, player);
@@ -2390,30 +2384,30 @@ fn installed_delete_refunds_only_a_paid_foundation() {
             let factor = kWorldDeleteRefundFactor as usize;
             let mut data = ee_data::tables::SimulationData::default();
             data.world_entries.resize(factor + 1, Default::default());
-            data.world_entries[factor].mFloatValue = 1.;
+            data.world_entries[factor].float_value = 1.;
             world.install_data(data.into());
             let stats = world.player_by_handle(player).unwrap().objects.upgrades[32];
             let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
-            unit.unit.mUnitClass = Some(ClassId::new(32));
-            unit.unit.mStats = stats;
-            unit.complex.mIsBuilt = false;
-            unit.complex.mIsDeletable = true;
-            unit.complex.mIsPaidFor = paid;
+            unit.unit.unit_class = Some(ClassId::new(32));
+            unit.unit.stats = stats;
+            unit.complex.is_built = false;
+            unit.complex.is_deletable = true;
+            unit.complex.is_paid_for = paid;
         });
         run_order_probe(&store, player, true);
         store.inspect(|world| {
-            assert!(world.units().get_by_handle(worker).is_none_or(|u| u.unit.mHitPoints == 0));
-            assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps[3], if paid { 14 } else { 7 });
+            assert!(world.units().get_by_handle(worker).is_none_or(|u| u.unit.hit_points == 0));
+            assert_eq!(world.player_by_handle(player).unwrap().saved.resource_caps[3], if paid { 14 } else { 7 });
         });
         retire(&store, player);
     }
 }
 
-fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHandle, u64, u64) {
+fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHandle, UnitHandle, UnitHandle) {
     use ee_sim::{
         ids::{ClassId, TilePos, UnitId},
         unit_ids::EEUnitCategory,
-        units::{goals::EeUnitsGoalQueue, group::EE_MOVEMENT_LAND, pm},
+        units::{goals::EeUnitsGoalQueue, pm},
         world::UnitClassUpgrade,
     };
     let (store, player, worker) = citizen_with_micro(12, false, Some(script));
@@ -2423,42 +2417,39 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         // a real continent on both tiles. Load both from the native graph.
         graph::install(world, 12);
         let cargo = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
-        cargo.mCanGarrison = true;
-        cargo.mCanEnterLandTransports = true;
-        cargo.mWeight = 1;
-        cargo.mInnerCollisionSphere = 1.;
+        cargo.can_garrison = true;
+        cargo.can_enter_land_transports = true;
+        cargo.weight = 1;
+        cargo.inner_collision_sphere = 1.;
         let passenger = world.units_mut().get_by_handle_mut(worker).unwrap();
-        passenger.rts.mTile = Some(TilePos::new(6, 6));
-        passenger.rts.mTileX = 6;
-        passenger.rts.mTileY = 6;
-        passenger.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
+        passenger.rts.tile = Some(TilePos::new(6, 6));
+        passenger.rts.tile_x = 6;
+        passenger.rts.tile_y = 6;
+        passenger.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
         let class = ClassId::new(52);
         let row = world.unit_classes_mut().get_mut(class).unwrap();
-        row.fields.mGarrisonCapacity = 4;
-        row.fields.mTransportCapacity = 8;
-        row.fields.mLoadRange = 2.25;
-        row.fields.mUnloadRange = 3.5;
-        row.fields.mUnitType = if garrison { 0x29 } else { 52 };
+        row.fields.garrison_capacity = 4;
+        row.fields.transport_capacity = 8;
+        row.fields.load_range = 2.25;
+        row.fields.unload_range = 3.5;
+        row.fields.unit_type = if garrison { 0x29 } else { 52 };
         if !garrison {
-            row.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
-            row.fields.mIsLandBuildingClass = false;
-            row.fields.mDomains = EE_MOVEMENT_LAND;
-            row.fields.mMaxVelocity = 1.;
-            row.links.mPhysicsModel = Some(pm::Kind::Land);
+            row.fields.category = EEUnitCategory::kUnitCategoryLandTransport;
+            row.fields.is_land_building_class = false;
+            row.fields.domains = Domains::LAND;
+            row.fields.max_velocity = 1.;
+            row.links.physics_model = Some(pm::Kind::Land);
         }
         let mut stats = UnitClassUpgrade::new(Some(class));
-        stats.fields.mMaxHitPoints = 100;
-        stats.fields.mMaxVelocity = if garrison { 0. } else { 1. };
-        stats.fields.mTerrainMask = 1;
+        stats.fields.max_hit_points = 100;
+        stats.fields.max_velocity = if garrison { 0. } else { 1. };
+        stats.fields.terrain_mask = 1;
         let stats = world.register_upgrade(stats);
         let unit = world.units_mut().get_by_handle_mut(carrier).unwrap();
-        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-        unit.unit.mStats = Some(stats);
-        unit.complex.mCargoRoom = 8;
-        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: UnitHandle::from_u64(carrier),
-            ..Default::default()
-        }));
+        unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+        unit.unit.stats = Some(stats);
+        unit.complex.cargo_room = 8;
+        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(carrier), ..Default::default() }));
     });
     (store, player, worker, carrier)
 }
@@ -2481,7 +2472,7 @@ fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
             let goals = [worker, carrier].map(|handle| {
                 let unit = world.units().get_by_handle(handle).unwrap();
                 let queue = unit.owned_goal_queue(0).unwrap();
-                assert_eq!(queue.goals.len(), 1, "{verb}: {handle}");
+                assert_eq!(queue.goals.len(), 1, "{verb}: {handle:?}");
                 let goal = queue.goals[0];
                 assert_eq!(world.goals().get(goal).unwrap().kind, kind);
                 goal
@@ -2508,12 +2499,12 @@ fn installed_unload_sets_a_destination_without_releasing_cargo_early() {
             let passenger = world.units().id_of_handle(worker);
             let container = world.units().id_of_handle(carrier);
             let cargo = world.units_mut().get_by_handle_mut(worker).unwrap();
-            cargo.complex.mContainer = container;
-            cargo.rts.mTile = None;
-            cargo.rts.mTileNode = None;
+            cargo.complex.container = container;
+            cargo.rts.tile = None;
+            cargo.rts.tile_node = None;
             let hold = &mut world.units_mut().get_by_handle_mut(carrier).unwrap().complex;
-            hold.mCargo.push(passenger);
-            hold.mCargoRoom = 7;
+            hold.cargo.push(passenger);
+            hold.cargo_room = 7;
         });
         run_order_probe(&store, player, true);
         store.inspect(|world| {
@@ -2528,7 +2519,7 @@ fn installed_unload_sets_a_destination_without_releasing_cargo_early() {
                 assert!(matches!(kind, GoalKind::Unload(_)), "{kind:?}");
             }
             assert_eq!(
-                world.units().get_by_handle(carrier).unwrap().complex.mCargo,
+                world.units().get_by_handle(carrier).unwrap().complex.cargo,
                 [world.units().id_of_handle(worker)]
             );
         });
@@ -2558,8 +2549,8 @@ fn placement_budget_failure_releases_the_command_and_keeps_prior_unit_edits() {
     // Every attempted site search costs over 22,000 of the 300,000
     // instructions. The worker stays detached when the final charge fails.
     store.inspect(|world| {
-        assert!(world.units().get_by_handle(worker).unwrap().complex.mIsDetachedFromAI);
-        assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.mGarrisonCount, 2);
+        assert!(world.units().get_by_handle(worker).unwrap().complex.is_detached_from_ai);
+        assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.garrison_count, 2);
         assert_eq!(world.gameplay_seed(), seed);
     });
     retire(&store, player);
@@ -2580,37 +2571,37 @@ fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
         run_order_with_manifest(&store, player, allowed, allowed);
         store.inspect(|world| {
             let hold = &world.units().get_by_handle(carrier).unwrap().complex;
-            assert_eq!(hold.mGarrisonCount, if allowed { 2 } else { 0 });
-            assert_eq!(hold.mGarrisonPopulation, 0);
+            assert_eq!(hold.garrison_count, if allowed { 2 } else { 0 });
+            assert_eq!(hold.garrison_population, 0);
         });
         retire(&store, player);
     }
 }
 
-fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: u64, installed: bool) {
+fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHandle, installed: bool) {
     use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
-    let tree = world.player_by_handle(player).unwrap().objects.mTechnologies.unwrap();
+    let tree = world.player_by_handle(player).unwrap().objects.technologies.unwrap();
     let epoch = world.tech().tree_fields(tree).epochs()[0];
     let node = world.tech_mut().prepare_node(epoch);
     let data = world.tech_mut().node_data_mut(node).unwrap();
-    data.fields.mID = 1700;
-    data.fields.mCalamity = 0;
+    data.fields.id = 1700;
+    data.fields.calamity = 0;
     data.classes.classes.push(17);
     world.tech_mut().index_database_node(epoch, 0, node);
     if installed {
         // A global sight spell permits both forms of the order.
         let fields = EeCalamityClassFields {
-            mClassEnum: Some(Calamity::kCalamityLineOfSight),
-            mCost: 5,
-            mLifeTime: 1000.,
-            mSightBonus: 3.,
+            class_enum: Some(Calamity::kCalamityLineOfSight),
+            cost: 5,
+            life_time: 1000.,
+            sight_bonus: 3.,
             ..Default::default()
         };
         world
             .calamity_classes
             .replace_classes(vec![Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
     }
-    world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
+    world.units_mut().get_by_handle_mut(worker).unwrap().complex.power = 5;
 }
 
 #[test]
@@ -2653,7 +2644,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
     assert_eq!(target_holders[1], target_holders[0] + 1);
 }
 
-fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
+fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2], built: bool) -> UnitHandle {
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::{
@@ -2666,27 +2657,27 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
         let class = ClassId::new(42);
         if world.class(class).is_none() {
             let mut row = UnitClass::new();
-            row.fields.mUnitType = 42;
-            row.fields.mTileSize = 2;
-            row.fields.mIsComplex = 1;
+            row.fields.unit_type = 42;
+            row.fields.tile_size = 2;
+            row.fields.is_complex = 1;
             world.unit_classes_mut().insert(class, row);
         }
         let mut upgrade = UnitClassUpgrade::new(Some(class));
-        upgrade.fields.mMaxHitPoints = 50;
+        upgrade.fields.max_hit_points = 50;
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mPlayer = PlayerId::new(1);
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = id;
-        unit.rts.mIsValid = true;
-        unit.rts.mTile = Some(TilePos::new(x, y));
-        unit.rts.mTileX = i32::from(x);
-        unit.rts.mTileY = i32::from(y);
-        unit.unit.mHitPoints = 50;
-        unit.unit.mStats = Some(world.register_upgrade(upgrade));
-        unit.unit.mUnitClass = Some(class);
-        unit.complex.mIsBuilt = built;
-        let (key, farm) = world.units_mut().insert_unit(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        unit.rts.player = PlayerId::new(1);
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = id;
+        unit.rts.is_valid = true;
+        unit.rts.tile = Some(TilePos::new(x, y));
+        unit.rts.tile_x = i32::from(x);
+        unit.rts.tile_y = i32::from(y);
+        unit.unit.hit_points = 50;
+        unit.unit.stats = Some(world.register_upgrade(upgrade));
+        unit.unit.unit_class = Some(class);
+        unit.complex.is_built = built;
+        let (key, farm) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         farm
     });
     with_ref(&refs_of(store, Some(player)).unwrap(), |p| {
@@ -2694,10 +2685,10 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
     });
     store.update(|world| {
         let key = world.units().id_of_handle(farm).unwrap();
-        world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
+        world.units_mut().get_mut(key).unwrap().rts.tile_node = Some(key);
         world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(farm);
     });
-    farm.raw_u64()
+    farm
 }
 
 #[test]
@@ -2712,27 +2703,27 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
     for plan in [Plan::Field, Plan::Finish, Plan::Deliver, Plan::Approach] {
         let (store, player, worker) = citizen_session(22, false);
         let granary = add_granary(&store, player, true);
-        let mut preferred = 0;
+        let mut preferred = None;
         match plan {
             Plan::Field => {
                 // The first slot is farther from the citizen than the second.
                 add_field(&store, player, 0x0100_0003, [6, 10], true);
-                preferred = add_field(&store, player, 0x0100_0004, [6, 8], true);
+                preferred = Some(add_field(&store, player, 0x0100_0004, [6, 8], true));
                 add_field(&store, player, 0x0100_0005, [6, 6], false);
             }
             Plan::Finish => {
                 add_field(&store, player, 0x0100_0003, [6, 8], false);
             }
             Plan::Deliver => store.update(|world| {
-                world.units_mut().get_by_handle_mut(granary).unwrap().unit.mResourceType = 2;
+                world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = 2;
                 let u = world.units_mut().get_by_handle_mut(worker).unwrap();
-                u.unit.mResourceType = 2;
-                u.unit.mResourceAmount = 5;
+                u.unit.resource_type = 2;
+                u.unit.resource_amount = 5;
             }),
             Plan::Approach => {
                 // A stale tile occupant must not take the citizen's order.
                 let field = add_field(&store, player, 0x0100_0003, [6, 8], true);
-                store.update(|world| world.units_mut().get_by_handle_mut(field).unwrap().rts.mIsValid = false);
+                store.update(|world| world.units_mut().get_by_handle_mut(field).unwrap().rts.is_valid = false);
             }
         }
         let (end, ai) = turn(&store, 500);
@@ -2745,16 +2736,13 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
         assert!(values.contains(&(OwnedKey::Str(b"farm".to_vec()), Value::Bool(true))), "{values:?}");
         store.inspect(|world| {
             let actor = world.units().get_by_handle(worker).unwrap();
-            let goal = actor.complex.mActiveGoal.expect("smart farmer worker goal");
+            let goal = actor.complex.active_goal.expect("smart farmer worker goal");
             let kind = world.goals().kind_state(goal).unwrap();
             match plan {
-                Plan::Field => assert_eq!(
-                    gather::gather_units_in(world, goal),
-                    (ee_sim::ids::UnitHandle::from_u64(preferred), None)
-                ),
+                Plan::Field => assert_eq!(gather::gather_units_in(world, goal), (preferred, None)),
                 Plan::Finish => assert!(matches!(kind, GoalKind::Build(_)), "{kind:?}"),
                 Plan::Deliver => {
-                    assert_eq!(gather::gather_units_in(world, goal), (None, ee_sim::ids::UnitHandle::from_u64(granary)))
+                    assert_eq!(gather::gather_units_in(world, goal), (None, Some(granary)))
                 }
                 Plan::Approach => assert!(matches!(kind, GoalKind::Location(_)), "{kind:?}"),
             }
@@ -2786,12 +2774,9 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if built {
                 let group = *groups.next().expect("dropoff order");
-                assert_eq!(
-                    world.groups().get(group).unwrap().units,
-                    [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
-                );
+                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
                 let goal = group_obj::goal_of(world, group);
-                assert_eq!(gather::gather_units_in(world, goal), (None, ee_sim::ids::UnitHandle::from_u64(granary)));
+                assert_eq!(gather::gather_units_in(world, goal), (None, Some(granary)));
             }
             assert_eq!(groups.next(), None);
         });
@@ -2815,20 +2800,16 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
         (world.player_handle(PlayerId::new(0).unwrap()), resource)
     });
     with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
-        store.update(|sim_world| {
-            p.add_unit(store.as_ref(), ee_sim::ids::UnitHandle::from_u64(resource).unwrap(), true, sim_world)
-        })
+        store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
     });
-    let goal = store.update(|sim_world| {
-        goal_calls::gather_in(store.as_ref(), false, ee_sim::ids::UnitHandle::from_u64(resource), None, sim_world)
-    });
+    let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), None, sim_world));
     store.update(|world| {
         // the town centre takes any resource; the citizen carries wood from the resource
-        world.units_mut().get_by_handle_mut(granary).unwrap().unit.mResourceType = 1;
+        world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = 1;
         let u = world.units_mut().get_by_handle_mut(worker).unwrap();
-        u.unit.mResourceType = 3;
-        u.unit.mResourceAmount = 5;
-        u.complex.mGoalState = Some(goal);
+        u.unit.resource_type = 3;
+        u.unit.resource_amount = 5;
+        u.complex.goal_state = Some(goal);
     });
     let (end, ai) = turn(&store, 500);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
@@ -2836,12 +2817,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
     store.update(|sim_world| end.finish(501, sim_world));
     store.inspect(|world| {
         let actor = world.units().get_by_handle(worker).unwrap();
-        let current = actor.complex.mGoalState.expect("the carrier keeps a goal");
+        let current = actor.complex.goal_state.expect("the carrier keeps a goal");
         assert_eq!(current, goal, "the carrier's own gather goal");
-        assert_eq!(
-            gather::gather_units_in(world, current),
-            (ee_sim::ids::UnitHandle::from_u64(resource), ee_sim::ids::UnitHandle::from_u64(granary))
-        );
+        assert_eq!(gather::gather_units_in(world, current), (Some(resource), Some(granary)));
     });
     retire(&store, player);
 }
@@ -2852,19 +2830,12 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
     let (store, player, worker) = citizen_session(16, false);
     let resource = store.update(install_resource);
     let granary = add_granary(&store, player, true);
-    let goal = store.update(|sim_world| {
-        goal_calls::gather_in(
-            store.as_ref(),
-            false,
-            ee_sim::ids::UnitHandle::from_u64(resource),
-            ee_sim::ids::UnitHandle::from_u64(granary),
-            sim_world,
-        )
-    });
-    store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = Some(goal));
+    let goal = store
+        .update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), Some(granary), sim_world));
+    store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().complex.goal_state = Some(goal));
     for tick in 1..=2 {
         if tick == 2 {
-            store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().unit.mHitPoints = 0);
+            store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().unit.hit_points = 0);
         }
         play(&store, tick, &mut ReplyReplay::default());
         let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
@@ -2886,30 +2857,28 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
     let enemy = PlayerId::new(5).unwrap();
     store.update(|world| {
         let mut foe = Box::new(Player::new());
-        foe.kind.mKind = EeUnitsPlayerKindTag::Human;
-        foe.rts.mPlayerID = 5;
+        foe.kind.kind = EeUnitsPlayerKindTag::Human;
+        foe.rts.player_id = 5;
         world.set_player(enemy, foe);
         let defender = world.player_by_handle_mut(player).unwrap();
-        defender.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        defender.saved.mCombatState = 0;
-        defender.saved.mEnemies[5] = 0;
+        defender.kind.kind = EeUnitsPlayerKindTag::Computer;
+        defender.saved.combat_state = 0;
+        defender.saved.enemies[5] = 0;
     });
     let hit = |time, hostile, danger| {
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.saved_physics() });
-            world.player_by_handle_mut(player).unwrap().saved.mEnemies[5] = u32::from(hostile);
+            world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: time, ..world.saved_physics() });
+            world.player_by_handle_mut(player).unwrap().saved.enemies[5] = u32::from(hostile);
             let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
             assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
         });
-        store.update(|sim_world| {
-            run_take_hit(store.as_ref(), (ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), None), 1, 5, 2, sim_world)
-        });
+        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, None), 1, 5, 2, sim_world));
         store.inspect(|world| {
             let seat = world.player_by_handle(player).unwrap();
             let cp = &seat.computer().unwrap().fields;
-            assert!(cp.mCitizenDamaged);
+            assert!(cp.citizen_damaged);
             let zones = cp.lists().zones.iter().map(|zone| (zone.x, zone.y, zone.time)).collect::<Vec<_>>();
-            (seat.saved.mCombatState, zones)
+            (seat.saved.combat_state, zones)
         })
     };
     assert_eq!(hit(1100, false, true), (0, vec![]));
@@ -2940,39 +2909,37 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         .install(world)
         .unwrap();
         let mut foe = Box::new(Player::new());
-        foe.rts.mPlayerID = 5;
+        foe.rts.player_id = 5;
         world.set_player(enemy, foe);
         let defender = world.player_by_handle_mut(player).unwrap();
-        defender.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        defender.saved.mEnemies[5] = 1;
+        defender.kind.kind = EeUnitsPlayerKindTag::Computer;
+        defender.saved.enemies[5] = 1;
         let mut placement = EeCpPlacementObj::new(player);
         placement.town = [5, 4];
         defender.computer_mut().unwrap().objects.placement = Some(Arc::new(placement));
         let mut class = UnitClass::new();
-        class.fields.mCategory = 4;
+        class.fields.category = EEUnitCategory::kUnitCategoryNaval;
         world.unit_classes_mut().insert(ClassId::new(23), class);
         let mut ship = Box::new(Unit::new(true));
-        ship.rts.mUnitID = 0x0500_0001;
-        ship.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        ship.rts.mPlayer = Some(enemy);
-        ship.rts.mIsValid = true;
-        ship.unit.mUnitClass = Some(ClassId::new(23));
-        ship.unit.mHitPoints = 50;
+        ship.rts.unit_id = 0x0500_0001;
+        ship.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        ship.rts.player = Some(enemy);
+        ship.rts.is_valid = true;
+        ship.unit.unit_class = Some(ClassId::new(23));
+        ship.unit.hit_points = 50;
         let (ship, _) = world.units_mut().insert(ship, false);
-        world.units_mut().get_mut(ship).unwrap().unit.mComplexUnit = Some(ship);
+        world.units_mut().get_mut(ship).unwrap().unit.complex_unit = Some(ship);
         let citizen = world.units_mut().get_by_handle_mut(worker).unwrap();
-        citizen.rts.mTile = Some(TilePos::new(2, 2));
-        citizen.complex.mLastAttacker = Some(ship);
+        citizen.rts.tile = Some(TilePos::new(2, 2));
+        citizen.complex.last_attacker = Some(ship);
         let state = units_save::UnitsSave { reflex_naval_flee: true, ..Default::default() };
         assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
     });
     for (time, expected) in [(1100, &[1100][..]), (1200, &[1100][..]), (5100, &[1100, 5100][..])] {
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.saved_physics() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: time, ..world.saved_physics() })
         });
-        store.update(|sim_world| {
-            run_take_hit(store.as_ref(), (ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), None), 1, 5, 2, sim_world)
-        });
+        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, None), 1, 5, 2, sim_world));
         store.inspect(|world| {
             let owner = world.player_by_handle(player).unwrap();
             let zones = &owner.computer().unwrap().fields.lists().zones;
@@ -3041,7 +3008,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     store.update(|world| {
         graph.install(world).unwrap();
         let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
-        unit.rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+        unit.rts.tile = Some(ee_sim::ids::TilePos::new(2, 2));
     });
     let mut replies = ReplyReplay::default();
     play(&store, 1, &mut replies);
@@ -3055,18 +3022,18 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     assert!(values.contains(&(OwnedKey::Str(b"moved".to_vec()), Value::Bool(true))), "{values:?}");
     let group_id = store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
-        assert_eq!(p.rts.mSlot, 8);
-        assert!(world.groups().get(p.objects.mActiveGroup).unwrap().units.is_empty());
+        assert_eq!(p.rts.slot, 8);
+        assert!(world.groups().get(p.objects.active_group).unwrap().units.is_empty());
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running.len(), 1);
         let group = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(group.units, [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()));
+        assert_eq!(group.units, [worker].map(|unit| unit));
         use ee_sim::units::group_obj::GroupRecords;
-        assert_eq!(world.path_member(0x0100_0001), ee_sim::ids::UnitHandle::from_u64(worker));
+        assert_eq!(world.path_member(0x0100_0001), Some(worker));
         assert_eq!(world.path_member(0x0200_0001), None);
         let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
-        assert_eq!(formation.mType, 5);
-        assert!(formation.mB5C);
+        assert_eq!(formation.kind, 5);
+        assert!(formation.b5c);
         let ee_sim::world::GoalKind::Location(location) = &world.goals().get(group.goal).unwrap().state else {
             panic!("missing location order")
         };
@@ -3125,27 +3092,27 @@ fn check_wall_order(funded: bool) {
     }
     store.inspect(|world| {
         let p = world.player(me).unwrap();
-        assert_eq!(p.rts.mSlot, 8);
-        assert!(world.groups().get(p.objects.mActiveGroup).unwrap().units.is_empty());
+        assert_eq!(p.rts.slot, 8);
+        assert!(world.groups().get(p.objects.active_group).unwrap().units.is_empty());
         // The active phase promotes the pending group before the tick returns.
         let groups = p.group_lists.as_ref().unwrap();
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
         let wall = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(wall.units, [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()));
+        assert_eq!(wall.units, [worker].map(|unit| unit));
         assert_eq!(wall.player, Some(player));
-        let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)));
+        let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.unit_class == Some(ClassId::new(32)));
         if funded {
             let (key, piece) = pieces.next().expect("first wall foundation");
-            assert_eq!(piece.rts.mPlayer, Some(me));
-            assert_eq!([piece.rts.mTileX, piece.rts.mTileY], [2, 3]);
-            assert_eq!(piece.unit.mComplexUnit, Some(key));
-            assert_eq!(piece.unit.mHitPoints, 1);
-            assert!(piece.complex.mIsPaidFor);
-            assert!(!piece.complex.mIsBuilt);
-            assert_eq!(p.saved.mResourceCaps[3], 0);
+            assert_eq!(piece.rts.player, Some(me));
+            assert_eq!([piece.rts.tile_x, piece.rts.tile_y], [2, 3]);
+            assert_eq!(piece.unit.complex_unit, Some(key));
+            assert_eq!(piece.unit.hit_points, 1);
+            assert!(piece.complex.is_paid_for);
+            assert!(!piece.complex.is_built);
+            assert_eq!(p.saved.resource_caps[3], 0);
         } else {
-            assert_eq!(p.saved.mResourceCaps[3], 7);
+            assert_eq!(p.saved.resource_caps[3], 7);
         }
         assert!(pieces.next().is_none());
     });
@@ -3170,7 +3137,7 @@ fn install_test_graphics<const N: usize>(world: &mut World, names: [&[u8]; N]) {
     let mut table = GraphicTable::default();
     for (index, name) in names.into_iter().enumerate() {
         let mut graphic = GraphicDefinition::default();
-        graphic.fields.mMediaIndex = index as i32 + 1;
+        graphic.fields.media_index = index as i32 + 1;
         let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
         models.add_model(row_models(name, parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
         models.add_row(index, name, parts, &graphic.fields);
@@ -3199,11 +3166,11 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     let [(_, foundation), (_, wall)] = store.update(|world| {
         // Twenty steps of work build the wall.
         let stats = world.player(me).unwrap().objects.upgrades.clone();
-        world.upgrade_mut(stats[17]).unwrap().fields.mWorkRate = 100;
-        world.upgrade_mut(stats[32]).unwrap().fields.mBuildTimeScale = 1.;
-        let tree = world.player(me).unwrap().objects.mTechnologies.unwrap();
+        world.upgrade_mut(stats[17]).unwrap().fields.work_rate = 100;
+        world.upgrade_mut(stats[32]).unwrap().fields.build_time_scale = 1.;
+        let tree = world.player(me).unwrap().objects.technologies.unwrap();
         let node = world.tech().tree_get(tree, 1130).unwrap();
-        world.tech_mut().node_data_mut(node).unwrap().fields.mBuildTime = 2000;
+        world.tech_mut().node_data_mut(node).unwrap().fields.build_time = 2000;
         let graphics = [0, 1].map(|index| {
             let graphic = GraphicObjectHandle::from_media_index(world.data(), index);
             (graphic, world.graphics().model(graphic, 0).expect("a model"))
@@ -3214,23 +3181,23 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
         objects.upgrades[FOUNDATION_1] = Some(base);
         let pair = [Some(base), objects.upgrades[32]];
         for (upgrade, (graphic, _)) in pair.into_iter().zip(graphics) {
-            world.upgrade_mut(upgrade).unwrap().links.mModel = graphic;
+            world.upgrade_mut(upgrade).unwrap().links.model = graphic;
         }
         graphics
     });
     assert_ne!(foundation, wall);
     let piece = || {
         store.inspect(|world| {
-            let unit = world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)))?.1;
-            Some((unit.unit.mHitPoints, unit.physical_model.model))
+            let unit = world.units().iter().find(|(_, unit)| unit.unit.unit_class == Some(ClassId::new(32)))?.1;
+            Some((unit.unit.hit_points, unit.physical_model.model))
         })
     };
     play(&store, 1, &mut ReplyReplay::default());
     assert_eq!(piece(), Some((1, Some(foundation))));
     // The fixture's citizen has no unit script, so nothing moves it to the site. Its work is asked for directly.
-    let worker = UnitHandle::from_u64(worker);
+    let worker = Some(worker);
     store.update(|world| {
-        let site = world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32))).unwrap().1;
+        let site = world.units().iter().find(|(_, unit)| unit.unit.unit_class == Some(ClassId::new(32))).unwrap().1;
         let site = UnitHandle::from_u64(site.as_handle());
         let goal = goal_calls::build_in(store.as_ref(), true, Some(player), site, world);
         goal_obj::invoke_in(store.as_ref(), goal, GoalAction::Work, GoalArgs::Unit(worker), world);
@@ -3248,7 +3215,7 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
 
     for live in [false, true] {
         let mut header = Box::<Header>::default();
-        header.lobby.mDifficulty = 0;
+        header.lobby.difficulty = 0;
         let (store, player) = session(live.then_some(&mut header));
         let slot = PlayerId::new(1).unwrap();
         let (epoch, research) = store.update(|world| {
@@ -3257,9 +3224,9 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             data.rules.game_options.difficulties[0].ai_cheats = 0;
             data.rules.game_options.difficulties[1].ai_cheats = 4;
             data.variants.push(EeDataGameVariantFields {
-                mFirstEpochCostFactor: 1.,
-                mEpochCostFactor: 1.,
-                mSecondEpochCostFactor: 1.,
+                first_epoch_cost_factor: 1.,
+                epoch_cost_factor: 1.,
+                second_epoch_cost_factor: 1.,
                 ..Default::default()
             });
             world.install_data(data.into());
@@ -3271,29 +3238,29 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             let research = tech.prepare_node(epoch);
             for (node, id) in [(epoch, 0), (research, 120)] {
                 let data = &mut tech.node_data_mut(node).unwrap().fields;
-                data.mID = id;
-                data.mCosts[3] = 10;
+                data.id = id;
+                data.costs[3] = 10;
             }
             tech.index_database_node(epoch, 0, research);
             tech.finish_database(tree, 1);
             let buyer = world.player_mut(slot).unwrap();
-            buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
-            buyer.objects.mTechnologies = Some(tree);
-            buyer.saved.mResourceCaps[3] = 50;
-            buyer.computer_mut().unwrap().fields.mIsCheating = false;
+            buyer.kind.kind = EeUnitsPlayerKindTag::Computer;
+            buyer.objects.technologies = Some(tree);
+            buyer.saved.resource_caps[3] = 50;
+            buyer.computer_mut().unwrap().fields.is_cheating = false;
             (Some(epoch), Some(research))
         });
-        let wood = || store.inspect(|world| world.player(slot).unwrap().saved.mResourceCaps[3]);
+        let wood = || store.inspect(|world| world.player(slot).unwrap().saved.resource_caps[3]);
         store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
         let after_epoch = if live { 40 } else { 50 };
         assert_eq!(wood(), after_epoch);
         store.update(|sim_world| pay(store.as_ref(), player, research, 32, 0.5, sim_world));
         assert_eq!(wood(), after_epoch - 5);
         // A staged human with computer data still attached pays the ordinary price.
-        store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
+        store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Human);
         store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
         assert_eq!(wood(), after_epoch - 15);
-        store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer);
+        store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer);
         retire(&store, player);
     }
 }
@@ -3307,20 +3274,20 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
         let tech = world.tech_mut();
         let tree = tech.new_tree();
         let epoch = tech.prepare_epoch(tree, 0);
-        tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+        tech.node_data_mut(epoch).unwrap().fields.id = 0;
         let node = tech.prepare_node(epoch);
         let data = tech.node_data_mut(node).unwrap();
-        data.fields.mID = 120;
-        data.fields.mCosts[3] = 10;
+        data.fields.id = 120;
+        data.fields.costs[3] = 10;
         data.classes.classes.push(1);
-        tech.fields_mut(node).mIsAvailable = true;
+        tech.fields_mut(node).is_available = true;
         tech.index_database_node(epoch, 0, node);
         tech.finish_database(tree, 1);
         let buyer = world.player_mut(slot).unwrap();
-        buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        buyer.objects.mTechnologies = Some(tree);
-        buyer.saved.mResourceCaps[3] = 9;
-        buyer.computer_mut().unwrap().fields.mIsCheating = false;
+        buyer.kind.kind = EeUnitsPlayerKindTag::Computer;
+        buyer.objects.technologies = Some(tree);
+        buyer.saved.resource_caps[3] = 9;
+        buyer.computer_mut().unwrap().fields.is_cheating = false;
         node
     });
     let allowed = |id, check| {
@@ -3331,17 +3298,17 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
     assert!(!allowed(15, false));
     assert!(allowed(120, false));
     assert!(!allowed(120, true));
-    store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[3] = 10);
+    store.update(|world| world.player_mut(slot).unwrap().saved.resource_caps[3] = 10);
     assert!(allowed(120, true));
-    store.update(|world| world.tech_mut().node_data_mut(node).unwrap().fields.mKind = 5);
+    store.update(|world| world.tech_mut().node_data_mut(node).unwrap().fields.kind = 5);
     assert!(!allowed(120, true));
-    store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
+    store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Human);
     assert!(allowed(120, true));
     assert!(!allowed(14, true));
     store.update(|world| {
         let buyer = world.player_mut(slot).unwrap();
-        assert_eq!(buyer.saved.mResourceCaps[3], 10);
-        buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        assert_eq!(buyer.saved.resource_caps[3], 10);
+        buyer.kind.kind = EeUnitsPlayerKindTag::Computer;
     });
     retire(&store, player);
 }
@@ -3363,67 +3330,67 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     for store in [&live, &restored] {
         store.update(|world| {
             let mut data = SimulationData::default();
-            data.variants.push(EeDataGameVariantFields { mFirstEpochCostFactor: 1., ..Default::default() });
+            data.variants.push(EeDataGameVariantFields { first_epoch_cost_factor: 1., ..Default::default() });
             let limit = kWorldUnitImprovementPointsMax as usize;
             data.world_entries.resize(limit + 1, Default::default());
-            data.world_entries[limit].mLongValue = 10;
+            data.world_entries[limit].long_value = 10;
             let mut row = upgrade_default();
-            row.mMaxLevel = 3;
-            row.mFactors[9].mOffset = 0.1;
+            row.max_level = 3;
+            row.factors[9].offset = 0.1;
             data.upgrades.push(Some((1, row)));
             world.install_data(data.into());
 
             let tech = world.tech_mut();
             let tree = tech.new_tree();
             let epoch = tech.prepare_epoch(tree, 0);
-            tech.fields_mut(epoch).mRequiredSOL = 4;
-            tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+            tech.fields_mut(epoch).required_sol = 4;
+            tech.node_data_mut(epoch).unwrap().fields.id = 0;
             let node = tech.prepare_node(epoch);
             let fields = &mut tech.node_data_mut(node).unwrap().fields;
-            fields.mID = 120;
-            fields.mCosts[3] = 7;
+            fields.id = 120;
+            fields.costs[3] = 7;
             tech.node_data_mut(node).unwrap().classes.classes.push(1);
-            tech.fields_mut(node).mIsAvailable = true;
+            tech.fields_mut(node).is_available = true;
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
 
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
-            kind.fields.mUnitType = 1;
-            kind.fields.mCategory = 5;
-            kind.fields.mTechnology = 120;
-            kind.fields.mHitPoints = 50;
-            kind.links.mImprovements = UpgradeDataHandle::from_raw(1);
+            kind.fields.unit_type = 1;
+            kind.fields.category = EEUnitCategory::kUnitCategoryLand;
+            kind.fields.technology = 120;
+            kind.fields.hit_points = 50;
+            kind.links.improvements = UpgradeDataHandle::from_raw(1);
             world.unit_classes_mut().insert(class, kind);
             let mut stats = UnitClassUpgrade::new(Some(class));
-            stats.fields.mCostScale = 1.;
+            stats.fields.cost_scale = 1.;
             let upgrade = world.register_upgrade(stats);
 
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mPlayer = Some(slot);
-            unit.rts.mUnitID = 0x0100_0001;
-            unit.rts.mIsValid = true;
-            unit.unit.mHitPoints = 50;
-            unit.unit.mUnitClass = Some(class);
+            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.player = Some(slot);
+            unit.rts.unit_id = 0x0100_0001;
+            unit.rts.is_valid = true;
+            unit.unit.hit_points = 50;
+            unit.unit.unit_class = Some(class);
             let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let p = world.player_mut(slot).unwrap();
-            p.rts.mSlot = 8;
-            p.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+            p.rts.slot = 8;
+            p.buckets[1].first = Some(handle);
             p.buckets[1].count = 1;
-            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
-            p.objects.mLastUnit = p.objects.mFirstUnit;
-            p.objects.mTechnologies = Some(tree);
+            p.objects.first_unit = Some(handle);
+            p.objects.last_unit = p.objects.first_unit;
+            p.objects.technologies = Some(tree);
             p.objects.upgrades = vec![None, Some(upgrade)];
-            p.saved.mResourceCaps[3] = 40;
+            p.saved.resource_caps[3] = 40;
         });
         play(store, 1, &mut ReplyReplay::default());
         store.inspect(|world| {
             let buyer = world.player(slot).unwrap();
-            assert_eq!(buyer.rts.mSlot, 8);
-            assert_eq!(buyer.saved.mResourceCaps[3], 33);
-            assert_eq!(buyer.fields.mQueued.map[&1].1, [9]);
+            assert_eq!(buyer.rts.slot, 8);
+            assert_eq!(buyer.saved.resource_caps[3], 33);
+            assert_eq!(buyer.fields.queued.map[&1].1, [9]);
         });
     }
     assert_eq!(script_save(&restored, other), script_save(&live, player));
@@ -3469,19 +3436,19 @@ fn a_kept_technology_list_equals_one_read_anew() {
     let (store, player) = session_with_module(Some(&mut header), Some(SCRIPT.into()), false);
     let node = store.update(|world| {
         let mut data = SimulationData::default();
-        data.variants.push(EeDataGameVariantFields { mFirstEpochCostFactor: 1., ..Default::default() });
+        data.variants.push(EeDataGameVariantFields { first_epoch_cost_factor: 1., ..Default::default() });
         world.install_data(data.into());
         let tech = world.tech_mut();
         let tree = tech.new_tree();
         let epoch = tech.prepare_epoch(tree, 0);
-        tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+        tech.node_data_mut(epoch).unwrap().fields.id = 0;
         let [made, _] = [(120, true), (121, false)].map(|(id, makes)| {
             let node = tech.prepare_node(epoch);
             let data = tech.node_data_mut(node).unwrap();
-            data.fields.mID = id;
-            data.fields.mMakesUnit = makes;
-            data.fields.mUnitClass = 1;
-            data.fields.mCosts[3] = 7;
+            data.fields.id = id;
+            data.fields.makes_unit = makes;
+            data.fields.unit_class = 1;
+            data.fields.costs[3] = 7;
             data.classes.classes.push(1);
             tech.index_database_node(epoch, 0, node);
             node
@@ -3489,22 +3456,22 @@ fn a_kept_technology_list_equals_one_read_anew() {
         tech.finish_database(tree, 1);
         for id in [1, 2] {
             let mut kind = UnitClass::new();
-            kind.fields.mUnitType = id.into();
-            kind.fields.mTechnology = 120;
+            kind.fields.unit_type = id.into();
+            kind.fields.technology = 120;
             world.unit_classes_mut().insert(ClassId::new(id), kind);
         }
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().objects.technologies = Some(tree);
         made
     });
     let mut texts = vec![];
     for (turn, same, held) in [(1, false, false), (2, true, true), (3, false, false), (4, false, true)] {
         store.update(|world| match turn {
             2 => {
-                world.tech_mut().fields_mut(node).mIsResearched = true;
-                world.tech_mut().fields_mut(node).mObsoleteEpoch = 5;
-                world.tech_mut().node_data_mut(node).unwrap().fields.mCosts[3] = 9;
+                world.tech_mut().fields_mut(node).is_researched = true;
+                world.tech_mut().fields_mut(node).obsolete_epoch = 5;
+                world.tech_mut().node_data_mut(node).unwrap().fields.costs[3] = 9;
             }
-            3 => world.tech_mut().node_data_mut(node).unwrap().fields.mUnitClass = 2,
+            3 => world.tech_mut().node_data_mut(node).unwrap().fields.unit_class = 2,
             _ => {}
         });
         play(&store, turn, &mut ReplyReplay::default());
@@ -3534,33 +3501,35 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
     let slot = PlayerId::new(1).unwrap();
     let sessions = [&live, &restored].map(|store| {
         let units = store.update(|world| {
-            let units = [(1, 5), (2, 0x19)].map(|(index, category)| {
-                let class = ClassId::new(index);
-                world.unit_classes_mut().insert(class, UnitClass::new());
-                world.class_mut(class).unwrap().fields.mCategory = category;
-                let mut unit = Box::new(Unit::new(true));
-                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-                unit.rts.mPlayer = Some(slot);
-                unit.rts.mUnitID = 0x0100_0000 | index as u32;
-                unit.rts.mIsValid = true;
-                unit.rts.mTileX = 2;
-                unit.rts.mTileY = 3;
-                unit.unit.mHitPoints = 50;
-                unit.unit.mUnitClass = Some(class);
-                let (key, handle) = world.units_mut().insert(unit, false);
-                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-                let bucket = &mut world.player_mut(slot).unwrap().buckets[index as usize];
-                bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
-                bucket.count = 1;
-                (key, handle)
-            });
+            let units = [(1, EEUnitCategory::kUnitCategoryLand), (2, EEUnitCategory::kUnitCategoryGate)].map(
+                |(index, category)| {
+                    let class = ClassId::new(index);
+                    world.unit_classes_mut().insert(class, UnitClass::new());
+                    world.class_mut(class).unwrap().fields.category = category;
+                    let mut unit = Box::new(Unit::new(true));
+                    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+                    unit.rts.player = Some(slot);
+                    unit.rts.unit_id = 0x0100_0000 | index as u32;
+                    unit.rts.is_valid = true;
+                    unit.rts.tile_x = 2;
+                    unit.rts.tile_y = 3;
+                    unit.unit.hit_points = 50;
+                    unit.unit.unit_class = Some(class);
+                    let (key, handle) = world.units_mut().insert(unit, false);
+                    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
+                    let bucket = &mut world.player_mut(slot).unwrap().buckets[index as usize];
+                    bucket.first = Some(handle);
+                    bucket.count = 1;
+                    (key, handle)
+                },
+            );
             let [(first, head), (last, tail)] = units;
-            world.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
-            world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
+            world.units_mut().get_mut(first).unwrap().rts.next = Some(last);
+            world.units_mut().get_mut(last).unwrap().rts.previous = Some(first);
             let p = world.player_mut(slot).unwrap();
-            p.rts.mSlot = 8;
-            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
-            p.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(tail);
+            p.rts.slot = 8;
+            p.objects.first_unit = Some(head);
+            p.objects.last_unit = Some(tail);
             [first, last]
         });
         (store, units)
@@ -3570,12 +3539,12 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
             play(store, tick, &mut ReplyReplay::default());
             store.inspect(|world| {
                 let owner = world.player(slot).unwrap();
-                assert_eq!(owner.rts.mSlot, 8);
-                let group = owner.objects.mActiveGroup;
+                assert_eq!(owner.rts.slot, 8);
+                let group = owner.objects.active_group;
                 assert!(world.groups().get(group).unwrap().units.is_empty());
                 assert_eq!(world.units().holders(gate), Some(1));
-                assert_eq!(world.units().get(gate).unwrap().complex.mIsLocked, tick == 1);
-                assert_eq!(world.units().get(soldier).unwrap().complex.mIsDetachedFromAI, tick == 1);
+                assert_eq!(world.units().get(gate).unwrap().complex.is_locked, tick == 1);
+                assert_eq!(world.units().get(soldier).unwrap().complex.is_detached_from_ai, tick == 1);
             });
         }
         let saved = script_save(&restored, other);
@@ -3613,7 +3582,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
                     ..Default::default()
                 },
             );
-            ai.saved.mResourceCaps[5] = 1_000_000;
+            ai.saved.resource_caps[5] = 1_000_000;
             Roster { seats: vec![human, ai], teams: vec![] }
         };
         roster.install(&mut world).unwrap();
@@ -3624,14 +3593,14 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
 
     fn step(store: &Rc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() })
         });
         let inputs = offline::Inputs { scripts: Some(opponent.scripts()), ..Default::default() };
         offline::advance(store, inputs).unwrap().unwrap();
         drop(store.update(World::take_outputs));
         if tick == 16 {
             // The trigger is delivered after AI. Wood belongs to the round.
-            store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
+            store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.resource_caps[3] = 17);
         }
         opponent.check_tick(tick);
         let mut words = Vec::new();
@@ -3672,61 +3641,61 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
     };
     for published in [true, false] {
         let mut header = Box::<Header>::default();
-        header.fields.mVictoryEnabled = true;
-        header.fields.mNumberOfWondersToWin = 5;
+        header.fields.victory_enabled = true;
+        header.fields.number_of_wonders_to_win = 5;
         let (store, player) = session(published.then_some(header.as_mut()));
         let manager = store.update(|world| {
             world.standalone_options =
-                Some(EeAppOptionsFields { mVictory: true, mWondersForVictory: 4, ..Default::default() });
+                Some(EeAppOptionsFields { victory: true, wonders_for_victory: 4, ..Default::default() });
             let mut map = Box::new(Map::new(1.));
-            map.rts.mSize = 2;
+            map.rts.size = 2;
             map.reserve_tiles(1);
             map.reset_grid(4);
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(1, 0, Some(tile));
             world.install_map(map);
             let slot = PlayerId::new(4).unwrap();
-            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[4] = 1;
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.enemies[4] = 1;
             let tech = world.tech_mut();
             let tree = tech.new_tree();
             let epoch = tech.prepare_epoch(tree, 0);
             let node = tech.prepare_node(epoch);
             let fields = &mut tech.node_data_mut(node).unwrap().fields;
-            fields.mID = 120;
-            fields.mKind = 4;
+            fields.id = 120;
+            fields.kind = 4;
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
             let class = ClassId::new(2);
             let mut kind = UnitClass::new();
-            kind.fields.mUnitType = 2;
-            kind.fields.mCategory = 2;
-            kind.fields.mTechnology = 120;
+            kind.fields.unit_type = 2;
+            kind.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+            kind.fields.technology = 120;
             world.unit_classes_mut().insert(class, kind);
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mPlayer = Some(slot);
-            unit.rts.mUnitID = 0x0400_0001;
-            unit.rts.mIsValid = true;
-            unit.rts.mTile = Some(TilePos::new(1, 0));
-            unit.rts.mTileX = 1;
-            unit.rts.mTileY = 0;
-            unit.unit.mHitPoints = 10;
-            unit.unit.mUnitClass = Some(class);
-            unit.complex.mIsBuilt = true;
+            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.player = Some(slot);
+            unit.rts.unit_id = 0x0400_0001;
+            unit.rts.is_valid = true;
+            unit.rts.tile = Some(TilePos::new(1, 0));
+            unit.rts.tile_x = 1;
+            unit.rts.tile_y = 0;
+            unit.unit.hit_points = 10;
+            unit.unit.unit_class = Some(class);
+            unit.complex.is_built = true;
             let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let mut owner = Box::new(Player::new());
-            owner.rts.mPlayerID = 4;
+            owner.rts.player_id = 4;
             // An offline round ends the match when no active human remains.
-            owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
+            owner.kind.kind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
             owner.lists = Some(Box::default());
-            owner.lists.as_deref_mut().unwrap().wonders.push(ee_sim::ids::UnitHandle::from_u64(handle).unwrap());
-            owner.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
-            owner.objects.mLastUnit = owner.objects.mFirstUnit;
-            owner.objects.mTechnologies = Some(tree);
+            owner.lists.as_deref_mut().unwrap().wonders.push(handle);
+            owner.objects.first_unit = Some(handle);
+            owner.objects.last_unit = owner.objects.first_unit;
+            owner.objects.technologies = Some(tree);
             if published {
-                header.rts.mNumPlayers = 5;
-                header.rts.mPlayers[4] = Some(world.name_player(&mut owner));
+                header.rts.num_players = 5;
+                header.rts.players[4] = Some(world.name_player(&mut owner));
                 world.rts_record = header.rts;
             }
             world.set_player(slot, owner);
@@ -3740,7 +3709,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         let scripts =
             Scripts { catalog: &catalog, civilizations: &Default::default(), replies: &mut ReplyReplay::default() };
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..world.saved_physics() })
         });
         let input = TickInputs { scripts: Some(scripts), round: Some(&mut round), ..Default::default() };
         assert_eq!(advance(&store, input).unwrap().unwrap().result, Some(0));
@@ -3796,33 +3765,33 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
         let (end, ai) = turn(&store, 0);
         store.update(|world| {
             let slot = PlayerId::new(5).unwrap();
-            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[5] = 1;
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.enemies[5] = 1;
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
-            kind.fields.mUnitType = 1;
-            kind.fields.mCategory = 5;
-            kind.fields.mAttack = 4;
-            kind.fields.mInfluence = 11;
+            kind.fields.unit_type = 1;
+            kind.fields.category = EEUnitCategory::kUnitCategoryLand;
+            kind.fields.attack = 4;
+            kind.fields.influence = 11;
             world.unit_classes_mut().insert(class, kind);
             let mut stats = UnitClassUpgrade::new(Some(class));
-            stats.fields.mAttack = 7.;
+            stats.fields.attack = 7.;
             let mut unit = Box::new(Unit::new(true));
-            unit.unit.mStats = Some(world.register_upgrade(stats));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mPlayer = Some(slot);
-            unit.rts.mUnitID = 0x0500_0001;
-            unit.rts.mIsValid = true;
-            unit.rts.mTileX = 3;
-            unit.rts.mTileY = 4;
-            unit.unit.mHitPoints = 42;
-            unit.unit.mUnitClass = Some(class);
+            unit.unit.stats = Some(world.register_upgrade(stats));
+            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.player = Some(slot);
+            unit.rts.unit_id = 0x0500_0001;
+            unit.rts.is_valid = true;
+            unit.rts.tile_x = 3;
+            unit.rts.tile_y = 4;
+            unit.unit.hit_points = 42;
+            unit.unit.unit_class = Some(class);
             let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let mut enemy = Box::new(Player::new());
-            enemy.rts.mPlayerID = 5;
+            enemy.rts.player_id = 5;
             enemy.lists = Some(Box::default());
-            enemy.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
-            enemy.objects.mLastUnit = enemy.objects.mFirstUnit;
+            enemy.objects.first_unit = Some(handle);
+            enemy.objects.last_unit = enemy.objects.first_unit;
             world.set_player(slot, enemy);
             world.initialize_player_groups(slot);
         });
@@ -3852,11 +3821,11 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
     for points in [0, 1] {
         let mut world = World::new();
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
-        player.civilization.mAvailablePoints = points;
-        player.civilization.mNoPointsAdded = false;
-        player.saved.mPopulationCount = 8;
-        player.fields.mNumHeroes = 3;
+        player.rts.player_id = 1;
+        player.civilization.available_points = points;
+        player.civilization.no_points_added = false;
+        player.saved.population_count = 8;
+        player.fields.num_heroes = 3;
         player.lists = Some(Box::default());
         use ee_sim::world::group::HotKeyLink;
         let lists = player.lists.as_deref_mut().unwrap();
@@ -3867,8 +3836,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         world.set_player(slot, player);
         world.initialize_player_groups(slot);
         let player = world.player(slot).unwrap();
-        let active = player.objects.mActiveGroup;
-        let saved = player.objects.mGroups[2];
+        let active = player.objects.active_group;
+        let saved = player.objects.groups[2];
         world.groups_mut().get_mut(active).unwrap().saved_group = HotKeyLink::Slot(2);
         let store = WorldStore::new(world);
         let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));
@@ -3884,7 +3853,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
                         let lists = p.lists.as_deref().unwrap();
                         assert!(lists.loaded_ids.is_empty());
                         assert_eq!(lists.site_ids, [10]);
-                        assert_eq!(p.saved.mPopulationCount, 8);
+                        assert_eq!(p.saved.population_count, 8);
                         assert_eq!(world.groups().get(active).unwrap().saved_group, HotKeyLink::Slot(2));
                     });
                 }
@@ -3898,14 +3867,14 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         store.inspect(|world| {
             let p = world.player_by_handle(handle).unwrap();
             assert!(p.lists.as_deref().unwrap().site_ids.is_empty());
-            assert_eq!(p.saved.mPopulationCount, 0);
-            assert_eq!(p.fields.mNumHeroes, 0);
+            assert_eq!(p.saved.population_count, 0);
+            assert_eq!(p.fields.num_heroes, 0);
             assert_eq!(world.groups().get(active).unwrap().saved_group, HotKeyLink::Group(saved.unwrap()));
         });
     }
 }
 
-fn prepare_walker(world: &mut World, worker: u64) {
+fn prepare_walker(world: &mut World, worker: UnitHandle) {
     use ee_sim::units::{pm, script};
     // Start with no orders or waypoints. Only the Lua order can enter
     // PrepareToMove, and only a delivered path can enable Advance.
@@ -3914,7 +3883,7 @@ fn prepare_walker(world: &mut World, worker: u64) {
         let command = script::action_id(name);
         let mut action = script::Action::new(command as u32);
         action.push_trigger(script::Trigger {
-            conditions: vec![i64::from(script::trigger_id(trigger))],
+            conditions: vec![script::trigger_id(trigger)],
             any_of: true,
             true_id: script::action_id(yes),
             false_id: script::action_id(no),
@@ -3928,22 +3897,22 @@ fn prepare_walker(world: &mut World, worker: u64) {
     script::link(&mut script);
     let movement = script.install(world, b"worker");
     let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
-    row.fields.mInnerCollisionSphere = 0.25;
-    row.links.mAIScript = Some(movement);
-    row.links.mPhysicsModel = Some(pm::Kind::Land);
+    row.fields.inner_collision_sphere = 0.25;
+    row.links.ai_script = Some(movement);
+    row.links.physics_model = Some(pm::Kind::Land);
     let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
-    unit.complex.mCurrentPhysicsAction = 3;
+    unit.complex.current_physics_action = 3;
     unit.waypoints = Some(Box::default());
-    unit.rts.mTileX = 5;
-    unit.rts.mTileY = 1;
-    unit.rts.mTile = Some(ee_sim::ids::TilePos::new(5, 1));
+    unit.rts.tile_x = 5;
+    unit.rts.tile_y = 1;
+    unit.rts.tile = Some(ee_sim::ids::TilePos::new(5, 1));
     unit.physical_model.location.m[0][3] = 5.5;
     unit.physical_model.location.m[1][3] = 1.5;
-    let key = unit.unit.mComplexUnit.unwrap();
-    unit.rts.mTileNode = Some(key);
+    let key = unit.unit.complex_unit.unwrap();
+    unit.rts.tile_node = Some(key);
     unit.tile_node = Some(Default::default());
     world.units_mut().add_holder(key);
-    world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(UnitHandle::from_u64(worker).unwrap());
+    world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(worker);
 }
 
 #[path = "support/graph.rs"]
@@ -3967,7 +3936,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (resumed, other, copy) = citizen_with_micro(12, false, Some(order));
     let (first, bytes) = live.update(|world| {
         let map = world.map_mut().unwrap();
-        map.configure_dimensions(6, 6, map.rts.mU19561C);
+        map.configure_dimensions(6, 6, map.rts.u19561c);
         let graph = graph::install(world, 12);
         (graph, TerrainArchive::save(world).unwrap())
     });
@@ -3996,7 +3965,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let observe = |store: &WorldStore, handle, terrain: &EeAStarCmRecord| {
         store.inspect(|world| {
             let actor = world.units().get_by_handle(handle).unwrap();
-            let point = TilePoint { x: actor.rts.mTileX, y: actor.rts.mTileY };
+            let point = TilePoint { x: actor.rts.tile_x, y: actor.rts.tile_y };
             let occupied = world.map().unwrap().tile(i64::from(point.x), i64::from(point.y)).unwrap().unit_snapshot();
             assert_eq!(occupied, [handle]);
             let sub = if point.y < 6 { 1 } else { 2 };
@@ -4013,10 +3982,10 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
                 sub,
                 tile: point,
                 location: actor.physical_model.location.m,
-                speed: cx.mVelocity,
-                requests: cx.mNumPathRequests,
-                action: script::registered_command(world, cx.mCommand),
-                trigger: cx.mNextTriggerTime,
+                speed: cx.velocity,
+                requests: cx.num_path_requests,
+                action: script::registered_command(world, cx.command),
+                trigger: cx.next_trigger_time,
                 waypoints: actor.waypoints.as_ref().unwrap().locations(),
                 goals: goals.len(),
                 destination,
@@ -4036,8 +4005,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     for tick in 1..=150 {
         play(&live, tick, &mut a);
         play(&resumed, tick, &mut b);
-        let sample = observe(&live, UnitHandle::from_u64(actor).unwrap(), &first);
-        assert_eq!(sample, observe(&resumed, UnitHandle::from_u64(copy).unwrap(), &second), "tick {tick}");
+        let sample = observe(&live, actor, &first);
+        assert_eq!(sample, observe(&resumed, copy, &second), "tick {tick}");
         assert_eq!(live.inspect(|world| world.gameplay_seed()), resumed.inspect(|world| world.gameplay_seed()));
         if visited.last() != Some(&sample.sub) {
             visited.push(sample.sub);
@@ -4055,8 +4024,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     }
     assert_eq!(visited, [1, 2]);
     assert!(routed);
-    let Walk { tile, speed, action, waypoints, goals, .. } =
-        observe(&resumed, UnitHandle::from_u64(copy).unwrap(), &second);
+    let Walk { tile, speed, action, waypoints, goals, .. } = observe(&resumed, copy, &second);
     assert_eq!(tile, TilePoint { x: 5, y: 9 });
     assert_eq!(speed, 0.);
     assert_eq!(action, Some(script::action_id(b"Idle") as u32));
@@ -4087,11 +4055,11 @@ fn installed_citizen_walks_after_a_scripted_move() {
     let mut idle = None;
     for tick in 1..=60 {
         play(&store, tick, &mut replies);
-        let now = store.inspect(|world| world.saved_physics()).mGameTime;
+        let now = store.inspect(|world| world.saved_physics()).game_time;
         assert_eq!(now, tick as i32 * 100);
         store.inspect(|world| {
             let unit = world.units().get_by_handle(worker).unwrap();
-            let command = script::registered_command(world, unit.complex.mCommand).unwrap();
+            let command = script::registered_command(world, unit.complex.command).unwrap();
             if changes.last() != Some(&command) {
                 changes.push(command);
             }
@@ -4099,7 +4067,7 @@ fn installed_citizen_walks_after_a_scripted_move() {
                 idle.get_or_insert(now);
                 // At this tick rate the idle script is evaluated again
                 // before its deadline and schedules its next 350 ms window.
-                assert_eq!(unit.complex.mNextTriggerTime, now as u32 + 350);
+                assert_eq!(unit.complex.next_trigger_time, now as u32 + 350);
             }
         });
     }
@@ -4111,21 +4079,21 @@ fn installed_citizen_walks_after_a_scripted_move() {
             expected.map(|name| script::action_id(name.as_bytes()) as u32),
             "position {:?}, velocity {}, path {:?}",
             unit.physical_model.location.m,
-            unit.complex.mVelocity,
+            unit.complex.velocity,
             unit.waypoints
         );
         assert!(idle.unwrap() < 5500);
-        assert_eq!(unit.complex.mCurrentPhysicsAction, 3);
-        assert_eq!(unit.complex.mVelocity, 0.);
+        assert_eq!(unit.complex.current_physics_action, 3);
+        assert_eq!(unit.complex.velocity, 0.);
         assert!(unit.waypoints.as_ref().unwrap().is_empty());
         assert!(unit.owned_goal_queue(0).unwrap().goals.is_empty());
-        assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 3));
+        assert_eq!((unit.rts.tile_x, unit.rts.tile_y), (5, 3));
         assert!((unit.physical_model.location.m[1][3] - 3.5).abs() < 0.1);
         let map = world.map().unwrap();
-        let tile = unit.rts.mTile.unwrap();
-        assert_eq!(i32::from(tile.y), unit.rts.mTileY);
+        let tile = unit.rts.tile.unwrap();
+        assert_eq!(i32::from(tile.y), unit.rts.tile_y);
         assert!(map.tile(5, 1).unwrap().unit_snapshot().is_empty());
-        assert_eq!(map.tile_at_pos(tile).unwrap().unit_snapshot(), ee_sim::ids::UnitHandle::list(vec![worker]));
+        assert_eq!(map.tile_at_pos(tile).unwrap().unit_snapshot(), vec![worker]);
     });
     retire(&store, player);
 }
@@ -4171,37 +4139,37 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
     let seat = PlayerId::new(1).unwrap();
     let farm = ClassId::new(if robotic == Some(true) { 0x33a } else { 42 });
     store.update(|world| {
-        world.units_mut().get_by_handle_mut(granary).unwrap().rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
+        world.units_mut().get_by_handle_mut(granary).unwrap().rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
         let mut row = UnitClass::new();
-        row.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
-        row.fields.mUnitType = farm.index() as u32;
-        row.fields.mTechnology = 1701;
-        row.fields.mTileSize = 2;
-        row.fields.mIsComplex = 1;
-        row.fields.mIsLandBuildingClass = true;
-        row.fields.mTerrainTypes[0] = true;
-        row.fields.mBuildsOnElevation = true;
+        row.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+        row.fields.unit_type = farm.index() as u32;
+        row.fields.technology = 1701;
+        row.fields.tile_size = 2;
+        row.fields.is_complex = 1;
+        row.fields.is_land_building_class = true;
+        row.fields.terrain_types[0] = true;
+        row.fields.builds_on_elevation = true;
         world.unit_classes_mut().insert(farm, row);
-        let tree = world.player(seat).unwrap().objects.mTechnologies.unwrap();
+        let tree = world.player(seat).unwrap().objects.technologies.unwrap();
         let epoch = world.tech().tree_fields(tree).epochs()[0];
         for id in robotic.map(|_| EETechTreeTechID::kTechRoboticFarmUpgrade as i32).into_iter().chain([1701]) {
             let node = world.tech_mut().prepare_node(epoch);
             let data = world.tech_mut().node_data_mut(node).unwrap();
-            data.fields.mID = id;
+            data.fields.id = id;
             if id == 1701 {
-                data.fields.mKind = 1;
-                data.fields.mMakesUnit = true;
-                data.fields.mUnitClass = farm.index() as i32;
+                data.fields.kind = 1;
+                data.fields.makes_unit = true;
+                data.fields.unit_class = farm.index() as i32;
                 data.classes.classes.push(52);
                 let flags = world.tech_mut().fields_mut(node);
-                flags.mIsAvailable = true;
-                flags.mIsAllowed = true;
+                flags.is_available = true;
+                flags.is_allowed = true;
             } else {
-                world.tech_mut().fields_mut(node).mIsResearched = robotic == Some(true);
+                world.tech_mut().fields_mut(node).is_researched = robotic == Some(true);
             }
             world.tech_mut().index_database_node(epoch, 0, node);
         }
-        world.player_mut(seat).unwrap().rts.mNextUniqueID = first;
+        world.player_mut(seat).unwrap().rts.next_unique_id = first;
         if edge {
             // The plot at (6, 10) has no west neighbour. All eight
             // anchors are still present and the mesh is unchanged.
@@ -4209,9 +4177,9 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
         }
         if ready {
             let mut stats = UnitClassUpgrade::new(Some(farm));
-            stats.fields.mMaxHitPoints = 50;
-            stats.fields.mScale = 1.;
-            stats.fields.mCostScale = 1.;
+            stats.fields.max_hit_points = 50;
+            stats.fields.scale = 1.;
+            stats.fields.cost_scale = 1.;
             let upgrade = world.register_upgrade(stats);
             let upgrades = &mut world.player_mut(seat).unwrap().objects.upgrades;
             if upgrades.len() <= farm.index() {
@@ -4222,13 +4190,13 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
     });
     run_order_probe(&store, player, expected.is_some());
     store.inspect(|world| {
-        let next = world.player(seat).unwrap().rts.mNextUniqueID;
+        let next = world.player(seat).unwrap().rts.next_unique_id;
         let end = first + expected.unwrap_or(0);
         assert_eq!(next, end & 0xff_ffff);
         for id in first..end {
             let unit = world.units().get_by_saved(SavedUnitId::from_parts(seat, id)).unwrap();
-            assert_eq!(unit.unit.mUnitClass, Some(farm));
-            assert_eq!(unit.unit.mHitPoints, 1);
+            assert_eq!(unit.unit.unit_class, Some(farm));
+            assert_eq!(unit.unit.hit_points, 1);
         }
     });
     retire(&store, player);
@@ -4239,7 +4207,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_LAND, pm},
+        units::pm,
         world::UnitClassUpgrade,
     };
     let seat = PlayerId::new(1).unwrap();
@@ -4256,45 +4224,45 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
             install_order_routes(world);
             let model = Some(pm::Kind::Land);
             let base = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
-            base.links.mPackedClass = Some(packed);
-            base.links.mPhysicsModel = model;
+            base.links.packed_class = Some(packed);
+            base.links.physics_model = model;
             let second = world.unit_classes_mut().get_mut(packed).unwrap();
-            second.links.mPackedClass = Some(ClassId::new(17));
-            second.links.mPhysicsModel = model;
-            second.fields.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
-            second.fields.mDomains = EE_MOVEMENT_LAND;
-            second.fields.mIsComplex = 1;
-            second.fields.mMaxVelocity = 1.;
-            second.fields.mHitPoints = 100;
-            second.fields.mTechnology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+            second.links.packed_class = Some(ClassId::new(17));
+            second.links.physics_model = model;
+            second.fields.category = EEUnitCategory::kUnitCategoryLand;
+            second.fields.domains = Domains::LAND;
+            second.fields.is_complex = 1;
+            second.fields.max_velocity = 1.;
+            second.fields.hit_points = 100;
+            second.fields.technology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
             if ready {
                 let mut stats = UnitClassUpgrade::new(Some(packed));
-                stats.fields.mMaxHitPoints = 100;
-                stats.fields.mMaxVelocity = 1.;
-                stats.fields.mTerrainMask = 1;
-                stats.fields.mScale = 1.;
+                stats.fields.max_hit_points = 100;
+                stats.fields.max_velocity = 1.;
+                stats.fields.terrain_mask = 1;
+                stats.fields.scale = 1.;
                 let stats = world.register_upgrade(stats);
                 world.player_mut(seat).unwrap().objects.upgrades[packed.index()] = Some(stats);
             }
             let key = world.units().id_of_handle(worker).unwrap();
             let unit = world.units_mut().get_mut(key).unwrap();
-            unit.unit.mHitPoints = 25;
-            unit.rts.mTile = Some(TilePos::new(6, 6));
-            unit.rts.mTileNode = Some(key);
-            unit.rts.mTileX = 6;
-            unit.rts.mTileY = 6;
-            unit.complex.mIsPacked = !pack;
-            world.map_mut().unwrap().tile_mut(6, 6).unwrap().add_unit_raw(UnitHandle::from_u64(worker).unwrap());
+            unit.unit.hit_points = 25;
+            unit.rts.tile = Some(TilePos::new(6, 6));
+            unit.rts.tile_node = Some(key);
+            unit.rts.tile_x = 6;
+            unit.rts.tile_y = 6;
+            unit.complex.is_packed = !pack;
+            world.map_mut().unwrap().tile_mut(6, 6).unwrap().add_unit_raw(worker);
         });
         run_order_probe(&store, player, ready);
         store.inspect(|world| {
-            let next = world.player(seat).unwrap().rts.mNextUniqueID;
+            let next = world.player(seat).unwrap().rts.next_unique_id;
             assert_eq!(next, if ready { 3 } else { 2 });
             if ready {
                 let replacement = world.units().get_by_saved(ee_sim::ids::SavedUnitId::from_parts(seat, 2)).unwrap();
-                assert_eq!(replacement.unit.mUnitClass, Some(packed));
-                assert_eq!(replacement.unit.mHitPoints, 50);
-                assert_eq!(replacement.complex.mIsPacked, pack);
+                assert_eq!(replacement.unit.unit_class, Some(packed));
+                assert_eq!(replacement.unit.hit_points, 50);
+                assert_eq!(replacement.complex.is_packed, pack);
             }
         });
         retire(&store, player);
@@ -4318,7 +4286,7 @@ fn installed_test_tile_requires_spawn_opt_in_and_leaves_normal_fog_intact() {
             ),
             enabled,
         );
-        store.update(|world| world.player_by_handle_mut(player).unwrap().rts.mSeesAll = false);
+        store.update(|world| world.player_by_handle_mut(player).unwrap().rts.sees_all = false);
         run_order_probe(&store, player, enabled);
         retire(&store, player);
     }
@@ -4342,12 +4310,12 @@ fn installed_test_spawn_enforces_opt_in_roster_and_terrain() {
         run_order_probe(&store, player, enabled);
         store.inspect(|world| {
             let seat = PlayerId::new(1).unwrap();
-            let next = world.player(seat).unwrap().rts.mNextUniqueID;
+            let next = world.player(seat).unwrap().rts.next_unique_id;
             assert_eq!(next, if enabled { 3 } else { 2 });
             if enabled {
                 let created = world.units().get_by_saved(ee_sim::ids::SavedUnitId::from_parts(seat, 2)).unwrap();
-                assert_eq!(created.unit.mUnitClass, Some(ee_sim::ids::ClassId::new(17)));
-                assert_eq!(created.rts.mPlayer, Some(seat));
+                assert_eq!(created.unit.unit_class, Some(ee_sim::ids::ClassId::new(17)));
+                assert_eq!(created.rts.player, Some(seat));
             }
         });
         retire(&store, player);
@@ -4355,6 +4323,11 @@ fn installed_test_spawn_enforces_opt_in_roster_and_terrain() {
 }
 
 fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
+    install_worker_action_after(world, &[condition], action);
+}
+
+/// The worker's script: once it is to move and all `conditions` hold, `action`.
+fn install_worker_action_after(world: &mut World, conditions: &[&[u8]], action: &[u8]) {
     use ee_sim::{
         ids::ClassId,
         units::{pm, script},
@@ -4363,8 +4336,8 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     let start = script::action_id(b"PrepareToMove");
     let mut approach = script::Action::new(start as u32);
     approach.push_trigger(script::Trigger {
-        conditions: vec![i64::from(script::trigger_id(condition))],
-        any_of: true,
+        conditions: conditions.iter().map(|name| script::trigger_id(name)).collect(),
+        all_of: true,
         true_id: script::action_id(action),
         ..Default::default()
     });
@@ -4372,30 +4345,25 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     script::link(&mut script);
     let board = script.install(world, action);
     let row = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
-    row.links.mAIScript = Some(board);
-    row.links.mPhysicsModel = Some(pm::Kind::Land);
+    row.links.ai_script = Some(board);
+    row.links.physics_model = Some(pm::Kind::Land);
 }
 
-fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
+fn place_actor(world: &mut World, unit: UnitHandle, [x, y]: [i32; 2]) {
     use ee_sim::ids::TilePos;
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
-    let key = u.unit.mComplexUnit.unwrap();
-    u.complex.mCurrentPhysicsAction = 3;
+    let key = u.unit.complex_unit.unwrap();
+    u.complex.current_physics_action = 3;
     u.waypoints = Some(Box::default());
-    u.rts.mTileX = x;
-    u.rts.mTileY = y;
-    u.rts.mTile = Some(TilePos::new(x as u16, y as u16));
-    u.rts.mTileNode = Some(key);
+    u.rts.tile_x = x;
+    u.rts.tile_y = y;
+    u.rts.tile = Some(TilePos::new(x as u16, y as u16));
+    u.rts.tile_node = Some(key);
     u.tile_node = Some(Default::default());
     u.physical_model.location.m[0][3] = x as f32 + 0.5;
     u.physical_model.location.m[1][3] = y as f32 + 0.5;
     world.units_mut().add_holder(key);
-    world
-        .map_mut()
-        .unwrap()
-        .tile_mut(i64::from(x), i64::from(y))
-        .unwrap()
-        .add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+    world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(unit);
 }
 
 #[test]
@@ -4417,10 +4385,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         let mut script = Box::new(script::Script::default());
         let mut approach = script::Action::new(start as u32);
         approach.push_trigger(script::Trigger {
-            conditions: vec![
-                i64::from(script::trigger_id(b"GoalIsUnloadTransport")),
-                i64::from(script::trigger_id(b"ContainerInRange")),
-            ],
+            conditions: vec![script::trigger_id(b"GoalIsUnloadTransport"), script::trigger_id(b"ContainerInRange")],
             all_of: true,
             true_id: script::action_id(b"UnloadTransport"),
             ..Default::default()
@@ -4428,7 +4393,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         script.actions.insert(start, Box::new(approach));
         script::link(&mut script);
         let drive = script.install(world, b"drive");
-        world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = Some(drive);
+        world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.ai_script = Some(drive);
         place_actor(world, worker, [7, 8]);
         place_actor(world, carrier, [8, 8]);
         world.set_standalone_rate(10, 1.);
@@ -4441,30 +4406,30 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         let finished = store.inspect(|world| {
             let ship = world.units().get_by_handle(carrier).unwrap();
             let passenger = world.units().get_by_handle(worker).unwrap();
-            let current = [passenger, ship].map(|u| script::registered_command(world, u.complex.mCommand));
+            let current = [passenger, ship].map(|u| script::registered_command(world, u.complex.command));
             if commands.last() != Some(&current) {
                 commands.push(current);
             }
             let map = world.map().unwrap();
-            if !ship.complex.mCargo.is_empty() {
+            if !ship.complex.cargo.is_empty() {
                 loaded.get_or_insert(tick);
-                assert_eq!(ship.complex.mCargo, [passenger.unit.mComplexUnit]);
-                assert_eq!(ship.complex.mCargoRoom, 7);
-                assert_eq!(passenger.complex.mContainer, ship.unit.mComplexUnit);
-                assert!(passenger.rts.mTile.is_none());
-                assert_eq!([passenger.rts.mTileX, passenger.rts.mTileY], [-10000, -10000]);
-                assert!(!map.tile(7, 8).unwrap().has_unit(UnitHandle::from_u64(worker).unwrap()));
+                assert_eq!(ship.complex.cargo, [passenger.unit.complex_unit]);
+                assert_eq!(ship.complex.cargo_room, 7);
+                assert_eq!(passenger.complex.container, ship.unit.complex_unit);
+                assert!(passenger.rts.tile.is_none());
+                assert_eq!([passenger.rts.tile_x, passenger.rts.tile_y], [-10000, -10000]);
+                assert!(!map.tile(7, 8).unwrap().has_unit(worker));
                 return false;
             }
             if loaded.is_none() {
                 return false;
             }
-            assert_eq!(ship.complex.mCargoRoom, 8);
-            assert!(passenger.complex.mContainer.is_none());
-            let tile = passenger.rts.mTile.unwrap();
-            assert!(passenger.rts.mTileNode.is_some());
-            assert!(map.tile(tile.x.into(), tile.y.into()).unwrap().has_unit(UnitHandle::from_u64(worker).unwrap()));
-            assert!(passenger.unit.mHitPoints > 0);
+            assert_eq!(ship.complex.cargo_room, 8);
+            assert!(passenger.complex.container.is_none());
+            let tile = passenger.rts.tile.unwrap();
+            assert!(passenger.rts.tile_node.is_some());
+            assert!(map.tile(tile.x.into(), tile.y.into()).unwrap().has_unit(worker));
+            assert!(passenger.unit.hit_points > 0);
             true
         });
         if finished {
@@ -4493,18 +4458,11 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
         install_worker_action(world, b"CalamityTargetStillValid", b"CastCalamity");
         world.map_mut().unwrap().init_unit_regions(12, 4);
         world.map_mut().unwrap().set_player_count(2);
-        world.player_by_handle_mut(player).unwrap().rts.mSaveVisMap = true;
+        world.player_by_handle_mut(player).unwrap().rts.save_vis_map = true;
         place_actor(world, worker, [5, 5]);
-        world.units_mut().get_by_handle_mut(worker).unwrap().complex.mSight = 1.;
+        world.units_mut().get_by_handle_mut(worker).unwrap().complex.sight = 1.;
     });
-    store.update(|sim_world| {
-        ee_sim::units::unit_calls::game::sight_here_in(
-            store.as_ref(),
-            ee_sim::ids::UnitHandle::from_u64(worker).unwrap(),
-            true,
-            sim_world,
-        )
-    });
+    store.update(|sim_world| ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true, sim_world));
     store.update(|world| world.set_standalone_rate(10, 1.));
     let mut replies = ReplyReplay::default();
     let mut active = Vec::new();
@@ -4514,7 +4472,7 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
         play(&store, tick, &mut replies);
         store.inspect(|world| {
             let actor = world.units().get_by_handle(worker).unwrap();
-            let command = script::registered_command(world, actor.complex.mCommand);
+            let command = script::registered_command(world, actor.complex.command);
             if commands.last() != Some(&command) {
                 commands.push(command);
             }
@@ -4523,8 +4481,8 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
                 active.push(tick);
                 spent = true;
             }
-            assert_eq!(actor.complex.mPower, if spent { 0 } else { 5 }, "tick {tick}, commands {commands:?}");
-            assert_eq!(actor.complex.mSight, if casting { 4. } else { 1. });
+            assert_eq!(actor.complex.power, if spent { 0 } else { 5 }, "tick {tick}, commands {commands:?}");
+            assert_eq!(actor.complex.sight, if casting { 4. } else { 1. });
             let outer = world.map().unwrap().tile(8, 5).unwrap();
             let expected = if casting {
                 2
@@ -4541,21 +4499,92 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
     retire(&store, player);
 }
 
+/// A morale spell on the building beside the caster, ordered by the player's script; `ready` prepares the world after
+/// the order was accepted. The script of the caster asks `CalamityTargetStillValid` once more before it casts.
+/// -> whether the spell was cast, and the power left of 5.
+fn cast_on_a_unit(ready: impl Fn(&mut World, PlayerHandle, UnitHandle)) -> (bool, i32) {
+    use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
+    use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
+    use ee_sim::units::script;
+    let (store, player, worker) = citizen_with_micro(
+        12,
+        false,
+        Some("if not memory.cast then memory.cast = ai.cast({0x01000001},1700,0x01000002) end"),
+    );
+    let target = add_producer(&store, player, true);
+    store.update(|world| {
+        install_order_routes(world);
+        install_sight_spell(world, player, worker, true);
+        ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(world);
+        let morale = EeCalamityClassFields {
+            class_enum: Some(Calamity::kCalamityMorale),
+            cost: 5,
+            life_time: 1000.,
+            positive: true,
+            ..Default::default()
+        };
+        let class = ClassSnapshot::read(CalamityClassHandle::from_u64(1), &morale);
+        world.calamity_classes.replace_classes(vec![Some(class)]);
+        // The wait leaves room for `ready` between the order and the cast.
+        let asked: [&[u8]; 2] = [b"OneAndAHalfSecondsElapsed", b"CalamityTargetStillValid"];
+        install_worker_action_after(world, &asked, b"CastCalamity");
+        world.player_by_handle_mut(player).unwrap().rts.sees_all = true;
+        place_actor(world, worker, [5, 5]);
+        place_actor(world, target, [8, 8]);
+        world.set_standalone_rate(10, 1.);
+    });
+    let mut replies = ReplyReplay::default();
+    let waits = script::action_id(b"PrepareToMove") as u32;
+    let ordered = (1..=20).find(|&tick| {
+        play(&store, tick, &mut replies);
+        store.inspect(|world| {
+            let command = world.units().get_by_handle(worker).unwrap().complex.command;
+            script::registered_command(world, command) == Some(waits)
+        })
+    });
+    let ordered = ordered.expect("the order was refused");
+    store.update(|world| ready(world, player, worker));
+    let cast = (ordered + 1..=ordered + 40).any(|tick| {
+        play(&store, tick, &mut replies);
+        store.inspect(|world| world.active_casts.is_active(Calamity::kCalamityMorale))
+    });
+    let power = store.inspect(|world| world.units().get_by_handle(worker).unwrap().complex.power);
+    retire(&store, player);
+    (cast, power)
+}
+
+#[test]
+fn installed_cast_on_a_unit_spends_the_power_and_reaches_its_target() {
+    assert_eq!(cast_on_a_unit(|_, _, _| ()), (true, 0));
+}
+
+/// What the last question still refuses: a tile out of sight, too little power.
+#[test]
+fn installed_cast_on_a_unit_is_refused_out_of_sight_or_without_power() {
+    let blind = cast_on_a_unit(|world, player, _| {
+        world.player_by_handle_mut(player).unwrap().rts.sees_all = false;
+    });
+    assert_eq!(blind, (false, 5));
+    let tired = cast_on_a_unit(|world, _, worker| {
+        world.units_mut().get_by_handle_mut(worker).unwrap().complex.power = 4;
+    });
+    assert_eq!(tired, (false, 4));
+}
+
 #[test]
 fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
     use ee_sim::{ids::ClassId, units::gather_spot};
     let (store, player, worker) = citizen_session(12, false);
     let resource = store.update(|world| {
         let resource = resource_on_map(world);
-        world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.mTileSize = 1;
-        world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.mInnerCollisionSphere = 0.5;
+        world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.tile_size = 1;
+        world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.inner_collision_sphere = 0.5;
         let tile = world.map_mut().unwrap().tile_mut(6, 6).unwrap();
-        tile.add_unit_raw(UnitHandle::from_u64(resource).unwrap());
+        tile.add_unit_raw(resource);
         tile.set_height(8.);
         place_actor(world, worker, [5, 6]);
-        ee_sim::ids::UnitHandle::from_u64(resource)
+        Some(resource)
     });
-    let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
     assert_eq!(
         store.inspect(|sim_world| gather_spot::game_find_spot(store.as_ref(), worker, resource, sim_world)),
         None
@@ -4592,9 +4621,9 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
         // A solid capitol requires a perimeter approach. Noncollidable
         // decorations also offer their origin as the first candidate.
         let row = &mut world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(52)).unwrap().fields;
-        row.mIsCollidable = true;
-        row.mInnerCollisionSphere = 1.;
-        row.mBlocksTile = true;
+        row.is_collidable = true;
+        row.inner_collision_sphere = 1.;
+        row.blocks_tile = true;
         place_actor(world, worker, [7, 8]);
         place_actor(world, building, [8, 8]);
         world.set_standalone_rate(10, 1.);
@@ -4611,7 +4640,7 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
             store.as_ref(),
             goal,
             GoalAction::Destination,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(Some(worker)),
             &mut io,
             sim_world,
         )
@@ -4621,16 +4650,16 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
         let [x, y] = [io.f[0].floor() as i32, io.f[1].floor() as i32];
         assert!((7..=10).contains(&x) && (7..=10).contains(&y), "{x},{y}");
         assert!(!(8..=9).contains(&x) || !(8..=9).contains(&y), "{x},{y}");
-        assert_eq!(world.units().get_by_handle(building).unwrap().complex.mGarrisonCount, 0);
+        assert_eq!(world.units().get_by_handle(building).unwrap().complex.garrison_count, 0);
     });
     for tick in 2..=5 {
         play(&store, tick, &mut replies);
     }
     store.inspect(|world| {
         let garrison = world.units().get_by_handle(building).unwrap();
-        assert_eq!(garrison.complex.mGarrisonCount, 1);
-        assert!(garrison.complex.mCargo.is_empty());
-        assert!(!world.map().unwrap().tile(7, 8).unwrap().has_unit(UnitHandle::from_u64(worker).unwrap()));
+        assert_eq!(garrison.complex.garrison_count, 1);
+        assert!(garrison.complex.cargo.is_empty());
+        assert!(!world.map().unwrap().tile(7, 8).unwrap().has_unit(worker));
     });
     retire(&store, player);
 }
@@ -4662,9 +4691,9 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         world.set_standalone_rate(1, 1.);
         world.start_offline_projectiles();
         let mut definition = UnitClass::new();
-        definition.fields.mIsComplex = 1;
-        definition.fields.mUnitType = 91;
-        definition.fields.mIsInactive = false;
+        definition.fields.is_complex = 1;
+        definition.fields.unit_type = 91;
+        definition.fields.is_inactive = false;
         world.unit_classes_mut().insert(class, definition);
         world
     };
@@ -4677,29 +4706,29 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     };
     let mut world = prepare(0, &roster);
     let tree = world.tech_mut().new_tree();
-    world.player_mut(owner).unwrap().objects.mTechnologies = Some(tree);
+    world.player_mut(owner).unwrap().objects.technologies = Some(tree);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
     let citizen = world.tech_mut().prepare_node(epoch);
-    world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
         ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
     world.tech_mut().index_database_node(epoch, 0, citizen);
     let player = world.player_handle(owner);
     let mut site = Box::new(Unit::new(true));
-    site.rts.mPlayer = Some(owner);
-    site.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    site.rts.mUnitID = saved.raw();
-    site.rts.mIsValid = true;
-    site.rts.mTileX = 1;
-    site.rts.mTileY = 1;
-    site.unit.mUnitClass = Some(class);
-    site.unit.mHitPoints = 100;
-    let (key, handle) = world.units_mut().insert_unit(site, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    site.rts.player = Some(owner);
+    site.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    site.rts.unit_id = saved.raw();
+    site.rts.is_valid = true;
+    site.rts.tile_x = 1;
+    site.rts.tile_y = 1;
+    site.unit.unit_class = Some(class);
+    site.unit.hit_points = 100;
+    let (key, handle) = world.units_mut().insert(site, false);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let source = Rc::new(WorldStore::new(world));
     // The first admitted script turn fixes the reply catalog. Leave
     // the site off the active list until the turn is complete.
     let mut merchant = opponent::Opponent::install(&source, None).unwrap();
-    source.update(|w| w.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..w.saved_physics() }));
+    source.update(|w| w.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..w.saved_physics() }));
     use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs};
     let input = TickInputs { scripts: Some(merchant.scripts()), ..Default::default() };
     assert!(advance(&source, input).unwrap().is_some());
@@ -4752,7 +4781,7 @@ fn ai_resignation_removes_only_its_seat_and_announces_once() {
         let mut header = Box::<Header>::default();
         let (store, player) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         store.update(|world| {
-            world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 7;
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 7;
             ee_sim::app::teams_ffi::set_team_in(world, 0, &[1]);
             ee_sim::app::teams_ffi::set_team_in(world, 1, &[2]);
         });
@@ -4761,9 +4790,9 @@ fn ai_resignation_removes_only_its_seat_and_announces_once() {
         store.update(|world| end.finish(1001, world));
         store.inspect(|world| {
             let seat = world.player(PlayerId::new(1).unwrap()).unwrap();
-            assert_eq!(seat.saved.mGameResult, 2, "published={published}");
-            assert!(seat.rts.mObserverMode);
-            assert_eq!(seat.rts.mSlot, 7);
+            assert_eq!(seat.saved.game_result, 2, "published={published}");
+            assert!(seat.rts.observer_mode);
+            assert_eq!(seat.rts.slot, 7);
             assert_eq!(ee_sim::app::teams_ffi::all_in(world), &[vec![2]]);
         });
         let outputs = store.update(World::take_outputs).unwrap_or_default();

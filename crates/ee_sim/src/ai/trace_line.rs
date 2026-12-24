@@ -4,7 +4,7 @@
 //! `EE-AI <game ms> p<player> <manager> <event> <text> | f=<food> w=<wood> s=<stone> g=<gold> i=<iron>`
 //!
 //! to the debug output and, when a game log is open, the log. The manager is the one running now (a scope sets it
-//! for one manager's call and puts the previous one back); the resources are the player's `mResourceCaps`. The
+//! for one manager's call and puts the previous one back); the resources are the player's `resource_caps`. The
 //! C++'s buffers are kept: the text is cut at 639 bytes, the line at 799.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
@@ -21,8 +21,7 @@ use crate::world::view::PlayerView;
 #[derive(Debug, Default)]
 pub(crate) struct Traces {
     manager: Cell<Option<&'static str>>,
-    #[cfg(not(test))]
-    pub(super) stats: std::cell::RefCell<super::next_game::trace::Stats>,
+    pub(super) stats: std::cell::RefCell<super::trace_stats::Stats>,
 }
 
 impl Traces {
@@ -93,7 +92,7 @@ impl TraceSample {
             if !super::personality::trace_on(session) {
                 return None;
             }
-            let all = p.player().saved.mResourceCaps;
+            let all = p.player().saved.resource_caps;
             let caps = [all[2], all[3], all[4], all[5], all[6]];
             Some(TraceOutput { caps, current: world.ai_traces.manager(), log: session.log.clone() })
         });

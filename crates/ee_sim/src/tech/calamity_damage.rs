@@ -20,7 +20,7 @@ enum Impact {
 
 fn impact(world: &World, unit: UnitHandle, blocked: bool) -> Option<Impact> {
     let row = world.units().get_by_handle(unit)?;
-    let victim = Victim { unit, id: row.rts.mUnitID };
+    let victim = Victim { unit, id: row.rts.unit_id };
     if blocked {
         if let Some(graphic) = cu_world::immunity_graphic_in(world, row) {
             return Some(Impact::Immune { victim, graphic });
@@ -33,9 +33,9 @@ fn impact(world: &World, unit: UnitHandle, blocked: bool) -> Option<Impact> {
 /// controls which region lookups appear in the simulation capture.
 fn quake_target(world: &World, unit: UnitHandle, continent: i32, blocked: bool) -> Option<Impact> {
     let row = world.units().get_by_handle(unit)?;
-    let class = world.class(row.unit.mUnitClass?)?;
-    if !cls_dispatch::is_land_building(class.fields.mCategory as usize)
-        || row.unit.mHitPoints <= 0
+    let class = world.class(row.unit.unit_class?)?;
+    if !cls_dispatch::is_land_building(class.fields.category)
+        || row.unit.hit_points <= 0
         || crate::astar::cm_inline::unit_non_space_region(world, Some(unit)) != continent
     {
         return None;
@@ -52,7 +52,7 @@ struct Carriers(Vec<Option<UnitHandle>>);
 impl Carriers {
     fn admit(&mut self, world: &World, unit: UnitHandle, protected: bool) -> Option<Victim> {
         let row = world.units().get_by_handle(unit)?;
-        if row.complex.mPreviousPart.is_some() || row.complex.mNextPart.is_some() {
+        if row.complex.previous_part.is_some() || row.complex.next_part.is_some() {
             let carrier = cu_inline::outermost_carrier(world.units(), row).key();
             if self.0.contains(&carrier) {
                 return None;
@@ -61,7 +61,7 @@ impl Carriers {
         } else if protected {
             return None;
         }
-        Some(Victim { unit, id: row.rts.mUnitID })
+        Some(Victim { unit, id: row.rts.unit_id })
     }
 }
 
@@ -78,24 +78,24 @@ impl StormTarget {
     fn select(world: &World, storm: Option<UnitHandle>, member: UnitMembership) -> Option<Self> {
         let part = world.units().get_by_handle(storm)?;
         let target = world.units().get_by_handle(member.unit)?;
-        if part.rts.mUnitID == target.rts.mUnitID {
+        if part.rts.unit_id == target.rts.unit_id {
             return None;
         }
-        let complex = world.units().get(part.unit.mComplexUnit?)?;
-        let owner = world.player_key(complex.rts.mPlayer?);
-        let player = world.player_key(target.rts.mPlayer?);
+        let complex = world.units().get(part.unit.complex_unit?)?;
+        let owner = world.player_key(complex.rts.player?);
+        let player = world.player_key(target.rts.player?);
         if owner == player {
             return None;
         }
         let enemy = world.player_by_handle(player)?.raw_id();
-        if world.player_by_handle(owner)?.saved.mEnemies[enemy as usize] == 0
+        if world.player_by_handle(owner)?.saved.enemies[enemy as usize] == 0
             || !member.resolve(world)
-            || target.unit.mHitPoints <= 0
+            || target.unit.hit_points <= 0
         {
             return None;
         }
         Some(Self {
-            id: target.rts.mUnitID,
+            id: target.rts.unit_id,
             complex: complex.key()?,
             nature: player == Roster::Slot(0).resolve_key(world),
         })
@@ -163,7 +163,7 @@ mod live {
         sim_world: &mut crate::World,
     ) {
         let mode = if step.class.cast.blocked_by_immunity { 2 } else { 3 };
-        let player = step.fields.mPlayerNumber;
+        let player = step.fields.player_number;
         if step.capture {
             OrderObservation::TakeHit { unit: id, damage, player, mode }.emit(step.owner, sim_world);
         }
@@ -228,7 +228,7 @@ mod live {
                 Self::Quake { continent, hits } => {
                     hits.next(world, *continent, step.class.cast.blocked_by_immunity, step.capture).map(Strike::Impact)
                 }
-                Self::Storm(hits) => hits.next(world, step.links.mTargetUnit, step.class),
+                Self::Storm(hits) => hits.next(world, step.links.target_unit, step.class),
             }
         }
     }
@@ -247,7 +247,7 @@ mod live {
                         PulseResult::OpenCracks => return Some(Callback::Cracks),
                         PulseResult::Quiet => return None,
                         PulseResult::Damage { continent, amount } => {
-                            (Sweep::Quake { continent, hits: QuakeHits::default() }, step.links.mCasterUnit, amount)
+                            (Sweep::Quake { continent, hits: QuakeHits::default() }, step.links.caster_unit, amount)
                         }
                     },
                     Source::Hurricane(elapsed) => {
@@ -255,12 +255,12 @@ mod live {
                         storm_remainder = Some(strike.remainder);
                         (
                             Sweep::Storm(StormHits { units: Vec::new(), after_lightning: None }),
-                            step.links.mTargetUnit,
+                            step.links.target_unit,
                             strike.damage,
                         )
                     }
                 };
-                let at = step.links.mTargetLocation;
+                let at = step.links.target_location;
                 let units = uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius);
                 let count = units.len() as u32;
                 match &mut sweep {
@@ -312,7 +312,7 @@ mod live {
             }
         }
         if let Some(remainder) = storm_remainder {
-            step.fields.mIntPlaceHolder1 = remainder;
+            step.fields.int_place_holder1 = remainder;
         }
     }
 
@@ -347,32 +347,32 @@ mod tests {
 
     fn insert(world: &mut World, slot: u8, id: u32) -> (UnitId, UnitHandle) {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mPlayer = PlayerId::new(slot);
-        unit.rts.mUnitID = id;
-        unit.unit.mHitPoints = 1;
-        world.units_mut().insert_unit(unit, false)
+        unit.rts.player = PlayerId::new(slot);
+        unit.rts.unit_id = id;
+        unit.unit.hit_points = 1;
+        world.units_mut().insert(unit, false)
     }
 
     #[test]
     fn storm_uses_part_id_but_complex_diplomacy_and_allows_lightning_on_nature() {
         let mut header = FakeWorld::default();
         let mut world = World::new();
-        ReplaceSets(&[DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
+        ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut world);
         for slot in 0..=2 {
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = u32::from(slot);
+            player.rts.player_id = u32::from(slot);
             if slot == 1 {
-                player.saved.mEnemies[0] = 1;
-                player.saved.mEnemies[2] = 1;
+                player.saved.enemies[0] = 1;
+                player.saved.enemies[2] = 1;
             }
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }
-        header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[0] = Some(world.player(PlayerId::new(0).unwrap()).unwrap().handle());
+        header.rts.num_players = 3;
+        header.rts.players[0] = Some(world.player(PlayerId::new(0).unwrap()).unwrap().handle());
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let (key, complex) = insert(&mut world, 1, 1);
         let (part, storm) = insert(&mut world, 2, 2);
-        world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(key);
         let (_, nature) = insert(&mut world, 0, 3);
         let (enemy, unit) = insert(&mut world, 2, 4);
         let member = |unit: UnitHandle, index| UnitMembership { unit: Some(unit), index };
@@ -382,7 +382,7 @@ mod tests {
         assert_eq!(select(&world, nature), Some(StormTarget { id: 3, complex, nature: true }));
         assert_eq!(select(&world, unit), Some(StormTarget { id: 4, complex, nature: false }));
         assert_eq!(StormTarget::select(&world, Some(storm), member(unit, 1)), None);
-        world.units_mut().get_mut(enemy).unwrap().unit.mHitPoints = 0;
+        world.units_mut().get_mut(enemy).unwrap().unit.hit_points = 0;
         assert_eq!(select(&world, unit), None);
         assert!(StormTarget::in_reach(8., 1., 2.));
         assert!(!StormTarget::in_reach(9., 1., 2.));
@@ -396,12 +396,12 @@ mod tests {
         assert_eq!(quake_target(&world, unit, 0, false), None);
         let id = ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         world.unit_classes_mut().insert(id, class);
-        world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(id);
+        world.units_mut().get_mut(key).unwrap().unit.unit_class = Some(id);
         assert_eq!(quake_target(&world, unit, 0, false), Some(Impact::Damage(Victim { unit, id: 9 })));
         assert_eq!(quake_target(&world, unit, 1, false), None);
-        world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+        world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(quake_target(&world, unit, 0, false), None);
     }
 
@@ -413,8 +413,8 @@ mod tests {
         let records = &world.shared.areas;
         let template = records.make_template(
             &EeAreaEffectData {
-                mID: 1,
-                mKind: EEAreaEffectKind::kAreaEffectCalamityImmunity as i32,
+                id: 1,
+                kind: EEAreaEffectKind::kAreaEffectCalamityImmunity as i32,
                 ..Default::default()
             },
             None,
@@ -422,19 +422,19 @@ mod tests {
         let template = template.unwrap();
         let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
-            count: EeAreaEffectCount { mReferenceCount: 1 },
+            count: EeAreaEffectCount { reference_count: 1 },
             fields: EeAreaEffectFields::default(),
         });
-        world.units_mut().get_mut(part).unwrap().complex.mAffectingAreaEffects.items.push(effect);
+        world.units_mut().get_mut(part).unwrap().complex.affecting_area_effects.items.push(effect);
         let victim = Victim { unit, id: 2 };
         assert_eq!(impact(&world, unit, true), Some(Impact::Immune { victim, graphic: None }));
         assert_eq!(impact(&world, unit, false), Some(Impact::Damage(victim)));
         let class_id = ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         world.unit_classes_mut().insert(class_id, class);
         for key in [head, part] {
-            world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class_id);
+            world.units_mut().get_mut(key).unwrap().unit.unit_class = Some(class_id);
         }
         let wave = || QuakeHits { units: vec![carrier, unit], ..Default::default() };
         // With no graphic and no observer the protected part can be skipped
@@ -443,8 +443,8 @@ mod tests {
         let mut reported = wave();
         assert_eq!(reported.next(&world, 0, true, true), Some(Impact::Immune { victim, graphic: None }));
         // A callback links the part before its admission check.
-        world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(part);
-        world.units_mut().get_mut(part).unwrap().complex.mPreviousPart = Some(head);
+        world.units_mut().get_mut(head).unwrap().complex.next_part = Some(part);
+        world.units_mut().get_mut(part).unwrap().complex.previous_part = Some(head);
         assert_eq!(reported.next(&world, 0, true, true), Some(Impact::Damage(victim)));
         assert_eq!(reported.next(&world, 0, true, true), None);
         let mut silent = wave();

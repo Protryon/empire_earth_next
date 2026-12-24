@@ -44,50 +44,50 @@ impl Panel {
 
 impl GroupHost for Panel {
     fn mode(&mut self) -> PanelMode {
-        self.fields(|r| r.mMode)
+        self.fields(|r| r.mode)
     }
     fn set_mode(&mut self, mode: PanelMode) {
-        self.fields(|r| r.mMode = mode);
+        self.fields(|r| r.mode = mode);
     }
     fn hit_points(&mut self) -> i32 {
-        self.fields(|r| r.mHitPoints)
+        self.fields(|r| r.hit_points)
     }
     fn set_hit_points(&mut self, hp: i32) {
-        self.fields(|r| r.mHitPoints = hp);
+        self.fields(|r| r.hit_points = hp);
     }
     fn shown_id(&mut self) -> u32 {
-        self.fields(|r| r.mUnitID)
+        self.fields(|r| r.unit_id)
     }
     fn set_shown_id(&mut self, id: u32) {
-        self.fields(|r| r.mUnitID = id);
+        self.fields(|r| r.unit_id = id);
     }
     fn previous_id(&mut self) -> u32 {
-        self.fields(|r| r.mPreviousID)
+        self.fields(|r| r.previous_id)
     }
     fn set_previous_id(&mut self, id: u32) {
-        self.fields(|r| r.mPreviousID = id);
+        self.fields(|r| r.previous_id = id);
     }
     fn reset_status(&mut self) {
-        self.fields(|r| r.mL1C = 0);
+        self.fields(|r| r.l1c = 0);
     }
     fn set_class_value(&mut self, value: i32) {
-        self.fields(|r| r.mL20 = value);
+        self.fields(|r| r.l20 = value);
     }
     fn has_unit(&mut self) -> bool {
-        self.fields(|r| r.mHasUnit)
+        self.fields(|r| r.has_unit)
     }
     fn set_has_unit(&mut self, shown: bool) {
-        self.fields(|r| r.mHasUnit = shown);
+        self.fields(|r| r.has_unit = shown);
     }
     fn reset_pending(&mut self) -> bool {
-        self.fields(|r| r.mReset.pending())
+        self.fields(|r| r.reset.pending())
     }
     fn clear_reset(&mut self) {
-        self.fields(|r| r.mReset.set(false));
+        self.fields(|r| r.reset.set(false));
     }
 
     fn ui_state(&mut self) -> MouseMode {
-        with_fields(Some(self.form), |fields| fields.mUIState).unwrap_or_default()
+        with_fields(Some(self.form), |fields| fields.ui_state).unwrap_or_default()
     }
     fn in_cinematic(&mut self, world: &World) -> bool {
         hud_views::in_cinematic(world)
@@ -251,7 +251,7 @@ impl GroupHost for Panel {
         let Some(record) = world.units().get_by_handle(unit.0) else { return };
         for control in main_group::RESEARCH_BUTTONS {
             let Some(technology) = hud_model::research_technology(control) else { continue };
-            let making = ee_sim::units::uu_reads::is_same_research(record.complex.mCurrentResearch, technology);
+            let making = ee_sim::units::uu_reads::is_same_research(record.complex.current_research, technology);
             let queued = hud_model::queued(control);
             let args = [
                 world.script_unit(unit.0),

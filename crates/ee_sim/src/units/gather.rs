@@ -12,8 +12,10 @@
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 
 use super::world_save::SavedTarget;
 use crate::units::build::BuildHost;
@@ -39,35 +41,9 @@ const ACTION_IDLE: i64 = 5000;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_STORAGE: i64 = 8009;
 
-const TRIGGER_BLOCKED_BY_WALL: i64 = 2042;
-const TRIGGER_RESOURCE_CAPACITY_FILLED: i64 = 4003;
-const TRIGGER_RESOURCE_CAPACITY_EMPTY: i64 = 4005;
-const TRIGGER_NEW_RESOURCE_FOUND: i64 = 4006;
-const TRIGGER_RESOURCE_DEPLETED: i64 = 4008;
-const TRIGGER_RESOURCE_IN_RANGE: i64 = 4009;
-const TRIGGER_STORAGE_IN_RANGE: i64 = 4010;
-const TRIGGER_STORAGE_FOUND: i64 = 4011;
-const TRIGGER_STORAGE_DESTROYED: i64 = 4020;
-const TRIGGER_RESOURCE_ACCESSIBLE: i64 = 4026;
-const TRIGGER_WAITING_AREA_IN_RANGE: i64 = 4027;
-const TRIGGER_RESOURCE_TARGET_IS_TREE: i64 = 4028;
-const TRIGGER_OPEN_POSITION_AVAILABLE: i64 = 4029;
-const TRIGGER_IM_A_FARMER: i64 = 4034;
-const TRIGGER_FARM_NOT_FOUND: i64 = 4035;
-const TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA: i64 = 4038;
-const TRIGGER_GOAL_IS_RESOURCE: i64 = 5007;
-const TRIGGER_GOAL_IS_STORAGE: i64 = 5008;
-const TRIGGER_GOAL_IS_WAITING_AREA: i64 = 5019;
-const TRIGGER_CANNOT_PATH_TO_TARGET: i64 = 8011;
-
 const RESOURCE_WOOD: i32 = 3;
-const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 const FAMILY_ANIMAL: i32 = 0x11;
 const FAMILY_FISH: i32 = 0x12;
-const CATEGORY_LAND_CITIZEN: i32 = 6;
-const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// the squared distance from the resource's centre within which a gatherer stops waiting (0x4475a0)
 const WAIT_RANGE_SQUARED: f32 = 36.0;
 /// the path length `EEGetPathLengthTo` reports for no path (0x447598)
@@ -140,7 +116,7 @@ pub fn gather_units(
 /// Resource kind for the game log while walking the owning player's units.
 pub fn resource_type_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> u64 {
     let Some(GoalKind::Gather(gather)) = world.goals().kind_state(goal) else { return 0 };
-    world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.mResourceType as u64)
+    world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.resource_type as u64)
 }
 
 pub(super) fn state_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Gather {
@@ -264,7 +240,7 @@ pub(super) struct ResetPath(pub Option<GoalId>);
 impl crate::units::dop_records::RecordUpdate<UnitHandle> for ResetPath {
     type Output = ();
     fn apply(self, world: &mut crate::World, unit: UnitHandle) {
-        if let Some(active) = world.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGoal) {
+        if let Some(active) = world.units().get_by_handle(unit).and_then(|u| u.complex.active_goal) {
             crate::units::goal_obj::update_attempts(world.goals_mut(), active, 0, None, false);
         }
         if let Some(goal) = self.0 {
@@ -322,12 +298,12 @@ impl GatherUnit {
         let (x, y) = u.tile_xy();
         Self {
             valid: u.valid(),
-            disabled: u.is_complex() && u.complex_fields().mIsDisabled,
+            disabled: u.is_complex() && u.complex_fields().is_disabled,
             unit_type: u.class_in(world).map_or(0, |c| c.unit_type() as i32),
             hit_points: u.hit_points() as i32,
             resource_type: u.resource_type() as i32,
             resource_amount: u.resource_amount() as i32,
-            carry_amount: u.stats().map_or(0, |s| s.upgrade().fields.mCarryAmount),
+            carry_amount: u.stats().map_or(0, |s| s.upgrade().fields.carry_amount),
             tile_x: x as i32,
             tile_y: y as i32,
         }
@@ -602,7 +578,7 @@ impl super::goal_obj::GoalMutation for NewGather {
         }
         if let Some(key) = origin {
             let u = world.units().get(key).expect("a retained gather target");
-            let point = world.map().and_then(|m| m.tile_location(u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+            let point = world.map().and_then(|m| m.tile_location(u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
             Edit::InitialPoint(point).apply_in(world.goals_mut(), goal);
         }
     }
@@ -636,11 +612,13 @@ fn destination(
     if g.waiting {
         *out = g.waiting_area;
     } else if g.gathering && g.resource != Held::None {
-        let farm = g.resource.object().filter(|&r| host.build_unit(Some(r), sim_world).unit_type == UNIT_TYPE_FARM);
+        let farm =
+            g.resource.object().filter(|&r| host.build_unit(Some(r), sim_world).unit_type == known::unit::B_FARM);
         if let Some(r) = farm {
             let s = g.storage.object();
             let st = host.build_unit(s, sim_world).unit_type;
-            let near = s.filter(|_| st == UNIT_TYPE_GRANARY_IMPROVED || st == UNIT_TYPE_GRANARY).unwrap_or(unit);
+            let near =
+                s.filter(|_| st == known::unit::B_GRANARY_IMPROVED || st == known::unit::B_GRANARY).unwrap_or(unit);
             let (x, y) = host.farm_tile(r, near, sim_world);
             out[0] = x as f32 + 0.5;
             out[1] = y as f32 + 0.5;
@@ -824,7 +802,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
             } else {
                 let worker = host.build_unit(Some(unit), sim_world);
                 // A newly launched fishing boat has never carried a resource.
-                if worker.category == CATEGORY_NAVAL_CITIZEN && worker.human {
+                if worker.category == EEUnitCategory::kUnitCategoryNavalCitizen && worker.human {
                     super::world::RESOURCE_FOOD
                 } else {
                     worker.resource_type
@@ -853,7 +831,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
         ACTION_MOVE_TO_STORAGE => {
             // BuildFarms
             let r = Stop::ReadResource.apply(goal, unit, host, sim_world);
-            if host.build_unit(r, sim_world).unit_type != UNIT_TYPE_FARM {
+            if host.build_unit(r, sim_world).unit_type != known::unit::B_FARM {
                 host.build_farms(unit, goal, sim_world);
             }
             Edit::ReturnToStorage.apply_for(host, goal, sim_world);
@@ -928,7 +906,7 @@ impl Gather {
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn GatherHost,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -940,46 +918,51 @@ impl Gather {
     fn read_answer(
         &self,
         unit: UnitHandle,
-        event: i64,
+        event: EEUnitTriggerID,
         mut read: impl FnMut(UnitHandle) -> GatherUnit,
     ) -> Option<bool> {
         let (r, s) = (self.resource.object(), self.storage.object());
         Some(match event {
-            TRIGGER_RESOURCE_CAPACITY_FILLED => {
+            EEUnitTriggerID::kTriggerResourceCapacityFilled => {
                 let u = read(unit);
                 u.resource_amount >= u.carry_amount
             }
-            TRIGGER_RESOURCE_CAPACITY_EMPTY => read(unit).resource_amount == 0,
-            TRIGGER_NEW_RESOURCE_FOUND => r.is_some(),
-            TRIGGER_RESOURCE_DEPLETED => r.is_none_or(|r| {
+            EEUnitTriggerID::kTriggerResourceCapacityEmpty => read(unit).resource_amount == 0,
+            EEUnitTriggerID::kTriggerNewResourceFound => r.is_some(),
+            EEUnitTriggerID::kTriggerResourceDepleted => r.is_none_or(|r| {
                 let u = read(r);
                 !u.valid || u.resource_amount == 0
             }),
-            TRIGGER_STORAGE_FOUND => s.is_some(),
-            TRIGGER_STORAGE_DESTROYED => s.is_none_or(|s| {
+            EEUnitTriggerID::kTriggerStorageFound => s.is_some(),
+            EEUnitTriggerID::kTriggerStorageDestroyed => s.is_none_or(|s| {
                 let u = read(s);
                 !u.valid || u.hit_points == 0 || u.disabled
             }),
-            TRIGGER_RESOURCE_TARGET_IS_TREE => r.is_some_and(|r| read(r).resource_type == RESOURCE_WOOD),
-            TRIGGER_IM_A_FARMER => r.is_some_and(|r| read(r).unit_type == UNIT_TYPE_FARM),
-            TRIGGER_FARM_NOT_FOUND => true,
-            TRIGGER_GOAL_IS_RESOURCE => self.gathering,
-            TRIGGER_GOAL_IS_STORAGE => !self.gathering && !self.waiting,
-            TRIGGER_GOAL_IS_WAITING_AREA => self.waiting,
-            TRIGGER_BLOCKED_BY_WALL
-            | TRIGGER_RESOURCE_IN_RANGE
-            | TRIGGER_STORAGE_IN_RANGE
-            | TRIGGER_RESOURCE_ACCESSIBLE
-            | TRIGGER_WAITING_AREA_IN_RANGE
-            | TRIGGER_OPEN_POSITION_AVAILABLE
-            | TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA
-            | TRIGGER_CANNOT_PATH_TO_TARGET => return None,
+            EEUnitTriggerID::kTriggerResourceTargetIsTree => r.is_some_and(|r| read(r).resource_type == RESOURCE_WOOD),
+            EEUnitTriggerID::kTriggerImAFarmer => r.is_some_and(|r| read(r).unit_type == known::unit::B_FARM),
+            EEUnitTriggerID::kTriggerFarmNotFound => true,
+            EEUnitTriggerID::kTriggerGoalIsResource => self.gathering,
+            EEUnitTriggerID::kTriggerGoalIsStorage => !self.gathering && !self.waiting,
+            EEUnitTriggerID::kTriggerGoalIsWaitingArea => self.waiting,
+            EEUnitTriggerID::kTriggerBlockedByWall
+            | EEUnitTriggerID::kTriggerResourceInRange
+            | EEUnitTriggerID::kTriggerStorageInRange
+            | EEUnitTriggerID::kTriggerResourceAccessible
+            | EEUnitTriggerID::kTriggerWaitingAreaInRange
+            | EEUnitTriggerID::kTriggerOpenPositionAvailable
+            | EEUnitTriggerID::kTriggerCanUseThisTileAsWaitingArea
+            | EEUnitTriggerID::kTriggerCannotPathToTarget => return None,
             _ => base_condition(event),
         })
     }
 
-    pub(super) fn known_answer(&self, world: &crate::World, unit: &crate::world::Unit, event: i64) -> Option<bool> {
-        if event == TRIGGER_RESOURCE_IN_RANGE {
+    pub(super) fn known_answer(
+        &self,
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        event: EEUnitTriggerID,
+    ) -> Option<bool> {
+        if event == EEUnitTriggerID::kTriggerResourceInRange {
             return self.known_reach(world, unit);
         }
         self.read_answer(unit.key().expect("a live unit"), event, |handle| {
@@ -1010,7 +993,7 @@ impl Gather {
 fn evaluate_state(
     g: Gather,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn GatherHost,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -1019,24 +1002,24 @@ fn evaluate_state(
     }
     let (r, s) = (g.resource.object(), g.storage.object());
     match event {
-        TRIGGER_BLOCKED_BY_WALL => {
+        EEUnitTriggerID::kTriggerBlockedByWall => {
             let target = if g.gathering { r } else { s };
             target.is_some_and(|target| host.line_to_unit_blocked(unit, target, sim_world))
         }
-        TRIGGER_RESOURCE_IN_RANGE => {
+        EEUnitTriggerID::kTriggerResourceInRange => {
             r.is_some_and(|r| host.gather_unit(Some(r), sim_world).valid && host.at_resource(unit, r, sim_world))
         }
-        TRIGGER_STORAGE_IN_RANGE => {
+        EEUnitTriggerID::kTriggerStorageInRange => {
             s.is_some_and(|s| host.gather_unit(Some(s), sim_world).valid && host.at_storage(unit, s, sim_world))
         }
-        TRIGGER_RESOURCE_ACCESSIBLE => host.accessible(unit, r, sim_world),
-        TRIGGER_WAITING_AREA_IN_RANGE => {
+        EEUnitTriggerID::kTriggerResourceAccessible => host.accessible(unit, r, sim_world),
+        EEUnitTriggerID::kTriggerWaitingAreaInRange => {
             let (x, y) = host.unit_tile(unit, sim_world);
             x == i64::from(um_floor(g.waiting_area[0])) && y == i64::from(um_floor(g.waiting_area[1]))
         }
-        TRIGGER_OPEN_POSITION_AVAILABLE => host.gather_room(unit, r, None, sim_world),
-        TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA => host.at_resource_spot(unit, r, sim_world),
-        TRIGGER_CANNOT_PATH_TO_TARGET => {
+        EEUnitTriggerID::kTriggerOpenPositionAvailable => host.gather_room(unit, r, None, sim_world),
+        EEUnitTriggerID::kTriggerCanUseThisTileAsWaitingArea => host.at_resource_spot(unit, r, sim_world),
+        EEUnitTriggerID::kTriggerCannotPathToTarget => {
             let tile = if g.gathering && r.is_some() {
                 let u = host.gather_unit(r, sim_world);
                 (u.tile_x, u.tile_y)
@@ -1283,7 +1266,7 @@ fn start(g: Gather, unit: UnitHandle, host: &mut dyn GatherHost, sim_world: &mut
 /// `Suits`: citizens only
 fn suits(unit: UnitHandle, host: &mut dyn GatherHost, sim_world: &crate::World) -> bool {
     let category = host.build_unit(Some(unit), sim_world).category;
-    category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN
+    category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen
 }
 
 /// Only operations whose state is read *before* the first host call may
@@ -1411,15 +1394,15 @@ mod tests {
         let gather = Gather { resource: Held::Object(R), waiting: true, ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 6;
-        assert_eq!((Stop::ReadResource, goal, UnitHandle::from_u64(unit).unwrap()).prepare_in(&mut world), Some(R));
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
+        world.units_mut().get_mut(key).unwrap().complex.current_physics_action = 6;
+        assert_eq!((Stop::ReadResource, goal, unit).prepare_in(&mut world), Some(R));
+        assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, 0);
         assert_eq!(state_in(&world, goal), gather);
         let replacement = Gather { resource: Held::Object(R2), ..gather };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(replacement));
-        world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 4;
-        (Stop::Resume, goal, UnitHandle::from_u64(unit).unwrap()).prepare_in(&mut world);
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
+        world.units_mut().get_mut(key).unwrap().complex.current_physics_action = 4;
+        (Stop::Resume, goal, unit).prepare_in(&mut world);
+        assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, 0);
         assert_eq!(state_in(&world, goal), Gather { waiting: false, gathering: true, ..replacement });
     }
 
@@ -1437,7 +1420,7 @@ mod tests {
         let mut host = OpHost::with_owner(&table, &session);
         for (point, reached) in [([3., 4., 0.], true), ([3., 6., 0.], false)] {
             session.0.lock().unwrap().units_mut().get_mut(key).unwrap().waypoints.as_mut().unwrap().add(point, [0.; 3]);
-            host.path_taken(goal, UnitHandle::from_u64(unit).unwrap(), &mut session.0.lock().unwrap());
+            host.path_taken(goal, unit, &mut session.0.lock().unwrap());
             assert_eq!(session.0.lock().unwrap().goals().get(goal).unwrap().is_active, reached);
         }
     }
@@ -1453,12 +1436,7 @@ mod tests {
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         let point = [5.5, 7.5, 1.0];
-        Destination::Gather(goal).reserve(
-            &mut host,
-            UnitHandle::from_u64(unit).unwrap(),
-            point,
-            &mut session.0.lock().unwrap(),
-        );
+        Destination::Gather(goal).reserve(&mut host, unit, point, &mut session.0.lock().unwrap());
         assert_eq!(
             host.world_owner().update(|sim_world| state_for(host.world_owner(), goal, sim_world)),
             Gather { destination: point, ..gather }
@@ -1482,9 +1460,9 @@ mod tests {
             });
         }
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.complex.mActiveGoal = Some(next);
+        u.complex.active_goal = Some(next);
         let (_, unit) = world.units_mut().insert(u, false);
-        ResetPath(Some(gather)).apply(&mut world, UnitHandle::from_u64(unit).unwrap());
+        ResetPath(Some(gather)).apply(&mut world, unit);
         let original = world.goals().get(gather).unwrap();
         assert_eq!(original.path_attempts, 5);
         assert!(matches!(&original.state,GoalKind::Gather(g) if g.resource==Held::Object(R2)&&g.waiting&&!g.gathering));
@@ -1492,7 +1470,7 @@ mod tests {
         assert_eq!(active.path_attempts, 0);
         assert!(matches!(&active.state,GoalKind::Gather(g) if g.gathering));
         world.goals_mut().remove(gather);
-        ResetPath(Some(gather)).apply(&mut world, UnitHandle::from_u64(unit).unwrap());
+        ResetPath(Some(gather)).apply(&mut world, unit);
         assert!(world.goals().get(gather).is_none());
     }
 
@@ -1753,7 +1731,7 @@ mod tests {
         *w.unit(R) = EeUnitsBuildUnit {
             complex: Some(R),
             tile_size: 2,
-            category: 3,
+            category: EEUnitCategory::kUnitCategoryAirplane,
             tile_x: 5,
             tile_y: 6,
             resource_type: 4,
@@ -1781,14 +1759,14 @@ mod tests {
         let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let (key, next) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let before = w.units().holders(key).unwrap();
-        Edit::Resource(Held::of(UnitHandle::from_u64(old))).apply_in(w.goals_mut(), goal);
-        let change = ChangeLink { goal, link: GatherLink::Resource, unit: UnitHandle::from_u64(next), resumed: false };
-        assert_eq!(change.prepare_in(&mut w).unwrap().unit, crate::ids::UnitHandle::from_u64(old));
-        assert_eq!(state_in(&w, goal).handles(), (UnitHandle::from_u64(old), None));
+        Edit::Resource(Held::of(Some(old))).apply_in(w.goals_mut(), goal);
+        let change = ChangeLink { goal, link: GatherLink::Resource, unit: Some(next), resumed: false };
+        assert_eq!(change.prepare_in(&mut w).unwrap().unit, Some(old));
+        assert_eq!(state_in(&w, goal).handles(), (Some(old), None));
         assert_eq!(w.units().holders(key), Some(before));
         Edit::Wait.apply_in(w.goals_mut(), goal);
         assert!(ChangeLink { resumed: true, ..change }.prepare_in(&mut w).is_none());
-        assert_eq!(state_in(&w, goal).handles(), (UnitHandle::from_u64(next), None));
+        assert_eq!(state_in(&w, goal).handles(), (Some(next), None));
         assert!(state_in(&w, goal).waiting);
         assert_eq!(w.units().holders(key), Some(before + 1));
     }
@@ -1799,23 +1777,22 @@ mod tests {
         let mut w = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
         map.terrain.create_flat_mesh(8, 8);
-        map.rts.mSize = 16;
+        map.rts.size = 16;
         map.reserve_tiles(1);
         map.reset_grid(16 * 16);
         let (slot, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(8, 8, Some(slot));
         w.install_map(map);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mTileX = 8;
-        u.rts.mTileY = 8;
+        u.rts.tile_x = 8;
+        u.rts.tile_y = 8;
         let (key, unit) = w.units_mut().insert(u, false);
         let before = w.units().holders(key).unwrap();
-        for (resource, inc) in [(0, 1), (unit, 3)] {
+        for (resource, inc) in [(None, 1), (Some(unit), 3)] {
             let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0);
-            NewGather { goal, resource: UnitHandle::from_u64(resource), storage: UnitHandle::from_u64(unit) }
-                .prepare_in(&mut w);
+            NewGather { goal, resource, storage: Some(unit) }.prepare_in(&mut w);
             let Some(GoalKind::Gather(g)) = w.goals().kind_state(goal) else { panic!("missing gather") };
-            assert_eq!(g.handles(), (UnitHandle::from_u64(resource), UnitHandle::from_u64(unit)));
+            assert_eq!(g.handles(), (resource, Some(unit)));
             assert_eq!(g.destination, [8.5, 8.5, 0.]);
             assert_eq!(g.waiting_area, g.destination);
             assert_eq!(w.units().holders(key), Some(before + inc));
@@ -1897,7 +1874,14 @@ mod tests {
         assert_eq!(before.handles(), (Some(R), Some(B)));
         assert_eq!((before.gathering, before.waiting), (false, false));
         assert_eq!(
-            body(GoalAction::Evaluate, g, GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND), &mut io, &mut w, sim_world),
+            body(
+                GoalAction::Evaluate,
+                g,
+                GoalArgs::Event(Some(W), EEUnitTriggerID::kTriggerStorageFound),
+                &mut io,
+                &mut w,
+                sim_world
+            ),
             1
         );
         for action in [GoalAction::Step, GoalAction::PathTaken, GoalAction::Load, GoalAction::Save] {
@@ -1953,41 +1937,31 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.mUnitType = UNIT_TYPE_FARM as u32;
+        fields.fields.unit_type = known::unit::B_FARM as u32;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
-        farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        farm.unit.mUnitClass = Some(class);
+        farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        farm.unit.unit_class = Some(class);
         let (_, r) = world.units_mut().insert(farm, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, unit) = world.units_mut().insert(worker, true);
         let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
         Edit::WaitingArea([30., 0., 0.]).apply_in(world.goals_mut(), goal);
-        crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(crate::ids::UnitHandle::from_u64(r));
+        crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(Some(r));
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &owner);
         // A trigger sees this worker using the only slot. Arrival drops its
         // own claim before checking the same farm.
-        assert!(!host.gather_room(
-            UnitHandle::from_u64(unit).unwrap(),
-            UnitHandle::from_u64(r),
-            None,
-            &mut owner.0.lock().unwrap()
-        ));
-        assert!(host.gather_room(
-            UnitHandle::from_u64(unit).unwrap(),
-            UnitHandle::from_u64(r),
-            Some(arrival),
-            &mut owner.0.lock().unwrap()
-        ));
+        assert!(!host.gather_room(unit, Some(r), None, &mut owner.0.lock().unwrap()));
+        assert!(host.gather_room(unit, Some(r), Some(arrival), &mut owner.0.lock().unwrap()));
         let mut world = owner.0.into_inner().unwrap();
         assert_eq!(world.units_mut().resource_users(r), 0);
-        assert!(world.units().get_by_handle(unit).unwrap().complex.mGatheredResource.is_none());
+        assert!(world.units().get_by_handle(unit).unwrap().complex.gathered_resource.is_none());
         Edit::WaitingArea([15., 0., 0.]).apply_in(world.goals_mut(), goal);
-        assert!(!arrival.approach(&mut world, UnitHandle::from_u64(unit).unwrap(), UnitHandle::from_u64(r)));
+        assert!(!arrival.approach(&mut world, unit, Some(r)));
         assert!(state_in(&world, goal).waiting);
     }
 
@@ -2042,7 +2016,7 @@ mod tests {
         assert_eq!(out, [1.0, 2.0, 3.0]);
         assert_eq!(get(g, sim_world).resource, Held::Object(R2));
         // a farm: the tile nearest the gatherer
-        w.unit(R2).unit_type = UNIT_TYPE_FARM;
+        w.unit(R2).unit_type = known::unit::B_FARM;
         destination(g, W, &mut out, &mut w, sim_world);
         assert_eq!(out, [7.5, 8.5, 3.0]);
         assert!(w.log.contains(&"farm tile 400 200".to_string()));
@@ -2066,18 +2040,18 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = gather_world();
         let g = goal(&mut w, sim_world);
-        assert!(evaluate(g, W, TRIGGER_BLOCKED_BY_WALL, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_RESOURCE_CAPACITY_EMPTY, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_RESOURCE_CAPACITY_FILLED, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_RESOURCE_DEPLETED, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_RESOURCE_IN_RANGE, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_STORAGE_FOUND, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_STORAGE_DESTROYED, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_GOAL_IS_STORAGE, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_CANNOT_PATH_TO_TARGET, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBlockedByWall, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerResourceCapacityEmpty, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerResourceCapacityFilled, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerResourceDepleted, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerResourceInRange, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerStorageFound, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerStorageDestroyed, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerGoalIsStorage, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerCannotPathToTarget, &mut w, sim_world));
         change(g, |s| s.gathering = true, sim_world);
-        assert!(evaluate(g, W, TRIGGER_CANNOT_PATH_TO_TARGET, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerCannotPathToTarget, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerUnitFacingNotRequired, &mut w, sim_world));
         w.path_taken(g, W, sim_world);
         change(
             g,
@@ -2138,40 +2112,40 @@ mod tests {
         use crate::world::{Map, Unit, UnitClass};
         let mut world = crate::World::new();
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 12;
+        map.rts.size = 12;
         map.reserve_tiles(1);
         map.reset_grid(144);
         let (slot, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(6, 6, Some(slot));
         let class = crate::ids::ClassId::new(1);
         let mut farm_class = UnitClass::new();
-        farm_class.fields.mUnitType = UNIT_TYPE_FARM as _;
+        farm_class.fields.unit_type = known::unit::B_FARM as _;
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            [unit.rts.mTileX, unit.rts.mTileY] = [6, 6];
-            unit.rts.mIsValid = true;
-            unit.unit.mUnitClass = class;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            [unit.rts.tile_x, unit.rts.tile_y] = [6, 6];
+            unit.rts.is_valid = true;
+            unit.unit.unit_class = class;
             world.units_mut().insert(unit, true)
         });
         let m = &mut world.units_mut().get_mut(worker).unwrap().physical_model.location.m;
         [m[0][3], m[1][3]] = [6.25, 6.75];
-        let resource = UnitHandle::from_u64(handle).unwrap();
+        let resource = handle;
         map.tile_mut(6, 6).unwrap().add_unit_raw(resource);
         world.install_map(map);
         world.set_standalone_rate(1, 1.);
         let gather = Gather { resource: Held::Object(resource), ..Gather::empty() };
         let known = |world: &crate::World, gather: Gather| {
-            gather.known_answer(world, world.units().get(worker).unwrap(), TRIGGER_RESOURCE_IN_RANGE)
+            gather.known_answer(world, world.units().get(worker).unwrap(), EEUnitTriggerID::kTriggerResourceInRange)
         };
         assert_eq!(known(&world, gather), None, "it has yet to turn");
         world.units_mut().get_mut(worker).unwrap().turn([0.25, -0.25]);
         assert_eq!(known(&world, gather), Some(true));
-        world.units_mut().get_mut(worker).unwrap().rts.mTileX = 5;
+        world.units_mut().get_mut(worker).unwrap().rts.tile_x = 5;
         assert_eq!(known(&world, gather), Some(false), "off the farm");
-        world.units_mut().get_mut(worker).unwrap().rts.mTileX = 6;
-        world.units_mut().get_mut(farm).unwrap().rts.mIsValid = false;
+        world.units_mut().get_mut(worker).unwrap().rts.tile_x = 6;
+        world.units_mut().get_mut(farm).unwrap().rts.is_valid = false;
         assert_eq!(known(&world, gather), Some(false), "the farm is gone");
         assert_eq!(known(&world, Gather::empty()), Some(false));
     }

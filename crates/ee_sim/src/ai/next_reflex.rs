@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::cp::player_game::Cp;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::player::PlayerMutation;
 
 /// `kFleeRange`, `kDangerRange`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
@@ -24,11 +25,6 @@ const MILITIA_MS: u32 = 4000;
 const NAVAL_FLEE_RANGE: i32 = 12;
 const NAVAL_FLEE_MS: u32 = 4000;
 
-const CAT_AMBIENT: u64 = 0;
-const CAT_RESOURCE: u64 = 1;
-const CAT_NAVAL: u64 = 4;
-const CAT_PROJECTILE: u64 = 9;
-
 /// Mark retreats after orders, since each order can reenter the game.
 struct Retreat {
     me: CpHandle,
@@ -38,7 +34,7 @@ struct Retreat {
 impl PlayerMutation for Retreat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        let time = self.published_time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+        let time = self.published_time.unwrap_or_else(|| world.saved_physics().game_time as u32);
         self.me.report_danger(world, self.tile, time, DANGER_RANGE);
     }
 }
@@ -63,7 +59,7 @@ pub(crate) fn enemy(
         }
         Roster::Installed(_) => {
             // A micro-only installation may omit the computer's danger lists.
-            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
+            if owner.computer()?.fields.lists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
                 return None;
             }
         }
@@ -141,7 +137,11 @@ impl PlayerMutation for CitizenHit<'_> {
                     || is_land_building(&k)
                     || matches!(
                         k.category(),
-                        CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN | CAT_AMBIENT | CAT_RESOURCE | CAT_PROJECTILE
+                        EEUnitCategory::kUnitCategoryLandCitizen
+                            | EEUnitCategory::kUnitCategoryNavalCitizen
+                            | EEUnitCategory::kUnitCategoryAmbient
+                            | EEUnitCategory::kUnitCategoryResource
+                            | EEUnitCategory::kUnitCategoryProjectile
                     )
                 {
                     continue;
@@ -163,7 +163,7 @@ impl PlayerMutation for CitizenHit<'_> {
         }
         let g = &G::for_seat(t, me, world)?;
         let attacker =
-            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().mLastAttacker?;
+            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().last_attacker?;
         let raider = UnitView::from_world_id(world, attacker)?;
         if hp(&raider) <= 0 {
             return None;
@@ -210,7 +210,7 @@ fn rm_soldier(world: &crate::World, u: &UnitView<'_>) -> bool {
     if u.complex_key_in(world).is_none() || hp(u) <= 0 || !armed(u) || is_land_building(&k) {
         return false;
     }
-    matches!(k.category(), CAT_LAND | CAT_HERO)
+    matches!(k.category(), EEUnitCategory::kUnitCategoryLand | EEUnitCategory::kUnitCategoryLandMilitaryHero)
 }
 
 fn attack_f(u: &UnitView<'_>) -> f32 {
@@ -218,11 +218,11 @@ fn attack_f(u: &UnitView<'_>) -> f32 {
 }
 
 fn disabled(c: &UnitView<'_>) -> bool {
-    c.complex_fields().mIsDisabled
+    c.complex_fields().is_disabled
 }
 
 fn detached(c: &UnitView<'_>) -> bool {
-    c.complex_fields().mIsDetachedFromAI
+    c.complex_fields().is_detached_from_ai
 }
 
 fn format_f2(v: f32) -> String {
@@ -269,17 +269,19 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
             }
             for u in own {
                 let Some(c) = u.complex_unit_in(world) else { continue };
-                let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
+                let category = u.class_in(world).map(|k| k.category());
                 if hp(&u) <= 0
                     || disabled(&c)
-                    || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
+                    || (detached(&c)
+                        && !(category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
+                            && me.held_for_reflex(world, c.id() as i32)))
                     || world.units().key_of_opt(c.container_id()).is_some()
                 {
                     continue;
                 }
-                if category == CAT_LAND_CITIZEN
+                if category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
                     && rm_near(&u, x, y, MILITIA_RANGE)
-                    && c.complex_fields().mCitizenBuildQueue.is_empty()
+                    && c.complex_fields().citizen_build_queue.is_empty()
                 {
                     citizens.push(Fighter::sample(world, &c));
                     hp_sum += hp(&u) as f32;
@@ -505,10 +507,10 @@ pub(crate) fn naval_flight_in(
     let time = crate::ai::next_scan::Roster::current(world)?.time() as u32;
     let victim = UnitView::from_world_handle(world, victim)?;
     let origin = xy(&victim);
-    let boat = victim.class_in(world).is_some_and(|k| k.category() == CAT_NAVAL_CITIZEN);
+    let boat = victim.class_in(world).is_some_and(|k| k.category() == EEUnitCategory::kUnitCategoryNavalCitizen);
     let last = UnitView::from_world_handle(world, complex)?.last_attacker_id()?;
     let attacker = UnitView::from_world_id(world, last)?;
-    if hp(&attacker) <= 0 || attacker.class_in(world)?.category() != CAT_NAVAL {
+    if hp(&attacker) <= 0 || attacker.class_in(world)?.category() != EEUnitCategory::kUnitCategoryNaval {
         return None;
     }
     let (ax, ay) = xy(&attacker);
@@ -562,18 +564,21 @@ impl PlayerMutation for NavalRetreat<'_> {
             {
                 return None;
             }
-            let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
+            let category = u.class_in(world).map(|k| k.category());
             let leaves = if boat {
-                category == CAT_NAVAL_CITIZEN
+                category == Some(EEUnitCategory::kUnitCategoryNavalCitizen)
             } else {
                 // the land units that cannot answer a ship: citizens and melee soldiers
-                category == CAT_LAND_CITIZEN
-                    || (matches!(category, CAT_LAND | CAT_HERO) && u.stats().is_some_and(|s| s.range() < 3.0))
+                category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
+                    || (matches!(
+                        category,
+                        Some(EEUnitCategory::kUnitCategoryLand | EEUnitCategory::kUnitCategoryLandMilitaryHero)
+                    ) && u.stats().is_some_and(|s| s.range() < 3.0))
             };
             leaves.then(|| c.complex_key_in(world)).flatten()
         });
         if next.is_none() && moved {
-            let time = time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+            let time = time.unwrap_or_else(|| world.saved_physics().game_time as u32);
             me.report_danger(world, [x, y], time, DANGER_RANGE);
         }
         next
@@ -643,7 +648,7 @@ pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Op
     let mut run = Vec::new();
     for u in (&mut cursor).select_in(world)? {
         let Some(c) = u.complex_unit_in(world) else { continue };
-        if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
+        if c.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen)
             || disabled(&c)
             || hp(&u) <= 0
             || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)

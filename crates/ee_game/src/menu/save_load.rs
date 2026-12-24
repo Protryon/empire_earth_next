@@ -98,7 +98,7 @@ pub const EE_SCREENS_OP_FORM_LIST_SELECTED: u32 = 0x173; // (form + 1 or 0: the 
 #[cfg(test)]
 pub const EE_SCREENS_GAME_MULTIPLAYER_SESSION: u32 = 0x175; // -> gCommunications->GetIsMultiplayerSession()
 #[cfg(test)]
-pub const EE_SCREENS_GAME_IN_EDITOR: u32 = 0x177; // -> the manager's mInScenarioEditor
+pub const EE_SCREENS_GAME_IN_EDITOR: u32 = 0x177; // -> the manager's in_scenario_editor
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PAUSE_SERVER: u32 = 0x178; // the local server, when running: PauseGame, the pause posted
 #[cfg(test)]
@@ -482,11 +482,34 @@ pub(crate) fn dispatch(
     }
 }
 
+/// A folder's file `names` as a file list's lines: those whose last four bytes are `extension`, without them, sorted
+/// case-folded (a stable sort: equal lines keep the folder's order).
+pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
+    let mut lines: Vec<Vec<u8>> = names
+        .into_iter()
+        .filter(|n| n.len() >= 4 && n[n.len() - 4..] == *extension)
+        .map(|n| n[..n.len() - 4].to_vec())
+        .collect();
+    lines.sort_by(|l, r| crate::civilization::civ_list::compare_no_case(l, r));
+    lines
+}
+
 #[cfg(test)]
 mod golden;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_lists_lines_are_its_folders_files_with_the_extension() {
+        let names =
+            ["b.ees", "A.ees", "c.txt", "ees", ".ees", "Zed.EES", "a.ees", "x.eesx"].map(|n| n.as_bytes().to_vec());
+        // the last four bytes are the extension (exactly: not ".EES"), cut off; sorted case-folded, equal ones in the
+        // folder's order
+        let lines = lines_of(names.to_vec(), b".ees");
+        assert_eq!(lines, [&b""[..], b"A", b"a", b"b"].map(<[u8]>::to_vec));
+        assert!(lines_of(Vec::new(), b".ees").is_empty());
+    }
 
     #[test]
     fn the_control_tables() {

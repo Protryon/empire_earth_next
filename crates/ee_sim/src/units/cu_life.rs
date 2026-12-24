@@ -9,6 +9,7 @@
 
 use crate::ids::GraphicObjectHandle;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
@@ -72,10 +73,10 @@ impl CopyStep {
             world
                 .upgrade(handle)
                 .map(|u| UpgradeLimits {
-                    hit_points: u.fields.mMaxHitPoints,
-                    power: u.fields.mPower,
-                    flight_time: u.fields.mFlightTime,
-                    reload_time: u.fields.mReloadTime,
+                    hit_points: u.fields.max_hit_points,
+                    power: u.fields.power,
+                    flight_time: u.fields.flight_time,
+                    reload_time: u.fields.reload_time,
                 })
                 .unwrap_or_default()
         });
@@ -105,9 +106,9 @@ impl CopyStep {
         [source, target]: [UpgradeLimits; 2],
     ) {
         match self {
-            Self::ProjectileStart => dst.mProjectileStart = src.mProjectileStart,
+            Self::ProjectileStart => dst.projectile_start = src.projectile_start,
             Self::State { same_size } => copy_state(dst, src, same_size),
-            Self::Height => dst.mHeight = src.mHeight,
+            Self::Height => dst.height = src.height,
             Self::Angles { turrets } => copy_part_angles(dst, src, turrets),
             Self::Scaled { copy_cloakable, .. } => crate::units::unit_bulk::copy_first(
                 dst,
@@ -125,87 +126,87 @@ impl CopyStep {
                 },
             ),
             Self::Movement => {
-                dst.mLastMapPosition = src.mLastMapPosition;
-                dst.mU0DC = src.mU0DC;
-                dst.mCommand = src.mCommand;
+                dst.last_map_position = src.last_map_position;
+                dst.u0dc = src.u0dc;
+                dst.command = src.command;
                 crate::units::unit_bulk::copy_second(dst, src);
             }
-            Self::WaypointsAndBuildQueue => dst.mBuildQueue.clone_from(&src.mBuildQueue),
+            Self::WaypointsAndBuildQueue => dst.build_queue.clone_from(&src.build_queue),
             Self::Production => {
                 crate::units::unit_bulk::copy_third(dst, src);
-                dst.mHomeBase = src.mHomeBase;
+                dst.home_base = src.home_base;
             }
-            Self::Container => dst.mContainer = src.mContainer,
+            Self::Container => dst.container = src.container,
         }
     }
 }
 
 fn copy_state(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, same_size: bool) {
     if same_size {
-        dst.mAngularVelocity = src.mAngularVelocity;
-        dst.mOrientation = src.mOrientation;
+        dst.angular_velocity = src.angular_velocity;
+        dst.orientation = src.orientation;
     }
-    dst.mInitialContactLocation = src.mInitialContactLocation;
-    dst.mInitialContactHeading = src.mInitialContactHeading;
-    dst.mUnitVariables.clone_from(&src.mUnitVariables);
-    dst.mBehavior = src.mBehavior;
+    dst.initial_contact_location = src.initial_contact_location;
+    dst.initial_contact_heading = src.initial_contact_heading;
+    dst.unit_variables.clone_from(&src.unit_variables);
+    dst.behavior = src.behavior;
 }
 
 /// Plain writes in the gaps between calls that can re-enter the unit host.
 /// Each phase gets one borrow of the record and leaves later phases untouched.
 pub(crate) fn reset_collections(cx: &mut EeUnitsComplexUnitFields) {
-    cx.mBuildQueue.clear();
-    cx.mCitizenBuildQueue.clear();
-    cx.mBoundedPathTiles.clear();
-    cx.mCargo.clear();
+    cx.build_queue.clear();
+    cx.citizen_build_queue.clear();
+    cx.bounded_path_tiles.clear();
+    cx.cargo.clear();
 }
 
 pub(crate) fn reset_map_state(cx: &mut EeUnitsComplexUnitFields) {
-    cx.mUnitVariables.clear();
-    cx.mUnitVariables.resize(3, 0);
-    cx.mLastMapPosition = Default::default();
-    cx.mU0DC.x = -10000.0;
-    cx.mU0DC.y = -10000.0;
+    cx.unit_variables.clear();
+    cx.unit_variables.resize(3, 0);
+    cx.last_map_position = Default::default();
+    cx.u0dc.x = -10000.0;
+    cx.u0dc.y = -10000.0;
 }
 
 pub(crate) fn reset_links(cx: &mut EeUnitsComplexUnitFields) {
-    cx.mLauncherClass = None;
-    cx.mOwner = None;
-    cx.mActiveGroup = None;
-    cx.mPreviousPart = None;
-    cx.mNextPart = None;
-    cx.mHomeBase = None;
-    cx.mContainer = None;
-    cx.mSound = None;
-    cx.mCollisionTile.mX = -10000;
-    cx.mCollisionTile.mY = -10000;
-    cx.mProjectileStart = Default::default();
-    cx.mActiveGoal = None;
-    cx.mGoalState = None;
-    cx.mConversionEffect.mValue = u32::MAX;
-    cx.mHealEffect.mValue = u32::MAX;
-    cx.mBlockingUnit = None;
-    cx.mPatrolGroup = None;
-    cx.mTurretAngles.clear();
-    cx.mOrbitals.clear();
-    cx.mWheels.clear();
-    cx.mGatheredResource = None;
-    cx.mLastResource = None;
-    cx.mCommand = None;
-    cx.mLastAttacker = None;
+    cx.launcher_class = None;
+    cx.owner = None;
+    cx.active_group = None;
+    cx.previous_part = None;
+    cx.next_part = None;
+    cx.home_base = None;
+    cx.container = None;
+    cx.sound = None;
+    cx.collision_tile.x = -10000;
+    cx.collision_tile.y = -10000;
+    cx.projectile_start = Default::default();
+    cx.active_goal = None;
+    cx.goal_state = None;
+    cx.conversion_effect.value = u32::MAX;
+    cx.heal_effect.value = u32::MAX;
+    cx.blocking_unit = None;
+    cx.patrol_group = None;
+    cx.turret_angles.clear();
+    cx.orbitals.clear();
+    cx.wheels.clear();
+    cx.gathered_resource = None;
+    cx.last_resource = None;
+    cx.command = None;
+    cx.last_attacker = None;
 }
 
 pub(crate) fn reset_appearance(cx: &mut EeUnitsComplexUnitFields) {
-    cx.mAngularVelocity = Default::default();
-    cx.mOrientation = cx.mAngularVelocity;
-    cx.mColor = ee_base::math::types::GeColor { red: 1.0, green: 1.0, blue: 1.0 };
-    cx.mMine = None;
+    cx.angular_velocity = Default::default();
+    cx.orientation = cx.angular_velocity;
+    cx.color = ee_base::math::types::GeColor { red: 1.0, green: 1.0, blue: 1.0 };
+    cx.mine = None;
 }
 
 pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
-    cx.mHerd = None;
-    cx.mHolder = None;
-    cx.mFireEffect.mValue = 0;
+    cx.herd = None;
+    cx.holder = None;
+    cx.fire_effect.value = 0;
 }
 
 /// `kGoalUnloadTransport`
@@ -223,9 +224,6 @@ const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 /// `kUnitFamilyAnimal`
 const FAMILY_ANIMAL: i64 = 0x11;
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// a full turn (the reset's heading)
 const TWO_PI: f32 = 6.283_185_5;
 
@@ -253,12 +251,12 @@ impl super::step::UnitStep<'_> {
     pub(super) fn begin_copy(&mut self, source: Option<UnitHandle>) -> Option<Option<UnitHandle>> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
-        if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
+        if dst.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT {
             super::eu_more::copy_from(self.world, self.handle?, source);
             return None;
         }
         if !super::rec::unit_in(self.world, source)
-            .is_some_and(|src| src.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+            .is_some_and(|src| src.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
         {
             return Some(None);
         }
@@ -273,8 +271,8 @@ impl super::step::UnitStep<'_> {
             CopyStep::Movement.apply_in(self.world, [self.handle, other]);
         }
         let units = self.world.units();
-        let dst = self.key.and_then(|id| units.get(id)).map(|u| u.rts.mPlayer);
-        let src = units.get_by_handle(other).map(|u| u.rts.mPlayer);
+        let dst = self.key.and_then(|id| units.get(id)).map(|u| u.rts.player);
+        let src = units.get_by_handle(other).map(|u| u.rts.player);
         // A missing record is distinct from an existing unit without a player.
         PassengerTransfer { player: super::rec::player_key_in(self.world, dst.flatten()), conversion: dst != src }
     }
@@ -303,7 +301,7 @@ impl CopyPair<'_> {
     ) -> i64 {
         super::cu_small::ModelChange::Frame(frame).install(&mut self.destination, generation, placement);
         // Model replacement may have changed the source animation.
-        super::rec::unit_in(self.destination.world, self.source).map_or(0, |u| i64::from(u.complex.mAnimation as i32))
+        super::rec::unit_in(self.destination.world, self.source).map_or(0, |u| i64::from(u.complex.animation as i32))
     }
 
     fn camouflage(&self) -> Option<crate::ids::UnitSetHandle> {
@@ -919,15 +917,15 @@ impl ResetStage {
                     if has_class {
                         let (record, class) = super::rec::unit_and_class_in(step.world, unit)?;
                         if has_stats {
-                            if let Some(stats) = step.world.upgrade(record.unit.mStats) {
-                                input.reload_time = stats.fields.mReloadTime;
-                                input.power_regeneration = stats.fields.mPowerRegeneration;
+                            if let Some(stats) = step.world.upgrade(record.unit.stats) {
+                                input.reload_time = stats.fields.reload_time;
+                                input.power_regeneration = stats.fields.power_regeneration;
                             }
                         }
-                        input.garrison_count = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
-                        input.cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
+                        input.garrison_count = class.map_or(0, |c| c.fields.initial_garrison_count);
+                        input.cloakable = class.is_some_and(|c| c.fields.is_cloakable);
                         input.paid_for =
-                            !class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+                            !class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category));
                     }
                     return PendingModelRelease::begin(step, input, has_class).map(ResetBoundary::Model);
                 }
@@ -967,7 +965,7 @@ impl UnitReset {
         // edit. A destructor may change the kind during a later callback.
         if matches!(self, Self::Clear) && matches!(stage, ResetStage::Start { .. }) {
             let record = super::rec::unit_mut_in(world, unit).expect("live unit");
-            if record.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            if record.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
                 super::eu_more::clear(record);
                 return None;
             }
@@ -1079,8 +1077,8 @@ impl super::cu_records::RecordQuery for ResetHeading {
 
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let record = super::rec::unit_in(world, unit);
-        let has_class = record.is_some_and(|u| u.unit.mUnitClass.is_some());
-        let has_stats = has_class && super::rec::player_key_in(world, record.and_then(|u| u.rts.mPlayer)).is_some();
+        let has_class = record.is_some_and(|u| u.unit.unit_class.is_some());
+        let has_stats = has_class && super::rec::player_key_in(world, record.and_then(|u| u.rts.player)).is_some();
         (has_class, has_stats)
     }
 
@@ -1220,7 +1218,7 @@ impl InitialPlacement {
             step.change(Change::InitializeClass(self.class));
         }
         let (_, class) = super::rec::unit_and_class_in(step.world, step.handle)?;
-        let ty = class?.fields.mUnitType as i32 as usize;
+        let ty = class?.fields.unit_type as i32 as usize;
         let upgrade = *step.world.player_by_handle(self.player)?.objects.upgrades.get(ty)?;
         slots.find_map(|slot| AreaTemplate::read(step.world, upgrade, slot))
     }
@@ -1236,32 +1234,32 @@ pub(super) struct CollisionFlags {
 
 impl CollisionFlags {
     pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
-        use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+        use crate::unit_ids::{EEUnitFamily, EEUnitTypeID};
 
-        let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
-        let collidable = k.mIsCollidable
-            && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
-            && !k.mIsProjectile
-            && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-        let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
-            || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+        let air = k.domains.has(Domains::AIR);
+        let collidable = k.is_collidable
+            && (!air || crate::units::cls_dispatch::flies_over(k.category, k.domains))
+            && !k.is_projectile
+            && k.unit_type != EEUnitTypeID::kUnitTypeWaypoint as u32;
+        let hideable = (!air && !k.is_obstacle && !k.is_projectile && k.max_velocity > 0.0)
+            || k.family == EEUnitFamily::kUnitFamilyAABuilding as u32;
         Self { collidable, hideable }
     }
 
     pub(super) fn apply(self, unit: &mut EeUnitsComplexUnitFields) {
-        unit.mIsCollidable = i32::from(self.collidable);
-        unit.mCanBeHidden = self.hideable;
+        unit.is_collidable = i32::from(self.collidable);
+        unit.can_be_hidden = self.hideable;
     }
 }
 
-pub(super) fn citizen_category(category: u32) -> bool {
-    matches!(i64::from(category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+pub(super) fn citizen_category(category: EEUnitCategory) -> bool {
+    matches!(category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
 }
 
 fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: Option<UnitClassHandle>) {
     let Some(id) = step.key else { return };
     let class = if class.is_none() {
-        step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
+        step.world.units().get(id).and_then(|u| step.world.class(u.unit.unit_class?))
     } else {
         step.world.unit_classes().by_handle(class)
     };
@@ -1296,10 +1294,10 @@ pub struct AnimationProgress {
 impl AnimationProgress {
     pub(crate) fn read(world: &crate::World, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> Option<Self> {
         let record = world.units().get_by_handle(unit);
-        let current = record.and_then(|u| world.class(u.unit.mUnitClass?)).map(|c| c.as_handle());
+        let current = record.and_then(|u| world.class(u.unit.unit_class?)).map(|c| c.as_handle());
         (current == class).then(|| Self {
             unit,
-            state: record.map_or(0, |u| u.complex.mAnimation),
+            state: record.map_or(0, |u| u.complex.animation),
             frame: record.map_or(0, |u| u.physical_model.frame),
             #[cfg(not(test))]
             graphics: world.graphics().clone(),
@@ -1335,7 +1333,7 @@ impl GraphicSwap {
             super::cu_small::ModelChange::Frame(current).install(&mut step, id, placement);
         }
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-            u.complex.mNextFrame = self.frame;
+            u.complex.next_frame = self.frame;
             for change in self.changes {
                 change.apply(&mut u.complex);
             }
@@ -1730,7 +1728,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
 /// fields. Goal and area callbacks are outside this flag set.
 pub fn tile_physics_checksum(world: &crate::World, unit: Option<UnitHandle>) -> u32 {
     let Some(source) = super::rec::unit_in(world, unit) else { return 0 };
-    if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if source.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
         return 0;
     }
     let [tile, physics] = tile_physics_parts(world, unit);
@@ -1770,7 +1768,7 @@ pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -
 /// The store has already supplied tile and physics sums. Base units add
 /// zero. Visit each complex unit's queues in slot order, then its effects.
 pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::Unit, flags: u32) -> u32 {
-    if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+    if source.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
         return 0;
     }
     let mut sum = 0u32;
@@ -1784,7 +1782,7 @@ pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::U
     }
     if flags & 8 != 0 {
         let fields = &source.complex;
-        for &handle in fields.mAffectingAreaEffects.items().iter().chain(fields.mAreaEffects.items()) {
+        for &handle in fields.affecting_area_effects.items().iter().chain(fields.area_effects.items()) {
             sum = sum.wrapping_add(crate::tech::area_records::AreaEffects::checksum_in(world, handle) as u32);
         }
     }
@@ -1850,21 +1848,21 @@ impl PulseSample {
             .effects
             .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
             .unwrap_or_default();
-        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
-        PulseTint { sample: self, period: effect.mIntParam1, params }
+        let params = [effect.param1, effect.param2, effect.param3, effect.param4, effect.param5, effect.param6];
+        PulseTint { sample: self, period: effect.int_param1, params }
     }
 
     fn begin(step: crate::units::step::UnitStep<'_>, now: u32) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units().get(key)?;
-        let end = unit.complex.mCloaked;
+        let end = unit.complex.cloaked;
         if end == 0 {
             return None;
         }
         if now > end {
             let c = &mut step.world.units_mut().get_mut(key)?.complex;
-            c.mIsTinted = false;
-            c.mCloaked = 0;
+            c.is_tinted = false;
+            c.cloaked = 0;
             return None;
         }
         let colors = step.world.fanaticism_colors;
@@ -1891,27 +1889,27 @@ pub(super) struct InitialProperties {
     scale: f32,
     cargo_room: i32,
     collision_radius: f32,
-    category: u32,
+    category: EEUnitCategory,
     deletable: bool,
 }
 
 impl InitialProperties {
     pub(super) fn read(class: &crate::world::UnitClass) -> Self {
         Self {
-            scale: class.fields.mScale,
-            cargo_room: class.fields.mTransportCapacity,
-            collision_radius: class.fields.mInnerCollisionSphere,
-            category: class.fields.mCategory,
-            deletable: class.fields.mIsDeletable,
+            scale: class.fields.scale,
+            cargo_room: class.fields.transport_capacity,
+            collision_radius: class.fields.inner_collision_sphere,
+            category: class.fields.category,
+            deletable: class.fields.is_deletable,
         }
     }
     pub(super) fn install(self, unit: &mut crate::world::Unit) {
         unit.physical_model.scale = self.scale;
         let cx = &mut unit.complex;
-        cx.mCargoRoom = self.cargo_room;
-        cx.mCollisionRadius = self.collision_radius;
-        cx.mIsCitizen = citizen_category(self.category);
-        cx.mIsDeletable = self.deletable;
+        cx.cargo_room = self.cargo_room;
+        cx.collision_radius = self.collision_radius;
+        cx.is_citizen = citizen_category(self.category);
+        cx.is_deletable = self.deletable;
     }
 }
 
@@ -1999,39 +1997,39 @@ impl LifeUpdate {
             Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::LoadParts(mut parts) => {
-                cx.mTurretAngles = vec![0.; parts.turrets];
-                cx.mNumOrbitals = parts.orbitals.len() as u32;
-                cx.mOrbitals = parts.orbitals;
+                cx.turret_angles = vec![0.; parts.turrets];
+                cx.num_orbitals = parts.orbitals.len() as u32;
+                cx.orbitals = parts.orbitals;
                 for wheel in &mut parts.wheels {
                     wheel.angle = 0.;
                 }
-                cx.mNumWheels = parts.wheels.len() as u32;
-                cx.mWheels = parts.wheels;
+                cx.num_wheels = parts.wheels.len() as u32;
+                cx.wheels = parts.wheels;
             }
             Self::FreeParts => {
-                cx.mTurretAngles.clear();
-                cx.mOrbitals.clear();
-                cx.mNumOrbitals = 0;
-                cx.mWheels.clear();
-                cx.mNumWheels = 0;
+                cx.turret_angles.clear();
+                cx.orbitals.clear();
+                cx.num_orbitals = 0;
+                cx.wheels.clear();
+                cx.num_wheels = 0;
             }
             Self::Turrets { count, old_count } => {
-                cx.mTurretAngles.truncate(old_count);
-                cx.mTurretAngles.resize(count, 0.0);
+                cx.turret_angles.truncate(old_count);
+                cx.turret_angles.resize(count, 0.0);
             }
             Self::Orbitals(mut parts) => {
-                for (part, old) in parts.iter_mut().zip(&cx.mOrbitals).take(cx.mNumOrbitals as usize) {
+                for (part, old) in parts.iter_mut().zip(&cx.orbitals).take(cx.num_orbitals as usize) {
                     part.angle = old.angle;
                 }
-                cx.mNumOrbitals = parts.len() as u32;
-                cx.mOrbitals = parts;
+                cx.num_orbitals = parts.len() as u32;
+                cx.orbitals = parts;
             }
             Self::Wheels(mut parts) => {
-                for (part, old) in parts.iter_mut().zip(&cx.mWheels).take(cx.mNumWheels as usize) {
+                for (part, old) in parts.iter_mut().zip(&cx.wheels).take(cx.num_wheels as usize) {
                     part.angle = old.angle;
                 }
-                cx.mNumWheels = parts.len() as u32;
-                cx.mWheels = parts;
+                cx.num_wheels = parts.len() as u32;
+                cx.wheels = parts;
             }
         }
     }
@@ -2040,14 +2038,14 @@ impl LifeUpdate {
 /// Copy only angles shared by the two models. Keep the destination model's
 /// radii, speeds and any additional parts.
 fn copy_part_angles(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, turrets: usize) {
-    let n = turrets.min(src.mTurretAngles.len()).min(dst.mTurretAngles.len());
-    dst.mTurretAngles[..n].copy_from_slice(&src.mTurretAngles[..n]);
-    let n = dst.mNumOrbitals.min(src.mNumOrbitals) as usize;
-    for (part, old) in dst.mOrbitals.iter_mut().zip(&src.mOrbitals).take(n) {
+    let n = turrets.min(src.turret_angles.len()).min(dst.turret_angles.len());
+    dst.turret_angles[..n].copy_from_slice(&src.turret_angles[..n]);
+    let n = dst.num_orbitals.min(src.num_orbitals) as usize;
+    for (part, old) in dst.orbitals.iter_mut().zip(&src.orbitals).take(n) {
         part.angle = old.angle;
     }
-    let n = dst.mNumWheels.min(src.mNumWheels) as usize;
-    for (part, old) in dst.mWheels.iter_mut().zip(&src.mWheels).take(n) {
+    let n = dst.num_wheels.min(src.num_wheels) as usize;
+    for (part, old) in dst.wheels.iter_mut().zip(&src.wheels).take(n) {
         part.angle = old.angle;
     }
 }

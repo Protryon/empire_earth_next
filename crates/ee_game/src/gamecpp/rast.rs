@@ -7,9 +7,9 @@ use ee_render::renderer::Renderer;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{HandleKey, MapHandle};
 
-/// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
+/// `gScreenIndex` (a reference to the preferences' `screen_id`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {
-    super::records::with_settings(|s| s.mScreenID) as u32
+    super::records::with_settings(|s| s.screen_id) as u32
 }
 
 // ---- the 3D scene's draw state (the renderer's: R4 step 5 part 2)

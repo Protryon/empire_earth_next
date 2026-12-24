@@ -5,10 +5,8 @@ use super::{calamity_class::ClassSnapshot, calamity_placement, calamity_record::
 #[cfg(not(test))]
 use super::{calamity_record::EeCalamityFields, calamity_warp_fx};
 use crate::ids::UnitHandle;
-use crate::units::{
-    cls_move::k::{MV_MOVEMENT_AIR, MV_MOVEMENT_SEA},
-    rec, uck_dispatch, unit_geom,
-};
+use crate::unit_ids::Domains;
+use crate::units::{rec, uck_dispatch, unit_geom};
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::world::UnitClass;
@@ -39,12 +37,12 @@ pub(super) enum Departure {
 /// Departure leaves an invalid target's tint untouched.
 pub(super) fn depart(world: &mut World, target: rec::UnitKey) -> Departure {
     let Some((key, unit)) = target.resolve(world) else { return Departure::Absent };
-    if unit.rts.mTileX == -10000 || unit.unit.mHitPoints <= 0 {
+    if unit.rts.tile_x == -10000 || unit.unit.hit_points <= 0 {
         return Departure::Finished;
     }
     let Some(complex) = unit.key() else { return Departure::Absent };
     let yaw = unit.physical_model.location.orientation().yaw;
-    world.units_mut().get_mut(key).unwrap().complex.mIsTinted = false;
+    world.units_mut().get_mut(key).unwrap().complex.is_tinted = false;
     let [x, y, z] = unit_geom::position_of_in(world, complex);
     let height = z - ground_at(world, x, y).unwrap_or_default();
     Departure::Away { complex, position: Ge3DPoint::new(x, y, z), height, yaw }
@@ -54,12 +52,12 @@ fn adjust_height(world: &World, class: &UnitClass, transform: &mut GeTransformat
     let (x, y) = (transform.x(), transform.y());
     let ground = ground_at(world, x, y);
     let f = &class.fields;
-    if f.mDomains & MV_MOVEMENT_AIR != 0 {
+    if f.domains.has(Domains::AIR) {
         transform.m[2][3] = height + ground.unwrap_or_default();
-    } else if f.mDomains & MV_MOVEMENT_SEA != 0 {
+    } else if f.domains.has(Domains::SEA) {
         if let Some(z) = ground {
             let mut point = [x, y, transform.z()];
-            uck_dispatch::project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, &mut point, |_, _| z);
+            uck_dispatch::project_ground(f.category, f.unit_type, f.cruise_altitude, &mut point, |_, _| z);
             transform.m[2][3] = point[2];
         }
     }
@@ -97,8 +95,8 @@ pub(super) fn prepare_return(
 ) -> Option<Return> {
     let (key, unit) = target.resolve(world)?;
     let complex = unit.key()?;
-    world.units_mut().get_mut(key)?.complex.mIsTinted = true;
-    let placement = calamity_placement::search(world, class, world.units().get(key)?, [tile.mX, tile.mY]);
+    world.units_mut().get_mut(key)?.complex.is_tinted = true;
+    let placement = calamity_placement::search(world, class, world.units().get(key)?, [tile.x, tile.y]);
     Some(Return { key, complex, placement })
 }
 
@@ -122,15 +120,15 @@ pub(super) fn return_target(
         owner,
         key,
         |world, id, unit| {
-            let class = world.class(unit.unit.mUnitClass?)?;
-            adjust_height(world, class, &mut transform, fields.mFloatPlaceHolder1);
+            let class = world.class(unit.unit.unit_class?)?;
+            adjust_height(world, class, &mut transform, fields.float_place_holder1);
             let at = Ge3DPoint::new(transform.x(), transform.y(), transform.z());
             Some(calamity_warp_fx::Pose::read(world, id, unit, Some(at)))
         },
         sim_world,
     )??;
     let effect = calamity_warp_fx::arrival(owner, pose, class, sim_world);
-    Some(Arrival { effect, complex, transform, yaw: fields.mFloatPlaceHolder2 })
+    Some(Arrival { effect, complex, transform, yaw: fields.float_place_holder2 })
 }
 
 #[cfg(test)]
@@ -165,17 +163,17 @@ mod tests {
     #[test]
     fn return_tints_the_current_generation_before_placement_even_when_its_class_is_missing() {
         let mut world = terrain();
-        let (key, complex) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
-        part.unit.mComplexUnit = Some(key);
-        let (_, part) = world.units_mut().insert_unit(part, false);
+        part.unit.complex_unit = Some(key);
+        let (_, part) = world.units_mut().insert(part, false);
         let class = ClassSnapshot::default();
-        let tile = EeCalamityTile { mX: 4, mY: 7 };
+        let tile = EeCalamityTile { x: 4, y: 7 };
         let target = rec::UnitKey::ComplexOf(Some(part));
         let pending = prepare_return(&mut world, target, &class, tile).unwrap();
         assert_eq!((pending.key, pending.complex), (key, complex));
         assert!(pending.placement.is_none());
-        assert!(world.units().get(key).unwrap().complex.mIsTinted);
+        assert!(world.units().get(key).unwrap().complex.is_tinted);
         world.units_mut().remove(key).unwrap();
         assert!(prepare_return(&mut world, target, &class, tile).is_none());
     }
@@ -184,17 +182,17 @@ mod tests {
     fn departure_remembers_the_parent_and_invalid_departures_leave_tint_alone() {
         let mut world = terrain();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileX = 4;
-        unit.unit.mHitPoints = 1;
-        unit.complex.mIsTinted = true;
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.tile_x = 4;
+        unit.unit.hit_points = 1;
+        unit.complex.is_tinted = true;
         let mut t = placement(5.);
         t.set_orientation(RotationOrder::Ypr, 1., 0., 0.);
         unit.physical_model.location = t;
-        let (id, complex) = world.units_mut().insert_unit(unit, false);
+        let (id, complex) = world.units_mut().insert(unit, false);
         let mut part = Box::new(Unit::new(false));
-        part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        part.unit.complex_unit = Some(id);
+        let (_, target) = world.units_mut().insert(part, false);
         let owner = TestOwner(std::sync::Mutex::new(world));
         let depart =
             |owner: &TestOwner, unit| super::depart(&mut owner.0.lock().unwrap(), rec::UnitKey::ComplexOf(unit));
@@ -203,17 +201,17 @@ mod tests {
             depart(&owner, Some(target)),
             Departure::Away { complex, position: Ge3DPoint::new(4.5, 4.5, 5.), height: 3., yaw: t.yaw() }
         );
-        assert!(!owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
+        assert!(!owner.0.lock().unwrap().units().get(id).unwrap().complex.is_tinted);
         for (tile, hp) in [(-10000, 1), (4, 0)] {
             {
                 let mut world = owner.0.lock().unwrap();
                 let unit = world.units_mut().get_mut(id).unwrap();
-                unit.rts.mTileX = tile;
-                unit.unit.mHitPoints = hp;
-                unit.complex.mIsTinted = true;
+                unit.rts.tile_x = tile;
+                unit.unit.hit_points = hp;
+                unit.complex.is_tinted = true;
             }
             assert_eq!(depart(&owner, Some(target)), Departure::Finished);
-            assert!(owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
+            assert!(owner.0.lock().unwrap().units().get(id).unwrap().complex.is_tinted);
         }
     }
 
@@ -221,20 +219,20 @@ mod tests {
     fn return_applies_aircraft_clearance_before_sea_rules_and_skips_off_mesh_ship_projection() {
         let world = terrain();
         let mut class = UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+        class.fields.category = EEUnitCategory::kUnitCategoryNaval;
         let mut at = placement(-1.);
-        class.fields.mDomains = MV_MOVEMENT_AIR | MV_MOVEMENT_SEA;
+        class.fields.domains = Domains::AIR | Domains::SEA;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), 8.);
         at = placement(-1.);
-        class.fields.mDomains = MV_MOVEMENT_SEA;
+        class.fields.domains = Domains::SEA;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), 0.);
         at = placement(-1.);
         at.m[0][3] = -0.25;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), -1.);
-        class.fields.mDomains = MV_MOVEMENT_AIR;
+        class.fields.domains = Domains::AIR;
         adjust_height(&world, &class, &mut at, 6.);
         assert_eq!(at.z(), 6.);
     }

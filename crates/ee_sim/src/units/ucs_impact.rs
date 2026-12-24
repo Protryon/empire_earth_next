@@ -3,6 +3,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
 use crate::units::uc_body::PlacementHost;
 use ee_base::math::types::GeTransformation;
@@ -18,7 +19,7 @@ struct ImpactTarget<'a> {
 
 impl<'a> ImpactTarget<'a> {
     fn read(world: &'a crate::World, unit: Option<UnitHandle>) -> Self {
-        let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
+        let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.goal_state);
         let target = match world.goals().kind_state(goal) {
             Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
             _ => None,
@@ -27,21 +28,21 @@ impl<'a> ImpactTarget<'a> {
     }
 
     fn summary(&self) -> EeCombatImpactTarget {
-        let origin = |handle| super::rec::unit_in(self.world, handle).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let origin = |handle| super::rec::unit_in(self.world, handle).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
         let class = super::rec::unit_and_class_in(self.world, self.target).and_then(|(_, class)| class);
-        let building = class
-            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize) || c.fields.mIsWall);
+        let building =
+            class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category) || c.fields.is_wall);
         EeCombatImpactTarget {
             building: i32::from(building),
             tile: origin(self.target),
-            size: class.map_or(0, |c| c.fields.mTileSize),
+            size: class.map_or(0, |c| c.fields.tile_size),
             unit_tile: origin(self.unit),
         }
     }
 
     fn contains_projectile(&self) -> bool {
         use super::rec::{self, MapSource};
-        let tile = |id| rec::tile_of(self.world, rec::unit_in(self.world, id).and_then(|u| u.rts.mTile));
+        let tile = |id| rec::tile_of(self.world, rec::unit_in(self.world, id).and_then(|u| u.rts.tile));
         let projectile = tile(self.unit);
         if rec::complex_of(self.world, self.target).is_none() {
             return projectile == tile(self.target);
@@ -49,13 +50,13 @@ impl<'a> ImpactTarget<'a> {
         let handle = MapSource::Published.select(self.world).and_then(|m| m.key());
         let map = MapSource::Active(handle).select(self.world);
         super::uc_rest::linked_parts(self.world, self.target).any(|part| {
-            let size = part.unit.mUnitClass.and_then(|id| self.world.class(id)).map_or(0, |c| c.fields.mTileSize);
+            let size = part.unit.unit_class.and_then(|id| self.world.class(id)).map_or(0, |c| c.fields.tile_size);
             if size == 1 {
-                return projectile == rec::tile_of(self.world, part.rts.mTile);
+                return projectile == rec::tile_of(self.world, part.rts.tile);
             }
             // Preserve the unsigned bounds, including empty wrapped ranges.
-            let x = part.rts.mTileX as u32;
-            let y = part.rts.mTileY as u32;
+            let x = part.rts.tile_x as u32;
+            let y = part.rts.tile_y as u32;
             (x..x.wrapping_add(size as u32)).any(|i| {
                 (y..y.wrapping_add(size as u32)).any(|j| {
                     let at = map.and_then(|m| m.tile(i64::from(i as i32), i64::from(j as i32)));
@@ -146,20 +147,20 @@ impl ImpactRequest {
         let kinds = super::uck_dispatch::class_kinds(world, class);
         let actor = rec::unit_in(world, unit);
         let mut input = EeCombatImpactIn::default();
-        if kinds & EE_CLASS_KIND_TORPEDO != 0 {
+        if kinds.is(ClassKinds::TORPEDO) {
             if water {
                 return None;
             }
             input.kind = ImpactKind::TorpedoGround;
             input.position = super::unit_geom::position_of_in(world, unit);
-        } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+        } else if kinds.is(ClassKinds::MISSILE) {
             input.kind = if water { ImpactKind::MissileWater } else { ImpactKind::MissileGround };
             if let Some(u) = actor {
                 let m = &u.physical_model.location.m;
                 input.position = [m[0][3], m[1][3], m[2][3]];
             }
             if !water {
-                input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
+                input.flight_time = actor.map_or(0, |u| u.complex.flight_time);
                 let launcher = unit
                     .and_then(|unit| super::player_upgrades::launcher_in(world, unit))
                     .unwrap_or_default()
@@ -167,25 +168,32 @@ impl ImpactRequest {
                 input.launcher_cp_base = i32::from(launcher == 749);
                 input.launcher_missile_base = i32::from(launcher == 67);
             }
-        } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+        } else if kinds.is(ClassKinds::PROJECTILE) {
             if water {
                 input.kind = ImpactKind::ProjectileWater;
-                input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
+                input.flight_time = actor.map_or(0, |u| u.complex.flight_time);
                 input.position = super::unit_geom::position_of_in(world, unit);
             } else {
                 input = ImpactSite::for_order(world, unit).expect("a live unit").projectile();
                 input.kind = ImpactKind::ProjectileGround;
             }
-            input.bomb = i32::from(world.unit_classes().by_handle(class).is_some_and(|c| c.fields.mCategory == 11));
+            input.bomb = i32::from(
+                world
+                    .unit_classes()
+                    .by_handle(class)
+                    .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryBomb),
+            );
         } else {
             return None;
         }
-        let goal = actor.and_then(|u| u.complex.mGoalState);
+        let goal = actor.and_then(|u| u.complex.goal_state);
         if matches!(input.kind, ImpactKind::ProjectileGround | ImpactKind::MissileGround) {
             input.has_goal = i32::from(goal.is_some());
             input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal));
             input.shell_hole = i32::from(
-                actor.and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(|c| c.links.mShellHoleEffect.is_some()),
+                actor
+                    .and_then(|u| world.class(u.unit.unit_class?))
+                    .is_some_and(|c| c.links.shell_hole_effect.is_some()),
             );
         }
         let request = Self { class, unit, input, trace: FormulaTrace::for_session(&world.shared) };
@@ -320,8 +328,8 @@ impl<'a> ImpactSite<'a> {
         EeCombatImpactIn {
             position: at,
             tile_present: i32::from(present),
-            flight_time: cx.mFlightTime,
-            start_z: cx.mProjectileStart.z,
+            flight_time: cx.flight_time,
+            start_z: cx.projectile_start.z,
             ..Default::default()
         }
     }

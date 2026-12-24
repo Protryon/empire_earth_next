@@ -74,7 +74,7 @@ impl Orders {
             let group = match route {
                 OrderRoute::Independent | OrderRoute::Sender => None,
                 OrderRoute::SenderGroup | OrderRoute::NamedGroup(_) => {
-                    actor.and_then(|p| p.player().objects.mActiveGroup)
+                    actor.and_then(|p| p.player().objects.active_group)
                 }
             };
             return Some(Action::Unit { player, group, order });
@@ -83,7 +83,7 @@ impl Orders {
             AcceptedImprovement::decode(record)?.apply_in(world)?;
             return Some(Action::Publish);
         }
-        let selection = sender.map_or((None, None), |p| (Some(p.key()), p.player().objects.mActiveGroup));
+        let selection = sender.map_or((None, None), |p| (Some(p.key()), p.player().objects.active_group));
         if kind == EEMessageID::kMessageReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }

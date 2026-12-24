@@ -9,6 +9,7 @@ use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
 use crate::ids::{GoalId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -22,9 +23,6 @@ const ACTION_IDLE: u32 = 5000;
 const ACTION_REPAIR_BUILDING: u32 = 4002;
 const ACTION_GATHER_RESOURCE: u32 = 4004;
 const TECH_NONE: i64 = 100000;
-const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
-#[cfg(not(test))]
-const CATEGORY_LAND_PRIEST: i64 = 0xd;
 const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -50,7 +48,7 @@ impl crate::units::step::UnitStep<'_> {
     // later health check must resolve the record again after the callbacks.
     fn prepare_research(self) -> Option<bool> {
         let u = self.world.units().get(self.key?)?;
-        if u.unit.mHitPoints <= 0 {
+        if u.unit.hit_points <= 0 {
             return None;
         }
         let stop = u
@@ -196,11 +194,11 @@ impl CitizenAction {
 
 fn due_work(world: &mut crate::World, unit: UnitRef) -> Option<(GoalId, i32)> {
     let id = unit.id_in(world.units())?;
-    let timer = world.units().get(id)?.complex.mWorkTimer;
-    let tick = if timer > 0 { world.simulation_clock().map_or(0, |p| p.mTickTimeMs) } else { 0 };
+    let timer = world.units().get(id)?.complex.work_timer;
+    let tick = if timer > 0 { world.simulation_clock().map_or(0, |p| p.tick_time_ms) } else { 0 };
     let fields = &mut world.units_mut().get_mut(id)?.complex;
-    let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
-    let goal = fields.mGoalState?;
+    let step = advance_work_timer(timer, tick, |value| fields.work_timer = value)?;
+    let goal = fields.goal_state?;
     let action = crate::world::UnitView::from_world_id(world, id)?.command_type();
     is_work(action).then_some((goal, step))
 }
@@ -220,7 +218,7 @@ impl CitizenStage {
             Self::AfterWork(step) => {
                 let id = unit.id_in(world.units());
                 if let Some(worker) = id.and_then(|id| world.units_mut().get_mut(id)) {
-                    let timer = &mut worker.complex.mWorkTimer;
+                    let timer = &mut worker.complex.work_timer;
                     if let Some(value) = restarted_timer(*timer, step) {
                         *timer = value;
                     }
@@ -263,11 +261,11 @@ fn research_due(production_time: i32, frame: i32, instant: bool) -> bool {
 fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bool)> {
     let source = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
     let fields = &source.unit()?.complex;
-    if i64::from(fields.mCurrentResearch) == TECH_NONE {
+    if i64::from(fields.current_research) == TECH_NONE {
         return None;
     }
-    let frame = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
-    if !research_due(fields.mProductionTime, frame, source.owner().is_some_and(|p| p.fields.mInstantBuild)) {
+    let frame = world.simulation_clock().map_or(0, |p| p.tick_time_ms);
+    if !research_due(fields.production_time, frame, source.owner().is_some_and(|p| p.fields.instant_build)) {
         return None;
     }
     UnitEdit::ProductionTime(0).apply_in(world, unit)?;
@@ -406,10 +404,10 @@ impl ConversionQuery<'_> {
             saved
         } else {
             let converted = rec::unit_in(world, area.converted);
-            let stats = converted.and_then(|u| u.unit.mStats);
+            let stats = converted.and_then(|u| u.unit.stats);
             area.stats = Some(stats);
-            if player.as_ref().is_some_and(|p| p.player().fields.mAreaConversion) {
-                let radius = world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
+            if player.as_ref().is_some_and(|p| p.player().fields.area_conversion) {
+                let radius = world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).float_value;
                 let location = converted.map_or([0.; 3], |u| {
                     let m = &u.physical_model.location.m;
                     [m[0][3], m[1][3], m[2][3]]
@@ -453,7 +451,7 @@ impl ConversionArea {
 
 fn spend_conversion_faith(world: &mut crate::World, unit: Option<UnitHandle>, cost: i32) {
     UnitEdit::SpendFaith(cost).apply_in(world, unit);
-    if world.units().get_by_handle(unit).is_some_and(|u| u.complex.mConversionStartTime != 0) {
+    if world.units().get_by_handle(unit).is_some_and(|u| u.complex.conversion_start_time != 0) {
         UnitEdit::ClearConversionStart.apply_in(world, unit);
     }
 }
@@ -464,11 +462,11 @@ fn claim_target(
     target: Option<UnitHandle>,
 ) -> Option<(Option<PlayerHandle>, bool)> {
     let other = crate::units::rec::unit_in(world, target);
-    let linked = other.filter(|u| u.rts.mTileNode.is_some()).and_then(|u| world.units().get(u.unit.mComplexUnit?));
-    if linked.is_some_and(|u| u.complex.mIsDisabled && !matches!(u.complex.mDisabledReason, 0x1a | 0x1c)) {
+    let linked = other.filter(|u| u.rts.tile_node.is_some()).and_then(|u| world.units().get(u.unit.complex_unit?));
+    if linked.is_some_and(|u| u.complex.is_disabled && !u.complex.is_in_a_spell()) {
         return None;
     }
-    let player = crate::units::rec::player_key_in(world, other.and_then(|u| u.rts.mPlayer));
+    let player = crate::units::rec::player_key_in(world, other.and_then(|u| u.rts.player));
     let released = crate::units::cu_world::AttachedEffect::Conversion.enqueue_release(world, priest);
     Some((player, released))
 }
@@ -494,7 +492,7 @@ struct ConversionEffects {
 impl ConversionEffects {
     fn read(world: &crate::World, priest: Option<&crate::world::Unit>) -> Self {
         Self {
-            indicator: priest.map_or(0, |u| u.complex.mConversionEffect.mValue),
+            indicator: priest.map_or(0, |u| u.complex.conversion_effect.value),
             effects: world.shared.graphic_effects.clone(),
         }
     }
@@ -502,7 +500,7 @@ impl ConversionEffects {
     fn enemy_target(source: super::unit_queries::Target<'_>) -> Option<(Option<UnitHandle>, Self)> {
         let world = source.world;
         let priest = source.unit()?;
-        let goal = world.goals().get(priest.complex.mGoalState?)?;
+        let goal = world.goals().get(priest.complex.goal_state?)?;
         if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
             return None;
         }
@@ -522,7 +520,7 @@ struct ConversionStep {
 
 fn has_adaptation(world: &crate::World, player: &crate::world::Player) -> bool {
     let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
-    crate::tech::civ::has_power(&world.data.rules, player.civilization.mPurchasedUpgrades.as_slice(), power)
+    crate::tech::civ::has_power(&world.data.rules, player.civilization.purchased_upgrades.as_slice(), power)
 }
 
 struct ConversionAttempt {
@@ -552,36 +550,34 @@ impl ConversionStep {
         }
         let priest = source.unit()?;
         let tick = world.simulation_clock();
-        let now = tick.as_ref().map_or(0, |p| p.mGameTime as u32);
-        let min = source.dispatch().map_or(0, |d| d.class.fields.mMinConversionTime as u32);
-        if now.wrapping_sub(priest.complex.mConversionStartTime) < min {
+        let now = tick.as_ref().map_or(0, |p| p.game_time as u32);
+        let min = source.dispatch().map_or(0, |d| d.class.fields.min_conversion_time as u32);
+        if now.wrapping_sub(priest.complex.conversion_start_time) < min {
             return None;
         }
         let other = (UnitQueries { unit: target, class: None }).resolve(world);
         let resistance = FloatField::ConversionResistance.resolve(world, target);
         let eligible = resistance == 1.
-            && !priest
-                .unit
-                .mUnitClass
-                .and_then(|id| world.class(id))
-                .is_some_and(|c| c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST)
+            && !priest.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
+                c.fields.is_crusader() || c.fields.category == EEUnitCategory::kUnitCategoryBuildingPriest
+            })
             && other
                 .unit()
-                .and_then(|u| world.class(u.unit.mUnitClass?))
-                .is_some_and(|c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER);
+                .and_then(|u| world.class(u.unit.unit_class?))
+                .is_some_and(|c| c.fields.unit_type as i64 == UNIT_TYPE_TOWN_CENTER);
         let adaptation = eligible
             && priest
                 .rts
-                .mPlayer
+                .player
                 .and_then(|id| world.player_by_handle(world.player_key(id)))
                 .is_some_and(|p| has_adaptation(world, p));
         let input = EeCombatConversionIn {
-            work_timer: priest.complex.mWorkTimer,
-            tick_seconds: tick.map_or(0., |p| p.mTickSeconds),
+            work_timer: priest.complex.work_timer,
+            tick_seconds: tick.map_or(0., |p| p.tick_seconds),
             resistance,
             adaptation: i32::from(adaptation),
-            rate: source.stats().map_or(0., |s| s.mConversionRate),
-            factor: other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor),
+            rate: source.stats().map_or(0., |s| s.conversion_rate),
+            factor: other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.conversion_factor),
         };
         Some(Self { input, trace: FormulaTrace::for_session(&world.shared) })
     }
@@ -700,7 +696,7 @@ fn can_convert<H: ConversionHost + ?Sized>(
 
 fn temple(world: &crate::World, class: Option<UnitClassHandle>) -> bool {
     crate::world::ClassView::from_world_handle(world, class)
-        .is_some_and(|c| c.category() as i64 == CATEGORY_BUILDING_PRIEST)
+        .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryBuildingPriest)
 }
 
 impl ConversionEffects {
@@ -751,12 +747,12 @@ impl TowerSetup {
             self.stage = match self.stage {
                 TowerStage::Indicator => TowerStage::Swirl(self.effects.indicator(world, self.target)),
                 TowerStage::Swirl(indicator) => {
-                    let current = world.units().get_by_handle(unit).map_or(0, |u| u.complex.mConversionEffect.mValue);
+                    let current = world.units().get_by_handle(unit).map_or(0, |u| u.complex.conversion_effect.value);
                     if let Some(indicator) = indicator.filter(|&id| current != id) {
                         UnitEdit::ConversionEffect(indicator).apply_in(world, unit);
                     }
                     if !temple(world, class)
-                        || world.units().get_by_handle(unit).is_some_and(|u| u.complex.mCloaked != 0)
+                        || world.units().get_by_handle(unit).is_some_and(|u| u.complex.cloaked != 0)
                     {
                         return Break(None);
                     }
@@ -823,7 +819,7 @@ fn finish_conversion(
                 }
                 for (slot, clear) in slots.by_ref() {
                     let Some(u) = world.units().get_by_handle(unit) else { return true };
-                    if let Some(handle) = slot.handle(u.complex.mCloaked, u.complex.mGrowTime) {
+                    if let Some(handle) = slot.handle(u.complex.cloaked, u.complex.grow_time) {
                         world.destroy_effect(crate::world::effects::EffectHandle(handle));
                         pending = Some(clear);
                         return false;
@@ -861,18 +857,18 @@ impl TimerStep {
         let unit = w.units().get(key)?;
         match self {
             Self::Combat(tick) => {
-                let reload = unit.complex.mReloadTimer;
-                let search = unit.complex.mTargetSearchTimer;
+                let reload = unit.complex.reload_timer;
+                let search = unit.complex.target_search_timer;
                 // Both timers are read before either is written.
                 let [reload_left, search_left] =
                     [reload, search].map(|timer| step::countdown(i64::from(timer), i64::from(tick)));
                 if reload_left.is_some() || search_left.is_some() {
                     let c = &mut w.units_mut().get_mut(key)?.complex;
                     if let Some(time) = reload_left {
-                        c.mReloadTimer = time as i32;
+                        c.reload_timer = time as i32;
                     }
                     if let Some(time) = search_left {
-                        c.mTargetSearchTimer = time as i32;
+                        c.target_search_timer = time as i32;
                     }
                 }
                 if capture {
@@ -890,10 +886,10 @@ impl TimerStep {
                 }
             }
             Self::HealSearch(tick) => {
-                let before = unit.complex.mHealSearchTimer;
+                let before = unit.complex.heal_search_timer;
                 let written = step::heal_countdown(before, tick);
                 if let Some(time) = written {
-                    w.units_mut().get_mut(key)?.complex.mHealSearchTimer = time;
+                    w.units_mut().get_mut(key)?.complex.heal_search_timer = time;
                 }
                 if capture {
                     w.unit_notes().step(
@@ -909,25 +905,25 @@ impl TimerStep {
                 }
             }
             Self::Rotting(tick) => {
-                let before = unit.complex.mRottingAwayTime;
+                let before = unit.complex.rotting_away_time;
                 let time = step::rot_countdown(i64::from(before), i64::from(tick)) as i32;
-                w.units_mut().get_mut(key)?.complex.mRottingAwayTime = time;
+                w.units_mut().get_mut(key)?.complex.rotting_away_time = time;
                 if capture {
                     w.unit_notes().step(STEP_KIND_ROTTING, id, &[before as u32, tick as u32, time as u32]);
                 }
                 return Some(time);
             }
             Self::ResourcesRotting(tick) => {
-                let before = unit.complex.mRottingAwayTime;
-                let amount_before = unit.unit.mResourceAmount;
+                let before = unit.complex.rotting_away_time;
+                let amount_before = unit.unit.resource_amount;
                 let (time, amount) = step::resources_rot(i64::from(before), i64::from(amount_before), i64::from(tick));
                 let dest = w.units_mut().get_mut(key)?;
                 if let Some(amount) = amount {
-                    dest.unit.mResourceAmount = amount as i32;
+                    dest.unit.resource_amount = amount as i32;
                 }
-                dest.complex.mRottingAwayTime = time as i32;
+                dest.complex.rotting_away_time = time as i32;
                 if capture {
-                    let after = dest.unit.mResourceAmount;
+                    let after = dest.unit.resource_amount;
                     w.unit_notes().step(
                         STEP_KIND_RESOURCES_ROTTING,
                         id,
@@ -943,7 +939,7 @@ impl TimerStep {
     fn apply(world: &mut crate::World, unit: impl Into<UnitRef>, step: impl FnOnce(i32, f32) -> Self) -> i32 {
         let frame = crate::units::step::UnitStep::for_tick(world, unit);
         // The session clock is published even when no game records are attached.
-        let (ms, seconds) = frame.world.simulation_clock().map(|p| (p.mTickTimeMs, p.mTickTime)).unwrap_or_default();
+        let (ms, seconds) = frame.world.simulation_clock().map(|p| (p.tick_time_ms, p.tick_time)).unwrap_or_default();
         step(ms, seconds).advance(frame).unwrap_or(0)
     }
 }
@@ -969,8 +965,8 @@ pub mod game {
             let epoch = view
                 .as_ref()
                 .and_then(|u| u.player_in(world))
-                .and_then(|p| p.player().objects.mTechnologies)
-                .map(|id| world.tech().tree_fields(id).mCurrentEpoch);
+                .and_then(|p| p.player().objects.technologies)
+                .map(|id| world.tech().tree_fields(id).current_epoch);
             Self { epoch, id: view.map_or(0, |u| u.id()), data: world.data.clone(), assets: world.shared.areas.clone() }
         }
 
@@ -988,8 +984,8 @@ pub mod game {
         fn sound(self, world: &crate::World, unit: Option<UnitHandle>) -> Option<audio::Cue> {
             // Use the stats saved before area conversions. The target itself
             // may no longer exist by the time the priest has spent faith.
-            let link = world.upgrade(self.stats)?.links.mCreationSound?;
-            let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+            let link = world.upgrade(self.stats)?.links.creation_sound?;
+            let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.player));
             let current = crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map(|p| p.key());
             (owner == current || self.old_player == current).then(|| audio::Cue::new(world, link))
         }
@@ -1003,7 +999,7 @@ pub mod game {
         ) -> Option<([f32; 3], RemovalMedia)> {
             let (position, source) = self.map_records(
                 |world| {
-                    if rec::unit_in(world, unit).is_some_and(|u| u.unit.mHitPoints > 0) {
+                    if rec::unit_in(world, unit).is_some_and(|u| u.unit.hit_points > 0) {
                         return None;
                     }
                     Some((crate::units::unit_geom::position_of_in(world, unit), RemovalSource::read(world, unit)))
@@ -1077,7 +1073,7 @@ pub mod game {
                         Some(started) => started,
                         None => {
                             let source = UnitQueries { unit, class: None }.resolve(world);
-                            let power = source.unit().map_or(0, |u| u.complex.mPower);
+                            let power = source.unit().map_or(0, |u| u.complex.power);
                             if power < crate::units::uc_host_fwd::conversion_cost_in(&source).0 {
                                 return Break(None);
                             }
@@ -1197,7 +1193,7 @@ pub mod game {
                     let pc = p.as_ref().and_then(|v| v.class_in(world));
                     let tc = u.as_ref().and_then(|v| v.class_in(world));
                     if let (Some(source), Some(dest)) = (&pc, &tc) {
-                        i.damage = conversion_damage(source.unit_class().fields.mAmmoType, |ammo| {
+                        i.damage = conversion_damage(source.unit_class().fields.ammo_type, |ammo| {
                             world.unit_classes().damage_factor(dest.family() as i32, ammo)
                         });
                     }
@@ -1216,9 +1212,9 @@ pub mod game {
                     let (Some(p), Some(u)) = (p, u) else {
                         return ConversionProgress::Continue(ConversionCheck { units, other, input: i, trace });
                     };
-                    let category = pc.as_ref().map_or(0, |c| c.category() as i64);
+                    let category = pc.as_ref().map(|c| c.category());
                     i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
-                    i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
+                    i.building_priest = i32::from(category == Some(EEUnitCategory::kUnitCategoryBuildingPriest));
                     let (owner, victim) = (p.player_in(world), u.player_in(world));
                     i.adaptation = i32::from(owner.as_ref().is_some_and(|p| has_adaptation(world, p.player())));
                     i.same_player = i32::from(
@@ -1229,33 +1225,33 @@ pub mod game {
                     }
                     if let Some(stats) = p.stats() {
                         let fields = &stats.upgrade().fields;
-                        i.conversion_rate = fields.mConversionRate;
-                        i.converts_priests = i32::from(fields.mConvertsPriests);
-                        i.converts_buildings = i32::from(fields.mConvertsBuildings);
+                        i.conversion_rate = fields.conversion_rate;
+                        i.converts_priests = i32::from(fields.converts_priests);
+                        i.converts_buildings = i32::from(fields.converts_buildings);
                         i.range = stats.range();
                     }
                     let fields = u.complex_fields();
-                    i.target_disabled = i32::from(fields.mIsDisabled);
-                    i.target_protected = i32::from(fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c));
-                    i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.mConversionResistance);
+                    i.target_disabled = i32::from(fields.is_disabled);
+                    i.target_protected = i32::from(fields.is_in_a_spell());
+                    i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.conversion_resistance);
                     i.target_hit_points = u.hit_points() as i32;
                     if let Some(c) = &tc {
                         let ty = c.unit_type() as i64;
                         i.target_town_center = i32::from(ty == UNIT_TYPE_TOWN_CENTER);
                         i.target_settlement = i32::from(ty == UNIT_TYPE_SETTLEMENT);
-                        i.attackable = i32::from(!c.unit_class().fields.mIsFlare);
-                        i.target_cyber = i32::from(c.unit_class().fields.mIsCyber);
+                        i.attackable = i32::from(!c.unit_class().fields.is_flare);
+                        i.target_cyber = i32::from(c.unit_class().fields.is_cyber);
                         let cat = c.category();
-                        i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
-                        i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat as usize));
+                        i.target_land_priest = i32::from(cat == EEUnitCategory::kUnitCategoryLandPriest);
+                        i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat));
                     }
-                    i.same_category = i32::from(category == tc.as_ref().map_or(0, |c| c.category() as i64));
+                    i.same_category = i32::from(category == tc.as_ref().map(|c| c.category()));
                     i.power = p.power() as i32;
                     i.at_copper = i32::from(owner.and_then(|x| x.tech_tree_in(world)).is_some_and(|tree| {
                         world.tech().era(tree.current_epoch() as i32) >= Some(ee_data::era::Era::Copper)
                     }));
-                    i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
-                    i.shielded = i32::from(fields.mAffectingAreaEffects.items.iter().any(|&effect| {
+                    i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.is_cyber));
+                    i.shielded = i32::from(fields.affecting_area_effects.items.iter().any(|&effect| {
                         world.area_effects.affecting_template(effect).0
                             == Some(crate::tech_consts::EEAreaEffectKind::kAreaEffectConversionImmunity)
                     }));

@@ -1,6 +1,6 @@
 //! The wall and gate placements' start and end (`EEUIBuildWall::Initialize` 0x256456, `Terminate` 0x2564a2;
 //! `EEUIBuildGate::ClearGhostUnits` 0x2561c9, `Initialize` 0x2561ff, `Terminate` 0x256245) over their records
-//! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `mState` / `mUnitClass` on) and the
+//! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `state` / `unit_class` on) and the
 //! world's one-statement shims (EEUIBuildWall.cpp, EEUIBuildGate.cpp).
 
 use crate::editor::editor_unit_ffi::UnitEvent;
@@ -87,8 +87,7 @@ pub fn ee_screens_gate_clear_ghosts(
 ) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
     crate::ui_host::ui14a_direct::pl_gate_unhighlight(owner, player, wall_type, sim_world);
-    let _ghosts = owner.ghost_section.lock();
-    crate::gamecpp::world::clear_ghosts(owner, sim_world);
+    ee_sim::app::ghosts::clear_in(sim_world);
 }
 
 pub fn ee_screens_gate_initialize(

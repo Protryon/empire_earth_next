@@ -2,13 +2,15 @@ use super::*;
 use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 /// What a goal's step was called with: the kind, the unit, its goal and the target.
 pub(in crate::combat) type StepCall = (CombatGoal, Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>);
 /// What a goal's condition was called with: the kind, the unit, the event, the target and the goal.
-pub(in crate::combat) type ConditionCall = (CombatGoal, Option<UnitHandle>, u32, Option<UnitHandle>, Option<GoalId>);
+pub(in crate::combat) type ConditionCall =
+    (CombatGoal, Option<UnitHandle>, EEUnitTriggerID, Option<UnitHandle>, Option<GoalId>);
 
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
@@ -41,7 +43,7 @@ impl GoalHost for Log {
         &mut self,
         kind: CombatGoal,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -127,11 +129,11 @@ fn the_ground_goal_through_the_dispatch() {
     let unit = h.session().update(|world| {
         let shooter = crate::ids::ClassId::new(0);
         let mut class = crate::world::UnitClass::new();
-        class.links.mProjectileClass = Some(projectile);
+        class.links.projectile_class = Some(projectile);
         world.unit_classes_mut().insert(shooter, class);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(shooter);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(shooter);
         world.units_mut().insert(u, false).1
     });
     for result in [false, true] {
@@ -146,7 +148,7 @@ fn the_ground_goal_through_the_dispatch() {
                     GoalAction::Suits,
                     GOAL_ATTACK_GROUND,
                     goal,
-                    GoalArgs::Unit(UnitHandle::from_u64(unit)),
+                    GoalArgs::Unit(Some(unit)),
                     &mut h,
                     &mut q,
                     sim_world
@@ -156,11 +158,7 @@ fn the_ground_goal_through_the_dispatch() {
         );
         assert_eq!(
             h.capture,
-            Some((
-                UnitHandle::from_u64(unit),
-                None,
-                GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result, point: bits_of(p) }
-            ))
+            Some((Some(unit), None, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result, point: bits_of(p) }))
         );
     }
     // the clone: a new goal object of the kind with the base goal's flag, the same target
@@ -252,7 +250,7 @@ fn the_attack_goal_through_the_dispatch() {
                 GoalAction::Evaluate,
                 GOAL_ATTACK_UNIT,
                 goal,
-                GoalArgs::Event(Some(UnitHandle::fixture(0x66)), 2013),
+                GoalArgs::Event(Some(UnitHandle::fixture(0x66)), EEUnitTriggerID::kTriggerUnitInWeaponRange),
                 &mut h,
                 &mut p,
                 sim_world
@@ -262,7 +260,13 @@ fn the_attack_goal_through_the_dispatch() {
     );
     assert_eq!(
         h.condition,
-        Some((CombatGoal::AttackUnit, UnitHandle::from_raw(0x66), 2013, UnitHandle::from_raw(0x77), goal))
+        Some((
+            CombatGoal::AttackUnit,
+            UnitHandle::from_raw(0x66),
+            EEUnitTriggerID::kTriggerUnitInWeaponRange,
+            UnitHandle::from_raw(0x77),
+            goal
+        ))
     );
     // the debug line
     h.id = 0x0300_0042;
@@ -287,7 +291,7 @@ fn the_attack_goal_through_the_dispatch() {
 
 #[test]
 fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
-    let table = EeCombatGoalTable::default();
+    let table = crate::units::rust_goal::EeUnitsGoalHost::default();
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut host = TableHost(&table, &owner);
     assert_eq!(host.text_id(UnitHandle::from_raw(0x100), &crate::World::new()), 0);
@@ -297,7 +301,7 @@ fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
 #[test]
 fn combat_callbacks_keep_the_unit_goal_session() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
-    let table = EeCombatGoalTable::default();
+    let table = crate::units::rust_goal::EeUnitsGoalHost::default();
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let host = TableHost(&table, owner);
     let unit_host = host.unit_host();

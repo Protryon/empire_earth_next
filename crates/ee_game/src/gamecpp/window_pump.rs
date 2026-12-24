@@ -33,30 +33,12 @@ fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
     if !world_cell.can_pump_events() {
         return false;
     }
-    struct Relock<'a>(Option<&'a ee_base::ts::ReentrantMutex>, u32);
-    impl Drop for Relock<'_> {
-        fn drop(&mut self) {
-            let Some(section) = self.0.filter(|_| self.1 != 0) else { return };
-            // A shutdown callback can unregister the thread while its object is kept: relock only the
-            // registered thread's message lock.
-            let Some(current) = ee_base::ts::SCHEDULER.current() else { return };
-            if std::ptr::eq(section, current.message_lock()) {
-                section.reenter(self.1);
-            }
-        }
-    }
-    // Keep the registered thread alive across callbacks. Temporarily release
-    // its message lock so the pump can acquire the world outside that lock.
-    let thread = ee_base::ts::SCHEDULER.current();
-    let section = thread.as_ref().map(|t| t.message_lock());
-    let depth = section.map_or(0, ee_base::ts::ReentrantMutex::leave_all);
-    let _relock = Relock(section, depth);
     // A lobby event can start the local host. Deliver its input after command
-    // drops the world writer, before reacquiring the thread message lock.
+    // drops the world writer.
     super::net::before_local_delivery(|| {
         world_cell.command(|sim_world| {
             let handled = pump_one(sim_world, world_cell);
-            crate::fixture::lobby::publish_services();
+            crate::fixture::lobby::publish_services(sim_world);
             handled
         })
     })
@@ -101,7 +83,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
 /// Install the game thread's input pump after startup.
 #[cfg(not(test))]
 pub fn install(world_cell: &'static crate::sim_world::WorldCell) {
-    ee_base::ts::set_event_pump(Some(std::sync::Arc::new(move || pump(world_cell))));
+    ee_base::ts::set_event_pump(Some(std::rc::Rc::new(move || pump(world_cell))));
 }
 
 /// The tests' set-up: no window.

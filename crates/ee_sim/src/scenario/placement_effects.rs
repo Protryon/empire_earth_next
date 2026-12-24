@@ -5,6 +5,7 @@ use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::fields::EeScenarioObjectFields;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
@@ -47,9 +48,9 @@ struct AreaFilter {
 impl AreaFilter {
     fn replace(self, object: &mut EeScenarioObjectFields) -> Self {
         Self {
-            check: std::mem::replace(&mut object.mInAreaCheck, self.check),
-            area: std::mem::replace(&mut object.mArea, self.area),
-            near: std::mem::replace(&mut object.mNearCheck, self.near),
+            check: std::mem::replace(&mut object.in_area_check, self.check),
+            area: std::mem::replace(&mut object.area, self.area),
+            near: std::mem::replace(&mut object.near_check, self.near),
         }
     }
 }
@@ -84,9 +85,11 @@ fn set_tile_position(
     }
 }
 
-fn placement_action(category: u32, flight_time: i64, home_base: impl FnOnce() -> bool) -> i64 {
+fn placement_action(category: EEUnitCategory, flight_time: i64, home_base: impl FnOnce() -> bool) -> i64 {
     // Airplanes and planet spaceships with fuel or a base circle instead of idling.
-    if matches!(category, 3 | 0x22) && (flight_time != 0 || home_base()) {
+    if matches!(category, EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship)
+        && (flight_time != 0 || home_base())
+    {
         1008
     } else {
         5000
@@ -101,19 +104,18 @@ fn begin_placement(
     s: &mut super::run_state::EeScenarioRunState,
     off_map: bool,
 ) -> (bool, bool) {
-    use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
     let unit = crate::world::UnitView::from_world_handle(world, handle);
     let class = unit.and_then(|u| u.class_in(world)).map(|k| &k.unit_class().fields);
     let complex = unit.and_then(|u| u.complex_unit_in(world));
     if let Some(cx) = complex {
-        s.mTransformation.m = cx.transform_in(world);
+        s.transformation.m = cx.transform_in(world);
     }
     if off_map {
-        let p = complex.map(|c| c.complex_fields().mU0DC).unwrap_or_default();
-        s.mTransformation.m[0][3] = p.x;
-        s.mTransformation.m[1][3] = p.y;
+        let p = complex.map(|c| c.complex_fields().u0dc).unwrap_or_default();
+        s.transformation.m[0][3] = p.x;
+        s.transformation.m[1][3] = p.y;
     } else {
-        let point = s.mPlace;
+        let point = s.place;
         let terrain = if point.x == -10000.0 {
             None
         } else {
@@ -122,10 +124,10 @@ fn begin_placement(
                 .and_then(|map| map.tile(i64::from(point.x as i32), i64::from(point.y as i32)))
                 .map(crate::world::Tile::height)
         };
-        let air = class.is_some_and(|k| k.mDomains & kMovementAir as u8 != 0);
-        set_tile_position(&mut s.mTransformation, point, terrain, air, || class.map_or(0., |k| k.mCruiseAltitude));
+        let air = class.is_some_and(|k| k.domains.has(Domains::AIR));
+        set_tile_position(&mut s.transformation, point, terrain, air, || class.map_or(0., |k| k.cruise_altitude));
     }
-    class.map_or((false, false), |k| (k.mPitchesWithTerrain, k.mRollsWithTerrain))
+    class.map_or((false, false), |k| (k.pitches_with_terrain, k.rolls_with_terrain))
 }
 
 fn set_initial_power(w: &mut crate::World, unit: impl UnitHandleKey) {
@@ -136,14 +138,14 @@ fn set_initial_power(w: &mut crate::World, unit: impl UnitHandleKey) {
     let Some((_, cid)) = views::complex_of_id_in(w, uid) else {
         return;
     };
-    if !w.units().get(uid).is_some_and(|unit| unit.rts.mTileNode.is_some()) {
+    if !w.units().get(uid).is_some_and(|unit| unit.rts.tile_node.is_some()) {
         return;
     }
-    let power = |id| w.units().get(id)?.unit.mStats.and_then(|h| w.upgrade(h)).map(|stats| stats.fields.mPower);
+    let power = |id| w.units().get(id)?.unit.stats.and_then(|h| w.upgrade(h)).map(|stats| stats.fields.power);
     if power(cid).is_some_and(|v| v > 0) {
         if let Some(value) = power(uid) {
             if let Some(u) = w.units_mut().get_mut(cid) {
-                u.complex.mPower = value;
+                u.complex.power = value;
             }
         }
     }
@@ -159,11 +161,10 @@ struct Aircraft {
 /// its counters together, leaving aircraft power until after the transform.
 fn initialize_created(w: &mut crate::World, unit: impl UnitHandleKey) -> Option<Aircraft> {
     use super::world_views as views;
-    use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
     let uid = views::unit_id_in(w, unit)?;
     let u = w.units().get(uid)?;
-    let class = u.unit.mUnitClass.and_then(|id| w.class(id));
-    if class.is_none_or(|k| k.fields.mDomains & kMovementAir as u8 == 0) {
+    let class = u.unit.unit_class.and_then(|id| w.class(id));
+    if class.is_none_or(|k| !k.fields.domains.has(Domains::AIR)) {
         set_initial_power(w, unit);
         return None;
     }
@@ -171,14 +172,14 @@ fn initialize_created(w: &mut crate::World, unit: impl UnitHandleKey) -> Option<
     let Some((handle, cid)) = views::complex_of_id_in(w, uid) else {
         return Some(Aircraft { size, transform: None, handle: None });
     };
-    let fuel = u.unit.mStats.and_then(|h| w.upgrade(h)).map(|stats| stats.fields.mFlightTime);
-    let ammo = class.map(|k| k.fields.mAmmunition as u32);
+    let fuel = u.unit.stats.and_then(|h| w.upgrade(h)).map(|stats| stats.fields.flight_time);
+    let ammo = class.map(|k| k.fields.ammunition as u32);
     if let Some(complex) = w.units_mut().get_mut(cid) {
         if let Some(value) = fuel {
-            complex.complex.mFlightTime = value;
+            complex.complex.flight_time = value;
         }
         if let Some(value) = ammo {
-            complex.complex.mAmmunition = value;
+            complex.complex.ammunition = value;
         }
     }
     Some(Aircraft { size, transform: views::unit_transform(w, unit), handle: Some(handle) })
@@ -206,7 +207,7 @@ impl UnitMutation for Creation {
         match self {
             Creation::New => {
                 let uid = views::unit_id_in(world, unit)?;
-                if world.units().get(uid)?.rts.mTileNode.is_some() {
+                if world.units().get(uid)?.rts.tile_node.is_some() {
                     let complex = views::complex_of_id_in(world, uid).map(|(handle, _)| handle);
                     return Some(Preparation::FinishBuilding(complex));
                 }
@@ -266,7 +267,7 @@ impl<'a> CreationView<'a> {
         match copy_from {
             Some(index) => {
                 let object = world.scenario().element(search.object).and_then(|e| e.as_object()).expect("live object");
-                let id = object.mUnits.items[index as usize];
+                let id = object.units.items[index as usize];
                 let handle = crate::units::uu_cases::scenario_unit_in(world, id);
                 crate::world::UnitView::from_world_handle(world, handle)
                     .and_then(|u| u.class_in(world))
@@ -279,7 +280,7 @@ impl<'a> CreationView<'a> {
     pub(super) fn is_wall(&self, owner: PlayerHandle, class: Option<UnitClassHandle>) -> bool {
         use crate::units::player::PlayerQuery;
         let world = self.0;
-        let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
+        let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.technology);
         crate::tech::nodes::PlayerTechnology(tech)
             .read(world, Some(owner))
             .and_then(|n| world.tech().node_data(n))
@@ -296,19 +297,19 @@ impl<'a> CreationView<'a> {
         let world = self.0;
         if let Some(o) = object
             .and_then(|id| world.scenario().element(id)?.as_object())
-            .map(|o| &o.mFields)
-            .filter(|o| o.mHasAttributeCheck != 0)
+            .map(|o| &o.fields)
+            .filter(|o| o.has_attribute_check != 0)
         {
             return Err(PendingChange {
                 target: super::unit_change::UnitIdentity::read(world, unit),
                 change: super::effect_types::AttributeChange {
-                    attribute: o.mAttribute,
-                    percent: o.mIsAttributePercent,
-                    amount: o.mAttributeMin as i32,
+                    attribute: o.attribute,
+                    percent: o.is_attribute_percent,
+                    amount: o.attribute_min as i32,
                     mode: super::kinds::AmountMode::EXACTLY_OF_UNIT,
                 },
-                maximum: o.mAttributeMax,
-                random: o.mHasAttributeCheck == 2,
+                maximum: o.attribute_max,
+                random: o.has_attribute_check == 2,
             });
         }
         Ok(self.created_unit(unit))
@@ -317,9 +318,9 @@ impl<'a> CreationView<'a> {
     fn created_unit(&self, unit: Option<UnitHandle>) -> CreatedUnit {
         let world = self.0;
         let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
-        let sound = u.unit.mStats.and_then(|h| world.upgrade(h)).and_then(|up| up.links.mCreationSound);
-        let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
-        CreatedUnit { id: u.rts.mUnitID, sound, owner }
+        let sound = u.unit.stats.and_then(|h| world.upgrade(h)).and_then(|up| up.links.creation_sound);
+        let owner = u.rts.player.and_then(|id| world.player(id)).map(|p| p.rts.player_id);
+        CreatedUnit { id: u.rts.unit_id, sound, owner }
     }
 }
 
@@ -340,20 +341,20 @@ fn prepare_area(
 ) -> Option<AreaPlacement> {
     use super::lists::ScenarioElementKind;
     let store = world.scenario();
-    let effect = store.element(effect)?.as_effect()?.mFields;
+    let effect = store.element(effect)?.as_effect()?.fields;
     let lists = super::store::ScenarioLists::new(store, manager);
-    let object = *lists.list(ScenarioElementKind::Objects).get(effect.mObject as usize)?;
-    let area = effect.mTaskArea;
-    let off_map = lists.area(area as usize).is_some_and(|area| area.mFields.is_off_map());
+    let object = *lists.list(ScenarioElementKind::Objects).get(effect.object as usize)?;
+    let area = effect.task_area;
+    let off_map = lists.area(area as usize).is_some_and(|area| area.fields.is_off_map());
     let search_kind = (!off_map).then(|| {
         world
             .units()
             .get_by_handle(handle)
-            .and_then(|u| world.class(u.unit.mUnitClass?))
-            .map_or(0, |class| class.fields.mUnitType)
+            .and_then(|u| world.class(u.unit.unit_class?))
+            .map_or(0, |class| class.fields.unit_type)
     });
     let filter = AreaFilter { check: 1, area, near: 0 };
-    let saved = filter.replace(&mut world.scenario_mut().element_mut(object)?.as_object_mut()?.mFields);
+    let saved = filter.replace(&mut world.scenario_mut().element_mut(object)?.as_object_mut()?.fields);
     Some(AreaPlacement { object, area, saved, search_kind })
 }
 
@@ -385,15 +386,16 @@ impl Departure {
                 let building = world
                     .units()
                     .get_by_handle(complex)
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .is_some_and(|k| k.fields.mIsLandBuildingClass);
+                    .and_then(|u| world.class(u.unit.unit_class?))
+                    .is_some_and(|k| k.fields.is_land_building_class);
                 if let Some(unit) = world.units_mut().get_by_handle_mut(complex) {
-                    state.mTransformation = unit.physical_model.location;
-                    let m = &state.mTransformation.m;
+                    state.transformation = unit.physical_model.location;
+                    let m = &state.transformation.m;
                     if building {
-                        unit.complex.mLastMapPosition = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
+                        unit.complex.last_map_position =
+                            ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
                     }
-                    let pos = &mut unit.complex.mU0DC;
+                    let pos = &mut unit.complex.u0dc;
                     if pos.x != m[0][3] || pos.y != m[1][3] {
                         pos.x = m[0][3];
                         pos.y = m[1][3];
@@ -402,13 +404,13 @@ impl Departure {
                 !building
             }
             Self::OffMap => {
-                let player = world.units().get_by_handle(complex).and_then(|u| u.rts.mPlayer);
+                let player = world.units().get_by_handle(complex).and_then(|u| u.rts.player);
                 if let Some(info) = player
                     .and_then(|p| world.player_mut(p))
                     .and_then(|p| p.lists.as_deref_mut())
                     .and_then(|l| l.off_map_find(complex?))
                 {
-                    info.mReason = 2;
+                    info.reason = 2;
                 }
                 false
             }
@@ -463,19 +465,19 @@ fn destination(
     use crate::units::rec::MapSource;
     use ee_base::math::transform::RotationOrder;
     let (pitch, roll) = begin_placement(world, handle, state, off_map);
-    if state.mTransformation.m[0][3] == -10000.0 {
+    if state.transformation.m[0][3] == -10000.0 {
         return None;
     }
     state.reset_ground();
     let tilt = |axis| {
-        let (result, recording) = sample_tilt(world, MapSource::Active(None), &state.mGround, axis);
-        record_tilt(recording, result, &state.mGround, axis)
+        let (result, recording) = sample_tilt(world, MapSource::Active(None), &state.ground, axis);
+        record_tilt(recording, result, &state.ground, axis)
     };
     if pitch {
-        state.mPitch = tilt(SlopeAxis::Pitch);
+        state.pitch = tilt(SlopeAxis::Pitch);
     }
     if roll {
-        state.mRoll = tilt(SlopeAxis::Roll);
+        state.roll = tilt(SlopeAxis::Roll);
     }
     let complex = crate::units::rec::complex_of(world, handle);
     let Some(unit) = world.units().get_by_handle(complex) else {
@@ -483,9 +485,9 @@ fn destination(
     };
     let t = &unit.physical_model.location;
     let yaw = um_arctan2(t.m[1][0], t.m[0][0]);
-    state.mTransformation.set_orientation(RotationOrder::Ypr, yaw, state.mPitch, state.mRoll);
-    Some(match unit.complex.mContainer {
-        Some(container) => Destination::Unload { container: world.units().key_of(container), id: unit.rts.mUnitID },
+    state.transformation.set_orientation(RotationOrder::Ypr, yaw, state.pitch, state.roll);
+    Some(match unit.complex.container {
+        Some(container) => Destination::Unload { container: world.units().key_of(container), id: unit.rts.unit_id },
         None => Destination::SetTransform(complex),
     })
 }
@@ -502,11 +504,11 @@ fn finish_move(
         .map_or(0, |k| k.tile_size() as i32);
     if size > 1 {
         let offset = size as f32 * 0.5;
-        state.mTransformation.m[0][3] += offset;
-        state.mTransformation.m[1][3] += offset;
-        if let Some(id) = world.units().get_by_handle(handle).and_then(|u| u.unit.mComplexUnit) {
+        state.transformation.m[0][3] += offset;
+        state.transformation.m[1][3] += offset;
+        if let Some(id) = world.units().get_by_handle(handle).and_then(|u| u.unit.complex_unit) {
             if let Some(unit) = world.units_mut().get_mut(id) {
-                unit.physical_model.location = state.mTransformation;
+                unit.physical_model.location = state.transformation;
             }
         }
     }
@@ -516,7 +518,7 @@ fn finish_move(
     let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return (None, 5000) };
     let Some(complex) = unit.complex_unit_in(world) else { return (None, 5000) };
     let action = unit.class_in(world).map_or(5000, |k| {
-        placement_action(k.category() as u32, complex.complex_fields().mFlightTime as i64, || {
+        placement_action(k.category(), complex.complex_fields().flight_time as i64, || {
             complex.home_base_id().is_some_and(|id| world.units().contains(id))
         })
     });
@@ -526,7 +528,7 @@ fn finish_move(
 impl AreaPlacement {
     fn restore(self, world: &mut crate::World) {
         if let Some(o) = world.scenario_mut().element_mut(self.object).and_then(|e| e.as_object_mut()) {
-            self.saved.replace(&mut o.mFields);
+            self.saved.replace(&mut o.fields);
         }
     }
 }
@@ -616,7 +618,7 @@ impl PlacementPhase {
         };
         let off_map = super::store::ScenarioLists::new(world.scenario(), manager)
             .area(area.area as usize)
-            .is_some_and(|a| a.mFields.is_off_map());
+            .is_some_and(|a| a.fields.is_off_map());
         if let Some(target) = destination(world, handle, state, off_map) {
             Some(PlacementAction::Move(area, target))
         } else {
@@ -665,7 +667,7 @@ mod live {
             entry::create_units(self.scene, self.ctx.effect().expect("Create Units effect"), sim_world);
         }
         fn set_area_location(&mut self, (x, y): (f32, f32)) {
-            self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
+            self.ctx.run_state_mut().expect("effect run").place = Ge2DPoint { x, y };
         }
         fn assign_area(&mut self, id: u32, unset: bool, sim_world: &mut crate::World) -> bool {
             let run = self.ctx.run_mut().expect("effect run");
@@ -701,7 +703,7 @@ mod live {
                         PlacementPhase::Depart(next)
                     }
                     PlacementAction::Find(area, kind, search) => {
-                        if entry::find_placement(scene, search, kind, &mut state.mPlace, sim_world) {
+                        if entry::find_placement(scene, search, kind, &mut state.place, sim_world) {
                             PlacementPhase::Found(area)
                         } else {
                             PlacementPhase::Restore(area)
@@ -714,14 +716,14 @@ mod live {
                                     scene.owner(),
                                     container,
                                     i64::from(id),
-                                    &state.mTransformation.m,
+                                    &state.transformation.m,
                                     sim_world,
                                 );
                             }
                             Destination::SetTransform(unit) => units::u12a_small::set_transformation(
                                 &mut units::cu_body::game::Game::for_owner(scene.owner()),
                                 unit,
-                                &state.mTransformation.m,
+                                &state.transformation.m,
                                 true,
                                 sim_world,
                             ),
@@ -762,7 +764,7 @@ mod live {
         owner: PlayerHandle,
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        let point = &mut run.state.mCreateLocation;
+        let point = &mut run.state.create_location;
         point.x += 0.5;
         point.y += 0.5;
         units::uu_ffi::plan_wall_in(
@@ -903,7 +905,7 @@ mod live {
                 }
                 SpawnAction::Search(request, class, search) => {
                     let kind = request.unit_type;
-                    if entry::find_placement(scene, search, kind as u32, &mut run.state.mCreateLocation, sim_world) {
+                    if entry::find_placement(scene, search, kind as u32, &mut run.state.create_location, sim_world) {
                         Spawn::Place(request, class)
                     } else if batch {
                         Spawn::Plan
@@ -915,7 +917,7 @@ mod live {
                     let unit = if let Some(owner) = wall {
                         create_wall(scene, run, class, owner, sim_world)
                     } else {
-                        let point = &run.state.mCreateLocation;
+                        let point = &run.state.create_location;
                         units::uck_dispatch::game::create_unit(
                             scene.owner(),
                             class,
@@ -934,15 +936,15 @@ mod live {
                 }
                 SpawnAction::Prepare(request, unit, Preparation::Orient(Aircraft { size, transform, handle })) => {
                     let s = &mut run.state;
-                    let heading = heading_to_center(size, s.mCreateLocation);
+                    let heading = heading_to_center(size, s.create_location);
                     if let Some(t) = transform {
-                        s.mCreateTransform = t;
+                        s.create_transform = t;
                     }
-                    s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
+                    s.create_transform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
                     units::u12a_small::game::set_transformation_of(
                         scene.owner(),
                         handle,
-                        &s.mCreateTransform.m,
+                        &s.create_transform.m,
                         true,
                         sim_world,
                     );
@@ -998,30 +1000,30 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn airport(world: &mut crate::World) -> (u64, crate::ids::AtcId) {
+    fn airport(world: &mut crate::World) -> (UnitHandle, crate::ids::AtcId) {
         use crate::world::{Player, Unit, UnitClass};
         let class = crate::ids::ClassId::new(0);
         let mut fields = UnitClass::new();
-        fields.fields.mAirTrafficType = 1;
-        fields.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
-        fields.fields.mUnitType = 17;
-        fields.fields.mTileSize = 4;
-        fields.fields.mTransportCapacity = 11;
-        fields.fields.mIsLandBuildingClass = false;
+        fields.fields.air_traffic_type = 1;
+        fields.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
+        fields.fields.unit_type = 17;
+        fields.fields.tile_size = 4;
+        fields.fields.transport_capacity = 11;
+        fields.fields.is_land_building_class = false;
         world.unit_classes_mut().insert(class, fields);
         let control = world.atcs_mut().insert(Default::default());
         let mut player = Box::new(Player::new());
         let slot = crate::ids::PlayerId::new(1).unwrap();
-        player.objects.mAirTraffic[0] = Some(control);
+        player.objects.air_traffic[0] = Some(control);
         player.lists = Some(Box::default());
         world.set_player(slot, player);
         let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(id).unwrap();
-        unit.rts.mUnitID = 27;
-        unit.rts.mPlayer = Some(slot);
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mComplexUnit = Some(id);
+        unit.rts.unit_id = 27;
+        unit.rts.player = Some(slot);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class);
+        unit.unit.complex_unit = Some(id);
         unit.physical_model.location = GeTransformation::IDENTITY;
         unit.physical_model.location.m[0][3] = 8.;
         unit.physical_model.location.m[1][3] = 9.;
@@ -1033,7 +1035,7 @@ mod tests {
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let (handle, control) = airport(world);
-            let old = Airport::resolve(world, UnitHandle::from_u64(handle).unwrap()).unwrap();
+            let old = Airport::resolve(world, handle).unwrap();
             world.units_mut().remove_by_handle(handle).unwrap();
             world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             old.register(world);
@@ -1050,28 +1052,22 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         let mut stage = Departure::Begin;
         let mut removed = Vec::new();
-        while let Some(step) = owner.update(|world| {
-            PlacementPhase::Depart(stage).advance(world, None, UnitHandle::from_u64(handle), &mut state)
-        }) {
+        while let Some(step) =
+            owner.update(|world| PlacementPhase::Depart(stage).advance(world, None, Some(handle), &mut state))
+        {
             let PlacementAction::Depart(action) = step else { panic!("expected airport departure") };
             let Some(next) = owner.update(|world| {
                 action.resume(
                     world,
                     |airport, _| removed.push(airport.control),
                     |unit, world| {
-                        assert_eq!(unit, UnitHandle::from_u64(handle));
+                        assert_eq!(unit, Some(handle));
                         {
                             let u = world.units().get_by_handle(unit).unwrap();
-                            assert_eq!((u.complex.mU0DC.x, u.complex.mU0DC.y), (8., 9.));
+                            assert_eq!((u.complex.u0dc.x, u.complex.u0dc.y), (8., 9.));
                             let p = world.player_mut(slot).unwrap();
-                            p.objects.mAirTraffic[0] = Some(second);
-                            p.lists.as_mut().unwrap().off_map_add(
-                                &mut Vec::new(),
-                                UnitHandle::from_u64(handle).unwrap(),
-                                8,
-                                9,
-                                0,
-                            );
+                            p.objects.air_traffic[0] = Some(second);
+                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, 8, 9, 0);
                         }
                     },
                 )
@@ -1083,12 +1079,12 @@ mod tests {
         assert_eq!(removed, [first, second]);
         owner.update(|world| {
             let p = world.player(slot).unwrap();
-            assert_eq!(p.lists.as_ref().unwrap().off_map[0].mReason, 2);
-            world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap().fields.mIsLandBuildingClass = true;
-            let action = Departure::Begin.advance(world, UnitHandle::from_u64(handle), &mut state).unwrap();
+            assert_eq!(p.lists.as_ref().unwrap().off_map[0].reason, 2);
+            world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap().fields.is_land_building_class = true;
+            let action = Departure::Begin.advance(world, Some(handle), &mut state).unwrap();
             assert!(matches!(action, DepartureAction::Remove(_, false)));
             let u = world.units().get_by_handle(handle).unwrap();
-            assert_eq!((u.complex.mLastMapPosition.x, u.complex.mLastMapPosition.y), (8., 9.));
+            assert_eq!((u.complex.last_map_position.x, u.complex.last_map_position.y), (8., 9.));
         });
     }
 
@@ -1110,61 +1106,58 @@ mod tests {
             let object = lists.list(Objects)[0];
             let effect = lists.list(Effects)[0];
             let area = lists.list(Areas)[0];
-            store.element_mut(area).unwrap().as_area_mut().unwrap().mFields.set_anchor(1, 1);
-            let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
-            fields.mTaskArea = 0;
-            fields.mObject = 0;
-            store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mArea = 19;
+            store.element_mut(area).unwrap().as_area_mut().unwrap().fields.set_anchor(1, 1);
+            let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
+            fields.task_area = 0;
+            fields.object = 0;
+            store.element_mut(object).unwrap().as_object_mut().unwrap().fields.area = 19;
             (handle, control, manager, object, effect, world.shared.recording.clone())
         });
         let mut state = EeScenarioRunState::default();
         let step = |phase: PlacementPhase, state: &mut EeScenarioRunState| {
-            owner.update(|world| phase.advance(world, Some(manager), UnitHandle::from_u64(handle), state))
+            owner.update(|world| phase.advance(world, Some(manager), Some(handle), state))
         };
         let assign =
             PlacementStep { installed: false, phase: PlacementPhase::Assign(None), state: &mut state, header: None };
-        assert!(matches!(
-            owner.scene().edit_unit(UnitHandle::from_u64(handle), assign, sim_world),
-            Some(PlacementAction::JoinGroup)
-        ));
+        assert!(matches!(owner.scene().edit_unit(Some(handle), assign, sim_world), Some(PlacementAction::JoinGroup)));
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
         };
         assert_eq!(kind, 17);
         assert_eq!(search.object, object);
-        assert_eq!(search.fields.mArea, 0);
-        state.mPlace = Ge2DPoint { x: 3., y: 3. };
+        assert_eq!(search.fields.area, 0);
+        state.place = Ge2DPoint { x: 3., y: 3. };
         owner.update(|world| {
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
-            class.fields.mPitchesWithTerrain = true;
-            class.fields.mRollsWithTerrain = true;
+            class.fields.pitches_with_terrain = true;
+            class.fields.rolls_with_terrain = true;
         });
         let mut result = None;
         let bytes = recorded_on("placement terrain", recording, |_| {
             result = step(PlacementPhase::Found(area), &mut state);
         });
         let Some(PlacementAction::Move(area, target)) = result else { panic!("move") };
-        assert_eq!(target, Destination::SetTransform(UnitHandle::from_u64(handle)));
+        assert_eq!(target, Destination::SetTransform(Some(handle)));
         let slope_record = |axis: u32, result: f32| {
             let data: Vec<_> = std::iter::once(axis)
-                .chain(state.mGround.m.into_iter().flatten().map(f32::to_bits))
+                .chain(state.ground.m.into_iter().flatten().map(f32::to_bits))
                 .chain([result.to_bits()])
                 .flat_map(u32::to_le_bytes)
                 .collect();
             record_bytes(u32::from_le_bytes(*b"MAPP"), &data)
         };
-        assert_eq!(bytes, [slope_record(0, state.mPitch), slope_record(1, state.mRoll)].concat());
+        assert_eq!(bytes, [slope_record(0, state.pitch), slope_record(1, state.roll)].concat());
         let Some(PlacementAction::Start(area, unit, command)) = step(PlacementPhase::Moved(area), &mut state) else {
             panic!("start")
         };
-        assert_eq!((unit, command), (UnitHandle::from_u64(handle), 5000));
+        assert_eq!((unit, command), (Some(handle), 5000));
         owner.update(|world| {
             let atc = world.atcs().get(control).unwrap();
             assert_eq!((atc.slot_count(), atc.max_cargo), (1, 11));
             let u = world.units_mut().get_by_handle_mut(handle).unwrap();
             let m = &u.physical_model.location.m;
             assert_eq!((m[0][3], m[1][3]), (5.5, 5.5));
-            u.unit.mUnitClass = None;
+            u.unit.unit_class = None;
         });
         let Some(PlacementAction::Notify(area, change)) = step(PlacementPhase::Started(area), &mut state) else {
             panic!("notify")
@@ -1172,26 +1165,26 @@ mod tests {
         owner.update(|world| {
             assert_eq!(change, crate::units::uck_kinds::ActionChange::for_unit(world, handle));
             let object = world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap();
-            assert_eq!(object.mFields.mArea, 0);
-            object.mFields.mMinCount = 81;
+            assert_eq!(object.fields.area, 0);
+            object.fields.min_count = 81;
         });
         assert!(step(PlacementPhase::Restore(area), &mut state).is_none());
         owner.update(|world| {
             let object = world.scenario().element(object).unwrap().as_object().unwrap();
-            assert_eq!((object.mFields.mArea, object.mFields.mMinCount), (19, 81));
+            assert_eq!((object.fields.area, object.fields.min_count), (19, 81));
             world.scenario_mut().remove_manager(manager);
         });
     }
 
     #[test]
     fn area_placement_restores_filters_and_preserves_other_edits() {
-        let mut o = EeScenarioObjectFields { mInAreaCheck: 5, mArea: u32::MAX, mNearCheck: 7, ..Default::default() };
+        let mut o = EeScenarioObjectFields { in_area_check: 5, area: u32::MAX, near_check: 7, ..Default::default() };
         let saved = AreaFilter { check: 1, area: 6, near: 0 }.replace(&mut o);
-        assert_eq!((o.mInAreaCheck, o.mArea, o.mNearCheck), (1, 6, 0));
-        o.mMinCount = 42;
+        assert_eq!((o.in_area_check, o.area, o.near_check), (1, 6, 0));
+        o.min_count = 42;
         saved.replace(&mut o);
-        assert_eq!((o.mInAreaCheck, o.mArea, o.mNearCheck), (5, u32::MAX, 7));
-        assert_eq!(o.mMinCount, 42);
+        assert_eq!((o.in_area_check, o.area, o.near_check), (5, u32::MAX, 7));
+        assert_eq!(o.min_count, 42);
     }
 
     #[test]
@@ -1204,11 +1197,11 @@ mod tests {
             super::super::lists::reset(store, manager, Some(manager));
             let object = store.manager(manager).unwrap().lists.list(Objects)[0];
             let effect = store.manager(manager).unwrap().lists.list(Effects)[0];
-            let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
-            fields.mObject = 0;
-            fields.mTaskArea = 0;
-            store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mArea = 17;
-            let placement = prepare_area(world, Some(manager), effect, 99u64).unwrap();
+            let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
+            fields.object = 0;
+            fields.task_area = 0;
+            store.element_mut(object).unwrap().as_object_mut().unwrap().fields.area = 17;
+            let placement = prepare_area(world, Some(manager), effect, UnitHandle::fixture(99)).unwrap();
             (manager, object, placement)
         });
         assert_eq!(placement.object, object);
@@ -1216,10 +1209,10 @@ mod tests {
         assert!(placement.search_kind.is_none());
         owner.update(|world| {
             let store = world.scenario_mut();
-            let f = &mut store.element_mut(object).unwrap().as_object_mut().unwrap().mFields;
-            assert_eq!((f.mArea, f.mInAreaCheck, f.mNearCheck), (0, 1, 0));
+            let f = &mut store.element_mut(object).unwrap().as_object_mut().unwrap().fields;
+            assert_eq!((f.area, f.in_area_check, f.near_check), (0, 1, 0));
             placement.saved.replace(f);
-            assert_eq!(f.mArea, 17);
+            assert_eq!(f.area, 17);
             store.remove_manager(manager);
         });
     }
@@ -1228,51 +1221,52 @@ mod tests {
     fn creation_rechecks_class_after_completion_and_identity_after_attributes() {
         let sim_world = &mut crate::World::new();
         let f = crate::world::view_tests::fixture(sim_world);
-        let handle = f.soldier_addr as u64;
+        let handle = f.soldier_addr;
         let scene = super::super::world_views::fixture_scene(None);
         assert!(matches!(
-            scene.owner().update(|sim_world| scene
-                .records(|records| records.creation().placed_unit(UnitHandle::from_u64(handle), None), sim_world)),
+            scene.owner().update(
+                |sim_world| scene.records(|records| records.creation().placed_unit(Some(handle), None), sim_world)
+            ),
             Ok(CreatedUnit { id: 0x0100_0002, .. })
         ));
         super::super::world_views::write_world(|world| {
-            world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode =
+            world.units_mut().get_mut(f.soldier_id).unwrap().rts.tile_node =
                 Some(crate::ids::UnitId::from_parts(1, u32::MAX));
-            assert!(matches!(Creation::New.apply(world, UnitHandle::from_u64(handle)),
-                Some(Preparation::FinishBuilding(h)) if h == UnitHandle::from_u64(handle)));
+            assert!(matches!(Creation::New.apply(world, Some(handle)),
+                Some(Preparation::FinishBuilding(h)) if h == Some(handle)));
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
-            class.fields.mDomains = crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8;
+            class.fields.domains = Domains::AIR;
             assert!(
-                matches!(Creation::Completed.apply(world, UnitHandle::from_u64(handle)), Some(Preparation::Orient(aircraft)) if aircraft.handle == UnitHandle::from_u64(handle))
+                matches!(Creation::Completed.apply(world, Some(handle)), Some(Preparation::Orient(aircraft)) if aircraft.handle == Some(handle))
             );
-            assert!(Creation::Oriented.apply(world, UnitHandle::from_u64(handle)).is_none());
+            assert!(Creation::Oriented.apply(world, Some(handle)).is_none());
 
             let object = world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
-            let fields = &mut world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields;
-            fields.mHasAttributeCheck = 2;
-            fields.mAttributeMin = 7;
-            fields.mAttributeMax = 42;
+            let fields = &mut world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().fields;
+            fields.has_attribute_check = 2;
+            fields.attribute_min = 7;
+            fields.attribute_max = 42;
             let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
             let search = crate::scenario::placement::Search::read(&lists, object);
             assert_eq!(search.object, object);
-            assert_eq!(search.fields.mAttributeMax, 42);
+            assert_eq!(search.fields.attribute_max, 42);
             assert!(search.area.is_none());
             let creation = CreationView::new(world);
             let class = creation.class(&search, 0, None);
             assert_ne!(class, None);
             assert!(!creation.is_wall(PlayerHandle::fixture(1), class));
             assert!(matches!(
-                CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), Some(object)),
+                CreationView::new(world).placed_unit(Some(handle), Some(object)),
                 Err(PendingChange { target, change, maximum: 42, random: true })
-                    if change.amount == 7 && target.id == 0x0100_0002 && target.handle == UnitHandle::from_u64(handle)
+                    if change.amount == 7 && target.id == 0x0100_0002 && target.handle == Some(handle)
             ));
             assert!(matches!(
-                CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), None),
+                CreationView::new(world).placed_unit(Some(handle), None),
                 Ok(CreatedUnit { id: 0x0100_0002, .. })
             ));
             world.units_mut().remove(f.soldier_id);
             assert!(matches!(
-                CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), None),
+                CreationView::new(world).placed_unit(Some(handle), None),
                 Ok(CreatedUnit { id: 0, sound: None, owner: None })
             ));
             world.scenario_mut().remove_element(object);
@@ -1288,49 +1282,48 @@ mod tests {
     #[test]
     fn placement_borrows_the_class_transform_and_map_without_reentering_the_world() {
         let sim_world = &mut crate::World::new();
-        use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         let f = crate::world::view_tests::fixture(sim_world);
         super::super::world_views::write_world(|world| {
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
-            class.fields.mDomains = kMovementAir as u8;
-            class.fields.mCruiseAltitude = 9.5;
-            class.fields.mAmmunition = 13;
-            class.fields.mPitchesWithTerrain = true;
-            class.fields.mRollsWithTerrain = false;
+            class.fields.domains = Domains::AIR;
+            class.fields.cruise_altitude = 9.5;
+            class.fields.ammunition = 13;
+            class.fields.pitches_with_terrain = true;
+            class.fields.rolls_with_terrain = false;
             let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
             unit.physical_model.location.m[2][3] = 0.25;
-            unit.complex.mU0DC.x = 5.0;
-            unit.complex.mU0DC.y = 4.0;
+            unit.complex.u0dc.x = 5.0;
+            unit.complex.u0dc.y = 4.0;
 
-            let handle = f.soldier_addr as u64;
+            let handle = f.soldier_addr;
             let aircraft = initialize_created(world, handle).unwrap();
-            assert_eq!(aircraft.handle, UnitHandle::from_u64(handle));
+            assert_eq!(aircraft.handle, Some(handle));
             assert!(aircraft.size.is_finite());
             assert_eq!(aircraft.transform.unwrap().m[2][3], 0.25);
-            assert_eq!(world.units().get(f.soldier_id).unwrap().complex.mAmmunition, 13);
+            assert_eq!(world.units().get(f.soldier_id).unwrap().complex.ammunition, 13);
             let mut state = crate::scenario::run_state::EeScenarioRunState::default();
-            state.mPlace.x = 1.;
-            state.mPlace.y = 1.;
+            state.place.x = 1.;
+            state.place.y = 1.;
             let position = |s: &crate::scenario::run_state::EeScenarioRunState| {
-                let m = &s.mTransformation.m;
+                let m = &s.transformation.m;
                 [m[0][3], m[1][3], m[2][3]]
             };
             assert_eq!(begin_placement(world, handle, &mut state, false), (true, false));
             assert_eq!(position(&state), [1.5, 1.5, 9.5]);
-            state.mPlace.y = 0.;
+            state.place.y = 0.;
             begin_placement(world, handle, &mut state, false);
             assert_eq!(position(&state), [1.5, 0.5, 0.25]);
             begin_placement(world, handle, &mut state, true);
             assert_eq!(position(&state), [5., 4., 0.25]);
-            world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap().fields.mPitchesWithTerrain = false;
-            world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = Some(f.cargo_id);
-            state.mPlace.x = -10000.0;
-            assert_eq!(destination(world, UnitHandle::from_u64(handle), &mut state, false), None);
-            state.mPlace.x = 1.;
+            world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap().fields.pitches_with_terrain = false;
+            world.units_mut().get_mut(f.soldier_id).unwrap().complex.container = Some(f.cargo_id);
+            state.place.x = -10000.0;
+            assert_eq!(destination(world, Some(handle), &mut state, false), None);
+            state.place.x = 1.;
             let container = world.units().key_of(f.cargo_id);
             assert!(container.is_some());
             assert_eq!(
-                destination(world, UnitHandle::from_u64(handle), &mut state, false),
+                destination(world, Some(handle), &mut state, false),
                 Some(Destination::Unload { container, id: 0x0100_0002 })
             );
         });
@@ -1353,11 +1346,11 @@ mod tests {
 
     #[test]
     fn only_planes_and_planet_spaceships_with_fuel_or_a_base_circle() {
-        for category in [3, 0x22] {
+        for category in [EEUnitCategory::kUnitCategoryAirplane, EEUnitCategory::kUnitCategoryPlanetSpaceship] {
             assert_eq!(placement_action(category, 0, || false), 5000);
             assert_eq!(placement_action(category, 1, || panic!("airborne with fuel")), 1008);
             assert_eq!(placement_action(category, 0, || true), 1008);
         }
-        assert_eq!(placement_action(0, 1, || panic!("land unit")), 5000);
+        assert_eq!(placement_action(EEUnitCategory::kUnitCategoryAmbient, 1, || panic!("land unit")), 5000);
     }
 }

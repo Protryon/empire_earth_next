@@ -29,19 +29,19 @@ pub(crate) fn selected_first_unit(sim_world: &ee_sim::World) -> Option<UnitHandl
 pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     crate::gamecpp::map::unit_by_id(id, sim_world)
 }
-/// `gWorld.mPlayers[player] == NULL || gWorld.mPlayers[player] == gWorld.GetCurrentPlayer()`.
+/// `gWorld.players[player] == NULL || gWorld.players[player] == gWorld.GetCurrentPlayer()`.
 pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool {
     let player = records::player_in(sim_world, player as usize);
     player.is_none() || player == records::current_player_in(sim_world)
 }
-/// `gWorld.mUnitImprovementsAllowed == true`.
+/// `gWorld.unit_improvements_allowed == true`.
 pub(crate) fn improvements_allowed(sim_world: &ee_sim::World) -> bool {
-    sim_world.world_record.mUnitImprovementsAllowed
+    sim_world.world_record.unit_improvements_allowed
 }
 pub(crate) fn mf_lag_status(sim_world: &ee_sim::World) -> i64 {
-    sim_world.world_record.mLagStatus as i64
+    sim_world.world_record.lag_status as i64
 }
-/// `set_lobby_defaults(&gWorld.mLobbyOptions)`.
+/// `set_lobby_defaults(&gWorld.lobby_options)`.
 pub(crate) fn ug_options_defaults(sim_world: &ee_sim::World) {
     crate::gamecpp::options::set_lobby_defaults(
         records::user_interface().owner,
@@ -49,7 +49,7 @@ pub(crate) fn ug_options_defaults(sim_world: &ee_sim::World) {
         sim_world,
     )
 }
-/// `can_buy_civilization(&gWorld.mGameOptions)`.
+/// `can_buy_civilization(&gWorld.game_options)`.
 pub(crate) fn ug_can_buy_civ(sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::options::can_buy_civilization(records::world_options_ptr(records::world_handle(&sim_world.shared)))
 }

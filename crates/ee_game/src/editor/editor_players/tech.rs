@@ -169,13 +169,13 @@ pub(crate) mod live {
                         .expect("the tree's tech node");
                     let data = &store.node_data(node).expect("a loaded tech node's data").fields;
                     let name_id = if filter == TechFilter::Technologies {
-                        i64::from(data.mNameID)
+                        i64::from(data.name_id)
                     } else {
-                        ee_sim::units::rec::ClassRef::at(data.mUnitClass as usize)
+                        ee_sim::units::rec::ClassRef::at(data.unit_class as usize)
                             .and_then(|class| class.resolve(world))
-                            .map_or(0, |class| i64::from(class.fields.mNameStringID))
+                            .map_or(0, |class| i64::from(class.fields.name_string_id))
                     };
-                    (id, Row { sort_epoch: store.epoch_of(id), label_epoch: store.epoch_of(data.mID), name_id })
+                    (id, Row { sort_epoch: store.epoch_of(id), label_epoch: store.epoch_of(data.id), name_id })
                 })
                 .collect::<std::collections::BTreeMap<_, _>>()
         };

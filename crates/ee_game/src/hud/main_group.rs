@@ -105,7 +105,7 @@ pub trait GroupHost {
     fn reset_pending(&mut self) -> bool;
     fn clear_reset(&mut self);
 
-    /// The form's interface state (`mUIState`).
+    /// The form's interface state (`ui_state`).
     fn ui_state(&mut self) -> MouseMode;
     fn in_cinematic(&mut self, world: &World) -> bool;
     fn show_control(&mut self, control: u32, shown: bool);
@@ -115,7 +115,7 @@ pub trait GroupHost {
     /// The units in the current player's selected group.
     fn selected_count(&mut self, world: &World) -> usize;
     fn selected(&mut self, index: usize, world: &World) -> Option<PanelUnit>;
-    /// The current player's `mSelectedViewedUnit`.
+    /// The current player's `selected_viewed_unit`.
     fn viewed_unit(&mut self, world: &World) -> Option<PanelUnit>;
     /// `gWorld.GetUnit(id)`.
     fn world_unit(&mut self, id: u32, world: &World) -> Option<PanelUnit>;
@@ -125,7 +125,7 @@ pub trait GroupHost {
     fn unit_hit_points(&mut self, unit: PanelUnit, world: &World) -> i32;
     fn unit_id(&mut self, unit: PanelUnit, world: &World) -> u32;
     fn unit_traits(&mut self, unit: PanelUnit, world: &World) -> UnitTraits;
-    /// The unit's class's `mL294`.
+    /// The unit's class's `l294`.
     fn unit_class_value(&mut self, unit: PanelUnit, world: &World) -> i32;
     /// The unit is on the map and the current player's.
     fn on_map_and_local(&mut self, unit: PanelUnit, world: &World) -> bool;
@@ -136,7 +136,7 @@ pub trait GroupHost {
     fn is_worker(&mut self, unit: PanelUnit, world: &World) -> bool;
     /// `None` for a behavior without a face.
     fn behavior(&mut self, unit: PanelUnit, world: &World) -> Option<Behavior>;
-    /// The unit's class's `mCommands[index]`.
+    /// The unit's class's `commands[index]`.
     fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> Command;
     /// The unit's player has not reached `kTechEpochAtomicWW2`.
     fn before_ww2(&mut self, unit: PanelUnit, world: &World) -> bool;

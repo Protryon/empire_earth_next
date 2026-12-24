@@ -94,28 +94,28 @@ impl Writer for Mock {
 }
 fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFields) {
     let rts = EeUnitsRtsUnitFields {
-        mTileX: 12,
-        mTileY: -10000,
-        mUnitID: 0x0200_0031,
-        mIsQueuedForDelete: true,
-        mIsEditorSelected: true,
-        mIsValid: true,
+        tile_x: 12,
+        tile_y: -10000,
+        unit_id: 0x0200_0031,
+        is_queued_for_delete: true,
+        is_editor_selected: true,
+        is_valid: true,
         ..Default::default()
     };
-    let unit = EeUnitsUnitFields { mResourceType: 3, mHitPoints: 25, mResourceAmount: 400, ..Default::default() };
+    let unit = EeUnitsUnitFields { resource_type: 3, hit_points: 25, resource_amount: 400, ..Default::default() };
     let cx = EeUnitsComplexUnitFields {
-        mCollisionTile: crate::world::unit_fields::EeUnitsTilePoint { mX: 7, mY: 8 },
-        mInitialContactLocation: Ge3DPoint { x: 1.5, y: 2.5, z: 3.5 },
-        mHeight: 2.0,
-        mLastHitPoints: 10,
-        mFlightTime: 5,
-        mGarrisonCount: 3,
-        mPower: 7,
-        mIsBuilt: true,
-        mCollisionState: 9,
-        mPlanetID: 2,
-        mU32C: 77,
-        mNextTriggerTime: 0xffff_0000,
+        collision_tile: crate::world::unit_fields::EeUnitsTilePoint { x: 7, y: 8 },
+        initial_contact_location: Ge3DPoint { x: 1.5, y: 2.5, z: 3.5 },
+        height: 2.0,
+        last_hit_points: 10,
+        flight_time: 5,
+        garrison_count: 3,
+        power: 7,
+        is_built: true,
+        collision_state: 9,
+        planet_id: 2,
+        u32c: 77,
+        next_trigger_time: 0xffff_0000,
         ..Default::default()
     };
     (rts, unit, cx)
@@ -246,15 +246,15 @@ fn snapshot_uses_the_original_unit_kind_and_records() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit = unit;
     for depth in 0..=2 {
-        rts.mObjectKind.mValue = depth;
+        rts.object_kind.value = depth;
         u.rts = rts;
         u.complex = complex.clone();
         let snapshot = UnitSnapshot::capture(&u);
-        u.rts.mObjectKind.mValue = 0;
-        u.rts.mUnitID = rts.mUnitID.wrapping_add(1);
-        u.complex.mTurretAngles.clear();
-        u.complex.mInitialContactLocation.x = -7.;
-        u.complex.mCollisionTile.mX = -2;
+        u.rts.object_kind.value = 0;
+        u.rts.unit_id = rts.unit_id.wrapping_add(1);
+        u.complex.turret_angles.clear();
+        u.complex.initial_contact_location.x = -7.;
+        u.complex.collision_tile.x = -2;
         let mut expected = Mock::default();
         if depth == 0 {
             assert_eq!(rts_save(&mut expected, &rts, &NOW), 0);
@@ -273,7 +273,7 @@ fn snapshot_uses_the_original_unit_kind_and_records() {
 #[test]
 fn save_resumes_with_a_fresh_view_after_each_callback_and_overwrites_prior_errors() {
     let (mut rts, unit, complex) = records();
-    rts.mObjectKind.mValue = 2;
+    rts.object_kind.value = 2;
     let snapshot = UnitSnapshot { rts, unit: Some(unit), complex: Some(complex) };
     let mut first = Mock::default();
     let cx = snapshot.complex.as_ref().unwrap();

@@ -39,18 +39,16 @@ fn the_hot_keys_and_chat() {
 fn the_main_game() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("spec_new", &[9]).answer("spec_fopen_append", &[0]);
+    f.answer("media_dump_open", &[9]);
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_DUMP_MEDIA, 1, 1, 0, 0, sim_world), Some(0));
     assert_eq!(
         f.calls(),
-        "spec_new()\nspec_set_volume_startup(FileHandle(9))\nspec_set_directory_startup(FileHandle(9), \"\")\n\
-         spec_set_file(FileHandle(9), \"Media Dump.txt\")\nspec_delete_file(FileHandle(9))\nspec_create(FileHandle(9))\nspec_fopen_append(FileHandle(9))\n\
-         add_chat_log(\"Dumped Media Information.\", 0)\nworld_dump_media(FileHandle(9), true)\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"
+        "media_dump_open(true)\nadd_chat_log(\"Dumped Media Information.\", 0)\nworld_dump_media(DataFile(\"9\"), true)"
     );
     let mut f = Fake::default();
-    f.answer("spec_fopen_append", &[5]);
+    f.answer("media_dump_open", &[-5]);
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_DUMP_MEDIA, 0, 0, 0, 0, sim_world), Some(5));
-    assert!(f.calls().ends_with("spec_fopen_append(FileHandle(0))\nspec_delete(FileHandle(0))"));
+    assert_eq!(f.calls(), "media_dump_open(false)");
     let mut f = Fake::default();
     f.answer("post_enter_scenario_editor", &[6]);
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, 0, 0, sim_world), Some(6));
@@ -89,7 +87,8 @@ fn the_main_game() {
         .split_once("\nmain_form_close_menu(Formations)\nselected_group_take_formation(")
         .expect("post before closing the menu and handing off the formation");
     assert_eq!(sent.strip_prefix("send_change_formation("), Some(pending));
-    assert!(pending.contains("mType: 3,"));
+    let of_type_3 = ee_sim::formations::units::Formation::new(3).expect("a formation of the menu");
+    assert_eq!(pending, format!("{of_type_3:?})"));
     assert!(pending.contains("references: 1"));
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_MG_SHIFT, 1, 0, 0, 0, sim_world);

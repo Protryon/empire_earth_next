@@ -21,7 +21,6 @@ use crate::records::EeAreaEffectList;
 use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-#[cfg(not(test))]
 #[path = "unit_pool.rs"]
 pub(crate) mod pool_checkpoint;
 
@@ -41,7 +40,7 @@ impl UnitsById {
     pub(crate) fn read(world: &crate::World) -> Self {
         let mut ids = BTreeMap::new();
         for (key, unit) in world.units().iter() {
-            let id = SavedUnitId::new(unit.rts.mUnitID);
+            let id = SavedUnitId::new(unit.rts.unit_id);
             if id.raw() != u32::MAX {
                 ids.entry(id).and_modify(|slot| *slot = None).or_insert(Some(key));
             }
@@ -59,10 +58,10 @@ impl UnitsById {
         handle: impl UnitHandleKey,
     ) -> Result<SavedUnitId, SavedUnitError> {
         let unit = world.units().get_by_handle(handle).ok_or(SavedUnitError::Unregistered)?;
-        if unit.rts.mUnitID == u32::MAX {
+        if unit.rts.unit_id == u32::MAX {
             return Err(SavedUnitError::Unregistered);
         }
-        let id = SavedUnitId::new(unit.rts.mUnitID);
+        let id = SavedUnitId::new(unit.rts.unit_id);
         self.resolve(id)?;
         Ok(id)
     }
@@ -86,12 +85,6 @@ pub enum UnitKey {
     Doppelganger(crate::ids::DoppelgangerId),
     Id(UnitId),
     SavedOrLegacy(SavedUnitId),
-}
-
-impl From<u64> for UnitKey {
-    fn from(handle: u64) -> Self {
-        Self::Handle(UnitHandle::from_u64(handle))
-    }
 }
 
 impl From<UnitHandle> for UnitKey {
@@ -119,12 +112,6 @@ impl From<UnitId> for UnitKey {
 pub struct UnitRef {
     pub handle: Option<UnitHandle>,
     pub id: Option<UnitId>,
-}
-
-impl From<u64> for UnitRef {
-    fn from(handle: u64) -> Self {
-        UnitHandle::from_u64(handle).into()
-    }
 }
 
 impl From<UnitHandle> for UnitRef {
@@ -169,11 +156,11 @@ impl UnitKey {
             Self::PlayerBucket(id) => {
                 units.id_of_handle(crate::units::player_units::UnitQuery::WorldId(id).resolve(world)?)?
             }
-            Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
+            Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.complex_unit?,
             Self::Cargo { carrier, index } => {
-                units.get_by_handle(carrier)?.complex.mCargo.get(index).copied().flatten()?
+                units.get_by_handle(carrier)?.complex.cargo.get(index).copied().flatten()?
             }
-            Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.live())?,
+            Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.unit.live())?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
                 if let Some(id) = units.id_by_saved(saved) {
@@ -315,13 +302,13 @@ pub struct Unit {
     pub reference_count: u32,
     /// `RTSUnit` plain and pointer fields.
     pub rts: EeUnitsRtsUnitFields,
-    /// Owned tile-chain link (`RTSUnitLink`, `mNext` and `mPrev`) when this unit has a live tile node.
+    /// Owned tile-chain link (`RTSUnitLink`, `next` and `mPrev`) when this unit has a live tile node.
     pub tile_node: Option<RtsUnitLink>,
     /// `EEUnit` plain and pointer fields.
     pub unit: EeUnitsUnitFields,
-    /// Renderer see-through-obstacles cache (`0x10` moved, `0x20` hidden, bits 0-1 phase); atomic so Pass 0
+    /// Renderer see-through-obstacles cache; atomic so Pass 0
     /// opacity queries can update the cache under a shared `&World` read guard without `&mut World`.
-    pub hidden_flags: std::sync::atomic::AtomicU8,
+    pub hidden_flags: crate::units::hidden::HiddenCell,
     /// `EEComplexUnit` plain and pointer fields.
     pub complex: EeUnitsComplexUnitFields,
     /// Owned waypoint list for complex units (`None` for simple units or after complex teardown).
@@ -372,8 +359,8 @@ impl Unit {
     /// Creates a fresh default-initialized `Unit` with `reference_count = 1` and identity physical model.
     pub fn new(is_complex_alloc: bool) -> Self {
         let complex = EeUnitsComplexUnitFields {
-            mAreaEffects: EeAreaEffectList::default(),
-            mAffectingAreaEffects: EeAreaEffectList::default(),
+            area_effects: EeAreaEffectList::default(),
+            affecting_area_effects: EeAreaEffectList::default(),
             ..Default::default()
         };
         Self {
@@ -381,7 +368,7 @@ impl Unit {
             rts: EeUnitsRtsUnitFields::default(),
             tile_node: None,
             unit: EeUnitsUnitFields::default(),
-            hidden_flags: std::sync::atomic::AtomicU8::new(0),
+            hidden_flags: crate::units::hidden::HiddenCell::default(),
             complex,
             waypoints: None,
             physical_model: UnitPhysicalModel::new(),
@@ -546,7 +533,7 @@ impl ContactLocChunk {
 }
 
 /// Multi-chunk free-slot tracker mirroring `UMemoryPool<EEComplexUnit>` (`SetSize`, `AddChunk`,
-/// `New`, `Delete`, `Release`) so recycled `mInitialContactLocation` values match C++ slot reuse
+/// `New`, `Delete`, `Release`) so recycled `initial_contact_location` values match C++ slot reuse
 /// across chunk boundaries (verified by `PMST` capture).
 #[derive(Debug)]
 struct ContactLocPool {
@@ -700,7 +687,7 @@ pub struct Units {
     by_handle: HandleMap<UnitHandle, UnitId>,
     /// Lives as long as the arena, so no unit gets the handle of an earlier one.
     pub(super) keys: KeyIssuer<UnitHandle>,
-    /// Multi-chunk `mInitialContactLocation` slot pool mirroring `UMemoryPool<EEComplexUnit>`
+    /// Multi-chunk `initial_contact_location` slot pool mirroring `UMemoryPool<EEComplexUnit>`
     /// for fields `EEComplexUnit::Reset` leaves untouched (verified by `PMST` capture).
     contact_loc_pool: ContactLocPool,
 }
@@ -732,7 +719,7 @@ impl Units {
 
     /// Looking up an untracked resource creates its zero count.
     pub(crate) fn resource_users(&mut self, handle: impl UnitHandleKey) -> u32 {
-        let Some(id) = self.get_by_handle(handle).map(|u| u.rts.mUnitID) else { return 0 };
+        let Some(id) = self.get_by_handle(handle).map(|u| u.rts.unit_id) else { return 0 };
         *self.resource_users.entry(id).or_default()
     }
 
@@ -740,7 +727,7 @@ impl Units {
     /// same arena. A release must not insert an absent key or underflow it.
     pub(crate) fn set_gathering(&mut self, gatherer: impl UnitHandleKey, add: bool) {
         let Some(id) =
-            self.get_by_handle(gatherer).and_then(|u| self.get(u.complex.mGatheredResource?)).map(|r| r.rts.mUnitID)
+            self.get_by_handle(gatherer).and_then(|u| self.get(u.complex.gathered_resource?)).map(|r| r.rts.unit_id)
         else {
             return;
         };
@@ -767,29 +754,27 @@ impl Units {
     }
 
     /// Give `unit` the handle it will have in this arena, for a record that links to it before it is inserted.
-    pub fn name(&mut self, unit: &mut Unit) -> u64 {
-        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains(key)));
-        unit.as_handle()
+    pub fn name(&mut self, unit: &mut Unit) -> UnitHandle {
+        let key = self.keys.admit(unit.key, |key| self.by_handle.contains(key));
+        unit.key = Some(key);
+        key
     }
 
     /// Inserts an owned `Box<Unit>` into the arena with `life = UnitLife::Live` and `holders = 1`.
-    /// Returns its generational [`UnitId`] and `u64` handle.
-    pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, u64) {
+    /// Returns its generational [`UnitId`] and its handle.
+    pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, UnitHandle) {
         unit.reference_count = 1;
         let pool_slot = if pooled && unit.is_complex_alloc() {
             let (slot, loc) = self.contact_loc_pool.alloc();
-            unit.complex.mInitialContactLocation = loc;
+            unit.complex.initial_contact_location = loc;
             slot
         } else {
             None
         };
         let handle = self.name(&mut unit);
-        let key = unit.key;
         let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None, pool_slot };
         let id = self.arena.insert(entry);
-        if let Some(key) = key {
-            self.by_handle.insert(key, id);
-        }
+        self.by_handle.insert(handle, id);
         (id, handle)
     }
 
@@ -907,7 +892,7 @@ impl Units {
     pub fn remove(&mut self, id: UnitId) -> Option<UnitEntry> {
         let entry = self.arena.remove(id)?;
         if let Some(slot) = entry.pool_slot {
-            self.contact_loc_pool.free(slot, entry.unit.complex.mInitialContactLocation);
+            self.contact_loc_pool.free(slot, entry.unit.complex.initial_contact_location);
         }
         if let Some(key) = entry.unit.key {
             self.by_handle.remove(key);
@@ -918,12 +903,6 @@ impl Units {
             }
         }
         Some(entry)
-    }
-
-    /// [`Self::insert`] with the unit named by its typed handle.
-    pub fn insert_unit(&mut self, unit: Box<Unit>, pooled: bool) -> (UnitId, UnitHandle) {
-        let (id, _) = self.insert(unit, pooled);
-        (id, self.key_of(id).expect("just inserted"))
     }
 
     /// Looks up the [`UnitId`] of a unit handle.
@@ -1100,9 +1079,9 @@ mod tests {
         let mut world = crate::World::new();
         let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut vehicle = Box::new(Unit::new(true));
-        vehicle.complex.mCargo = vec![None, Some(id)];
+        vehicle.complex.cargo = vec![None, Some(id)];
         let (_, carrier) = world.units_mut().insert(vehicle, false);
-        let carrier = UnitHandle::from_u64(carrier);
+        let carrier = Some(carrier);
         let key = UnitKey::Cargo { carrier, index: 1 };
         assert_eq!(key.resolve(&world).unwrap().0, id);
         for index in [0, 2] {
@@ -1118,13 +1097,13 @@ mod tests {
         let mut units = Units::default();
         let (id, handle) = units.insert(Box::new(Unit::new(true)), false);
         let (_, other) = units.insert(Box::new(Unit::new(true)), false);
-        let resolved = UnitRef { handle: UnitHandle::from_u64(handle), id: Some(id) };
+        let resolved = UnitRef { handle: Some(handle), id: Some(id) };
         assert_eq!((resolved.id_in(&units), UnitRef::from(handle).id_in(&units)), (Some(id), Some(id)));
         units.remove(id);
         units.insert(Box::new(Unit::new(true)), false);
         assert!(resolved.get_in(&units).is_none());
         // The id decides, even when the handle names a live unit.
-        assert!(UnitRef { handle: UnitHandle::from_u64(other), id: Some(id) }.get_in(&units).is_none());
+        assert!(UnitRef { handle: Some(other), id: Some(id) }.get_in(&units).is_none());
         assert!(UnitRef::from(other).get_in(&units).is_some());
     }
 
@@ -1132,9 +1111,9 @@ mod tests {
     fn image_selection_checks_the_image_generation_and_the_source_unit() {
         use crate::units::obj_fields::{DoppelgangerObj, ImageLink};
         let mut world = crate::World::new();
-        let (unit, handle) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (unit, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let mut image = DoppelgangerObj::default();
-        image.base.mUnit = ImageLink::Live(handle);
+        image.base.unit = ImageLink::Live(handle);
         let id = world.register_doppelganger(image);
         let key = UnitKey::Doppelganger(id);
         assert_eq!(key.resolve(&world).unwrap().0, unit);
@@ -1151,9 +1130,9 @@ mod tests {
         let (one, a) = units.insert(Box::new(Unit::new(false)), false);
         let (two, b) = units.insert(Box::new(Unit::new(false)), false);
         let (worker, gatherer) = units.insert(Box::new(Unit::new(true)), false);
-        units.get_mut(one).unwrap().rts.mUnitID = 7;
-        units.get_mut(two).unwrap().rts.mUnitID = 8;
-        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(one);
+        units.get_mut(one).unwrap().rts.unit_id = 7;
+        units.get_mut(two).unwrap().rts.unit_id = 8;
+        units.get_mut(worker).unwrap().complex.gathered_resource = Some(one);
         units.set_gathering(gatherer, false);
         assert!(units.resource_users.is_empty(), "a release of an untracked unit adds nothing");
         assert_eq!(units.resource_users(a), 0);
@@ -1163,9 +1142,9 @@ mod tests {
         assert_eq!(units.resource_users.get(&7), Some(&0), "not below 0");
         units.set_gathering(gatherer, true);
         units.set_gathering(gatherer, true);
-        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(two);
+        units.get_mut(worker).unwrap().complex.gathered_resource = Some(two);
         units.set_gathering(gatherer, true);
-        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(one);
+        units.get_mut(worker).unwrap().complex.gathered_resource = Some(one);
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users(a), 1);
         assert_eq!(units.resource_users(b), 1);
@@ -1185,7 +1164,7 @@ mod tests {
         assert_eq!(units.life(id), Some(UnitLife::Live));
         assert_eq!(units.holders(id), Some(1));
         assert_eq!(units.id_of_handle(handle), Some(id));
-        assert_eq!(units.key_of(id), UnitHandle::from_u64(handle));
+        assert_eq!(units.key_of(id), Some(handle));
 
         // Second holder (e.g. goal or effect) references the unit.
         assert_eq!(units.add_holder(id), Some(2));
@@ -1305,11 +1284,11 @@ mod tests {
         let (b, _) = units.insert(Box::new(Unit::new(true)), true);
         let loc_a = Ge3DPoint { x: 10.0, y: 20.0, z: 0.5 };
         let loc_b = Ge3DPoint { x: 30.0, y: 40.0, z: 1.5 };
-        units.get_mut(a).unwrap().complex.mInitialContactLocation = loc_a;
-        units.get_mut(b).unwrap().complex.mInitialContactLocation = loc_b;
+        units.get_mut(a).unwrap().complex.initial_contact_location = loc_a;
+        units.get_mut(b).unwrap().complex.initial_contact_location = loc_b;
         // Non-pooled and simple units do not participate in pool recycling.
         let (np, _) = units.insert(Box::new(Unit::new(true)), false);
-        units.get_mut(np).unwrap().complex.mInitialContactLocation = Ge3DPoint { x: 99.0, y: 99.0, z: 9.0 };
+        units.get_mut(np).unwrap().complex.initial_contact_location = Ge3DPoint { x: 99.0, y: 99.0, z: 9.0 };
         units.remove(np);
 
         units.remove(a);
@@ -1319,22 +1298,22 @@ mod tests {
         let (c, _) = units.insert(Box::new(Unit::new(true)), true);
         let (d, _) = units.insert(Box::new(Unit::new(true)), true);
         let (e, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(c).unwrap().complex.mInitialContactLocation, loc_b);
-        assert_eq!(units.get(d).unwrap().complex.mInitialContactLocation, loc_a);
-        assert_eq!(units.get(e).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+        assert_eq!(units.get(c).unwrap().complex.initial_contact_location, loc_b);
+        assert_eq!(units.get(d).unwrap().complex.initial_contact_location, loc_a);
+        assert_eq!(units.get(e).unwrap().complex.initial_contact_location, Ge3DPoint::default());
 
         units.remove(c);
         units.drain_all();
         let (f, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(f).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+        assert_eq!(units.get(f).unwrap().complex.initial_contact_location, Ge3DPoint::default());
     }
 
     #[test]
     fn leak_reporting_keeps_heap_units_and_clears_both_reference_counts() {
         let mut units = Units::new();
-        let (first, first_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
+        let (first, first_handle) = units.insert(Box::new(Unit::new(true)), true);
         let (heap, _) = units.insert(Box::new(Unit::new(true)), false);
-        let (last, last_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
+        let (last, last_handle) = units.insert(Box::new(Unit::new(true)), true);
         units.add_holder(last);
         assert_eq!(units.pooled_handles(), [first_handle, last_handle]);
         units.clear_pooled_holders();
@@ -1353,31 +1332,31 @@ mod tests {
         let (u0, _) = units.insert(Box::new(Unit::new(true)), true);
         let (u1, _) = units.insert(Box::new(Unit::new(true)), true);
         let p0 = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-        units.get_mut(u0).unwrap().complex.mInitialContactLocation = p0;
+        units.get_mut(u0).unwrap().complex.initial_contact_location = p0;
 
         // 3rd unit allocates chunk 1 (last = 1, 1 free slot left in chunk 1).
         let (u2, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(u2).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+        assert_eq!(units.get(u2).unwrap().complex.initial_contact_location, Ge3DPoint::default());
 
         // Free u0 in chunk 0: sets current = Some(0), so next alloc reuses u0's slot and clears current.
         units.remove(u0);
         let (u3, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(u3).unwrap().complex.mInitialContactLocation, p0);
+        assert_eq!(units.get(u3).unwrap().complex.initial_contact_location, p0);
 
         // Next alloc scans 0..last (only chunk 0, which is full) and allocates chunk 2 rather than chunk 1.
         let (u4, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(u4).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+        assert_eq!(units.get(u4).unwrap().complex.initial_contact_location, Ge3DPoint::default());
 
         // Deleting u2 in chunk 1 switches current back to chunk 1, so next alloc reuses u2's slot.
         let p2 = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
-        units.get_mut(u2).unwrap().complex.mInitialContactLocation = p2;
+        units.get_mut(u2).unwrap().complex.initial_contact_location = p2;
         units.remove(u2);
         let (u5, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(u5).unwrap().complex.mInitialContactLocation, p2);
+        assert_eq!(units.get(u5).unwrap().complex.initial_contact_location, p2);
 
         // Next alloc takes chunk 1's remaining unused slot (default contact location).
         let (u6, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(u6).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+        assert_eq!(units.get(u6).unwrap().complex.initial_contact_location, Ge3DPoint::default());
 
         // Pool is now at max_chunks (3) with chunk 2 having 1 slot left; keep u1, u3, u4, u5, u6 live.
         let _ = (u1, u3, u4, u5, u6);

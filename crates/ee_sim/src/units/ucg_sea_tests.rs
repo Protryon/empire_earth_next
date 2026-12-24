@@ -45,9 +45,9 @@ impl UcgSeaRust for Mock {
 
 #[test]
 fn only_cattails_find_their_water_tile() {
-    use crate::units::kinds::EE_CLASS_KIND_AMBIENT;
-    assert!(Projection::for_class(EE_CLASS_KIND_AMBIENT, 7, 0.0).is_none());
-    let cattails = Projection::for_class(EE_CLASS_KIND_AMBIENT, UNIT_TYPE_AMB_CATTAILS_1, 0.0).unwrap();
+    use crate::units::kinds::ClassKinds;
+    assert!(Projection::for_class(ClassKinds::AMBIENT, 7, 0.0).is_none());
+    let cattails = Projection::for_class(ClassKinds::AMBIENT, UNIT_TYPE_AMB_CATTAILS_1, 0.0).unwrap();
     assert_eq!(cattails.tile(Ge3DLine::default(), [2.5, 3.5, 4.0], |_| panic!("no terrain projection")), [0, 0]);
 }
 
@@ -70,7 +70,7 @@ fn a_submarine_stays_over_the_sea_floor() {
 
 #[test]
 fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
-    let projection = Projection::for_class(crate::units::kinds::EE_CLASS_KIND_SUBMERGED_NAVAL, 0, 1.0).unwrap();
+    let projection = Projection::for_class(crate::units::kinds::ClassKinds::SUBMERGED_NAVAL, 0, 1.0).unwrap();
     let tile = projection.tile(sloped_line(), [6.5, 7.5, 3.0], |p| {
         assert_eq!([p.x, p.y, p.z], [10.5, 3.5, -1.0]);
         0.5
@@ -235,33 +235,33 @@ fn each_wheel_updates() {
     use crate::world::unit_fields::EeUnitsWheel;
     let mut w = crate::World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.mMaxVelocity = 4.0;
-    stats.fields.mInverseMaxVelocity = 0.25;
+    stats.fields.max_velocity = 4.0;
+    stats.fields.inverse_max_velocity = 0.25;
     let stats = w.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = Some(stats);
+    unit.unit.stats = Some(stats);
     unit.physical_model.scale = 2.0;
-    unit.complex.mCurrentPhysicsAction = 0;
-    unit.complex.mVelocity = 2.0;
-    unit.complex.mNumWheels = 3;
-    unit.complex.mWheels =
+    unit.complex.current_physics_action = 0;
+    unit.complex.velocity = 2.0;
+    unit.complex.num_wheels = 3;
+    unit.complex.wheels =
         [1.0, 2.0, 0.0, 1.0].map(|radius| EeUnitsWheel { radius, angle: 1.0, ..Default::default() }).to_vec();
     let (id, handle) = w.units_mut().insert(unit, false);
     w.set_physics_rate(2, 1.);
     w.publish_clock();
     let mut h = Mock::default();
-    update_wheels(&mut h, crate::ids::UnitHandle::from_u64(handle), sim_world);
+    update_wheels(&mut h, Some(handle), sim_world);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
-    edit.apply_in(&mut w, target).unwrap();
-    let angles: Vec<_> = w.units().get(id).unwrap().complex.mWheels.iter().map(|x| x.angle).collect();
+    edit.apply_in(&mut w, UnitHandle::from_u64(target)).unwrap();
+    let angles: Vec<_> = w.units().get(id).unwrap().complex.wheels.iter().map(|x| x.angle).collect();
     assert_eq!(angles, [0.5, 0.75, 1.0, 1.0]);
 }
 
 #[test]
 fn the_water_and_cruise_tiles() {
-    use crate::units::kinds::{EE_CLASS_KIND_NAVAL, EE_CLASS_KIND_SPACE_BUILDING};
-    for (kind, expected) in [(EE_CLASS_KIND_SPACE_BUILDING, [6, 7]), (EE_CLASS_KIND_NAVAL, [9, 4])] {
+    use crate::units::kinds::ClassKinds;
+    for (kind, expected) in [(ClassKinds::SPACE_BUILDING, [6, 7]), (ClassKinds::NAVAL, [9, 4])] {
         let p = Projection::for_class(kind, 0, 3.0).unwrap();
         assert_eq!(p.tile(sloped_line(), [6.5, 7.5, 3.0], |_| panic!("no terrain projection")), expected);
     }

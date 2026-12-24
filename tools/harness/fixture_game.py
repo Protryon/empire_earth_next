@@ -1217,6 +1217,8 @@ def editor_step(g, form, words, timeout=90):
             if not lines[at].startswith(mark + 'done'):
                 raise RuntimeError(f'editor step {words!r}: {lines[at]}')
             out = [v.strip() for v in lines[at + 1:at + 20] if v.startswith('  ')]
+            if out and out[0].startswith('refused'):
+                raise RuntimeError(f'editor step {words!r}: {out[0]}')
             g.note(f'UI editor step: {words}' + (f' -> {out}' if out else ''))
             return out
         if g.verdict(seq) == 'rejected' or time.monotonic() > end:
@@ -1228,6 +1230,7 @@ def editor_step(g, form, words, timeout=90):
 # textures 2..4 carry zero alpha: issue #8's sky-coloured holes) around a citizen of player 1, then Gaia's stone and
 # gold mines picked from the unit tab's World > Resources list (the pick loads their media, as a person's click does)
 # and placed through the tab's ghosts beside it (ghost PLAYER DBOBJECTS-ROW X Y YAW, placeghost PLAYER)
+PARK_ON_PANEL = (0.4, 0.9)
 EDITOR_TEST_STEPS = ('tab 0', 'blank 40 40 3', 'tab 2', 'terrain 39 36 45 45 36', 'tab 3', 'place 1 32 40.5 40.5 0',
                      'radio %56', 'fire %56', 'radio %64', 'fire %64',
                      'unitpick Stone', 'ghost 0 38 43 40 0', 'placeghost 0', 'ghost 0 38 37 43 0', 'placeghost 0',
@@ -1254,8 +1257,11 @@ def editor_test_play(g, results, form):
     must not show the sky through the terrain) and the in-game menu's Return to Editor (an editor form again with the
     game alive). Issue #8's two bugs: textures reloaded at the screen change with their files' zero alpha, and a
     loaded unit freed while the test game's world was cleared."""
-    for words in EDITOR_TEST_STEPS:
-        editor_step(g, form, words)
+    # off the map: while a unit is chosen the editor keeps its ghost under the pointer, also between `ghost` and `placeghost`
+    fixture_driver.pointer(g, form, *PARK_ON_PANEL)
+    placed = [line for words in EDITOR_TEST_STEPS for line in editor_step(g, form, words) if line.startswith('placed')]
+    if placed != ['placed 1'] * EDITOR_TEST_STEPS.count('placeghost 0'):
+        raise RuntimeError(f'the editor did not place each of the test scenario\'s mines: {placed}')
     time.sleep(2)
     milestone(g, results, 'editor-placed', form)
     seq = g.command(f'screenevent {form} {TEST_SCENARIO}')
@@ -1278,8 +1284,90 @@ def editor_test_play(g, results, form):
     return st['form']
 
 
+# The scenario's areas and triggers edited through their pages (sim_editor's steps): two areas, one with a rectangle
+# and one with a point, and two triggers, the first with a condition, an effect and a timer. Choosing another entry
+# stores the page and loads the other one.
+EDITOR_LIST_STEPS = ('tab 0', 'blank 40 40 3', 'tab 4',
+                     'trigger 4', 'tscreen new', 'tscreen new', 'areaset 2 10 12 20 30', 'areapoint 3 7 9',
+                     'tscreen select 0', 'edit 0x7db Live_area', 'edit 0x963 area_text',
+                     'tscreen select 1', 'edit 0x7db Live_point', 'combo 0x898 1', 'tscreen select 0',
+                     'trigger 1', 'newentry', 'newentry', 'trigger 2', 'newentry', 'newentry',
+                     'trigger 0', 'tscreen new', 'tscreen new',
+                     'tscreen select 0', 'edit 0x7db Live_trigger', 'changesel %128 2', 'check %126 1', 'edit %132 15',
+                     'changesel %134 2', 'check %147 1', 'edit %148 30', 'check %149 1', 'changesel %130 0',
+                     'changesel %136 1', 'tscreen select 1')
+# what the pages must have stored
+EDITOR_LISTS = ("rect=1 10,12,20,30 anchor=0 0,0 'Live_area' 'area_text'", "anchor=1 7,9 'Live_point'",
+                "'Live_trigger' text='' on=1 duration=30 looping=1 cinematic=0 conditions=!2/1,0/0 effects=15:2/2,")
+# after the save: a condition row removed by its button, both first entries renamed, both second ones deleted
+EDITOR_LIST_CHANGES = ('trigger 0', 'tscreen select 0', 'fire %138', 'edit 0x7db Changed', 'tscreen select 1',
+                       'tscreen delete', 'trigger 4', 'tscreen select 0', 'edit 0x7db Changed', 'tscreen select 1',
+                       'tscreen delete')
+
+
+def editor_lists(g, form):
+    """Every area and the first two triggers as the scenario holds them -> their lines."""
+    lines = [line for line in editor_step(g, form, 'areastate') if line.startswith('area ')]
+    editor_step(g, form, 'trigger 0')
+    for row in (0, 1):
+        editor_step(g, form, f'tscreen select {row}')
+        lines += [line for line in editor_step(g, form, 'triggerstate') if line.startswith("trigger '")]
+    return lines
+
+
+def editor_lists_saved(g, results, form):
+    """Areas and triggers made in the editor, quick saved, changed, and quick loaded: the saved ones are back."""
+    fixture_driver.pointer(g, form, *PARK_ON_PANEL)
+    for words in EDITOR_LIST_STEPS:
+        editor_step(g, form, words)
+    saved = editor_lists(g, form)
+    missing = [part for part in EDITOR_LISTS if not any(part in line for line in saved)]
+    if missing:
+        raise RuntimeError(f'the editor did not store {missing}: {saved}')
+    milestone(g, results, 'editor-lists', form)
+    editor_step(g, form, 'tab 0')
+    click_widget(g, None, form, 'se_btn_quick_save', 'the quick save')
+    time.sleep(3)
+    editor_step(g, form, 'tab 4')
+    for words in EDITOR_LIST_CHANGES:
+        editor_step(g, form, words)
+    changed_lists = editor_lists(g, form)
+    if len(changed_lists) >= len(saved) or any('Live_' in line for line in changed_lists):
+        raise RuntimeError(f'the editor did not change its areas and triggers: {changed_lists}')
+    editor_step(g, form, 'tab 0')
+    seq = click_widget(g, None, form, 'se_btn_quick_load', 'the quick load')
+    g.wait(lambda s: s['command'] >= seq and s['form'] in EDITOR_FORMS, 'the editor after the quick load', 120)
+    time.sleep(5)
+    form = g.wait(lambda s: s['form'] in EDITOR_FORMS, 'the loaded scenario', 120)['form']
+    editor_step(g, form, 'tab 4')
+    loaded = editor_lists(g, form)
+    if loaded != saved:
+        raise RuntimeError(f'the quick load gave other areas or triggers: {loaded}, saved were {saved}')
+    milestone(g, results, 'editor-lists-loaded', form)
+    g.note(f'EDITOR LISTS PASS: {len(saved)} areas and triggers saved, changed and loaded back')
+    return form
+
+
+def game_and_back(g):
+    """A random map played for 5 s and left through the pause menu, back to the main menu."""
+    press(g, None, MAIN, 'single_player', (SINGLE,), 'single player')
+    press(g, None, SINGLE, 'random_map', (fixture_driver.LOBBY,), 'random map setup')
+    time.sleep(5)   # the lobby fills its lists
+    press(g, None, fixture_driver.LOBBY, 'start_game', (GAME,), 'start game', timeout=300)
+    fixture_driver.wait_running(g)
+    time.sleep(5)
+    fixture_driver.dismiss(g, g.state())
+    press(g, None, GAME, 'hud_options', (PAUSE,), 'pause menu')
+    seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'the post-game summary', 120)
+    press(g, None, POST_GAME, 'exit', (SINGLE,), 'post-game closed', 120)
+    press(g, None, SINGLE, 'back', (MAIN,), 'the main menu')
+
+
 def editor(g, a, summary):
     results = summary['milestones']
+    if a.after_game:
+        game_and_back(g)
     press(g, None, MAIN, 'game_tools', (EDITORS,), 'the editors menu')
     milestone(g, results, 'editors-menu', EDITORS)
     st = press(g, None, EDITORS, 'scenario_editor', EDITOR_FORMS, 'the scenario editor', 300)
@@ -1291,7 +1379,8 @@ def editor(g, a, summary):
     except Exception as error:   # evidence: the editor's frame is judged by eye too
         results[-1]['rendering_error'] = str(error)
     editor_players(g, results, st['form'])
-    form = editor_test_play(g, results, st['form'])
+    form = editor_lists_saved(g, results, st['form'])
+    form = editor_test_play(g, results, form)
     seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
     g.note(f'UI the editor closed (exit without saving): form {st["form"]}')
@@ -2676,6 +2765,7 @@ def main():
     ap.add_argument('--part', choices=list(SCREENS_PARTS), help='screens: the part to run')
     ap.add_argument('--scenes', metavar='SET:SESSION',
                     help='scenes: the reference session to play (render_scenes.py SETS; tools/render_compare.py)')
+    ap.add_argument('--after-game', action='store_true', help='editor: opened after a game in the same process')
     ap.add_argument('--timeout', type=float, default=1800, help='wall seconds the whole run may take')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=None, help='wall seconds of play after the start')

@@ -50,7 +50,7 @@ impl Attack {
         let target = goal.target;
         let unit = |handle: Option<UnitHandle>| world.units().get_by_handle(handle).ok_or("missing attack unit");
         let class = |handle| {
-            world.class(unit(handle)?.unit.mUnitClass.ok_or("classless attack unit")?).ok_or("missing attack class")
+            world.class(unit(handle)?.unit.unit_class.ok_or("classless attack unit")?).ok_or("missing attack class")
         };
         if goal.convert > 1 {
             return Err("invalid attack conversion flag");
@@ -62,9 +62,9 @@ impl Attack {
             location: goal.location,
             sidestep: goal.sidestep,
             convert: goal.convert != 0,
-            player_counted: RESTORE.counts(class(target)?.fields.mFamily),
+            player_counted: RESTORE.counts(class(target)?.fields.family),
             nonhuman: !player.is_human(),
-            projectile: class(actor)?.fields.mIsProjectile,
+            projectile: class(actor)?.fields.is_projectile,
         })
     }
 
@@ -110,9 +110,9 @@ impl Attack {
             world.class(binding.class.as_ref().ok_or("classless attack unit")?.id).ok_or("missing attack class")
         };
         let player = world.player(owner.player().ok_or("invalid attack owner")?).ok_or("missing attack player")?;
-        if class(owner)?.fields.mIsProjectile != self.projectile
+        if class(owner)?.fields.is_projectile != self.projectile
             || player.is_human() == self.nonhuman
-            || RESTORE.counts(class(self.target)?.fields.mFamily) != self.player_counted
+            || RESTORE.counts(class(self.target)?.fields.family) != self.player_counted
         {
             return Err("mismatched attack accounting");
         }
@@ -127,8 +127,8 @@ impl Attack {
 
     pub fn restore_target_count(self, world: &mut World, key: crate::ids::UnitId) {
         let u = world.units_mut().get_mut(key).unwrap();
-        if self.counts_on_target() && u.rts.mTileNode.is_some() {
-            u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
+        if self.counts_on_target() && u.rts.tile_node.is_some() {
+            u.complex.num_attackers = u.complex.num_attackers.wrapping_add(1);
         }
     }
 

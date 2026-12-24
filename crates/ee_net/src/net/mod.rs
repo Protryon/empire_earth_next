@@ -6,15 +6,12 @@
 //!   client share;
 //! - `msgmgr`: `NEMessageManager`, the server's ring of the last 50 sent messages with the slots that still owe an
 //!   answer, the clients' response times and CPU loads, and the per-slot file transfer queues;
-//! - `lagloss`: `NELagLossSimulator` (with the `NETimestampedMessage`s it queued), the client's simulated lag and
-//!   loss with its lag thread;
-//! - `client`: `NESynchronousClient`, the lock-step client with its main and receive threads and its lag
-//!   simulator;
+//! - `client`: `NESynchronousClient`, the lock-step client with its main and receive threads;
 //! - `tune`: the lock-step server's network and CPU tuning and its booting of laggers (NESynchronousServer's
 //!   TuneServer and the members it calls);
 //! - `server`: `NESynchronousServer`, the lock-step server with its main, send and transfer threads, its message
 //!   manager and tuning;
-//! - `qhost`: the calls out of the client, the server and the lag simulator;
+//! - `qhost`: the calls out that the client and the server share;
 //! - `native`: the engine's clock, events and threads the game's server and client call directly;
 //! - `protocol`: `NEProtocol`, the game's TCP/IP plug-in (`ee_net_tcp`) and the socket layer of each session;
 //! - `ffi`, `ffi_comms`, `ffi_client`, `ffi_tune`, `ffi_server`: the C ABI (`rust/ee_net.h`).
@@ -25,8 +22,6 @@ pub mod client;
 pub mod comms;
 mod handles;
 pub use handles::{status_code, NetError};
-/// cbindgen:ignore
-pub mod lagloss;
 /// cbindgen:ignore
 pub mod msgmgr;
 /// cbindgen:ignore
@@ -54,7 +49,7 @@ mod tests;
 #[cfg(test)]
 mod tests_client;
 #[cfg(test)]
-mod tests_queues;
+mod tests_held;
 #[cfg(test)]
 mod tests_server;
 #[cfg(test)]

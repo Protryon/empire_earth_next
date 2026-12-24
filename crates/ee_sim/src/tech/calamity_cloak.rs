@@ -32,7 +32,7 @@ pub(super) struct Cloak {
 impl Cloak {
     pub(super) fn prepare(world: &crate::World, caster: Option<UnitHandle>) -> Option<Self> {
         let (caster, unit) = rec::UnitKey::from(caster).resolve(world)?;
-        if unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
+        if unit.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
         Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world, CLOAK_TEMPLATE) })
@@ -100,8 +100,8 @@ impl Stop {
             Phase::Find => {
                 let link = rec::UnitKey::from(self.caster).resolve(world).and_then(|(key, unit)| {
                     let effect =
-                        unit.complex.mAreaEffects.items.iter().copied().find(|&e| {
-                            world.area_effects.fields(e).mKind == Some(EEAreaEffectKind::kAreaEffectCloaking)
+                        unit.complex.area_effects.items.iter().copied().find(|&e| {
+                            world.area_effects.fields(e).kind == Some(EEAreaEffectKind::kAreaEffectCloaking)
                         })?;
                     Some((key, effect))
                 });
@@ -116,14 +116,14 @@ impl Stop {
             Phase::Unlink(key, effect) => Some((key, effect)),
             Phase::Clear => {
                 if let Some(unit) = rec::unit_mut_in(world, self.caster) {
-                    unit.complex.mCloaked = 0;
+                    unit.complex.cloaked = 0;
                 }
                 return None;
             }
         };
         if let Some((unit, effect)) = link.and_then(|(key, effect)| world.units_mut().get_mut(key).map(|u| (u, effect)))
         {
-            let items = &mut unit.complex.mAreaEffects.items;
+            let items = &mut unit.complex.area_effects.items;
             if let Some(index) = items.iter().position(|&item| item == effect) {
                 items.remove(index);
             }
@@ -152,7 +152,7 @@ mod tests {
     fn add_template(world: &mut crate::World) {
         let records = &world.shared.areas;
         let template = records.template_from_parts(
-            EeAreaEffectTemplateFields { mKind: Some(EEAreaEffectKind::kAreaEffectCloaking), ..Default::default() },
+            EeAreaEffectTemplateFields { kind: Some(EEAreaEffectKind::kAreaEffectCloaking), ..Default::default() },
             Default::default(),
         );
         let mut slots = vec![None; CLOAK_TEMPLATE as usize + 1];
@@ -182,8 +182,8 @@ mod tests {
                             let world = &mut *sim_world;
                             {
                                 let unit = &world.units().get(self.1).unwrap().complex;
-                                assert!(unit.mAreaEffects.items.is_empty());
-                                assert_eq!(unit.mCloaked, 1);
+                                assert!(unit.area_effects.items.is_empty());
+                                assert_eq!(unit.cloaked, 1);
                                 assert_eq!(world.units().holders(self.1), Some(1));
                             }
                         };
@@ -193,9 +193,9 @@ mod tests {
         }
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.complex.mCloaked = 1;
-        let (key, caster) = world.units_mut().insert_unit(unit, false);
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.cloaked = 1;
+        let (key, caster) = world.units_mut().insert(unit, false);
         add_template(&mut world);
         let launch = Cloak::prepare(&world, Some(caster)).unwrap();
         let owner = Session(WorldStore::new(world), key, Default::default());
@@ -205,7 +205,7 @@ mod tests {
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| stop(&owner, caster, CastHandle::fixture(7), sim_world));
         assert!(owner.2.load(std::sync::atomic::Ordering::Relaxed));
-        owner.0.update(|world| assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 0));
+        owner.0.update(|world| assert_eq!(world.units().get(key).unwrap().complex.cloaked, 0));
     }
 
     #[test]
@@ -214,9 +214,9 @@ mod tests {
         let at = Ge3DPoint::new(1.25, 3.5, -7.);
         let (key, caster, records) = owner.update(|world| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
             crate::units::pm::set_position(&mut unit.physical_model.location, at);
-            let (key, caster) = world.units_mut().insert_unit(unit, false);
+            let (key, caster) = world.units_mut().insert(unit, false);
             (key, caster, world.shared.areas.clone())
         });
         let install = || owner.update(|world| Cloak::prepare(world, Some(caster))?.install(owner, world));
@@ -228,7 +228,7 @@ mod tests {
         let state = || {
             owner.inspect(|world| {
                 let unit = &world.units().get(key).unwrap().complex;
-                (world.units().holders(key).unwrap(), unit.mCloaked, unit.mAreaEffects.items.clone())
+                (world.units().holders(key).unwrap(), unit.cloaked, unit.area_effects.items.clone())
             })
         };
         assert_eq!(state(), (3, 0, vec![first, second]));
@@ -257,15 +257,15 @@ mod tests {
         owner.update(|world| {
             let id = crate::ids::ClassId::new(4);
             let mut capitol = crate::world::UnitClass::new();
-            capitol.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+            capitol.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
             world.unit_classes_mut().insert(id, capitol);
             let slot = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mPlayerID = 1;
+            player.rts.player_id = 1;
             world.set_player(slot, player);
             let unit = world.units_mut().get_mut(key).unwrap();
-            unit.rts.mPlayer = Some(slot);
-            unit.unit.mUnitClass = Some(id);
+            unit.rts.player = Some(slot);
+            unit.unit.unit_class = Some(id);
         });
         assert!(owner
             .update(|world| activate(
@@ -285,7 +285,7 @@ mod tests {
         owner.update(|world| world.area_effects.effects.retain(second));
         owner.update(|sim_world| stop(owner, caster, CastHandle::fixture(8), sim_world));
         assert_eq!(state(), (2, 0, vec![]));
-        assert_eq!(owner.inspect(|world| world.area_effects.effects.read(second, |e| e.count.mReferenceCount)), 1);
+        assert_eq!(owner.inspect(|world| world.area_effects.effects.read(second, |e| e.count.reference_count)), 1);
         owner.update(|sim_world| records.release(owner, second, sim_world));
         assert_eq!(state(), (1, 0, vec![]));
     }

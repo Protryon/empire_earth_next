@@ -619,7 +619,7 @@ impl GraphSearch {
         let destination = crate::astar::pm_host::sub_sector_at(world, to);
         let kind = world.areas().sub(destination).map_or(0, |s| s.kind as usize);
         let citizen = crate::world::UnitView::from_world_handle(world, self.goal.unit)
-            .filter(|u| u.player_in(world).is_some_and(|p| p.has_computer_player()) && u.complex_fields().mIsCitizen)
+            .filter(|u| u.player_in(world).is_some_and(|p| p.has_computer_player()) && u.complex_fields().is_citizen)
             .map_or(EE_PATH_NO_UNIT, |u| u.id());
         let allowed = self.goal.path_flags[kind];
         if citizen == EE_PATH_NO_UNIT {
@@ -1319,7 +1319,7 @@ pub(super) mod tests {
         let machine = (row.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| row.new_graph(1, 6, sim_world));
         let (id, unit) =
-            row.session().update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+            row.session().update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         let args = GraphStart {
             target: GraphTarget { unit: Some(unit), request: None },
             modifier: Some(GraphPlanner::wall(3, 4)),
@@ -1402,7 +1402,7 @@ pub(super) mod tests {
                     host.session(),
                     h,
                     |world, search| {
-                        let (_, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+                        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
                         search.goal.unit = Some(unit); // Transfer the only reference to the search.
                         search.m.steps = 12;
                     },
@@ -1516,7 +1516,7 @@ pub(super) mod tests {
             })
             .unwrap();
         let (id, unit) =
-            row.session().update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+            row.session().update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         (row.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| row.release_graph(h, sim_world));
         let input = GraphLoad { modifier: None, unit: Some(unit), saved: &saved, storage: &bytes };
@@ -1591,9 +1591,9 @@ pub(super) mod tests {
         let order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
         world.goals_mut().set_kind_state(original, GoalKind::Location(order));
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
-        unit.complex.mGoalState = Some(original);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        unit.rts.tile = Some(crate::ids::TilePos::new(0, 0));
+        unit.complex.goal_state = Some(original);
+        let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
             unit: Some(handle),
             goals: vec![Some(original)],
@@ -1791,11 +1791,11 @@ pub(super) mod tests {
         let row = row_sectors(&mut world, 2);
         for slot in [1, 2] {
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = u32::from(slot);
+            player.rts.player_id = u32::from(slot);
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 36;
+        map.rts.size = 36;
         map.reset_grid(36 * 36);
         map.init_unit_regions(12, 3);
         world.install_map(map);
@@ -1814,7 +1814,7 @@ pub(super) mod tests {
         table.add(2, 30, 18, 1);
         let cost = |world: &crate::World| planner.graph_cost(world, row[0], row[1]);
         assert_eq!(cost(&world), 10);
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[2] = 1;
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.enemies[2] = 1;
         assert_eq!(cost(&world), 360);
     }
 

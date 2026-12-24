@@ -2,30 +2,33 @@
 
 The details behind the README: what the build makes, every requirement, the data pipeline, the Linux and macOS
 builds, and the tests. The project's rules for contributors (the gates every change passes) are in `CLAUDE.md`;
-`PORT.md` describes the port and `PORT_LEARNINGS.md` records every problem met on the way and its fix.
+`docs/PORTING.md` says how rounds of work and their checks go, and `PORT_LEARNINGS.md` records every problem met on the
+way and its fix.
 
 ## What it builds
 
 One statically linked x86_64 `EE-AOC.exe` (Windows, with the static C runtime; it imports Windows system DLLs
 only), and `ee-aoc` on Linux and macOS. The original game's DLLs (the engine, the renderer, the TCP protocol, the
-sound mixer, the random map generators, the language strings and the WON online library) are all built into that
-one Rust workspace (`crates/`): the platform layer, the data compiler, the simulation, the renderer (on wgpu: DX12 or
+sound mixer, the random map generators and the language strings) are replaced by one Rust workspace (`crates/`): the
+platform layer, the data compiler, the simulation, the renderer (on wgpu: DX12 or
 Vulkan, Metal on macOS, WARP on Windows machines without a GPU), sound (cpal, symphonia, rustysynth), the network,
-the UI toolkit and the WON lobby. There is no C/C++ game source left (`src/` holds only `.rc` resources and icons).
+the UI (iced), the mods and the lobby (client, LAN host and Internet server; the original's WON library is gone).
+There is no C/C++ game source left (`src/` holds only `.rc` resources and icons).
 There is no movie player: the game skips the movies, as the original did when a movie file was missing.
 
 ## Building
 
 Requirements (Windows 10/11):
 
-- LLVM (clang-cl, lld-link, llvm-lib, llvm-nm): `winget install LLVM.LLVM`
+- LLVM: `winget install LLVM.LLVM`. The build uses its `llvm-rc` for the icon and the pictures, a profile-guided build
+  its `clang-cl` and `llvm-profdata`; `setup.py` looks for `clang-cl`, `lld-link` and `llvm-lib`
 - Visual Studio 2022 Build Tools with the C++ workload, for the MSVC standard library, the UCRT and the Windows
   SDK: `winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add
   Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add
   Microsoft.VisualStudio.Component.Windows11SDK.22621"`
 - Python 3.12 (standard library only) and 7-Zip (`winget install 7zip.7zip`)
 - Built-in fonts (Liberation Sans/Serif/Mono 2.1.5, SIL OFL; sha256-pinned downloads into `toolchain/`, embedded by
-  `ee_base/build.rs`): `python -I tools/fetch_posix.py fonts`
+  `ee_base/build.rs`): `python -I tools/fetch_posix.py fonts`. Add `fonts-cjk` for the Noto fonts of the font tests
 - Rust, through rustup (`winget install Rustlang.Rustup`): `rust-toolchain.toml` pins the version and rustup
   installs it on the first build. `cargo build --release --bin ee-aoc --bin ee-sim` (or `tools/build_game.py`) builds
   the game and headless simulator; `python -I tools/rust_build.py gate` runs the workspace tests, clippy, and rustfmt.
@@ -44,11 +47,12 @@ python -I tools/build_game.py --no-pgo         # without a profile
 
 **Profile-guided builds (Windows).** `--pgo` builds a simulator that counts what runs, plays eight seeded games with it
 (`tools/pgo.py`, `TRAINING`) and lets the compiler use the counts. The recording stays in the main checkout's
-`build/pgo`, shared by its worktrees, and every later release or `--test-profile` build uses the last one; the build
-prints which. Without a recording, or without an LLVM of rustc's major version, it prints the reason and builds plainly.
+`build/pgo`, shared by its worktrees, and a later release or `--test-profile` build uses the last one while the
+simulation's code is unchanged; the build prints which. Otherwise, and without an LLVM of rustc's major version, it prints
+the reason and builds plainly.
 
-- An old recording is safe: a function changed since then is built as without a profile, so the gain shrinks slowly.
-  Record again after large changes to the simulation.
+- A recording is used only while the simulation's code is the one it was recorded from. An old one is no use: rustc did
+  not finish the simulation with one a day of large changes old, and with a way around that nothing was left of the gain.
 - To compare the speed of two versions of the code, build both with `--no-pgo`: the changed functions of the newer one
   would have no counts, and it would look slower than it is.
 - The Windows release package (`.github/workflows/release.yml`) records its own profile. The Linux and macOS packages
@@ -60,27 +64,28 @@ search order, with the db tables as text (CSV/YAML), the models as glTF and the 
 These open forms are the only ones the game reads (docs/RUST_PLAN.md D9: no `.dat`, `.cem`, `.sst` or `.tga`). Neither
 a `data.ssa` nor an installation of the original game is needed.
 
-Two folders of that `Data` are in git: `data/db` is the game's `Data/db` (the db tables as text and the rules
-documents, what a mod tweaks) and `data/ai` is `Data/ai` (the computer players' Lua scripts and their manifest).
+Three folders of that `Data` are in git: `data/db` is the game's `Data/db` (the db tables as text and the rules
+documents, what a mod tweaks), `data/lang` is `Data/lang` (the translations; [TRANSLATIONS.md](TRANSLATIONS.md)) and
+`data/ai` is `Data/ai` (the computer players' Lua scripts and their manifest).
 `tools/open_data.py` makes the rest of the tree (the media) from the two installs (only read; its converters read the
-retail binary forms), copies `data/db` and `data/ai` into it, and packs it as a bundle (it is derived from the retail
+retail binary forms), copies those three into it, and packs the media for a release (they are derived from the retail
 game):
 
 ```
 python -I tools/open_data.py build build/open_data/tree       # the tree (about 4 minutes)
-python -I tools/open_data.py sync build/open_data/tree        # Data/db and Data/ai from data/db and data/ai (seconds)
-python -I tools/open_data.py pack build/ee-aoc-data.zip       # the bundle: the tree, fonts/, README.txt
+python -I tools/open_data.py sync build/open_data/tree        # Data/db, Data/lang and Data/ai from data/ (seconds)
+python -I tools/open_data.py pack build/ee_open_media-SHA.zip --part media   # all but those three
 ```
 
 `data/db` is the source of the tables and rules: edit it there, then run `python -I tools/eedata/eedata.py check`,
 which compiles and validates all of it. The media are too large for git: GitHub Releases hold them, in two parts, the media (`pack --part
 media`: models, the original textures, sounds, music, fonts) and the 4x textures (`Data/Textures-4x`,
 tools/upscale). `python -I tools/fetch_data.py` (a home-made git LFS) unpacks the newest of each straight into
-`data/`, beside `data/db` and `data/ai`, which it never touches; `data/.fetched.json` records each part's release
+`data/`, beside the three folders in git, which it never touches; `data/.fetched.json` records each part's release
 and files, so a part already current is skipped and a newer one replaces only its own files. It also makes
-`build/data-root`, a data root whose `Data` is a link to `data/` (a junction on Windows), with the bundle's `Users`
+`build/data-root`, a data root whose `Data` is a link to `data/` (a junction on Windows), with the release's `Users`
 and `.cfg` files: run the game with `EE_DATA_ROOT=build/data-root`, and its logs and settings land there, not in
-the repository. The `v*` release packages carry `Data/db` and `Data/ai`; there is no db release.
+the repository. The `v*` release packages carry `Data/db`, `Data/lang` and `Data/ai`; there is no db release.
 
 To play, prepare a directory with the exe and that data:
 
@@ -93,8 +98,8 @@ It uses no registry and no other settings store; when its directory is not writa
 configuration directory (`%APPDATA%\Empire Earth AoC`, `~/.config/empire-earth-aoc`, `~/Library/Application
 Support/Empire Earth AoC`).
 
-The exe comes with its `.pdb` (in-process backtrace symbolication in `sim_driver/fault.rs` resolves frames without a
-`.map`). Cargo outputs stay per-worktree under `build/rust` (configured in `.cargo/config.toml`); set
+The exe comes with its `.pdb`, from which the stacks of the crash reports and of EE-SIM's faults get their names
+(`crates/ee_game_platform/src/crash_report.rs`, `fault.rs`). Cargo outputs stay per-worktree under `build/rust` (configured in `.cargo/config.toml`); set
 `RUSTC_WRAPPER=sccache` (optional, if sccache is installed) to share compiles across worktrees.
 
 A Rust panic of the game (not of EE-SIM), on any thread, leaves `crash-<UTC date>-<time>-<process>.txt` in the data
@@ -144,7 +149,8 @@ OUT/run.sh                                         # sets EE_DATA_ROOT=OUT
 Status: the Linux and macOS builds are checked by CI (`.github/workflows/posix.yml`, branch `posix-ci`: the game is
 built and run with `--smoke-test` under Xvfb + lavapipe and on Metal, and without data it must exit with the "game
 data not found" message). On macOS (arm64, Metal) the game runs with the data bundle: menus, the lobby and AI games
-(PORT_LEARNINGS.md "The POSIX game with real data"). Linux with real data is not tried yet.
+(PORT_LEARNINGS.md "The POSIX game with real data"). On Linux the gates' tours, AI games and LAN games run with the real
+data under `xvfb-run` (`tools/gates.sh` starts it when there is no display).
 
 `tools/harness/posix_game.py` drives the POSIX game the way the Windows harness does (the menus, the lobby, an AI
 game, telemetry and, on macOS, window captures), through a UI fixture the game carries (on only with `EE_TEST_UI`):
@@ -153,23 +159,24 @@ game, telemetry and, on macOS, window captures), through a UI fixture the game c
 python -I tools/harness/posix_game.py --exercise random-game --play-seconds 60     # evidence: build/posix_game/<time>/
 python -I tools/harness/posix_game.py --exercise ai-game --ai-players 2 --max-game-seconds 1800 --capture-every 120
 # AddressSanitizer (nightly Rust only; xbuild.py --sanitize refuses)
-RUSTFLAGS=-Zsanitizer=address cargo +nightly build --release -p ee_game --bin ee-aoc \n    --target aarch64-apple-darwin --target-dir build/cargo-address
+RUSTFLAGS=-Zsanitizer=address cargo +nightly build --release -p ee_game --bin ee-aoc \
+    --target aarch64-apple-darwin --target-dir build/cargo-address
 python -I tools/harness/posix_game.py --exe build/cargo-address/aarch64-apple-darwin/release/ee-aoc --exercise ai-game --play-seconds 120
 ```
 
 ## Testing
 
 **Game logs.** Every game writes `Logs/game-<date>-<time>.log` in the data root (config.yaml `debug: game_log: false`
-turns it off). It holds every player's state every 30 game seconds, human and computer alike: epoch, citizens and
-what they do, army, buildings, towers, stock, income and losses, with who caused them. Epoch times and the computer
-players' decision trace are in the same file, and every chat line with its game time: type notes
-in the chat while playing. `python -I tools/game_log.py [LOG]` summarises the newest one (under
-`build/data-root` by default; `--data ROOT` for another data root, `--every MIN` for the timeline step). The log only reads the
-game: a game plays the same with it on or off.
+turns it off; a second game started in the same second adds its process' number to the name). It holds every player's
+state every 30 game seconds, human and computer alike: epoch, citizens and what they do, army, buildings, towers,
+stock, income and losses, with who caused them. Epoch times and the computer players' decision trace are in the same
+file, and every chat line with its game time: type notes in the chat while playing. `python -I tools/game_log.py [LOG]`
+summarises the newest one (under `build/data-root` by default; `--data ROOT` for another data root, `--every MIN` for
+the timeline step). The log only reads the game: a game plays the same with it on or off.
 
-`tools/harness/` is a headless live-game harness (ported from the reconstruction project): it stages a test build
-(`python -I tools/build_game.py --test-profile`), drives the menus, plays AI games with a time shim and
-records telemetry, all on a GPU-less VM. See `tools/harness/README.md`.
+`tools/harness/` is the live-game harness: it stages a test build (`python -I tools/build_game.py --test-profile`),
+drives the menus through a fixture that the game itself carries, plays AI games on a clock that runs faster than real
+time, and records telemetry and pictures. It needs no GPU. See `tools/harness/README.md`.
 
 **Headless simulation** (TEST ONLY; AI benchmarks and parameter sweeps): `python -I tools/build_game.py` also builds
 `build/game/EE-SIM.exe` (`ee-sim` on POSIX), the game's own code with the front end stubbed: a hidden
@@ -289,7 +296,8 @@ The training games draw nothing. With the whole profile a drawn frame took 7.5% 
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
-`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too.
+`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too,
+and there quick saves areas and triggers, changes them and quick loads them back.
 
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)
@@ -326,7 +334,7 @@ python3 -I tools/ai_scorecard.py build/sim/bench/base
 ```
 
 `--data open` takes `build/open_data/tree` when there is one, else `build/data-root` (tools/fetch_data.py, without
-the 4x textures: `data/` with the media). Every run's stage gets this checkout's `data/db` and `data/ai`, so a pull needs no new data unless a
+the 4x textures: `data/` with the media). Every run's stage gets this checkout's `data/db`, `data/lang` and `data/ai`, so a pull needs no new data unless a
 media release changed (then `tools/fetch_data.py --without textures-4x`); after a pull:
 `python3 -I tools/xbuild.py sim`. A crash prints `EE-SIM FAULT signal ...`
 frames as `ee-sim(+0xOFFSET)` in the run's err.txt: `addr2line -f -C -e build/xbuild/linux-x86_64/game/ee-sim
@@ -342,8 +350,7 @@ oracle's game (2 AIs, Hard) per seed with EE-SIM's per-communications-tick check
 `.github/workflows/sim-xplat.yml` plays seeds 2-3 on Windows x86_64, Linux x86_64 and macOS arm64 on one media release,
 uploads each platform's checksum lines, traces and reports (`xplat-<platform>`, never the data) and compares every
 pair (the `compare` job's summary). Start it by hand (Actions > sim-xplat, or `gh workflow run sim-xplat.yml -f
-seeds=2,3 -f game_seconds=2700`; GitHub offers it once the file is on the default branch). It has not run yet. To set
-a local run beside a CI run:
+seeds=2,3 -f game_seconds=2700`). It has not run yet (2026-12-24). To set a local run beside a CI run:
 
 ```
 python -I tools/sim_xplat.py run                          # build/sim_xplat/windows-x86_64 (the released media)

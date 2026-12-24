@@ -156,7 +156,7 @@ impl QueuedGoals {
         for (owner, attack) in self.attacks().chain(archive.selections.attacks()) {
             attack.check_content(world, archive, owner)?;
             let seat = owner.player().ok_or("invalid attack owner")?;
-            if !accounted.contains(&seat) && world.player(seat).is_none_or(|p| p.fields.mNumAttacks != 0) {
+            if !accounted.contains(&seat) && world.player(seat).is_none_or(|p| p.fields.num_attacks != 0) {
                 return Err("unexpected player attacks");
             }
         }
@@ -180,13 +180,13 @@ impl QueuedGoals {
         for (owner, attack) in self.attacks().chain(groups.attacks()) {
             let (_, attackers) = extra.get_mut(&attack.target).expect("counted target");
             let key = ids.resolve(attack.target).map_err(|_| "missing attack target")?;
-            if attack.counts_on_target() && world.units().get(key).unwrap().rts.mTileNode.is_some() {
+            if attack.counts_on_target() && world.units().get(key).unwrap().rts.tile_node.is_some() {
                 *attackers = attackers.checked_sub(1).ok_or("missing attacker count")?;
             }
             let count = counts.entry(owner.player().ok_or("missing attack player")?).or_insert(0i32);
             *count = count.checked_add(i32::from(attack.player_counted)).ok_or("attack count overflow")?;
         }
-        // Native files save mNumAttackers independently. StartAttack can
+        // Native files save num_attackers independently. StartAttack can
         // charge the original target before redirecting the goal to a part.
         // Only the goal retains a unit. Keep any historical count separate
         // from the counts that bind() will recreate for today's orders.
@@ -200,7 +200,7 @@ impl QueuedGoals {
             }
         }
         for (player, count) in counts {
-            if world.player(player).is_none_or(|p| p.fields.mNumAttacks != count) {
+            if world.player(player).is_none_or(|p| p.fields.num_attacks != count) {
                 return Err("incorrect player attack count");
             }
         }
@@ -220,8 +220,8 @@ impl QueuedGoals {
             let Some(idle) = &row.idle else { continue };
             let key = ids.resolve(unit_id).map_err(|_| "missing goal owner")?;
             let u = world.units().get(key).ok_or("missing unit")?;
-            let mut current = u.complex.mGoalState;
-            let mut active = u.complex.mActiveGoal;
+            let mut current = u.complex.goal_state;
+            let mut active = u.complex.active_goal;
             for index in 0..idle.orders.queue_count() {
                 let queue = u.owned_goal_queue(index).ok_or("foreign goal queue")?;
                 if queue.goals.is_empty() {
@@ -292,7 +292,7 @@ impl QueuedGoals {
         for (&id, row) in rows {
             if row.idle.is_some() {
                 let key = ids.resolve(id).expect("validated complex");
-                if world.units().get(key).unwrap().complex.mNumBuilders != builders.get(&id).copied().unwrap_or(0) {
+                if world.units().get(key).unwrap().complex.num_builders != builders.get(&id).copied().unwrap_or(0) {
                     return Err("unaccounted builder count");
                 }
             }
@@ -349,10 +349,10 @@ impl QueuedGoals {
                         goal.auto_waypoint
                     }
                     Body::Unload { carrier, range, .. } => {
-                        use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_TRANSPORT};
+                        use crate::units::kinds::{class_kinds_of, ClassKinds};
                         let class = archive.rows[&unit].binding.class.as_ref().ok_or("missing unload class")?;
                         if carrier != unit
-                            || class_kinds_of(class.category) & (EE_CLASS_KIND_TRANSPORT | EE_CLASS_KIND_AIRPLANE) == 0
+                            || !class_kinds_of(class.category).is(ClassKinds::TRANSPORT | ClassKinds::AIRPLANE)
                             || !range.is_finite()
                             || range < 0.
                         {
@@ -477,10 +477,10 @@ impl QueuedGoals {
                 };
                 let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
                 if entry.current {
-                    cx.mGoalState = Some(id);
+                    cx.goal_state = Some(id);
                 }
                 if entry.active {
-                    cx.mActiveGoal = Some(id);
+                    cx.active_goal = Some(id);
                 }
             }
         }

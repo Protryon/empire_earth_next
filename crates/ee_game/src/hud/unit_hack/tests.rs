@@ -4,13 +4,20 @@ struct Class {
     exists: bool,
     enabled: bool,
     placeable: bool,
-    category: i32,
+    category: EEUnitCategory,
     unit_type: i32,
     name: &'static [u8],
 }
 
 const fn class(name: &'static [u8]) -> Class {
-    Class { exists: true, enabled: true, placeable: true, category: 1, unit_type: 5, name }
+    Class {
+        exists: true,
+        enabled: true,
+        placeable: true,
+        category: EEUnitCategory::kUnitCategoryResource,
+        unit_type: 5,
+        name,
+    }
 }
 
 #[derive(Default)]
@@ -35,10 +42,10 @@ impl Fake {
                 continue;
             }
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mIsEnabled = row.enabled;
-            class.fields.mIsPlayerPlaceable = row.placeable;
-            class.fields.mCategory = row.category as u32;
-            class.fields.mUnitType = row.unit_type as u32;
+            class.fields.is_enabled = row.enabled;
+            class.fields.is_player_placeable = row.placeable;
+            class.fields.category = row.category;
+            class.fields.unit_type = row.unit_type as u32;
             class.set_name_bytes(row.name);
             classes.insert(ee_sim::ids::ClassId::new(index as u16), class);
         }
@@ -108,8 +115,8 @@ fn world() -> Fake {
             Class { exists: false, ..class(b"none") },
             class(b"Archer"),
             Class { enabled: false, ..class(b"Disabled") },
-            Class { category: 9, ..class(b"Arrow") },
-            Class { category: 0x14, ..class(b"Torpedo") },
+            Class { category: EEUnitCategory::kUnitCategoryProjectile, ..class(b"Arrow") },
+            Class { category: EEUnitCategory::kUnitCategoryTorpedo, ..class(b"Torpedo") },
             Class { placeable: false, ..class(b"Fixed") },
             Class { unit_type: 0x104, ..class(b"Waypoint") },
             Class { unit_type: 0x168, ..class(b"Foundation") },

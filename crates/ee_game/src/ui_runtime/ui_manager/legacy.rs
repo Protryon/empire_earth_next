@@ -7,7 +7,6 @@ pub const EE_SCREENS_UM_OP_LOAD_DATABASE: u32 = 2;
 pub const EE_SCREENS_UM_OP_FORMS: u32 = 6;
 pub const EE_SCREENS_UM_OP_MUSIC: u32 = 7;
 /// a 1 locks, 0 unlocks.
-pub const EE_SCREENS_UM_OP_LOBBY_LOCK: u32 = 10;
 pub const EE_SCREENS_UM_OP_EDITOR_ON: u32 = 11;
 pub const EE_SCREENS_UM_OP_NEW_SERVER: u32 = 12;
 pub const EE_SCREENS_UM_OP_LOBBY_DEFAULTS: u32 = 13;
@@ -104,12 +103,6 @@ impl<T: RecordHost> ManagerHost for T {
 }
 
 impl<T: RecordHost> EditorHost for T {
-    fn lock_options(&mut self, _: &mut World) {
-        self.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 1);
-    }
-    fn unlock_options(&mut self, _: &mut World) {
-        self.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 0);
-    }
     fn enter_editor(&mut self, _: &mut World) {
         self.op(EE_SCREENS_UM_OP_EDITOR_ON, 0);
     }

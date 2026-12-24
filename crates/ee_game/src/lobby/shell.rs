@@ -95,10 +95,21 @@ impl JoinLoad {
     }
 }
 
+/// This player's game room, the page's Game tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Room {
+    /// The LAN page's tab the game was entered from.
+    entered_from: LanTab,
+    /// The Game tab is selected. Otherwise another tab is, and the room stays open behind it.
+    shown: bool,
+}
+
 struct Shell {
     page: Page,
     /// The LAN page's tab (never `Game`).
     tab: LanTab,
+    /// The game room, while this player is in one.
+    room: Option<Room>,
     /// The Help tab's page, read once a visit.
     help: Option<String>,
     dialogs: Vec<Dialog>,
@@ -117,6 +128,7 @@ impl Shell {
         Shell {
             page: Page::Internet,
             tab: LanTab::Lan,
+            room: None,
             help: None,
             dialogs: Vec::new(),
             run: Run::Stopped,
@@ -135,6 +147,39 @@ impl Shell {
 
     fn driving(&self) -> bool {
         self.run != Run::Stopped
+    }
+
+    /// A game entered selects the Game tab. A game left goes back to the tab it was entered from, unless the player
+    /// has another tab open.
+    fn watch_room(&mut self, in_room: bool) {
+        match (in_room, self.room) {
+            (true, None) => self.room = Some(Room { entered_from: self.tab, shown: true }),
+            (false, Some(room)) => {
+                if room.shown {
+                    self.tab = room.entered_from;
+                }
+                self.room = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn show_room(&mut self, shown: bool) {
+        if let Some(room) = &mut self.room {
+            room.shown = shown;
+        }
+    }
+
+    fn select_tab(&mut self, tab: LanTab) {
+        if tab != LanTab::Game {
+            self.tab = tab;
+        }
+        self.show_room(tab == LanTab::Game);
+    }
+
+    /// Another tab than the game room's is open over the room.
+    fn browsing(&self) -> bool {
+        self.room.is_some_and(|room| !room.shown)
     }
 
     /// Pops the top dialog when `matches` takes it.
@@ -247,11 +292,37 @@ pub fn show_lan(tab: LanTab) {
     }
 }
 
-/// Selects a tab of the LAN page (`Game` is the staging room's, not a tab to select).
+/// Selects a tab of the LAN page (`Game`: the staging room, while this player is in one).
 pub fn set_lan_tab(tab: LanTab) {
-    if tab != LanTab::Game {
-        with(|s| s.tab = tab);
+    with(|s| s.select_tab(tab));
+}
+
+/// Once a pump: whether this player is in a game's staging room on the page.
+#[cfg(not(test))]
+pub(crate) fn watch_room(in_room: bool) {
+    with(|s| s.watch_room(in_room));
+}
+
+/// Another tab is open over the staging room.
+#[cfg(not(test))]
+pub(crate) fn browsing() -> bool {
+    with(|s| s.browsing())
+}
+
+/// Opens a tab over the staging room.
+#[cfg(not(test))]
+pub(crate) fn browse(page: super::types::StagingBrowser) {
+    use super::types::StagingBrowser;
+    match page {
+        StagingBrowser::Lan(tab) => set_lan_tab(tab),
+        StagingBrowser::Internet => with(|s| s.show_room(false)),
     }
+}
+
+/// Back to the staging room from another tab.
+#[cfg(not(test))]
+pub(crate) fn return_to_room() {
+    with(|s| s.show_room(true));
 }
 
 /// The game screen type the fixture reports: the LAN tab 1, Direct Connect 3, else 0.
@@ -365,7 +436,11 @@ pub fn launch_external(hosted: bool) -> bool {
 
 /// Convert a system cursor in client pixels to the scene's back-buffer coordinates.
 /// Minimized windows and surfaces being resized can have no usable extent.
-fn lobby_pointer([x, y]: [i32; 2], [cw, ch]: [i32; 2], [w, h]: [i32; 2]) -> Option<ee_base::math::types::Ge2DPoint> {
+pub(crate) fn lobby_pointer(
+    [x, y]: [i32; 2],
+    [cw, ch]: [i32; 2],
+    [w, h]: [i32; 2],
+) -> Option<ee_base::math::types::Ge2DPoint> {
     if cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
         return None;
     }
@@ -420,7 +495,7 @@ mod game {
     }
 
     fn menu_volume() -> f32 {
-        crate::gamecpp::global_objects::with_settings(|settings| settings.mMusicVolume)
+        crate::gamecpp::global_objects::with_settings(|settings| settings.music_volume)
     }
 
     /// The lobby's music: the menu music at the player's volume, or silent.
@@ -631,6 +706,38 @@ mod tests {
         assert_eq!(shell.take_end(), None);
         assert!(shell.take_game_return());
         assert!(!shell.take_game_return());
+    }
+
+    #[test]
+    fn a_game_is_a_tab_of_its_own_while_the_player_is_in_it() {
+        let mut shell = Shell { tab: LanTab::DirectConnect, ..Shell::new() };
+        shell.select_tab(LanTab::Game);
+        assert_eq!((shell.tab, shell.room), (LanTab::DirectConnect, None), "no game, no Game tab");
+        shell.watch_room(true);
+        assert!(!shell.browsing(), "the game's room opens");
+        for tab in [LanTab::Options, LanTab::Help, LanTab::Lan] {
+            shell.select_tab(tab);
+            shell.watch_room(true);
+            assert!(shell.browsing());
+            assert_eq!(shell.tab, tab);
+            shell.select_tab(LanTab::Game);
+            assert!(!shell.browsing());
+        }
+        shell.watch_room(false);
+        assert_eq!((shell.tab, shell.room), (LanTab::DirectConnect, None), "back to the tab it was entered from");
+        assert!(!shell.browsing());
+    }
+
+    #[test]
+    fn a_game_that_ends_behind_another_tab_leaves_that_tab_open() {
+        let mut shell = Shell::new();
+        shell.watch_room(true);
+        shell.select_tab(LanTab::Options);
+        shell.watch_room(false);
+        assert_eq!((shell.tab, shell.browsing()), (LanTab::Options, false));
+        // the next game opens its room again
+        shell.watch_room(true);
+        assert!(!shell.browsing());
     }
 
     #[test]

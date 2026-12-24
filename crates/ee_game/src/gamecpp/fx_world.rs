@@ -6,7 +6,7 @@
 //! Queueing samples ground positions while that borrow is live so replay
 //! can draw marching icons without retaining a borrow of the map.
 
-use ee_base::fs::{FileHandle, Result};
+use ee_base::fs::{GameFile, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_arena::LiveEffects;
 use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
@@ -26,7 +26,7 @@ fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRe
 }
 fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();
-    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
+    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.b5d6), *point, radius)
 }
 
 // Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's
@@ -43,10 +43,10 @@ fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::Wo
 pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let (w, viewer) = {
         let fields = world.world_record;
-        (fields.mWindDirection, fields.mCurrentPlayer)
+        (fields.wind_direction, fields.current_player)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let world_speed = world.rts_record.mGameSpeed;
+    let world_speed = world.rts_record.game_speed;
     effect_frame(timing, viewer, wind, world_speed)
 }
 
@@ -101,9 +101,9 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
         MANAGERS.take(slot).free(world, sim_world);
     }
 }
-/// The game's manager (`gWorld.mEffectManager`'s; none between games).
+/// The game's manager (`gWorld.effect_manager`'s; none between games).
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    manager_in(sim_world.world_record.mEffectManager as P)
+    manager_in(sim_world.world_record.effect_manager as P)
 }
 
 fn manager_world() -> EeGfxManagerWorld {
@@ -125,7 +125,7 @@ pub(crate) fn live_effects() -> LiveEffects {
 
 fn manager_io(
     m: Option<&EeGfxEffectManager>,
-    mut file: FileHandle,
+    file: &mut GameFile,
     version: SaveVersion,
     save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
     sim_world: &mut ee_sim::World,
@@ -133,9 +133,9 @@ fn manager_io(
     let Some(m) = m else { return Ok(()) };
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         if let Some(owner) = save {
-            m.save(scope.token(), &mut file, version, super::weather::missing_storms(owner, m, sim_world), sim_world)
+            m.save(scope.token(), file, version, super::weather::missing_storms(owner, m, sim_world), sim_world)
         } else {
-            m.load(scope.token(), &mut file, version, sim_world)
+            m.load(scope.token(), file, version, sim_world)
         }
     })
 }
@@ -143,7 +143,7 @@ fn manager_io(
 /// EEEffectManager::Load: the manager's effects from the file.
 pub fn load_effects(
     m: Option<&EeGfxEffectManager>,
-    file: FileHandle,
+    file: &mut GameFile,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
 ) -> Result<()> {
@@ -154,7 +154,7 @@ pub fn load_effects(
 pub fn save_effects(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     m: Option<&EeGfxEffectManager>,
-    file: FileHandle,
+    file: &mut GameFile,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
 ) -> Result<()> {
@@ -258,9 +258,9 @@ mod tests {
         use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
         let mut world = ee_sim::World::new();
         world.install_legacy_physics(EeUnitsPhysicsSaved {
-            mGameTime: -1,
-            mGameClock: 50.25,
-            mTickSeconds: 0.125,
+            game_time: -1,
+            game_clock: 50.25,
+            tick_seconds: 0.125,
             ..Default::default()
         });
         assert_eq!(world.effect_tick().speed, 1.);
@@ -268,9 +268,9 @@ mod tests {
         let admitted = world.effect_tick();
         world.shared.clock.set_timer_seconds(2.);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
-            mGameTime: 201,
-            mGameClock: 201.5,
-            mTickSeconds: 0.25,
+            game_time: 201,
+            game_clock: 201.5,
+            tick_seconds: 0.25,
             ..Default::default()
         });
         let wind = Ge3DPoint::new(1., 2., 3.);

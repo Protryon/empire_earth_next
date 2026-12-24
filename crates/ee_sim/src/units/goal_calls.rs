@@ -160,9 +160,9 @@ pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> GoalId {
 pub fn explore_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, sim_world: &mut crate::World) -> GoalId {
     GoalSeed::Explore.allocate_for(owner, arg, sim_world).expect("exploration needs no targets")
 }
-/// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
+/// `NewLoad`'s order of the units: `std::sort` by `unit_id`, then `std::unique`.
 fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<UnitHandle>) {
-    let id = |u: &UnitHandle| units.get_by_handle(*u).map_or(0, |unit| unit.rts.mUnitID);
+    let id = |u: &UnitHandle| units.get_by_handle(*u).map_or(0, |unit| unit.rts.unit_id);
     crate::units::msvc_sort::sort_by(handles, |a, b| id(a) < id(b));
     handles.dedup();
 }
@@ -480,7 +480,7 @@ pub fn goal_create_in(
 }
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
-/// `kActionIdle` (5000) into `out` while not active; the answer is `mIsActive`.
+/// `kActionIdle` (5000) into `out` while not active; the answer is `is_active`.
 pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32) -> bool {
     if goal.kind == crate::units::gather::GOAL_GATHER && !goal.is_active {
         *out = 5000;
@@ -536,8 +536,8 @@ mod tests {
         let mut world = crate::World::new();
         let mut insert = |id| {
             let mut record = Box::new(crate::world::Unit::new(true));
-            record.rts.mUnitID = id;
-            let (_, handle) = world.units_mut().insert_unit(record, true);
+            record.rts.unit_id = id;
+            let (_, handle) = world.units_mut().insert(record, true);
             world.unit_ids.register(id, handle);
             handle
         };
@@ -589,8 +589,8 @@ mod tests {
         let mut units = crate::world::unit::Units::new();
         let mut insert = |id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mUnitID = id;
-            units.insert_unit(unit, false).1
+            unit.rts.unit_id = id;
+            units.insert(unit, false).1
         };
         let late = insert(99);
         let early = insert(3);
@@ -709,7 +709,7 @@ mod tests {
         use super::super::load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
-        let (unit, container) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (unit, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         for (kind, expected) in [(GOAL_LOAD_GARRISON, Some(unit)), (GOAL_LOAD_TRANSPORT, None)] {
             let manifest = LoadOrder { kind, arg: false, container: Some(container), handles: &mut Vec::new() }
                 .prepare_in(&mut world);
@@ -723,7 +723,7 @@ mod tests {
     fn visual_attack_target_follows_the_live_unit_without_taking_a_holder() {
         use crate::combat::{goal_attack::EeCombatAttackGoal, goal_dispatch::GOAL_ATTACK_UNIT};
         let mut world = crate::World::new();
-        let (unit, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (unit, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         world.goals_mut().set_kind_state(
             goal,

@@ -23,10 +23,10 @@ impl CarrierHost for Mock {
         unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> FlightCommand {
-        let unit_type = self.unit(unit, sim_world).class_fields.map_or(0, |c| u64::from(c.mUnitType));
+        let unit_type = self.unit(unit, sim_world).class_fields.map_or(0, |c| u64::from(c.unit_type));
         FlightCommand {
             cruise: self.classes[(UnitClassHandle::opt_u64(cls) - crate::units::cls_move::tests::CLASS) as usize]
-                .mCruiseAltitude,
+                .cruise_altitude,
             command: self.command,
             unit_type,
         }
@@ -89,7 +89,7 @@ impl CarrierHost for Mock {
             .space
             .then(|| {
                 let s = self.stats(unit, sim_world);
-                let rates = (s.mMaxVelocity, s.mMaxAngularVelocity);
+                let rates = (s.max_velocity, s.max_angular_velocity);
                 CircleSide::reachable(self.location(unit, sim_world), rates, |(x, y)| self.reach.contains(&[x, y]))
             })
             .flatten()
@@ -111,10 +111,10 @@ impl Mock {
             UnitHandle::from_u64(unit),
             |cx| {
                 side.apply(cx);
-                cx.mIsCommandable = false;
+                cx.is_commandable = false;
                 if let Some(p) = waypoint {
-                    if cx.mHeight != p.z + 1. {
-                        cx.mHeight = p.z + 1.;
+                    if cx.height != p.z + 1. {
+                        cx.height = p.z + 1.;
                     }
                 }
             },
@@ -125,13 +125,13 @@ impl Mock {
 
 fn carrier_world() -> (Mock, Option<UnitClassHandle>, u64, u64) {
     let mut m = Mock::map(40, 40);
-    let c = m.class(|c| c.mCruiseAltitude = 4.0);
+    let c = m.class(|c| c.cruise_altitude = 4.0);
     let plane = m.add(10.5, 10.5, c);
     let carrier = m.add(20.5, 20.5, c);
     m.home.insert(plane, carrier);
-    m.u(plane).stats.mMaxVelocity = 2.0;
-    m.u(plane).stats.mMaxAngularVelocity = 1.0;
-    m.u(plane).stats.mScale = 2.0;
+    m.u(plane).stats.max_velocity = 2.0;
+    m.u(plane).stats.max_angular_velocity = 1.0;
+    m.u(plane).stats.scale = 2.0;
     (m, c, plane, carrier)
 }
 
@@ -152,7 +152,7 @@ fn return_to_airport_rolls_then_climbs() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
-    map.rts.mSize = 20;
+    map.rts.size = 20;
     map.reserve_tiles(2);
     map.reset_grid(400);
     for y in [13, 17] {
@@ -165,12 +165,12 @@ fn return_to_airport_rolls_then_climbs() {
     world.install_player_from_handle(owner, player);
     let kind = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAirTrafficType = 1;
-    class.fields.mCruiseAltitude = 4.;
+    class.fields.air_traffic_type = 1;
+    class.fields.cruise_altitude = 4.;
     let class = world.unit_classes_mut().insert(kind, class);
     let mut plane = Box::new(crate::world::Unit::new(true));
-    plane.rts.mPlayer = Some(owner);
-    plane.unit.mUnitClass = Some(kind);
+    plane.rts.player = Some(owner);
+    plane.unit.unit_class = Some(kind);
     plane.waypoints = Some(Box::default());
     plane.waypoints.as_deref_mut().unwrap().add([1.; 3], [0.; 3]);
     let t = &mut plane.physical_model.location;
@@ -178,7 +178,7 @@ fn return_to_airport_rolls_then_climbs() {
     t.m[1][1] = 1.;
     t.m[2][2] = 1.;
     set_position(t, at(10.5, 10.5, 0.));
-    plane.complex.mOrientation.yaw = 1.;
+    plane.complex.orientation.yaw = 1.;
     let (key, plane) = world.units_mut().insert(plane, true);
     assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(Some(class)), None);
     assert_eq!(world.units().get(key).unwrap().waypoints.as_deref().unwrap().locations(), [[1.; 3]]);
@@ -186,7 +186,7 @@ fn return_to_airport_rolls_then_climbs() {
     assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(Some(class)), Some(at(10.5, 17.5, 3.)));
     let record = world.units().get(key).unwrap();
     assert_eq!(record.waypoints.as_deref().unwrap().locations(), [[10.5, 13.5, 0.5], [10.5, 17.5, 3.5]]);
-    assert_eq!(record.complex.mOrientation.yaw, 0.);
+    assert_eq!(record.complex.orientation.yaw, 0.);
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn circle_side_on_a_space_map_goes_where_it_can_reach() {
     let (mut m, _c, plane, _carrier) = carrier_world();
     m.circle_random.set_seed(8000);
     circle_side(&mut m, UnitHandle::from_u64(plane), sim_world);
-    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 1);
+    assert_eq!(m.u(plane).cx.current_physics_order, 1);
     let seed = m.circle_random.seed();
     assert_ne!(seed, 8000);
     m.space = true;
@@ -250,7 +250,7 @@ fn circle_side_on_a_space_map_goes_where_it_can_reach() {
     m.reach.push([12, 10]);
     m.log.clear();
     circle_side(&mut m, UnitHandle::from_u64(plane), sim_world);
-    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 0);
+    assert_eq!(m.u(plane).cx.current_physics_order, 0);
     assert!(m.log.is_empty());
     assert_eq!(m.circle_random.seed(), seed);
 }
@@ -263,11 +263,11 @@ fn a_tied_near_pair_checks_both_far_tiles_before_the_draw() {
     m.circle_random.set_seed(1);
     m.reach.extend([[12, 10], [8, 10], [6, 10]]);
     circle_side(&mut m, UnitHandle::from_u64(plane), sim_world);
-    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 1);
+    assert_eq!(m.u(plane).cx.current_physics_order, 1);
     assert_eq!(m.circle_random.seed(), 1);
     m.reach.push([14, 10]);
     circle_side(&mut m, UnitHandle::from_u64(plane), sim_world);
-    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 0);
+    assert_eq!(m.u(plane).cx.current_physics_order, 0);
     assert_eq!(m.circle_random.seed(), ee_base::random::URandom::new(1).next_in_series());
 }
 
@@ -279,15 +279,15 @@ fn holding_pattern_over_the_home_airport() {
     holding_pattern(&mut m, c, UnitHandle::from_u64(plane), sim_world);
     assert_eq!(m.log, ["killed"]);
     m.home.insert(0, carrier);
-    m.u(plane).cx.mIsCommandable = true;
+    m.u(plane).cx.is_commandable = true;
     m.log.clear();
     m.circle_random.set_seed(1);
     holding_pattern(&mut m, c, UnitHandle::from_u64(plane), sim_world);
-    assert!(!m.u(plane).cx.mIsCommandable);
-    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 0);
+    assert!(!m.u(plane).cx.is_commandable);
+    assert_eq!(m.u(plane).cx.current_physics_order, 0);
     assert_eq!(m.log[0], "drop_path");
     let height = m.u(plane).waypoints[0].z + 1.0;
-    assert_eq!(m.u(plane).cx.mHeight, height);
+    assert_eq!(m.u(plane).cx.height, height);
     assert_eq!(um_ceil(2.0), 2);
     assert_eq!(um_ceil(2.1), 3);
     assert_eq!(um_ceil(-0.5), 0);
@@ -303,14 +303,14 @@ fn holding_takes_one_draw_and_takes_control_even_after_a_route_clear() {
     m.circle_random.set_seed(8000);
     holding_pattern(&mut m, class, UnitHandle::from_u64(plane), sim_world);
     assert_eq!(m.circle_random.seed(), after_one);
-    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 1);
+    assert_eq!(m.u(plane).cx.current_physics_order, 1);
     m.u(plane).waypoints.clear();
-    m.u(plane).cx.mIsCommandable = true;
-    m.u(plane).cx.mHeight = 5.;
+    m.u(plane).cx.is_commandable = true;
+    m.u(plane).cx.height = 5.;
     m.finish_holding(class, plane, CircleSide::Left, sim_world);
-    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 0);
-    assert!(!m.u(plane).cx.mIsCommandable);
-    assert_eq!(m.u(plane).cx.mHeight, 5.);
+    assert_eq!(m.u(plane).cx.current_physics_order, 0);
+    assert!(!m.u(plane).cx.is_commandable);
+    assert_eq!(m.u(plane).cx.height, 5.);
 }
 
 #[test]
@@ -320,7 +320,7 @@ fn deck_update_never_moves_a_reused_goal_slot() {
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let kind = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
     let id = world.goals_mut().alloc(kind, false, 0);
-    world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(id);
+    world.units_mut().get_mut(key).unwrap().complex.goal_state = Some(id);
     world.goals_mut().set_kind_state(id, crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
     let deck = Ge3DPoint { x: 3., y: 4., z: 5. };
     assert!(UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
@@ -337,7 +337,7 @@ fn braking_installs_the_stop_and_heading_before_requesting_a_new_goal() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(1);
     map.reset_grid(4);
     let (id, _) = map.take_next_tile(1.).unwrap();
@@ -355,7 +355,7 @@ fn braking_installs_the_stop_and_heading_before_requesting_a_new_goal() {
     let landing = Landing { center, deck, descent: None };
     assert_eq!(landing.install(UnitStep::new(&mut world, plane, false)), Some(deck));
     let plane = world.units().get(key).unwrap();
-    assert_eq!(plane.complex.mOrientation, center.orientation());
+    assert_eq!(plane.complex.orientation, center.orientation());
     assert_eq!(plane.waypoints.as_deref().unwrap().front().unwrap().location, [1.25, 1.75, 4.]);
 }
 
@@ -367,23 +367,23 @@ fn route_control_tracks_the_current_waypoint_and_plane_kind() {
     let mut step = UnitStep::for_tick(&mut world, plane);
     let plane = step.world.units_mut().get_mut(key).unwrap();
     plane.waypoints = Some(Box::default());
-    plane.complex.mCurrentPhysicsOrder = 9;
-    plane.complex.mIsCommandable = true;
+    plane.complex.current_physics_order = 9;
+    plane.complex.is_commandable = true;
     let point = [1.5, 2.5, 7.];
     step.append_waypoint(point, true);
     assert!(!step.holding_route(None, Ge3DPoint::default(), None));
     assert_eq!(step.route_height_point(RouteHeight::Flight), Some(point));
-    assert!(step.world.units().get(key).unwrap().complex.mIsCommandable);
+    assert!(step.world.units().get(key).unwrap().complex.is_commandable);
     assert_eq!(step.route_height_point(RouteHeight::Spaceship), Some(point));
     let aircraft = step.world.units().get(key).unwrap();
-    assert!(!aircraft.complex.mIsCommandable);
-    assert_eq!(aircraft.complex.mCurrentPhysicsOrder, 9);
+    assert!(!aircraft.complex.is_commandable);
+    assert_eq!(aircraft.complex.current_physics_order, 9);
     step.drop_path();
-    step.world.units_mut().get_mut(key).unwrap().complex.mIsCommandable = true;
+    step.world.units_mut().get_mut(key).unwrap().complex.is_commandable = true;
     assert_eq!(step.route_height_point(RouteHeight::Holding(CircleSide::Right)), None);
     let aircraft = step.world.units().get(key).unwrap();
-    assert!(!aircraft.complex.mIsCommandable);
-    assert_eq!(aircraft.complex.mCurrentPhysicsOrder, 1);
+    assert!(!aircraft.complex.is_commandable);
+    assert_eq!(aircraft.complex.current_physics_order, 1);
 }
 
 #[test]
@@ -403,24 +403,24 @@ fn holding_route_replaces_the_path_using_dispatch_altitude_and_live_airport_tile
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
-    map.rts.mSize = 4;
+    map.rts.size = 4;
     map.reserve_tiles(1);
     map.reset_grid(16);
     let (id, _) = map.take_next_tile(0.5).unwrap();
     map.set_grid_slot(2, 3, Some(id));
     world.install_map(map);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCruiseAltitude = 4.;
+    class.fields.cruise_altitude = 4.;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
     let mut airport = Box::new(crate::world::Unit::new(true));
-    airport.rts.mTileX = 1;
-    airport.rts.mTileY = 2;
+    airport.rts.tile_x = 1;
+    airport.rts.tile_y = 2;
     let (_, home) = world.units_mut().insert(airport, false);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.waypoints = Some(Box::default());
     let (_, handle) = world.units_mut().insert(plane, true);
     let mut step = UnitStep::for_tick(&mut world, handle);
     step.append_waypoint([9., 8., 7.], true);
-    assert!(step.holding_route(Some(class), Ge3DPoint::new(2.5, 3.5, 0.), UnitHandle::from_u64(home)));
+    assert!(step.holding_route(Some(class), Ge3DPoint::new(2.5, 3.5, 0.), Some(home)));
     assert_eq!(step.route_height_point(RouteHeight::Flight), Some([2.5, 3.5, 4.5]));
 }

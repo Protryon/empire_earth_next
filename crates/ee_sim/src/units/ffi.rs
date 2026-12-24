@@ -293,6 +293,7 @@ pub fn unit_order(
 mod tests {
     use super::*;
     use crate::ids::PlayerHandle;
+    use crate::unit_ids::Domains;
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
@@ -306,12 +307,12 @@ mod tests {
         use crate::app::active_ffi::{active_record_ids_in, active_set_list_in};
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.rts.mUnitID = 123;
+        unit.rts.unit_id = 123;
         let (_, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(7, UnitHandle::from_u64(handle));
+        world.unit_ids.register(7, Some(handle));
         active_set_list_in(&mut world, StepList::Activate, &[7, u32::MAX, 88, 7]);
         assert_eq!(active_record_ids_in(&world, StepList::Activate), [123, 0, 0, 123]);
-        assert!(world.unit_ids.unregister(7, UnitHandle::from_u64(handle)));
+        assert!(world.unit_ids.unregister(7, Some(handle)));
         assert_eq!(active_record_ids_in(&world, StepList::Activate), [0; 4]);
     }
 
@@ -336,18 +337,18 @@ mod tests {
         let mut world = crate::World::new();
         let (_, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (_, new) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        world.unit_ids.register(7, UnitHandle::from_u64(old));
-        world.unit_ids.register(7, UnitHandle::from_u64(new));
-        assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), new);
+        world.unit_ids.register(7, Some(old));
+        world.unit_ids.register(7, Some(new));
+        assert_eq!(resolve_unit_in(&world, 7).unwrap().key(), Some(new));
         world.unit_ids.clearing = true;
-        assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), old);
+        assert_eq!(resolve_unit_in(&world, 7).unwrap().key(), Some(old));
         world.unit_ids.clearing = false;
-        assert!(world.unit_ids.unregister(7, UnitHandle::from_u64(new)));
+        assert!(world.unit_ids.unregister(7, Some(new)));
         assert!(resolve_unit_in(&world, 7).is_none());
-        world.unit_ids.register(u32::MAX, UnitHandle::from_u64(old));
+        world.unit_ids.register(u32::MAX, Some(old));
         assert!(resolve_unit_in(&world, u32::MAX).is_none());
         let mut other = crate::World::new();
-        other.unit_ids.register(7, UnitHandle::from_u64(old));
+        other.unit_ids.register(7, Some(old));
         assert!(resolve_unit_in(&other, 7).is_none());
     }
 
@@ -492,12 +493,12 @@ mod tests {
         let editor_id = 0xe500_0023;
         let (parent, handle, part) = with_world_mut(|w| {
             let mut linked = Box::new(Unit::new(true));
-            linked.complex.mPower = 13;
-            linked.complex.mReloadTimer = 17;
+            linked.complex.power = 13;
+            linked.complex.reload_timer = 17;
             let (part, _) = w.units_mut().insert(linked, false);
             let mut unit = Box::new(Unit::new(false));
-            unit.unit.mComplexUnit = Some(part);
-            let (parent, handle) = w.units_mut().insert_unit(unit, false);
+            unit.unit.complex_unit = Some(part);
+            let (parent, handle) = w.units_mut().insert(unit, false);
             w.unit_ids.register(editor_id, handle);
             (parent, handle, part)
         });
@@ -508,13 +509,13 @@ mod tests {
         EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world).unwrap();
         with_world_mut(|w| {
             assert_eq!(ready_placed_unit(w, Some(handle)), None);
-            assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
-            w.units_mut().get_mut(parent).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
+            assert_eq!(w.units().get(part).unwrap().complex.reload_timer, 17);
+            w.units_mut().get_mut(parent).unwrap().rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             ready_placed_unit(w, Some(handle)).unwrap();
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);
-            assert_eq!(linked.complex.mPower, 0); // absent stats
-            assert_eq!(linked.complex.mReloadTimer, 0);
+            assert_eq!(linked.complex.power, 0); // absent stats
+            assert_eq!(linked.complex.reload_timer, 0);
             assert_eq!(w.units().get(parent).unwrap().physical_model.location.m, direct);
             w.units_mut().remove(part);
         });
@@ -538,9 +539,9 @@ mod tests {
             id: 27,
             player: Some(PlayerHandle::fixture(1)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            valid: 1,
+            valid: true,
             hit_points: 5,
-            domains: crate::units::group::EE_MOVEMENT_LAND,
+            domains: Domains::LAND,
             ..Default::default()
         };
         stage(&mut world, rec);
@@ -562,9 +563,9 @@ mod tests {
             id: 15,
             player: Some(PlayerHandle::fixture(0x55)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
-            valid: 1,
-            built: 1,
+            complex: true,
+            valid: true,
+            built: true,
             goal_kind: -1,
             ..Default::default()
         };
@@ -576,7 +577,7 @@ mod tests {
         assert!(matches!(pick(&world,&ids),Ok(result) if result==[15]));
         let bytes = recorded_on("pick", world.shared.recording.clone(), |_| {
             let recorded = pick(&world, &ids).unwrap_err();
-            stage(&mut world, EeUnitRecord { built: 0, ..unit });
+            stage(&mut world, EeUnitRecord { built: false, ..unit });
             assert_eq!(recorded.finish(), [15]);
             assert!(pick(&world, &[]).unwrap_err().finish().is_empty());
         });
@@ -593,9 +594,9 @@ mod tests {
             owner: 0xfb,
             player: Some(PlayerHandle::fixture(0xfb00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
-            valid: 1,
-            built: 1,
+            complex: true,
+            valid: true,
+            built: true,
             goal_kind: -1,
             ..Default::default()
         };
@@ -615,9 +616,9 @@ mod tests {
             id,
             player: Some(PlayerHandle::fixture(0xfa00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            valid: 1,
+            valid: true,
             hit_points,
-            domains: crate::units::group::EE_MOVEMENT_LAND,
+            domains: Domains::LAND,
             ..Default::default()
         };
         for (id, hp) in [(0xfa00_0001, 5), (0xfa00_0002, 0)] {
@@ -639,7 +640,7 @@ mod tests {
             id: 0xf900_0001,
             player: Some(PlayerHandle::fixture(0xf900)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            can_attack_ground: 1,
+            can_attack_ground: true,
             ..Default::default()
         };
         with_world_mut(|w| stage(w, rec));

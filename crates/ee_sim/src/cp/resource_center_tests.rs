@@ -4,10 +4,10 @@ use super::file::test_file::{self, Bytes};
 use super::file::OK;
 use super::lists::CpCenter;
 use super::place_host::Tile;
-use super::placement::{CP_TYPE_GRANARY, CP_TYPE_HOUSE, CP_TYPE_SETTLEMENT};
 use super::placement_tests::Fake;
 use super::resource_center::*;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use ee_data::known;
 
 fn center(h: &mut Fake, units: &[UnitHandle], main: Option<UnitHandle>, active: bool) -> CenterHandle {
     let ids = units.iter().map(|&u| h.record(u).id).collect();
@@ -74,7 +74,7 @@ fn drop_site_adoption_and_resource_units() {
     h.record(camp).drop_site = 1;
     assert!(adopt_drop_site(&mut h, c, camp));
     // not a granary, not someone else's
-    h.record(camp).unit_type = CP_TYPE_GRANARY;
+    h.record(camp).unit_type = known::unit::B_GRANARY;
     assert!(!adopt_drop_site(&mut h, c, camp));
     h.record(camp).unit_type = 0x30;
     h.record(camp).player = Some(PlayerHandle::fixture(0x78));
@@ -103,10 +103,10 @@ fn settlement_site_in_the_rings() {
     let tree = h.add(0x62, [15, 15], false);
     let c = center(&mut h, &[tree], None, true);
     let mut out: Tile = [0, 0];
-    assert!(find_build_site(&mut h, c, CP_TYPE_SETTLEMENT, &mut out));
+    assert!(find_build_site(&mut h, c, known::unit::B_SETTLEMENT, &mut out));
     // ring 2 round the centre's tile (14, 15), with the margin free of the tree
     assert_eq!((out[0] - 14).abs().max((out[1] - 15).abs()), 2);
-    let _ = CP_TYPE_HOUSE;
+    let _ = known::unit::B_HOUSE;
 }
 
 #[test]
@@ -146,9 +146,9 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let player = world.name_player(&mut owner);
     let mut insert = |id| {
         let mut u = Box::new(Unit::new(true));
-        u.rts.mUnitID = id;
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert_unit(u, false);
+        u.rts.unit_id = id;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, handle) = world.units_mut().insert(u, false);
         let bucket = &mut owner.buckets[id as usize & 0x7f];
         bucket.first = Some(handle);
         bucket.count = 1;
@@ -160,7 +160,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let (main, handle) = insert(building);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(building, handle)], false);
     let f = &mut owner.computer_mut().unwrap().fields;
-    f.mLists = Some(Box::default());
+    f.lists = Some(Box::default());
     f.lists_mut().centers.extend([
         CpCenter { units: vec![resource, 999, resource], main: building, active: true },
         CpCenter { units: vec![], main: 999, active: true },
@@ -168,8 +168,8 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     ]);
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
-    record.rts.mNumPlayers = 2;
-    record.rts.mPlayers[1] = Some(world.player_by_handle(player).unwrap().handle());
+    record.rts.num_players = 2;
+    record.rts.players[1] = Some(world.player_by_handle(player).unwrap().handle());
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
     assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
     let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;

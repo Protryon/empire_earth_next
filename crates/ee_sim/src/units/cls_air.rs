@@ -26,6 +26,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -33,9 +34,9 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::floor;
 
 pub(super) fn turn_speeds_in(w: &crate::World, unit: Option<&crate::world::Unit>) -> (f32, f32) {
-    unit.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        .and_then(|u| w.upgrade(u.unit.mStats))
-        .map_or((0., 0.), |s| (s.fields.mMaxVelocity, s.fields.mMaxAngularVelocity))
+    unit.filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .and_then(|u| w.upgrade(u.unit.stats))
+        .map_or((0., 0.), |s| (s.fields.max_velocity, s.fields.max_angular_velocity))
 }
 
 /// Height sampling is a single immutable pass over the origin, unit stats
@@ -79,26 +80,25 @@ pub(super) fn height_at<H: HeightMap + ?Sized>(
     location: Ge3DPoint,
     sim_world: &crate::World,
 ) -> f32 {
-    let category = c.mCategory as usize;
-    let kinds = if category < 256 { EE_UNIT_CLASS_KINDS[category] } else { 0 };
-    let cruise = c.mCruiseAltitude;
-    if kinds & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+    let kinds = class_kinds_of(c.category);
+    let cruise = c.cruise_altitude;
+    if kinds.is(ClassKinds::AIR_ANIMAL) {
         // the air animal's body is the landable's twin
         return ground_height(h, unit, location, sim_world);
     }
-    if kinds & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER_TRANSPORT) != 0 {
+    if kinds.is(ClassKinds::HELICOPTER_PRIEST | ClassKinds::HELICOPTER_TRANSPORT) {
         return line_height(h, unit, location, cruise, Clamp::Ceiling, sim_world);
     }
-    if kinds & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::SPACE_TRANSPORT) {
         return line_height(h, unit, location, cruise, Clamp::MinMax, sim_world);
     }
-    if kinds & EE_CLASS_KIND_HELICOPTER != 0 {
+    if kinds.is(ClassKinds::HELICOPTER) {
         return line_height(h, unit, location, cruise, Clamp::CeilingAndBase, sim_world);
     }
-    if kinds & EE_CLASS_KIND_LANDABLE != 0 {
+    if kinds.is(ClassKinds::LANDABLE) {
         return ground_height(h, unit, location, sim_world);
     }
-    if kinds & EE_CLASS_KIND_SPACESHIP != 0 {
+    if kinds.is(ClassKinds::SPACESHIP) {
         return line_height(h, unit, location, cruise, Clamp::MinMax, sim_world);
     }
     location.z
@@ -333,7 +333,7 @@ impl RunwayStart {
     }
     fn read(world: &crate::World, unit: Option<UnitHandle>, class: Option<UnitClassHandle>, landing: bool) -> Self {
         use super::uu::PlacementReader;
-        let cruise = super::rec::ClassRef::Handle(class).resolve(world).map_or(0., |c| c.fields.mCruiseAltitude);
+        let cruise = super::rec::ClassRef::Handle(class).resolve(world).map_or(0., |c| c.fields.cruise_altitude);
         let mut view = super::uu_cases::View(world);
         let at = view.transform(unit);
         let position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
@@ -343,13 +343,13 @@ impl RunwayStart {
         let base = world
             .units()
             .get_by_handle(unit)
-            .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
-            .and_then(|u| u.complex.mHomeBase);
+            .filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
+            .and_then(|u| u.complex.home_base);
         let handle = world.units().key_of_opt(base);
         let at = view.transform(handle);
         let navy_yard = super::rec::unit_and_class_in(world, handle)
             .and_then(|(_, c)| c)
-            .is_some_and(|c| c.fields.mUnitType == TYPE_NAVY_YARD);
+            .is_some_and(|c| c.fields.unit_type == TYPE_NAVY_YARD);
         Self { speeds: (0., 0.), cruise, position, base: [at.m[0][3], at.m[1][3]], navy_yard }
     }
 }
@@ -436,12 +436,12 @@ fn bomb_spent(
     source: &crate::world::UnitClass,
     unit: Option<&crate::world::unit::Unit>,
 ) -> Option<bool> {
-    let projectile = world.class(source.links.mProjectileClass?)?;
-    if projectile.fields.mCategory != CATEGORY_BOMB {
+    let projectile = world.class(source.links.projectile_class?)?;
+    if projectile.fields.category != EEUnitCategory::kUnitCategoryBomb {
         return None;
     }
-    let remaining = unit.map_or(0, |u| u.complex.mAmmunition as u32);
-    Some(remaining < source.fields.mAmmunition as u32)
+    let remaining = unit.map_or(0, |u| u.complex.ammunition as u32);
+    Some(remaining < source.fields.ammunition as u32)
 }
 
 /// Animals use the physical transformation. Landable units use virtual
@@ -473,7 +473,7 @@ impl WaypointState {
             _ => super::unit_geom::position_of_in(world, unit)[2],
         };
         let Some(u) = source.unit() else { return Self::default() };
-        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+        let class = u.unit.unit_class.and_then(|id| world.class(id));
         let path = u.waypoints.as_deref();
         let target = path.and_then(|p| p.front()).map(|w| {
             let [x, y, z] = w.location;
@@ -482,9 +482,9 @@ impl WaypointState {
         let ground =
             target.filter(|_| !matches!(check, AltitudeCheck::Climb)).map_or(0., |t| waypoint_ground(world, t));
         Self {
-            arrived: u.complex.mHasArrived,
-            traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
-            velocity: u.complex.mVelocity,
+            arrived: u.complex.has_arrived,
+            traffic: class.map_or(0, |c| c.fields.air_traffic_type),
+            velocity: u.complex.velocity,
             count: path.map_or(0, |l| l.len() as i32),
             target,
             climb: target.map_or(0., |t| t.z - z),
@@ -508,38 +508,18 @@ pub(super) fn air_control_in(
     u: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
 ) -> Option<crate::ids::AtcId> {
-    let index = usize::try_from(i64::from(class?.fields.mAirTrafficType) - 1).ok()?;
-    world.player(u.rts.mPlayer?)?.objects.mAirTraffic.get(index).copied().flatten()
+    let index = usize::try_from(i64::from(class?.fields.air_traffic_type) - 1).ok()?;
+    world.player(u.rts.player?)?.objects.air_traffic.get(index).copied().flatten()
 }
 
 const ACTION_BRAKE: i32 = 1014;
-const CATEGORY_BOMB: u32 = 0xb;
-const CATEGORY_NAVAL_BUILDING: u32 = 0x15;
-const CATEGORY_SPACE_BUILDING: u32 = 0x20;
-const MOVEMENT_SPACE: u8 = 8;
-// the triggers the landing kinds answer
-const TRIGGER_FLIGHT_TIME_ALARM: u32 = 1000;
-const TRIGGER_LANDING_CLEARANCE_GRANTED: u32 = 1001;
-const TRIGGER_HOLDING_PATTERN_COMPUTED: u32 = 1002;
-const TRIGGER_AIRPORT_DESTROYED: u32 = 1003;
-const TRIGGER_SECONDARY_TARGET_FOUND: u32 = 1004;
-const TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED: u32 = 1007;
-const TRIGGER_REQUEST_STILL_VALID: u32 = 1008;
-const TRIGGER_UNIT_IN_WEAPON_RANGE: u32 = 2013;
-const TRIGGER_DYING_ANIMATION_FINISHED: u32 = 6000;
-const TRIGGER_MOVE_PREPARATION_COMPLETE: u32 = 8000;
-const TRIGGER_WAYPOINT_ON_GROUND: u32 = 9008;
-const TRIGGER_WAYPOINT_IN_AIR: u32 = 9009;
-const TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION: u32 = 9010;
-const TRIGGER_WAYPOINT_IS_SAME_ELEVATION: u32 = 9011;
-const TRIGGER_WAYPOINT_IS_LOWER_ELEVATION: u32 = 9012;
 
 /// Read the current flight goal and its target from one generation of the
 /// arena. A missing attack target means no goal point.
 pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> Option<[f32; 3]> {
     use crate::unit_ids::EEUnitGoalKind as K;
     use crate::world::{goal::GoalKind, UnitView};
-    let goal = world.goals().get(unit.complex.mGoalState?)?;
+    let goal = world.goals().get(unit.complex.goal_state?)?;
     match goal.kind {
         k if k == K::kGoalAttackGround as u8 || k == K::kGoalLocation as u8 => {
             // GetGroundTargetPoint also handles location goals using its
@@ -553,11 +533,11 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
             let GoalKind::AttackUnit(attack) = &goal.state else { return None };
             let target = attack.target?;
             let at = world.units().get_by_handle(target).and_then(|target| {
-                if let Some(complex) = target.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id)) {
+                if let Some(complex) = target.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id)) {
                     return Some(complex.location_in(world));
                 }
-                let tile = world.map()?.tile_at_pos(target.rts.mTile?)?;
-                Some([target.rts.mTileX as f32 + 0.5, target.rts.mTileY as f32 + 0.5, tile.height()])
+                let tile = world.map()?.tile_at_pos(target.rts.tile?)?;
+                Some([target.rts.tile_x as f32 + 0.5, target.rts.tile_y as f32 + 0.5, tile.height()])
             });
             Some(at.unwrap_or_default())
         }
@@ -597,7 +577,7 @@ pub(super) struct Approach {
 
 impl Approach {
     pub(super) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: &crate::world::unit::Unit) -> Self {
-        let traffic = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mAirTrafficType as i32);
+        let traffic = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.air_traffic_type as i32);
         let path = unit.waypoints.as_deref();
         let count = path.map_or(0, |p| p.len() as i32);
         let m = &unit.physical_model.location.m;
@@ -637,7 +617,7 @@ pub enum Landing {
 
 pub(super) fn landing_condition(
     source: super::unit_queries::Target<'_>,
-    event: u32,
+    event: EEUnitTriggerID,
     animal: bool,
     sim_world: &crate::World,
 ) -> Option<Landing> {
@@ -647,27 +627,30 @@ pub(super) fn landing_condition(
     }
     let world = source.world;
     let plane = source.unit();
-    let class = plane.and_then(|u| world.class(u.unit.mUnitClass?));
+    let class = plane.and_then(|u| world.class(u.unit.unit_class?));
     let home = || {
         plane
-            .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
-            .and_then(|u| world.units().get(u.complex.mHomeBase?))
+            .filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)
+            .and_then(|u| world.units().get(u.complex.home_base?))
     };
     let flag = match event {
-        TRIGGER_DYING_ANIMATION_FINISHED => {
-            class.is_some_and(|c| c.fields.mDomains & MOVEMENT_SPACE != 0)
-                || plane.is_none_or(|u| u.complex.mVelocity == 0.)
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => {
+            class.is_some_and(|c| c.fields.domains.has(Domains::SPACE))
+                || plane.is_none_or(|u| u.complex.velocity == 0.)
         }
-        TRIGGER_MOVE_PREPARATION_COMPLETE => {
+        EEUnitTriggerID::kTriggerMovePreparationComplete => {
             plane.and_then(|u| u.waypoints.as_deref()).is_some_and(|p| p.len() as i32 > 0)
         }
-        TRIGGER_WAYPOINT_ON_GROUND
-        | TRIGGER_WAYPOINT_IN_AIR
-        | TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION
-        | TRIGGER_WAYPOINT_IS_SAME_ELEVATION
-        | TRIGGER_WAYPOINT_IS_LOWER_ELEVATION => {
+        EEUnitTriggerID::kTriggerWaypointOnGround
+        | EEUnitTriggerID::kTriggerWaypointInAir
+        | EEUnitTriggerID::kTriggerWaypointIsHigherElevation
+        | EEUnitTriggerID::kTriggerWaypointIsSameElevation
+        | EEUnitTriggerID::kTriggerWaypointIsLowerElevation => {
             // `GetNextFlightPoint`: the next waypoint and the climb to it
-            let check = if matches!(event, TRIGGER_WAYPOINT_ON_GROUND | TRIGGER_WAYPOINT_IN_AIR) {
+            let check = if matches!(
+                event,
+                EEUnitTriggerID::kTriggerWaypointOnGround | EEUnitTriggerID::kTriggerWaypointInAir
+            ) {
                 AltitudeCheck::Landable
             } else {
                 AltitudeCheck::Climb
@@ -677,52 +660,54 @@ pub(super) fn landing_condition(
             let Some(target) = target else { return Some(Landing::Answer(false)) };
             let arrived = arrived && count > 0;
             match event {
-                TRIGGER_WAYPOINT_ON_GROUND => arrived && target.z == ground,
-                TRIGGER_WAYPOINT_IN_AIR => arrived && target.z > ground,
-                TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION => arrived && climb > 0.,
-                TRIGGER_WAYPOINT_IS_SAME_ELEVATION if matches!(traffic, 2 | 4) => count <= 1,
-                TRIGGER_WAYPOINT_IS_SAME_ELEVATION => arrived && climb == 0.,
+                EEUnitTriggerID::kTriggerWaypointOnGround => arrived && target.z == ground,
+                EEUnitTriggerID::kTriggerWaypointInAir => arrived && target.z > ground,
+                EEUnitTriggerID::kTriggerWaypointIsHigherElevation => arrived && climb > 0.,
+                EEUnitTriggerID::kTriggerWaypointIsSameElevation if matches!(traffic, 2 | 4) => count <= 1,
+                EEUnitTriggerID::kTriggerWaypointIsSameElevation => arrived && climb == 0.,
                 _ if matches!(traffic, 2 | 4) => count > 0,
                 _ => arrived && climb < 0.,
             }
         }
-        TRIGGER_UNIT_IN_WEAPON_RANGE => {
+        EEUnitTriggerID::kTriggerUnitInWeaponRange => {
             let dispatch = source.dispatch()?;
             if !bomb_spent(world, dispatch.class, plane)? {
                 return Some(Landing::CheckBomb);
             }
             true
         }
-        TRIGGER_FLIGHT_TIME_ALARM => {
+        EEUnitTriggerID::kTriggerFlightTimeAlarm => {
             use super::uu::PlacementReader;
-            let tile = super::rec::tile_of(world, plane.and_then(|u| u.rts.mTile));
+            let tile = super::rec::tile_of(world, plane.and_then(|u| u.rts.tile));
             let z = super::uu_cases::View(world).transform(source.handle).m[2][3];
             z != super::rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
-                && plane.is_none_or(|u| u.complex.mFlightTime == 0)
+                && plane.is_none_or(|u| u.complex.flight_time == 0)
         }
-        TRIGGER_LANDING_CLEARANCE_GRANTED => plane.is_some_and(|u| u.complex.mIsClearanceGranted),
-        TRIGGER_HOLDING_PATTERN_COMPUTED => true,
-        TRIGGER_AIRPORT_DESTROYED => home().is_none_or(|base| base.unit.mHitPoints == 0),
-        TRIGGER_SECONDARY_TARGET_FOUND => {
+        EEUnitTriggerID::kTriggerLandingClearanceGranted => plane.is_some_and(|u| u.complex.is_clearance_granted),
+        EEUnitTriggerID::kTriggerHoldingPatternComputed => true,
+        EEUnitTriggerID::kTriggerAirportDestroyed => home().is_none_or(|base| base.unit.hit_points == 0),
+        EEUnitTriggerID::kTriggerSecondaryTargetFound => {
             let goal = source.current_goal();
             goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit)
                 && matches!(
                     goal.record.map(|g|&g.state),
                     Some(crate::world::GoalKind::AttackUnit(attack))
-                        if world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
+                        if world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.hit_points > 0)
                 )
         }
-        TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED => {
-            if home().and_then(|base| world.class(base.unit.mUnitClass?)).is_some_and(|base| {
-                matches!(base.fields.mCategory, CATEGORY_NAVAL_BUILDING | CATEGORY_SPACE_BUILDING)
-                    && base.fields.mAirTrafficType != 0
+        EEUnitTriggerID::kTriggerAirtrafficControllerMoved => {
+            if home().and_then(|base| world.class(base.unit.unit_class?)).is_some_and(|base| {
+                matches!(
+                    base.fields.category,
+                    EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding
+                ) && base.fields.air_traffic_type != 0
             }) && source.current_goal().movement().is_some()
             {
                 return Some(Landing::CheckCarrier);
             }
             false
         }
-        TRIGGER_REQUEST_STILL_VALID => plane.is_some_and(|u| {
+        EEUnitTriggerID::kTriggerRequestStillValid => plane.is_some_and(|u| {
             air_control_in(world, u, class)
                 .zip(world.units().id_of_handle(u.key()))
                 .is_some_and(|(control, plane)| super::atc::request_queued(world, control, plane))
@@ -732,29 +717,29 @@ pub(super) fn landing_condition(
     Some(Landing::Answer(flag))
 }
 
-fn air_animal_condition(p: WaypointState, event: u32) -> Option<bool> {
+fn air_animal_condition(p: WaypointState, event: EEUnitTriggerID) -> Option<bool> {
     let WaypointState { count, target, climb: delta, ground, .. } = p;
     let target = target.unwrap_or_default();
     let flag = match event {
-        TRIGGER_WAYPOINT_IS_LOWER_ELEVATION => {
+        EEUnitTriggerID::kTriggerWaypointIsLowerElevation => {
             if p.traffic != 2 {
                 p.arrived && count > 0 && delta < 0.0
             } else {
                 count > 0
             }
         }
-        TRIGGER_WAYPOINT_IS_SAME_ELEVATION => {
+        EEUnitTriggerID::kTriggerWaypointIsSameElevation => {
             if p.traffic != 2 {
                 p.arrived && count > 0 && delta == 0.0
             } else {
                 count <= 1
             }
         }
-        TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION => p.arrived && count > 0 && delta > 0.0,
-        TRIGGER_WAYPOINT_IN_AIR => p.arrived && count > 0 && target.z > ground,
-        TRIGGER_WAYPOINT_ON_GROUND => p.arrived && count > 0 && target.z == ground,
-        TRIGGER_MOVE_PREPARATION_COMPLETE => count > 0,
-        TRIGGER_DYING_ANIMATION_FINISHED => p.velocity == 0.0,
+        EEUnitTriggerID::kTriggerWaypointIsHigherElevation => p.arrived && count > 0 && delta > 0.0,
+        EEUnitTriggerID::kTriggerWaypointInAir => p.arrived && count > 0 && target.z > ground,
+        EEUnitTriggerID::kTriggerWaypointOnGround => p.arrived && count > 0 && target.z == ground,
+        EEUnitTriggerID::kTriggerMovePreparationComplete => count > 0,
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => p.velocity == 0.0,
         _ => return None,
     };
     Some(flag)
@@ -772,22 +757,22 @@ mod tests {
         let mut world = crate::World::new();
         let mut flyer = Unit::new(true);
         let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
-        flyer.complex.mGoalState = Some(goal);
+        flyer.complex.goal_state = Some(goal);
         assert_eq!(flight_target(&world, &flyer), None);
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (slot, _) = map.take_next_tile(3.5).unwrap();
         map.set_grid_slot(1, 0, Some(slot));
         world.install_map(map);
         let mut target = Box::new(Unit::new(false));
-        target.rts.mTile = Some(crate::ids::TilePos::new(1, 0));
-        target.rts.mTileX = 1;
+        target.rts.tile = Some(crate::ids::TilePos::new(1, 0));
+        target.rts.tile_x = 1;
         let (id, handle) = world.units_mut().insert(target, false);
         world.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                target: UnitHandle::from_u64(handle),
+                target: Some(handle),
                 ..Default::default()
             });
         assert_eq!(flight_target(&world, &flyer), Some([1.5, 0.5, 3.5]));
@@ -805,18 +790,18 @@ mod tests {
         use crate::world::UnitClass;
 
         let mut aircraft = UnitClass::new();
-        aircraft.links.mProjectileClass = Some(ClassId::new(1));
+        aircraft.links.projectile_class = Some(ClassId::new(1));
         let mut bomb = UnitClass::new();
-        bomb.fields.mCategory = CATEGORY_BOMB;
-        aircraft.fields.mAmmunition = 3;
+        bomb.fields.category = EEUnitCategory::kUnitCategoryBomb;
+        aircraft.fields.ammunition = 3;
         let mut missing = UnitClass::new();
-        missing.links.mProjectileClass = Some(ClassId::new(3));
+        missing.links.projectile_class = Some(ClassId::new(3));
         let mut world = crate::World::new();
         world.unit_classes_mut().insert(ClassId::new(1), bomb);
         let mut unit = crate::world::unit::Unit::new(true);
-        unit.complex.mAmmunition = 2;
+        unit.complex.ammunition = 2;
         assert_eq!(bomb_spent(&world, &aircraft, Some(&unit)), Some(true));
-        unit.complex.mAmmunition = 3;
+        unit.complex.ammunition = 3;
         assert_eq!(bomb_spent(&world, &aircraft, Some(&unit)), Some(false));
         assert_eq!(bomb_spent(&world, &missing, Some(&unit)), None);
         assert_eq!(bomb_spent(&world, &UnitClass::new(), Some(&unit)), None);
@@ -902,7 +887,7 @@ mod tests {
             (self.location(UnitHandle::opt_u64(unit)), Default::default())
         }
         fn physics_order(&mut self, _unit: Option<UnitHandle>) -> u32 {
-            self.cx.mCurrentPhysicsOrder
+            self.cx.current_physics_order
         }
         fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32) {
             self.turn_speeds(UnitHandle::opt_u64(unit))
@@ -933,7 +918,7 @@ mod tests {
     }
 
     fn mock(order: u32) -> Mock {
-        let cx = EeUnitsComplexUnitFields { mCurrentPhysicsOrder: order as _, ..Default::default() };
+        let cx = EeUnitsComplexUnitFields { current_physics_order: order as _, ..Default::default() };
         Mock {
             cx: Box::new(cx),
             at: at(2.5, 3.5, 4.0),
@@ -941,14 +926,14 @@ mod tests {
             near: Vec::new(),
             waypoints: Vec::new(),
             target: None,
-            base_class: class(2, 0.0),
+            base_class: class(EEUnitCategory::kUnitCategoryBuilding, 0.0),
             base_at: at(10.5, 10.5, 0.0),
             log: Vec::new(),
         }
     }
 
-    fn class(category: u32, cruise: f32) -> Box<EeUnitsUnitClassFields> {
-        Box::new(EeUnitsUnitClassFields { mCategory: category as _, mCruiseAltitude: cruise, ..Default::default() })
+    fn class(category: EEUnitCategory, cruise: f32) -> Box<EeUnitsUnitClassFields> {
+        Box::new(EeUnitsUnitClassFields { category, cruise_altitude: cruise, ..Default::default() })
     }
 
     #[test]
@@ -956,7 +941,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
         // the helicopter (7): the line from x 2 to 6, the last corner x 7: 3.5 + 1.5
-        let c = class(7, 1.5);
+        let c = class(EEUnitCategory::kUnitCategoryHelicopter, 1.5);
         assert_eq!(
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 6.5, y: 3.5, z: 0.0 }, sim_world),
             5.0
@@ -966,7 +951,7 @@ mod tests {
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 6.5, y: 3.5, z: 20.0 }, sim_world),
             12.0
         );
-        let high = class(7, 14.0);
+        let high = class(EEUnitCategory::kUnitCategoryHelicopter, 14.0);
         assert_eq!(
             height_at(&mut m, &high, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             14.0
@@ -977,12 +962,12 @@ mod tests {
     fn the_priest_and_the_transport_helicopters_only_cap_it() {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
-        let c = class(0x11, 14.0);
+        let c = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 14.0);
         assert_eq!(
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             12.0
         );
-        let low = class(0x11, 0.0);
+        let low = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 0.0);
         assert_eq!(
             height_at(&mut m, &low, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             1.5
@@ -994,7 +979,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(1);
         // the airplane (3, a landable), the point 2 above its tile (height 1)
-        let c = class(3, 3.0);
+        let c = class(EEUnitCategory::kUnitCategoryAirplane, 3.0);
         let h = height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 3.0 }, sim_world);
         // the turning radius 4, to the right while circling left (order 1: -4): x -1.5, the tile -2 is off the map
         assert_eq!(m.near, vec![(Ge3DPoint { x: -1.5, y: 3.5, z: 4.0 }, 6.0)]);
@@ -1011,12 +996,12 @@ mod tests {
     fn the_spaceships_take_the_min_and_max_and_others_the_point() {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
-        let c = class(0x21, 13.0);
+        let c = class(EEUnitCategory::kUnitCategorySpaceTransport, 13.0);
         assert_eq!(
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             13.0
         );
-        let ground = class(8, 1.0);
+        let ground = class(EEUnitCategory::kUnitCategoryLand8, 1.0);
         assert_eq!(
             height_at(&mut m, &ground, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.25 }, sim_world),
             0.25
@@ -1049,7 +1034,7 @@ mod tests {
                 cruise,
                 position: Ge3DPoint { x: self.at.m[0][3], y: self.at.m[1][3], z: self.at.m[2][3] },
                 base: [self.base_at.m[0][3], self.base_at.m[1][3]],
-                navy_yard: self.base_class.mUnitType == TYPE_NAVY_YARD,
+                navy_yard: self.base_class.unit_type == TYPE_NAVY_YARD,
             }
         }
     }
@@ -1061,12 +1046,12 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         world.set_standalone_rate(2, 1.);
         let mut plane = Box::new(crate::world::Unit::new(true));
-        plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        plane.complex.mGoalState =
+        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        plane.complex.goal_state =
             Some(world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8, false, 0));
         let (_, unit) = world.units_mut().insert(plane, true);
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 1;
+        map.rts.size = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (idx, _) = map.take_next_tile(4.5).unwrap();
@@ -1074,7 +1059,7 @@ mod tests {
         world.install_map(map);
         let check = |world: &mut crate::World, runway, expected| {
             let point = Ge3DPoint { x: 0.25, y: 0.5, z: 6. };
-            let (goal, keep) = FlightGoal { unit: UnitHandle::from_u64(unit), point, runway }.prepare_in(world);
+            let (goal, keep) = FlightGoal { unit: Some(unit), point, runway }.prepare_in(world);
             assert_eq!(keep, runway);
             let crate::world::GoalKind::Location(location) = &world.goals().get(goal).unwrap().state else {
                 panic!("expected a location")
@@ -1093,18 +1078,18 @@ mod tests {
         use crate::ids::ClassId;
         let mut world = crate::World::new();
         let mut dispatch = crate::world::UnitClass::new();
-        dispatch.fields.mCruiseAltitude = 5.5;
+        dispatch.fields.cruise_altitude = 5.5;
         let class = world.unit_classes_mut().insert(ClassId::new(1), dispatch);
         let mut base_class = crate::world::UnitClass::new();
-        base_class.fields.mUnitType = TYPE_NAVY_YARD;
+        base_class.fields.unit_type = TYPE_NAVY_YARD;
         world.unit_classes_mut().insert(ClassId::new(2), base_class);
         let mut base = Box::new(crate::world::Unit::new(true));
-        base.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        base.unit.mUnitClass = Some(ClassId::new(2));
+        base.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        base.unit.unit_class = Some(ClassId::new(2));
         let (base, _) = world.units_mut().insert(base, false);
         let mut plane = Box::new(crate::world::Unit::new(true));
-        plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        plane.complex.mHomeBase = Some(base);
+        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        plane.complex.home_base = Some(base);
         let (_, unit) = world.units_mut().insert(plane, false);
         let plane = world.units_mut().get_by_handle_mut(unit).unwrap();
         let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
@@ -1114,9 +1099,9 @@ mod tests {
         assert!(world.units().get_by_handle(unit).unwrap().waypoints.as_ref().unwrap().is_empty());
         assert_eq!(landing.cruise, 5.5);
         assert!(landing.navy_yard);
-        assert!(!RunwayStart::read(&world, UnitHandle::from_u64(unit), Some(class), false).navy_yard);
+        assert!(!RunwayStart::read(&world, Some(unit), Some(class), false).navy_yard);
         world.units_mut().remove(base);
-        assert!(!RunwayStart::read(&world, UnitHandle::from_u64(unit), Some(class), true).navy_yard);
+        assert!(!RunwayStart::read(&world, Some(unit), Some(class), true).navy_yard);
     }
 
     #[test]
@@ -1145,8 +1130,8 @@ mod tests {
     fn a_navy_yard_approach_ends_on_its_pier_and_snaps_the_low_point() {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
-        m.base_class = class(0x15, 0.0);
-        m.base_class.mUnitType = TYPE_NAVY_YARD as _;
+        m.base_class = class(EEUnitCategory::kUnitCategoryNavalBuilding, 0.0);
+        m.base_class.unit_type = TYPE_NAVY_YARD as _;
         let start = m.runway(4.0);
         approach_runway(&mut m, Some(UnitClassHandle::fixture(9)), start, UnitHandle::from_raw(1), 1, 0, sim_world);
         assert!(m.log.contains(&"add 21 10.5 1.2 true".to_string()), "{:?}", m.log);
@@ -1176,7 +1161,7 @@ mod tests {
     fn a_plane_arrives_within_half_a_tile_or_braking_when_slow() {
         let mut world = crate::World::new();
         let mut u = Box::new(crate::world::unit::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.physical_model.location.m = at(2.5, 3.5, 4.0).m;
         let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
         path.push_back(crate::units::waypoints::EeUnitsWaypoint { location: [2.9, 3.5, 9.], ..Default::default() });
@@ -1202,26 +1187,29 @@ mod tests {
         let mut world = crate::World::new();
         let projectile = ClassId::new(1);
         let mut bomb = UnitClass::new();
-        bomb.fields.mCategory = CATEGORY_BOMB;
+        bomb.fields.category = EEUnitCategory::kUnitCategoryBomb;
         world.unit_classes_mut().insert(projectile, bomb);
         let mut dispatch = UnitClass::new();
-        dispatch.links.mProjectileClass = Some(projectile);
-        dispatch.fields.mAmmunition = 1;
+        dispatch.links.projectile_class = Some(projectile);
+        dispatch.fields.ammunition = 1;
         let class = world.unit_classes_mut().insert(ClassId::new(2), dispatch);
         let mut plane = Box::new(Unit::new(true));
-        plane.complex.mVelocity = 1.;
-        plane.complex.mAmmunition = 1;
+        plane.complex.velocity = 1.;
+        plane.complex.ammunition = 1;
         let (id, unit) = world.units_mut().insert(plane, true);
         let query = crate::units::unit_queries::UnitQueries { unit, class: Some(class) };
         let check = |world: &crate::World, event| landing_condition(query.resolve(world), event, false, sim_world);
-        assert_eq!(check(&world, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(Landing::CheckBomb));
-        world.units_mut().get_mut(id).unwrap().complex.mAmmunition = 0;
-        assert_eq!(check(&world, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(Landing::Answer(true)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerUnitInWeaponRange), Some(Landing::CheckBomb));
+        world.units_mut().get_mut(id).unwrap().complex.ammunition = 0;
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerUnitInWeaponRange), Some(Landing::Answer(true)));
         let other = crate::units::unit_queries::UnitQueries { unit, class: None };
-        assert_eq!(landing_condition(other.resolve(&world), TRIGGER_UNIT_IN_WEAPON_RANGE, false, sim_world), None);
-        assert_eq!(check(&world, TRIGGER_DYING_ANIMATION_FINISHED), Some(Landing::Answer(false)));
-        assert_eq!(check(&world, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(Landing::Answer(true)));
-        assert_eq!(check(&world, 4242), None);
+        assert_eq!(
+            landing_condition(other.resolve(&world), EEUnitTriggerID::kTriggerUnitInWeaponRange, false, sim_world),
+            None
+        );
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerDyingAnimationFinished), Some(Landing::Answer(false)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerHoldingPatternComputed), Some(Landing::Answer(true)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerInvalid), None);
     }
 
     #[test]
@@ -1230,7 +1218,7 @@ mod tests {
         let mut world = crate::World::new();
         world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 12;
+        map.rts.size = 12;
         map.terrain.create_flat_mesh(6, 6);
         let outside = Ge3DPoint::new(-2., 6., 1.);
         let (x, y) = map.terrain.closest_tile_to_point(outside);
@@ -1251,9 +1239,9 @@ mod tests {
         use crate::world::{Map, Unit};
         let mut world = crate::World::new();
         let mut plane = Box::new(Unit::new(true));
-        plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
         plane.physical_model.location.m[2][3] = 4.;
-        plane.complex.mHasArrived = true;
+        plane.complex.has_arrived = true;
         plane
             .waypoints
             .get_or_insert_with(Default::default)
@@ -1264,7 +1252,7 @@ mod tests {
         assert_eq!(state.climb, -1.);
         assert_eq!(state.count, 1);
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (slot, _) = map.take_next_tile(-2.).unwrap();
@@ -1275,12 +1263,12 @@ mod tests {
         assert_eq!(water.climb, -1.);
         let check = |event, animal| landing_condition(query.resolve(&world), event, animal, sim_world);
         for animal in [false, true] {
-            assert_eq!(check(TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION, animal), Some(Landing::Answer(false)));
-            assert_eq!(check(TRIGGER_WAYPOINT_IS_LOWER_ELEVATION, animal), Some(Landing::Answer(true)));
-            assert_eq!(check(TRIGGER_WAYPOINT_IN_AIR, animal), Some(Landing::Answer(true)));
-            assert_eq!(check(TRIGGER_WAYPOINT_ON_GROUND, animal), Some(Landing::Answer(false)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointIsHigherElevation, animal), Some(Landing::Answer(false)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointIsLowerElevation, animal), Some(Landing::Answer(true)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointInAir, animal), Some(Landing::Answer(true)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointOnGround, animal), Some(Landing::Answer(false)));
         }
-        assert_eq!(check(TRIGGER_FLIGHT_TIME_ALARM, true), None);
+        assert_eq!(check(EEUnitTriggerID::kTriggerFlightTimeAlarm, true), None);
     }
 
     #[test]
@@ -1290,27 +1278,27 @@ mod tests {
         use crate::world::{Unit, UnitClass};
         let mut world = crate::World::new();
         let mut ship = UnitClass::new();
-        ship.fields.mCategory = CATEGORY_NAVAL_BUILDING;
-        ship.fields.mAirTrafficType = 2;
+        ship.fields.category = EEUnitCategory::kUnitCategoryNavalBuilding;
+        ship.fields.air_traffic_type = 2;
         let class = ClassId::new(1);
         world.unit_classes_mut().insert(class, ship);
         let mut base = Box::new(Unit::new(true));
-        base.unit.mUnitClass = Some(class);
-        base.unit.mHitPoints = 1;
+        base.unit.unit_class = Some(class);
+        base.unit.hit_points = 1;
         let (home, _) = world.units_mut().insert(base, true);
         let mut plane = Box::new(Unit::new(true));
-        plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        plane.complex.mHomeBase = Some(home);
+        plane.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        plane.complex.home_base = Some(home);
         let (plane, unit) = world.units_mut().insert(plane, true);
         let query = crate::units::unit_queries::UnitQueries { unit, class: None };
         let check = |world: &crate::World, event| landing_condition(query.resolve(world), event, false, sim_world);
-        assert_eq!(check(&world, TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED), Some(Landing::Answer(false)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::Answer(false)));
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, false, 0);
-        world.units_mut().get_mut(plane).unwrap().complex.mGoalState = Some(goal);
-        assert_eq!(check(&world, TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED), Some(Landing::CheckCarrier));
-        assert_eq!(check(&world, TRIGGER_AIRPORT_DESTROYED), Some(Landing::Answer(false)));
+        world.units_mut().get_mut(plane).unwrap().complex.goal_state = Some(goal);
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::CheckCarrier));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirportDestroyed), Some(Landing::Answer(false)));
         world.units_mut().remove(home);
-        assert_eq!(check(&world, TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED), Some(Landing::Answer(false)));
-        assert_eq!(check(&world, TRIGGER_AIRPORT_DESTROYED), Some(Landing::Answer(true)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::Answer(false)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirportDestroyed), Some(Landing::Answer(true)));
     }
 }

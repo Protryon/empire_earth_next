@@ -91,7 +91,7 @@ impl<C: Cpp> CivCatalog for Host<C> {
     }
     fn level(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<LevelValues> {
         let level = self.tables(sim_world).category_level(upgrade >> 16, upgrade & 0xffff)?;
-        Some(LevelValues { value: level.mValue, bonus: level.mBonus })
+        Some(LevelValues { value: level.value, bonus: level.bonus })
     }
     fn extra_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
         self.tables(sim_world).extra_cost(upgrade)
@@ -100,7 +100,7 @@ impl<C: Cpp> CivCatalog for Host<C> {
         ee_sim::tech::civilization::ee_tech_civ_base_cost(self.tables(sim_world), upgrade)
     }
     fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<u32> {
-        self.tables(sim_world).category(category).map(|category| category.mNameID as u32)
+        self.tables(sim_world).category(category).map(|category| category.name_id as u32)
     }
     fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> u32 {
         civ::level_name_id(self.files(sim_world).rules(), level) as u32
@@ -119,7 +119,7 @@ impl<C: Cpp> CivGame for Host<C> {
     fn reserved_name_message(&mut self, file: &[u8], sim_world: &ee_sim::World) -> Option<Vec<u8>> {
         let name = c_str(file);
         let reserved = self.tables(sim_world).civilizations.iter().any(|entry| {
-            let file: Vec<u8> = entry.mFileName.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
+            let file: Vec<u8> = entry.file_name.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
             file.eq_ignore_ascii_case(name)
         });
         reserved.then(|| {
@@ -313,7 +313,7 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
         // the game's file does not open; the user's is read into the same name
-        fake.answer("cbh_string_at", &[21]).answer("civl_open", &[3, 4]).text("cbh_string_out", b"Name");
+        fake.answer("cbh_string_at", &[21]).answer("civl_file", &[3, 4]).text("cbh_string_out", b"Name");
         let mut h = host(fake);
         assert_eq!(h.load_civilization_file(b"x", sim_world), Err(4));
         let calls = h.io.calls();
@@ -333,7 +333,7 @@ mod tests {
     fn a_loaded_file_answers_its_name_and_upgrades() {
         let mut fake = Fake::default();
         let bytes: Vec<u8> = [0u32, 2, 9, 7].iter().flat_map(|v| v.to_le_bytes()).collect();
-        fake.out("civl_length", 0).text("civl_read", &bytes).text("cbh_string_out", b"Name");
+        fake.text("civl_file", &bytes).text("cbh_string_out", b"Name");
         let mut h = host(fake);
         let loaded = h.load_civilization_file(b"x", &ee_sim::World::new());
         assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades: vec![9, 7] }));

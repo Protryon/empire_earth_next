@@ -88,7 +88,7 @@ fn long_lrintf(value: f32) -> i32 {
 }
 
 impl GeTerrainView<'_> {
-    /// The point at map column `x` of point row `y` (`mPoints[x - mStart]`).
+    /// The point at map column `x` of point row `y` (`mPoints[x - start]`).
     pub fn point(&self, x: u32, y: u32) -> GeTmPoint {
         let row = &self.point_rows[y as usize];
         row.items[x.wrapping_sub(row.start) as usize]

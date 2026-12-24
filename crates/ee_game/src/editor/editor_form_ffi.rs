@@ -36,8 +36,8 @@ pub(crate) fn construct_editor(
     // The editor is new: the manager has not registered it yet.
     if let Some(civ) = crate::ui_runtime::world_form::editor_civ(shell) {
         let mut civ = civ.lock().unwrap();
-        civ.mMaxPoints = points;
-        civ.mAvailablePoints = points;
+        civ.max_points = points;
+        civ.available_points = points;
     }
     if let Some(form) = &form {
         form.set_music(

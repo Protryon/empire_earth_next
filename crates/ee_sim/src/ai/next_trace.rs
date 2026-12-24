@@ -4,10 +4,10 @@
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
+use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED, RESOURCE_IRON};
+use crate::unit_ids::{Domains, EEUnitCategory};
 
-const MAX_TRACED: usize = 64;
 const RESOURCE_ANY: i32 = 1;
-const RESOURCE_IRON: usize = 6;
 const GOAL_ATTACK_GROUND: u8 = 3;
 const GOAL_PATROL: u8 = 9;
 const GOAL_EXPLORE: u8 = 10;
@@ -21,114 +21,19 @@ const ACTION_IDLE: u32 = 5000;
 const ACTION_MOVE_TO_RESOURCE: u32 = 8008;
 const ACTION_MOVE_TO_STORAGE: u32 = 8009;
 const ACTION_MOVE_TO_REPAIR_SITE: u32 = 8017;
-const CAT_PROJECTILE: u64 = 9;
-
-/// Measurements accumulated between successive trace lines for a single player.
-#[derive(Clone, Copy, Debug, Default)]
-struct Counters {
-    next_stats: u32,
-    next_profile: u32,
-    profile_sum: i64,
-    profile_max: i64,
-    profile_count: u32,
-    /// since the last stats line: citizens, buildings, other units
-    lost: [i32; 3],
-    /// citizens lost by distance from the town centre: <15, 15-30, more tiles
-    lost_near: [i32; 3],
-    /// citizens lost by their last attacker: a player's unit, a wild one (player 0), none
-    lost_by: [i32; 3],
-    income: [i32; RESOURCE_IRON + 1],
-    spend: [[i32; 5]; 8],
-}
-
-#[derive(Debug)]
-pub(crate) struct Stats {
-    players: Box<[Counters]>,
-    losses: Vec<Losses>,
-    next_hash: u32,
-}
-
-impl Default for Stats {
-    fn default() -> Self {
-        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), losses: Vec::new(), next_hash: 0 }
-    }
-}
-
-impl Stats {
-    fn reset(&mut self) {
-        self.players.fill(Counters::default());
-        self.losses.clear();
-        self.next_hash = 0;
-    }
-
-    fn hash_due(&mut self, time: u32) -> bool {
-        if self.next_hash > time.wrapping_add(10000) {
-            self.next_hash = 0;
-        }
-        if time < self.next_hash {
-            return false;
-        }
-        self.next_hash = time.wrapping_add(10000);
-        true
-    }
-}
-
-/// Borrow the current game's counters for local arithmetic only. A nested call
-/// would find them borrowed.
-fn with_stats<R>(world: &crate::World, f: impl FnOnce(&mut Stats) -> R) -> R {
-    f(&mut world.ai_traces.stats.borrow_mut())
-}
-
-/// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
-/// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
-/// alone: the trace's counters and next sim hash time and the loss incidents (`EECPNextArmyNewGame`)
-pub fn ee_ai_new_game(world: &mut crate::World) {
-    with_stats(world, Stats::reset);
-}
-
-pub(super) fn with_losses<R>(world: &crate::World, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
-    with_stats(world, |stats| {
-        let all = &mut stats.losses;
-        if all.len() < 64 {
-            all.resize_with(64, Losses::default);
-        }
-        let l = &mut all[id];
-        if now < l.time {
-            // a new game in the same process
-            l.hits.clear();
-            l.incidents.clear();
-            l.next_id = 0;
-        }
-        l.time = now;
-        f(l)
-    })
-}
-
-fn counters<R>(world: &crate::World, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
-    with_stats(world, |stats| f(&mut stats.players[id as usize]))
-}
 
 /// `EECPIsBuildingCategory`
-fn building_category(c: u64) -> bool {
-    matches!(c, 0x02 | 0x15 | 0x18 | 0x19 | 0x1d | 0x1e | 0x20)
-}
-
-/// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-pub(crate) fn ee_ai_trace_income(world: &crate::World, player: u32, resource: i32, amount: i32) {
-    if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as i32).contains(&resource) && amount > 0 {
-        counters(world, player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
-    }
-}
-
-/// `EECPTraceSpend`'s count (TEST ONLY, EE_AI_EXP spending; the caller tests the trace and the experiment).
-pub(crate) fn trace_spend(world: &crate::World, player: u32, spend_kind: i32, cost: &[i32; 5]) {
-    if (player as usize) < MAX_TRACED && (0..8).contains(&spend_kind) {
-        counters(world, player, |c| {
-            for (s, &v) in c.spend[spend_kind as usize].iter_mut().zip(cost) {
-                *s = s.wrapping_add(v);
-            }
-        });
-    }
+fn building_category(c: EEUnitCategory) -> bool {
+    matches!(
+        c,
+        EEUnitCategory::kUnitCategoryBuilding
+            | EEUnitCategory::kUnitCategoryNavalBuilding
+            | EEUnitCategory::kUnitCategoryMiningBuilding
+            | EEUnitCategory::kUnitCategoryGate
+            | EEUnitCategory::kUnitCategoryFortress
+            | EEUnitCategory::kUnitCategoryBuildingPriest
+            | EEUnitCategory::kUnitCategorySpaceBuilding
+    )
 }
 
 fn unit_goal_name(world: &crate::World, c: &UnitView<'_>) -> &'static str {
@@ -210,9 +115,9 @@ fn soldier_lost(
             } else {
                 'b'
             }
-        } else if kclass.category() == CAT_LAND_CITIZEN {
+        } else if kclass.category() == EEUnitCategory::kUnitCategoryLandCitizen {
             'c'
-        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
+        } else if domains(&kclass).has(Domains::SEA) {
             'n'
         } else {
             's'
@@ -228,9 +133,9 @@ fn soldier_lost(
             if let Some(tc) = crate::ai::next_scan::citizen_target(world, k).and_then(|t| t.class_in(world)) {
                 ktarget = if is_building(&tc) {
                     'b'
-                } else if tc.category() == CAT_LAND_CITIZEN {
+                } else if tc.category() == EEUnitCategory::kUnitCategoryLandCitizen {
                     'c'
-                } else if domains(&tc) & MOVEMENT_SEA != 0 {
+                } else if domains(&tc).has(Domains::SEA) {
                     'n'
                 } else {
                     's'
@@ -271,7 +176,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
         let [x, y] = place.town_tile();
         (x != NO_TILE).then_some((x, y))
     });
-    if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
+    if category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen {
         let by = match killer {
             None => 2,
             Some(k) if k.player_in(world).is_some_and(|p| p.id() != 0) => 0,
@@ -298,7 +203,15 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
         });
         if objects.has_strategy() {
             let epoch = view.epoch_in(world).unwrap_or(-1);
-            let text = citizen_death(world, roster, view, &u, &c, category == CAT_NAVAL_CITIZEN, epoch);
+            let text = citizen_death(
+                world,
+                roster,
+                view,
+                &u,
+                &c,
+                category == EEUnitCategory::kUnitCategoryNavalCitizen,
+                epoch,
+            );
             return Some(DeathTrace {
                 sample: crate::ai::trace_line::TraceSample::from_player(world, time, Some(view)),
                 text,
@@ -328,7 +241,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
             text,
             kind: LossKind::Building,
         });
-    } else if category == CAT_PROJECTILE {
+    } else if category == EEUnitCategory::kUnitCategoryProjectile {
         return None;
     } else {
         counters(world, id, |n| n.lost[2] += 1);
@@ -423,10 +336,15 @@ impl Activity {
         for (unit, c) in living(world, player) {
             let Some(k) = unit.class_in(world) else { continue };
             let category = k.category();
-            if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
+            if category == EEUnitCategory::kUnitCategoryLandCitizen
+                || category == EEUnitCategory::kUnitCategoryNavalCitizen
+            {
                 citizens += 1;
                 let goal = c.active_goal_in(world);
-                if category == CAT_LAND_CITIZEN && xy(&c).0 != NO_TILE && goal.is_none_or(|(gk, _)| gk == GOAL_GATHER) {
+                if category == EEUnitCategory::kUnitCategoryLandCitizen
+                    && xy(&c).0 != NO_TILE
+                    && goal.is_none_or(|(gk, _)| gk == GOAL_GATHER)
+                {
                     free += 1;
                 }
                 goals[match goal {
@@ -521,13 +439,13 @@ impl Activity {
             }
             (drops, count, sites)
         };
-        let mining: i32 = player.player().fields.mMiningLimit;
+        let mining: i32 = player.player().fields.mining_limit;
         // the mean distance from each gatherer's resource to the nearest built drop site that takes it, by resource
         let mut trip = [0.0f64; RESOURCE_IRON + 1];
         let mut trips = [0 as i32; RESOURCE_IRON + 1];
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
-        let dropoff = player.computer_fields().get().mDropOffDistance;
+        let dropoff = player.computer_fields().get().drop_off_distance;
         // No orders are issued during this report. Read each store and
         // resource position once instead of resolving every pair of handles.
         let stores: Vec<_> = stores
@@ -603,7 +521,7 @@ impl Activity {
                 .ai_session()
                 .switches_for(world.data().clone())
                 .experiment(u64::from(player.id()), "spending"),
-            cap: player.computer_fields().get().mPopulationCap,
+            cap: player.computer_fields().get().population_cap,
             limit: crate::units::player_econ::base_population_limit(world, player.player()),
             epoch,
             citizens,
@@ -851,9 +769,9 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
     let published = WorldView::from_world(world);
     let installed = published.is_none() && world.ai_schedule.installed;
     let current = if installed {
-        world.saved_physics().mCurrentTick
+        world.saved_physics().current_tick
     } else {
-        published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32)
+        published.and_then(|view| view.physics()).map_or(0, |r| r.current_tick as u32)
     };
     let hash = crate::ai::next_sync::TraceHash {
         time,
@@ -875,38 +793,4 @@ pub fn out_of_synch_dump(world: &crate::World) -> Vec<u8> {
         crate::ai::next_sync::sync_installed(world, Some(&mut text));
     }
     text
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_game_clears_the_per_game_statics() {
-        let mut world = crate::World::new();
-        trace_spend(&world, 5, 6, &[0, 0, 175, 0, 0]);
-        counters(&world, 5, |c| {
-            assert_eq!(c.spend[6], [0, 0, 175, 0, 0]);
-            c.lost[0] = 3;
-            c.income[2] = 7;
-            c.next_stats = 30000;
-            c.profile_sum = 99;
-        });
-        with_stats(&world, |s| s.next_hash = 20000);
-        with_losses(&world, 5, 1000, |l| {
-            l.next_id = 4;
-            l.incidents.push(Incident::default());
-            l.hits.insert(1, LossHit::default());
-        });
-        ee_ai_new_game(&mut world);
-        counters(&world, 5, |c| {
-            assert_eq!(c.spend, [[0; 5]; 8]);
-            assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
-        });
-        assert_eq!(with_stats(&world, |s| s.next_hash), 0);
-        // a later time than before: the "new game" heuristic does not fire, the reset alone cleared them
-        with_losses(&world, 5, 2000, |l| {
-            assert_eq!((l.next_id, l.incidents.len(), l.hits.len()), (0, 0, 0));
-        });
-    }
 }

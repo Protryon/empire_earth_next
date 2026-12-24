@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{TechNodeId, UnitHandle};
+use crate::ids::TechNodeId;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
 
@@ -78,12 +78,12 @@ impl EconHost for Econ {
 
 fn with_player(f: impl FnOnce(&mut Player<Host>)) {
     let saved = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerSaved {
-        mResourceCaps: [0, 0, 100, 100, 100, 100, 100],
+        resource_caps: [0, 0, 100, 100, 100, 100, 100],
         ..Default::default()
     }));
     let fields = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerFields {
-        mNumHeroes: 42,
-        mNumHeroesInProduction: 7,
+        num_heroes: 42,
+        num_heroes_in_production: 7,
         ..Default::default()
     }));
     let mut h = Host::default();
@@ -155,45 +155,37 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
     let tree = tech.new_tree();
     let epoch = tech.new_node(true);
     let data = tech.new_data();
-    tech.fields_mut(epoch).mTree = Some(tree);
-    tech.fields_mut(epoch).mData = Some(data);
+    tech.fields_mut(epoch).tree = Some(tree);
+    tech.fields_mut(epoch).data = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
     let data = tech.data_mut(data).unwrap();
-    data.fields.mID = 0;
-    data.fields.mCosts = [0, 0, 90, 0, 0, 0, 0];
+    data.fields.id = 0;
+    data.fields.costs = [0, 0, 90, 0, 0, 0, 0];
     data.classes.costs.push((9, [0, 0, 10, 0, 0, 0, 0]));
     let [damaged, other] = [6, 9].map(|ty| {
         let id = crate::ids::ClassId::new(ty);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.mUnitType = ty as u32;
-        class.fields.mTechnology = 0;
+        class.fields.unit_type = ty as u32;
+        class.fields.technology = 0;
         w.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.unit.mUnitClass = Some(id);
+        unit.unit.unit_class = Some(id);
         let mut stats = crate::world::UnitClassUpgrade::new(Some(id));
-        stats.fields.mMaxHitPoints = if ty == 6 { 200 } else { 20 };
-        unit.unit.mStats = Some(w.register_upgrade(stats));
+        stats.fields.max_hit_points = if ty == 6 { 200 } else { 20 };
+        unit.unit.stats = Some(w.register_upgrade(stats));
         w.units_mut().insert(unit, false).1
     });
     let mut pl = Box::new(crate::world::Player::new());
-    pl.objects.mTechnologies = Some(tree);
-    pl.saved.mResourceCaps[2] = 5;
+    pl.objects.technologies = Some(tree);
+    pl.saved.resource_caps[2] = 5;
     let player = w.register_unplaced_player(pl);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
     let refs = refs_of(&owner, Some(player)).unwrap();
     with_ref(&refs, |p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        assert!((Economy { p, e: &mut e }).can_repair(
-            (UnitHandle::from_u64(damaged), UnitHandle::from_u64(other).unwrap()),
-            100,
-            sim_world
-        ));
-        assert!(!(Economy { p, e: &mut e }).can_repair(
-            (UnitHandle::from_u64(damaged), UnitHandle::from_u64(other).unwrap()),
-            200,
-            sim_world
-        ));
+        assert!((Economy { p, e: &mut e }).can_repair((Some(damaged), other), 100, sim_world));
+        assert!(!(Economy { p, e: &mut e }).can_repair((Some(damaged), other), 200, sim_world));
         assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
         assert_eq!(&e.records[1][..6], &[18, 3, 6, 9, 200, 0]);
     });
@@ -284,14 +276,14 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
 fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     let mut world = crate::World::new();
     let mut p = Box::new(crate::world::Player::new_computer());
-    p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-    p.saved.mResourceCaps = [99, 98, 5, 4, 3, 2, 1];
-    p.saved.mPopulationCount = 15;
+    p.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    p.saved.resource_caps = [99, 98, 5, 4, 3, 2, 1];
+    p.saved.population_count = 15;
     let handle = world.register_unplaced_player(p);
     let node = world.tech_mut().new_node(true);
     let data = world.tech_mut().new_data();
-    world.tech_mut().fields_mut(node).mData = Some(data);
-    world.tech_mut().data_mut(data).unwrap().fields.mID = 37;
+    world.tech_mut().fields_mut(node).data = Some(data);
+    world.tech_mut().data_mut(data).unwrap().fields.id = 37;
     assert_eq!(
         crate::units::player::AffordQuote { node: None, unit_class: 8, count: 1 }.read(&world, Some(handle)),
         (-1, false)
@@ -302,7 +294,7 @@ fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     let pending = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((pending.technology, pending.caps), (Some(37), [0; 5]));
     world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), handle);
-    world.tech_mut().data_mut(data).unwrap().fields.mID = 58;
+    world.tech_mut().data_mut(data).unwrap().fields.id = 58;
     let paid = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((paid.technology, paid.caps, paid.population), (Some(58), [5, 4, 3, 2, 1], 15));
     assert_eq!(Receipt(Some(None)).read(&world, Some(handle)).technology, Some(-1));

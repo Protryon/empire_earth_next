@@ -17,35 +17,35 @@ pub(super) struct Scalars {
 
 impl Scalars {
     pub(super) fn capture(cx: &EeUnitsComplexUnitFields, base: Option<u32>) -> std::result::Result<Self, &'static str> {
-        if ![cx.mGrowth, cx.mF21C, cx.mF24C, cx.mLaunchYaw, cx.mOpacity].into_iter().all(f32::is_finite) {
+        if ![cx.growth, cx.f21c, cx.f24c, cx.launch_yaw, cx.opacity].into_iter().all(f32::is_finite) {
             return Err("invalid unit growth or motion");
         }
-        let growth = cx.mGrowth.to_bits();
+        let growth = cx.growth.to_bits();
         Ok(Self {
-            graze_time: cx.mGrazeTime,
-            grow_time: cx.mGrowTime,
+            graze_time: cx.graze_time,
+            grow_time: cx.grow_time,
             growth: base.is_some_and(|bits| bits != growth).then_some(growth),
-            velocity_floor: cx.mF21C.to_bits(),
-            collision_delay: cx.mF24C.to_bits(),
-            launch_yaw: cx.mLaunchYaw.to_bits(),
-            opacity: cx.mOpacity.to_bits(),
-            regrowing: cx.mIsRegrowing,
+            velocity_floor: cx.f21c.to_bits(),
+            collision_delay: cx.f24c.to_bits(),
+            launch_yaw: cx.launch_yaw.to_bits(),
+            opacity: cx.opacity.to_bits(),
+            regrowing: cx.is_regrowing,
             prior_attackers: 0,
         })
     }
 
     pub(super) fn apply(self, fields: &mut EeUnitsComplexUnitFields) {
-        fields.mGrazeTime = self.graze_time;
-        fields.mGrowTime = self.grow_time;
+        fields.graze_time = self.graze_time;
+        fields.grow_time = self.grow_time;
         if let Some(bits) = self.growth {
-            fields.mGrowth = f32::from_bits(bits);
+            fields.growth = f32::from_bits(bits);
         }
-        fields.mF21C = f32::from_bits(self.velocity_floor);
-        fields.mF24C = f32::from_bits(self.collision_delay);
-        fields.mLaunchYaw = f32::from_bits(self.launch_yaw);
-        fields.mOpacity = f32::from_bits(self.opacity);
-        fields.mIsRegrowing = self.regrowing;
-        fields.mNumAttackers = self.prior_attackers;
+        fields.f21c = f32::from_bits(self.velocity_floor);
+        fields.f24c = f32::from_bits(self.collision_delay);
+        fields.launch_yaw = f32::from_bits(self.launch_yaw);
+        fields.opacity = f32::from_bits(self.opacity);
+        fields.is_regrowing = self.regrowing;
+        fields.num_attackers = self.prior_attackers;
     }
 
     fn mask(self) -> u8 {
@@ -130,11 +130,11 @@ mod tests {
     fn defaults_do_not_extend_status_and_growth_has_one_owner() {
         let mut cx = EeUnitsComplexUnitFields::default();
         assert_eq!(Scalars::capture(&cx, Some(0)).unwrap(), Scalars::default());
-        cx.mGrowth = 1.;
+        cx.growth = 1.;
         assert_eq!(Scalars::capture(&cx, Some(1f32.to_bits())).unwrap(), Scalars::default());
-        cx.mGrowth = 0.75;
+        cx.growth = 0.75;
         assert_eq!(Scalars::capture(&cx, None).unwrap(), Scalars::default());
-        cx.mF21C = f32::INFINITY;
+        cx.f21c = f32::INFINITY;
         assert!(Scalars::capture(&cx, Some(0)).is_err());
     }
 

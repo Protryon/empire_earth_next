@@ -1,0 +1,80 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -504,7 +504,7 @@
+
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+ -- never take a ship or boat. Returns the members fighting, and whether a land target exists
+-local function fight(g, recs, cands)
++local function fight(g, recs, cands, check)
+     -- A target running into cover can still have a live attack order.
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+     local protected = cands.protected
+@@ -532,7 +532,23 @@
+     end
+     local taken = {}
+     local fire = {}   -- [lib.tactics FOCUS] the attack the group's members aim at each target this step
++    -- A Ram or Sampson can attack a tower but deals zero damage to a
++    -- citizen. Cache both answers for the duration of this fight.
+     local hurts = {}
++    local verify = (check or g.can_hurt) and ai.can_hurt
++    local function valid(u, c)
++        local targets = hurts[u.type]
++        if not targets then
++            targets = {}
++            hurts[u.type] = targets
++        end
++        local ok = targets[c.u.type]
++        if ok == nil then
++            ok = verify(u.type, c.u.type)
++            targets[c.u.type] = ok
++        end
++        return ok
++    end
+     for _, u in ipairs(recs) do
+       if M.committed[u.id] then
+         fighting = fighting + 1
+@@ -542,7 +558,8 @@
+         local keep = nil
+         if aim ~= nil then
+             for _, c in ipairs(cands) do
+-                if c.u.id == aim and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
++                if c.u.id == aim and (ranged or (c.kind ~= "ship" and c.kind ~= "boat"))
++                    and (not verify or valid(u, c)) then
+                     keep = c
+                 end
+             end
+@@ -574,16 +591,6 @@
+                         end
+                     end
+                 end
+-                -- g.can_hurt (opt-in): only a target the unit's weapon hurts (ai.can_hurt; the classic's submarines)
+-                if not skip and g.can_hurt and ai.can_hurt ~= nil then
+-                    local key = u.type .. ">" .. c.u.type
+-                    local h = hurts[key]
+-                    if h == nil then
+-                        h = ai.can_hurt(u.type, c.u.type)
+-                        hurts[key] = h
+-                    end
+-                    skip = not h
+-                end
+                 if not skip and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+                     local s = c.p * 10000 + isqrt(d2(u.x, u.y, c.u.x, c.u.y)) * 10
+                     if g.focus then
+@@ -599,7 +606,7 @@
+                     else
+                         s = s + (taken[c.u.id] or 0)
+                     end
+-                    if bs == nil or s < bs then
++                    if (bs == nil or s < bs) and (not verify or valid(u, c)) then
+                         best, bs = c, s
+                     end
+                 end
+@@ -968,7 +975,7 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
+-    local fighting, land = fight(g, recs, cands)
++    local fighting, land = fight(g, recs, cands, full_post and not g.sea)
+     if fighting > 0 then
+         set_state(g, "fighting")
+         local others = false

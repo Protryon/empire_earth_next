@@ -2,6 +2,7 @@
 //! effects can re-enter combat. Each hit owns its captured formula result.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Hit {
@@ -21,8 +22,8 @@ struct Defense {
 
 #[derive(Default, Clone, Copy)]
 struct Loss {
-    category: u32,
-    complex_category: u32,
+    category: Option<EEUnitCategory>,
+    complex_category: Option<EEUnitCategory>,
     owner: u32,
     first: u32,
     credited_player: Option<PlayerHandle>,
@@ -30,7 +31,10 @@ struct Loss {
 
 impl Loss {
     fn depleted(self) -> bool {
-        matches!(self.category, 0 | RESOURCE)
+        matches!(
+            self.category,
+            None | Some(EEUnitCategory::kUnitCategoryAmbient | EEUnitCategory::kUnitCategoryResource)
+        )
     }
 
     fn outcome(self, points: i32) -> Damage {
@@ -45,13 +49,19 @@ impl Loss {
         if self.depleted() || !complex || self.owner == self.first || self.owner == attacker {
             return None;
         }
-        let building = matches!(self.complex_category, 2 | 0x13 | GATE | 0x18);
+        let building = matches!(
+            self.complex_category,
+            Some(
+                EEUnitCategory::kUnitCategoryBuilding
+                    | EEUnitCategory::kUnitCategoryBuilding19
+                    | EEUnitCategory::kUnitCategoryGate
+                    | EEUnitCategory::kUnitCategoryMiningBuilding
+            )
+        );
         Some((self.credited_player, if building { 2 } else { 3 }))
     }
 }
 
-const RESOURCE: u32 = 1;
-const GATE: u32 = 0x19;
 const CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
@@ -90,7 +100,7 @@ struct Threat {
 impl Threat {
     /// Leave the old attacker linked until its last-dereference callback returns.
     fn remember(&self, world: &mut crate::World) -> Option<super::cu_records::FinalRelease> {
-        let previous = super::rec::unit_in(world, self.defender).and_then(|u| u.complex.mLastAttacker);
+        let previous = super::rec::unit_in(world, self.defender).and_then(|u| u.complex.last_attacker);
         let previous = previous.and_then(|id| world.units().key_of(id));
         if previous == Some(self.attacker) {
             return None;
@@ -111,22 +121,22 @@ impl Threat {
 fn threat(world: &crate::World, unit: &crate::world::Unit, attacker: UnitHandle) -> Option<Threat> {
     use super::rec;
     let other = rec::unit_in(world, attacker)?;
-    other.rts.mTileNode?;
-    let mine = world.player(unit.rts.mPlayer?)?;
-    let theirs = world.player(other.rts.mPlayer?)?;
-    if std::ptr::eq(mine, theirs) || mine.saved.mEnemies[theirs.raw_id() as usize] == 0 {
+    other.rts.tile_node?;
+    let mine = world.player(unit.rts.player?)?;
+    let theirs = world.player(other.rts.player?)?;
+    if std::ptr::eq(mine, theirs) || mine.saved.enemies[theirs.raw_id() as usize] == 0 {
         return None;
     }
-    let complex = world.units().get(other.unit.mComplexUnit?);
-    let owner = complex.and_then(|cx| world.units().key_of(cx.complex.mOwner?));
+    let complex = world.units().get(other.unit.complex_unit?);
+    let owner = complex.and_then(|cx| world.units().key_of(cx.complex.owner?));
     let candidate = if owner.is_none() { other } else { rec::unit_in(world, owner)? };
-    let class = crate::world::ClassView::from_world(world, candidate.unit.mUnitClass?)?;
+    let class = crate::world::ClassView::from_world(world, candidate.unit.unit_class?)?;
     let input = super::uh_body::targetable_input(world, unit.key(), class);
     if !crate::combat::leaves::targetable(&input) {
         return None;
     }
     Some(Threat {
-        defender: unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id)),
+        defender: unit.unit.complex_unit.and_then(|id| world.units().key_of(id)),
         attacker: owner.or_else(|| complex?.key())?,
     })
 }
@@ -172,18 +182,18 @@ impl Impact {
         match self {
             Self::Surface { sparks } => {
                 let class = row?.1?;
-                let effect = if sparks && class.links.mImpactSparksEffect.is_some() {
-                    class.links.mImpactSparksEffect
+                let effect = if sparks && class.links.impact_sparks_effect.is_some() {
+                    class.links.impact_sparks_effect
                 } else {
-                    class.links.mImpactBloodEffect
+                    class.links.impact_blood_effect
                 };
                 effect.is_some().then_some((Some(unit), effect))
             }
             Self::GateTail => {
-                let fx = row.and_then(|(_, c)| c?.links.mDamageEffect);
-                let target = row.and_then(|(u, _)| world.units().get(u.unit.mComplexUnit?)).and_then(|head| {
+                let fx = row.and_then(|(_, c)| c?.links.damage_effect);
+                let target = row.and_then(|(u, _)| world.units().get(u.unit.complex_unit?)).and_then(|head| {
                     let tail = super::uu_cases::linked_tail_in(world, head);
-                    world.units().key_of(tail.complex.mPreviousPart?)
+                    world.units().key_of(tail.complex.previous_part?)
                 });
                 Some((target, fx))
             }
@@ -279,15 +289,15 @@ pub mod game {
     fn loss_in(w: &mut crate::World, unit: UnitHandle, hit: Hit, points: i32, complex: bool) -> Damage {
         let attacker = hit.player;
         let Some(u) = w.units().get_by_handle(unit) else { return Damage::Depleted };
-        let c = u.unit.mUnitClass.and_then(|id| w.class(id));
-        let cx = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
+        let c = u.unit.unit_class.and_then(|id| w.class(id));
+        let cx = u.unit.complex_unit.and_then(|id| w.units().get(id));
         let credited_player = u8::try_from(attacker).ok().and_then(crate::ids::PlayerId::new);
         let loss = Loss {
             credited_player: credited_player.and_then(|id| w.player_key(id)),
-            category: c.map_or(0, |c| c.fields.mCategory),
-            complex_category: cx.and_then(|cx| w.class(cx.unit.mUnitClass?)).map_or(0, |c| c.fields.mCategory),
-            owner: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
-            first: crate::ids::PlayerId::new(0).and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
+            category: c.map(|c| c.fields.category),
+            complex_category: cx.and_then(|cx| w.class(cx.unit.unit_class?)).map(|c| c.fields.category),
+            owner: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
+            first: crate::ids::PlayerId::new(0).and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
         };
         if let Some((handle, index)) = loss.credit(attacker, complex) {
             crate::units::player_stats::series(handle, index).raise_in(w, 1);
@@ -305,27 +315,27 @@ pub mod game {
         fn read(w: &crate::World, unit: UnitHandle, points: i32) -> Option<Self> {
             let (u, c) = rec::unit_and_class_in(w, unit)?;
             let class = c?;
-            let effect = class.links.mDamageEffect?;
-            if u.rts.mTileNode.is_some()
-                && !u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
+            let effect = class.links.damage_effect?;
+            if u.rts.tile_node.is_some()
+                && !u.unit.complex_unit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.is_built)
             {
                 return None;
             }
-            let stats = u.unit.mStats;
+            let stats = u.unit.stats;
             let input = crate::combat::EeCombatDamageEffectIn {
-                old_hit_points: u.unit.mHitPoints,
+                old_hit_points: u.unit.hit_points,
                 hit_points: points,
-                max_hit_points: w.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints),
-                threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().mParam2,
+                max_hit_points: w.upgrade(stats).map_or(0, |s| s.fields.max_hit_points),
+                threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().param2,
             };
             let trace = crate::combat::captured::FormulaTrace::for_session(&w.shared);
             if trace.damage_effect(&input) == 0 {
                 return None;
             }
-            let gate = class.fields.mCategory == GATE;
+            let gate = class.fields.category == EEUnitCategory::kUnitCategoryGate;
             let target = if gate {
                 u.unit
-                    .mComplexUnit
+                    .complex_unit
                     .and_then(|id| w.units().get(id))
                     .and_then(|head| host_fwd::linked_tail_in(w, head).key())
             } else {
@@ -346,12 +356,12 @@ pub mod game {
     fn idle_defender(world: &crate::World, unit: UnitHandle) -> Option<crate::units::cu_body::CommandChange> {
         use crate::unit_ids::EEUnitActionID;
         let (_, cx) = rec::UnitKey::ComplexOf(Some(unit)).resolve(world)?;
-        if crate::units::script::action_kind_in(&world.scripts, cx.complex.mCommand)
+        if crate::units::script::action_kind_in(&world.scripts, cx.complex.command)
             != Some(EEUnitActionID::kActionIdle as u32)
         {
             return None;
         }
-        let class = world.class(cx.unit.mUnitClass?)?;
+        let class = world.class(cx.unit.unit_class?)?;
         crate::units::script::class_action(world, class, EEUnitActionID::kActionUnderAttack as i32)
             .is_some()
             .then(|| crate::units::cu_body::CommandChange::Defend { unit: cx.key(), part: Some(unit) })
@@ -367,8 +377,8 @@ pub mod game {
         let tracers = source
             .and_then(|unit| rec::unit_and_class_in(w, unit))
             .and_then(|(_, class)| class)
-            .and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect))
-            .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64);
+            .and_then(|c| w.shared.graphic_effects.active_fields(c.links.shot_effect))
+            .is_some_and(|f| f.kind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64);
         let max_hit_points = Query::MaxHitPoints.resolve(w, Some(unit)) as i32;
         let trace = crate::combat::captured::FormulaTrace::for_session(&w.shared);
         let result = trace.hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points });
@@ -397,16 +407,14 @@ pub mod game {
                     target,
                     |world, u, _| {
                         let unit = if trace.is_none() {
-                            let cx = u.unit.mComplexUnit.and_then(|id| world.units().get(id));
+                            let cx = u.unit.complex_unit.and_then(|id| world.units().get(id));
                             let cinematic = world.in_cinematic();
-                            let disabled = cx.is_some_and(|x| {
-                                x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
-                            });
+                            let disabled = cx.is_some_and(|x| x.complex.is_disabled && !x.complex.is_in_a_spell());
                             defense = Defense {
                                 complex: cx.is_some(),
-                                previous: cx.and_then(|x| world.units().key_of(x.complex.mPreviousPart?)),
+                                previous: cx.and_then(|x| world.units().key_of(x.complex.previous_part?)),
                                 visual_only: cinematic || disabled,
-                                points: u.unit.mHitPoints,
+                                points: u.unit.hit_points,
                             };
                             if !defense.uses_modifiers(hit) {
                                 return None;
@@ -424,7 +432,7 @@ pub mod game {
                         // A graphic may have replaced the original target's complex link.
                         let (positive, negative) = rec::UnitKey::ComplexOf(self.unit)
                             .resolve(world)
-                            .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
+                            .map(|(_, current)| (current.complex.positive_morale, current.complex.negative_morale))
                             .unwrap_or_default();
                         let rules = &world.data.rules.combat;
                         Some(Break(crate::combat::EeCombatMoraleIn {
@@ -612,7 +620,7 @@ pub mod game {
                         if matches!(damage, Damage::Killed(0)) {
                             let kind = rec::unit_and_class_in(world, unit)
                                 .and_then(|(_, c)| c)
-                                .map_or(0, |c| c.fields.mUnitType);
+                                .map_or(0, |c| c.fields.unit_type);
                             if damage.explodes(kind) {
                                 let effect = world
                                     .shared
@@ -684,10 +692,13 @@ pub mod game {
             return None;
         }
         let source = rec::unit_and_class_in(world, unit);
-        if source.and_then(|(_, class)| class).is_some_and(|c| c.fields.mCategory == RESOURCE) {
+        if source
+            .and_then(|(_, class)| class)
+            .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryResource)
+        {
             return None;
         }
-        Some(source.map_or([0.; 2], |(unit, _)| [unit.rts.mTileX as f32, unit.rts.mTileY as f32]))
+        Some(source.map_or([0.; 2], |(unit, _)| [unit.rts.tile_x as f32, unit.rts.tile_y as f32]))
     }
     pub fn run_take_hit(
         owner: &dyn crate::world::game_hooks::GameWorld,

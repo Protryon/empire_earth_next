@@ -52,11 +52,11 @@ fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: UnitHandle, other: O
     line += &format!(
         "unit {:#x} id {:08x} x {} y {} valid {} node {:#x} {}",
         unit.raw(),
-        f.mUnitID,
-        f.mTileX,
-        f.mTileY,
-        f.mIsValid as i32,
-        f.mTileNode.map_or(0, |node| node.to_raw()),
+        f.unit_id,
+        f.tile_x,
+        f.tile_y,
+        f.is_valid as i32,
+        f.tile_node.map_or(0, |node| node.to_raw()),
         links(unit)
     );
     match other {
@@ -67,9 +67,9 @@ fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: UnitHandle, other: O
             line += &format!(
                 "; other {:#x} id {:08x} x {} valid {} {}",
                 other.raw(),
-                f.mUnitID,
-                f.mTileX,
-                f.mIsValid as i32,
+                f.unit_id,
+                f.tile_x,
+                f.is_valid as i32,
                 links(other)
             );
         }
@@ -135,7 +135,7 @@ fn check_list(c: &Units, where_: &CStr) {
         if link.prev != Some(prev) {
             list_failed(c, where_, c"a unit's previous is not the unit before it", unit, Some(prev));
         }
-        if !fields(c, unit).mIsValid {
+        if !fields(c, unit).is_valid {
             list_failed(c, where_, c"an invalid (removed) unit is in the chain", unit, Some(prev));
         }
         count += 1;
@@ -151,7 +151,7 @@ fn check_list(c: &Units, where_: &CStr) {
 fn link_after(c: &mut Units, unit: UnitHandle, after: Before) {
     unlink_in(c, unit);
     let check = c.checks_links();
-    if check && !fields(c, unit).mIsValid {
+    if check && !fields(c, unit).is_valid {
         failed!(c, c"RTSUnit::Link", c"linking a removed (invalid) unit", unit, Some(after));
     }
     if check && !in_chain(c, after) {
@@ -204,12 +204,12 @@ fn resort_after(units: &Units, x: i32, prev: Before, next: Option<UnitHandle>) -
     };
     while let (Before::Unit(before), Some(after)) = (at, next) {
         let left = units.get_by_handle(before).expect("live left neighbour");
-        if left.rts.mTileX > x {
+        if left.rts.tile_x > x {
             next = Some(before);
             at = left.tile_node.and_then(|link| link.prev).expect("linked neighbour");
         } else {
             let right = units.get_by_handle(after).expect("live right neighbour");
-            if right.rts.mTileX >= x {
+            if right.rts.tile_x >= x {
                 break;
             }
             at = Before::Unit(after);
@@ -225,13 +225,13 @@ fn place_after(units: &Units, creator: Option<UnitHandle>, x: i32) -> Before {
     if let Some(creator) = creator {
         at = Before::Unit(creator);
         let anchor = units.get_by_handle(creator).expect("live creator");
-        match x.cmp(&anchor.rts.mTileX) {
+        match x.cmp(&anchor.rts.tile_x) {
             std::cmp::Ordering::Equal => return at,
             std::cmp::Ordering::Less => {
                 at = anchor.tile_node.and_then(|link| link.prev).expect("linked creator");
                 while let Before::Unit(before) = at {
                     let u = units.get_by_handle(before).expect("live previous unit");
-                    if x >= u.rts.mTileX {
+                    if x >= u.rts.tile_x {
                         break;
                     }
                     at = u.tile_node.and_then(|link| link.prev).expect("linked unit");
@@ -243,7 +243,7 @@ fn place_after(units: &Units, creator: Option<UnitHandle>, x: i32) -> Before {
     }
     while let Some(unit) = next {
         let u = units.get_by_handle(unit).expect("live next unit");
-        if x <= u.rts.mTileX {
+        if x <= u.rts.tile_x {
             break;
         }
         at = Before::Unit(unit);
@@ -279,7 +279,7 @@ impl Change {
                 link_after(units, unit, at);
             }
             Self::Resort => {
-                let Some(cx) = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id))
+                let Some(cx) = units.get_by_handle(unit).and_then(|u| u.unit.complex_unit).and_then(|id| units.get(id))
                 else {
                     return;
                 };
@@ -289,7 +289,7 @@ impl Change {
                 if prev == Before::Head && link.next.is_none() {
                     return;
                 }
-                let x = cx.rts.mTileX;
+                let x = cx.rts.tile_x;
                 unlink_in(units, unit);
                 let at = resort_after(units, x, prev, link.next);
                 link_after(units, unit, at);
@@ -348,23 +348,23 @@ struct PlacementEntry {
 impl PlacementEntry {
     fn read(w: &crate::World, unit: UnitHandle, creator: Option<UnitHandle>) -> Option<Self> {
         let u = w.units().get_by_handle(unit)?;
-        let cls = u.unit.mUnitClass.and_then(|id| w.class(id));
-        if !u.rts.mIsValid {
-            let (id, x, y) = (u.rts.mUnitID, u.rts.mTileX, u.rts.mTileY);
+        let cls = u.unit.unit_class.and_then(|id| w.class(id));
+        if !u.rts.is_valid {
+            let (id, x, y) = (u.rts.unit_id, u.rts.tile_x, u.rts.tile_y);
             let name = cls.map_or("", |cls| cls.name_str());
             eprintln!("EE-UNITLIST: placement skips a removed unit (id {id:08x}, {name}, tile {x},{y})");
             return None;
         }
         let anchor = w.units().get_by_handle(creator).and_then(|at| {
-            if at.rts.mIsValid && at.rts.mTileNode.is_some() && at.tile_node.is_some_and(|l| l.prev.is_some()) {
+            if at.rts.is_valid && at.rts.tile_node.is_some() && at.tile_node.is_some_and(|l| l.prev.is_some()) {
                 creator
             } else {
-                let id = at.rts.mUnitID;
+                let id = at.rts.unit_id;
                 eprintln!("EE-UNITLIST: placement after a unit no longer in the list (id {id:08x}), from the head");
                 None
             }
         });
-        Some(Self { unit, class: cls.map(|c| c.as_handle()), x: u.rts.mTileX, anchor })
+        Some(Self { unit, class: cls.map(|c| c.as_handle()), x: u.rts.tile_x, anchor })
     }
 }
 
@@ -378,7 +378,7 @@ impl super::step::UnitStep<'_> {
     ) -> Option<super::cu_world::ContactDrain> {
         Change::Place { anchor, x }.apply_in(self.world, self.handle);
         let u = self.world.units().get(self.key?)?;
-        if u.unit.mHitPoints <= 0 || u.complex.mIsCollidable == 0 {
+        if u.unit.hit_points <= 0 || u.complex.is_collidable == 0 {
             return None;
         }
         let drain = self.detach_contacts();
@@ -420,9 +420,9 @@ impl PlacementBatch {
                 continue;
             };
             let dot = crate::app::minimap::live::UnitDot::read(w, u);
-            let region = if u.rts.mTileNode.is_some() {
+            let region = if u.rts.tile_node.is_some() {
                 self.refresh = Some(entry);
-                u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| class)
+                u.rts.tile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| class)
             } else {
                 None
             };
@@ -487,8 +487,8 @@ mod tests {
         let mut units = Units::new();
         let [a, b, c] = [10, 20, 30].map(|x| {
             let mut unit = Unit::new(true);
-            unit.rts.mTileX = x;
-            units.insert_unit(Box::new(unit), false).1
+            unit.rts.tile_x = x;
+            units.insert(Box::new(unit), false).1
         });
         set_first(&mut units, Some(a));
         for (prev, current, next) in [(Head, a, Some(b)), (Before::Unit(a), b, Some(c)), (Before::Unit(b), c, None)] {
@@ -511,16 +511,16 @@ mod tests {
         w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::default());
         let [(first, a), (second, b)] = [(); 2].map(|_| {
             let mut u = crate::world::Unit::new(true);
-            u.rts.mIsValid = true;
-            w.units_mut().insert_unit(Box::new(u), true)
+            u.rts.is_valid = true;
+            w.units_mut().insert(Box::new(u), true)
         });
         queue_in(&mut w, Some(a), None);
         queue_in(&mut w, Some(b), Some(a));
         let mut batch = PlacementBatch::start(&w, true);
         assert_eq!(batch.next(&w).unwrap().unit, a);
         w.set_player(crate::ids::PlayerId::new(4).unwrap(), Box::default());
-        w.units_mut().get_mut(first).unwrap().rts.mIsValid = false;
-        w.units_mut().get_mut(second).unwrap().rts.mTileX = 73;
+        w.units_mut().get_mut(first).unwrap().rts.is_valid = false;
+        w.units_mut().get_mut(second).unwrap().rts.tile_x = 73;
         queue_in(&mut w, Some(b), None);
         assert_eq!(batch.next(&w), Some(PlacementEntry { unit: b, class: None, x: 73, anchor: None }));
         assert_eq!(batch.next(&w), None);
@@ -533,9 +533,9 @@ mod tests {
         let mut w = crate::World::new();
         let [(id, a), (next, b)] = [(); 2].map(|_| {
             let mut u = crate::world::Unit::new(true);
-            u.rts.mIsValid = true;
+            u.rts.is_valid = true;
             u.tile_node = Some(Default::default());
-            w.units_mut().insert_unit(Box::new(u), true)
+            w.units_mut().insert(Box::new(u), true)
         });
         let start = w.units().holders(id).unwrap();
         Change::Queue(None).apply_in(&mut w, Some(a));
@@ -567,9 +567,9 @@ mod tests {
         let mut w = crate::World::new();
         let [a, b, c] = [(); 3].map(|_| {
             let mut u = crate::world::Unit::new(true);
-            u.rts.mIsValid = true;
+            u.rts.is_valid = true;
             u.tile_node = Some(Default::default());
-            w.units_mut().insert_unit(Box::new(u), true).1
+            w.units_mut().insert(Box::new(u), true).1
         });
         for (unit, after) in [(a, Before::Head), (b, Before::Head), (c, Before::Unit(b))] {
             Change::Link(after).apply_in(&mut w, Some(unit));
@@ -587,11 +587,11 @@ mod tests {
         assert_eq!(chain(&w), [b, c, a]);
         let id = w.units().id_of_handle(b).unwrap();
         let moving = w.units_mut().get_mut(id).unwrap();
-        moving.unit.mComplexUnit = Some(id);
-        moving.rts.mTileX = 1;
+        moving.unit.complex_unit = Some(id);
+        moving.rts.tile_x = 1;
         Change::Resort.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [c, a, b]);
-        w.units_mut().get_mut(id).unwrap().rts.mTileX = -1;
+        w.units_mut().get_mut(id).unwrap().rts.tile_x = -1;
         Change::Resort.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [b, c, a]);
         // No unit: every change leaves the chain and the queue alone.
@@ -606,7 +606,7 @@ mod tests {
         assert_eq!(chain(&w), [c, a]);
         // A unit out of the chain stays out, wherever its tile would put it.
         for x in [-1, 0, 1] {
-            w.units_mut().get_mut(id).unwrap().rts.mTileX = x;
+            w.units_mut().get_mut(id).unwrap().rts.tile_x = x;
             Change::Resort.apply_in(&mut w, Some(b));
             assert_eq!(chain(&w), [c, a]);
             assert_eq!(link_of(w.units(), b), Some(RtsUnitLink::default()));

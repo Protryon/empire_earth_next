@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 use crate::fs::error::{status_code, Result};
 use crate::fs::spec::*;
+use crate::lle_enums::FileAccess;
 use crate::ustring::ByteText;
 
 const PATTERNS: [&str; 11] = ["*.*", "*", "*.txt", "a", "b.*", "s*", "?", "*.dat", "none*", "SUB*", "*."];
@@ -256,7 +257,7 @@ impl Replay {
                 if x.has_handle() {
                     x.close_search();
                 }
-                let r = x.open(n(2) as u32);
+                let r = x.open_with(n(2) as u32);
                 format!("open {k} {} = {} {}", w[2], ok(r), self.state(k))
             }
             "fopen" => {
@@ -270,8 +271,7 @@ impl Replay {
                 let r = x.read_bytes(&mut data[..len]);
                 let got = r.unwrap_or(0) as u32;
                 let r = r.map(drop);
-                let read =
-                    if x.is_open && x.has_handle() && x.file_access & FS_ACCESS_READ != 0 { got } else { 0xdead };
+                let read = if x.is_open && x.has_handle() && x.file_access & 1 != 0 { got } else { 0xdead };
                 let shown = if read as usize <= len { self.hex(&data[..(read as usize).min(64)]) } else { "?".into() };
                 format!("read {k} {len} = {} {read} {shown} {}", ok(r), self.state(k))
             }
@@ -368,7 +368,7 @@ impl Replay {
             "lenc" => {
                 // GetLengthFromClosedFile (C++: the virtuals Open, GetLength, Close)
                 let x = self.spec_mut(k);
-                let l = if x.open(FS_ACCESS_READ).is_err() {
+                let l = if x.open(FileAccess::Read).is_err() {
                     0
                 } else {
                     let length = x.length().unwrap_or(0);
@@ -383,10 +383,10 @@ impl Replay {
                 let x = self.spec_mut(k);
                 let mut opened_this = false;
                 let mut opened_other = false;
-                if !x.has_handle() && x.open(1).is_ok() {
+                if !x.has_handle() && x.open(FileAccess::Read).is_ok() {
                     opened_this = true;
                 }
-                if !x.has_handle() && x.open(1).is_ok() {
+                if !x.has_handle() && x.open(FileAccess::Read).is_ok() {
                     opened_other = true;
                 }
                 let result = !x.has_handle(); // both handles set: the same time, not less

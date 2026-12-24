@@ -1,14 +1,15 @@
 //! The engine's clock, events and threads, called directly by the game's server and client.
 
+use crate::net::client;
 use crate::net::qhost::{ThreadBody, Wait, WaitAny};
 use ee_base::plat_core::sim_clock::Scale;
-use ee_base::ts::{self, MessageThread, SCHEDULER};
+use ee_base::ts::{self, MessageThread};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The engine's event (`TSEvent`): shared by the queues, the threads that wait on it and the sockets that signal it.
 pub type Event = ee_net_tcp::host::Event;
-/// The engine's thread (`TSThread`), registered with the scheduler.
+/// The engine's thread (`TSThread`).
 pub type Thread = Arc<MessageThread>;
 
 /// Monotonic real-time epoch for unscaled transport timeouts and RTT measurement.
@@ -40,9 +41,14 @@ pub fn event_clear(e: &Event) {
     e.reset();
 }
 
+/// A timeout as the engine's events take it.
+fn milliseconds(timeout: Option<Duration>) -> u32 {
+    timeout.map_or(ts::INFINITE, |timeout| timeout.as_millis().min(u128::from(ts::INFINITE - 1)) as u32)
+}
+
 /// `Wait(timeout)` (scaled sim clock).
-pub fn event_wait(e: &Event, timeout: u32) -> Wait {
-    if e.wait_timeout(timeout) {
+pub fn event_wait(e: &Event, timeout: Option<Duration>) -> Wait {
+    if e.wait_timeout(milliseconds(timeout)) {
         Wait::Set
     } else {
         Wait::TimedOut
@@ -55,16 +61,14 @@ fn wait_any_now(events: &[&Event], timeout: u32) -> WaitAny {
 }
 
 /// `TSEvent::WaitAny(events, count, timeout)` (scaled sim clock — game pacing only).
-pub fn wait_any(events: &[&Event], timeout: u32) -> WaitAny {
-    wait_any_now(events, timeout)
+pub fn wait_any(events: &[&Event], timeout: Option<Duration>) -> WaitAny {
+    wait_any_now(events, milliseconds(timeout))
 }
 
-/// Unscaled `TSEvent::WaitAny`: waits up to `timeout` real milliseconds, ignoring the harness time factor.
-pub fn wait_any_real(events: &[&Event], timeout: u32) -> WaitAny {
-    if timeout == 0 || timeout == u32::MAX {
-        return wait_any_now(events, timeout);
-    }
-    let deadline = Instant::now() + Duration::from_millis(u64::from(timeout));
+/// Unscaled `TSEvent::WaitAny`: waits up to `timeout` of real time, ignoring the harness time factor.
+pub fn wait_any_real(events: &[&Event], timeout: Option<Duration>) -> WaitAny {
+    let Some(timeout) = timeout.filter(|timeout| !timeout.is_zero()) else { return wait_any(events, timeout) };
+    let deadline = Instant::now() + timeout;
     loop {
         let now = Instant::now();
         let Some(rem) = deadline.checked_duration_since(now) else {
@@ -103,28 +107,14 @@ pub fn sleep_real(ms: u32) {
     std::thread::sleep(Duration::from_millis(u64::from(ms)));
 }
 
-/// `SetName(name)`: a thread has its name from its start ([`thread_new`]); this is the original's step, checked.
-pub fn thread_name(t: &Thread, name: &str) {
-    debug_assert_eq!(t.name(), name);
-}
-
-/// `TSScheduler::DestroyThread`: unregistered (the thread runs on).
+/// `TSScheduler::DestroyThread`: the thread itself runs on.
 pub fn thread_free(t: Thread) {
-    let _ = SCHEDULER.unregister(&t);
+    drop(t);
 }
 
-/// The original units a verification names (`QHost::verify`'s unit), the first out of range
-const UNITS: [&str; 5] = [
-    "NELagLossSimulator.cpp",
-    "NERecordPlayback.cpp",
-    "NETimestampedMessage.cpp",
-    "NESynchronousClient.cpp",
-    "NESynchronousServer.cpp",
-];
-
-/// `ESVerify(unit, line, "(ee_net)")`: a failed verification of a queue
+/// `ESVerify(unit, line, "(ee_net)")`: a failed verification of the client or the server (`QHost::verify`'s unit)
 pub fn verify(unit: u32, line: u32) {
-    let file = UNITS[if (unit as usize) < UNITS.len() { unit as usize } else { 0 }];
+    let file = if unit == client::UNIT { "NESynchronousClient.cpp" } else { "NESynchronousServer.cpp" };
     ee_base::error::verify(file, line, "(ee_net)")
 }
 
@@ -135,5 +125,5 @@ pub fn round_to_nearest() {
 
 /// `TSScheduler::CreateThread(out, the thread's body, 0, false)`, the thread called `name`.
 pub fn thread_new(name: &str, body: ThreadBody) -> Option<Thread> {
-    SCHEDULER.spawn(name, 0, body).ok()
+    MessageThread::spawn(name, 0, body).ok()
 }

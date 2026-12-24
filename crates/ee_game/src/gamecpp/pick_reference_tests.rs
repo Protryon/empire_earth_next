@@ -1,6 +1,7 @@
 //! Exercise the real action binding and picker retention with a geometric hit seam.
 use crate::commands::game_actions::*;
-use crate::commands::game_actions_host::{MessageRef, SelectHost};
+use crate::commands::game_actions_host::SelectHost;
+use crate::lle::nemsg::{make_fixed, NetMessage};
 use crate::sim_world::WorldCell;
 use ee_sim::ids::{ClassId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
@@ -18,8 +19,8 @@ impl Host {
     }
 }
 impl SelectHost for Host {
-    fn record(&mut self, _: EEMessageID, _: &[ActionValue]) -> MessageRef {
-        MessageRef::new(1).unwrap()
+    fn record(&mut self, _: EEMessageID, _: &[ActionValue]) -> NetMessage {
+        make_fixed(0x39, &[])
     }
     fn select_units(
         &mut self,
@@ -28,7 +29,7 @@ impl SelectHost for Host {
         _: Option<ClassId>,
         _: EEMessageID,
         _: &mut ee_sim::World,
-    ) -> Option<MessageRef> {
+    ) -> Option<NetMessage> {
         unreachable!()
     }
     fn post(&mut self, _: super::GameAction) {}
@@ -51,7 +52,7 @@ impl SelectHost for Host {
         crate::gamecpp::unit_dereference(self.owner, unit, w);
     }
     fn unit_id(&mut self, _: UnitHandle, w: &ee_sim::World) -> u32 {
-        w.units().get(self.id).unwrap().rts.mUnitID
+        w.units().get(self.id).unwrap().rts.unit_id
     }
 }
 
@@ -59,10 +60,10 @@ fn host(state: usize, female: bool) -> Host {
     let owner: &'static WorldCell = Box::leak(Box::new(WorldCell::isolated()));
     let (id, hit) = owner.update(Location::caller(), |w| {
         let mut unit = Box::new(ee_sim::world::Unit::new(true));
-        unit.rts.mIsValid = true;
-        unit.rts.mObjectKind.mValue = 2;
-        unit.rts.mUnitID = if female { 16777238 } else { 16777239 };
-        unit.unit.mHitPoints = if state == 5 { 0 } else { 50 };
+        unit.rts.is_valid = true;
+        unit.rts.object_kind.value = 2;
+        unit.rts.unit_id = if female { 16777238 } else { 16777239 };
+        unit.unit.hit_points = if state == 5 { 0 } else { 50 };
         let (id, h) = w.units_mut().insert(unit, false);
         let target = w.units_mut().insert(Box::new(ee_sim::world::Unit::new(true)), false).0;
         let goal = ee_sim::units::goal_obj::goal_new_in(
@@ -77,10 +78,10 @@ fn host(state: usize, female: bool) -> Host {
             0,
         );
         let u = w.units_mut().get_mut(id).unwrap();
-        u.unit.mComplexUnit = Some(id);
-        u.complex.mGoalState = Some(goal);
+        u.unit.complex_unit = Some(id);
+        u.complex.goal_state = Some(goal);
         if matches!(state, 2..=4) {
-            u.complex.mCitizenBuildQueue.push(Some(target));
+            u.complex.citizen_build_queue.push(Some(target));
         }
         if state == 4 {
             w.units_mut().remove(target);
@@ -89,7 +90,7 @@ fn host(state: usize, female: bool) -> Host {
         if state == 5 {
             w.units_mut().mark_dying(id);
         }
-        (id, UnitHandle::from_u64(h).unwrap())
+        (id, h)
     });
     Host { owner, hit, id, preference: 0 }
 }

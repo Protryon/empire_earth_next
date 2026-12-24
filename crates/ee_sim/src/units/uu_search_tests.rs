@@ -264,15 +264,15 @@ fn search_weights_belong_to_the_world_that_supplied_the_stats() {
 fn protected_disabled_units_and_sight_without_stats() {
     let mut world = crate::World::new();
     let mut target = Box::new(crate::world::Unit::new(true));
-    target.complex.mIsDisabled = true;
-    target.complex.mSight = 1.25;
-    target.complex.mDisabledReason = 0x1a;
+    target.complex.is_disabled = true;
+    target.complex.sight = 1.25;
+    target.complex.disabled_reason = 0x1a;
     let (id, t) = world.units_mut().insert(target, true);
     assert_eq!(search_stats(&world, world.units().get(id).unwrap(), None).reach, 1.25);
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0x1c;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
     assert!(candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
 }
 
@@ -367,7 +367,7 @@ fn installed_target_search_snapshots_only_its_regions_and_the_tick_permutation()
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
     let mut world = crate::World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 16;
+    map.rts.size = 16;
     map.init_unit_regions(4, 4);
     let regions = map.unit_regions_mut().unwrap();
     regions.add(1, 0, UnitHandle::from_raw(42));
@@ -382,13 +382,13 @@ fn installed_target_search_snapshots_only_its_regions_and_the_tick_permutation()
     assert!(SearchGrid::read(&world, area).regions().is_none());
     world.set_standalone_rate(2, 1.);
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mTickRandom: 9,
+        tick_random: 9,
         ..world.saved_physics()
     });
     let source = SearchGrid::read(&world, area);
     world.map_mut().unwrap().unit_regions_mut().unwrap().add(2, 1, UnitHandle::from_raw(15));
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mTickRandom: 2,
+        tick_random: 2,
         ..world.saved_physics()
     });
 
@@ -520,22 +520,21 @@ fn pursuer_returns_its_complex_unit() {
 fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 91;
-    unit.rts.mTileX = 3;
-    unit.rts.mTileY = 2;
-    unit.unit.mHitPoints = 14;
+    unit.rts.unit_id = 91;
+    unit.rts.tile_x = 3;
+    unit.rts.tile_y = 2;
+    unit.unit.hit_points = 14;
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut area = EeCombatFindTargetIn { left: 1, top: 1, right: 2, bottom: 2 };
     // No old target is installed. An out-of-area candidate must not look it up.
-    assert!(NEAR_OLD.prepare(&world, UnitHandle::from_u64(handle), &area).is_none());
+    assert!(NEAR_OLD.prepare(&world, Some(handle), &area).is_none());
     area.right = 3;
-    let (entry, check) = MELEE.prepare(&world, UnitHandle::from_u64(handle), &area).unwrap();
+    let (entry, check) = MELEE.prepare(&world, Some(handle), &area).unwrap();
     assert_eq!(entry.id, 91);
     let ScreenCheck::Melee { unit, hp, range } = check else { panic!("expected melee") };
     assert_eq!((unit, hp, range), (UnitHandle::from_u64(UNIT), 14, 2.0));
-    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, UnitHandle::from_u64(handle), &area).unwrap()
-    else {
+    world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
+    let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, Some(handle), &area).unwrap() else {
         panic!("expected near-old measurement")
     };
     assert!(!check.finish(None));

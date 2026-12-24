@@ -4,9 +4,11 @@
 //! receive threads are real threads here too, handed the baton where the record's `sw` lines say; the client's state
 //! after each step must be the recorded one. The file transfers were taken out of the record with their code; where a
 //! transfer's bytes woke the receive thread it now has a failed wait (-2), which leaves the same silence timing.
+//! The freeing of the events and the naming of the threads were taken out, too: neither is a step of its own now. So was the clock's
+//! reading at the start, the seed of the artificial loss, which is gone.
 
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -15,6 +17,7 @@ use std::time::Duration;
 use crate::net::client::*;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
+use crate::net::tests_held::{Held, Record};
 use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 const GOLDEN: &str = include_str!("golden_client.txt");
@@ -42,7 +45,7 @@ fn id(tok: &str) -> usize {
 }
 
 struct Shared {
-    lines: Mutex<VecDeque<String>>,
+    record: Arc<Record>,
     baton: Mutex<usize>,
     turn: Condvar,
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
@@ -60,7 +63,7 @@ struct Replay(Arc<Shared>);
 
 impl Replay {
     fn pop(&self) -> String {
-        let line = self.0.lines.lock().unwrap().pop_front();
+        let line = self.0.record.next();
         line.unwrap_or_else(|| self.fail("the record ended".into()))
     }
     fn fail(&self, why: String) -> ! {
@@ -110,6 +113,13 @@ impl Replay {
             self.switch_to(k.parse().unwrap(), false);
         }
     }
+    /// No message lives on that the record had freed by now.
+    fn nothing_kept_too_long(&self) {
+        let kept = self.0.record.kept_too_long();
+        if !kept.is_empty() {
+            self.fail(format!("the record had freed the messages {kept:?}"));
+        }
+    }
     fn num(&self, args: String) -> i64 {
         self.op(args).parse().unwrap()
     }
@@ -121,6 +131,7 @@ impl Replay {
 impl QHost for Replay {
     type Event = usize;
     type Thread = usize;
+    type Msg = Held;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -133,17 +144,14 @@ impl QHost for Replay {
     fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: &usize) {
-        self.num(format!("5 e{e}"));
-    }
     fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
     fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        recorded::wait(self.num(format!("8 e{e} {timeout}")))
+    fn event_wait(&self, e: &usize, timeout: Option<Duration>) -> Wait {
+        recorded::wait(self.num(format!("8 e{e} {}", recorded::timeout(timeout))))
     }
     fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
@@ -165,9 +173,6 @@ impl QHost for Replay {
         self.0.threads.lock().unwrap().insert(k, handle);
         (r == "0").then_some(k)
     }
-    fn thread_name(&self, t: &usize, name: &str) {
-        self.num(format!("10 t{t} {name}"));
-    }
     fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
@@ -175,18 +180,13 @@ impl QHost for Replay {
             h.join().unwrap();
         }
     }
-    fn msg_reference(&self, m: Msg) {
-        self.num(format!("12 m{m}"));
+    /// The original did not ask: its answers took every input.
+    fn msg_export_size(&self, _m: &Held) -> u32 {
+        0
     }
-    fn msg_dereference(&self, m: Msg) {
-        self.num(format!("13 m{m}"));
-    }
-    fn msg_export_size(&self, _m: Msg) -> u32 {
-        self.fail("the client exports through its own op".into())
-    }
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
-        let Some(data) = data else { self.fail("no bytes".into()) };
-        id(&self.op(format!("16 {}", hex(&data[..4]))))
+    fn msg_from_bytes(&self, data: &[u8]) -> Option<Held> {
+        let answer = self.op(format!("16 {}", hex(&data[..4])));
+        (answer != "m0").then(|| self.0.record.message(&answer))
     }
 }
 
@@ -194,7 +194,7 @@ impl QHost for Replay {
 fn status(code: i64) -> Result<(), ProtocolError> {
     Err(match code {
         0 => return Ok(()),
-        1 => ProtocolError::Taken,
+        1 => ProtocolError::Socket(ee_net_tcp::host::SocketError::ConnectionReset),
         3 => ProtocolError::BadIndex,
         7 => ProtocolError::WouldBlock,
         10 => ProtocolError::IndexRange,
@@ -224,21 +224,14 @@ impl Replay {
 
 impl ClientHost for Replay {
     type Connection = usize;
-    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
+    fn wait_any(&self, events: &[&usize], timeout: Option<Duration>) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        recorded::wait_any(self.num(format!("c0 {} {timeout}", list.join(","))))
+        recorded::wait_any(self.num(format!("c0 {} {}", list.join(","), recorded::timeout(timeout))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
     }
-    fn connect(
-        &self,
-        _name: &[u8],
-        _host: &[u8],
-        _address: &[u8],
-        event: &usize,
-        timeout: u32,
-    ) -> Result<usize, ProtocolError> {
+    fn connect(&self, _name: &[u8], event: &usize, timeout: u32) -> Result<usize, ProtocolError> {
         let before = self.client().connection().unwrap_or(0);
         opened(&self.op(format!("c6 e{event} c{before} {timeout}")))
     }
@@ -252,43 +245,34 @@ impl ClientHost for Replay {
     fn conn_send(&self, connection: usize, data: &mut [u8]) -> Result<(), ProtocolError> {
         status(self.num(format!("c10 c{connection} {}", hex(data))))
     }
-    fn detected_game_count(&self) -> u32 {
-        self.num("c11".into()) as u32
+    fn msg_type(&self, m: &Held) -> u8 {
+        self.num(format!("c16 {m}")) as u8
     }
-    fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
-        status(self.num(format!("c12 {index}"))).map(|()| DetectedGame::default())
+    fn msg_flag(&self, m: &Held, f: MsgFlag) -> bool {
+        self.num(format!("c17 {m} {}", f as u32)) != 0
     }
-    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
-        status(self.num(format!("c13 {}", start as u32)))
+    fn msg_set_slot(&self, m: &mut Held, originating: bool, slot: u8) {
+        self.num(format!("c18 {m} {} {slot}", originating as u32));
     }
-    fn msg_type(&self, m: Msg) -> u8 {
-        self.num(format!("c16 m{m}")) as u8
-    }
-    fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool {
-        self.num(format!("c17 m{m} {}", f as u32)) != 0
-    }
-    fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
-        self.num(format!("c18 m{m} {} {slot}", originating as u32));
-    }
-    fn msg_s2aw_id(&self, m: Msg) -> Option<u32> {
+    fn msg_s2aw_id(&self, m: &Held) -> Option<u32> {
         // (the original passed a variable that held 0)
-        let a = self.op(format!("c19 m{m} 0"));
+        let a = self.op(format!("c19 {m} 0"));
         let (r, v) = a.split_once(' ').unwrap();
         (r == "1").then(|| v.parse().unwrap())
     }
-    fn msg_get(&self, m: Msg, i: u32) -> usize {
-        let a = self.op(format!("c20 m{m} {i}"));
+    fn msg_get(&self, m: &Held, i: u32) -> usize {
+        let a = self.op(format!("c20 {m} {i}"));
         a.parse::<i64>().unwrap() as usize
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
+    fn msg_new(&self, message_type: u8, values: &[u32]) -> Held {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
-        id(&self.op(format!("c21 {message_type}{v}")))
+        self.0.record.message(&self.op(format!("c21 {message_type}{v}")))
     }
-    fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
-        self.num(format!("c22 m{response} m{input}")) == 0
+    fn msg_add_input(&self, response: &mut Held, input: &Held) -> bool {
+        self.num(format!("c22 {response} {input}")) == 0
     }
-    fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
-        let a = self.op(format!("c23 m{m}"));
+    fn msg_export_bytes(&self, m: &Held) -> Vec<u8> {
+        let a = self.op(format!("c23 {m}"));
         let (_n, bytes) = a.split_once(' ').unwrap();
         unhex(bytes)
     }
@@ -312,21 +296,23 @@ impl ClientHost for Replay {
         };
         self.num(format!("c34 {state}"));
     }
-    fn handle_message(&self, m: Msg) {
-        let want = format!("op c35 m{m}");
+    fn handle_message(&self, m: &Held) {
+        let want = format!("op c35 {m}");
         let line = self.pop();
         if line != want {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
         }
         // the game disconnected from inside (its ops are the record's next ones)
-        let next = self.0.lines.lock().unwrap().front().cloned().unwrap_or_default();
-        if next.starts_with("op c8 ") {
+        if self.0.record.next_is("op c8 ") {
             self.client().disconnect().ok();
         }
         self.answer();
     }
-    fn handle_user_input(&self, m: Msg) {
-        self.num(format!("c36 m{m}"));
+    fn handle_user_input(&self, m: &mut Held) {
+        self.num(format!("c36 {m}"));
+    }
+    fn refuse_user_input(&self, m: &Held) {
+        self.fail(format!("{m} was refused"));
     }
     fn handle_connection_lost(&self) {
         self.num("c37".into());
@@ -340,8 +326,8 @@ impl ClientHost for Replay {
     fn handle_connection_timeout_warning(&self, remaining: u32) {
         self.num(format!("c40 {remaining}"));
     }
-    fn process_local_user_input(&self, m: Msg, player: u8) -> Result<(), NetError> {
-        let want = format!("op c41 m{m} {player}");
+    fn process_local_user_input(&self, m: Held, player: u8) -> Result<(), NetError> {
+        let want = format!("op c41 {m} {player}");
         let line = self.pop();
         if line != want {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
@@ -361,12 +347,13 @@ fn expect_ret(host: &Replay, r: i64) {
     if line != format!("ret {r}") {
         host.fail(format!("the record has `{line}`, the Rust returned {r}"));
     }
+    host.nothing_kept_too_long();
 }
 
 /// One recorded sequence made again: its calls, in order, on the main replay thread.
 fn replay(lines: Vec<String>) {
     let host = Replay(Arc::new(Shared {
-        lines: Mutex::new(lines.into()),
+        record: Record::new(lines),
         baton: Mutex::new(0),
         turn: Condvar::new(),
         threads: Mutex::new(HashMap::new()),
@@ -378,8 +365,7 @@ fn replay(lines: Vec<String>) {
     let mut client: Option<Arc<Client<Replay>>> = None;
     // the C++ base class's fields (the driver's "base" steps set them)
     let comms = Arc::new(Comms::new(0));
-    loop {
-        let Some(line) = host.0.lines.lock().unwrap().pop_front() else { break };
+    while let Some(line) = host.0.record.next() {
         if let Some(k) = line.strip_prefix("sw ") {
             host.switch_to(k.parse().unwrap(), false);
             continue;
@@ -443,11 +429,11 @@ fn replay(lines: Vec<String>) {
             }
             "input" => {
                 let c = client.as_ref().unwrap();
-                let r = c.process_user_input(id(w[1]), w[3].parse().unwrap(), w[2] == "1");
+                let r = c.process_user_input(host.0.record.message(w[1]), w[3].parse().unwrap(), w[2] == "1");
                 expect_ret(&host, crate::net::status_code(r).into());
             }
             "connect" => {
-                let r = client.as_ref().unwrap().connect(b"", b"", b"");
+                let r = client.as_ref().unwrap().connect(b"");
                 expect_ret(&host, status_code(r).into());
             }
             "disconnect" => {
@@ -455,18 +441,8 @@ fn replay(lines: Vec<String>) {
                 expect_ret(&host, crate::net::status_code(r).into());
             }
             "startconnect" => {
-                client.as_ref().unwrap().send_start_connect_message(id(w[1]));
+                client.as_ref().unwrap().send_start_connect_message(host.0.record.message(w[1]));
                 expect_ret(&host, 0);
-            }
-            "search" => {
-                let r = client.as_ref().unwrap().search_for_game(w[1] == "1");
-                expect_ret(&host, status_code(r).into());
-            }
-            "detected" => {
-                let c = client.as_ref().unwrap();
-                c.detected_game_count();
-                let r = c.detected_game(w[1].parse().unwrap()).map(drop);
-                expect_ret(&host, status_code(r).into());
             }
             "set" => {
                 let c = client.as_ref().unwrap();
@@ -484,6 +460,7 @@ fn replay(lines: Vec<String>) {
     }
     assert!(host.0.threads.lock().unwrap().is_empty(), "a thread was never freed");
     assert!(!host.0.failed.load(Ordering::SeqCst));
+    assert_eq!(host.0.record.held(), [] as [usize; 0], "messages that nobody freed");
 }
 
 fn sequences() -> Vec<Vec<String>> {

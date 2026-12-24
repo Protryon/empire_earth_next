@@ -89,7 +89,7 @@ pub trait FireHost {
     fn has_event(&self, e: HotKeyEvent) -> bool;
     /// The key's test for the event (`JustDoublePressed`, `JustPressed`, `GetValue() > 0`, `JustUnpressed`).
     fn key_test(&mut self, e: HotKeyEvent) -> bool;
-    /// The event's `ProcessEvent(mForm, this)`.
+    /// The event's `ProcessEvent(form, this)`.
     fn process(&mut self, e: HotKeyEvent);
 }
 

@@ -73,7 +73,7 @@ impl ChecksumParts {
             units,
             diagnostics,
             groups,
-            tick: world.saved_physics().mCurrentTick,
+            tick: world.saved_physics().current_tick,
             seed: world.gameplay_seed(),
             processed,
             ai,
@@ -119,7 +119,6 @@ impl ChecksumParts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
 
     #[test]
     fn replay_distinguishes_equal_sums_with_different_random_inputs() {
@@ -138,7 +137,7 @@ mod tests {
         let mut world = World::new();
         let mut other = World::new();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mCurrentTick: 7,
+            current_tick: 7,
             ..world.saved_physics()
         });
         world.restore_gameplay_seed(u32::MAX);
@@ -154,16 +153,13 @@ mod tests {
     fn standalone_checks_include_installed_player_caps_until_publication() {
         let mut world = World::new();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.mPlayerID = 1;
-        p.saved.mResourceCaps[6] = 5;
+        p.rts.player_id = 1;
+        p.saved.resource_caps[6] = 5;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 19;
+        unit.rts.unit_id = 19;
         let handle = world.units_mut().insert(unit, true).1;
-        let active = world.groups_mut().alloc(crate::world::group::Group {
-            units: vec![UnitHandle::from_u64(handle).unwrap()],
-            ..Default::default()
-        });
-        p.objects.mActiveGroup = Some(active);
+        let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
+        p.objects.active_group = Some(active);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
         world.restore_gameplay_seed(9);
         assert_eq!(compute(&mut world, 0, 3), 22);
@@ -190,11 +186,11 @@ mod tests {
             crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [1., -1., 0.], ..Default::default() }),
         );
         let mut first = Box::new(crate::world::Unit::new(true));
-        first.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
+        first.rts.object_kind.value = kinds::EE_OBJECT_UNIT;
         first.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (id, _) = world.units_mut().insert(first, true);
         let mut second = Box::new(crate::world::Unit::new(true));
-        second.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+        second.rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
         for goals in [vec![Some(goal), None], vec![], vec![Some(goal)]] {
             second.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
         }
@@ -203,7 +199,7 @@ mod tests {
         world.restore_gameplay_seed(7);
         assert_eq!(ChecksumParts::read(&world, 0x20, 3).finish(0, 0, 0), 10);
         world.units_mut().get_mut(id).unwrap().tile_node =
-            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_u64(next), prev: None });
+            Some(crate::world::unit::RtsUnitLink { next: Some(next), prev: None });
         let parts = ChecksumParts::read(&world, 0x13c, 3);
         assert!(parts.includes_map() && parts.includes_continents() && parts.includes_calamities());
         let one = 1f32.to_bits().wrapping_add((-1f32).to_bits());

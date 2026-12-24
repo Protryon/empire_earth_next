@@ -29,14 +29,14 @@ pub struct PlaceChoice {
 }
 
 pub(crate) fn is_gate(class: &UnitClass) -> bool {
-    class.fields.mCategory == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32
+    class.fields.category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate
 }
 
 pub(crate) fn place_choice(player: Option<PlayerId>, class: Option<&UnitClass>, wall: bool) -> PlaceChoice {
     let placeable = class.is_some_and(|class| match player.map(PlayerId::index) {
         None => false,
-        Some(0) => class.fields.mIsGaiaPlaceable,
-        Some(_) => class.fields.mIsPlayerPlaceable,
+        Some(0) => class.fields.is_gaia_placeable,
+        Some(_) => class.fields.is_player_placeable,
     });
     let kind = if wall {
         Placing::Wall
@@ -77,9 +77,9 @@ mod tests {
     #[test]
     fn gate_category_and_placement_permissions_are_independent() {
         let mut class = UnitClass::new();
-        class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
-        class.fields.mIsGaiaPlaceable = false;
-        class.fields.mIsPlayerPlaceable = true;
+        class.fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate;
+        class.fields.is_gaia_placeable = false;
+        class.fields.is_player_placeable = true;
         let choice = |player, placeable, kind| PlaceChoice { player, placeable, kind };
         let (gaia, player) = (PlayerId::new(0), PlayerId::new(2));
         assert_eq!(place_choice(player, Some(&class), false), choice(player, true, Placing::Gate));
@@ -87,9 +87,9 @@ mod tests {
         assert_eq!(place_choice(None, Some(&class), false), choice(None, false, Placing::Gate));
         // The tech node makes a wall whatever the class is.
         assert_eq!(place_choice(player, Some(&class), true), choice(player, true, Placing::Wall));
-        class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource as u32;
-        class.fields.mIsGaiaPlaceable = true;
-        class.fields.mIsPlayerPlaceable = false;
+        class.fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource;
+        class.fields.is_gaia_placeable = true;
+        class.fields.is_player_placeable = false;
         assert_eq!(place_choice(gaia, Some(&class), false), choice(gaia, true, Placing::Unit));
         assert_eq!(place_choice(player, Some(&class), false), choice(player, false, Placing::Unit));
         assert_eq!(place_choice(player, None, false), choice(player, false, Placing::Unit));

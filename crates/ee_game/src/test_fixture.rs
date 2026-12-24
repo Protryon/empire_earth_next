@@ -23,6 +23,70 @@ mod sys {
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
+/// Seat a test's players, the first in slot 0, as the start of a game does.
+#[cfg(not(test))]
+pub fn seat_players(
+    owner: &crate::sim_world::WorldCell,
+    players: impl IntoIterator<Item = Box<ee_sim::world::Player>>,
+    sim_world: &mut ee_sim::World,
+) {
+    use crate::rts::world::ffi::{set_num_players_direct, set_player_direct};
+    use ee_sim::units::player_body::TreeBinding;
+    let mut count = 0;
+    for (slot, player) in players.into_iter().enumerate() {
+        let player = sim_world.register_unplaced_player(player);
+        set_player_direct(owner, 0, slot, Some(player), TreeBinding::Keep, sim_world);
+        count += 1;
+    }
+    set_num_players_direct(owner, 0, count, sim_world);
+}
+
+/// Where a test's right click goes.
+#[cfg(not(test))]
+#[derive(Clone, Copy, Debug)]
+pub enum OrderAt {
+    /// The map, with this unit under the pointer.
+    Map(Option<UnitHandle>),
+    MiniMap,
+}
+
+/// The order in the message a right click at a map point gives the simulation, read as the simulation reads it.
+/// Everything between the click and the message is the game's own.
+#[cfg(not(test))]
+pub fn right_click(
+    owner: &'static crate::sim_world::WorldCell,
+    to: OrderAt,
+    point: Ge2DPoint,
+    modifiers: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<ee_sim::netmsg::bodies::Order> {
+    use crate::commands::game_actions::{ActionKind, Click, Ga};
+    use crate::commands::game_actions_ffi::{CommandContext, GivenOrder};
+    use ee_sim::netmsg::bodies::{decode_order, Record};
+    let mut given = GivenOrder { tile: [point.x as i32, point.y as i32], ..Default::default() };
+    if let OrderAt::Map(unit) = to {
+        given.under_pointer = unit;
+    }
+    let mut host = CommandContext::with_given(owner, &mut given);
+    match to {
+        OrderAt::Map(_) => {
+            let mut action = gc::game_actions_cpp_host::GameAction::new(ActionKind::MouseClick);
+            let click = Click { at: [point.x, point.y], moves: true, modifiers, ..Default::default() };
+            Ga::new(&mut action, &mut host).click_execute(click, sim_world);
+        }
+        OrderAt::MiniMap => {
+            let order = crate::commands::queue::MinimapAction::Order { point, modifiers };
+            Ga::hud_minimap(&mut host, order, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0], sim_world);
+        }
+    }
+    assert!(given.messages.len() <= 1, "one click, one order");
+    let message = given.messages.pop()?;
+    let kind = crate::lle::nemsg::message_type(&message);
+    let mut fields = gc::mrecord::fixed_fields(&message);
+    let order = decode_order(&Record::new(kind, &mut fields), kind);
+    Some(order.expect("a right click gives an order to units"))
+}
+
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(
@@ -47,25 +111,6 @@ pub fn fixture_direct(
                     i[0] as i32,
                     i[1] as i32,
                 ))
-            }
-        }
-        Op::FxMessageType => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            i64::from(crate::lle::nemsg::message_type(c.h as usize))
-        }
-        Op::FxMessageLocal => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            let cur = crate::gamecpp::map::local(sim_world);
-            if cur.is_some() {
-                let slot = crate::lle::nemsg::originating_slot(c.h as usize);
-                let by_slot = gc::world::player_by_slot(slot, sim_world);
-                i64::from(by_slot == cur)
-            } else {
-                0
             }
         }
         Op::FxMouseX => {
@@ -108,7 +153,7 @@ pub fn fixture_direct(
         Op::PatrolAction => rec::read_unit_in(
             rec::UnitKey::of(UnitHandle::from_u64(c.h)),
             |world, unit| {
-                let class = world.class(unit.unit.mUnitClass?)?;
+                let class = world.class(unit.unit.unit_class?)?;
                 Some(i64::from(
                     ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT).is_some(),
                 ))
@@ -118,10 +163,10 @@ pub fn fixture_direct(
         .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if sim_world.rts_record.mMap.is_none() {
+            if sim_world.rts_record.map.is_none() {
                 0
             } else {
-                rec::world_map_rts(sim_world).mSize as i64
+                rec::world_map_rts(sim_world).size as i64
             }
         }
         Op::FxActiveGroup => (|world: &ee_sim::World| {
@@ -248,7 +293,7 @@ pub fn fixture_direct(
             } else {
                 crate::gamecpp::records::with_unit(
                     UnitHandle::from_u64(c.h),
-                    |rec| rec.complex.mCitizenBuildQueue.len(),
+                    |rec| rec.complex.citizen_build_queue.len(),
                     sim_world,
                 ) as i64
             }
@@ -260,7 +305,7 @@ pub fn fixture_direct(
             let index = i[0] as usize;
             rec::with_unit(
                 UnitHandle::from_u64(c.h),
-                |u| u.complex.mCitizenBuildQueue.get(index).copied().flatten(),
+                |u| u.complex.citizen_build_queue.get(index).copied().flatten(),
                 sim_world,
             )
             .map_or(0, |id| UnitHandle::opt_raw(sim_world.units().key_of(id)) as i64)
@@ -280,7 +325,7 @@ pub(super) fn ally(
 ) {
     let Some(other) = PlayerHandle::from_raw(other) else { return };
     let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
-    let has_map = sim_world.rts_record.mMap.is_some();
+    let has_map = sim_world.rts_record.map.is_some();
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
@@ -297,7 +342,7 @@ pub(super) fn class_step(
     unit: UnitHandle,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    let kind = gc::records::with_class(class, |rec| rec.links.physics_model, sim_world);
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit)) {
         sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }
@@ -335,9 +380,9 @@ pub fn sed_direct(
             gc::global_objects::with_world_options(&sim_world.shared, |options| {
                 options.player_mut(id).map_or(0, |slot| {
                     if op == O::OptionsPlayerColor {
-                        slot.mColor as i64
+                        slot.color as i64
                     } else {
-                        i64::from(slot.mB36)
+                        i64::from(slot.b36)
                     }
                 })
             })
@@ -346,14 +391,14 @@ pub fn sed_direct(
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
                 0
             } else {
-                rec::player_saved(p, sim_world).mResourceCaps[a[0] as usize] as i64
+                rec::player_saved(p, sim_world).resource_caps[a[0] as usize] as i64
             }
         }
         O::PlayerEnemy => {
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 17 {
                 0
             } else {
-                rec::player_saved(p, sim_world).mEnemies[a[0] as usize] as i32 as i64
+                rec::player_saved(p, sim_world).enemies[a[0] as usize] as i32 as i64
             }
         }
         O::TerrainColorType => {
@@ -448,8 +493,6 @@ mod tests {
         let mk = |op| EeFixtureCall { op, h: 0, h2: 0, i: [0; 6], f: [0.0; 6] };
         for op in [
             EeFixtureOp::CanGetTo,
-            EeFixtureOp::FxMessageType,
-            EeFixtureOp::FxMessageLocal,
             EeFixtureOp::FxMouseX,
             EeFixtureOp::FxMouseY,
             EeFixtureOp::FxTileSeenByLocal,

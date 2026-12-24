@@ -69,18 +69,18 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
     use crate::gamecpp::{global_objects as gobj, persist_parts, records, wstr};
     let (folder, _) = folder(mode)?;
     let directory = format!("{folder}\\");
-    let file = crate::ui_host::ui15a_direct::find_save_game_file(name.as_bytes(), directory.as_bytes()).ok()?;
+    let mut file = crate::ui_host::data_file::DataFile::find(&[directory.as_bytes(), name.as_bytes()].concat()).ok()?;
     let header = persist_parts::Header::new(sim_world);
-    let loaded = persist_parts::load_header_file(&header, file, sim_world) == 0;
+    let loaded = persist_parts::load_header_file(&header, file.file(), sim_world).is_ok();
     let seats = loaded.then(|| {
         let options = header.options();
         let player = |index: usize| records::options_player(gobj::opt_slot(options, index as u32));
         match mode {
             GameMode::Scenario => {
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count
-                // that is not kept for the computer (mB36)
-                let count = header.read(|f| f.mNumPlayers).saturating_sub(1) as usize;
-                let open = (0..16.min(count)).filter(|&index| player(index).mType == 0 && !player(index).mB36);
+                // that is not kept for the computer (b36)
+                let count = header.read(|f| f.num_players).saturating_sub(1) as usize;
+                let open = (0..16.min(count)).filter(|&index| player(index).kind == 0 && !player(index).b36);
                 FileSeats::Scenario(1 + open.count())
             }
             _ => FileSeats::Saved(
@@ -89,13 +89,12 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
                         let slot = gobj::opt_slot(options, index as u32);
                         let fields = player(index);
                         let name = String::from_utf8_lossy(&wstr::bytes(gobj::opt_player_name(slot))).into_owned();
-                        SavedPlayer { kind: fields.mType, name, team: fields.mTeam, color: fields.mColor }
+                        SavedPlayer { kind: fields.kind, name, team: fields.team, color: fields.color }
                     })
                     .collect(),
             ),
         }
     });
-    file.free();
     seats
 }
 

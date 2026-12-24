@@ -3,7 +3,6 @@
 //! save/load, and editor work. Each action owns its strings, poll, minimap
 //! point, and scroll edges. Only the plain state is cloned across host
 //! operations, so the next operation sees changes to the original record.
-#![allow(non_snake_case)]
 
 use core::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -15,15 +14,18 @@ use ee_base::string_ids::{
     IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
 };
 use ee_net::msgid::NESlot;
+use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, PlayerHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::tech_tree_ids::EETechTreeTechID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitKindFlag, EEUnitTypeID};
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitTypeID, UnitKinds};
 use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::gamecpp::persistent::MemFile;
+use crate::lle::nemsg::NetMessage;
 use crate::sim_world::ReleasedWorld;
 
 /// Commands dispatched on the UI thread. The discriminants are retained for
@@ -60,75 +62,83 @@ pub enum ActionKind {
 /// An action's plain members (the C++ class's second base; the names are the original members').
 #[derive(Debug, Clone)]
 pub struct GaState {
-    pub mKind: ActionKind,
-    /// The message built and not sent yet (`EEMessage*`: the click, lasso, build and calamity).
-    pub mMessage: Option<NonZeroUsize>,
+    pub kind: ActionKind,
+    /// The message built and not sent yet (the click, lasso, build and calamity).
+    pub message: Option<NetMessage>,
     /// The calamity's class (`EECalamityClass*`).
-    pub mCalamityClass: Option<NonZeroUsize>,
-    /// The quick save's memory file (`FSMemoryFile*`; the host's quick save sets it).
-    pub mFile: Option<ee_base::fs::FileHandle>,
+    pub calamity_class: Option<NonZeroUsize>,
     /// The editor paint's record (`EESEAPaintRust`'s: `editor_actions.rs`).
-    pub mPaint: Option<crate::editor::editor_actions::PaintRef>,
+    pub paint: Option<crate::editor::editor_actions::PaintRef>,
     /// The editor's whole action (`EESEARust`'s: `editor_whole.rs`).
-    pub mAction: Option<crate::editor::editor_whole::SewActionRef>,
+    pub action: Option<crate::editor::editor_whole::SewActionRef>,
     /// The build's and the calamity's technology.
-    pub mTechnology: i32,
-    pub mTargetID: i32,
-    pub mCasterID: i32,
+    pub technology: i32,
+    pub target_id: i32,
+    pub caster_id: i32,
     /// The calamity's target tile.
-    pub mX: i32,
-    pub mY: i32,
+    pub x: i32,
+    pub y: i32,
     /// The calamity's last check (nonzero: castable).
-    pub mValid: i32,
+    pub valid: i32,
     /// The camera's target (`GE3DPoint`) and the camera object followed (-1: the point).
-    pub mLocation: [f32; 3],
-    pub mUnitID: i32,
+    pub location: [f32; 3],
+    pub unit_id: i32,
     /// The mini map's click: 0 centre the camera, 1 send the group; the key modifiers at the click.
-    pub mMode: i32,
-    pub mModifiers: u32,
+    pub mode: i32,
+    pub modifiers: u32,
     /// The edge scroll's last poll.
-    pub mElapsed: u32,
+    pub elapsed: u32,
     /// The cancelled game's message string (0: none).
-    pub mStringID: i32,
+    pub string_id: i32,
     /// The improvement and its unit (by id: `EEUnitHandle`, referenced while the action lives).
-    pub mImprovement: i32,
-    pub mUnit: u32,
-    /// The join's mode (0 host, 1 join a detected game, 2/3 connect to an address, 4 the WON host).
-    pub mJoinMode: i32,
+    pub improvement: i32,
+    pub unit: u32,
+    pub join: Join,
     /// The build's queue flag (`EEMBuildUnit`'s).
-    pub mIsQueued: u8,
-    pub mScrollLeft: bool,
-    pub mScrollRight: bool,
-    pub mScrollUp: bool,
-    pub mScrollDown: bool,
-    pub mAccelerate: bool,
+    pub is_queued: u8,
+    pub scroll_left: bool,
+    pub scroll_right: bool,
+    pub scroll_up: bool,
+    pub scroll_down: bool,
+    pub accelerate: bool,
     /// The booted player's slot and its flags.
-    pub mPlayer: u8,
-    pub mB0D: bool,
-    pub mIsExiting: bool,
+    pub player: u8,
+    pub b0d: bool,
+    pub is_exiting: bool,
     /// The cancelled game keeps the current form.
-    pub mNoPop: bool,
+    pub no_pop: bool,
     /// The improvement raised (else lowered); in a game (else the scenario editor).
-    pub mRaise: bool,
-    pub mIsInGame: bool,
+    pub raise: bool,
+    pub is_in_game: bool,
     /// The saved game's flag.
-    pub mFlag: bool,
+    pub flag: bool,
     /// The quick save/load: load (else save); a save also written to disk.
-    pub mIsLoad: bool,
-    pub mWriteToFile: bool,
+    pub is_load: bool,
+    pub write_to_file: bool,
+}
+
+/// How a game over the network begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Join {
+    /// This machine hosts it.
+    Host,
+    /// The host is at the address in the game's name.
+    Address,
 }
 
 /// Only the plain state is snapshotted across callbacks. Strings and polling state stay with their owning action.
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
-    pub(crate) selection_tail: Vec<MessageRef>,
+    /// The quick save in memory.
+    pub(crate) saved: Option<MemFile>,
+    pub(crate) selection_tail: Vec<NetMessage>,
     pub(crate) data: crate::gamecpp::game_actions_cpp_host::ActionData,
 }
 
 impl EeScreensGaFields {
     pub fn zeroed(kind: ActionKind) -> Self {
-        Self { state: GaState::zeroed(kind), selection_tail: Vec::new(), data: Default::default() }
+        Self { state: GaState::zeroed(kind), saved: None, selection_tail: Vec::new(), data: Default::default() }
     }
 }
 
@@ -149,56 +159,55 @@ impl core::ops::DerefMut for EeScreensGaFields {
 impl GaState {
     /// The kind's members that do not start at zero.
     pub fn set_defaults(&mut self) {
-        match self.mKind {
+        match self.kind {
             ActionKind::Calamity => {
-                self.mTechnology = EETechTreeTechID::kTechNone as i32;
-                self.mValid = 1;
+                self.technology = EETechTreeTechID::kTechNone as i32;
+                self.valid = 1;
             }
             // no technology chosen
-            ActionKind::Build => self.mTechnology = EETechTreeTechID::kTechNone as i32,
-            ActionKind::Scroll => self.mAccelerate = true,
+            ActionKind::Build => self.technology = EETechTreeTechID::kTechNone as i32,
+            ActionKind::Scroll => self.accelerate = true,
             _ => {}
         }
     }
-    /// The C++ constructor's value-initialised record (every member zero, `mKind` set).
+    /// The C++ constructor's value-initialised record (every member zero, `kind` set).
     pub fn zeroed(kind: ActionKind) -> Self {
         Self {
-            mKind: kind,
-            mMessage: None,
-            mCalamityClass: None,
-            mFile: None,
-            mPaint: None,
-            mAction: None,
-            mTechnology: 0,
-            mTargetID: 0,
-            mCasterID: 0,
-            mX: 0,
-            mY: 0,
-            mValid: 0,
-            mLocation: [0.0; 3],
-            mUnitID: 0,
-            mMode: 0,
-            mModifiers: 0,
-            mElapsed: 0,
-            mStringID: 0,
-            mImprovement: 0,
-            mUnit: 0,
-            mJoinMode: 0,
-            mIsQueued: 0,
-            mScrollLeft: false,
-            mScrollRight: false,
-            mScrollUp: false,
-            mScrollDown: false,
-            mAccelerate: false,
-            mPlayer: 0,
-            mB0D: false,
-            mIsExiting: false,
-            mNoPop: false,
-            mRaise: false,
-            mIsInGame: false,
-            mFlag: false,
-            mIsLoad: false,
-            mWriteToFile: false,
+            kind,
+            message: None,
+            calamity_class: None,
+            paint: None,
+            action: None,
+            technology: 0,
+            target_id: 0,
+            caster_id: 0,
+            x: 0,
+            y: 0,
+            valid: 0,
+            location: [0.0; 3],
+            unit_id: 0,
+            mode: 0,
+            modifiers: 0,
+            elapsed: 0,
+            string_id: 0,
+            improvement: 0,
+            unit: 0,
+            join: Join::Host,
+            is_queued: 0,
+            scroll_left: false,
+            scroll_right: false,
+            scroll_up: false,
+            scroll_down: false,
+            accelerate: false,
+            player: 0,
+            b0d: false,
+            is_exiting: false,
+            no_pop: false,
+            raise: false,
+            is_in_game: false,
+            flag: false,
+            is_load: false,
+            write_to_file: false,
         }
     }
 }
@@ -237,15 +246,9 @@ impl From<[f32; 2]> for ActionValue {
     }
 }
 
-/// The animals' id (a hunted animal).
-const ANIMAL_ID_HUNTED: i32 = 1000;
 /// The key modifiers (`kModifierShift`, `kModifierControl`).
 const SHIFT: u32 = ee_base::lle_enums::ModifierState::Shift as u32;
 const CONTROL: u32 = ee_base::lle_enums::ModifierState::Control as u32;
-/// A unit off the map has no tile, and its event no place.
-const NO_TILE: i32 = -10000;
-/// The service a game of ours answers for.
-const SERVICE: &[u8] = b"EEService";
 
 /// Camera changes are applied to the owner of the dispatched action, even
 /// when the UI has switched to a different screen since posting.
@@ -302,18 +305,18 @@ impl Click {
 #[derive(Clone, Copy)]
 struct Group {
     size: usize,
-    kinds: u32,
+    kinds: UnitKinds,
 }
 
 impl Group {
-    fn has(&self, kind: EEUnitKindFlag) -> bool {
-        self.kinds & kind as u32 != 0
+    fn has(&self, kind: UnitKinds) -> bool {
+        self.kinds.has_any(kind)
     }
 }
 
 /// What a click onto a unit comes to.
 enum Order {
-    Send(MessageRef),
+    Send(NetMessage),
     /// A plain move to the clicked point.
     Move,
     Nothing,
@@ -362,30 +365,24 @@ impl PathTo {
 // ---- the kinds' destructor and runs ----
 
 impl<H: GaHost> Ga<'_, H> {
-    /// The destructor: the message not sent released, the improvement's unit released, the quick save's file deleted.
+    /// The destructor: the improvement's unit released, the quick save's file deleted.
     pub fn free(&mut self, world: &mut World) {
-        if let Some(message) = self.r.mMessage {
-            self.h.release_message(message);
-        }
-        for message in std::mem::take(&mut self.r.selection_tail) {
-            self.h.release_message(message);
-        }
-        if self.r.mKind == ActionKind::Upgrade {
-            if let Some(unit) = self.h.held_unit(self.r.mUnit, world) {
+        if self.r.kind == ActionKind::Upgrade {
+            if let Some(unit) = self.h.held_unit(self.r.unit, world) {
                 self.h.release(unit, world);
             }
         }
-        if let Some(file) = self.r.mFile.take() {
+        if let Some(file) = self.r.saved.take() {
             self.h.delete_file(file);
         }
     }
 
     /// `Virtual4`: the kind's run.
     pub fn run(&mut self, world: &mut World) {
-        match self.r.mKind {
+        match self.r.kind {
             ActionKind::Boot => self.boot(world),
             ActionKind::Build | ActionKind::Lasso | ActionKind::Calamity => {
-                if let Some(message) = self.r.mMessage.take() {
+                if let Some(message) = self.r.message.take() {
                     self.h.send(message);
                     for next in std::mem::take(&mut self.r.selection_tail) {
                         self.h.send(next);
@@ -393,13 +390,13 @@ impl<H: GaHost> Ga<'_, H> {
                 }
             }
             ActionKind::MouseClick => {
-                let Some(message) = self.r.mMessage.take() else { return };
+                let Some(message) = self.r.message.take() else { return };
                 self.h.reset_saved_group(world);
                 self.h.send(message);
             }
             ActionKind::CenterCamera => self.center_camera(world),
             ActionKind::Join => self.join(world),
-            ActionKind::MiniMap => match self.r.mMode {
+            ActionKind::MiniMap => match self.r.mode {
                 0 => self.mini_map_center(None, world),
                 1 => self.mini_map_send(None, world),
                 _ => {}
@@ -407,7 +404,7 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::PlayerEvent => self.player_event(world),
             ActionKind::RemovePlayer => {
                 if self.h.is_server() {
-                    self.h.boot_player(self.r.mPlayer, self.r.mB0D, self.r.mIsExiting);
+                    self.h.boot_player(self.r.player, self.r.b0d, self.r.is_exiting);
                 }
             }
             ActionKind::ResetPlayers => self.reset_players(world),
@@ -425,7 +422,7 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::Upgrade => self.upgrade(world),
             ActionKind::Pause => self.pause(world),
             // the load ran while the action was prepared (`quick_load`)
-            ActionKind::Quick | ActionKind::EditorQuick if self.r.mIsLoad => {}
+            ActionKind::Quick | ActionKind::EditorQuick if self.r.is_load => {}
             ActionKind::Quick | ActionKind::EditorQuick => self.quick_save(world),
             kind @ (ActionKind::EditorClick
             | ActionKind::TriggerClick
@@ -433,12 +430,12 @@ impl<H: GaHost> Ga<'_, H> {
             | ActionKind::TriggerLasso) => self.editor_selection(kind, world),
             ActionKind::LoadText => self.h.set_load_text(&self.r.data.text),
             ActionKind::EditorPaint => {
-                if let Some(paint) = self.r.mPaint.clone() {
+                if let Some(paint) = self.r.paint.clone() {
                     self.h.run_paint(&paint, world);
                 }
             }
             ActionKind::EditorWhole => {
-                if let Some(action) = self.r.mAction.clone() {
+                if let Some(action) = self.r.action.clone() {
                     self.h.run_whole(&action, world);
                 }
             }
@@ -448,7 +445,7 @@ impl<H: GaHost> Ga<'_, H> {
     /// `Execute`: a right click's order for the selected group, or the editor's: a selected unit under the mouse
     /// toggled off, empty ground clears the selection.
     pub fn click_execute(&mut self, click: Click, world: &mut World) {
-        if !is_editor_click(self.r.mKind) {
+        if !is_editor_click(self.r.kind) {
             return self.order_click(click, world);
         }
         if let Some(message) = self.h.deselect_at_mouse(click.rotating, world) {
@@ -462,11 +459,11 @@ impl<H: SelectHost + EditorHost> Ga<'_, H> {
     /// message applied to the editor's selection and dropped; the trigger tab's then refresh its object screen (with
     /// or without a message).
     fn editor_selection(&mut self, kind: ActionKind, world: &mut World) {
-        if let Some(message) = self.r.mMessage.take() {
+        if let Some(message) = self.r.message.take() {
             if is_editor_click(kind) {
-                self.h.editor_click(message, world);
+                self.h.editor_click(&message, world);
             } else {
-                self.h.editor_lasso(message, world);
+                self.h.editor_lasso(&message, world);
             }
         }
         if kind == ActionKind::TriggerClick || kind == ActionKind::TriggerLasso {
@@ -477,7 +474,7 @@ impl<H: SelectHost + EditorHost> Ga<'_, H> {
     /// The lasso's `SelectInRectangle` (a `GERectangle*`): the editor's deselects the selected units in it and posts
     /// itself; the game's does nothing.
     pub fn select_in_rectangle(&mut self, rectangle: GeRectangle, world: &mut World) {
-        if is_editor_lasso(self.r.mKind) {
+        if is_editor_lasso(self.r.kind) {
             self.h.deselect_in(rectangle, world);
             self.post();
         }
@@ -498,11 +495,11 @@ impl<H: SelectHost + EditorHost> Ga<'_, H> {
 impl<H: SessionHost> Ga<'_, H> {
     /// `EEABootClientFromCanceledGame`: the form left, the reason shown.
     fn boot(&mut self, world: &mut World) {
-        if !self.r.mNoPop {
+        if !self.r.no_pop {
             self.h.leave_screen(world);
         }
-        if self.r.mStringID != 0 {
-            self.h.show_string(self.r.mStringID as u32, false);
+        if self.r.string_id != 0 {
+            self.h.show_string(self.r.string_id as u32, false);
         }
     }
 
@@ -522,18 +519,18 @@ impl<H: SelectHost> Ga<'_, H> {
     /// What the action holds now goes to the queue. Its message goes with it; the settings stay for the next post.
     fn post(&mut self) {
         let mut state = self.r.state.clone();
-        state.mMessage = self.r.mMessage.take();
+        state.message = self.r.message.take();
         let selection_tail = std::mem::take(&mut self.r.selection_tail);
         let upgrade_owner = self.r.data.upgrade_owner.take();
-        self.h.post(GameAction::new_with(state.mKind, |action| {
+        self.h.post(GameAction::new_with(state.kind, |action| {
             action.state = state;
             action.selection_tail = selection_tail;
             action.data.upgrade_owner = upgrade_owner;
         }));
     }
 
-    fn post_message(&mut self, message: MessageRef) {
-        self.r.mMessage = Some(message);
+    fn post_message(&mut self, message: NetMessage) {
+        self.r.message = Some(message);
         self.post();
     }
 
@@ -571,7 +568,7 @@ impl<H: SelectHost> Ga<'_, H> {
         patrol_group: i32,
         world: &mut World,
     ) {
-        self.r.mMessage = if class == Some(ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16)) {
+        self.r.message = if class == Some(ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16)) {
             Some(self.h.record(EEMessageID::kMessageSelectPatrolGroup, &[patrol_group.into()]))
         } else {
             let kind = if flags as u32 & CONTROL != 0 {
@@ -590,7 +587,7 @@ impl<H: SelectHost> Ga<'_, H> {
 // ---- the orders: the right click (EEAMouseClick) ----
 
 impl<H: OrderHost> Ga<'_, H> {
-    fn path_to(&mut self, to: PathTo) -> MessageRef {
+    fn path_to(&mut self, to: PathTo) -> NetMessage {
         self.h.record(
             EEMessageID::kMessagePathTo,
             &[
@@ -609,7 +606,7 @@ impl<H: OrderHost> Ga<'_, H> {
         self.h.unit_type(unit, world) == unit_type as i64
     }
     fn is_category(&mut self, unit: UnitHandle, category: EEUnitCategory, world: &World) -> bool {
-        self.h.category(unit, world) == category as i64
+        self.h.category(unit, world) == Some(category)
     }
 
     /// The target under the mouse as the player sees it: a unit it cannot see now is replaced by the unit the player
@@ -666,7 +663,7 @@ impl<H: OrderHost> Ga<'_, H> {
 
     /// `CreateLoadTransportMessage`: the group's transport of the category loads the group, or into the clicked
     /// transport of its class; `None` when nothing fits.
-    fn load_transport(&mut self, category: EEUnitCategory, target_id: u32, world: &World) -> Option<MessageRef> {
+    fn load_transport(&mut self, category: EEUnitCategory, target_id: u32, world: &World) -> Option<NetMessage> {
         let load = |g: &mut Self, transport: u32, into: ActionValue| {
             Some(g.h.record(EEMessageID::kMessageLoadTransport, &[transport.into(), into, 0.into()]))
         };
@@ -712,7 +709,7 @@ impl<H: OrderHost> Ga<'_, H> {
                 Order::Nothing
             }
         } else if self.h.group_count_of(EEUnitCategory::kUnitCategoryBuilding, world) == group.size
-            && group.has(EEUnitKindFlag::kUnitKindBuilding)
+            && group.has(UnitKinds::BUILDING)
         {
             target = self.rally_click(&click, group, player, screen, world);
             Order::Nothing
@@ -790,7 +787,7 @@ impl<H: OrderHost> Ga<'_, H> {
             town_halls = TOWN_HALLS.iter().any(|&hall| hall as i64 == unit_type);
             k += 1;
         }
-        let citizens = group.has(EEUnitKindFlag::kUnitKindCitizen);
+        let citizens = group.has(UnitKinds::CITIZEN);
         let picked = self.h.pick(screen, citizens || town_halls, world);
         let target = self.seen_target(picked, player, world);
         let docks = self.h.group_type_count(EEUnitTypeID::kUnitTypeDock as i64, world) > 0;
@@ -821,7 +818,7 @@ impl<H: OrderHost> Ga<'_, H> {
         screen: [f32; 2],
         world: &mut World,
     ) -> Option<UnitHandle> {
-        let citizens = group.has(EEUnitKindFlag::kUnitKindCitizen);
+        let citizens = group.has(UnitKinds::CITIZEN);
         let picked = self.h.pick(screen, citizens, world);
         let mut target = self.seen_target(picked, player, world);
         if target.is_none() && citizens && click.moves {
@@ -858,13 +855,13 @@ impl<H: OrderHost> Ga<'_, H> {
         can_drop: bool,
         world: &mut World,
     ) -> Order {
-        let citizens = group.has(EEUnitKindFlag::kUnitKindCitizen);
+        let citizens = group.has(UnitKinds::CITIZEN);
         let shift = ActionValue::from(click.shift());
         let owner = self.h.unit_player(target, world);
         let id = self.h.unit_id(target, world);
         let target_id = ActionValue::from(id);
-        let worker = self.h.group_first_with(EEUnitKindFlag::kUnitKindCitizen, world);
-        let naval_worker = self.h.group_first_with(EEUnitKindFlag::kUnitKindNavalCitizen, world);
+        let worker = self.h.group_first_with(UnitKinds::CITIZEN, world);
+        let naval_worker = self.h.group_first_with(UnitKinds::NAVAL_CITIZEN, world);
         let gathers = worker.is_some_and(|worker| self.h.can_gather(worker, target, world))
             || naval_worker.is_some_and(|worker| self.h.can_gather(worker, target, world));
         if gathers {
@@ -926,12 +923,12 @@ impl<H: OrderHost> Ga<'_, H> {
             }
             return self.order(EEMessageID::kMessageSmartFarmers, &[target_id, shift]);
         }
-        const TRANSPORTS: [(EEUnitKindFlag, EEUnitCategory); 5] = [
-            (EEUnitKindFlag::kUnitKindHelicopterTransport, EEUnitCategory::kUnitCategoryHelicopterTransport),
-            (EEUnitKindFlag::kUnitKindLandTransport, EEUnitCategory::kUnitCategoryLandTransport),
-            (EEUnitKindFlag::kUnitKindNavalTransport, EEUnitCategory::kUnitCategoryNavalTransport),
-            (EEUnitKindFlag::kUnitKindSpaceTransport, EEUnitCategory::kUnitCategorySpaceTransport),
-            (EEUnitKindFlag::kUnitKindFortress, EEUnitCategory::kUnitCategoryFortress),
+        const TRANSPORTS: [(UnitKinds, EEUnitCategory); 5] = [
+            (UnitKinds::HELICOPTER_TRANSPORT, EEUnitCategory::kUnitCategoryHelicopterTransport),
+            (UnitKinds::LAND_TRANSPORT, EEUnitCategory::kUnitCategoryLandTransport),
+            (UnitKinds::NAVAL_TRANSPORT, EEUnitCategory::kUnitCategoryNavalTransport),
+            (UnitKinds::SPACE_TRANSPORT, EEUnitCategory::kUnitCategorySpaceTransport),
+            (UnitKinds::FORTRESS, EEUnitCategory::kUnitCategoryFortress),
         ];
         if let Some(&(_, category)) = TRANSPORTS.iter().find(|(kind, _)| group.has(*kind)) {
             return self.load_transport(category, id, world).map_or(Order::Nothing, Order::Send);
@@ -980,22 +977,23 @@ impl<H: OrderHost> Ga<'_, H> {
         world: &mut World,
     ) -> Order {
         let shift = ActionValue::from(click.shift());
-        let hunted = self.h.animal_id(target, world) == ANIMAL_ID_HUNTED;
+        let animal = self.h.is_animal(target, world);
         if self.h.has_resource(target, world)
             && owner_id == 0
             && self.h.resource_amount(target, world) > 0
-            && (!can_drop || self.h.animal_id(target, world) == ANIMAL_ID_HUNTED)
+            && (!can_drop || !self.h.is_animal(target, world))
         {
-            if citizens || !hunted {
+            if citizens || animal {
                 return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
             }
             let Some(selected) = self.h.first_selected(world) else { return Order::Nothing };
             let unit_type = self.h.unit_type(selected, world);
             let category = self.h.category(selected, world);
             if unit_type == EEUnitTypeID::kUnitTypeAirport as i64
-                || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as i64
-                    || category == EEUnitCategory::kUnitCategorySpaceBuilding as i64)
-                    && self.h.has_air_traffic(selected, world)
+                || (matches!(
+                    category,
+                    Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
+                ) && self.h.has_air_traffic(selected, world)
                     && self.h.family(target, world) != EEUnitFamily::kUnitFamilyFish as i64)
             {
                 let selected_id = self.h.unit_id(selected, world);
@@ -1014,7 +1012,7 @@ impl<H: OrderHost> Ga<'_, H> {
 impl<H: CalamityHost> Ga<'_, H> {
     /// `Build`: the selected building placed at a point (centred for its tile size) and the action posted.
     pub fn build(&mut self, x: f32, y: f32, world: &mut World) {
-        let tech = self.r.mTechnology;
+        let tech = self.r.technology;
         if !self.h.can_produce(tech, world) {
             return;
         }
@@ -1023,7 +1021,7 @@ impl<H: CalamityHost> Ga<'_, H> {
         if size > 1 {
             offset = if size & 1 != 0 { size as f32 * 0.5 - 0.5 } else { size as f32 * 0.5 };
         }
-        let queued = ActionValue::Int(self.r.mIsQueued.into());
+        let queued = ActionValue::Int(self.r.is_queued.into());
         let values = [[x - offset, y - offset].into(), tech.into(), queued];
         let message = self.h.record(EEMessageID::kMessageBuildUnit, &values);
         self.post_message(message);
@@ -1031,7 +1029,7 @@ impl<H: CalamityHost> Ga<'_, H> {
 
     /// `BuildGate`: a gate at a point and wall side, if the player can build it.
     pub fn build_gate(&mut self, x: f32, y: f32, side: i32, world: &mut World) {
-        let tech = self.r.mTechnology;
+        let tech = self.r.technology;
         if self.h.can_produce(tech, world) {
             let player = self.h.player_id(world);
             let values = [[x, y].into(), tech.into(), side.into(), player.into()];
@@ -1042,7 +1040,7 @@ impl<H: CalamityHost> Ga<'_, H> {
 
     /// `BuildWall`: a wall between two points, if the player can build it.
     pub fn build_wall(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, world: &mut World) {
-        let tech = self.r.mTechnology;
+        let tech = self.r.technology;
         if self.h.can_produce(tech, world) {
             let player = self.h.player_id(world);
             let values = [[x0, y0].into(), [x1, y1].into(), tech.into(), player.into()];
@@ -1051,35 +1049,35 @@ impl<H: CalamityHost> Ga<'_, H> {
         }
     }
 
-    /// The point under the screen point `at`: (on a unit, the world point); `mX`, `mY` the tile.
+    /// The point under the screen point `at`: (on a unit, the world point); `x`, `y` the tile.
     fn calamity_point(&mut self, at: [f32; 2], world: &World) -> (bool, [f32; 3]) {
         let pointed = self.h.point_tile(at, true, world);
-        [self.r.mX, self.r.mY] = pointed.at;
+        [self.r.x, self.r.y] = pointed.at;
         (pointed.hit, self.h.world_point(at, world))
     }
     /// The unit's tile, else the record's.
     fn tile_or_record(&mut self, unit: Option<UnitHandle>, world: &World) -> [i32; 2] {
         match unit {
             Some(unit) => [self.h.unit_tile_x(unit, world), self.h.unit_tile_y(unit, world)],
-            None => [self.r.mX, self.r.mY],
+            None => [self.r.x, self.r.y],
         }
     }
 
     /// `Cast`: the cast message at a screen point (the Conquistador spell at its caster), the order at the cursor
     /// shown, the action posted.
     pub fn cast(&mut self, at: [f32; 2], world: &mut World) {
-        let tech = self.r.mTechnology;
+        let tech = self.r.technology;
         let at_caster = tech == EETechTreeTechID::kTechConquistadorsSpell as i32;
         let id = if at_caster {
-            self.r.mCasterID
+            self.r.caster_id
         } else {
             self.calamity_point(at, world);
-            self.r.mTargetID = self.h.default_target(self.r.mCalamityClass, world);
-            self.r.mTargetID
+            self.r.target_id = self.h.default_target(self.r.calamity_class, world);
+            self.r.target_id
         };
         let unit = self.h.world_unit(id, world);
         let [x, y] = self.tile_or_record(unit, world);
-        let values = [self.r.mCasterID.into(), self.r.mTargetID.into(), x.into(), y.into(), tech.into()];
+        let values = [self.r.caster_id.into(), self.r.target_id.into(), x.into(), y.into(), tech.into()];
         let message = self.h.record(EEMessageID::kMessageCastCalamity, &values);
         if !at_caster {
             self.h.show_order(at, unit, world);
@@ -1087,15 +1085,15 @@ impl<H: CalamityHost> Ga<'_, H> {
         self.post_message(message);
     }
 
-    /// `Check`: whether the active group's casters can cast at a screen point (`mValid`, answered); the target tile.
+    /// `Check`: whether the active group's casters can cast at a screen point (`valid`, answered); the target tile.
     pub fn check(&mut self, at: [f32; 2], world: &mut World) -> i32 {
-        let caster = self.h.world_unit(self.r.mCasterID, world);
-        self.r.mValid = 1;
+        let caster = self.h.world_unit(self.r.caster_id, world);
+        self.r.valid = 1;
         if caster.and_then(|caster| self.h.complex_unit(caster, world)).is_none() {
             return 1;
         }
         let (on_unit, point) = self.calamity_point(at, world);
-        let id = self.h.default_target(self.r.mCalamityClass, world);
+        let id = self.h.default_target(self.r.calamity_class, world);
         let mut target = self.h.world_unit(id, world);
         if target.is_none() {
             target = self.h.pick(at, false, world);
@@ -1105,17 +1103,17 @@ impl<H: CalamityHost> Ga<'_, H> {
         }
         let tile = self.tile_or_record(target, world);
         for k in 0..self.h.active_group_size(world) {
-            if self.r.mValid == 0 {
+            if self.r.valid == 0 {
                 break;
             }
             let Some(caster) = self.h.active_group_unit(k, world) else { continue };
             let unit_type = self.h.unit_type(caster, world);
-            if self.h.technology_has_type(self.r.mTechnology, unit_type, world) {
+            if self.h.technology_has_type(self.r.technology, unit_type, world) {
                 let cast = CastAt { caster, tile, on_unit, target, point };
-                self.r.mValid = self.h.can_cast(self.r.mCalamityClass, &cast, world);
+                self.r.valid = self.h.can_cast(self.r.calamity_class, &cast, world);
             }
         }
-        self.r.mValid
+        self.r.valid
     }
 }
 
@@ -1131,10 +1129,10 @@ impl<H: ViewHost> Ga<'_, H> {
 
     /// `EEACenterCamera::Virtual4`: the camera on the location, or following the camera object.
     fn center_camera(&mut self, world: &mut World) {
-        if self.r.mUnitID == -1 {
-            return self.camera_jump(self.r.mLocation, world);
+        if self.r.unit_id == -1 {
+            return self.camera_jump(self.r.location, world);
         }
-        let Some(unit) = self.h.world_unit(self.r.mUnitID, world) else { return };
+        let Some(unit) = self.h.world_unit(self.r.unit_id, world) else { return };
         if self.h.on_tile(unit, world) {
             if let Some(complex) = self.h.complex_unit(unit, world) {
                 if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
@@ -1149,8 +1147,8 @@ impl<H: ViewHost> Ga<'_, H> {
         let Some(height) = self.h.tile_height([x, y], world) else {
             return;
         };
-        self.r.mUnitID = -1;
-        self.r.mLocation = [x as f32 + 0.5, y as f32 + 0.5, height];
+        self.r.unit_id = -1;
+        self.r.location = [x as f32 + 0.5, y as f32 + 0.5, height];
         self.post();
     }
 
@@ -1159,17 +1157,17 @@ impl<H: ViewHost> Ga<'_, H> {
     pub fn set_unit(&mut self, unit: UnitHandle, world: &mut World) {
         if let Some(mut complex) = self.h.complex_unit(unit, world) {
             if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
-                self.r.mUnitID = self.h.unit_id(complex, world) as i32;
+                self.r.unit_id = self.h.unit_id(complex, world) as i32;
             } else {
-                self.r.mUnitID = -1;
+                self.r.unit_id = -1;
                 while let Some(container) = self.h.container(complex, world) {
                     complex = container;
                 }
-                self.r.mLocation = self.h.position(complex, world);
+                self.r.location = self.h.position(complex, world);
             }
         } else {
             let [x, y] = self.tile_center(unit, world);
-            self.r.mLocation = [x, y, self.h.unit_tile_height(unit, world)];
+            self.r.location = [x, y, self.h.unit_tile_height(unit, world)];
         }
         self.post();
     }
@@ -1177,7 +1175,8 @@ impl<H: ViewHost> Ga<'_, H> {
     /// `EEAPlayerEvent::Virtual4`: the camera to the next player event's source tile.
     fn player_event(&mut self, world: &mut World) {
         let Some([x, y]) = self.h.next_event(world) else { return };
-        if x == NO_TILE || y == NO_TILE {
+        // the event of a unit off the map has no place
+        if x == OFF_MAP || y == OFF_MAP {
             return;
         }
         let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -1200,8 +1199,8 @@ impl<H: ViewHost> Ga<'_, H> {
         let (point, order) = match action {
             MinimapAction::Camera(point) => (point, false),
             MinimapAction::Order { point, modifiers } => {
-                fields.mModifiers = modifiers;
-                fields.mMode = 1;
+                fields.modifiers = modifiers;
+                fields.mode = 1;
                 (point, true)
             }
         };
@@ -1216,8 +1215,8 @@ impl<H: ViewHost> Ga<'_, H> {
 
     /// `SendGroup`: the selected group sent (or its buildings' rally point set) to the clicked mini map point.
     fn mini_map_send(&mut self, point: Option<[f32; 2]>, world: &mut World) {
-        let shift = self.r.mModifiers & SHIFT != 0;
-        let control = self.r.mModifiers & CONTROL != 0;
+        let shift = self.r.modifiers & SHIFT != 0;
+        let control = self.r.modifiers & CONTROL != 0;
         let center = self.h.group_center(world);
         let [lx, ly] = point.unwrap_or_else(|| self.h.minimap_point(self.r, world));
         let mut tile = [trunc_long(lx), trunc_long(ly)];
@@ -1227,8 +1226,7 @@ impl<H: ViewHost> Ga<'_, H> {
         let facing = um_arctan2(-(lx - center[0]), ly - center[1]);
         let buildings = self.h.group_count_of(EEUnitCategory::kUnitCategoryBuilding, world);
         let at = tile.map(|v| v as f32 + 0.5);
-        let message = if buildings == self.h.group_size(world)
-            && self.h.group_kinds(world) & EEUnitKindFlag::kUnitKindBuilding as u32 != 0
+        let message = if buildings == self.h.group_size(world) && self.h.group_kinds(world).has_any(UnitKinds::BUILDING)
         {
             let first = self.h.group_first_id(world);
             self.h.record(EEMessageID::kMessageSetRallyGoal, &[at.into(), (-1).into(), first.into(), shift.into()])
@@ -1275,14 +1273,14 @@ impl<H: ViewHost> Ga<'_, H> {
         let min = SCROLL_MINIMUM_SPEED_FACTOR * max;
         let zoom = self.h.camera_zoom();
         let r = self.get();
-        let elapsed = r.mElapsed as f32;
+        let elapsed = r.elapsed as f32;
         let scale = (zoom + 0.5) * elapsed * SCROLL_SCALE_FACTOR;
-        let acceleration = if r.mAccelerate { elapsed * SCROLL_ACCELERATION_FACTOR * max } else { max + max };
+        let acceleration = if r.accelerate { elapsed * SCROLL_ACCELERATION_FACTOR * max } else { max + max };
         let mut dx = 0.0f32;
         let mut dy = 0.0f32;
         let mut vx = f32::from_bits(SCROLL_VELOCITY_X.load(Relaxed));
         let mut vy = f32::from_bits(SCROLL_VELOCITY_Y.load(Relaxed));
-        if r.mScrollLeft {
+        if r.scroll_left {
             if vx > -min {
                 vx = -min;
             }
@@ -1291,7 +1289,7 @@ impl<H: ViewHost> Ga<'_, H> {
                 vx = -max;
             }
             dx = vx * scale;
-        } else if r.mScrollRight {
+        } else if r.scroll_right {
             if vx < min {
                 vx = min;
             }
@@ -1301,7 +1299,7 @@ impl<H: ViewHost> Ga<'_, H> {
             }
             dx = vx * scale;
         }
-        if r.mScrollDown {
+        if r.scroll_down {
             if vy > -min {
                 vy = -min;
             }
@@ -1310,7 +1308,7 @@ impl<H: ViewHost> Ga<'_, H> {
                 vy = -max;
             }
             dy = vy * scale;
-        } else if r.mScrollUp {
+        } else if r.scroll_up {
             if vy < min {
                 vy = min;
             }
@@ -1338,15 +1336,15 @@ impl<H: ViewHost> Ga<'_, H> {
         if !self.h.mouse_frozen() {
             let edges = self.h.scroll_edges(self.r);
             let r = &mut *self.r;
-            r.mScrollLeft = at[0] <= edges.left;
-            r.mScrollUp = at[1] <= edges.top;
-            r.mScrollRight = at[0] >= edges.right;
-            r.mScrollDown = at[1] >= edges.bottom;
-            scrolling = r.mScrollLeft || r.mScrollUp || r.mScrollRight || r.mScrollDown;
+            r.scroll_left = at[0] <= edges.left;
+            r.scroll_up = at[1] <= edges.top;
+            r.scroll_right = at[0] >= edges.right;
+            r.scroll_down = at[1] >= edges.bottom;
+            scrolling = r.scroll_left || r.scroll_up || r.scroll_right || r.scroll_down;
         }
         if scrolling {
             if elapsed > 0 {
-                self.r.mElapsed = elapsed;
+                self.r.elapsed = elapsed;
                 self.post();
             }
             if !self.h.scroll_timer_running(self.r) {
@@ -1367,7 +1365,7 @@ impl<H: GaHost> Ga<'_, H> {
     /// The constructor's: the unit referenced and held by id, the action posted.
     pub fn upgrade_begin(&mut self, unit: UnitHandle, world: &mut World) {
         self.h.reference(unit, world);
-        self.r.mUnit = self.h.unit_hold_id(unit, world);
+        self.r.unit = self.h.unit_hold_id(unit, world);
         self.post();
     }
 
@@ -1375,21 +1373,21 @@ impl<H: GaHost> Ga<'_, H> {
     /// to lower, with the buttons' sounds) and its unit tab refreshed.
     fn upgrade(&mut self, world: &mut World) {
         let r = self.get();
-        let unit = self.h.held_unit(r.mUnit, world);
-        if r.mIsInGame {
+        let unit = self.h.held_unit(r.unit, world);
+        if r.is_in_game {
             let id = unit.map_or(0, |unit| self.h.unit_id(unit, world));
-            let kind = if r.mRaise { EEMessageID::kMessageImproveUnit } else { EEMessageID::kMessageRemoveImprovement };
-            let message = self.h.record(kind, &[id.into(), r.mImprovement.into()]);
+            let kind = if r.raise { EEMessageID::kMessageImproveUnit } else { EEMessageID::kMessageRemoveImprovement };
+            let message = self.h.record(kind, &[id.into(), r.improvement.into()]);
             self.h.send(message);
-        } else if r.mRaise {
+        } else if r.raise {
             // (the unit can be deleted while the action waits in the queue)
             if let Some(unit) = unit {
-                self.h.improve(unit, r.mImprovement, false, world);
+                self.h.improve(unit, r.improvement, false, world);
             }
         } else {
-            match unit.filter(|&unit| self.h.improvement_level(unit, r.mImprovement, world) > 1) {
+            match unit.filter(|&unit| self.h.improvement_level(unit, r.improvement, world) > 1) {
                 Some(unit) => {
-                    self.h.improve(unit, r.mImprovement, true, world);
+                    self.h.improve(unit, r.improvement, true, world);
                     self.h.button_sound(EESoundID::kSoundButton1);
                 }
                 None => self.h.button_sound(EESoundID::kSoundButton2),
@@ -1403,15 +1401,16 @@ impl<H: GaHost> Ga<'_, H> {
     fn quick_save(&mut self, world: &mut World) {
         let held = HeldGame::hold(self.h);
         let file = crate::gamecpp::persist_text::quick_save_name(&self.r.data.name);
-        if let Some(old) = self.r.mFile.take() {
+        if let Some(old) = self.r.saved.take() {
             self.h.delete_file(old);
         }
-        self.r.mFile = self.h.quick_save(&file, world);
-        if let Some(saved) = self.r.mFile.filter(|_| self.r.mWriteToFile) {
+        self.r.saved = self.h.quick_save(&file, world);
+        let written = self.r.write_to_file;
+        if let Some(saved) = self.r.saved.as_mut().filter(|_| written) {
             self.h.write_quick_save(saved, &file);
         }
         held.release(self.h);
-        if self.r.mKind == ActionKind::EditorQuick {
+        if self.r.kind == ActionKind::EditorQuick {
             self.h.resume_tab(world);
         }
     }
@@ -1425,8 +1424,8 @@ pub(crate) struct QuickLoad {
 
 impl QuickLoad {
     pub(crate) fn of(r: &EeScreensGaFields) -> Option<Self> {
-        let quick = matches!(r.mKind, ActionKind::Quick | ActionKind::EditorQuick);
-        (quick && r.mIsLoad).then(|| Self { name: r.data.name.clone(), in_editor: r.mKind == ActionKind::EditorQuick })
+        let quick = matches!(r.kind, ActionKind::Quick | ActionKind::EditorQuick);
+        (quick && r.is_load).then(|| Self { name: r.data.name.clone(), in_editor: r.kind == ActionKind::EditorQuick })
     }
 
     /// `Virtual4` of a load, as [`Ga::quick_save`]. The media loader takes the World while the load waits for it.
@@ -1476,61 +1475,49 @@ impl<H: SessionHost> Ga<'_, H> {
             self.h.show_string(IDS_PLAYER_NAME_IS_INVALID, false);
             return;
         }
-        let mode = self.r.mJoinMode;
-        if mode != 0 && mode != 4 {
-            if !self.h.has_session() {
-                self.h.start_client();
-            } else if self.h.is_server() {
-                self.h.close_session();
-                self.h.start_client();
-            }
-        } else {
-            self.h.close_session();
-            if self.h.valid_name(SessionName::Game, &game) {
-                self.h.start_server(&game, mode != 4);
-                if !self.h.is_published() {
-                    self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
+        let join = self.r.join;
+        match join {
+            Join::Address => {
+                if !self.h.has_session() {
+                    self.h.start_client();
+                } else if self.h.is_server() {
                     self.h.close_session();
-                } else if mode != 4 {
-                    self.h.remember_host(&player, &game);
+                    self.h.start_client();
                 }
-            } else {
-                self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
+            }
+            Join::Host => {
+                self.h.close_session();
+                if self.h.valid_name(SessionName::Game, &game) {
+                    self.h.start_server();
+                    if self.h.is_published() {
+                        self.h.remember_host(&player, &game);
+                    } else {
+                        self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
+                        self.h.close_session();
+                    }
+                } else {
+                    self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
+                }
             }
         }
         if !self.h.has_session() {
             return;
         }
         self.h.reset_options(world);
-        match mode {
-            2 | 3 => {
+        match join {
+            Join::Address => {
                 if self.h.connect(&game) {
                     self.h.request_connection(&player, true);
-                    self.h.remember_player(&player, mode == 3);
+                    self.h.remember_player(&player);
                 }
             }
-            1 => {
-                for k in 0..self.h.detected_count() {
-                    let Some(found) = self.h.detected_game(k) else { break };
-                    if found.service == SERVICE && found.address == game {
-                        if self.h.connect_detected(&found) {
-                            self.h.request_connection(&player, true);
-                            self.h.remember_player(&player, false);
-                        }
-                        break;
-                    }
-                }
-            }
-            0 | 4 => self.h.request_connection(&player, false),
-            _ => {}
+            Join::Host => self.h.request_connection(&player, false),
         }
     }
 
     /// `Virtual4`: after the server dropped, the first human who can host (not behind a firewall, unless no other
     /// human can) becomes the server; the current player restarts as the server or reconnects to the new one.
     fn migrate(&mut self, world: &mut World) {
-        const SERVER: u8 = NESlot::kSlotServer as u8;
-        const NONE: u8 = NESlot::kSlotNone as u8;
         let mut old_host = Vec::new();
         let mut new_host = NewHost::default();
         self.h.begin_migration();
@@ -1539,7 +1526,7 @@ impl<H: SessionHost> Ga<'_, H> {
             let mut k = 1;
             while !human_available && k < self.h.player_count(world) {
                 let p = self.h.migration_player(k, world);
-                human_available = p.human && !p.behind_firewall && p.slot != SERVER && p.slot != NONE;
+                human_available = p.human && !p.behind_firewall && p.slot == MigrationSlot::Client;
                 k += 1;
             }
             if !self.h.loading_saved_game(world) {
@@ -1559,7 +1546,7 @@ impl<H: SessionHost> Ga<'_, H> {
                     continue;
                 }
                 let hosts = !found && (!p.behind_firewall || !human_available);
-                if p.slot == SERVER {
+                if p.slot == MigrationSlot::Server {
                     self.h.set_player_slot(k, NESlot::kSlotNone, world);
                     old_host = self.h.player_name(k, world);
                 } else if p.current {
@@ -1569,7 +1556,7 @@ impl<H: SessionHost> Ga<'_, H> {
                         self.h.set_player_slot(k, NESlot::kSlotServer, world);
                     }
                     count += 1;
-                } else if p.slot != NONE {
+                } else if p.slot == MigrationSlot::Client {
                     if hosts {
                         is_host = false;
                         found = true;

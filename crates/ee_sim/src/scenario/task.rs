@@ -86,7 +86,7 @@ enum Next {
 
 /// Task-Object: the object's living units dealt round-robin to the task object's units, grouped per player.
 pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let (object, task) = (e.mObject, e.mTaskObject);
+    let (object, task) = (e.object, e.task_object);
     if h.prepare_object(object, super::object_effects::ObjectUse::Task(task), sim_world).is_none() {
         return;
     }
@@ -296,7 +296,7 @@ fn load_units_follow<H: EffectHost>(h: &mut H, sim_world: &mut crate::World) {
 /// Task-Area: the object's living units sent to a random tile of the task area per player (move, patrol, unload,
 /// calamity); off-map units placed in the area; with the area unset, every unit taken off the map.
 pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let (object, area) = (e.mObject, e.mTaskArea);
+    let (object, area) = (e.object, e.task_area);
     if let Some(destination) = h.target_area(area, Some(object), sim_world) {
         let unset = matches!(destination, AreaTarget::Unset);
         let mut target = (0.0, 0.0);

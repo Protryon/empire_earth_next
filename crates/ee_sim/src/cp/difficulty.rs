@@ -1,14 +1,14 @@
 //! port: a computer player's own difficulty: the LAN lobby gives each computer seat one (an index into gameoptions.yaml
-//! `difficulties`). Its rules apply to that computer in place of the game's: its AI level (`mDifficulty`, the rule's
+//! `difficulties`). Its rules apply to that computer in place of the game's: its AI level (`difficulty`, the rule's
 //! `ai_level`), its cheats (`ai_cheats`) and the damage table's scale between it and a human. None: the game's, as in the
 //! original, where one difficulty held for every computer player. A scenario's difficulty effect still changes only the
-//! AI level (`mDifficulty`), as the original's.
+//! AI level (`difficulty`), as the original's.
 
 use crate::world::player::Player;
 
 /// Player `player`'s own difficulty (a computer's; None: it has none, the game's applies).
 pub fn own(player: &Player) -> Option<u8> {
-    player.computer.as_deref().and_then(|cp| cp.objects.mOwnDifficulty)
+    player.computer.as_deref().and_then(|cp| cp.objects.own_difficulty)
 }
 
 /// The difficulty of the damage table's scale for a hit (`game` the game's; the attacker and the target: whether
@@ -23,7 +23,7 @@ pub fn of_hit(game: usize, attacker: (bool, Option<u8>), target: (bool, Option<u
 }
 
 /// Gives computer player `player` its own difficulty (None: the game's) with that difficulty's AI level and cost cheat
-/// (`Init`'s `mDifficulty` and `mIsCheating`).
+/// (`Init`'s `difficulty` and `is_cheating`).
 #[cfg(not(test))]
 pub fn set_in(world: &mut crate::World, player: crate::ids::PlayerHandle, difficulty: Option<u8>) {
     let rule = difficulty.map_or_else(|| super::player_game::lobby_difficulty(world), u32::from);
@@ -32,11 +32,11 @@ pub fn set_in(world: &mut crate::World, player: crate::ids::PlayerHandle, diffic
     let Some(pl) = world.player_by_handle_mut(player) else { return };
     let id = u64::from(pl.raw_id());
     let session = pl.ai_session();
-    let cheat_cost = session.switches_for(data).cheat_on(id, rule, super::player_ops::CHEAT_COST as i32);
+    let cheat_cost = session.switches_for(data).cheat_on(id, rule, crate::ai::switches::AiCheats::COST);
     if let Some(cp) = pl.computer_mut() {
-        cp.objects.mOwnDifficulty = difficulty;
-        cp.fields.mDifficulty = level;
-        cp.fields.mIsCheating = cheat_cost;
+        cp.objects.own_difficulty = difficulty;
+        cp.fields.difficulty = level;
+        cp.fields.is_cheating = cheat_cost;
     }
 }
 
@@ -59,7 +59,7 @@ mod tests {
         let mut player = Player::default();
         assert_eq!(own(&player), None);
         let mut cp = crate::world::player::ComputerPlayer::new();
-        cp.objects.mOwnDifficulty = Some(2);
+        cp.objects.own_difficulty = Some(2);
         player.computer = Some(Box::new(cp));
         assert_eq!(own(&player), Some(2));
     }

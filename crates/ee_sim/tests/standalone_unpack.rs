@@ -9,7 +9,7 @@ use ee_sim::World;
 fn editor_override_still_checks_neighbors_and_does_not_leak_into_normal_placement() {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.0));
-    map.rts.mSize = 3;
+    map.rts.size = 3;
     map.reserve_tiles(9);
     map.reset_grid(9);
     for y in 0..3 {
@@ -21,15 +21,15 @@ fn editor_override_still_checks_neighbors_and_does_not_leak_into_normal_placemen
     world.install_map(map);
     // This type may ignore terrain in the editor, but never a missing neighbor.
     let mut class = UnitClass::new();
-    class.fields.mUnitType = 0x167;
-    class.fields.mTileSize = 1;
-    class.fields.mTerrainTypes.fill(false);
+    class.fields.unit_type = 0x167;
+    class.fields.tile_size = 1;
+    class.fields.terrain_types.fill(false);
     let class = world.unit_classes_mut().insert(ClassId::new(0x167), class);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mTileX = 1;
-    unit.rts.mTileY = 1;
+    unit.rts.tile_x = 1;
+    unit.rts.tile_y = 1;
     let (_, unit) = world.units_mut().insert(unit, false);
-    let request = Replacement { unit: ee_sim::ids::UnitHandle::from_u64(unit), class: Some(class), player: 0 };
+    let request = Replacement { unit: Some(unit), class: Some(class), player: 0 };
     assert!(!PlacementMap::Published.can_unpack(&world, None, &request, true));
     assert!(PlacementMap::Active.can_unpack(&world, None, &request, true));
     world.shared.camera.set_free(true);

@@ -35,8 +35,8 @@ fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
     let mut r = Rec { stems: vec![b"My Civilization".to_vec()], ..Rec::default() };
     let premade = [b"a.civ", b"b.civ"].map(|name| {
         let mut entry = ee_sim::tech::civ::EeTechCivEntry::default();
-        entry.mFileName[..5].copy_from_slice(&name.map(|c| c as core::ffi::c_char));
-        entry.mFileName[6] = 1; // Bytes after the terminator are outside the filename.
+        entry.file_name[..5].copy_from_slice(&name.map(|c| c as core::ffi::c_char));
+        entry.file_name[6] = 1; // Bytes after the terminator are outside the filename.
         entry
     });
     let catalog = civ_catalog(&mut r, &premade);
@@ -99,7 +99,7 @@ fn long_non_utf8_file_stem_survives_catalog_and_apply() {
 #[test]
 fn technologies_sort_by_their_unit_class() {
     assert_eq!(tech_filter(None), TechFilter::Technologies);
-    assert_eq!(tech_filter(Some((true, 0x1b))), TechFilter::Buildings, "a building before a hero");
-    assert_eq!(tech_filter(Some((false, 0x1b))), TechFilter::Heroes);
-    assert_eq!(tech_filter(Some((false, 3))), TechFilter::Units);
+    assert_eq!(tech_filter(Some((true, AiKind::HERO))), TechFilter::Buildings, "a building before a hero");
+    assert_eq!(tech_filter(Some((false, AiKind::HERO))), TechFilter::Heroes);
+    assert_eq!(tech_filter(Some((false, AiKind::SPECIAL))), TechFilter::Units);
 }

@@ -46,11 +46,11 @@ fn install(
             let saved = SavedUnitId::new(raw);
             let point = player_unit_in(world, player.handle(), raw).ok_or("missing native patrol point")?;
             if saved.player() != Some(seat)
-                || point.rts.mPlayer != Some(seat)
+                || point.rts.player != Some(seat)
                 || !point.is_complex_alloc()
-                || point.unit.mUnitClass != Some(ClassId::new(EE_UNIT_TYPE_PATH_POINT as u16))
+                || point.unit.unit_class != Some(ClassId::new(EE_UNIT_TYPE_PATH_POINT as u16))
                 || world.units().get_by_saved(saved).and_then(|unit| unit.key()) != point.key()
-                || point.complex.mPatrolGroup.is_some()
+                || point.complex.patrol_group.is_some()
                 || points.insert(raw, id).is_some()
             {
                 return Err("invalid native patrol point");
@@ -72,7 +72,7 @@ fn install(
         world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap().patrols.push(group);
         for &point in &route.ids {
             let key = world.units().id_by_saved(SavedUnitId::new(point)).unwrap();
-            world.units_mut().get_mut(key).unwrap().complex.mPatrolGroup = Some(group);
+            world.units_mut().get_mut(key).unwrap().complex.patrol_group = Some(group);
         }
     }
     Ok(())
@@ -89,10 +89,10 @@ mod tests {
     fn point(world: &mut World, seat: PlayerId, sequence: u32) -> u32 {
         let mut unit = Box::new(Unit::new(true));
         let saved = SavedUnitId::from_parts(seat, sequence);
-        unit.rts.mPlayer = Some(seat);
-        unit.rts.mUnitID = saved.raw();
-        unit.unit.mUnitClass = Some(ClassId::new(EE_UNIT_TYPE_PATH_POINT as u16));
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        unit.rts.player = Some(seat);
+        unit.rts.unit_id = saved.raw();
+        unit.unit.unit_class = Some(ClassId::new(EE_UNIT_TYPE_PATH_POINT as u16));
+        let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(saved, key);
         let bucket = &mut world.player_mut(seat).unwrap().buckets[sequence as usize];
         bucket.first = Some(handle);
@@ -145,7 +145,7 @@ mod tests {
             assert_eq!(route.references(), 1 + expected.ids.len() as u64);
             for id in expected.ids {
                 let key = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
-                assert_eq!(world.units().get(key).unwrap().complex.mPatrolGroup, Some(group));
+                assert_eq!(world.units().get(key).unwrap().complex.patrol_group, Some(group));
                 assert_eq!(world.units().holders(key), Some(1));
             }
         }

@@ -7,7 +7,6 @@
 //! dropped; a bucket's unit count carried into the next bucket when its read fails (the loop ends there); the pending
 //! units added whatever the units' reads returned; the observer flag read only after a clean unit loop.
 
-#![allow(non_snake_case)]
 use super::dop_records::RecordUpdate;
 use super::dop_repair::{BeginRepair, PendingRepair};
 use super::player::PlayerQuery;
@@ -77,13 +76,13 @@ pub(super) const BUCKETS: u32 = 0x80;
 /// touching any later member, including shade when the colour read fails.
 fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, minor: u32) -> ee_base::fs::Result<()> {
     let s = &mut player.rts;
-    s.mSaveVisMap = h.read_bool()?;
-    s.mSeesAll = h.read_bool()?;
+    s.save_vis_map = h.read_bool()?;
+    s.sees_all = h.read_bool()?;
     if major == 0 && minor <= 0xcf {
-        s.mSeesAll = false;
+        s.sees_all = false;
     }
-    s.mNextUniqueID = h.read_ulong()?;
-    s.mPlayerID = h.read_ulong()?;
+    s.next_unique_id = h.read_ulong()?;
+    s.player_id = h.read_ulong()?;
     h.load_color(player)?;
     h.shade(player);
     h.load_name(player)?;
@@ -129,13 +128,13 @@ impl UnitPlan {
         let loaded = world.units().get_by_handle(unit);
         match self {
             Self::Class(_) => {
-                if let Some(unit) = loaded.filter(|u| u.rts.mIsQueuedForDelete).and_then(|u| u.key()) {
+                if let Some(unit) = loaded.filter(|u| u.rts.is_queued_for_delete).and_then(|u| u.key()) {
                     super::player_units::queue_kill_in(world, player, unit, true);
                 }
                 None
             }
             Self::ComplexStandIn | Self::SimpleStandIn(_) => {
-                let id = loaded.map_or(0, |u| u.rts.mUnitID);
+                let id = loaded.map_or(0, |u| u.rts.unit_id);
                 let lists = world
                     .player_by_handle_mut(player)
                     .and_then(|p| p.lists.as_deref_mut())
@@ -186,7 +185,7 @@ impl<S: PlayerRecordIo> RecordUpdate<PlayerHandle> for &mut RosterLoad<'_, S> {
             }
             let observer = stream.read_bool();
             if let (Ok(observer), Some(pl)) = (observer, world.player_by_handle_mut(player)) {
-                pl.rts.mObserverMode = observer;
+                pl.rts.observer_mode = observer;
             }
             return LoadAction::Done(observer.err().map_or(OK, Error::code));
         }
@@ -226,13 +225,13 @@ impl<S: PlayerRecordIo> RecordUpdate<PlayerHandle> for &mut RosterLoad<'_, S> {
 
 fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Result<()> {
     let s = &player.rts;
-    h.write_bool(s.mSaveVisMap)?;
-    h.write_bool(s.mSeesAll)?;
-    h.write_ulong(s.mNextUniqueID)?;
-    h.write_ulong(s.mPlayerID)?;
+    h.write_bool(s.save_vis_map)?;
+    h.write_bool(s.sees_all)?;
+    h.write_ulong(s.next_unique_id)?;
+    h.write_ulong(s.player_id)?;
     h.save_color(player)?;
     h.save_name(player)?;
-    h.write_ulong(s.mUnitCount)
+    h.write_ulong(s.unit_count)
 }
 
 /// The head's save can change the links. Resolve them after that callback,
@@ -285,7 +284,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
         if self.observer.is_none() {
             let pl = world.player_by_handle(player).expect("saving player");
             save_header(h, pl).map_err(Error::code)?;
-            self.observer = Some(pl.rts.mObserverMode);
+            self.observer = Some(pl.rts.observer_mode);
         }
         if let Some(link) = self.link.take() {
             let (unit, remaining) = match link {
@@ -318,51 +317,51 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
 }
 
 #[cfg(not(test))]
-struct PlayerRecord(SaveFile);
+struct PlayerRecord<'f>(SaveFile<'f>);
 
 #[cfg(not(test))]
-impl PlayerRecord {
-    fn stream(&self) -> ee_base::fs::FileHandle {
+impl PlayerRecord<'_> {
+    fn stream(&mut self) -> &mut ee_base::fs::GameFile {
         self.0.file
     }
 }
 
 #[cfg(not(test))]
-impl PlayerRecordIo for PlayerRecord {
+impl PlayerRecordIo for PlayerRecord<'_> {
     fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
-        ee_base::fs::FsFile::read_bool(&mut self.stream())
+        ee_base::fs::FsFile::read_bool(self.stream())
     }
     fn read_ulong(&mut self) -> ee_base::fs::Result<u32> {
-        ee_base::fs::FsFile::read_u32(&mut self.stream())
+        ee_base::fs::FsFile::read_u32(self.stream())
     }
     fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
-        ee_base::fs::FsWrite::write_bool(&mut self.stream(), value)
+        ee_base::fs::FsWrite::write_bool(self.stream(), value)
     }
     fn write_ulong(&mut self, value: u32) -> ee_base::fs::Result<()> {
-        ee_base::fs::FsWrite::write_u32(&mut self.stream(), value)
+        ee_base::fs::FsWrite::write_u32(self.stream(), value)
     }
     fn load_color(&mut self, player: &mut Player) -> ee_base::fs::Result<()> {
-        player.objects.mColor = ee_data::value_codecs::color_load(&mut self.stream())?;
+        player.objects.color = ee_data::value_codecs::color_load(self.stream())?;
         Ok(())
     }
     fn save_color(&mut self, player: &Player) -> ee_base::fs::Result<()> {
-        ee_data::value_codecs::color_save(&player.objects.mColor, &mut self.stream())
+        ee_data::value_codecs::color_save(&player.objects.color, self.stream())
     }
     fn shade(&mut self, player: &mut Player) {
-        let c = player.objects.mColor;
-        player.objects.mShadeColor.red = c.red * 0.6;
-        player.objects.mShadeColor.green = c.green * 0.6;
-        player.objects.mShadeColor.blue = c.blue * 0.6;
+        let c = player.objects.color;
+        player.objects.shade_color.red = c.red * 0.6;
+        player.objects.shade_color.green = c.green * 0.6;
+        player.objects.shade_color.blue = c.blue * 0.6;
     }
     fn load_name(&mut self, player: &mut Player) -> ee_base::fs::Result<()> {
-        player.names.mName.load(&mut self.stream())
+        player.names.name.load(self.stream())
     }
     fn save_name(&mut self, player: &Player) -> ee_base::fs::Result<()> {
-        player.names.mName.save(&mut self.stream())
+        player.names.name.save(self.stream())
     }
     fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>> {
-        let file = self.0;
-        unit_header(self, file.major, file.minor)
+        let (major, minor) = (self.0.major, self.0.minor);
+        unit_header(self, major, minor)
     }
     fn load_unit(
         &mut self,
@@ -390,7 +389,7 @@ impl PlayerRecordIo for PlayerRecord {
             UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),
             UnitPlan::SimpleStandIn(unit) => unit,
         };
-        (unit, super::unit_file::load_unit(owner, unit, self.0, sim_world))
+        (unit, super::unit_file::load_unit(owner, unit, self.0.reborrow(), sim_world))
     }
     fn repair_stand_in(
         &mut self,
@@ -414,10 +413,10 @@ impl PlayerRecordIo for PlayerRecord {
         unit: &SavedUnit,
         resume: Option<Self::Resume>,
     ) -> Result<Option<Self::Pause>, i32> {
-        if resume.is_none() && !super::player_save::write_unit_header(player, self.0, unit)? {
+        if resume.is_none() && !super::player_save::write_unit_header(player, self.0.reborrow(), unit)? {
             return Ok(None);
         }
-        super::unit_file::write_section(world, self.0, unit, resume)
+        super::unit_file::write_section(world, self.0.reborrow(), unit, resume)
     }
     fn deliver(
         &mut self,
@@ -427,7 +426,7 @@ impl PlayerRecordIo for PlayerRecord {
         pause: Self::Pause,
         sim_world: &mut crate::World,
     ) -> Self::Resume {
-        pause.run(owner, unit.handle, self.0, sim_world)
+        pause.run(owner, unit.handle, self.0.reborrow(), sim_world)
     }
     fn add_pending(&mut self, owner: &dyn GameWorld, player: PlayerHandle, sim_world: &mut crate::World) {
         crate::units::player_units::add_pending_units(owner, player, true, false, sim_world);
@@ -438,10 +437,11 @@ impl PlayerRecordIo for PlayerRecord {
 pub(super) fn ee_units_rts_player_load(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    file: SaveFile,
+    file: SaveFile<'_>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    load_player(owner, player, &mut PlayerRecord(file), (file.major, file.minor), sim_world)
+    let version = (file.major, file.minor);
+    load_player(owner, player, &mut PlayerRecord(file), version, sim_world)
 }
 
 fn load_player(
@@ -480,7 +480,7 @@ fn load_player(
 pub(super) fn ee_units_rts_player_save(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    file: SaveFile,
+    file: SaveFile<'_>,
     sim_world: &mut crate::World,
 ) -> i32 {
     save_player(owner, player, &mut PlayerRecord(file), sim_world)
@@ -536,9 +536,9 @@ mod tests {
         };
         let id = crate::units::rec::unit_id_in(&world, unit).unwrap();
         let row = world.units().get(id).unwrap();
-        assert_eq!(row.rts.mObjectKind.mValue, crate::units::kinds::EE_OBJECT_UNIT);
-        assert_eq!(row.rts.mUnitID, u32::MAX);
-        assert!(row.rts.mTileNode.is_none());
+        assert_eq!(row.rts.object_kind.value, crate::units::kinds::EE_OBJECT_UNIT);
+        assert_eq!(row.rts.unit_id, u32::MAX);
+        assert!(row.rts.tile_node.is_none());
         assert_eq!(world.units().holders(id), Some(0));
         assert_eq!(world.units().len(), 1);
     }
@@ -547,9 +547,9 @@ mod tests {
     fn tail_respects_the_bucket_length_and_stale_links() {
         let mut world = crate::World::new();
         let [(a, head), (b, middle), (c, end)] =
-            [(); 3].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
-        world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
-        world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
+            [(); 3].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
+        world.units_mut().get_mut(a).unwrap().rts.next = Some(b);
+        world.units_mut().get_mut(b).unwrap().rts.next = Some(c);
         let bucket = |count| EeRtsUnitBucket { count, first: Some(head) };
         assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), Some(middle));
         assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), Some(end));
@@ -563,8 +563,8 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(5);
         let mut cls = crate::world::unit_class::UnitClass::new();
-        cls.fields.mUnitType = 5;
-        cls.fields.mIsComplex = 0;
+        cls.fields.unit_type = 5;
+        cls.fields.is_complex = 0;
         world.unit_classes_mut().insert(class, cls);
         let mut pl = Box::new(Player::new());
         pl.rts = fields;
@@ -572,11 +572,11 @@ mod tests {
         let mut last = None;
         for _ in 0..count {
             let mut unit = Box::new(crate::world::Unit::new(false));
-            unit.unit.mUnitClass = Some(class);
-            unit.rts.mPrevious = last;
-            let (id, handle) = world.units_mut().insert_unit(unit, false);
+            unit.unit.unit_class = Some(class);
+            unit.rts.previous = last;
+            let (id, handle) = world.units_mut().insert(unit, false);
             if let Some(previous) = last {
-                world.units_mut().get_mut(previous).unwrap().rts.mNext = Some(id);
+                world.units_mut().get_mut(previous).unwrap().rts.next = Some(id);
             }
             last = Some(id);
             units.push(handle.raw_u64());
@@ -597,7 +597,7 @@ mod tests {
     }
 
     fn save(file: &mut File, fields: &EeUnitsRtsPlayerFields) -> i32 {
-        let (owner, player, _) = roster(*fields, fields.mUnitCount as usize);
+        let (owner, player, _) = roster(*fields, fields.unit_count as usize);
         (&owner as &dyn GameWorld).update(|sim_world| save_player(&owner, player, file, sim_world))
     }
 
@@ -724,13 +724,13 @@ mod tests {
                     let mut u = Box::new(crate::world::Unit::new(self.stand_in));
                     if self.stand_in {
                         assert_eq!(plan, UnitPlan::ComplexStandIn);
-                        u.rts.mUnitID = 45;
-                        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                        u.complex.mCurrentResearch = 12;
+                        u.rts.unit_id = 45;
+                        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        u.complex.current_research = 12;
                     } else {
                         assert!(matches!(plan, UnitPlan::Class(_)));
                     }
-                    world.units_mut().insert_unit(u, false).1
+                    world.units_mut().insert(u, false).1
                 }
             };
             self.log.push(LoadUnit);
@@ -749,9 +749,9 @@ mod tests {
                 let world = &*sim_world;
                 {
                     let record = world.units().get_by_handle(unit).unwrap();
-                    assert_eq!(record.rts.mUnitID, 45);
+                    assert_eq!(record.rts.unit_id, 45);
                     // The classless reset must precede this callback even on a short read.
-                    assert_eq!(record.complex.mCurrentResearch, 100000);
+                    assert_eq!(record.complex.current_research, 100000);
                 }
             };
             self.log.push(Repair);
@@ -787,16 +787,16 @@ mod tests {
                     {
                         let first = w.player_by_handle(player).unwrap().buckets[5].first;
                         let first = w.units().id_of_handle(first).unwrap();
-                        let second = w.units().get(first).unwrap().rts.mNext.unwrap();
-                        let third = w.units().get(second).unwrap().rts.mNext.unwrap();
+                        let second = w.units().get(first).unwrap().rts.next.unwrap();
+                        let third = w.units().get(second).unwrap().rts.next.unwrap();
                         match self.saved.len() {
                             1 => {
-                                w.player_by_handle_mut(player).unwrap().rts.mObserverMode = false;
-                                w.units_mut().get_mut(third).unwrap().rts.mNext = Some(third);
+                                w.player_by_handle_mut(player).unwrap().rts.observer_mode = false;
+                                w.units_mut().get_mut(third).unwrap().rts.next = Some(third);
                             }
                             2 => {
-                                w.units_mut().get_mut(third).unwrap().rts.mPrevious = Some(first);
-                                w.units_mut().get_mut(first).unwrap().rts.mPrevious = Some(second);
+                                w.units_mut().get_mut(third).unwrap().rts.previous = Some(first);
+                                w.units_mut().get_mut(first).unwrap().rts.previous = Some(second);
                             }
                             _ => {}
                         }
@@ -816,13 +816,13 @@ mod tests {
 
     fn sample() -> EeUnitsRtsPlayerFields {
         EeUnitsRtsPlayerFields {
-            mNextUniqueID: 77,
-            mPlayerID: 3,
-            mUnitCount: 2,
-            mSlot: 0xff,
-            mSeesAll: true,
-            mSaveVisMap: true,
-            mObserverMode: true,
+            next_unique_id: 77,
+            player_id: 3,
+            unit_count: 2,
+            slot: 0xff,
+            sees_all: true,
+            save_vis_map: true,
+            observer_mode: true,
         }
     }
 
@@ -852,7 +852,7 @@ mod tests {
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();
             assert_eq!(pl.lists.as_deref().unwrap().loaded_ids, [45]);
-            assert!(!pl.rts.mObserverMode);
+            assert!(!pl.rts.observer_mode);
         });
     }
 
@@ -867,11 +867,11 @@ mod tests {
         assert_eq!(&f.log[15..15 + 122], &[WriteId; 122]);
         assert_eq!(&f.log[15 + 122..], &[WriteBool]);
         // the save writes the unit count where the load reads the hash bucket length
-        let mut back = EeUnitsRtsPlayerFields { mSlot: 9, ..Default::default() };
+        let mut back = EeUnitsRtsPlayerFields { slot: 9, ..Default::default() };
         f.log.clear();
         assert_eq!(load(&mut f, &mut back, 0, 0x118), OK);
         assert_eq!(f.loaded_units, 2);
-        assert_eq!(back, EeUnitsRtsPlayerFields { mSlot: 9, mUnitCount: 0, ..sample() });
+        assert_eq!(back, EeUnitsRtsPlayerFields { slot: 9, unit_count: 0, ..sample() });
         let shade = f.log.iter().position(|&o| o == Shade).unwrap();
         assert_eq!(f.log[shade - 1], LoadColor);
         assert_eq!(f.log[shade + 1], LoadName);
@@ -886,8 +886,8 @@ mod tests {
         save(&mut f, &rec);
         let mut back = EeUnitsRtsPlayerFields::default();
         assert_eq!(load(&mut f, &mut back, 0, 0xcf), OK);
-        assert!(!back.mSeesAll);
-        assert!(back.mSaveVisMap && back.mObserverMode);
+        assert!(!back.sees_all);
+        assert!(back.save_vis_map && back.observer_mode);
     }
 
     #[test]
@@ -909,7 +909,7 @@ mod tests {
         let mut back = EeUnitsRtsPlayerFields::default();
         assert_eq!(load(&mut f, &mut back, 0, 0x118), 3);
         assert!(f.log.contains(&AddPending));
-        assert!(!back.mObserverMode);
+        assert!(!back.observer_mode);
         assert_eq!(f.loaded_units, 0);
     }
 

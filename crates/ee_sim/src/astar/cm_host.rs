@@ -74,7 +74,7 @@ pub(super) fn tile_inputs(world: &crate::World, size: i64, terrain: &mut [i32], 
                         .flatten()
                         .filter(|u| {
                             u.class_in(world)
-                                .is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD)
+                                .is_some_and(|c| c.unit_class().fields.resource_type as i64 == RESOURCE_WOOD)
                         })
                         .count();
                     (10 * wood as i64) as i32
@@ -111,7 +111,7 @@ mod tests {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (index, _) = map.take_next_tile(0.0).unwrap();

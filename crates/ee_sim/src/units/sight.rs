@@ -5,6 +5,7 @@
 //! for NULL (the host's remove takes the tile as it is).
 
 use crate::ids::{PlayerHandle, TileHandle};
+use crate::tech_tree_ids::EETechKind;
 
 /// A unit as the body reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -14,19 +15,19 @@ pub struct EeUnitsSightUnit {
     pub updates_enabled: bool,
     pub foundation: bool,
     pub footprint_visible: bool,
-    /// `mPlayer`
+    /// `player`
     pub player: Option<PlayerHandle>,
-    /// the player's `mSaveVisMap`
+    /// the player's `save_vis_map`
     pub save_vis_map: u8,
     pub hit_points: i32,
     pub is_built: u8,
     /// the class's `IsLandBuilding()`; the unit's `IsFoundation()` (asked only of a land building)
     pub land_building: u8,
     pub tile_size: i32,
-    /// the class's `mWonderBonus`
+    /// the class's `wonder_bonus`
     pub wonder_bonus: i32,
-    /// `GetTechTreeNode()->mData->mKind` (-1: no node)
-    pub node_kind: i32,
+    /// what the unit's technology is
+    pub node_kind: Option<EETechKind>,
 }
 
 /// The sharer order and wonder radius are fixed after the circle callback.
@@ -94,7 +95,7 @@ pub trait SightHost {
     fn show(&mut self, on: bool, x: i32, y: i32, sim_world: &mut crate::World);
     /// `gWorld.mMap->AddSight/RemoveSight(player, x, y, the wonder sight radius, false)`
     fn wonder_sight(&mut self, on: bool, player: PlayerHandle, at: [f32; 2], radius: f32, sim_world: &mut crate::World);
-    /// `gWorld.mNumPlayers`; `gWorld.mPlayers[i]`
+    /// `gWorld.num_players`; `gWorld.players[i]`
     fn num_players(&mut self, world: &crate::World) -> u32;
     fn player_at(&mut self, i: u32, world: &crate::World) -> Option<PlayerHandle>;
     fn footprint(&mut self, area: Footprint, recipients: Recipients, sim_world: &mut crate::World) {
@@ -200,7 +201,7 @@ pub fn sight<H: SightHost + ?Sized>(
     } else {
         h.footprint(area, Recipients::Owner { player, visible: s.footprint_visible }, sim_world);
     }
-    if s.node_kind == 4 {
+    if s.node_kind == Some(EETechKind::kTechKindWonder) {
         h.footprint(Footprint { size, ..area }, Recipients::Everyone, sim_world);
     }
 }
@@ -301,7 +302,7 @@ mod tests {
                 hit_points: 5,
                 is_built: 1,
                 tile_size: 1,
-                node_kind: -1,
+                node_kind: None,
                 ..Default::default()
             },
             current: Some(PlayerHandle::fixture(7)),
@@ -411,7 +412,7 @@ mod tests {
     fn a_kind_4_unit_shares_with_every_player() {
         let sim_world = &mut crate::World::new();
         let mut m = mobile();
-        m.unit.node_kind = 4;
+        m.unit.node_kind = Some(EETechKind::kTechKindWonder);
         m.players = [0, 7, 0, 9].map(PlayerHandle::from_u64).to_vec();
         sight(m.unit, &mut m, 1, 1, true, sim_world);
         assert_eq!(

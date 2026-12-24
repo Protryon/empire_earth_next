@@ -14,6 +14,7 @@ use ee_sim::geom::farm::FieldMesh;
 use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::PlayerHandle;
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::unit::ModelVolumes;
 
 use crate::gfx::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
@@ -65,15 +66,15 @@ pub struct EeGfxPickBoxUnit {
     pub complex: bool,
     /// the class's `IsPickable()`
     pub pickable: bool,
-    /// `mHitPoints > 0`
+    /// `hit_points > 0`
     pub alive: bool,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub unit_type: u32,
     /// the class has the role `player_missile`
     pub player_missile: bool,
     /// its player, if it has one
     pub player: Option<PlayerHandle>,
-    /// the outermost carrier's (a complex unit's `mPreviousPart` walked; else the unit's own) id and whether its
+    /// the outermost carrier's (a complex unit's `previous_part` walked; else the unit's own) id and whether its
     /// class is a land building
     pub outer_id: u32,
     pub outer_land_building: bool,
@@ -270,20 +271,16 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     h.carrier(units[best], sim_world)
 }
 
-/// The unit categories and types the box selection leaves out or matches (`EEUnitClassIDs.h`).
-const CATEGORY_PROJECTILE: u32 = 9;
-const CATEGORY_BOMB: u32 = 0xb;
-const CATEGORY_MISSILE: u32 = 0xc;
-const CATEGORY_TORPEDO: u32 = 0x14;
+/// The unit types the box selection takes for one.
 const TYPE_CITIZEN: u32 = ee_data::known::unit::CITIZEN as u32;
 const TYPE_FEMALE_CITIZEN: u32 = ee_data::known::unit::FEMALE_CITIZEN as u32;
 
 /// Projectiles, bombs and missiles but those of the player (and with `torpedoes` the torpedoes) are never selected.
 fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
-    u.category == CATEGORY_PROJECTILE
-        || u.category == CATEGORY_BOMB
-        || (u.category == CATEGORY_MISSILE && !u.player_missile)
-        || (torpedoes && u.category == CATEGORY_TORPEDO)
+    u.category == EEUnitCategory::kUnitCategoryProjectile
+        || u.category == EEUnitCategory::kUnitCategoryBomb
+        || (u.category == EEUnitCategory::kUnitCategoryMissile && !u.player_missile)
+        || (torpedoes && u.category == EEUnitCategory::kUnitCategoryTorpedo)
 }
 
 /// `PickUnitsOfType`: a player's (any player's for None) living pickable complex units of a type (any for None) inside
@@ -581,7 +578,7 @@ mod tests {
             complex: true,
             pickable: true,
             alive: true,
-            category: 7,
+            category: EEUnitCategory::kUnitCategoryHelicopter,
             unit_type: 0x20,
             player_missile: false,
             player: None,

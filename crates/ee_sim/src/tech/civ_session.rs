@@ -30,30 +30,30 @@ impl Charge {
     fn prepare(self, world: &mut crate::World, player: Option<PlayerHandle>, upgrade: u32) -> Option<u32> {
         let allow = match self {
             Self::Free => {
-                let id = world.player_by_handle(player)?.rts.mPlayerID;
+                let id = world.player_by_handle(player)?.rts.player_id;
                 return Some(id);
             }
             Self::Accepted { fallback_custom } => crate::world::WorldView::from_world(world)
-                .map_or(fallback_custom, |w| w.lobby_options().get().mAllowCustomCivs),
+                .map_or(fallback_custom, |w| w.lobby_options().get().allow_custom_civs),
             Self::Funded { allow_custom } => allow_custom.unwrap_or_else(|| {
-                crate::world::WorldView::from_world(world).is_some_and(|w| w.lobby_options().get().mAllowCustomCivs)
+                crate::world::WorldView::from_world(world).is_some_and(|w| w.lobby_options().get().allow_custom_civs)
             }),
         };
         let civ = &world.player_by_handle(player)?.civilization;
-        let cost = cost_now(&world.tech().civ, civ.mPurchasedUpgrades.as_slice(), upgrade);
+        let cost = cost_now(&world.tech().civ, civ.purchased_upgrades.as_slice(), upgrade);
         let buyer = world.player_by_handle_mut(player)?;
         let civ = &mut buyer.civilization;
         if matches!(self, Self::Funded { .. }) {
-            civ.mMaxPoints = civ.mMaxPoints.wrapping_add(cost);
-            civ.mAvailablePoints = civ.mMaxPoints;
+            civ.max_points = civ.max_points.wrapping_add(cost);
+            civ.available_points = civ.max_points;
         }
         // Check the funded balance, including overflow of the grant.
-        if allow && cost > civ.mAvailablePoints {
+        if allow && cost > civ.available_points {
             return None;
         }
-        civ.mAvailablePoints = civ.mAvailablePoints.wrapping_sub(cost);
-        civ.mPurchasedUpgrades.push(upgrade);
-        Some(buyer.rts.mPlayerID)
+        civ.available_points = civ.available_points.wrapping_sub(cost);
+        civ.purchased_upgrades.push(upgrade);
+        Some(buyer.rts.player_id)
     }
 }
 
@@ -279,15 +279,15 @@ impl Application<'_> {
                     let civ = &mut p.civilization;
                     match self.funding {
                         Funding::File(_) => {
-                            civ.mPurchasedUpgrades.clear();
-                            civ.mAvailablePoints = 0;
-                            civ.mMaxPoints = 0;
+                            civ.purchased_upgrades.clear();
+                            civ.available_points = 0;
+                            civ.max_points = 0;
                         }
-                        Funding::Grant { rules, .. } if rules.can_buy && p.saved.mCivUpgradesPurchased => return None,
+                        Funding::Grant { rules, .. } if rules.can_buy && p.saved.civ_upgrades_purchased => return None,
                         Funding::Grant { .. } => {}
                     }
-                    civ.mName = crate::wide_text::WideText::from_bytes(name);
-                    civ.mUnchanged = false;
+                    civ.name = crate::wide_text::WideText::from_bytes(name);
+                    civ.unchanged = false;
                     staged
                 }
                 ChoiceStep::AfterEffects(Some(buyer)) => {
@@ -312,7 +312,7 @@ impl Application<'_> {
         match self.funding {
             Funding::File(_) => {
                 if let Some(p) = world.player_by_handle_mut(self.player) {
-                    p.civilization.mAvailablePoints = 0;
+                    p.civilization.available_points = 0;
                 }
             }
             Funding::Grant { rules, .. } => {
@@ -322,10 +322,10 @@ impl Application<'_> {
                     rules.local.and_then(|id| world.player_key(id))
                 };
                 if let Some(p) = world.player_by_handle_mut(self.player) {
-                    p.saved.mCivUpgradesPurchased = true;
+                    p.saved.civ_upgrades_purchased = true;
                     if self.player != current {
-                        p.saved.mCivilizationChosen = true;
-                        p.saved.mCivilizationLocked = true;
+                        p.saved.civilization_chosen = true;
+                        p.saved.civilization_locked = true;
                     }
                 }
             }
@@ -345,7 +345,7 @@ fn research_target(
 ) -> Option<(BoundTree, TechNodeId)> {
     let tree = active_tree(world, player)?;
     let required = world.tech().tree_get(tree, prerequisite)?;
-    if !world.tech().fields(required).mIsResearched {
+    if !world.tech().fields(required).is_researched {
         return None;
     }
     let node = world.tech().tree_get(tree, tech)?;
@@ -420,7 +420,7 @@ impl<'a> CivilizationEdit<'a> {
 
     fn finish_purchase(&mut self) {
         if let Some(player) = self.world.player_by_handle_mut(self.player) {
-            player.civilization.mUnchanged = false;
+            player.civilization.unchanged = false;
         }
     }
 
@@ -441,7 +441,7 @@ impl<'a> CivilizationEdit<'a> {
                     stat.write(world, player.into(), unit);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
                         crate::units::uu_body::mark_generated(world, player);
-                        return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup?));
+                        return Some(Resume::Area(world.player_by_handle(player)?.objects.selected_group?));
                     }
                 }
                 StatStep::HitPoints => {
@@ -466,16 +466,16 @@ impl<'a> CivilizationEdit<'a> {
                     if change.uses_limit() {
                         limit = production_limit(world, player);
                     }
-                    let bonus = &mut world.player_by_handle_mut(player)?.fields.mShareBonus;
+                    let bonus = &mut world.player_by_handle_mut(player)?.fields.share_bonus;
                     *bonus = change.bonus(*bonus, limit);
                     production_limit(world, player);
                 }
                 StatStep::HighGround => {
-                    let field = &mut world.player_by_handle_mut(player)?.saved.mHighGroundBonus;
+                    let field = &mut world.player_by_handle_mut(player)?.saved.high_ground_bonus;
                     *field = civ_apply::high_ground(*field, apply.mode, value);
                 }
                 StatStep::Conversion => {
-                    let field = &mut world.player_by_handle_mut(player)?.fields.mConversionFactor;
+                    let field = &mut world.player_by_handle_mut(player)?.fields.conversion_factor;
                     *field = civ_apply::conversion(*field, apply.mode, value);
                 }
             }
@@ -491,12 +491,12 @@ impl<'a> CivilizationEdit<'a> {
                 let Self { world, player: handle } = self;
                 let tree = active_tree(world, handle)?;
                 let node = world.tech().tree_get(tree, technology)?;
-                world.tech_mut().fields_mut(node).mIsAllowed = allow;
+                world.tech_mut().fields_mut(node).is_allowed = allow;
                 if !allow {
                     return Some((BoundTree::of_node(world, node)?, node));
                 }
             }
-            PlayerChange::MiningLimit(n) => self.world.player_by_handle_mut(self.player)?.fields.mMiningLimit = n,
+            PlayerChange::MiningLimit(n) => self.world.player_by_handle_mut(self.player)?.fields.mining_limit = n,
         }
         None
     }
@@ -514,17 +514,17 @@ impl SightWalk {
     fn next(&mut self, world: &crate::World) -> Option<UnitHandle> {
         let mut handle = match self.previous {
             None => crate::units::player::with_player_in(world, resolve_player(world, Roster::Slot(self.slot)), |p| {
-                p.objects.mFirstUnit
+                p.objects.first_unit
             })?,
-            Some(previous) => world.units().get_by_handle(previous)?.rts.mNext.and_then(|id| world.units().key_of(id)),
+            Some(previous) => world.units().get_by_handle(previous)?.rts.next.and_then(|id| world.units().key_of(id)),
         };
         while let Some(row) = world.units().get_by_handle(handle) {
-            let kind = row.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType);
+            let kind = row.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type);
             if kind == self.kind {
                 self.previous = handle;
                 return handle;
             }
-            handle = row.rts.mNext.and_then(|id| world.units().key_of(id));
+            handle = row.rts.next.and_then(|id| world.units().key_of(id));
         }
         None
     }
@@ -641,13 +641,13 @@ mod tests {
         let handle = owner.update(|world| {
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = 2;
-            player.fields.mShareBonus = 3;
-            player.saved.mHighGroundBonus = 3.5;
-            player.civilization.mMaxPoints = 90;
-            player.civilization.mAvailablePoints = 5;
+            player.rts.player_id = 2;
+            player.fields.share_bonus = 3;
+            player.saved.high_ground_bonus = 3.5;
+            player.civilization.max_points = 90;
+            player.civilization.available_points = 5;
             world.set_player(id, player);
-            header.rts.mPlayers[2] = Some(world.player(id).unwrap().handle());
+            header.rts.players[2] = Some(world.player(id).unwrap().handle());
             world.player_key(id).unwrap()
         });
         let publication = WorldView::fixture(header).fixture_records();
@@ -660,12 +660,12 @@ mod tests {
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
-        header.lobby.mAllowCustomCivs = true;
+        header.lobby.allow_custom_civs = true;
         let player = install(owner, &mut header);
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
-            tables.categories.push(EeTechCivCategory { mCost: 25, ..Default::default() });
-            tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
+            tables.categories.push(EeTechCivCategory { cost: 25, ..Default::default() });
+            tables.levels.push(vec![EeTechCivLevel { value: 1.0, bonus: 0.25 }]);
         });
         assert!(owner
             .update(|w| CivilizationEdit::new(w, player.into()).purchase(
@@ -680,20 +680,20 @@ mod tests {
         assert_eq!((free.target, free.buyer), (7, Some(player)));
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
-            assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (90, 5));
-            assert!(civ.mPurchasedUpgrades.as_slice().is_empty());
+            assert_eq!((civ.max_points, civ.available_points), (90, 5));
+            assert!(civ.purchased_upgrades.as_slice().is_empty());
         });
         assert!(owner
             .update(|w| {
-                header.lobby.mAllowCustomCivs = false;
+                header.lobby.allow_custom_civs = false;
                 w.set_published_lobby_options(header.lobby);
                 CivilizationEdit::new(w, player.into()).purchase(1, None, Charge::Accepted { fallback_custom: true })
             })
             .is_some());
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
-            assert_eq!(civ.mAvailablePoints, 5u32.wrapping_sub(25));
-            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
+            assert_eq!(civ.available_points, 5u32.wrapping_sub(25));
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[1]);
         });
     }
 
@@ -701,14 +701,14 @@ mod tests {
     fn staged_purchase_needs_only_the_borrowed_world() {
         let mut world = crate::World::new();
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 4;
+        player.rts.player_id = 4;
         let buyer = world.register_unplaced_player(player);
         let ready = CivilizationEdit::new(&mut world, buyer.into())
             .purchase(1, None, Charge::Accepted { fallback_custom: true })
             .unwrap();
         assert_eq!((ready.target, ready.buyer), (4, Some(buyer)));
         let player = world.player_by_handle(buyer).unwrap();
-        assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);
+        assert_eq!(player.civilization.purchased_upgrades.as_slice(), &[1]);
     }
 
     #[test]
@@ -729,16 +729,16 @@ mod tests {
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
-        header.lobby.mAllowCustomCivs = true;
+        header.lobby.allow_custom_civs = true;
         let player = install(owner, &mut header);
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
-            tables.categories.push(EeTechCivCategory { mCost: 25, ..Default::default() });
-            tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
+            tables.categories.push(EeTechCivCategory { cost: 25, ..Default::default() });
+            tables.levels.push(vec![EeTechCivLevel { value: 1.0, bonus: 0.25 }]);
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
-            civ.mAvailablePoints = 30;
-            civ.mPurchasedUpgrades.push(1 << 16);
+            civ.available_points = 30;
+            civ.purchased_upgrades.push(1 << 16);
         });
         // Both fallback inputs disagree with the published session.
         let rules = GrantRules { can_buy: true, allow_custom: false, local: Some(slot) };
@@ -746,19 +746,19 @@ mod tests {
         let mut app = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
         let first = app.pending.take().unwrap();
         assert_eq!((first.target, first.buyer), (2, Some(player)));
-        assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.mCivUpgradesPurchased));
+        assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.civ_upgrades_purchased));
         owner.update(|sim_world| app.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         assert!(app.pending.is_none());
         let duplicate = Civilization { name: b"Other".to_vec(), upgrades: vec![] };
         assert!(owner.update(|sim_world| duplicate.accept(owner, slot, rules, sim_world)).is_none());
         owner.inspect(|world| {
             let p = world.player(slot).unwrap();
-            assert!(p.saved.mCivUpgradesPurchased && p.saved.mCivilizationLocked && p.saved.mCivilizationChosen);
+            assert!(p.saved.civ_upgrades_purchased && p.saved.civilization_locked && p.saved.civilization_chosen);
             let civ = &p.civilization;
-            assert_eq!(civ.mName.bytes_vec(), b"Rome");
-            assert!(!civ.mUnchanged);
-            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1 << 16, 1]);
-            assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (90, 5));
+            assert_eq!(civ.name.bytes_vec(), b"Rome");
+            assert!(!civ.unchanged);
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[1 << 16, 1]);
+            assert_eq!((civ.max_points, civ.available_points), (90, 5));
         });
     }
 
@@ -767,26 +767,26 @@ mod tests {
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
-        header.lobby.mAllowCustomCivs = true;
+        header.lobby.allow_custom_civs = true;
         let player = install(owner, &mut header);
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
-            tables.categories.push(EeTechCivCategory { mCost: 4, ..Default::default() });
-            tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
+            tables.categories.push(EeTechCivCategory { cost: 4, ..Default::default() });
+            tables.levels.push(vec![EeTechCivLevel { value: 1.0, bonus: 0.25 }]);
         });
         let rules = GrantRules { can_buy: false, allow_custom: true, local: None };
         let grant = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1] };
         let mut refused = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
         assert!(refused.pending.is_none());
-        assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.mCivUpgradesPurchased));
-        owner.update(|world| world.player_by_handle_mut(player).unwrap().civilization.mAvailablePoints = 25);
+        assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.civ_upgrades_purchased));
+        owner.update(|world| world.player_by_handle_mut(player).unwrap().civilization.available_points = 25);
         owner.update(|sim_world| refused.advance(ChoiceStep::AfterEffects(None), sim_world)).unwrap();
         assert!(refused.pending.is_none());
         owner.inspect(|w| {
             let p = w.player(slot).unwrap();
-            assert!(p.saved.mCivUpgradesPurchased);
-            assert!(p.civilization.mPurchasedUpgrades.as_slice().is_empty());
+            assert!(p.saved.civ_upgrades_purchased);
+            assert!(p.civilization.purchased_upgrades.as_slice().is_empty());
         });
 
         let mut accepted = owner.update(|sim_world| grant.accept(owner, slot, rules, sim_world)).unwrap();
@@ -794,18 +794,18 @@ mod tests {
         // The first effect can touch player state and even change the lobby.
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
-            assert_eq!(civ.mAvailablePoints, 0);
-            civ.mUnchanged = true;
-            header.lobby.mAllowCustomCivs = false;
+            assert_eq!(civ.available_points, 0);
+            civ.unchanged = true;
+            header.lobby.allow_custom_civs = false;
             world.set_published_lobby_options(header.lobby);
         });
         owner.update(|sim_world| accepted.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         let second = accepted.pending.take().unwrap();
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
-            assert!(!civ.mUnchanged);
-            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
-            assert_eq!(civ.mAvailablePoints, 0u32.wrapping_sub(29));
+            assert!(!civ.unchanged);
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[1, 1]);
+            assert_eq!(civ.available_points, 0u32.wrapping_sub(29));
         });
         owner.update(|sim_world| accepted.advance(ChoiceStep::AfterEffects(second.buyer), sim_world)).unwrap();
         assert!(accepted.pending.is_none());
@@ -819,8 +819,8 @@ mod tests {
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let mut p = Box::new(Player::new());
-            p.rts.mPlayerID = 2;
-            p.saved.mCivUpgradesPurchased = true;
+            p.rts.player_id = 2;
+            p.saved.civ_upgrades_purchased = true;
             world.set_player(slot, p);
         });
         let rules = GrantRules { can_buy: false, allow_custom: true, local: Some(slot) };
@@ -832,16 +832,16 @@ mod tests {
         assert_eq!(
             session.owner.update(|sim_world| session.read(
                 2,
-                |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit,
+                |w, p| w.player_by_handle(p).unwrap().fields.mining_limit,
                 sim_world
             )),
             19
         );
         owner.inspect(|world| {
             let p = world.player(slot).unwrap();
-            assert_eq!(p.civilization.mName.bytes_vec(), b"Local");
-            assert!(p.saved.mCivUpgradesPurchased);
-            assert!(!p.saved.mCivilizationLocked && !p.saved.mCivilizationChosen);
+            assert_eq!(p.civilization.name.bytes_vec(), b"Local");
+            assert!(p.saved.civ_upgrades_purchased);
+            assert!(!p.saved.civilization_locked && !p.saved.civilization_chosen);
         });
     }
 
@@ -853,9 +853,9 @@ mod tests {
         let player = install(owner, &mut header);
         owner.update(|w| {
             let tables = w.tech_mut().civ_mut();
-            tables.categories.push(EeTechCivCategory { mCost: 4, ..Default::default() });
-            tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
-            w.player_by_handle_mut(player).unwrap().civilization.mPurchasedUpgrades.push(77);
+            tables.categories.push(EeTechCivCategory { cost: 4, ..Default::default() });
+            tables.levels.push(vec![EeTechCivLevel { value: 1.0, bonus: 0.25 }]);
+            w.player_by_handle_mut(player).unwrap().civilization.purchased_upgrades.push(77);
         });
         let file = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1] };
         let mut app = owner.update(|sim_world| file.begin(owner, player, Some(true), sim_world));
@@ -863,37 +863,37 @@ mod tests {
         assert_eq!((first.target, first.buyer), (2, Some(player)));
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
-            assert_eq!(civ.mName.bytes_vec(), b"Rome");
-            assert!(!civ.mUnchanged);
-            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
-            assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (0, 25));
+            assert_eq!(civ.name.bytes_vec(), b"Rome");
+            assert!(!civ.unchanged);
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[1]);
+            assert_eq!((civ.available_points, civ.max_points), (0, 25));
         });
         owner.update(|sim_world| app.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         let second = app.pending.take().unwrap();
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
-            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
-            assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (25, 54));
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[1, 1]);
+            assert_eq!((civ.available_points, civ.max_points), (25, 54));
         });
         owner.update(|sim_world| app.advance(ChoiceStep::AfterEffects(second.buyer), sim_world)).unwrap();
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
-            assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (0, 54));
+            assert_eq!((civ.available_points, civ.max_points), (0, 54));
         });
     }
 
     #[test]
     fn adaptation_funds_the_live_price_before_committing_the_purchase() {
         let mut header = FakeWorld::default();
-        header.lobby.mAllowCustomCivs = true;
+        header.lobby.allow_custom_civs = true;
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
         let player = install(owner, &mut header);
         owner.update(|w| {
             let tables = w.tech_mut().civ_mut();
-            tables.categories.push(EeTechCivCategory { mCost: 4, ..Default::default() });
-            tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
-            w.player_by_handle_mut(player).unwrap().civilization.mPurchasedUpgrades.push(1);
+            tables.categories.push(EeTechCivCategory { cost: 4, ..Default::default() });
+            tables.levels.push(vec![EeTechCivLevel { value: 1.0, bonus: 0.25 }]);
+            w.player_by_handle_mut(player).unwrap().civilization.purchased_upgrades.push(1);
         });
         assert!(owner
             .update(|w| CivilizationEdit::new(w, player.into()).purchase(
@@ -906,9 +906,9 @@ mod tests {
         assert_eq!((pending.target, pending.buyer, pending.plan.index), (2, Some(player), 1));
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
-            assert_eq!(civ.mMaxPoints, 119);
-            assert_eq!(civ.mAvailablePoints, 90);
-            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
+            assert_eq!(civ.max_points, 119);
+            assert_eq!(civ.available_points, 90);
+            assert_eq!(civ.purchased_upgrades.as_slice(), &[1, 1]);
         });
         assert!(PreparedUpgrade::adaptation(&mut crate::World::new(), player, 1).is_none());
     }
@@ -929,14 +929,14 @@ mod tests {
             let tree = tech.new_tree();
             let epoch = tech.prepare_epoch(tree, 0);
             let node = tech.prepare_node(epoch);
-            tech.node_data_mut(node).unwrap().fields.mID = 7;
+            tech.node_data_mut(node).unwrap().fields.id = 7;
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
-            w.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+            w.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.technologies = Some(tree);
             node
         });
         assert!(host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).is_none());
-        host.owner.update(|w| w.tech_mut().fields_mut(node).mIsResearched = true);
+        host.owner.update(|w| w.tech_mut().fields_mut(node).is_researched = true);
         assert_eq!(
             host.owner.update(|sim_world| host.read(2, |w, p| research_target(w, p, 7, 7), sim_world)).map(|(_, n)| n),
             Some(node)
@@ -947,13 +947,13 @@ mod tests {
             .is_none());
         let allow = |allow| PlayerChange::Technology { technology: 7, allow };
         assert!(host.owner.update(|sim_world| host.edit(2, allow(true), sim_world)).is_none());
-        assert!(host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
+        assert!(host.owner.inspect(|w| w.tech().fields(node).is_allowed));
         assert_eq!(host.owner.update(|sim_world| host.edit(2, allow(false), sim_world)).map(|(_, id)| id), Some(node));
-        assert!(!host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
+        assert!(!host.owner.inspect(|w| w.tech().fields(node).is_allowed));
         assert_eq!(
             host.owner.update(|sim_world| host.read(
                 5,
-                |w, p| w.player_by_handle(p).map_or(0, |p| p.fields.mShareBonus),
+                |w, p| w.player_by_handle(p).map_or(0, |p| p.fields.share_bonus),
                 sim_world
             )),
             0
@@ -962,7 +962,7 @@ mod tests {
         assert_eq!(
             host.owner.update(|sim_world| host.read(
                 2,
-                |w, p| w.player_by_handle(p).unwrap().saved.mHighGroundBonus,
+                |w, p| w.player_by_handle(p).unwrap().saved.high_ground_bonus,
                 sim_world
             )),
             3.5
@@ -974,7 +974,7 @@ mod tests {
         assert_eq!(
             host.owner.update(|sim_world| host.read(
                 2,
-                |w, p| w.player_by_handle(p).unwrap().fields.mMiningLimit,
+                |w, p| w.player_by_handle(p).unwrap().fields.mining_limit,
                 sim_world
             )),
             12
@@ -998,13 +998,13 @@ mod tests {
         world.improvement_rejected(Vec::new());
         assert!(walk.advance(CivilizationEdit::new(&mut world, handle.into())).is_none());
         assert!(walk.pending());
-        assert_eq!(world.upgrade(old).unwrap().fields.mAttack, 2.);
+        assert_eq!(world.upgrade(old).unwrap().fields.attack, 2.);
         assert!(world.take_outputs().is_some());
         world.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = Some(new);
         assert!(walk.advance(CivilizationEdit::new(&mut world, handle.into())).is_none());
         assert!(!walk.pending());
-        assert_eq!(world.upgrade(new).unwrap().fields.mAttack, 4.);
-        assert_eq!(world.upgrade(old).unwrap().fields.mAttack, 2.);
+        assert_eq!(world.upgrade(new).unwrap().fields.attack, 4.);
+        assert_eq!(world.upgrade(old).unwrap().fields.attack, 2.);
     }
 
     #[test]
@@ -1014,11 +1014,11 @@ mod tests {
         let id = ClassId::new(1);
         w.unit_classes_mut().insert(id, UnitClass::new());
         let mut old = crate::world::UnitClassUpgrade::new(Some(id));
-        old.fields.mAttack = 5.;
+        old.fields.attack = 5.;
         let old = w.register_upgrade(old);
         let mut p = Box::new(Player::new());
         p.objects.upgrades = vec![None, Some(old)];
-        p.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(73, 1));
+        p.objects.selected_group = Some(crate::ids::GroupId::from_parts(73, 1));
         let handle = w.register_unplaced_player(p);
         let changes = [
             K_CIV_STAT_ATTACK,
@@ -1034,16 +1034,16 @@ mod tests {
             matches!(walk.advance(CivilizationEdit::new(&mut w, handle.into())), Some(Resume::Area(group)) if group.index() == 73)
         );
         assert!(walk.pending());
-        assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
+        assert_eq!(w.upgrade(old).unwrap().fields.attack, 9.);
         let mut new = crate::world::UnitClassUpgrade::new(Some(id));
-        new.fields.mAttack = 20.;
+        new.fields.attack = 20.;
         let new = w.register_upgrade(new);
         w.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = Some(new);
         assert!(walk.advance(CivilizationEdit::new(&mut w, handle.into())).is_none());
         assert!(!walk.pending());
-        assert_eq!(w.player_by_handle(handle).unwrap().fields.mShareBonus, 2);
-        assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
-        assert_eq!(w.upgrade(new).unwrap().fields.mAttack, 22.);
+        assert_eq!(w.player_by_handle(handle).unwrap().fields.share_bonus, 2);
+        assert_eq!(w.upgrade(old).unwrap().fields.attack, 9.);
+        assert_eq!(w.upgrade(new).unwrap().fields.attack, 22.);
         w.population_rules = Some(crate::units::player_econ::PopulationRules {
             player_limit: 73,
             deathmatch: false,
@@ -1052,7 +1052,7 @@ mod tests {
         });
         let share = CivApply { stat: K_CIV_STAT_POPULATION, mode: K_CIV_MODE_SHARE, ..Default::default() };
         assert!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 0.1, &mut [share].iter()).is_none());
-        assert_eq!(w.player_by_handle(handle).unwrap().fields.mShareBonus, 10);
+        assert_eq!(w.player_by_handle(handle).unwrap().fields.share_bonus, 10);
         w.player_by_handle_mut(handle).unwrap().objects.upgrades.clear();
         let changes = [CivApply { stat: K_CIV_STAT_HIT_POINTS, mode: K_CIV_MODE_ADD, ..Default::default() }];
         let mut iter = changes.iter();
@@ -1075,15 +1075,15 @@ mod tests {
         let expected = owner.update(|w| {
             let class_id = ClassId::new(1);
             let mut class = UnitClass::new();
-            class.fields.mUnitType = 7;
+            class.fields.unit_type = 7;
             w.unit_classes_mut().insert(class_id, class);
             let mut matching = Box::new(Unit::new(false));
-            matching.unit.mUnitClass = Some(class_id);
-            let (id, target) = w.units_mut().insert_unit(matching, false);
+            matching.unit.unit_class = Some(class_id);
+            let (id, target) = w.units_mut().insert(matching, false);
             let mut other = Box::new(Unit::new(false));
-            other.rts.mNext = Some(id);
-            let (_, head) = w.units_mut().insert_unit(other, false);
-            w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = Some(head);
+            other.rts.next = Some(id);
+            let (_, head) = w.units_mut().insert(other, false);
+            w.player_by_handle_mut(player).unwrap().objects.first_unit = Some(head);
             target
         });
         let session = Session { owner };
@@ -1095,9 +1095,9 @@ mod tests {
             if u == expected {
                 appended = Some(owner.update(|w| {
                     let mut added = Box::new(Unit::new(false));
-                    added.unit.mUnitClass = Some(ClassId::new(1));
-                    let (id, unit) = w.units_mut().insert_unit(added, false);
-                    w.units_mut().get_by_handle_mut(u).unwrap().rts.mNext = Some(id);
+                    added.unit.unit_class = Some(ClassId::new(1));
+                    let (id, unit) = w.units_mut().insert(added, false);
+                    w.units_mut().get_by_handle_mut(u).unwrap().rts.next = Some(id);
                     unit
                 }));
             }

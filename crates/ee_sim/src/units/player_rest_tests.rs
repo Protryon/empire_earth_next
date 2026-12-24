@@ -147,11 +147,11 @@ fn the_nearest_town_is_the_last_of_equals_from_the_end() {
 fn the_checksum_sums_the_resources_and_population_unsigned() {
     let mut world = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new());
-    pl.saved.mResourceCaps = [1, 2, 3, 4, 5, 6, -1];
-    pl.saved.mPopulationCount = 10;
-    pl.rts.mPlayerID = 2;
-    pl.rts.mUnitCount = 3;
-    pl.rts.mNextUniqueID = 7;
+    pl.saved.resource_caps = [1, 2, 3, 4, 5, 6, -1];
+    pl.saved.population_count = 10;
+    pl.rts.player_id = 2;
+    pl.rts.unit_count = 3;
+    pl.rts.next_unique_id = 7;
     let player = world.register_unplaced_player(pl);
     let mut out = ErrorChecksum::new(true);
     let staged = checksum(&world, player, &mut out);
@@ -175,7 +175,7 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
     let mut player = crate::world::Player::new();
     let [first, other, last] = [3, 4, 3].map(|animal| {
         let (_, herd) = world.areas_mut().alloc_herd(0);
-        world.areas_mut().herd_fields_mut(herd).unwrap().mAnimalID = animal;
+        world.areas_mut().herd_fields_mut(herd).unwrap().animal_id = animal;
         herd
     });
     let herds = [first, other, last].map(Some).to_vec();
@@ -214,51 +214,51 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
     let player = world.player_key(slot).unwrap();
     let group = world.groups_mut().alloc(Default::default());
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mPlayer = Some(slot);
-    unit.complex.mActiveGroup = Some(group);
-    unit.complex.mIsDetachedFromAI = true;
-    unit.complex.mCitizenBuildQueue.push(None);
-    let (id, unit) = world.units_mut().insert_unit(unit, false);
-    world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+    unit.rts.player = Some(slot);
+    unit.complex.active_group = Some(group);
+    unit.complex.is_detached_from_ai = true;
+    unit.complex.citizen_build_queue.push(None);
+    let (id, unit) = world.units_mut().insert(unit, false);
+    world.player_by_handle_mut(player).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer;
     assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Computer(player));
-    assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
+    assert!(world.units().get(id).unwrap().complex.is_detached_from_ai);
     let human = crate::ids::PlayerId::new(3).unwrap();
     world.set_player(human, Box::new(crate::world::Player::new()));
-    world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(human);
+    world.units_mut().get_mut(id).unwrap().rts.player = Some(human);
     assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Done);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
-    assert!(!cx.mIsDetachedFromAI);
-    cx.mCitizenBuildQueue.clear();
+    assert!(!cx.is_detached_from_ai);
+    cx.citizen_build_queue.clear();
     assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Leave(group));
 }
 
 #[test]
 fn a_zero_camouflage_delay_is_distinct_from_disabling_the_power() {
     let mut w = crate::World::new();
-    let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
+    let (id, unit) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
     let c = &mut w.units_mut().get_mut(id).unwrap().complex;
-    c.mIsCloakable = true;
-    c.mIsCloaked = true;
-    c.mCamouflageTimer = 73;
-    c.mU32C = 88;
+    c.is_cloakable = true;
+    c.is_cloaked = true;
+    c.camouflage_timer = 73;
+    c.u32c = 88;
     camouflage_timer(w.units_mut(), unit, Some(0));
     let c = &w.units().get(id).unwrap().complex;
-    assert_eq!((c.mIsCloakable, c.mIsCloaked, c.mCamouflageTimer, c.mU32C), (true, true, 0, 88));
+    assert_eq!((c.is_cloakable, c.is_cloaked, c.camouflage_timer, c.u32c), (true, true, 0, 88));
     camouflage_timer(w.units_mut(), unit, None);
     let c = &w.units().get(id).unwrap().complex;
-    assert_eq!((c.mIsCloakable, c.mIsCloaked, c.mCamouflageTimer, c.mU32C), (false, false, 0, 0));
+    assert_eq!((c.is_cloakable, c.is_cloaked, c.camouflage_timer, c.u32c), (false, false, 0, 0));
 }
 
 #[test]
 fn delay_visits_repeated_wonders_and_wraps_time() {
     let mut world = crate::World::new();
-    let (id, wonder) = world.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
+    let (id, wonder) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
     p.lists.as_mut().unwrap().wonders.extend([wonder, wonder]);
     let player = world.register_unplaced_player(p);
     WonderChange::Delay(-1).update(&mut world, player);
-    assert_eq!(world.units().get(id).unwrap().complex.mCloaked, u32::MAX - 1);
+    assert_eq!(world.units().get(id).unwrap().complex.cloaked, u32::MAX - 1);
 }
 
 #[test]
@@ -266,8 +266,8 @@ fn alliance_resets_both_wonder_lists() {
     let mut world = crate::World::new();
     let [a, b, c] = [(); 3].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.complex.mCloaked = 77;
-        let (_, handle) = world.units_mut().insert_unit(u, false);
+        u.complex.cloaked = 77;
+        let (_, handle) = world.units_mut().insert(u, false);
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists.get_or_insert_with(Default::default).wonders.push(handle);
         world.register_unplaced_player(pl)
@@ -281,9 +281,9 @@ fn editor_resources_are_set_before_the_player_is_installed() {
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let pl = world.player_by_handle_mut(player).unwrap();
-    pl.saved.mResourceCaps = [1, 2, 3, 4, 5, 6, 7];
+    pl.saved.resource_caps = [1, 2, 3, 4, 5, 6, 7];
     set_all_resources(&mut world, player, 7);
-    assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps, [1, 2, 7, 7, 7, 7, 7]);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.resource_caps, [1, 2, 7, 7, 7, 7, 7]);
 }
 
 #[test]
@@ -323,56 +323,60 @@ fn a_game_result_is_announced_once_for_another_player() {
     let mut header = FakeWorld::default();
     let mut world = crate::World::new();
     let mut pl = Box::new(Player::new());
-    pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
-    pl.kind.mKind = EeUnitsPlayerKindTag::Human;
-    pl.saved.mGameResult = 0;
+    pl.names.name = crate::wide_text::WideText::from_bytes(b"Ann");
+    pl.kind.kind = EeUnitsPlayerKindTag::Human;
+    pl.saved.game_result = 0;
     let player = world.name_player(&mut pl);
-    header.fields.mCurrentPlayer = 1;
-    header.rts.mPlayers[1] = Some(player);
-    header.rts.mNumPlayers = 2;
+    header.fields.current_player = 1;
+    header.rts.players[1] = Some(player);
+    header.rts.num_players = 2;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(PlayerId::new(1).unwrap(), pl);
     world.defeat_guard.configure(true);
     assert!(GameResult::prepare(&mut world, player, 2).is_none());
     assert_eq!(world.defeat_guard.hits(), 1);
-    assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 0);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.game_result, 0);
     assert!(GameResult::prepare(&mut world, player, 1).is_none());
-    assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 1);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.game_result, 1);
 
     let mut other = crate::World::new();
     let mut pl = Box::new(Player::new());
-    pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
-    pl.kind.mKind = EeUnitsPlayerKindTag::Human;
-    pl.saved.mGameResult = 0;
+    pl.names.name = crate::wide_text::WideText::from_bytes(b"Ann");
+    pl.kind.kind = EeUnitsPlayerKindTag::Human;
+    pl.saved.game_result = 0;
     let remote = other.name_player(&mut pl);
     other.set_player(PlayerId::new(1).unwrap(), pl);
     let change = ResultChange::Request { player: remote, state: 2 }.advance(&mut other).unwrap();
     let pl = other.player_by_handle_mut(remote).unwrap();
-    assert_eq!(pl.saved.mGameResult, 0, "chat precedes the saved result");
-    pl.names.mName.assign_str("new name");
+    assert_eq!(pl.saved.game_result, 0, "chat precedes the saved result");
+    pl.names.name.assign_str("new name");
     assert_eq!(
         other.take_outputs().unwrap(),
         [crate::world::outputs::Output::ResultAnnouncement { won: false, name: b"Ann".to_vec() }]
     );
     assert!(world.take_outputs().is_none());
     assert!(ResultChange::Announced(change).advance(&mut other).is_none());
-    assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 2);
+    assert_eq!(other.player_by_handle(remote).unwrap().saved.game_result, 2);
     assert!(GameResult::prepare(&mut other, remote, 2).is_none());
     assert!(GameResult::prepare(&mut other, remote, 0).is_none());
-    assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 0);
-    assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 1);
+    assert_eq!(other.player_by_handle(remote).unwrap().saved.game_result, 0);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.game_result, 1);
 }
 
 #[test]
 fn a_dead_unit_counts_by_its_class() {
-    assert_eq!(dead_unit_statistic(1, 0, 5, 1.0), 0, "a resource");
-    assert_eq!(dead_unit_statistic(6, 0x11, 5, 1.0), 0, "an animal first");
-    assert_eq!(dead_unit_statistic(0x16, 8, 5, 0.0), 14, "a citizen before a hero");
-    assert_eq!(dead_unit_statistic(3, 8, 5, 0.0), 15);
-    assert_eq!(dead_unit_statistic(3, 2, 5, 2.5), 13);
-    assert_eq!(dead_unit_statistic(3, 2, 5, 0.0), 0, "a building does not move");
-    assert_eq!(dead_unit_statistic(0xc, 2, 5, 9.0), 0, "a missile");
-    assert_eq!(dead_unit_statistic(3, 2, 0xdf, 9.0), 0, "a path point");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryResource, 0, 5, 1.0), 0, "a resource");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryLandCitizen, 0x11, 5, 1.0), 0, "an animal first");
+    assert_eq!(
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryNavalCitizen, 8, 5, 0.0),
+        14,
+        "a citizen before a hero"
+    );
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 8, 5, 0.0), 15);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 5, 2.5), 13);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 5, 0.0), 0, "a building does not move");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, 2, 5, 9.0), 0, "a missile");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 0xdf, 9.0), 0, "a path point");
 }
 
 #[test]
@@ -436,37 +440,37 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         let store = world.tech_mut();
         let tree = store.new_tree();
         let replacement = store.new_tree();
-        store.tree_fields_mut(tree).mStartEpoch = 2;
-        store.tree_fields_mut(tree).mEndEpoch = 9;
+        store.tree_fields_mut(tree).start_epoch = 2;
+        store.tree_fields_mut(tree).end_epoch = 9;
         for (key, class) in [(0, 31), (1, 32)] {
             let epoch = store.prepare_epoch(tree, key);
             let destination = store.prepare_epoch(replacement, key);
             for slot in [epoch, destination] {
-                store.node_data_mut(slot).unwrap().fields.mID = key as i32;
+                store.node_data_mut(slot).unwrap().fields.id = key as i32;
             }
-            store.fields_mut(epoch).mCurrentSOL = 10 + key as i32;
+            store.fields_mut(epoch).current_sol = 10 + key as i32;
             let node = store.prepare_node(epoch);
             let data = &mut store.node_data_mut(node).unwrap().fields;
-            data.mUnitClass = class;
-            data.mID = 1000 + key as i32;
+            data.unit_class = class;
+            data.id = 1000 + key as i32;
             store.index_database_node(epoch, key as i32, node);
         }
         let class = crate::ids::ClassId::new(1);
         let mut base = crate::world::UnitClass::new();
-        base.fields.mHitPoints = 73;
+        base.fields.hit_points = 73;
         world.unit_classes_mut().insert(class, base);
         let upgrade = crate::units::uc_rest::create_upgrade(&mut world, class);
-        world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 42;
+        world.upgrade_mut(upgrade).unwrap().fields.max_hit_points = 42;
         let mut pl = Box::new(crate::world::Player::new());
         pl.objects.upgrades = vec![None, upgrade];
-        pl.objects.mTechnologies = Some(tree);
-        pl.fields.mPopulationLimitBonus = 7;
+        pl.objects.technologies = Some(tree);
+        pl.fields.population_limit_bonus = 7;
         let player = world.name_player(&mut pl);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
         let session = TestOwner(std::sync::Mutex::new(world));
         let owner: &dyn GameWorld = &session;
         let mut host = World::default();
-        let before = owner.inspect(|w| w.tech().tree_fields(replacement).mEndEpoch);
+        let before = owner.inspect(|w| w.tech().tree_fields(replacement).end_epoch);
         let mut reload = TechTreeReload::new(player, false);
         let mut refreshed = false;
         loop {
@@ -483,11 +487,11 @@ fn the_tech_tree_reloads_through_a_memory_file() {
                         reload.file = MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1));
                     }
                     owner.update(|w| {
-                        assert_eq!(w.tech().tree_fields(tree).mPlayer, Some(player));
-                        assert_eq!(w.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 73);
+                        assert_eq!(w.tech().tree_fields(tree).player, Some(player));
+                        assert_eq!(w.upgrade(upgrade).unwrap().fields.max_hit_points, 73);
                         let p = w.player_by_handle_mut(player).unwrap();
-                        assert_eq!(p.fields.mPopulationLimitBonus, 0);
-                        p.objects.mTechnologies = Some(replacement);
+                        assert_eq!(p.fields.population_limit_bonus, 0);
+                        p.objects.technologies = Some(replacement);
                     });
                 }
             }
@@ -499,10 +503,10 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         owner.inspect(|w| {
             let fields = w.tech().tree_fields(replacement);
             if status == 0 {
-                assert_eq!((fields.mCurrentEpoch, fields.mStartEpoch, fields.mEndEpoch), (2, 2, 9));
-                assert_eq!(fields.mSaved.as_deref().unwrap().sols, [(0, 10), (1, 11)]);
+                assert_eq!((fields.current_epoch, fields.start_epoch, fields.end_epoch), (2, 2, 9));
+                assert_eq!(fields.saved.as_deref().unwrap().sols, [(0, 10), (1, 11)]);
             } else {
-                assert_eq!(fields.mEndEpoch, before);
+                assert_eq!(fields.end_epoch, before);
             }
         });
     }
@@ -568,9 +572,9 @@ fn a_leak_report_walks_only_pooled_units_the_last_first() {
     world.unit_classes_mut().insert(class, knight);
     for id in 1..=3 {
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mUnitClass = Some(class);
-        unit.rts.mUnitID = id;
-        world.units_mut().insert_unit(unit, id != 2);
+        unit.unit.unit_class = Some(class);
+        unit.rts.unit_id = id;
+        world.units_mut().insert(unit, id != 2);
     }
     let leaks = leaked_units(&world);
     assert_eq!(leaks.iter().map(|leak| leak.id).collect::<Vec<_>>(), [3, 1]);
@@ -588,9 +592,9 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         world.stage_player(slot, handle);
         slot
     });
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for slot in [first, first, second] {
-        world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(slot);
+        world.units_mut().get_mut(id).unwrap().rts.player = Some(slot);
         add_to_repatrol(&mut world, unit);
     }
     for slot in [first, second] {
@@ -605,15 +609,15 @@ fn editor_restores_epochs_only_for_an_installed_tree() {
     let mut world = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new());
     let tree = world.tech_mut().new_tree();
-    pl.objects.mTechnologies = Some(tree);
+    pl.objects.technologies = Some(tree);
     let player = world.register_unplaced_player(pl);
-    world.tech_mut().tree_fields_mut(tree).mPlayer = Some(player);
+    world.tech_mut().tree_fields_mut(tree).player = Some(player);
     assert!(restore_epochs(&mut world, player, (2, 9)).is_none());
     world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), player);
     let (_, owner) = restore_epochs(&mut world, player, (2, 9)).unwrap();
     let fields = world.tech().tree_fields(tree);
     assert_eq!(owner, Some(player));
-    assert_eq!((fields.mCurrentEpoch, fields.mStartEpoch, fields.mEndEpoch), (2, 2, 9));
+    assert_eq!((fields.current_epoch, fields.start_epoch, fields.end_epoch), (2, 2, 9));
 }
 
 #[test]
@@ -628,10 +632,10 @@ fn a_color_and_its_shade() {
 fn a_computer_players_result_names_its_civilization() {
     let mut world = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new_computer());
-    pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
-    pl.civilization.mName = crate::wide_text::WideText::from_bytes(b"Rome");
-    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-    pl.saved.mGameResult = 0;
+    pl.names.name = crate::wide_text::WideText::from_bytes(b"Ann");
+    pl.civilization.name = crate::wide_text::WideText::from_bytes(b"Rome");
+    pl.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    pl.saved.game_result = 0;
     let player = world.name_player(&mut pl);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     let result = GameResult::prepare(&mut world, player, 1).unwrap();
@@ -643,19 +647,19 @@ fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
     use crate::world::unit::{Unit, Units};
 
     let mut units = Units::new();
-    let (child, part) = units.insert_unit(Box::new(Unit::new(true)), false);
+    let (child, part) = units.insert(Box::new(Unit::new(true)), false);
     let mut first = Unit::new(true);
-    first.complex.mNextPart = Some(child);
-    let (_, root) = units.insert_unit(Box::new(first), false);
+    first.complex.next_part = Some(child);
+    let (_, root) = units.insert(Box::new(first), false);
     let [root, part] = [root, part].map(|unit| unit);
     set_cloakable_chain(&mut units, root, true);
     set_cloaked_chain(&mut units, root, true);
     let child = &units.get_by_handle(part).unwrap().complex;
-    assert!(child.mIsCloakable && child.mIsCloaked);
+    assert!(child.is_cloakable && child.is_cloaked);
     set_cloakable_chain(&mut units, root, false);
     for h in [root, part] {
         let fields = &units.get_by_handle(h).unwrap().complex;
-        assert!(!fields.mIsCloakable && !fields.mIsCloaked);
+        assert!(!fields.is_cloakable && !fields.is_cloaked);
     }
 }
 
@@ -664,28 +668,28 @@ fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mUnitType = 43;
-    class.fields.mCategory = 2;
+    class.fields.unit_type = 43;
+    class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(class_id, class);
     let mut foundation = || {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class_id);
-        unit.unit.mHitPoints = 1;
-        unit.complex.mIsBuilt = false;
-        unit.complex.mIsFoundation = false;
-        world.units_mut().insert_unit(unit, false)
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class_id);
+        unit.unit.hit_points = 1;
+        unit.complex.is_built = false;
+        unit.complex.is_foundation = false;
+        world.units_mut().insert(unit, false)
     };
     let (key, first) = foundation();
     let (last, _) = foundation();
     let (unlisted, _) = foundation();
-    world.units_mut().get_mut(key).unwrap().rts.mNext = Some(last);
+    world.units_mut().get_mut(key).unwrap().rts.next = Some(last);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = Some(first);
+    player.objects.first_unit = Some(first);
     let handle = world.register_unplaced_player(player);
 
     let foundations =
-        |world: &crate::World| [key, last, unlisted].map(|id| world.units().get(id).unwrap().complex.mIsFoundation);
+        |world: &crate::World| [key, last, unlisted].map(|id| world.units().get(id).unwrap().complex.is_foundation);
     finish_units(&mut world, handle, (0, 201));
     assert_eq!(foundations(&world), [false; 3]);
     finish_units(&mut world, handle, (0, 200));
@@ -703,7 +707,7 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
         let town = world.towns_mut().alloc_town(owner_handle).1;
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
-        record.town.mContinent = continent;
+        record.town.continent = continent;
         slots.push(town);
     }
     owner.lists = Some(Box::default());
@@ -727,7 +731,7 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
     let route = world.patrol_groups_mut().alloc(Default::default());
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
     assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town));
-    world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
+    world.towns_mut().get_mut(town).unwrap().town.patrol_group = Some(route);
     assert_eq!(town_needing_refresh(&mut world, player, 1, true), None);
 }
 
@@ -735,7 +739,7 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
 fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    owner.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     owner.lists = Some(Box::default());
     let owner_handle = world.name_player(&mut owner);
     let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1);
@@ -758,21 +762,21 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::unit_class::UnitClass::new();
-    class.fields.mCategory = 6;
-    class.fields.mFamily = 0;
-    class.fields.mUnitType = 5;
+    class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+    class.fields.family = 0;
+    class.fields.unit_type = 5;
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mUnitClass = Some(id);
-    let (id, unit) = world.units_mut().insert_unit(unit, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.unit_class = Some(id);
+    let (id, unit) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     assert_eq!(death_series(&world, unit), 14);
-    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = 0;
     assert_eq!(death_series(&world, unit), 0);
-    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
     assert_eq!(death_series(&world, unit), 14);
-    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    world.units_mut().get_mut(id).unwrap().unit.unit_class = None;
     assert_eq!(death_series(&world, unit), 0);
     world.units_mut().remove(id);
     assert_eq!(death_series(&world, unit), 0);

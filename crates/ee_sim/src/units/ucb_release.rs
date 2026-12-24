@@ -9,6 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -35,8 +36,6 @@ const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
-const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
-const CATEGORY_SPACE_BUILDING: i64 = 0x20;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 /// the yaws of the four map quarters (kQuarterYaws; the exiting unit's by its base's facing)
@@ -61,7 +60,7 @@ pub struct Exit {
     id: u32,
     traffic: i32,
     facing: u32,
-    category: i64,
+    category: Option<EEUnitCategory>,
     unit_type: i64,
 }
 
@@ -175,19 +174,19 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
 }
 
 fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
-    let stats = u.unit.mStats;
-    let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
-    let player = u.rts.mPlayer.and_then(|id| w.player(id));
+    let stats = u.unit.stats;
+    let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.max_hit_points as i64);
+    let player = u.rts.player.and_then(|id| w.player(id));
     Passenger {
-        id: u.rts.mUnitID as i32,
-        healed: u.unit.mHitPoints as i64 == hp,
-        human: player.is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
-        detached: u.complex.mIsDetachedFromAI,
-        goal: u.complex.mGoalState,
-        family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
+        id: u.rts.unit_id as i32,
+        healed: u.unit.hit_points as i64 == hp,
+        human: player.is_some_and(|p| p.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
+        detached: u.complex.is_detached_from_ai,
+        goal: u.complex.goal_state,
+        family: class.map_or(0, |c| i64::from(c.fields.family)),
         airplane: class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane)),
-        paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
-        unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
+        paratrooper: class.is_some_and(|c| c.fields.is_paratrooper_bomber),
+        unit_type: class.map_or(0, |c| i64::from(c.fields.unit_type)),
     }
 }
 
@@ -267,12 +266,12 @@ trait Garrison {
 
 impl Garrison for &crate::World {
     fn count(&self, unit: Option<UnitHandle>) -> usize {
-        super::rec::unit_in(self, unit).map_or(0, |u| u.complex.mCargo.len())
+        super::rec::unit_in(self, unit).map_or(0, |u| u.complex.cargo.len())
     }
     fn occupant(&self, unit: Option<UnitHandle>, index: usize) -> Option<(Option<UnitHandle>, Passenger)> {
-        let id = super::rec::unit_in(self, unit)?.complex.mCargo.get(index).copied().flatten()?;
+        let id = super::rec::unit_in(self, unit)?.complex.cargo.get(index).copied().flatten()?;
         let u = self.units().get(id)?;
-        Some((u.key(), passenger_state(self, u, u.unit.mUnitClass.and_then(|id| self.class(id)))))
+        Some((u.key(), passenger_state(self, u, u.unit.unit_class.and_then(|id| self.class(id)))))
     }
     fn computer(&self, unit: Option<UnitHandle>) -> bool {
         crate::world::UnitView::from_world_handle(self, unit)
@@ -283,7 +282,7 @@ impl Garrison for &crate::World {
         super::goals::with_queue_in(self, unit, queue, |q| {
             let shift = crate::world::UnitView::from_world_handle(self, q.unit)
                 .and_then(|u| u.player_in(self))
-                .is_some_and(|p| p.player().fields.mShiftMode);
+                .is_some_and(|p| p.player().fields.shift_mode);
             !shift && q.goal(0).unwrap_or_default().is_some()
         })
         .unwrap_or(false)
@@ -379,8 +378,8 @@ fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -
         _ => None,
     });
     match target {
-        Some(u) if suits && u.unit.mHitPoints > 0 => None,
-        Some(u) => Some([u.rts.mTileX, u.rts.mTileY]),
+        Some(u) if suits && u.unit.hit_points > 0 => None,
+        Some(u) => Some([u.rts.tile_x, u.rts.tile_y]),
         None => Some([0, 0]),
     }
 }
@@ -442,11 +441,11 @@ impl Exit {
     fn read(world: &crate::World, unit: Option<UnitHandle>) -> Self {
         let Some((u, class)) = super::rec::unit_and_class_in(world, unit) else { return Self::default() };
         Self {
-            id: u.complex.mExitingUnitID as u32,
-            traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
-            facing: u.complex.mFacing as u32,
-            category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
-            unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
+            id: u.complex.exiting_unit_id as u32,
+            traffic: class.map_or(0, |c| c.fields.air_traffic_type),
+            facing: u.complex.facing as u32,
+            category: class.map(|c| c.fields.category),
+            unit_type: class.map_or(0, |c| i64::from(c.fields.unit_type)),
         }
     }
 }
@@ -488,7 +487,10 @@ impl ReleaseOrders {
     }
 
     fn for_passenger(exit: Exit, p: Passenger, first: impl FnOnce(usize) -> Option<GoalId>) -> Self {
-        let carrier = matches!(exit.category, CATEGORY_NAVAL_BUILDING | CATEGORY_SPACE_BUILDING) && exit.traffic != 0;
+        let carrier = matches!(
+            exit.category,
+            Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
+        ) && exit.traffic != 0;
         let queue = if carrier {
             1
         } else if exit.unit_type == UNIT_TYPE_NAVY_YARD {
@@ -545,12 +547,12 @@ impl PassengerExit {
     fn read(world: &crate::World, unit: Option<UnitHandle>, id: u32) -> Option<Self> {
         let cargo = super::cu_records::LinkedUnit::Passenger(i64::from(id)).get(world, unit);
         let (passenger, class) = super::rec::unit_and_class_in(world, cargo)?;
-        let scale = |u: &crate::world::Unit| world.upgrade(u.unit.mStats).map(|s| s.fields.mScale);
+        let scale = |u: &crate::world::Unit| world.upgrade(u.unit.stats).map(|s| s.fields.scale);
         Some(Self {
             cargo,
             frame: passenger.physical_model.frame,
             carrier_scale: scale(super::rec::unit_in(world, unit)?),
-            flight: scale(passenger).zip(class.map(|c| c.fields.mCruiseAltitude)),
+            flight: scale(passenger).zip(class.map(|c| c.fields.cruise_altitude)),
         })
     }
 }
@@ -569,8 +571,8 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             let exit = Exit::read(world, unit);
             let record = super::rec::unit_in(world, unit);
             let t = record.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location);
-            let at = record.map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
-            let size = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mTileSize);
+            let at = record.map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+            let size = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.tile_size);
             let height = if exit.traffic == 3 || exit.id == u32::MAX {
                 0.
             } else {
@@ -902,7 +904,7 @@ fn mine_deposit(
         let Some(tile) = map.tile(x.into(), y.into()) else { continue };
         for other in tile.units().iter().copied() {
             let Some(u) = rec::unit_in(world, other) else { continue };
-            let at = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
+            let at = (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y));
             if super::eu_body::gather_class_in(world, (mine, Some(other)), at, (false, false)).is_some() {
                 return Some(Some(other));
             }
@@ -1064,7 +1066,7 @@ pub(crate) mod game {
 
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
     fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
-        rec::unit_in(world, unit).map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+        rec::unit_in(world, unit).map(|u| [u.rts.tile_x, u.rts.tile_y]).unwrap_or_default()
     }
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: Option<UnitHandle>, origin: [i32; 2], size: i32, sim_world: &mut crate::World) {
@@ -1185,7 +1187,7 @@ pub(crate) mod game {
         }
 
         fn converting(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mConversionStartTime != 0, sim_world)
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.conversion_start_time != 0, sim_world)
                 .unwrap_or(false)
         }
         fn end_conversion(
@@ -1213,7 +1215,7 @@ pub(crate) mod game {
         let airport = world
             .unit_classes()
             .by_handle(objects.0)
-            .is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
+            .is_some_and(|c| i64::from(c.fields.unit_type) == UNIT_TYPE_AIRPORT);
         if !airport {
             let objects = (objects.0, objects.1);
             return uc_rest::game::base_ring(world, objects, corners, append, tiles);
@@ -1224,8 +1226,8 @@ pub(crate) mod game {
         let ([x, y], size) = uc_rest::linked_parts(world, objects.1)
             .next()
             .map(|head| {
-                let size = head.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mTileSize);
-                ([head.rts.mTileX, head.rts.mTileY], size)
+                let size = head.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.tile_size);
+                ([head.rts.tile_x, head.rts.tile_y], size)
             })
             .unwrap_or_default();
         let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));

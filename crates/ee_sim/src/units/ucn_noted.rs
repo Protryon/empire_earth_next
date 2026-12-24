@@ -208,7 +208,7 @@ pub(super) fn filter_order(
             let mut kept = super::uh_body::units_in(w, ids);
             let target = UnitQueries::order(carrier).resolve(w);
             let class =
-                target.unit().and_then(|u| w.class(u.unit.mUnitClass?)).and_then(super::cu_cargo::transport_handle);
+                target.unit().and_then(|u| w.class(u.unit.unit_class?)).and_then(super::cu_cargo::transport_handle);
             let mut rejected = Vec::new();
             filter_in(n, w, class, &mut kept, target.handle, &mut rejected);
             (super::uh_body::ids_of(w, &kept), super::uh_body::ids_of(w, &rejected))
@@ -256,7 +256,7 @@ pub(super) fn boarding_location(
                 n.c(w, class).u(w, unit).u(w, transport).p(at);
             }
             let flags = super::uck_dispatch::class_kinds(w, class);
-            (flags & super::kinds::EE_CLASS_KIND_TRANSPORT != 0)
+            (flags.is(super::kinds::ClassKinds::TRANSPORT))
                 .then(|| super::ucx_transports::Boarding::read(w, unit, transport))
         },
         sim_world,
@@ -721,7 +721,7 @@ impl<'a> ResourceCursor<'a> {
                 } else if let Some((center, range)) = fixed {
                     let (class, category) = super::rec::unit_and_class_in(world, unit)
                         .and_then(|(_, c)| c)
-                        .map_or((None, 0), |c| (Some(c.as_handle()), c.fields.mCategory));
+                        .map_or((None, None), |c| (Some(c.as_handle()), Some(c.fields.category)));
                     (class, category, center, range)
                 } else {
                     let origin = super::rec::unit_and_class_in(world, unit)

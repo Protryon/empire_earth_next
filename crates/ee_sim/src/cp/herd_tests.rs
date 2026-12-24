@@ -56,17 +56,17 @@ struct World {
 impl World {
     fn new() -> World {
         let animal = EeDataAnimalFields {
-            mAnimalID: 3,
-            mHerdRadius: 6,
-            mMinHerdSize: 4,
-            mMaxHerdSize: 9,
-            mMinBirthInterval: 100,
-            mMaxBirthInterval: 200,
-            mMinGrazeTime: 10,
-            mMaxGrazeTime: 20,
-            mMinTerritoryMargin: 2,
-            mMaxTerritoryMargin: 6,
-            mBreeds: true,
+            animal_id: 3,
+            herd_radius: 6,
+            min_herd_size: 4,
+            max_herd_size: 9,
+            min_birth_interval: 100,
+            max_birth_interval: 200,
+            min_graze_time: 10,
+            max_graze_time: 20,
+            min_territory_margin: 2,
+            max_territory_margin: 6,
+            breeds: true,
             ..Default::default()
         };
         World { animal: Box::new(animal), ..Default::default() }
@@ -96,10 +96,10 @@ impl World {
         let xs = self.hull.iter().map(|t| t.0 as i32);
         let ys = self.hull.iter().map(|t| t.1 as i32);
         EeHerdRect {
-            mLeft: xs.clone().min().unwrap_or(0),
-            mRight: xs.max().unwrap_or(0),
-            mTop: ys.clone().min().unwrap_or(0),
-            mBottom: ys.max().unwrap_or(0),
+            left: xs.clone().min().unwrap_or(0),
+            right: xs.max().unwrap_or(0),
+            top: ys.clone().min().unwrap_or(0),
+            bottom: ys.max().unwrap_or(0),
         }
     }
 }
@@ -172,17 +172,17 @@ impl HerdHost for World {
         if let TargetQuery::Ships(_) = query {
             return Targets::Keep;
         }
-        if let Some(target) = self.lookup(fields.mTarget).filter(|_| !matches!(query, TargetQuery::Rest)) {
+        if let Some(target) = self.lookup(fields.target).filter(|_| !matches!(query, TargetQuery::Rest)) {
             self.dereference(target, sim_world);
         }
         if matches!(query, TargetQuery::Rest | TargetQuery::Disengage) {
-            return Targets::Grazers(fields.mLists.units.iter().map(|&id| self.lookup(id)).collect());
+            return Targets::Grazers(fields.lists.units.iter().map(|&id| self.lookup(id)).collect());
         }
         Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(id), 0.))))
     }
     fn area_create(&mut self, territory: HerdTerritory<'_>, _sim_world: &mut crate::World) -> EeHerdRect {
         let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
-        self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
+        self.hull = tiles.iter().map(|t| (t.x as i64, t.y as i64)).collect();
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
     }
@@ -333,39 +333,39 @@ impl HerdTickHost for World {
 
 fn record() -> EeHerdFields {
     EeHerdFields {
-        mBounds2: EeHerdRect::default(),
-        mP94: EeHerdPoint::default(),
-        mCenter: EeHerdPoint::default(),
-        mAnimal: 0,
-        mPathRequest: None,
-        mPlayer: crate::units::obj_fields::ImageLink::None,
-        mLeader: NO_UNIT,
-        mTarget: NO_UNIT,
-        mFB8: 0.0,
-        mAnimalID: 0,
-        mGrazeAreaID: 0,
-        mState: 0,
-        mLC8: 0,
-        mBirthTimer: 0,
-        mFollowTime: 0,
-        mNextUpdateTime: 0,
-        mLD8: 0,
-        mChaseTime: 0,
-        mHuntTime: 0,
-        mLE4: 0,
-        mRadiusSquared: 0,
-        mNumYoung: 0,
-        mMaxUnits: 0,
-        mContinent: 0,
-        mID: 0,
-        mBreeds: false,
-        mIsActive: false,
-        mLists: EeHerdLists::default(),
+        bounds2: EeHerdRect::default(),
+        p94: EeHerdPoint::default(),
+        center: EeHerdPoint::default(),
+        animal: 0,
+        path_request: None,
+        player: crate::units::obj_fields::ImageLink::None,
+        leader: NO_UNIT,
+        target: NO_UNIT,
+        fb8: 0.0,
+        animal_id: 0,
+        graze_area_id: 0,
+        state: 0,
+        lc8: 0,
+        birth_timer: 0,
+        follow_time: 0,
+        next_update_time: 0,
+        ld8: 0,
+        chase_time: 0,
+        hunt_time: 0,
+        le4: 0,
+        radius_squared: 0,
+        num_young: 0,
+        max_units: 0,
+        continent: 0,
+        id: 0,
+        breeds: false,
+        is_active: false,
+        lists: EeHerdLists::default(),
     }
 }
 
 fn units_of(f: &EeHerdFields) -> Vec<u32> {
-    f.mLists.units.to_vec()
+    f.lists.units.to_vec()
 }
 
 fn free(_f: &EeHerdFields) {}
@@ -388,9 +388,9 @@ fn chase_keeps_only_a_live_moving_ship_while_hunt_releases_it() {
     ship.waypoints = 1;
     assert!(!ShipSearch::Chase.keep_target(&ship));
     ship.waypoints = 2;
-    ship.tile.mX = OFF_MAP;
+    ship.tile.x = OFF_MAP;
     assert!(!ShipSearch::Chase.keep_target(&ship));
-    ship.tile.mX = 1;
+    ship.tile.x = 1;
     ship.hit_points = 0;
     assert!(!ShipSearch::Chase.keep_target(&ship));
 }
@@ -415,9 +415,9 @@ fn construct_draws_the_birth_timer_then_the_size() {
     w.draws = vec![150, 7];
     let f = herd_of(&mut w, &[], sim_world);
     assert_eq!(w.asked, vec![(100, 200), (4, 9)]);
-    assert_eq!((f.mBirthTimer, f.mMaxUnits, f.mRadiusSquared, f.mID), (150, 7, 36, 1));
+    assert_eq!((f.birth_timer, f.max_units, f.radius_squared, f.id), (150, 7, 36, 1));
     assert_eq!(
-        (f.mAnimal, f.mPlayer, f.mAnimalID, f.mIsActive),
+        (f.animal, f.player, f.animal_id, f.is_active),
         (ANIMAL, crate::units::obj_fields::ImageLink::Live(PLAYER), 3, true)
     );
     free(&f);
@@ -429,7 +429,7 @@ fn empty_herd_checks_room_before_retaining_but_established_territory_accepts_mem
     let mut w = World::new();
     w.unit(A, 11, 10, 10, 40);
     let mut f = herd_of(&mut w, &[], sim_world);
-    f.mMaxUnits = 0;
+    f.max_units = 0;
     let before = w.asked.len();
     assert!(!w.add_unit(A, &mut f, sim_world));
     assert!(!w.refs.contains_key(&A));
@@ -450,7 +450,7 @@ fn units_join_lead_and_leave() {
     let mut f = herd_of(&mut w, &[A, B], sim_world);
     assert_eq!(units_of(&f), vec![11, 12]);
     // the second, stronger animal leads (referenced twice: the herd, the leader)
-    assert_eq!(f.mLeader, 12);
+    assert_eq!(f.leader, 12);
     assert_eq!((w.refs[&A], w.refs[&B]), (1, 2));
     assert_eq!(w.units[&A].herd, Some(HERD));
     // the graze time: the clock plus the draw (the minimum here)
@@ -463,7 +463,7 @@ fn units_join_lead_and_leave() {
     assert!(!h.remove_unit(B, sim_world));
     assert!(!h.has_unit(B, sim_world));
     assert_eq!(units_of(&f), vec![11]);
-    assert_eq!(f.mLeader, NO_UNIT);
+    assert_eq!(f.leader, NO_UNIT);
     assert_eq!(w.refs[&B], 0);
     assert_eq!(w.units[&B].herd, None);
     free(&f);
@@ -475,10 +475,10 @@ fn the_territory_grows_by_a_margin() {
     let mut w = World::new();
     let mut f = herd_of(&mut w, &[], sim_world);
     w.draws = vec![3];
-    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { mX: 10, mY: 20 }, EeHerdPoint { mX: 14, mY: 22 }], sim_world);
+    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { x: 10, y: 20 }, EeHerdPoint { x: 14, y: 22 }], sim_world);
     // the margin drawn from ((6 - 2) / 2, 6), then the corners pushed out by it
     assert_eq!(w.asked.last(), Some(&(2, 6)));
-    assert_eq!(f.mBounds2, EeHerdRect { mBottom: 25, mLeft: 7, mRight: 17, mTop: 17 });
+    assert_eq!(f.bounds2, EeHerdRect { bottom: 25, left: 7, right: 17, top: 17 });
     free(&f);
 }
 
@@ -488,12 +488,12 @@ fn loading_a_large_territory_rebuilds_the_hull_without_drawing_another_margin() 
     let mut w = World::new();
     let mut f = herd_of(&mut w, &[], sim_world);
     w.loading = true;
-    let saved = EeHerdRect { mLeft: 1, mRight: 10, mTop: 5, mBottom: 15 };
-    f.mBounds2 = saved;
+    let saved = EeHerdRect { left: 1, right: 10, top: 5, bottom: 15 };
+    f.bounds2 = saved;
     let before = w.asked.len();
-    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { mX: 3, mY: 4 }, EeHerdPoint { mX: 5, mY: 6 }], sim_world);
+    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { x: 3, y: 4 }, EeHerdPoint { x: 5, y: 6 }], sim_world);
     assert_eq!(w.hull, [(3, 4), (5, 6)]);
-    assert_eq!(f.mBounds2, saved);
+    assert_eq!(f.bounds2, saved);
     assert_eq!(w.asked.len(), before);
 }
 
@@ -503,21 +503,21 @@ fn save_and_load_keep_the_record() {
     let mut w = World::new();
     w.unit(A, 11, 10, 10, 40);
     let mut f = herd_of(&mut w, &[A], sim_world);
-    f.mState = 7;
-    f.mCenter = EeHerdPoint { mX: 3, mY: 4 };
-    f.mFB8 = 1.5;
+    f.state = 7;
+    f.center = EeHerdPoint { x: 3, y: 4 };
+    f.fb8 = 1.5;
     let mut bytes = test_file::Bytes::default();
     let mut world = crate::World::new();
     let mut data = ee_data::tables::SimulationData::default();
     data.animals.push((*w.animal, 0));
     world.install_data(std::sync::Arc::new(data));
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 4;
-    f.mPlayer = crate::units::obj_fields::ImageLink::Live(world.register_unplaced_player(player));
-    f.mAnimal = 1;
+    player.rts.player_id = 4;
+    f.player = crate::units::obj_fields::ImageLink::Live(world.register_unplaced_player(player));
+    f.animal = 1;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 11;
-    let (key, member) = world.units_mut().insert_unit(unit, false);
+    unit.rts.unit_id = 11;
+    let (key, member) = world.units_mut().insert(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(11, member)], false);
     let (_, herd) = world.areas_mut().alloc_herd(9);
     *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();
@@ -530,11 +530,11 @@ fn save_and_load_keep_the_record() {
     assert_eq!(bytes.at, bytes.data.len());
     // the animal and player as their saved ids, the leader as its unit id
     assert_eq!(
-        (g.mAnimal, g.mPlayer, g.mLeader, g.mTarget),
+        (g.animal, g.player, g.leader, g.target),
         (3, crate::units::obj_fields::ImageLink::Saved(4), 11, NO_UNIT)
     );
-    assert_eq!((g.mState, g.mCenter, g.mFB8, g.mID), (7, EeHerdPoint { mX: 3, mY: 4 }, 1.5, 1));
-    assert_eq!((g.mBounds2, g.mMaxUnits, g.mBreeds), (f.mBounds2, f.mMaxUnits, f.mBreeds));
+    assert_eq!((g.state, g.center, g.fb8, g.id), (7, EeHerdPoint { x: 3, y: 4 }, 1.5, 1));
+    assert_eq!((g.bounds2, g.max_units, g.breeds), (f.bounds2, f.max_units, f.breeds));
     assert_eq!(units_of(&g), vec![11]);
     free(&f);
     free(&g);
@@ -549,12 +549,12 @@ fn a_shuffle_draws_once_a_position_from_the_second() {
     }
     let mut f = herd_of(&mut w, &[A, B, C, D], sim_world);
     w.asked.clear();
-    f.mState = 7;
+    f.state = 7;
     // a chase with no target ends at once: the graze times reset after a shuffle, the chase timer drawn
     Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(&w.asked[..3], &[(0, 1), (0, 2), (0, 3)]);
     assert!(w.units.values().all(|u| u.graze_time == 0));
-    assert_eq!((f.mState, f.mNextUpdateTime), (0, 6000));
+    assert_eq!((f.state, f.next_update_time), (0, 6000));
     free(&f);
 }
 
@@ -578,8 +578,8 @@ fn grazing_tries_the_initial_sample_before_fourteen_more_draws() {
     w.unit(A, 11, 10, 10, 40);
     let mut f = herd_of(&mut w, &[A], sim_world);
     w.graze_checks = Some(Vec::new());
-    f.mIsActive = true;
-    f.mBreeds = false;
+    f.is_active = true;
+    f.breeds = false;
     w.units.get_mut(&A).unwrap().command = 5000;
     Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(w.graze_checks.unwrap(), (10..25).collect::<Vec<_>>());
@@ -593,10 +593,10 @@ fn a_leaving_herd_is_gone_once_every_unit_is_off_the_map() {
     let mut w = World::new();
     w.unit(A, 11, 10, 10, 40);
     let mut f = herd_of(&mut w, &[A], sim_world);
-    f.mState = 0xa;
+    f.state = 0xa;
     w.off_map = true;
     Herd::new(&mut w, &mut f).update(5000, sim_world);
-    assert_eq!(f.mState, 0xb);
+    assert_eq!(f.state, 0xb);
     free(&f);
 }
 
@@ -616,7 +616,7 @@ fn a_hit_animal_flees_unless_a_predator_strikes_back() {
     assert_eq!((w.fled.clone(), w.goals.len()), (vec![A], 0));
     assert_eq!(w.units[&A].last_attacker, None);
     // a predator strikes back when the draw is not below 0.75
-    w.animal.mIsPredator = true;
+    w.animal.is_predator = true;
     w.generate = 0.8;
     w.units.get_mut(&A).unwrap().last_attacker = Some(FOE);
     let member = w.units[&A];
@@ -643,23 +643,23 @@ fn the_whole_herd_attacks_back_from_the_last() {
 fn hunting_follows_the_roster_after_releasing_the_old_target() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    w.animal.mIsPredator = true;
+    w.animal.is_predator = true;
     w.unit(A, 11, 10, 10, 40);
     w.unit(B, 12, 20, 10, 40);
     w.unit(C, 13, 21, 10, 40);
     w.unit(D, 14, 22, 10, 40);
     let mut f = herd_of(&mut w, &[A], sim_world);
-    f.mTarget = 12;
-    f.mIsActive = true;
-    f.mBreeds = false;
-    f.mFollowTime = 0;
-    f.mContinent = 0;
+    f.target = 12;
+    f.is_active = true;
+    f.breeds = false;
+    f.follow_time = 0;
+    f.continent = 0;
     w.prey = vec![12];
     w.prey_on_release = Some(vec![13, 14]);
     // Resolve the new members in order. Reverse iteration and <= favor
     // the first member when two targets are equally far away.
     Herd::new(&mut w, &mut f).update(1, sim_world);
-    assert_eq!((f.mState, f.mTarget), (2, 13));
+    assert_eq!((f.state, f.target), (2, 13));
     assert_eq!(w.refs.get(&C), Some(&1));
     free(&f);
 }
@@ -674,32 +674,32 @@ fn a_surrounding_herd_attacks_when_its_follow_time_is_up() {
     // the last slot (taken first) is by the second animal
     w.slots = vec![[10.0, 10.0, 0.0, 0.0], [20.0, 10.0, 0.0, 0.0]];
     let mut f = herd_of(&mut w, &[A, B], sim_world);
-    f.mTarget = 50;
-    f.mState = 2;
-    f.mFollowTime = 9000;
+    f.target = 50;
+    f.state = 2;
+    f.follow_time = 9000;
     // the target moved: the herd surrounds it, the nearest animal to each slot from the last
     Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(w.goals, vec![Goal::Move(B, 20.), Goal::Move(A, 10.)]);
-    assert_eq!((f.mCenter, f.mState, f.mNextUpdateTime), (EeHerdPoint { mX: 15, mY: 10 }, 2, 7000));
+    assert_eq!((f.center, f.state, f.next_update_time), (EeHerdPoint { x: 15, y: 10 }, 2, 7000));
     // the follow time is up: every animal attacks (from the last), the state is the attack's
     w.goals.clear();
     Herd::new(&mut w, &mut f).update(9000, sim_world);
     assert_eq!(w.goals, vec![Goal::Attack(B, FOE), Goal::Attack(A, FOE)]);
-    assert_eq!(f.mState, 3);
+    assert_eq!(f.state, 3);
     free(&f);
 }
 
 /// As the town's: a herd body's changed members are written back, a nested write to another member kept.
 #[test]
 fn a_herd_bodys_changes_merge_over_a_nested_write() {
-    let before = EeHerdFields { mState: 2, ..Default::default() };
+    let before = EeHerdFields { state: 2, ..Default::default() };
     let mut after = before.clone();
-    after.mState = 7;
-    after.mLists.units.push(42);
+    after.state = 7;
+    after.lists.units.push(42);
     let mut stored = before.clone();
-    stored.mIsActive = !before.mIsActive;
+    stored.is_active = !before.is_active;
     stored.merge_changed(&before, after);
-    assert_eq!((stored.mState, stored.mIsActive, stored.mLists.units.as_slice()), (7, !before.mIsActive, &[42][..]));
+    assert_eq!((stored.state, stored.is_active, stored.lists.units.as_slice()), (7, !before.is_active, &[42][..]));
 }
 
 #[test]
@@ -754,8 +754,8 @@ fn attacking_herd_rechecks_the_next_members_goal_after_each_order() {
     w.unit(B, 12, 20, 10, 40);
     w.unit(FOE, 50, 15, 10, 80);
     let mut f = herd_of(&mut w, &[A, B], sim_world);
-    f.mTarget = 50;
-    f.mState = 3;
+    f.target = 50;
+    f.state = 3;
     w.busy_after_attack = Some(A);
     Herd::new(&mut w, &mut f).update(5000, sim_world);
     assert_eq!(w.goals, [Goal::Attack(B, FOE)]);

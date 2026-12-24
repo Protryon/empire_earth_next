@@ -253,7 +253,7 @@ impl SettingsHost for FakeSettingsHost {
     fn set_rasterizer_setting(&mut self, _: &[u8]) {
         self.mutations += 1;
     }
-    fn modes(&mut self, _: u32, _: Option<u32>) -> Vec<EeScreensVideoMode> {
+    fn modes(&mut self, _: u32, _: u32) -> Vec<EeScreensVideoMode> {
         Vec::new()
     }
     fn current_mode(&mut self, _: u32) -> EeScreensVideoMode {

@@ -5,6 +5,8 @@
 //! The tour exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_sim::game_ids::EEResourceType;
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -12,7 +14,7 @@ use crate::app::ambient::{
 };
 
 use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
-use ee_base::fs::{FileHandle, FsFile};
+use ee_base::fs::{FsFile, GameFile};
 use ee_base::random::LcgRandom;
 use ee_data::era::Era;
 
@@ -23,23 +25,22 @@ use ee_sim::ids::SoundObjectHandle;
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
-#[allow(non_snake_case)]
 struct SoundM {
     fields: EeAppAmbientSoundFields,
-    mSound: Option<SoundObjectHandle>,
-    mInstance: Option<Node>,
+    sound: Option<SoundObjectHandle>,
+    instance: Option<Node>,
 }
 
 impl SoundM {
     /// `EEAmbientSound()`: silent, no sound object, full probability, normal pitch.
     fn new() -> SoundM {
-        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: None, mInstance: None }
+        SoundM { fields: EeAppAmbientSoundFields::default(), sound: None, instance: None }
     }
 }
 
 impl Drop for SoundM {
     fn drop(&mut self) {
-        if let Some(sound) = self.mSound {
+        if let Some(sound) = self.sound {
             crate::preload_media::sound_unload_media(sound);
         }
     }
@@ -55,13 +56,9 @@ fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
 }
 
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
-const CATEGORY_LAND_CITIZEN: u32 = 6;
 const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
 const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
-const FAMILY_BOMBER: u32 = 0x14;
-const GOAL_ATTACK_UNIT: i64 = 2;
-const RESOURCE_WOOD: i32 = 3;
 
 /// `EEAmbientSoundRecord`'s size and its fields' offsets (ee/EEAmbientSound.h: 152 bytes on every target).
 const RECORD_SIZE: usize = 152;
@@ -104,26 +101,26 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn play(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         let s = &mut self.0.sounds[slot];
-        if let (Some(m), Some(id)) = (sound_manager(), s.mSound.and_then(sample_id)) {
+        if let (Some(m), Some(id)) = (sound_manager(), s.sound.and_then(sample_id)) {
             m.play(id, volume, pan, pitch, false);
         }
     }
     fn has_instance(&mut self, slot: usize) -> bool {
-        self.0.sounds[slot].mInstance.is_some()
+        self.0.sounds[slot].instance.is_some()
     }
     fn start(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32, looping: bool) {
         let s = &mut self.0.sounds[slot];
-        s.mInstance = sound_manager()
-            .zip(s.mSound.and_then(sample_id))
+        s.instance = sound_manager()
+            .zip(s.sound.and_then(sample_id))
             .and_then(|(m, id)| m.play_node(id, volume, pan, pitch, looping));
     }
     fn set_parameters(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
-        if let Some((m, n)) = sound_manager().zip(self.0.sounds[slot].mInstance) {
+        if let Some((m, n)) = sound_manager().zip(self.0.sounds[slot].instance) {
             let _ = m.node_set_parameters(n, volume, pan, pitch);
         }
     }
     fn stop_instance(&mut self, slot: usize) {
-        if let Some(node) = self.0.sounds[slot].mInstance.take() {
+        if let Some(node) = self.0.sounds[slot].instance.take() {
             if let Some(m) = sound_manager() {
                 m.stop_node(node, true);
             }
@@ -132,22 +129,22 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn load_sound(&mut self, slot: usize) -> (bool, Option<bool>) {
         let s = &mut self.0.sounds[slot];
-        let mut loaded = s.mSound.is_some();
+        let mut loaded = s.sound.is_some();
         let mut looping = None;
         if !loaded {
-            let index = s.fields.mSoundIndex as u32;
-            s.mSound = crate::preload_media::sound_get(index);
-            if let Some(sound) = s.mSound {
+            let index = s.fields.sound_index as u32;
+            s.sound = crate::preload_media::sound_get(index);
+            if let Some(sound) = s.sound {
                 loaded = true;
                 let _ = crate::preload_media::sound_load_media(sound);
-                looping = Some(crate::preload_media::sound_fields(sound).mLooping);
+                looping = Some(crate::preload_media::sound_fields(sound).looping);
             }
         }
         (loaded, looping)
     }
     fn unload_sound(&mut self, slot: usize) {
         let s = &mut self.0.sounds[slot];
-        if let Some(sound) = s.mSound.take() {
+        if let Some(sound) = s.sound.take() {
             crate::preload_media::sound_unload_media(sound);
         }
     }
@@ -170,29 +167,28 @@ impl AmbientHost for AmbientIoHost<'_> {
 
 /// The sound records of `file`, each in its slot (a slot can be unused; a negative one is left out) -> the last read's
 /// status.
-fn read_records(file: FileHandle) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
+fn read_records(file: &mut GameFile) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
     let mut records = Vec::new();
-    let mut cf = file;
-    let _ = cf.open(1);
-    let mut result = cf.read_u32().store_in(&mut count) as i64;
+    let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
+    let mut result = file.read_u32().store_in(&mut count) as i64;
     if result == 0 {
         records.resize(count as usize, None);
         for _ in 0..count {
-            result = cf.read_bytes(&mut record).code() as i64;
+            result = file.read_bytes(&mut record).code() as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if let Some(slot) = usize::try_from(slot).ok().and_then(|slot| records.get_mut(slot)) {
                 *slot = Some(record_of(&record));
             }
         }
     }
-    let _ = cf.close();
+    let _ = file.as_file_mut().close();
     (result as i32, records)
 }
 
 /// Reads the sounds' records and publishes them for the next graphics worker -> the last read's status.
-pub(crate) fn load_records(file: FileHandle) -> i32 {
+pub(crate) fn load_records(file: &mut GameFile) -> i32 {
     let (status, records) = read_records(file);
     super::database::set_ambient(records);
     status
@@ -200,21 +196,21 @@ pub(crate) fn load_records(file: FileHandle) -> i32 {
 
 /// What the analyzer counts of a visible unit's class: citizens, farms, goats, eagles.
 pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
-    if k.mCategory == CATEGORY_LAND_CITIZEN {
-        c.mNumCitizens += 1;
+    if k.category == EEUnitCategory::kUnitCategoryLandCitizen {
+        c.num_citizens += 1;
     }
-    match k.mUnitType {
-        TYPE_FARM => c.mNumFarms += 1,
-        TYPE_RES_GOAT => c.mNumGoats += 1,
-        TYPE_RES_EAGLE => c.mNumEagles += 1,
+    match k.unit_type {
+        TYPE_FARM => c.num_farms += 1,
+        TYPE_RES_GOAT => c.num_goats += 1,
+        TYPE_RES_EAGLE => c.num_eagles += 1,
         _ => {}
     }
 }
 
 /// An attacker the ambient sounds hear: a man or horse of the stone to the industrial epoch attacking a unit.
-pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields, era: Option<Era>) -> bool {
-    goal_kind == Some(GOAL_ATTACK_UNIT)
-        && (k.mIsHuman || k.mIsHorse)
+pub fn is_attacker(goal_kind: Option<EEUnitGoalKind>, k: &EeUnitsUnitClassFields, era: Option<Era>) -> bool {
+    goal_kind == Some(EEUnitGoalKind::kGoalAttackUnit)
+        && (k.is_human || k.is_horse)
         && era.is_some_and(|era| (Era::Stone..=Era::Industrial).contains(&era))
 }
 
@@ -224,18 +220,18 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     let u = u.key();
     let k = super::records::try_with_unit_class_in(u, |c| c.fields, sim_world).expect("live unit class");
     count_class(c, &k);
-    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world);
-    let goal_kind = goal.map(|goal| crate::gamecpp::goal_kind(goal, sim_world) as i64);
-    if is_attacker(goal_kind, &k, sim_world.tech().era(k.mEpoch)) {
-        c.mNumAttackers += 1;
+    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.goal_state, sim_world);
+    let goal_kind = goal.and_then(|goal| EEUnitGoalKind::from_id(crate::gamecpp::goal_kind(goal, sim_world) as u32));
+    if is_attacker(goal_kind, &k, sim_world.tech().era(k.epoch)) {
+        c.num_attackers += 1;
     }
-    if k.mFamily != FAMILY_BOMBER || k.mIsParatrooperBomber {
+    if k.family != EEUnitFamily::kUnitFamilyBomber as u32 || k.is_paratrooper_bomber {
         return;
     }
     let local = crate::gamecpp::map::local(sim_world);
     let owner = crate::gamecpp::records::owner_of(u, sim_world);
     let id = super::records::player_id(owner, sim_world) as usize;
-    let enemies = super::records::player_saved(local, sim_world).mEnemies;
+    let enemies = super::records::player_saved(local, sim_world).enemies;
     if owner == local || enemies[id] == 0 {
         return;
     }
@@ -247,14 +243,14 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     if super::records::read_unit_in(
         super::records::UnitKey::of(u),
         |world, unit| {
-            let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
+            let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.tile_x, unit.rts.tile_y);
             Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
     )
     .unwrap_or(false)
     {
-        c.mNumAirRaiders += 1;
+        c.num_air_raiders += 1;
     }
 }
 
@@ -263,13 +259,13 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     super::records::read_unit_in(
         super::records::UnitKey::of(u),
         |world, unit| {
-            let class = world.class(unit.unit.mUnitClass?)?;
-            if class.fields.mResourceType == RESOURCE_WOOD {
-                c.mNumTrees += 1;
-                if c.mForestType == 0 {
-                    let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
+            let class = world.class(unit.unit.unit_class?)?;
+            if class.fields.resource_type == EEResourceType::kResourceWood as i32 {
+                c.num_trees += 1;
+                if c.forest_type == 0 {
+                    let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.tile_x, y: unit.rts.tile_y };
                     if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
-                        c.mForestType = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
+                        c.forest_type = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
                     }
                 }
             }
@@ -304,10 +300,6 @@ pub(crate) enum Switch {
     Restart,
 }
 
-impl Switch {
-    const ALL: [Switch; 5] = [Switch::Off, Switch::On, Switch::Stop, Switch::Pause, Switch::Restart];
-}
-
 impl AmbientSounds {
     /// The sounds of these records, silent and off. The clock seeds their random numbers.
     pub(crate) fn new(records: &[Option<EeAppAmbientRecord>]) -> Self {
@@ -323,9 +315,7 @@ impl AmbientSounds {
         Self { fields: Default::default(), playing: Sounds { random, sounds: sounds.collect() } }
     }
 
-    /// The change that a message's parameter names.
-    pub(crate) fn change(&mut self, switch: usize) {
-        let Some(switch) = Switch::ALL.get(switch) else { return };
+    pub(crate) fn change(&mut self, switch: Switch) {
         let (fields, host) = (&mut self.fields, &mut AmbientIoHost(&mut self.playing, None, 0.0));
         match switch {
             Switch::Off => ambient::set_enabled(fields, host, false),
@@ -339,14 +329,14 @@ impl AmbientSounds {
     /// One more frame -> whether an update is due (the frame reached, enabled, not paused).
     pub(super) fn count_frame(&mut self) -> bool {
         let f = &mut self.fields;
-        f.mFrameCount = f.mFrameCount.wrapping_add(1);
-        f.mFrameCount >= f.mNextUpdateFrame && f.mIsEnabled && !f.mIsPaused
+        f.frame_count = f.frame_count.wrapping_add(1);
+        f.frame_count >= f.next_update_frame && f.is_enabled && !f.is_paused
     }
 
     /// One update from what the frame counted.
     pub(super) fn update(&mut self, counts: &EeAppAmbientCounts, sim_world: &ee_sim::World) {
         let terrain = super::map::terrain_in(sim_world);
-        let time_of_day = sim_world.world_record.mTimeOfDay;
+        let time_of_day = sim_world.world_record.time_of_day;
         ambient::update(&mut self.fields, counts, &mut AmbientIoHost(&mut self.playing, Some(terrain), time_of_day));
     }
 }
@@ -355,7 +345,7 @@ impl AmbientSounds {
 
 /// The change asked of the graphics worker. It handles it before its next frame; nothing waits for that.
 fn ask(switch: Switch) {
-    crate::rts::render_objects::post(super::graphics::AMBIENT_SOUNDS, switch as usize);
+    crate::rts::graphics::post(crate::rts::graphics::Request::AmbientSounds(switch));
 }
 
 pub(crate) fn set_enabled(enabled: bool) {
@@ -364,7 +354,7 @@ pub(crate) fn set_enabled(enabled: bool) {
 
 /// On or off as the settings say.
 pub(crate) fn set_enabled_by_preference() {
-    set_enabled(super::global_objects::with_settings(|p| p.mAmbientSounds));
+    set_enabled(super::global_objects::with_settings(|p| p.ambient_sounds));
 }
 
 pub(crate) fn stop_sounds() {
@@ -409,55 +399,50 @@ mod tests {
         let s = AmbientSounds::new(&[None, Some(record)]);
         let fields: Vec<_> = s.playing.sounds.iter().map(|s| s.fields).collect();
         assert_eq!(fields[0], EeAppAmbientSoundFields::default());
-        assert_eq!((fields[1].mSoundID, fields[1].mInterval, fields[1].mVolume), (42, 30_000, 0.0));
+        assert_eq!((fields[1].sound_id, fields[1].interval, fields[1].volume), (42, 30_000, 0.0));
     }
 
     /// The sounds are updated only while they are on and not paused, and a restart does not wait for the next turn.
     #[test]
     fn the_messages_turn_the_updates_on_and_off() {
         let mut s = sounds(2);
-        s.fields.mNextUpdateFrame = 10;
+        s.fields.next_update_frame = 10;
         assert!(!s.count_frame(), "off at the start");
-        s.change(Switch::On as usize);
+        s.change(Switch::On);
         assert!(!s.count_frame(), "on, and not due");
-        s.change(Switch::Restart as usize);
+        s.change(Switch::Restart);
         assert!(s.count_frame());
-        s.playing.sounds[1].fields.mVolume = 0.5;
-        s.change(Switch::Pause as usize);
-        assert_eq!(s.playing.sounds[1].fields.mVolume, 0.0);
+        s.playing.sounds[1].fields.volume = 0.5;
+        s.change(Switch::Pause);
+        assert_eq!(s.playing.sounds[1].fields.volume, 0.0);
         assert!(!s.count_frame());
-        s.change(Switch::Restart as usize);
+        s.change(Switch::Restart);
         assert!(s.count_frame());
-        s.playing.sounds[1].fields.mVolume = 0.5;
-        s.change(Switch::Stop as usize);
-        assert_eq!(s.playing.sounds[1].fields.mVolume, 0.0);
+        s.playing.sounds[1].fields.volume = 0.5;
+        s.change(Switch::Stop);
+        assert_eq!(s.playing.sounds[1].fields.volume, 0.0);
         assert!(s.count_frame(), "a stop leaves the updates on");
-        s.change(Switch::Off as usize);
+        s.change(Switch::Off);
         assert!(!s.count_frame());
-        s.change(Switch::ALL.len());
-    }
-
-    #[test]
-    fn each_switch_keeps_its_number_in_a_message() {
-        for (number, switch) in Switch::ALL.into_iter().enumerate() {
-            assert_eq!(switch as usize, number);
-        }
     }
 
     #[test]
     fn the_counted_classes_and_attackers() {
         let mut c = EeAppAmbientCounts::default();
-        let mut k =
-            EeUnitsUnitClassFields { mCategory: CATEGORY_LAND_CITIZEN, mUnitType: TYPE_FARM, ..Default::default() };
+        let mut k = EeUnitsUnitClassFields {
+            category: EEUnitCategory::kUnitCategoryLandCitizen,
+            unit_type: TYPE_FARM,
+            ..Default::default()
+        };
         count_class(&mut c, &k);
-        assert_eq!((c.mNumCitizens, c.mNumFarms, c.mNumGoats), (1, 1, 0));
-        k.mUnitType = TYPE_RES_EAGLE;
+        assert_eq!((c.num_citizens, c.num_farms, c.num_goats), (1, 1, 0));
+        k.unit_type = TYPE_RES_EAGLE;
         count_class(&mut c, &k);
-        assert_eq!((c.mNumCitizens, c.mNumEagles), (2, 1));
-        k.mIsHuman = true;
-        assert!(is_attacker(Some(GOAL_ATTACK_UNIT), &k, Some(Era::Industrial)));
+        assert_eq!((c.num_citizens, c.num_eagles), (2, 1));
+        k.is_human = true;
+        assert!(is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, Some(Era::Industrial)));
         assert!(!is_attacker(None, &k, Some(Era::Industrial)));
-        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k, Some(Era::AtomicWw1)));
-        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k, None));
+        assert!(!is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, Some(Era::AtomicWw1)));
+        assert!(!is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, None));
     }
 }

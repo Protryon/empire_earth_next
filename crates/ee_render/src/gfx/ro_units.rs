@@ -13,6 +13,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_reads::Gobj;
@@ -57,9 +58,6 @@ const Z_WRITE_OPACITY: f32 = 0.6;
 const TRANSLUCENT_AMBIENT_SCALE: f32 = 0.59;
 /// The map objects face the camera turned by this (pi / 4).
 const OBJECT_TURN: f32 = 0.7853982;
-/// `kUnitCategoryAmbient`, `kUnitCategoryResource`: no collision sphere.
-const CATEGORY_AMBIENT: i32 = 0;
-const CATEGORY_RESOURCE: i32 = 1;
 /// `kMipFilterNone`; `kAddressingWrap`.
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
 const LINE_BATCH: usize = 0x40;
@@ -68,13 +66,13 @@ const PLACEMENT_LINES: usize = 320;
 /// One render unit (`EERenderUnit`) with what its passes read from its graphic objects and class.
 #[derive(Clone, Debug)]
 pub struct EeGfxRenderUnit<'a> {
-    /// `mTransformation`
+    /// `transformation`
     pub transformation: GeTransformation,
     /// `mPlayerColor`, `mTintColor`
     pub player_color: EeGfxColor,
     pub tint_color: EeGfxColor,
-    /// `mSource` (`EEGraphicObject*`), its model and texture of `mAnimation`, that model's centre, its bar tag,
-    /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
+    /// `mSource` (`EEGraphicObject*`), its model and texture of `animation`, that model's centre, its bar tag,
+    /// `is_drawn`, `alpha_reference` and `opacity`
     pub object: Option<Gobj>,
     pub model: EeGfxModel,
     pub texture: EeGfxTexture,
@@ -83,21 +81,21 @@ pub struct EeGfxRenderUnit<'a> {
     pub drawn: bool,
     pub alpha_ref: f32,
     pub object_opacity: f32,
-    /// `mSource2` (None: none), its `mModel`, `mTexture`, `mIsDrawn`
+    /// `mSource2` (None: none), its `model`, `texture`, `is_drawn`
     pub object2: Option<Gobj>,
     pub model2: EeGfxModel,
     pub texture2: EeGfxTexture,
     pub drawn2: bool,
     /// `mHealthBars`
     pub health_bars: &'a [f32],
-    /// `mTurretAngles` with `mTurretModels`, `mOrbitalAngles` with `mOrbitalModels`, `mWheelAngles` with `mWheelModels`
+    /// `turret_angles` with `mTurretModels`, `mOrbitalAngles` with `mOrbitalModels`, `mWheelAngles` with `mWheelModels`
     pub turret_angles: &'a [f32],
     pub turret_models: &'a [Option<ModelHandle>],
     pub orbital_angles: &'a [f32],
     pub orbital_models: &'a [Option<ModelHandle>],
     pub wheel_angles: &'a [f32],
     pub wheel_models: &'a [Option<ModelHandle>],
-    /// `mName` (UTF-8 bytes, without trailing NUL)
+    /// `name` (UTF-8 bytes, without trailing NUL)
     pub name: &'a [u8],
     pub scale: f32,
     pub selection_size: f32,
@@ -108,7 +106,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub fog_scale: f32,
     /// `mInfo->GetInnerCollisionSphere()`
     pub inner_collision_sphere: f32,
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub command_type: i32,
     pub animation: i32,
     pub current_frame: u32,
@@ -116,7 +114,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub area_effect_strength: u32,
     /// `mInfo->mDomains & kMovementAir`
     pub air: bool,
-    /// `mUnitClassIndex == kUnitTypeWaypoint`
+    /// `unit_class_index == kUnitTypeWaypoint`
     pub waypoint: bool,
     pub fogged: bool,
     pub tinted: bool,
@@ -128,12 +126,12 @@ pub struct EeGfxRenderUnit<'a> {
 #[derive(Clone, Debug)]
 pub struct EeGfxGhostRecord<'a> {
     pub unit: EeGfxRenderUnit<'a>,
-    /// `mHeights[x][y]`, `mCells[x][y]`
+    /// `heights[x][y]`, `mCells[x][y]`
     pub heights: [[f32; 12]; 12],
     pub cells: [[u8; 12]; 12],
     pub tile_x: i32,
     pub tile_y: i32,
-    /// `mUnit.mGridSize`, `mUnit.mCanPlace`, `mUnit.mInfo->IsLandBuilding()`
+    /// `unit.mGridSize`, `unit.can_place`, `mUnit.mInfo->IsLandBuilding()`
     pub grid_size: i32,
     pub can_place: bool,
     pub land_building: bool,
@@ -163,7 +161,7 @@ pub struct EeGfxRenderObject {
 pub struct EeGfxUnitsScene<'a> {
     /// the main viewport (`gU4E8F08`): read at each use, the passes change its depth range
     pub viewport: &'a crate::camera::FrameViewport,
-    /// `gOrthographicView`, `gRenderSnapshot.mInCinematic`, `gShowCollisionSpheres`, `gInterpolateFrames`,
+    /// `gOrthographicView`, `gRenderSnapshot.in_cinematic`, `gShowCollisionSpheres`, `gInterpolateFrames`,
     /// `gModelDetail`, `gFreeCamera`, `gUnitPanelActive`
     pub orthographic: bool,
     pub cinematic: bool,
@@ -172,7 +170,7 @@ pub struct EeGfxUnitsScene<'a> {
     pub model_detail: i32,
     pub free_camera: bool,
     pub panel_active: bool,
-    /// `gU4E9330` (the lines' texture phase), `gRenderEnvironment.mCameraYaw`
+    /// `gU4E9330` (the lines' texture phase), `gRenderEnvironment.camera_yaw`
     pub grid_phase: f32,
     pub camera_yaw: f32,
     /// the game window's size
@@ -420,7 +418,11 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
     }
     for &i in l.units0 {
         let u = &l.units[i as usize];
-        if u.category == CATEGORY_AMBIENT || u.category == CATEGORY_RESOURCE || u.animation == 5 || u.animation == 4 {
+        if u.category == EEUnitCategory::kUnitCategoryAmbient
+            || u.category == EEUnitCategory::kUnitCategoryResource
+            || u.animation == 5
+            || u.animation == 4
+        {
             continue;
         }
         if !(u.inner_collision_sphere > 0.0) {

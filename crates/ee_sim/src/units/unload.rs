@@ -10,6 +10,7 @@
 
 use super::dop_repair::Version;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
@@ -20,14 +21,8 @@ use crate::world::goal::GoalKind;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_UNLOAD_TRANSPORT: i64 = 12001;
 const ACTION_IDLE: i64 = 5000;
-/// the triggers the goal answers
-const TRIGGER_GOAL_IS_UNLOAD_TRANSPORT: i64 = 12001;
-const TRIGGER_CONTAINER_IN_RANGE: i64 = 12002;
 #[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// a tile off the map
 const TILE_NONE: i32 = -10000;
 /// the save version up to which the first cargo and stopping tiles are not saved (0.218)
@@ -160,8 +155,11 @@ pub enum Departure {
 }
 
 impl Departure {
-    pub(super) fn loaded(first_category: Option<i64>) -> Self {
-        if matches!(first_category, Some(CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)) {
+    pub(super) fn loaded(first_category: Option<EEUnitCategory>) -> Self {
+        if matches!(
+            first_category,
+            Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        ) {
             Self::Recalculate
         } else {
             Self::Ready
@@ -181,7 +179,7 @@ pub trait UnloadHost: GoalHost {
     /// the transport class's `CanUnloadNear(unit, its cargo 0, &unload, &first, &destination)` (each tile in and out)
     fn can_unload_near(&mut self, carrier: Carrier, tiles: &mut [Tile; 3], sim_world: &mut crate::World) -> bool;
     fn same_player(&mut self, unit: UnitHandle, other: UnitHandle, sim_world: &crate::World) -> bool;
-    /// `mHitPoints`; `StartAction(a)` alone (no `ActionChanged`)
+    /// `hit_points`; `StartAction(a)` alone (no `ActionChanged`)
     fn hit_points(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i32;
     fn start_action_only(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World);
     /// the airplane class's `FireShot(unit)`, the transport class's `UnloadAt(unit, x, y)`
@@ -368,14 +366,14 @@ fn evaluate(
     state: &mut impl UnloadState,
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn UnloadHost,
     sim_world: &mut crate::World,
 ) -> bool {
     let mut u = state.get(goal, sim_world);
     match event {
-        TRIGGER_GOAL_IS_UNLOAD_TRANSPORT => true,
-        TRIGGER_CONTAINER_IN_RANGE => {
+        EEUnitTriggerID::kTriggerGoalIsUnloadTransport => true,
+        EEUnitTriggerID::kTriggerContainerInRange => {
             // (the original read the transport's class unguarded: a goal whose transport was not found on load)
             let Held::Object(t) = u.transport else { return false };
             let carrier = host.carrier(t, sim_world);
@@ -707,7 +705,7 @@ mod tests {
         cargo: u32,
         /// the cargo after an unload
         cargo_after: u32,
-        category: i64,
+        category: EEUnitCategory,
         kind: i64,
         class_type: i64,
         range: f32,
@@ -950,26 +948,26 @@ mod tests {
         let mut w = world();
         w.cargo = 0;
         create(&mut sim, goal, T, 10, 20, &mut w, sim_world);
-        assert!(evaluate(&mut sim, goal, T, TRIGGER_GOAL_IS_UNLOAD_TRANSPORT, &mut w, sim_world));
+        assert!(evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerGoalIsUnloadTransport, &mut w, sim_world));
         // in range: (dx 1)^2 + (dy 1)^2 = 2 <= 9, with cargo, a place near: the tiles updated
         w.tile = (11, 21);
         w.cargo = 1;
         w.near = true;
         w.log.clear();
-        assert!(evaluate(&mut sim, goal, T, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world));
+        assert!(evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
         assert_eq!(w.log, ["near [(0, 0), (0, 0), (10, 20)]"]);
         assert_eq!(fields(&mut sim, goal, sim_world).1, (10, 21));
         // out of range (3^2 + 0 = 9 <= 9 is in; 4^2 is not): false without asking the class
         w.tile = (14, 21);
         w.log.clear();
-        assert!(!evaluate(&mut sim, goal, T, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world));
+        assert!(!evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
         assert!(w.log.is_empty());
         // a teleporter is always in range and asks nothing; no cargo: false
         w.class_type = UNIT_TYPE_TELEPORTER;
-        assert!(evaluate(&mut sim, goal, T, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world));
+        assert!(evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
         w.cargo = 0;
-        assert!(!evaluate(&mut sim, goal, T, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world));
-        assert!(evaluate(&mut sim, goal, T, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w, sim_world));
+        assert!(!evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
+        assert!(evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerUnitFacingNotRequired, &mut w, sim_world));
         // the start: a human's transport with cargo moves; a computer's carrying citizens searches the tiles again
         w.cargo = 1;
         w.human = true;
@@ -977,7 +975,7 @@ mod tests {
         start(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(w.log, ["start 7700 8000"]);
         w.human = false;
-        w.category = CATEGORY_LAND_CITIZEN;
+        w.category = EEUnitCategory::kUnitCategoryLandCitizen;
         w.log.clear();
         start(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(

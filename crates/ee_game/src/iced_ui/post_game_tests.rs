@@ -675,20 +675,20 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
     let mut arena = ee_sim::World::new();
     arena.restore_gameplay_seed(11);
     arena.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-        mGameTime: 10_000,
+        game_time: 10_000,
         ..arena.saved_physics()
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(ee_sim::world::Player::new());
-        player.rts.mPlayerID = id;
-        player.rts.mSlot = id as u8;
-        player.rts.mObserverMode = false;
-        player.saved.mGameResult = 0;
-        player.kind.mKind = if id == 1 { Human } else { Computer };
+        player.rts.player_id = id;
+        player.rts.slot = id as u8;
+        player.rts.observer_mode = false;
+        player.saved.game_result = 0;
+        player.kind.kind = if id == 1 { Human } else { Computer };
         if id == 2 {
             // One building lost, no kills or army -> military_score = -15.
-            player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"Computer");
-            player.stats_store.set(1, 1, 100, 0);
+            player.names.name = ee_sim::wide_text::WideText::from_bytes(b"Computer");
+            player.stats_store.set(1, 1, 100, ee_sim::units::player_stats::Recording::On);
         }
         Some(arena.register_unplaced_player(player))
     });

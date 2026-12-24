@@ -105,21 +105,21 @@ impl DamageSample {
             // Stored queries treat a linked part as its own complex target.
             let complex = target.filter(|_| victim.complex == StoredComplex::Itself);
             let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
-            let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
+            let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).float_value);
             input.elevation = super::elevation(&e);
             elevation = Some(e);
             if call.form == EEDamageForm::kDamageDirect {
                 let owner = world
                     .units()
                     .get_by_handle(unit)
-                    .and_then(|u| u.complex.mOwner)
+                    .and_then(|u| u.complex.owner)
                     .and_then(|id| world.units().key_of(id));
                 let fanatic = unit_of_in(world, owner).unwrap_or(source);
                 input.fanatic = i32::from(fanatic.cloak_timer != 0);
             }
         }
         let player =
-            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.mPlayer?)).map_or(0, |p| p.rts.mPlayerID);
+            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.player?)).map_or(0, |p| p.rts.player_id);
         Self { factor, elevation, ..Self::evaluate(input, victim.hit_points, player) }
     }
 
@@ -396,9 +396,9 @@ pub struct HitClass {
     radius: f32,
     ammo: i32,
     weapon: i32,
-    category: u32,
+    category: Option<EEUnitCategory>,
     friendly_factor: f32,
-    splash_category: u32,
+    splash_category: Option<EEUnitCategory>,
     dead_food_share: f32,
     shot_effect: bool,
 }
@@ -419,9 +419,10 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     let source = UnitView::from_world_handle(w, unit);
     let launcher =
         source.as_ref().and_then(|u| u.launcher_class_id()).and_then(|id| w.unit_classes().handle_at(id.index()));
-    let special = source
-        .as_ref()
-        .is_some_and(|u| u.class_in(w).is_some_and(|c| c.category() == 0x1f) && u.complex_fields().mIsSpecialAttack);
+    let special = source.as_ref().is_some_and(|u| {
+        u.class_in(w).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategorySpaceship)
+            && u.complex_fields().is_special_attack
+    });
     let (hit, splash) = hit_sources(
         class,
         launcher,
@@ -429,26 +430,26 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
-        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| c.links.mShotEffect.is_some()),
+        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| c.links.shot_effect.is_some()),
         ..Default::default()
     };
     if let Some(s) = ClassView::from_world_handle(w, splash) {
-        result.friendly_factor = s.unit_class().fields.mFriendlyDamageFactor;
-        result.splash_category = s.category() as u32;
+        result.friendly_factor = s.unit_class().fields.friendly_damage_factor;
+        result.splash_category = Some(s.category());
     }
     if let Some(k) = ClassView::from_world_handle(w, hit) {
         let fields = &k.unit_class().fields;
         let upgrade = source
             .as_ref()
             .and_then(|u| u.player_in(w))
-            .and_then(|p| *p.player().objects.upgrades.get(fields.mUnitType as usize)?);
+            .and_then(|p| *p.player().objects.upgrades.get(fields.unit_type as usize)?);
         (result.attack, result.radius) = match upgrade {
-            None => (fields.mAttack as f32, fields.mAreaEffect),
-            Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect)),
+            None => (fields.attack as f32, fields.area_effect),
+            Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.attack, s.fields.area_effect)),
         };
-        result.ammo = fields.mAmmoType;
-        result.weapon = fields.mWeapon;
-        result.category = k.category() as u32;
+        result.ammo = fields.ammo_type;
+        result.weapon = fields.weapon;
+        result.category = Some(k.category());
     }
     result
 }
@@ -539,17 +540,24 @@ fn show_immunity(
 #[derive(Clone, Copy)]
 pub(super) struct Hunt {
     victim: Option<UnitHandle>,
-    category: u32,
+    category: Option<EEUnitCategory>,
     share: f32,
     splash: bool,
 }
 impl Hunt {
-    fn remaining(self, before: i32, hp: i32, category: u32, resource: u32, amount: i32) -> Option<i32> {
-        if self.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+    fn remaining(
+        self,
+        before: i32,
+        hp: i32,
+        category: Option<EEUnitCategory>,
+        resource: u32,
+        amount: i32,
+    ) -> Option<i32> {
+        if self.category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
             || self.victim.is_none()
             || before == 0
             || hp != 0
-            || category != EEUnitCategory::kUnitCategoryLand as u32
+            || category != Some(EEUnitCategory::kUnitCategoryLand)
             || resource != EEResourceType::kResourceFood as u32
         {
             return None;
@@ -591,7 +599,7 @@ impl Hit {
         use super::store::unit_of_in;
         if unit_of_in(world, self.target).is_none_or(|u| u.hit_points <= 0) {
             if let Some(u) = source.and_then(|key| world.units_mut().get_mut(key)) {
-                u.complex.mExperience = u.complex.mExperience.wrapping_add(1);
+                u.complex.experience = u.complex.experience.wrapping_add(1);
             }
         }
         let Some(hunt) = hunt else { return };
@@ -602,7 +610,7 @@ impl Hit {
             hunt.remaining(self.before, victim.hit_points, victim.category, resource, victim.resource_amount)
         {
             if let Some(u) = world.units_mut().get_by_handle_mut(hunt.victim) {
-                u.unit.mResourceAmount = food;
+                u.unit.resource_amount = food;
             }
         }
     }
@@ -682,8 +690,8 @@ pub(crate) fn trample_in(
     let call = EeCombatDamageCall {
         form: EEDamageForm::kDamageTrample,
         attack,
-        ammo: class.map_or(0, |c| c.fields.mAmmoType),
-        weapon: class.map_or(0, |c| c.fields.mWeapon),
+        ammo: class.map_or(0, |c| c.fields.ammo_type),
+        weapon: class.map_or(0, |c| c.fields.weapon),
         ..Default::default()
     };
     let sample = DamageSample::read(world, class.map(crate::world::UnitClass::as_handle), [unit, target], &call);

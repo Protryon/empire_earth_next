@@ -26,14 +26,14 @@ struct Mock {
 impl Mock {
     fn add(&mut self, x: f32, y: f32, player: i32, unit_type: u32, sphere: f32) -> u64 {
         let class = EeUnitsUnitClassFields {
-            mUnitType: unit_type as _,
-            mInnerCollisionSphere: sphere,
-            mDomains: MOVEMENT_LAND,
+            unit_type: unit_type as _,
+            inner_collision_sphere: sphere,
+            domains: Domains::LAND,
             ..Default::default()
         };
         self.units.push(MockUnit {
             rts: Box::default(),
-            unit: Box::new(EeUnitsUnitFields { mHitPoints: 10, ..Default::default() }),
+            unit: Box::new(EeUnitsUnitFields { hit_points: 10, ..Default::default() }),
             class: Box::new(class),
             player: 100 + player as u64,
             player_id: player,
@@ -66,7 +66,7 @@ impl BuildingHost for Mock {
     }
     fn gate_unit(&mut self, obj: Option<crate::ids::UnitHandle>, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
         let unit = self.unit(obj, sim_world);
-        let member = self.set.contains(&unit.class_fields.unwrap().mUnitType);
+        let member = self.set.contains(&unit.class_fields.unwrap().unit_type);
         (unit, member)
     }
     fn position(&mut self, unit: Option<crate::ids::UnitHandle>) -> [f32; 3] {
@@ -88,7 +88,7 @@ fn grid(size: i32) -> (Box<crate::world::view_tests::FakeWorld>, World) {
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = size;
+    map.rts.size = size;
     map.terrain.create_flat_mesh(size / 2, size / 2);
     map.reserve_tiles((size * size) as usize);
     map.reset_grid((size * size) as usize);
@@ -99,7 +99,7 @@ fn grid(size: i32) -> (Box<crate::world::view_tests::FakeWorld>, World) {
         }
     }
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = Some(world.install_map(map));
+    header.rts.map = Some(world.install_map(map));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     (header, world)
 }
@@ -122,7 +122,7 @@ fn installed_buildings_face_their_planet_center_in_space() {
     use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
     let mut w = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 8;
+    map.rts.size = 8;
     map.terrain.create_flat_mesh(4, 4);
     map.terrain.set_is_space(4, 3, true);
     w.install_map(map);

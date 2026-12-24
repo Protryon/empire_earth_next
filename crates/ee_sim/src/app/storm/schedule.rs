@@ -31,13 +31,13 @@ impl Default for StormSchedule {
 impl From<&EeEnvironmentFields> for StormSchedule {
     fn from(fields: &EeEnvironmentFields) -> Self {
         Self {
-            state: fields.mState,
-            wind: fields.mWind,
-            target: fields.mWindTarget,
-            rate: fields.mWindRate,
-            next_step: fields.mNextStep,
-            max_storms: fields.mMaxStorms,
-            interval: fields.mInterval,
+            state: fields.state,
+            wind: fields.wind,
+            target: fields.wind_target,
+            rate: fields.wind_rate,
+            next_step: fields.next_step,
+            max_storms: fields.max_storms,
+            interval: fields.interval,
         }
     }
 }
@@ -78,11 +78,11 @@ impl StormSchedule {
 
     /// Mirror the sweep result without replacing manager configuration or visual fields.
     pub fn publish(&self, fields: &mut EeEnvironmentFields) {
-        fields.mState = self.state;
-        fields.mWind = self.wind;
-        fields.mWindTarget = self.target;
-        fields.mWindRate = self.rate;
-        fields.mNextStep = self.next_step;
+        fields.state = self.state;
+        fields.wind = self.wind;
+        fields.wind_target = self.target;
+        fields.wind_rate = self.rate;
+        fields.next_step = self.next_step;
     }
 }
 
@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn successful_rain_probe_precedes_wind_and_the_rounded_deadline_wraps() {
         let mut header = FakeWorld::default();
-        header.rts.mGameSpeed = 1.5;
+        header.rts.game_speed = 1.5;
         let mut world = crate::World::new();
         let _session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         world.restore_gameplay_seed(17);
@@ -117,17 +117,17 @@ mod tests {
     #[test]
     fn full_capacity_and_moving_wind_resume_without_random_draws() {
         let mut header = FakeWorld::default();
-        header.rts.mGameSpeed = 2.;
+        header.rts.game_speed = 2.;
         let mut world = crate::World::new();
         let _session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut fields = EeEnvironmentFields {
-            mState: 1,
-            mWind: 2.,
-            mWindTarget: 1.,
-            mWindRate: 0.25,
-            mMaxStorms: 1,
-            mInterval: 55,
-            mIsEnabled: true,
+            state: 1,
+            wind: 2.,
+            wind_target: 1.,
+            wind_rate: 0.25,
+            max_storms: 1,
+            interval: 55,
+            is_enabled: true,
             ..Default::default()
         };
         world.restore_gameplay_seed(17);
@@ -135,8 +135,8 @@ mod tests {
         assert!(schedule.finish_in(&world, 11, Some(1)));
         schedule.publish(&mut fields);
         assert_eq!(world.gameplay_seed(), 17);
-        assert_eq!((fields.mState, fields.mWind, fields.mNextStep), (1, 1.75, 121));
-        assert!(fields.mIsEnabled);
+        assert_eq!((fields.state, fields.wind, fields.next_step), (1, 1.75, 121));
+        assert!(fields.is_enabled);
         assert_eq!(StormSchedule::from(&fields), schedule);
     }
 }

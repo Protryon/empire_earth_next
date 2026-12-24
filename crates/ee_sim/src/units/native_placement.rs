@@ -22,7 +22,7 @@ impl NativeSetup {
                 let unit = unit.ok_or("missing native placement unit")?;
                 let linked = player_units::update_tile_in(world, unit, map);
                 let row = world.units().get_by_handle(unit).ok_or("stale native placement unit")?;
-                if !row.rts.mIsValid || row.rts.mTile.is_none() {
+                if !row.rts.is_valid || row.rts.tile.is_none() {
                     continue;
                 }
                 let class = world.class(base.class).ok_or("unknown native placement class")?.as_handle();

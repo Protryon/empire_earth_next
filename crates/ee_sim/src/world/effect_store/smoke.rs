@@ -14,11 +14,11 @@ pub const DEAD: i32 = 0x1773;
 /// `EEE3DSmokeGenerator`'s state (and the destruction smoke's radius, kind 0x1e).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Smoke {
-    /// `mTime`: milliseconds alive (saved)
+    /// `time`: milliseconds alive (saved)
     pub time: f32,
     /// `mSinceEmit`: milliseconds since the last puff (saved)
     pub since_emit: f32,
-    /// `mRadius` (kind 0x1e only): half the unit class's scale (saved)
+    /// `radius` (kind 0x1e only): half the unit class's scale (saved)
     pub radius: f32,
 }
 
@@ -32,12 +32,12 @@ pub struct SmokeTick {
     pub has_unit: bool,
     /// the unit's position (its physical model's location)
     pub unit_position: Ge3DPoint,
-    /// the unit's command type (`GetCommandType()`; the damage smoke's: its command's `mType`, 0 without one)
+    /// the unit's command type (`GetCommandType()`; the damage smoke's: its command's `kind`, 0 without one)
     pub unit_command: i32,
     /// the unit's hit points and its stats' maximum (the damage smoke)
     pub hit_points: i32,
     pub max_hit_points: i32,
-    /// the graphic effect's `mDuration`, `mTime1`, `mTime2`, `GetParam1()`, `GetParam2()`
+    /// the graphic effect's `duration`, `time1`, `time2`, `GetParam1()`, `GetParam2()`
     pub duration: u32,
     pub time1: u32,
     pub time2: i32,
@@ -49,8 +49,8 @@ pub struct SmokeTick {
     pub tag_point_count: u32,
 }
 
-/// The destruction smoke's set-up reads: the graphic effect's `mParam2` (the speed), `GetParam1()` and
-/// `mIntParam1`.
+/// The destruction smoke's set-up reads: the graphic effect's `param2` (the speed), `GetParam1()` and
+/// `int_param1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SmokeSetUp {
     pub param1: f32,

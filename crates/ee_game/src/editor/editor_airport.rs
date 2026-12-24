@@ -10,13 +10,13 @@ use crate::gamecpp::records::{with_unit_in, with_unit_mut_in};
 /// `z`, or the height of the last piece.
 pub(super) fn align_airport(airport: Option<UnitHandle>, mut z: f32, world: &mut World) -> f32 {
     let turn = |unit: Option<UnitHandle>, facing: u32, world: &mut World| {
-        with_unit_mut_in(unit, |unit| unit.complex.mFacing = facing, world);
+        with_unit_mut_in(unit, |unit| unit.complex.facing = facing, world);
     };
     let (tile, mut next) =
-        with_unit_in(airport, |unit| ([unit.rts.mTileX, unit.rts.mTileY], unit.complex.mNextPart), world);
+        with_unit_in(airport, |unit| ([unit.rts.tile_x, unit.rts.tile_y], unit.complex.next_part), world);
     let facing = ee_sim::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]) as u32;
     turn(airport, facing, world);
-    let mesh = world.rts_record.mMap;
+    let mesh = world.rts_record.map;
     while let Some(part) = next {
         let part = world.units().key_of(part);
         if part.is_none() {
@@ -24,7 +24,7 @@ pub(super) fn align_airport(airport: Option<UnitHandle>, mut z: f32, world: &mut
         }
         turn(part, facing, world);
         LevelSite::Placed(part).level(world, mesh, &mut z);
-        next = with_unit_in(part, |unit| unit.complex.mNextPart, world);
+        next = with_unit_in(part, |unit| unit.complex.next_part, world);
     }
     z
 }
@@ -41,7 +41,7 @@ mod tests {
     fn world() -> (World, MapHandle) {
         let mut world = World::new();
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 32;
+        map.rts.size = 32;
         map.terrain.create_flat_mesh(16, 16);
         map.reserve_tiles(32 * 32);
         map.reset_grid(32 * 32);
@@ -60,15 +60,15 @@ mod tests {
         let map = world.install_map(map);
         for kind in [kUnitTypeAirport, kUnitTypeAirportRunway] {
             let mut class = UnitClass::new();
-            class.fields.mUnitType = kind as u32;
-            class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
-            class.fields.mTileSize = 2;
+            class.fields.unit_type = kind as u32;
+            class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+            class.fields.tile_size = 2;
             world.unit_classes_mut().insert(ClassId::new(kind as u16), class);
         }
-        let rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), ..Default::default() };
+        let rts = ee_sim::records::EeRtsWorldFields { map: Some(map), ..Default::default() };
         let standalone = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
         GameSession::publish(&mut world, standalone);
-        world.rts_record.mMap = Some(map);
+        world.rts_record.map = Some(map);
         (world, map)
     }
 
@@ -78,11 +78,11 @@ mod tests {
         let mut units = [10, 8, 6, 4].map(|y| {
             let kind = if y == 4 { kUnitTypeAirport } else { kUnitTypeAirportRunway };
             let mut unit = Box::new(Unit::new(true));
-            unit.unit.mUnitClass = Some(ClassId::new(kind as u16));
-            (unit.rts.mTileX, unit.rts.mTileY) = (13, y);
-            unit.complex.mFacing = 3;
-            unit.complex.mNextPart = next;
-            let (id, unit) = world.units_mut().insert_unit(unit, false);
+            unit.unit.unit_class = Some(ClassId::new(kind as u16));
+            (unit.rts.tile_x, unit.rts.tile_y) = (13, y);
+            unit.complex.facing = 3;
+            unit.complex.next_part = next;
+            let (id, unit) = world.units_mut().insert(unit, false);
             next = Some(id);
             unit
         });
@@ -100,7 +100,7 @@ mod tests {
         }
         let z = align_airport(Some(units[0]), 9., &mut world);
         for unit in units {
-            assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mFacing, 0);
+            assert_eq!(world.units().get_by_handle(unit).unwrap().complex.facing, 0);
         }
         // the last piece's height, a little above the ground
         assert_eq!(z, 0.25 + 0.01);
@@ -119,10 +119,10 @@ mod tests {
     fn an_airport_without_a_runway_only_turns_and_keeps_the_height() {
         let (mut world, map) = world();
         let [first, ..] = airport(&mut world);
-        world.units_mut().get_by_handle_mut(first).unwrap().complex.mNextPart = None;
+        world.units_mut().get_by_handle_mut(first).unwrap().complex.next_part = None;
         world.map_mut().unwrap().terrain.set_z(14, 7, 0.75);
         assert_eq!(align_airport(Some(first), 9., &mut world), 9.);
-        assert_eq!(world.units().get_by_handle(first).unwrap().complex.mFacing, 0);
+        assert_eq!(world.units().get_by_handle(first).unwrap().complex.facing, 0);
         assert_eq!(world.map_by_handle(map).unwrap().tile(13, 6).unwrap().height(), 1.);
     }
 }

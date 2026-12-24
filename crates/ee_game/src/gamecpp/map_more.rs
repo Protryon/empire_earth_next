@@ -2,7 +2,7 @@
 //! Nearby sight and its TSGT and MAPS captures live in ee_sim.
 
 use ee_base::fs::field_io::FileFieldIo;
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
@@ -11,25 +11,19 @@ use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, 
 
 use ee_sim::world::map_fields::EeUnitsRtsMapFields;
 
+use crate::app::map_capture::MapEdit;
+
 use super::map::{
     edit, map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile, map_set_terrain_type,
     screen_line,
 };
 
-/// The MAPC kinds (tools/sim_capture.py reads them as numbers).
-const MX_MAPC_UPDATE_CLIFFS: u32 = 1;
-const MX_MAPC_REMOVE_FLAT_CLIFFS: u32 = 2;
-const MX_MAPC_PAINT_TERRAIN: u32 = 3;
-const MX_MAPC_PAINT_TERRAIN_RECT: u32 = 4;
-const MX_MAPC_UPDATE_WATER: u32 = 6;
-const MX_MAPC_CREATE_MAP: u32 = 7;
-const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
 // ---- the MAPC scope (was ee/EEAppCapture.h's EEAppMapScope: Enter at its start, Leave at its end)
 
 /// An edit between its scope's hooks: the kind, its six arguments and the tile rectangle the hash reads.
 fn scoped(
     m: MapHandle,
-    kind: u32,
+    kind: MapEdit,
     args: [i32; 6],
     rect: [i32; 4],
     edit: impl FnOnce(&mut ee_sim::World),
@@ -49,7 +43,7 @@ fn update_water(owner: &crate::sim_world::WorldCell, map: MapHandle, x: i32, y: 
     let a = [x, y, 0, 0, 0, 0];
     scoped(
         map,
-        MX_MAPC_UPDATE_WATER,
+        MapEdit::UpdateWater,
         a,
         [x - 1, x, y - 1, y],
         |sim_world| edit(owner, map, |h, d| terrain::update_water(h, d, x, y), sim_world),
@@ -66,7 +60,7 @@ fn create_map(
 ) {
     scoped(
         map,
-        MX_MAPC_CREATE_MAP,
+        MapEdit::CreateMap,
         [width, height, players as i32, 0, 0, 0],
         [1, 0, 0, 0],
         |sim_world| map_create_map(owner, map, width, height, players, sim_world),
@@ -87,7 +81,7 @@ pub fn paint_rect(
     let a = [left, right, top, bottom, terrain, cliff];
     scoped(
         map,
-        MX_MAPC_PAINT_TERRAIN_RECT,
+        MapEdit::PaintTerrainRect,
         a,
         [left, right, bottom, top],
         |sim_world| {
@@ -113,7 +107,7 @@ pub fn paint(
     let a = [x, y, terrain, 0, 0, 0];
     scoped(
         map,
-        MX_MAPC_PAINT_TERRAIN,
+        MapEdit::PaintTerrain,
         a,
         [x - 1, x, y - 1, y],
         |sim_world| edit(owner, map, |h, d| terrain::paint_terrain(h, d, x, y, terrain), sim_world),
@@ -131,7 +125,7 @@ pub fn update_cliffs(
     let a = [left, right, bottom, top, 0, 0];
     scoped(
         map,
-        MX_MAPC_UPDATE_CLIFFS,
+        MapEdit::UpdateCliffs,
         a,
         [left - 1, right, bottom - 1, top],
         |sim_world| edit(owner, map, |h, d| terrain::update_cliffs(h, d, left, right, bottom, top), sim_world),
@@ -150,7 +144,7 @@ pub fn remove_flat_cliffs(
     let a = [l, r, b, t, 0, 0];
     scoped(
         map,
-        MX_MAPC_REMOVE_FLAT_CLIFFS,
+        MapEdit::RemoveFlatCliffs,
         a,
         [l - 1, r, b - 1, t],
         |sim_world| edit(owner, map, |h, d| terrain::remove_flat_cliffs(h, d, left, right, bottom, top), sim_world),
@@ -184,12 +178,12 @@ pub fn set_cliff_texture(
     let cliff = cliff_or_first(cliff, cliff_valid, super::db_media::first_cliff_terrain);
     scoped(
         map,
-        MX_MAPC_SET_CLIFF_TEXTURE,
+        MapEdit::SetCliffTexture,
         [cliff, 0, 0, 0, 0, 0],
         [1, 0, 0, 0],
         |sim_world| {
-            super::global_objects::edit_map(map, |m| m.fields.mU19565C = cliff as u32, sim_world);
-            let size = super::map::rts(map, sim_world).mSize;
+            super::global_objects::edit_map(map, |m| m.fields.u19565c = cliff as u32, sim_world);
+            let size = super::map::rts(map, sim_world).size;
             update_cliffs(owner, map, [0, size, 0, size], sim_world);
         },
         sim_world,
@@ -217,11 +211,11 @@ fn alloc_map_base(
     // The empty constructor sets the default before Initialize resets it.
     // The grid constructor installs its explicit terrain after Initialize.
     if terrain.is_none() {
-        map.fields.mU195650 = super::db_media::default_terrain() as u32;
+        map.fields.u195650 = super::db_media::default_terrain() as u32;
     }
     map_initialize(&mut map, &mut render);
     if let Some(terrain) = terrain {
-        map.fields.mU195650 = terrain as u32;
+        map.fields.u195650 = terrain as u32;
     }
     let (handle, session) = {
         let w = &mut *sim_world;
@@ -245,7 +239,7 @@ pub fn map_new(
 ) -> (MapHandle, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let (map, session) = alloc_map_base(owner, Some(terrain), sim_world);
     create_map(owner, map, grid, sim_world);
-    sim_world.map_by_handle_mut(map).expect("newly installed map").fields.mU19565C =
+    sim_world.map_by_handle_mut(map).expect("newly installed map").fields.u19565c =
         super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
@@ -381,30 +375,30 @@ pub(crate) fn raise(
         raise,
     );
     let fields = &mut world.map_by_handle_mut(map).expect("terrain edit on installed map").rts;
-    fields.mL195600 = counters.mL195600;
-    fields.mL195604 = counters.mL195604;
+    fields.l195600 = counters.l195600;
+    fields.l195604 = counters.l195604;
 }
 
 // ---- Load and Save (ee_units map_save.rs over the records and the operations below)
 
 /// The map and terrain tables used during one load or save.
-struct MapTransfer {
+struct MapTransfer<'f> {
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
-    file: FileHandle,
+    file: &'f mut GameFile,
     major: u32,
     minor: u32,
     default: Option<super::db_media::TerrainIndex>,
     terrain: Option<super::db_media::TerrainIndex>,
 }
 
-fn context(
+fn context<'f>(
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
-    file: FileHandle,
+    file: &'f mut GameFile,
     major: u32,
     minor: u32,
-) -> MapTransfer {
+) -> MapTransfer<'f> {
     MapTransfer { owner, map, file, major, minor, default: None, terrain: None }
 }
 
@@ -412,7 +406,7 @@ fn context(
 pub fn load(
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
-    file: FileHandle,
+    file: &mut GameFile,
     major: u32,
     minor: u32,
     sim_world: &mut ee_sim::World,
@@ -425,7 +419,7 @@ pub fn load(
 pub fn save(
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
-    file: FileHandle,
+    file: &mut GameFile,
     major: u32,
     minor: u32,
     sim_world: &ee_sim::World,
@@ -434,12 +428,12 @@ pub fn save(
     ee_units_map_save(&mut c, sim_world)
 }
 
-impl ee_sim::units::save_prim::SaveIo for MapTransfer {
+impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
-        ee_sim::units::player_save::SaveCtx::of(self.file).transfer(field)
+        ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
 }
-impl MapIo for MapTransfer {
+impl MapIo for MapTransfer<'_> {
     fn records(&self, sim_world: &ee_sim::World) -> MapRecords {
         {
             let world = sim_world;
@@ -472,10 +466,14 @@ impl MapIo for MapTransfer {
     }
     fn load_mesh(&mut self, sim_world: &mut ee_sim::World) -> ee_base::fs::Result<()> {
         let valid = self.owner.terrain_views.read(self.map).valid_texture_sets();
-        super::global_objects::edit_map(self.map, |m| m.terrain.load(&mut FileFieldIo(self.file), &valid), sim_world)
+        super::global_objects::edit_map(
+            self.map,
+            |m| m.terrain.load(&mut FileFieldIo(&mut *self.file), &valid),
+            sim_world,
+        )
     }
     fn save_mesh(&mut self, sim_world: &ee_sim::World) -> ee_base::fs::Result<()> {
-        crate::rts::map::read_terrain(self.map, |t| t.save(&mut FileFieldIo(self.file)), sim_world)
+        crate::rts::map::read_terrain(self.map, |t| t.save(&mut FileFieldIo(&mut *self.file)), sim_world)
     }
     fn choose_default(&mut self, saved: bool, sim_world: &mut ee_sim::World) {
         self.default = super::map::pick_default_terrain(self.map, saved, sim_world);
@@ -526,8 +524,8 @@ mod tests {
     #[test]
     fn map_transfers_start_without_a_prior_terrain_selection() {
         let map = MapHandle::from_raw(3).unwrap();
-        let file = super::super::persistent::MemFile::new(64, 1);
-        let c = context(crate::sim_world::cell(), map, file.handle(), 0, 239);
+        let mut file = super::super::persistent::MemFile::new(64, 1);
+        let c = context(crate::sim_world::cell(), map, file.file(), 0, 239);
         assert_eq!((c.map, c.major, c.minor), (map, 0, 239));
         assert!(c.default.is_none() && c.terrain.is_none());
     }

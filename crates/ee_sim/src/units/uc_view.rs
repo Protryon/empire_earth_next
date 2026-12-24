@@ -23,7 +23,7 @@ impl ClassEffect {
     }
 
     pub(super) fn detailed(&self) -> bool {
-        self.fields().mDetailLevel as u32 <= self.catalog.detail()
+        self.fields().detail_level as u32 <= self.catalog.detail()
     }
 }
 
@@ -37,6 +37,6 @@ pub(crate) fn player_atc(
     player: Option<crate::ids::PlayerHandle>,
     kind: i64,
 ) -> Option<crate::ids::AtcId> {
-    let atc = world.player_by_handle(player)?.objects.mAirTraffic;
+    let atc = world.player_by_handle(player)?.objects.air_traffic;
     usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
 }

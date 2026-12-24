@@ -510,7 +510,7 @@ impl ModelCache {
         self.nodes().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
     }
 
-    /// `mReferenceCount` (0 for a stale handle).
+    /// `reference_count` (0 for a stale handle).
     pub fn references(&self, h: ModelHandle) -> u32 {
         self.nodes().get(h).map_or(0, |n| n.references)
     }

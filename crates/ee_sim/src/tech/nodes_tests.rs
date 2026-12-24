@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use std::collections::{BTreeMap, VecDeque};
 
 /// A node's two records copied out of the world's tech store; changes are written back when it drops.
@@ -26,14 +27,14 @@ impl Drop for RecMut {
 fn make(id: i32, prerequisites: [i32; 4], epoch: bool) -> TechNodeId {
     let mut f = node_fields_new();
     let d = EeTechNodeDataFields {
-        mID: id,
-        mPrerequisite1: prerequisites[0],
-        mPrerequisite2: prerequisites[1],
-        mPrerequisite3: prerequisites[2],
-        mPrerequisite4: prerequisites[3],
+        id,
+        prerequisite1: prerequisites[0],
+        prerequisite2: prerequisites[1],
+        prerequisite3: prerequisites[2],
+        prerequisite4: prerequisites[3],
         ..Default::default()
     };
-    f.mPrerequisiteFlags = tree::initial_prerequisite_flags(&prerequisites);
+    f.prerequisite_flags = tree::initial_prerequisite_flags(&prerequisites);
     store::test_node(f, Some(d), epoch)
 }
 
@@ -62,8 +63,8 @@ impl World {
     pub(in crate::tech) fn new(nodes: &[(i32, i32, [i32; 4])]) -> World {
         let tree = store::new_tree();
         store::with_tree_mut(tree, |tf| {
-            tf.mEndEpoch = 2;
-            tf.mEpochsBeforeWonders = 1;
+            tf.end_epoch = 2;
+            tf.epochs_before_wonders = 1;
         });
         store::with_mut(|s| s.epochs.count = 3);
         let mut w = World {
@@ -87,9 +88,9 @@ impl World {
         for e in 0..3 {
             let p = make(e, [0; 4], true);
             store::with_mut(|s| {
-                s.fields_mut(p).mEpoch = e;
-                s.fields_mut(p).mRequiredSOL = 1;
-                s.node_data_mut(p).unwrap().fields.mResearchedEvent = 100 + e;
+                s.fields_mut(p).epoch = e;
+                s.fields_mut(p).required_sol = 1;
+                s.node_data_mut(p).unwrap().fields.researched_event = 100 + e;
             });
             w.epochs.push(p);
         }
@@ -97,10 +98,10 @@ impl World {
             let p = make(id, prerequisites, false);
             let e = w.epochs[epoch as usize];
             store::with_mut(|s| {
-                s.fields_mut(p).mEpoch = epoch;
+                s.fields_mut(p).epoch = epoch;
                 let d = &mut s.node_data_mut(p).unwrap().fields;
-                d.mResearchedEvent = id + 5;
-                d.mObsoleteEvent = id + 6;
+                d.researched_event = id + 5;
+                d.obsolete_event = id + 6;
                 s.lists_mut(e).unwrap().nodes.insert(id, p);
             });
             w.nodes[epoch as usize].insert(id, p);
@@ -142,7 +143,7 @@ impl World {
         store::with_tree_mut(self.tree, f)
     }
     fn saved_copy(&self) -> EeTechTreeSaved {
-        self.with_tree(|t| t.mSaved.as_deref().cloned().unwrap_or_default())
+        self.with_tree(|t| t.saved.as_deref().cloned().unwrap_or_default())
     }
     fn epoch_index(&self, n: TechNodeId) -> Option<usize> {
         self.epochs.iter().position(|&e| e == n)
@@ -158,8 +159,8 @@ impl TreeRecords for World {
     }
     fn verify_failed(&mut self, line: i32, sim_world: &mut crate::World) {
         if let Some(node) = self.grant_after_verify.take() {
-            self.with_tree_mut(|tree| tree.mStartEpoch = 2);
-            self.update_node(node, |f| f.mIsResearched = true, sim_world);
+            self.with_tree_mut(|tree| tree.start_epoch = 2);
+            self.update_node(node, |f| f.is_researched = true, sim_world);
         }
         self.log.push(format!("verify {line}"))
     }
@@ -275,18 +276,18 @@ impl TechHost for World {
             NodeNotice::Event { event, id, .. } => (event, id),
         };
         if let Some(next) = self.obsolete_on_trigger.take() {
-            self.with_tree_mut(|t| t.mCurrentEpoch = 0);
-            self.update_node(next, |f| f.mObsoleteEpoch = 0, sim_world);
+            self.with_tree_mut(|t| t.current_epoch = 0);
+            self.update_node(next, |f| f.obsolete_epoch = 0, sim_world);
         }
         if let Some(next) = self.grant_on_research.take() {
-            self.write_store(|s| s.node_data_mut(next).unwrap().fields.mResearchedWithEpoch = true, sim_world);
+            self.write_store(|s| s.node_data_mut(next).unwrap().fields.researched_with_epoch = true, sim_world);
         }
         if let Some((node, delay)) = self.delay_on_trigger.take() {
             self.update_node(
                 node,
                 |fields| {
-                    assert!(fields.mIsResearched);
-                    fields.mResearchDelay = delay;
+                    assert!(fields.is_researched);
+                    fields.research_delay = delay;
                 },
                 sim_world,
             );
@@ -308,7 +309,7 @@ impl TechHost for World {
         self.refresh(if node.is_some() { TechRefresh::Group } else { TechRefresh::CurrentEpoch }, sim_world);
         self.log.push(format!("researched {id}"));
         if let Some(node) = node {
-            self.update_node(node, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay), sim_world);
+            self.update_node(node, |f| f.research_delay = tree::research_delay_after(f.research_delay), sim_world);
         }
     }
     fn finish_obsolete(&mut self, sim_world: &mut crate::World) {
@@ -320,8 +321,8 @@ impl TechFile for World {
         self.reads += 1;
         if self.replace_on_range_read {
             match self.reads {
-                4 => self.with_tree_mut(|t| t.mStartEpoch = 27),
-                6 => self.rec(1, sim_world).f.mCurrentSOL = 33,
+                4 => self.with_tree_mut(|t| t.start_epoch = 27),
+                6 => self.rec(1, sim_world).f.current_sol = 33,
                 _ => {}
             }
         }
@@ -342,7 +343,7 @@ impl TechFile for World {
         self.file.push_back(value);
         if let (3, Some(id)) = (self.file.len(), self.unresearch_after_count) {
             self.unresearch_after_count = None;
-            self.rec(id, sim_world).f.mIsResearched = false;
+            self.rec(id, sim_world).f.is_researched = false;
         }
         0
     }
@@ -354,8 +355,8 @@ impl TechFile for World {
 /// epoch 1.
 fn game(sim_world: &crate::World) -> World {
     let mut w = World::new(&[(0, 1000, [0; 4]), (0, 1001, [1000, 0, 0, 0]), (1, 2000, [0; 4])]);
-    w.rec(1000, sim_world).d.mAvailableWithEpoch = true;
-    w.rec(1001, sim_world).d.mCountsTowardEpoch = true;
+    w.rec(1000, sim_world).d.available_with_epoch = true;
+    w.rec(1001, sim_world).d.counts_toward_epoch = true;
     w
 }
 
@@ -371,13 +372,13 @@ fn the_start_unlocks_and_researches_the_first_epoch() {
     assert_eq!(w.log[2], "events false");
     assert!(w.log.last().unwrap() == "events true");
     let e0 = w.rec(0, sim_world);
-    assert!(e0.f.mIsAvailable && e0.f.mIsResearched && e0.f.mCurrentSOL == 1);
-    assert!(w.rec(1000, sim_world).f.mIsAvailable);
-    assert_eq!(w.rec(1000, sim_world).f.mPrerequisiteFlags, tree::PREREQUISITE_ALL);
+    assert!(e0.f.is_available && e0.f.is_researched && e0.f.current_sol == 1);
+    assert!(w.rec(1000, sim_world).f.is_available);
+    assert_eq!(w.rec(1000, sim_world).f.prerequisite_flags, tree::PREREQUISITE_ALL);
     // 1001 has the epoch, waits for 1000
-    assert!(!w.rec(1001, sim_world).f.mIsAvailable);
-    assert_eq!(w.rec(1001, sim_world).f.mPrerequisiteFlags, 0x1d);
-    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 0);
+    assert!(!w.rec(1001, sim_world).f.is_available);
+    assert_eq!(w.rec(1001, sim_world).f.prerequisite_flags, 0x1d);
+    assert_eq!(w.with_tree(|t| t.current_epoch), 0);
     assert!(w.log.contains(&"trigger 100 0".to_string()));
     assert!(w.log.contains(&"researched 0".to_string()));
     // the unlock's walk: its steps (1000 made available, 1001 given the epoch), then the record
@@ -392,30 +393,30 @@ fn research_counts_toward_the_next_epoch() {
     let mut w = game(sim_world);
     let t = w.t();
     tree_set_epoch_range(&mut w, t, 0, 2, sim_world);
-    w.rec(1, sim_world).f.mIsCountingSOL = true;
+    w.rec(1, sim_world).f.is_counting_sol = true;
     w.log.clear();
     tree_research(&mut w, t, 1000, None, sim_world);
-    assert!(w.rec(1000, sim_world).f.mIsResearched);
+    assert!(w.rec(1000, sim_world).f.is_researched);
     assert_eq!(w.log, vec!["research 1000", "trigger 1005 1000", "ui 0", "researched 1000"]);
     // not available yet: refused, nothing counted
     w.log.clear();
     tree_research(&mut w, t, 1001, None, sim_world);
     assert_eq!(w.log, vec!["research 1001"]);
     tree_set_prerequisite(&mut w, 1001, 1000, sim_world);
-    assert!(w.rec(1001, sim_world).f.mIsAvailable);
+    assert!(w.rec(1001, sim_world).f.is_available);
     assert!(w.log.contains(&format!("trigger {} 1001", EVENT_HOOK_TECH_RESEARCHED)));
     assert!(w.log.contains(&"research count".to_string()));
     w.log.clear();
     tree_research(&mut w, t, 1001, None, sim_world);
-    assert_eq!(w.rec(1, sim_world).f.mCurrentSOL, 1);
-    assert!(w.rec(1, sim_world).f.mIsAvailable);
+    assert_eq!(w.rec(1, sim_world).f.current_sol, 1);
+    assert!(w.rec(1, sim_world).f.is_available);
     assert!(w.log.contains(&format!("trigger {} 1", EVENT_HOOK_EPOCH_AVAILABLE)));
     // the epoch's research: the statistics series, the tree's epoch
     w.log.clear();
     tree_research(&mut w, t, 1, None, sim_world);
-    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 1);
+    assert_eq!(w.with_tree(|t| t.current_epoch), 1);
     assert!(w.log.contains(&"epoch count".to_string()));
-    assert_eq!(w.rec(2000, sim_world).f.mPrerequisiteFlags, 0x1f);
+    assert_eq!(w.rec(2000, sim_world).f.prerequisite_flags, 0x1f);
     // a refused id outside every epoch: nothing at all
     w.log.clear();
     tree_research(&mut w, t, 9999, None, sim_world);
@@ -428,15 +429,15 @@ fn availability_and_obsolescence_by_kind() {
     let mut w = game(sim_world);
     let t = w.t();
     let n = w.epochs[0];
-    w.rec(0, sim_world).f.mIsAvailable = true;
+    w.rec(0, sim_world).f.is_available = true;
     assert!(store::with(|s, _| available_in(s, t, n, s.epochs.count)));
-    w.rec(0, sim_world).f.mObsoleteEpoch = -5;
+    w.rec(0, sim_world).f.obsolete_epoch = -5;
     // an epoch's obsolescence is its flag alone
     assert!(!store::with(|s, _| obsolete_in(s, t, n, s.epochs.count)));
     let n = w.nodes[0][&1000];
-    w.rec(1000, sim_world).f.mObsoleteEpoch = -1;
+    w.rec(1000, sim_world).f.obsolete_epoch = -1;
     assert!(store::with(|s, _| obsolete_in(s, t, n, s.epochs.count)));
-    w.rec(1000, sim_world).f.mIsAvailable = true;
+    w.rec(1000, sim_world).f.is_available = true;
     assert!(!store::with(|s, _| available_in(s, t, n, s.epochs.count)));
 }
 
@@ -446,21 +447,21 @@ fn epoch_walk_batches_skips_but_resamples_members_after_an_obsolete_event() {
     let mut w = World::new(&[(0, 1000, [0; 4]), (0, 1001, [0; 4]), (0, 1002, [0; 4]), (0, 1003, [0; 4])]);
     let tree = w.t();
     let epoch = w.epochs[0];
-    w.with_tree_mut(|t| t.mCurrentEpoch = 1);
+    w.with_tree_mut(|t| t.current_epoch = 1);
     w.store_reads.set(0);
     epoch_obsolete_outdated(&mut w, tree, epoch, sim_world);
     // One read for the four members and one for the fixture's final walk record.
     assert_eq!(w.store_reads.get(), 2);
     assert_eq!(w.logged("step"), ["step 1000 0", "step 1001 0", "step 1002 0", "step 1003 0"]);
     w.log.clear();
-    w.rec(1001, sim_world).f.mObsoleteEpoch = 0;
+    w.rec(1001, sim_world).f.obsolete_epoch = 0;
     w.obsolete_on_trigger = Some(w.find(1003));
     epoch_obsolete_outdated(&mut w, tree, epoch, sim_world);
     assert_eq!(w.logged("step"), ["step 1000 0", "step 1001 1", "step 1002 0", "step 1003 1"]);
     assert_eq!(w.logged("trigger"), ["trigger 1007 1001", "trigger 1009 1003"]);
     assert_eq!(w.log.last().unwrap(), "walk 3 1 0 0 1 0");
-    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 0);
-    assert!(w.rec(1003, sim_world).f.mIsObsolete);
+    assert_eq!(w.with_tree(|t| t.current_epoch), 0);
+    assert!(w.rec(1003, sim_world).f.is_obsolete);
 }
 
 #[test]
@@ -469,7 +470,7 @@ fn an_obsolete_node_fires_its_event_once() {
     let mut w = game(sim_world);
     let t = w.t();
     tree_make_obsolete(&mut w, t, 1001, sim_world);
-    assert!(w.rec(1001, sim_world).f.mIsObsolete);
+    assert!(w.rec(1001, sim_world).f.is_obsolete);
     assert!(w.log.contains(&"walk 5 1 0 1 1 1001".to_string()));
     assert_eq!(w.log.last().unwrap(), "walk 4 1001 0 1 1 0");
     // again: already obsolete, nothing fires
@@ -480,26 +481,26 @@ fn an_obsolete_node_fires_its_event_once() {
     // the epoch itself while ahead: its obsolete event; once reached: nothing
     w.log.clear();
     tree_make_obsolete(&mut w, t, 2, sim_world);
-    assert!(w.rec(2, sim_world).f.mIsObsolete);
+    assert!(w.rec(2, sim_world).f.is_obsolete);
     assert_eq!(w.log[1], "trigger 0 2");
-    w.with_tree_mut(|t| t.mCurrentEpoch = 1);
+    w.with_tree_mut(|t| t.current_epoch = 1);
     w.log.clear();
     tree_make_obsolete(&mut w, t, 1, sim_world);
     assert_eq!(w.log, vec!["begin", "walk 4 1 0 3 1 1"]);
     // outdated nodes of the epochs up to the current one
-    w.rec(2000, sim_world).f.mObsoleteEpoch = 0;
+    w.rec(2000, sim_world).f.obsolete_epoch = 0;
     tree_obsolete_outdated(&mut w, t, sim_world);
-    assert!(w.rec(2000, sim_world).f.mIsObsolete);
+    assert!(w.rec(2000, sim_world).f.is_obsolete);
 }
 
 #[test]
 fn restoring_editor_flags_and_counters_respects_duplicates_and_missing_epochs() {
     let sim_world = &mut crate::World::new();
     let mut w = game(sim_world);
-    w.rec(1000, sim_world).d.mObsoletedByDefault = true;
-    w.rec(1000, sim_world).f.mScenEditorObsoleted = true;
+    w.rec(1000, sim_world).d.obsoleted_by_default = true;
+    w.rec(1000, sim_world).f.scen_editor_obsoleted = true;
     w.with_tree_mut(|tree| {
-        tree.mSaved = Some(Box::new(EeTechTreeSaved {
+        tree.saved = Some(Box::new(EeTechTreeSaved {
             editor_obsoleted: vec![2000, 9999],
             sols: vec![(-1, 42), (1, 5), (3, 42), (1, 9), (2, 7)],
             ..Default::default()
@@ -507,12 +508,12 @@ fn restoring_editor_flags_and_counters_respects_duplicates_and_missing_epochs() 
     });
     let t = w.t();
     w.write_store(|s| s.restore_editor_flags(t.0), sim_world);
-    assert!(!w.rec(1000, sim_world).f.mScenEditorObsoleted);
-    assert!(w.rec(2000, sim_world).f.mScenEditorObsoleted);
+    assert!(!w.rec(1000, sim_world).f.scen_editor_obsoleted);
+    assert!(w.rec(2000, sim_world).f.scen_editor_obsoleted);
     assert_eq!(w.write_store(|s| s.restore_counters(t.0), sim_world), 3);
-    assert_eq!(w.rec(0, sim_world).f.mCurrentSOL, 0);
-    assert_eq!(w.rec(1, sim_world).f.mCurrentSOL, 9);
-    assert_eq!(w.rec(2, sim_world).f.mCurrentSOL, 7);
+    assert_eq!(w.rec(0, sim_world).f.current_sol, 0);
+    assert_eq!(w.rec(1, sim_world).f.current_sol, 9);
+    assert_eq!(w.rec(2, sim_world).f.current_sol, 7);
     assert!(w.log.is_empty());
 }
 
@@ -524,9 +525,9 @@ fn cyclic_editor_prerequisites_are_visited_once_per_change() {
     let second = host.find(1001);
     for value in [true, false] {
         node_set_editor_obsoleted(&mut host, first, value, true, sim_world);
-        assert_eq!(host.node_fields(first, sim_world).mScenEditorObsoleted, value);
-        assert_eq!(host.node_fields(second, sim_world).mScenEditorObsoleted, value);
-        assert!(!host.node_fields(host.find(2000), sim_world).mScenEditorObsoleted);
+        assert_eq!(host.node_fields(first, sim_world).scen_editor_obsoleted, value);
+        assert_eq!(host.node_fields(second, sim_world).scen_editor_obsoleted, value);
+        assert!(!host.node_fields(host.find(2000), sim_world).scen_editor_obsoleted);
     }
 }
 
@@ -538,17 +539,17 @@ fn the_editor_flag_recurses_both_ways() {
     let a = w.nodes[0][&1000];
     node_set_editor_obsoleted(&mut w, a, true, true, sim_world);
     assert!(
-        w.rec(1000, sim_world).f.mScenEditorObsoleted
-            && w.rec(1001, sim_world).f.mScenEditorObsoleted
-            && w.rec(1002, sim_world).f.mScenEditorObsoleted
+        w.rec(1000, sim_world).f.scen_editor_obsoleted
+            && w.rec(1001, sim_world).f.scen_editor_obsoleted
+            && w.rec(1002, sim_world).f.scen_editor_obsoleted
     );
-    assert!(!w.rec(2000, sim_world).f.mScenEditorObsoleted);
+    assert!(!w.rec(2000, sim_world).f.scen_editor_obsoleted);
     let c = w.nodes[0][&1002];
     node_set_editor_obsoleted(&mut w, c, false, true, sim_world);
-    assert!(!w.rec(1000, sim_world).f.mScenEditorObsoleted && !w.rec(1001, sim_world).f.mScenEditorObsoleted);
+    assert!(!w.rec(1000, sim_world).f.scen_editor_obsoleted && !w.rec(1001, sim_world).f.scen_editor_obsoleted);
     // without recursion only the node
     node_set_editor_obsoleted(&mut w, a, true, false, sim_world);
-    assert!(w.rec(1000, sim_world).f.mScenEditorObsoleted && !w.rec(1001, sim_world).f.mScenEditorObsoleted);
+    assert!(w.rec(1000, sim_world).f.scen_editor_obsoleted && !w.rec(1001, sim_world).f.scen_editor_obsoleted);
     store::with(|store, _| {
         assert!(store.node_depends_on(w.tree, c, 1000));
         assert!(!store.node_depends_on(w.tree, c, 2000));
@@ -562,9 +563,9 @@ fn a_saved_tree_loads_and_applies_back() {
     let t = w.t();
     tree_set_epoch_range(&mut w, t, 0, 2, sim_world);
     tree_research(&mut w, t, 1000, None, sim_world);
-    w.rec(2000, sim_world).f.mScenEditorObsoleted = true;
-    w.rec(1001, sim_world).f.mIsObsolete = true;
-    w.rec(1, sim_world).f.mCurrentSOL = 1;
+    w.rec(2000, sim_world).f.scen_editor_obsoleted = true;
+    w.rec(1001, sim_world).f.is_obsolete = true;
+    w.rec(1, sim_world).f.current_sol = 1;
     assert_eq!(tree_save(&mut w, t, sim_world), 0);
     // epochs, wonders, 4 ids (1000 researched, 1001 obsolete, 2000 editor, epoch 0 researched)
     let words: Vec<i32> = w.file.iter().copied().collect();
@@ -577,20 +578,20 @@ fn a_saved_tree_loads_and_applies_back() {
     b.file = file;
     let bt = b.t();
     assert_eq!(tree_load(&mut b, bt, 0, 0x118, sim_world), 0);
-    assert!(b.with_tree(|t| t.mIsLoaded));
+    assert!(b.with_tree(|t| t.is_loaded));
     let saved = b.saved_copy();
     assert_eq!(saved.researched, vec![0, 1000, 0]);
     assert_eq!(saved.obsolete, vec![1001]);
     assert_eq!(saved.editor_obsoleted, vec![2000]);
     assert_eq!(saved.sols, vec![(0, 1), (1, 1), (2, 0)]);
-    assert!(!b.rec(1, sim_world).f.mIsCountingSOL);
+    assert!(!b.rec(1, sim_world).f.is_counting_sol);
     tree_apply_saved_state(&mut b, bt, true, true, sim_world);
     for id in [0, 1000, 1001, 2000] {
-        assert_eq!(b.rec(id, sim_world).f.mIsResearched, w.rec(id, sim_world).f.mIsResearched, "{id}");
-        assert_eq!(b.rec(id, sim_world).f.mIsObsolete, w.rec(id, sim_world).f.mIsObsolete, "{id}");
-        assert_eq!(b.rec(id, sim_world).f.mScenEditorObsoleted, w.rec(id, sim_world).f.mScenEditorObsoleted, "{id}");
+        assert_eq!(b.rec(id, sim_world).f.is_researched, w.rec(id, sim_world).f.is_researched, "{id}");
+        assert_eq!(b.rec(id, sim_world).f.is_obsolete, w.rec(id, sim_world).f.is_obsolete, "{id}");
+        assert_eq!(b.rec(id, sim_world).f.scen_editor_obsoleted, w.rec(id, sim_world).f.scen_editor_obsoleted, "{id}");
     }
-    assert!(b.rec(1, sim_world).f.mIsCountingSOL && b.rec(1, sim_world).f.mIsAvailable);
+    assert!(b.rec(1, sim_world).f.is_counting_sol && b.rec(1, sim_world).f.is_available);
     assert_eq!(b.log.last().unwrap(), "ui 1");
     assert_eq!(b.checksum().verified(), w.checksum().verified());
 }
@@ -600,12 +601,12 @@ fn saving_keeps_selected_ids_but_rereads_flags_after_file_callbacks() {
     let sim_world = &mut crate::World::new();
     let mut w = game(sim_world);
     let tree = w.t();
-    w.rec(1000, sim_world).f.mIsResearched = true;
+    w.rec(1000, sim_world).f.is_researched = true;
     w.unresearch_after_count = Some(1000);
     assert_eq!(tree_save(&mut w, tree, sim_world), 0);
     let header: Vec<_> = w.file.iter().take(7).copied().collect();
     assert_eq!(header, [3, 1, 1, 1000, 0, 0, 0]);
-    assert!(!w.rec(1000, sim_world).f.mIsResearched);
+    assert!(!w.rec(1000, sim_world).f.is_researched);
 }
 
 #[test]
@@ -613,7 +614,7 @@ fn save_filter_keeps_the_original_start_and_reads_remaining_flags_after_verifica
     let sim_world = &mut crate::World::new();
     let mut w = game(sim_world);
     let tree = w.t();
-    w.rec(1000, sim_world).d.mID = 99999;
+    w.rec(1000, sim_world).d.id = 99999;
     w.grant_after_verify = Some(w.find(1001));
     assert_eq!(tree_save(&mut w, tree, sim_world), OK);
     assert_eq!(w.logged("verify"), ["verify 1319"]);
@@ -629,10 +630,10 @@ fn restored_counters_follow_the_epoch_installed_by_the_previous_availability_eve
     let replacement = make(1, [0; 4], true);
     w.replace_after_availability = Some(replacement);
     tree_apply_saved_state(&mut w, tree, false, false, sim_world);
-    assert!(!w.rec(1, sim_world).f.mIsCountingSOL);
-    assert!(w.node_fields(replacement, sim_world).mIsCountingSOL);
-    assert!(w.rec(0, sim_world).f.mIsCountingSOL);
-    assert!(w.rec(2, sim_world).f.mIsCountingSOL);
+    assert!(!w.rec(1, sim_world).f.is_counting_sol);
+    assert!(w.node_fields(replacement, sim_world).is_counting_sol);
+    assert!(w.rec(0, sim_world).f.is_counting_sol);
+    assert!(w.rec(2, sim_world).f.is_counting_sol);
     assert_eq!(w.log.last().unwrap(), "ui 1");
 }
 
@@ -642,15 +643,15 @@ fn saved_research_skips_unknown_ids_and_preserves_duplicate_order() {
     let mut w = game(sim_world);
     let tree = w.t();
     w.with_tree_mut(|fields| {
-        fields.mSaved = Some(Box::new(EeTechTreeSaved {
+        fields.saved = Some(Box::new(EeTechTreeSaved {
             obsolete: vec![998, 1000, 999],
             researched: vec![997, 1001, 1001, 996],
             ..Default::default()
         }))
     });
     tree_apply_saved_research(&mut w, tree, sim_world);
-    assert!(w.rec(1000, sim_world).f.mIsObsolete);
-    assert!(w.rec(1001, sim_world).f.mIsResearched);
+    assert!(w.rec(1000, sim_world).f.is_obsolete);
+    assert!(w.rec(1001, sim_world).f.is_researched);
     assert_eq!(w.logged("research "), ["research 1001", "research 1001"]);
     assert_eq!(w.logged("trigger "), ["trigger 1006 1000", "trigger 1006 1001"]);
 }
@@ -663,8 +664,8 @@ fn old_saves_read_fourteen_epochs_and_a_failed_read_stops() {
     w.file = VecDeque::from(vec![3, 1, 0, 2, 0, 2, 7, 8, 9]);
     // 0.0xe9: 14 epochs asked, the tree's three read
     assert_eq!(tree_load(&mut w, t, 0, 0xe9, sim_world), 0);
-    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 2);
-    assert_eq!(w.rec(2, sim_world).f.mCurrentSOL, 9);
+    assert_eq!(w.with_tree(|t| t.current_epoch), 2);
+    assert_eq!(w.rec(2, sim_world).f.current_sol, 9);
     assert_eq!(w.saved_copy().researched, vec![0, 1, 2]);
     // the wonders' read fails: nothing more
     let mut b = game(sim_world);
@@ -672,7 +673,7 @@ fn old_saves_read_fourteen_epochs_and_a_failed_read_stops() {
     b.fail_read = Some(2);
     let bt = b.t();
     assert_eq!(tree_load(&mut b, bt, 0, 0x118, sim_world), 1);
-    assert!(!b.with_tree(|t| t.mIsLoaded));
+    assert!(!b.with_tree(|t| t.is_loaded));
 }
 
 #[test]
@@ -684,7 +685,7 @@ fn failed_range_read_keeps_the_live_seed_and_still_loads_epoch_counters() {
     w.file = VecDeque::from([2, 1, 0, 1, 44]);
     w.fail_read = Some(5);
     assert_eq!(tree_load(&mut w, t, 0, 0x118, sim_world), 1);
-    assert_eq!(w.with_tree(|t| (t.mCurrentEpoch, t.mStartEpoch, t.mEndEpoch)), (1, 27, 2));
+    assert_eq!(w.with_tree(|t| (t.current_epoch, t.start_epoch, t.end_epoch)), (1, 27, 2));
     assert_eq!(w.saved_copy().sols, [(0, 44), (1, 33)]);
     assert_eq!(w.saved_copy().researched, [0, 1]);
     assert_eq!(w.reads, 7);
@@ -694,8 +695,8 @@ fn failed_range_read_keeps_the_live_seed_and_still_loads_epoch_counters() {
 fn checksum_matches_the_weighted_sum() {
     let sim_world = &mut crate::World::new();
     let mut w = game(sim_world);
-    w.rec(1000, sim_world).f.mIsResearched = true;
-    w.rec(2000, sim_world).f.mIsObsolete = true;
+    w.rec(1000, sim_world).f.is_researched = true;
+    w.rec(2000, sim_world).f.is_obsolete = true;
     let ids = [1000, 1001, 2000, 0, 1, 2];
     let entries: Vec<_> = ids
         .iter()
@@ -703,7 +704,7 @@ fn checksum_matches_the_weighted_sum() {
         .collect();
     assert_eq!(w.checksum().verified(), tree::checksum(&entries));
     // The map key still exists, but the record now names an unknown id.
-    w.rec(1001, sim_world).d.mID = 99999;
+    w.rec(1001, sim_world).d.id = 99999;
     let invalid = w.checksum();
     assert_eq!(invalid.missing, 1);
     assert_eq!(invalid.sum, tree::checksum(&entries).wrapping_add(99999 * 16));
@@ -716,7 +717,7 @@ fn epochs_set_advance_and_nodes_wait_for_their_delay() {
     let t = w.t();
     w.local = true;
     tree_set_epoch(&mut w, t, 1, sim_world);
-    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 1);
+    assert_eq!(w.with_tree(|t| t.current_epoch), 1);
     assert!(w.log.contains(&"epoch stat 1".to_string()));
     assert!(w.log.contains(&"show epoch 1".to_string()));
     assert_eq!(w.log.last().unwrap(), "walk 7 1 0 1 1 -1");
@@ -725,18 +726,18 @@ fn epochs_set_advance_and_nodes_wait_for_their_delay() {
     tree_set_epoch(&mut w, t, 0, sim_world);
     assert_eq!(w.log.last().unwrap(), "walk 7 0 0 0 1 -1");
     tree_advance_epoch(&mut w, t, sim_world);
-    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 2);
+    assert_eq!(w.with_tree(|t| t.current_epoch), 2);
     w.log.clear();
     tree_advance_epoch(&mut w, t, sim_world);
     assert_eq!(w.log, vec!["begin", "walk 8 3 2 0 1 -1"]);
     tree_reset_epoch_range(&mut w, t, 1, 2, sim_world);
-    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 1);
-    w.rec(2000, sim_world).f.mResearchDelay = 2;
+    assert_eq!(w.with_tree(|t| t.current_epoch), 1);
+    w.rec(2000, sim_world).f.research_delay = 2;
     tree_set_node_available(&mut w, 2000, false, sim_world);
-    assert!(w.rec(2000, sim_world).f.mIsAvailable);
-    w.rec(2000, sim_world).f.mResearchDelay = 0;
+    assert!(w.rec(2000, sim_world).f.is_available);
+    w.rec(2000, sim_world).f.research_delay = 0;
     tree_set_node_available(&mut w, 2000, false, sim_world);
-    assert!(!w.rec(2000, sim_world).f.mIsAvailable);
+    assert!(!w.rec(2000, sim_world).f.is_available);
     assert_eq!(w.log.last().unwrap(), "walk 9 2000 0 1 1 2000");
 }
 
@@ -745,12 +746,12 @@ fn research_commits_before_events_and_counts_down_the_delay_left_by_the_event() 
     let sim_world = &mut crate::World::new();
     let mut host = game(sim_world);
     let node = host.find(1000);
-    host.update_node(node, |fields| fields.mIsAvailable = true, sim_world);
+    host.update_node(node, |fields| fields.is_available = true, sim_world);
     host.delay_on_trigger = Some((node, 6));
     assert_eq!(node_research(&mut host, node, None, sim_world), ResearchResult::Researched);
-    assert_eq!(host.node_fields(node, sim_world).mResearchDelay, 5);
+    assert_eq!(host.node_fields(node, sim_world).research_delay, 5);
     assert_eq!(node_research(&mut host, node, None, sim_world), ResearchResult::Refused);
-    assert_eq!(host.node_fields(node, sim_world).mResearchDelay, 4);
+    assert_eq!(host.node_fields(node, sim_world).research_delay, 4);
     assert_eq!(host.logged("trigger"), ["trigger 1005 1000"]);
 }
 
@@ -760,10 +761,10 @@ fn epoch_research_resamples_eligibility_after_each_research_callback() {
     let mut w = World::new(&[(0, 1000, [0; 4]), (0, 1001, [0; 4]), (0, 1002, [0; 4]), (0, 1003, [0; 4])]);
     let epoch = w.epochs[0];
     for id in [1001, 1003] {
-        w.rec(id, sim_world).d.mKind = 7;
+        w.rec(id, sim_world).d.kind = 7;
     }
-    w.rec(1001, sim_world).d.mResearchedWithEpoch = true;
-    w.rec(1001, sim_world).f.mIsAvailable = true;
+    w.rec(1001, sim_world).d.researched_with_epoch = true;
+    w.rec(1001, sim_world).f.is_available = true;
     w.grant_on_research = Some(w.find(1003));
     epoch_research_kind(&mut w, epoch, EETechKind::kTechKindUpgrade, true, sim_world);
     assert_eq!(w.logged("step "), ["step 1000 0", "step 1001 1", "step 1002 0", "step 1003 1"]);
@@ -775,12 +776,12 @@ fn a_research_delay_counts_down_and_kinds_research_with_their_epoch() {
     let sim_world = &mut crate::World::new();
     let mut w = game(sim_world);
     let n = w.nodes[0][&1000];
-    w.rec(1000, sim_world).f.mResearchDelay = 2;
-    w.rec(1000, sim_world).f.mIsAvailable = true;
+    w.rec(1000, sim_world).f.research_delay = 2;
+    w.rec(1000, sim_world).f.is_available = true;
     assert_eq!(node_research(&mut w, n, None, sim_world), ResearchResult::Refused);
-    assert_eq!(w.rec(1000, sim_world).f.mResearchDelay, 1);
-    w.rec(1001, sim_world).d.mKind = 7;
-    w.rec(1001, sim_world).d.mResearchedWithEpoch = true;
+    assert_eq!(w.rec(1000, sim_world).f.research_delay, 1);
+    w.rec(1001, sim_world).d.kind = 7;
+    w.rec(1001, sim_world).d.researched_with_epoch = true;
     let e = w.epochs[0];
     w.log.clear();
     epoch_research_kind(&mut w, e, EETechKind::kTechKindUpgrade, true, sim_world);
@@ -790,34 +791,34 @@ fn a_research_delay_counts_down_and_kinds_research_with_their_epoch() {
 #[test]
 fn the_record_fills_the_node_and_the_epoch() {
     let r = EeTechTreeRecord {
-        mID: 1203,
-        mEpoch: 4,
-        mObsoleteEpoch: 9,
-        mCost2: 50,
-        mCost3: 30,
-        mCost4: 40,
-        mCost5: 60,
-        mCost6: 70,
-        mPrerequisite2: 1100,
-        mMakesUnit: 1,
-        mObsoletedByDefault: 1,
-        mRequiredSOL: 6,
-        mCalamity: -1,
+        id: 1203,
+        epoch: 4,
+        obsolete_epoch: 9,
+        cost2: 50,
+        cost3: 30,
+        cost4: 40,
+        cost5: 60,
+        cost6: 70,
+        prerequisite2: 1100,
+        makes_unit: 1,
+        obsoleted_by_default: 1,
+        required_sol: 6,
+        calamity: -1,
         ..Default::default()
     };
     let mut n = node_fields_new();
-    let mut d = EeTechNodeDataFields { mCosts: [9; 7], ..Default::default() };
+    let mut d = EeTechNodeDataFields { costs: [9; 7], ..Default::default() };
     fill_from_record(&mut n, &mut d, &r, false);
-    assert_eq!(d.mCosts, [0, 0, 50, 30, 40, 60, 70]);
-    assert!(d.mMakesUnit && d.mObsoletedByDefault && !d.mCountsTowardEpoch);
-    assert_eq!(d.mCalamity, 0xffff_ffff);
-    assert_eq!(n.mPrerequisiteFlags, 2 | 8 | 0x10);
-    assert!(n.mScenEditorObsoleted && n.mIsAllowed);
-    assert_eq!((n.mEpoch, n.mObsoleteEpoch, n.mRequiredSOL), (0, 9, 0));
+    assert_eq!(d.costs, [0, 0, 50, 30, 40, 60, 70]);
+    assert!(d.makes_unit && d.obsoleted_by_default && !d.counts_toward_epoch);
+    assert_eq!(d.calamity, 0xffff_ffff);
+    assert_eq!(n.prerequisite_flags, 2 | 8 | 0x10);
+    assert!(n.scen_editor_obsoleted && n.is_allowed);
+    assert_eq!((n.epoch, n.obsolete_epoch, n.required_sol), (0, 9, 0));
     let mut e = node_fields_new();
     fill_from_record(&mut e, &mut d, &r, true);
-    assert_eq!((e.mEpoch, e.mObsoleteEpoch, e.mRequiredSOL, e.mPrerequisiteFlags), (4, 9, 6, 0));
-    assert!(!e.mScenEditorObsoleted);
+    assert_eq!((e.epoch, e.obsolete_epoch, e.required_sol, e.prerequisite_flags), (4, 9, 6, 0));
+    assert!(!e.scen_editor_obsoleted);
 }
 
 #[test]
@@ -837,25 +838,25 @@ fn the_media_table_files_effects_by_unit_type() {
     let mut world = crate::World::new();
     for (slot, unit_type) in [(5, 50), (6, 60)] {
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = unit_type;
+        class.fields.unit_type = unit_type;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(slot), class);
     }
-    w.with_tree_mut(|t| t.mStartEpoch = 1);
-    w.rec(2000, sim_world).d.mUnitClass = 6;
-    w.rec(1000, sim_world).d.mResearchedEvent = 1;
-    w.rec(1001, sim_world).d.mResearchedEvent = 2;
+    w.with_tree_mut(|t| t.start_epoch = 1);
+    w.rec(2000, sim_world).d.unit_class = 6;
+    w.rec(1000, sim_world).d.researched_event = 1;
+    w.rec(1001, sim_world).d.researched_event = 2;
     // Include a missing class, an invalid effect index and a truncated event.
     let events = EvTable::from_records(
         vec![
             EeScenarioEvent::default(),
-            EeScenarioEvent { effects: vec![0, 1, 2, 3, -1], mNumEffects: 6, mID: 1 },
-            EeScenarioEvent { effects: vec![0], mNumEffects: 1, mID: 2 },
+            EeScenarioEvent { effects: vec![0, 1, 2, 3, -1], num_effects: 6, id: 1 },
+            EeScenarioEvent { effects: vec![0], num_effects: 1, id: 2 },
         ],
         [[6, 5, 0], [0x11, 5, 0], [9, 0, 2000], [6, 9, 0]]
             .map(|[kind, class, technology]| EeScenarioEvEffect {
-                mKind: kind,
-                mUnitClass: class,
-                mTechnology: technology,
+                kind,
+                unit_class: class,
+                technology,
                 ..Default::default()
             })
             .to_vec(),
@@ -876,7 +877,7 @@ fn the_media_table_files_effects_by_unit_type() {
     };
     assert!(!latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1001, 50));
-    w.rec(1001, sim_world).f.mScenEditorObsoleted = true;
+    w.rec(1001, sim_world).f.scen_editor_obsoleted = true;
     assert!(latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1000, 51));
     assert!(later_effects(&table, 1000, 50, EETechEffectKind::kTechEffectButton).is_none());
@@ -890,75 +891,70 @@ fn the_media_table_files_effects_by_unit_type() {
 #[test]
 fn assignment_copies_each_kinds_fields() {
     let src = EeTechNodeFields {
-        mIsResearched: true,
-        mIsObsolete: true,
-        mIsAvailable: true,
-        mPrerequisiteFlags: 6,
-        mIsAllowed: false,
-        mScenEditorObsoleted: true,
-        mIsCountingSOL: true,
-        mEpoch: 3,
-        mObsoleteEpoch: 9,
-        mResearchDelay: 2,
-        mRequiredSOL: 4,
-        mFirstNodeID: 3001,
-        mCurrentSOL: 1,
-        mNextEpoch: 4,
-        mTitleID: 77,
+        is_researched: true,
+        is_obsolete: true,
+        is_available: true,
+        prerequisite_flags: 6,
+        is_allowed: false,
+        scen_editor_obsoleted: true,
+        is_counting_sol: true,
+        epoch: 3,
+        obsolete_epoch: 9,
+        research_delay: 2,
+        required_sol: 4,
+        first_node_id: 3001,
+        current_sol: 1,
+        next_epoch: 4,
+        title_id: 77,
         ..Default::default()
     };
-    let base = EeTechNodeFields { mIsAllowed: true, mIsCountingSOL: true, mTitleID: 5, ..Default::default() };
+    let base = EeTechNodeFields { is_allowed: true, is_counting_sol: true, title_id: 5, ..Default::default() };
     let mut node = base;
     assign(&mut node, &src, false);
-    assert_eq!((node.mEpoch, node.mObsoleteEpoch, node.mResearchDelay, node.mPrerequisiteFlags), (3, 9, 2, 6));
-    assert!(node.mIsResearched && node.mIsObsolete && node.mIsAvailable && !node.mIsAllowed);
-    assert!(node.mScenEditorObsoleted && node.mIsCountingSOL);
+    assert_eq!((node.epoch, node.obsolete_epoch, node.research_delay, node.prerequisite_flags), (3, 9, 2, 6));
+    assert!(node.is_researched && node.is_obsolete && node.is_available && !node.is_allowed);
+    assert!(node.scen_editor_obsoleted && node.is_counting_sol);
     assert_eq!(
-        (node.mRequiredSOL, node.mFirstNodeID, node.mCurrentSOL, node.mNextEpoch, node.mTitleID),
+        (node.required_sol, node.first_node_id, node.current_sol, node.next_epoch, node.title_id),
         (0, 0, 0, 0, 5)
     );
     let mut epoch = base;
     assign(&mut epoch, &src, true);
-    assert_eq!((epoch.mRequiredSOL, epoch.mFirstNodeID, epoch.mCurrentSOL, epoch.mNextEpoch), (4, 3001, 1, 4));
-    assert!(!epoch.mIsCountingSOL && !epoch.mScenEditorObsoleted);
-    assert_eq!((epoch.mResearchDelay, epoch.mTitleID), (0, 5));
+    assert_eq!((epoch.required_sol, epoch.first_node_id, epoch.current_sol, epoch.next_epoch), (4, 3001, 1, 4));
+    assert!(!epoch.is_counting_sol && !epoch.scen_editor_obsoleted);
+    assert_eq!((epoch.research_delay, epoch.title_id), (0, 5));
 }
 
 #[test]
 fn memory_file_round_trip_needs_only_the_selected_tree() {
-    use crate::units::player_save::SaveCtx;
+    use ee_base::fs::GameFile;
     use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     let mut world = crate::World::new();
     let id = {
         let id = world.tech_mut().new_tree();
         let tree = world.tech_mut().tree_fields_mut(id);
-        tree.mCurrentEpoch = 2;
-        tree.mStartEpoch = 1;
-        tree.mEndEpoch = 4;
-        tree.mEpochsBeforeWonders = 3;
+        tree.current_epoch = 2;
+        tree.start_epoch = 1;
+        tree.end_epoch = 4;
+        tree.epochs_before_wonders = 3;
         id
     };
     let mut file = MemoryFile::new(MemoryBuffer::new(1000, true, 1));
-    assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(&mut world, id, SaveCtx::of(h))),
-        0
-    );
+    assert_eq!(save_player_tree_in(&mut world, id, GameFile::of_memory(&mut file)), 0);
     assert_eq!(file.state().position(), 24);
     let _ = file.state_mut().set_position(0, 0);
     let loaded = world.tech_mut().new_tree();
     assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
-            &mut world,
-            loaded,
-            SaveCtx::of(h),
-            crate::save_versions::CURRENT
-        )),
+        load_player_tree_in(&mut world, loaded, GameFile::of_memory(&mut file), crate::save_versions::CURRENT),
         0
     );
     let result = world.tech_mut().remove_tree(loaded).unwrap();
-    assert!(result.mIsLoaded);
-    assert_eq!((result.mCurrentEpoch, result.mStartEpoch, result.mEndEpoch, result.mEpochsBeforeWonders), (2, 1, 4, 3));
-    assert_eq!(result.mSaved.unwrap().researched, vec![0, 1, 2]);
+    assert!(result.is_loaded);
+    assert_eq!(
+        (result.current_epoch, result.start_epoch, result.end_epoch, result.epochs_before_wonders),
+        (2, 1, 4, 3)
+    );
+    assert_eq!(result.saved.unwrap().researched, vec![0, 1, 2]);
 }
 
 #[test]
@@ -968,9 +964,9 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     use crate::tech::civilization::UpgradeBudget;
     use crate::tech::pricing::PreparedCost;
     use crate::tech::tech_ids::DatabaseEntry;
-    use crate::units::player_save::SaveCtx;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    use ee_base::fs::GameFile;
     use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     use std::sync::Mutex;
 
@@ -1000,12 +996,12 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
                 epoch,
                 DatabaseEntry {
                     record: EeTechTreeRecord {
-                        mID: epoch_id,
-                        mEpoch: epoch_id,
-                        mObsoleteEpoch: 14,
-                        mRequiredSOL: 1,
-                        mTitleID: title + epoch_id,
-                        mCost2: 500 + base_food,
+                        id: epoch_id,
+                        epoch: epoch_id,
+                        obsolete_epoch: 14,
+                        required_sol: 1,
+                        title_id: title + epoch_id,
+                        cost2: 500 + base_food,
                         ..Default::default()
                     },
                     classes: Vec::new(),
@@ -1018,19 +1014,19 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
                     node,
                     DatabaseEntry {
                         record: EeTechTreeRecord {
-                            mID: 1074,
-                            mObsoleteEpoch: 14,
-                            mCost2: base_food,
-                            mFactor1: 0.5,
-                            mUnitClass: 1,
-                            mMakesUnit: 1,
-                            mCountsTowardEpoch: 1,
-                            mAvailableWithEpoch: 1,
-                            mKind: 2,
-                            mPrerequisite1: 0,
-                            mPrerequisite2: -1,
-                            mPrerequisite3: -1,
-                            mPrerequisite4: -1,
+                            id: 1074,
+                            obsolete_epoch: 14,
+                            cost2: base_food,
+                            factor1: 0.5,
+                            unit_class: 1,
+                            makes_unit: 1,
+                            counts_toward_epoch: 1,
+                            available_with_epoch: 1,
+                            kind: 2,
+                            prerequisite1: 0,
+                            prerequisite2: -1,
+                            prerequisite3: -1,
+                            prerequisite4: -1,
                             ..Default::default()
                         },
                         classes: vec![1, 2],
@@ -1042,8 +1038,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         }
         store.finish_database(global, 2);
         let civ = store.civ_mut();
-        civ.categories = vec![EeTechCivCategory { mNameID: title, mCost: 10, mUnitSet: 0, ..Default::default() }];
-        civ.levels = vec![vec![EeTechCivLevel { mValue: 0.25, mBonus: civ_base_cost as f32 / 100.0 }]];
+        civ.categories = vec![EeTechCivCategory { name_id: title, cost: 10, unit_set: 0, ..Default::default() }];
+        civ.levels = vec![vec![EeTechCivLevel { value: 0.25, bonus: civ_base_cost as f32 / 100.0 }]];
     }
 
     fn setup_players(
@@ -1052,23 +1048,23 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         staged_scale: f32,
     ) -> (crate::ids::PlayerHandle, TechTreeId, crate::ids::PlayerHandle, TechTreeId) {
         let mut building = UnitClass::new();
-        building.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
-        building.fields.mDomains = 1;
-        building.fields.mCanSetRallyPoint = true;
+        building.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
+        building.fields.domains = Domains::AIR;
+        building.fields.can_set_rally_point = true;
         world.unit_classes_mut().insert(ClassId::new(1), building);
 
         let make_player = |world: &mut crate::World, scale: f32, points: u32| {
             let mut up = UnitClassUpgrade::new(Some(ClassId::new(1)));
-            up.fields.mCostScale = scale;
+            up.fields.cost_scale = scale;
             let up_handle = world.register_upgrade(up);
             let tree = world.tech_mut().create_player_tree();
             assert!(world.tech_mut().begin_copy(tree).is_none());
             let mut pl = Box::new(Player::new());
-            pl.rts.mPlayerID = 1;
-            pl.fields.mJITManufacturing = false;
-            pl.civilization.mAvailablePoints = points;
+            pl.rts.player_id = 1;
+            pl.fields.jit_manufacturing = false;
+            pl.civilization.available_points = points;
             pl.objects.upgrades = vec![None, Some(up_handle)];
-            pl.objects.mTechnologies = Some(tree);
+            pl.objects.technologies = Some(tree);
             (pl, tree)
         };
 
@@ -1076,13 +1072,13 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         let (mut live_box, live_tree) = make_player(world, live_scale, 40);
         let live_handle = world.name_player(&mut live_box);
         world.set_player(slot, live_box);
-        world.tech_mut().tree_fields_mut(live_tree).mPlayerIndex = 1;
+        world.tech_mut().tree_fields_mut(live_tree).player_index = 1;
 
         let (staged_box, staged_tree) = make_player(world, staged_scale, 40);
         let staged_handle = world.register_unplaced_player(staged_box);
         let tf = world.tech_mut().tree_fields_mut(staged_tree);
-        tf.mPlayerIndex = 1;
-        tf.mPlayer = Some(staged_handle);
+        tf.player_index = 1;
+        tf.player = Some(staged_handle);
 
         let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
         (key(live_handle.raw_u64()), live_tree, key(staged_handle.raw_u64()), staged_tree)
@@ -1116,8 +1112,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     first_owner.inspect(|w| {
         let live_node = w.tech().tree_get(first_live_tree, 1074).unwrap();
         let staged_node = w.tech().tree_get(first_staged_tree, 1074).unwrap();
-        assert!(w.tech().fields(live_node).mIsResearched);
-        assert!(!w.tech().fields(staged_node).mIsResearched);
+        assert!(w.tech().fields(live_node).is_researched);
+        assert!(!w.tech().fields(staged_node).is_researched);
         assert_eq!(w.tech().epoch_title_id(0), 42000);
         // Live player scales reloaded food cost 100 by 1.5 (= 150) for class 1, and class-2 table 50 by 1.5 (= 75).
         assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 150);
@@ -1133,8 +1129,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         let live_node = w.tech().tree_get(second_live_tree, 1074).unwrap();
         let staged_node = w.tech().tree_get(second_staged_tree, 1074).unwrap();
         // Researching 1074 in `first` must not affect `second`, even though tree/node IDs match.
-        assert!(!w.tech().fields(live_node).mIsResearched);
-        assert!(!w.tech().fields(staged_node).mIsResearched);
+        assert!(!w.tech().fields(live_node).is_researched);
+        assert!(!w.tech().fields(staged_node).is_researched);
         assert_eq!(w.tech().epoch_title_id(0), 43000);
         // `second` uses its own catalog (240) and its own live (0.5 -> 120) vs staged (3.0 -> 720) scales.
         assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 120);
@@ -1147,21 +1143,17 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     // here would reenter the owning test session.
     let mut file = MemoryFile::new(MemoryBuffer::new(1000, true, 1));
     assert_eq!(
-        first_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
-            world,
-            first_live_tree,
-            SaveCtx::of(h)
-        ))),
+        first_owner.update(|world| save_player_tree_in(world, first_live_tree, GameFile::of_memory(&mut file))),
         0
     );
     let _ = file.state_mut().set_position(0, 0);
     assert_eq!(
-        second_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
+        second_owner.update(|world| load_player_tree_in(
             world,
             second_staged_tree,
-            SaveCtx::of(h),
+            GameFile::of_memory(&mut file),
             crate::save_versions::CURRENT
-        ))),
+        )),
         0
     );
     let staged = second_owner.inspect(|w| BoundTree::resolve(w, second_staged_tree).unwrap());
@@ -1169,8 +1161,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     second_owner.inspect(|w| {
         let live_node = w.tech().tree_get(second_live_tree, 1074).unwrap();
         let staged_node = w.tech().tree_get(second_staged_tree, 1074).unwrap();
-        assert!(!w.tech().fields(live_node).mIsResearched);
-        assert!(w.tech().fields(staged_node).mIsResearched);
+        assert!(!w.tech().fields(live_node).is_researched);
+        assert!(w.tech().fields(staged_node).is_researched);
     });
 }
 
@@ -1206,7 +1198,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         title_base: i32,
         civ_cost: i32,
         civ_value: f32,
-    ) -> (u64, u64, TechTreeId, TechNodeId, TechNodeId) {
+    ) -> (u64, UnitHandle, TechTreeId, TechNodeId, TechNodeId) {
         let epoch_slots = 4usize;
         let store = world.tech_mut();
         let global = store.global_tree();
@@ -1217,11 +1209,11 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                 epoch,
                 DatabaseEntry {
                     record: EeTechTreeRecord {
-                        mID: epoch_id as i32,
-                        mEpoch: epoch_id as i32,
-                        mObsoleteEpoch: published_epoch_count - 1,
-                        mRequiredSOL: 1,
-                        mTitleID: title_base + epoch_id as i32,
+                        id: epoch_id as i32,
+                        epoch: epoch_id as i32,
+                        obsolete_epoch: published_epoch_count - 1,
+                        required_sol: 1,
+                        title_id: title_base + epoch_id as i32,
                         ..Default::default()
                     },
                     classes: Vec::new(),
@@ -1235,12 +1227,12 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                         node,
                         DatabaseEntry {
                             record: EeTechTreeRecord {
-                                mID: id,
-                                mObsoleteEpoch: published_epoch_count - 1,
-                                mUnitClass: 1,
-                                mAvailableWithEpoch: with_epoch,
-                                mKind: 2,
-                                mPrerequisite1: prereq1,
+                                id,
+                                obsolete_epoch: published_epoch_count - 1,
+                                unit_class: 1,
+                                available_with_epoch: with_epoch,
+                                kind: 2,
+                                prerequisite1: prereq1,
                                 ..Default::default()
                             },
                             classes: vec![1],
@@ -1255,15 +1247,15 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                     late,
                     DatabaseEntry {
                         record: EeTechTreeRecord {
-                            mID: 9090,
-                            mObsoleteEpoch: published_epoch_count - 1,
-                            mUnitClass: 1,
-                            mAvailableWithEpoch: 1,
-                            mKind: 2,
-                            mPrerequisite1: -1,
-                            mPrerequisite2: -1,
-                            mPrerequisite3: -1,
-                            mPrerequisite4: -1,
+                            id: 9090,
+                            obsolete_epoch: published_epoch_count - 1,
+                            unit_class: 1,
+                            available_with_epoch: 1,
+                            kind: 2,
+                            prerequisite1: -1,
+                            prerequisite2: -1,
+                            prerequisite3: -1,
+                            prerequisite4: -1,
                             ..Default::default()
                         },
                         classes: vec![1],
@@ -1278,13 +1270,13 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         {
             let civ = store.civ_mut();
             civ.categories =
-                vec![EeTechCivCategory { mNameID: title_base, mCost: civ_cost, mUnitSet: 0, ..Default::default() }];
-            civ.levels = vec![vec![EeTechCivLevel { mValue: civ_value, mBonus: 0.1 }]];
-            civ.civilizations = vec![EeTechCivEntry { mNameID: title_base + 99, ..Default::default() }];
+                vec![EeTechCivCategory { name_id: title_base, cost: civ_cost, unit_set: 0, ..Default::default() }];
+            civ.levels = vec![vec![EeTechCivLevel { value: civ_value, bonus: 0.1 }]];
+            civ.civilizations = vec![EeTechCivEntry { name_id: title_base + 99, ..Default::default() }];
         }
 
         let mut cls = UnitClass::new();
-        cls.fields.mTechnology = 2080;
+        cls.fields.technology = 2080;
         world.unit_classes_mut().insert(ClassId::new(1), cls);
 
         let tree = world.tech_mut().create_player_tree();
@@ -1292,17 +1284,17 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         world.tech_mut().epochs.count = published_epoch_count;
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
-        pl.rts.mPlayerID = 1;
-        pl.objects.mTechnologies = Some(tree);
+        pl.rts.player_id = 1;
+        pl.objects.technologies = Some(tree);
         let player_handle = world.name_player(&mut pl);
         world.set_player(slot, pl);
-        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+        world.tech_mut().tree_fields_mut(tree).player_index = 1;
 
         let mut unit = Unit::new(true);
-        unit.rts.mUnitID = 77;
-        unit.rts.mPlayer = Some(slot);
-        unit.unit.mUnitClass = Some(ClassId::new(1));
-        unit.complex.mCurrentResearch = 1074;
+        unit.rts.unit_id = 77;
+        unit.rts.player = Some(slot);
+        unit.unit.unit_class = Some(ClassId::new(1));
+        unit.complex.current_research = 1074;
         let (_, unit_handle) = world.units_mut().insert(Box::new(unit), true);
 
         let n1074 = world.tech().tree_get(tree, 1074).unwrap();
@@ -1330,8 +1322,8 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         assert_eq!(s.epoch_of(9090), 3);
         assert_eq!(s.epoch_title_id(0), 51000);
         let info = s.civ_tables().upgrade_info(0, 1).unwrap();
-        assert_eq!((info.name_id, info.step, info.level.mValue), (51000, 15, 0.25));
-        assert_eq!(s.civ_tables().premade_civilizations()[0].mNameID, 51099);
+        assert_eq!((info.name_id, info.step, info.level.value), (51000, 15, 0.25));
+        assert_eq!(s.civ_tables().premade_civilizations()[0].name_id, 51099);
         assert!(UpgradePlan::in_world(w, 1).targets.is_some());
         let pv = PlayerView::from_world(w, PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(pv.tech_tree_in(w).unwrap().node(1074).map(|n| n.node_id()), Some(n1_1074));
@@ -1343,8 +1335,8 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         assert_eq!(s.epoch_of(9090), 5);
         assert_eq!(s.epoch_title_id(0), 61000);
         let info = s.civ_tables().upgrade_info(0, 1).unwrap();
-        assert_eq!((info.name_id, info.step, info.level.mValue), (61000, 45, 0.75));
-        assert_eq!(s.civ_tables().premade_civilizations()[0].mNameID, 61099);
+        assert_eq!((info.name_id, info.step, info.level.value), (61000, 45, 0.75));
+        assert_eq!(s.civ_tables().premade_civilizations()[0].name_id, 61099);
         assert!(UpgradePlan::in_world(w, 1).targets.is_some());
         let pv = PlayerView::from_world(w, PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(pv.tech_tree_in(w).unwrap().node(1074).map(|n| n.node_id()), Some(n2_1074));
@@ -1360,14 +1352,14 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     first_owner.update(|sim_world| bound_first.walk_in(first_owner).reset_epoch_range(0, 3, sim_world));
     first_owner
         .update(|sim_world| bound_first.walk_in(first_owner).set_editor_obsoleted(n1_1074, true, false, sim_world));
-    assert!(first_owner.inspect(|w| w.tech().fields(n1_1074).mScenEditorObsoleted));
-    assert!(!second_owner.inspect(|w| w.tech().fields(n2_1074).mScenEditorObsoleted));
+    assert!(first_owner.inspect(|w| w.tech().fields(n1_1074).scen_editor_obsoleted));
+    assert!(!second_owner.inspect(|w| w.tech().fields(n2_1074).scen_editor_obsoleted));
 
     first_owner.update(|w| {
         let count = w.tech().epoch_count();
         let f = w.tech_mut().fields_mut(n1_1074);
-        f.mEpoch = 0;
-        f.mObsoleteEpoch = count;
+        f.epoch = 0;
+        f.obsolete_epoch = count;
     });
     first_owner
         .update(|sim_world| bound_first.walk_in(first_owner).set_editor_obsoleted(n1_1074, false, false, sim_world));
@@ -1392,16 +1384,16 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         owner.update(|w| {
             let store = w.tech_mut();
             let fields = &mut store.node_data_mut(id).unwrap().fields;
-            fields.mResearchedEvent = 1;
-            fields.mBuildTime = 37;
+            fields.researched_event = 1;
+            fields.build_time = 37;
             store.events = EvTable::from_records(
-                vec![EeScenarioEvent::default(), EeScenarioEvent { mID: 1, mNumEffects: 1, effects: vec![0] }],
-                vec![EeScenarioEvEffect { mNewUnitClass: 1, ..Default::default() }],
+                vec![EeScenarioEvent::default(), EeScenarioEvent { id: 1, num_effects: 1, effects: vec![0] }],
+                vec![EeScenarioEvEffect { new_unit_class: 1, ..Default::default() }],
             );
             assert_eq!(node_info(w, id), (1074, 2, 37));
-            assert_eq!(garrison_upgrade(w, UnitHandle::from_u64(unit).unwrap(), 1074), Some((1, available)));
-            assert_eq!(garrison_upgrade(w, UnitHandle::from_u64(unit).unwrap(), 9999), None);
-            w.tech_mut().node_data_mut(id).unwrap().fields.mResearchedEvent = 0;
+            assert_eq!(garrison_upgrade(w, unit, 1074), Some((1, available)));
+            assert_eq!(garrison_upgrade(w, unit, 9999), None);
+            w.tech_mut().node_data_mut(id).unwrap().fields.researched_event = 0;
             w.tech_mut().events = Default::default();
         });
     }
@@ -1411,33 +1403,30 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     second_owner.update(|sim_world| bound_second.walk_in(second_owner).make_obsolete(2080, sim_world));
     second_owner.update(|sim_world| {
         let w = &*sim_world;
-        Completion::Explicit(2080).plan(w, UnitHandle::from_u64(u2).unwrap()).unwrap().finish(second_owner, sim_world)
+        Completion::Explicit(2080).plan(w, u2).unwrap().finish(second_owner, sim_world)
     });
-    assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).mIsResearched));
+    assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).is_researched));
     assert_eq!(
         first_owner
             .update(|sim_world| {
                 let w = &*sim_world;
-                Completion::Building(UnitHandle::from_u64(u1).unwrap())
-                    .plan(w, UnitHandle::from_u64(u1).unwrap())
-                    .unwrap()
-                    .finish(first_owner, sim_world)
+                Completion::Building(u1).plan(w, u1).unwrap().finish(first_owner, sim_world)
             })
             .player,
         PlayerHandle::from_u64(p1)
     );
 
     first_owner.inspect(|w| {
-        assert_eq!(w.tech().fields(n1_1074).mObsoleteEpoch, 4);
-        assert!(w.tech().fields(n1_1074).mIsResearched);
-        assert!(!w.tech().fields(n1_1074).mIsObsolete);
-        assert!(w.tech().fields(n1_2080).mIsResearched);
+        assert_eq!(w.tech().fields(n1_1074).obsolete_epoch, 4);
+        assert!(w.tech().fields(n1_1074).is_researched);
+        assert!(!w.tech().fields(n1_1074).is_obsolete);
+        assert!(w.tech().fields(n1_2080).is_researched);
     });
     second_owner.inspect(|w| {
-        assert_eq!(w.tech().fields(n2_1074).mObsoleteEpoch, 5);
-        assert!(!w.tech().fields(n2_1074).mIsResearched);
-        assert!(w.tech().fields(n2_1074).mIsObsolete);
-        assert!(!w.tech().fields(n2_2080).mIsResearched);
+        assert_eq!(w.tech().fields(n2_1074).obsolete_epoch, 5);
+        assert!(!w.tech().fields(n2_1074).is_researched);
+        assert!(w.tech().fields(n2_1074).is_obsolete);
+        assert!(!w.tech().fields(n2_2080).is_researched);
     });
     fn research_events(owner: &dyn GameWorld) -> Vec<i32> {
         owner
@@ -1464,7 +1453,7 @@ fn a_walk_updates_its_epoch_title_before_publishing_it() {
     let mut walk = owner.inspect(|w| BoundTree::resolve(w, tree).unwrap()).walk_in(owner);
     owner.update(|sim_world| walk.refresh(TechRefresh::Title(2), sim_world));
     owner.update(|world| {
-        assert_eq!(world.tech().tree_fields(tree).mEpochNameID, world.tech().epoch_title_id(2));
+        assert_eq!(world.tech().tree_fields(tree).epoch_name_id, world.tech().epoch_title_id(2));
         world.tech_mut().remove_tree(tree).unwrap();
         assert_eq!(world.take_outputs().unwrap(), vec![Output::ShowEpochName]);
     });
@@ -1498,8 +1487,8 @@ fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the
                 let w = &mut *sim_world;
                 {
                     let f = w.tech_mut().fields_mut(self.node);
-                    assert_eq!(f.mResearchDelay, 2);
-                    f.mResearchDelay = 8;
+                    assert_eq!(f.research_delay, 2);
+                    f.research_delay = 8;
                 }
             };
         }
@@ -1509,10 +1498,10 @@ fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the
     let tree = store.new_tree();
     let epoch = store.prepare_epoch(tree, 0);
     let node = store.prepare_node(epoch);
-    store.fields_mut(node).mResearchDelay = 2;
+    store.fields_mut(node).research_delay = 2;
     let bound = BoundTree::resolve(&world, tree).unwrap();
     let owner = Probe { store: WorldStore::new(world), node, edits: Default::default() };
     (&owner as &dyn GameWorld).update(|sim_world| bound.walk_in(&owner).finish_research(1000, Some(node), sim_world));
     assert_eq!(owner.edits.load(Ordering::SeqCst), 2);
-    assert_eq!(owner.store.inspect(|w| w.tech().fields(node).mResearchDelay), 7);
+    assert_eq!(owner.store.inspect(|w| w.tech().fields(node).research_delay), 7);
 }

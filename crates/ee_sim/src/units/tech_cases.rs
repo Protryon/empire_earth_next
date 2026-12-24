@@ -9,6 +9,7 @@ use super::cu_records::{Query, RecordQuery};
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};
 use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
+use crate::tech_tree_ids::EETechKind;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::player::PlayerQuery;
 use crate::units::player_units::Roster;
@@ -16,7 +17,7 @@ use crate::units::rec;
 use crate::world::game_hooks::GameWorld;
 
 pub(super) fn node_class(world: &crate::World, node: Option<TechNodeId>) -> i32 {
-    node.and_then(|id| world.tech().node_data(id)).map_or(0, |d| d.fields.mUnitClass)
+    node.and_then(|id| world.tech().node_data(id)).map_or(0, |d| d.fields.unit_class)
 }
 
 pub(crate) fn technology_available(world: &crate::World, player: Option<PlayerHandle>, technology: i32) -> bool {
@@ -41,7 +42,7 @@ struct ResearchOwner {
 impl ResearchOwner {
     fn read(world: &crate::World, handle: UnitHandle) -> Option<Self> {
         let unit = rec::unit_id_in(world, handle)?;
-        let player = world.player_key(world.units().get(unit)?.rts.mPlayer?)?;
+        let player = world.player_key(world.units().get(unit)?.rts.player?)?;
         let tree = crate::tech::nodes::active_tree(world, player);
         Some(Self { unit, player, tree })
     }
@@ -51,7 +52,7 @@ impl ResearchOwner {
     }
 
     fn current(&self, world: &crate::World) -> Option<(i32, Option<TechNodeId>)> {
-        let technology = world.units().get(self.unit)?.complex.mCurrentResearch;
+        let technology = world.units().get(self.unit)?.complex.current_research;
         Some((technology, self.technology(world, technology)))
     }
 
@@ -75,12 +76,12 @@ impl Research {
         let owner = ResearchOwner::read(world, handle)?;
         let (technology, node) = owner.current(world)?;
         let fields = node.and_then(|n| world.tech().node_data(n)).map(|d| &d.fields);
-        let product = fields.filter(|f| f.mMakesUnit).map(|f| class_slot(world, f.mUnitClass).flatten());
+        let product = fields.filter(|f| f.makes_unit).map(|f| class_slot(world, f.unit_class).flatten());
         let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
         let bundeswehr = fields.is_some_and(|f| {
-            !f.mMakesUnit
-                && f.mKind == 3
-                && world.tech().civ.power(id).is_some_and(|p| p.mTechnology as i32 == f.mPrerequisite1)
+            !f.makes_unit
+                && f.kind() == Some(EETechKind::kTechKindRepeatable)
+                && world.tech().civ.power(id).is_some_and(|p| p.technology as i32 == f.prerequisite1)
         });
         Some(Self { owner, technology, node, product, bundeswehr })
     }
@@ -130,7 +131,7 @@ impl Completion {
             Self::Building(building) => {
                 let worker = ResearchOwner::read(world, unit)?;
                 let technology = rec::unit_in(world, building)
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .and_then(|u| world.class(u.unit.unit_class?))
                     .map(|c| world.technology_of(world.player_by_handle(worker.player), c));
                 (worker, technology, None, None)
             }
@@ -170,7 +171,7 @@ impl PlayerQuery for TechnologyClass {
     type Output = Product;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
-        let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.mUnitClass);
+        let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.unit_class);
         Product {
             #[cfg(not(test))]
             player,
@@ -233,17 +234,17 @@ impl RecordQuery for ProductStats {
     type Value = Option<(i32, Option<UnitClassHandle>, f32)>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let fields = &world.tech().node_data(self.0)?.fields;
-        if !fields.mMakesUnit {
+        if !fields.makes_unit {
             return None;
         }
-        let kind = fields.mUnitClass;
+        let kind = fields.unit_class;
         let class = usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index));
         let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let scale = target
             .owner()
             .and_then(|p| p.objects.upgrades.get(kind as usize))
             .and_then(|&handle| world.upgrade(handle))
-            .map_or(0.0, |u| u.fields.mBuildTimeScale);
+            .map_or(0.0, |u| u.fields.build_time_scale);
         Some((kind, class, scale))
     }
     #[cfg(test)]
@@ -272,7 +273,7 @@ impl RecordQuery for ProductionTime {
             return 1;
         }
         let node = self.node;
-        if self.flags & 1 != 0 && world.tech().node_data(node).is_some_and(|d| d.fields.mMakesUnit) {
+        if self.flags & 1 != 0 && world.tech().node_data(node).is_some_and(|d| d.fields.makes_unit) {
             return 2;
         }
         ee_base::math::um::lrintf(to::build_time(world, node) as f32 * self.scale)
@@ -311,7 +312,7 @@ use crate::world::preload::PreloadPost;
 impl PreloadPost {
     pub(super) fn read(world: &crate::World, unit: Option<UnitHandle>, technology: i32) -> Self {
         let player = rec::unit_in(world, unit)
-            .and_then(|u| u.rts.mPlayer)
+            .and_then(|u| u.rts.player)
             .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
             .map_or(0, |p| p.player().raw_id() as i32);
         Self { player, technology }
@@ -393,8 +394,8 @@ impl ResearchChange {
         match self {
             Self::FinishProduction { technology } => {
                 if let Some(producer) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                    producer.complex.mProductionTime = 0;
-                    commit.goal = Some(producer.complex.mGoalState);
+                    producer.complex.production_time = 0;
+                    commit.goal = Some(producer.complex.goal_state);
                 }
                 commit.completion =
                     technology.zip(unit).and_then(|(tech, unit)| Completion::Explicit(tech).plan(step.world, unit));
@@ -427,7 +428,7 @@ impl RecordQuery for ResearchOffer {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Offer {
         let (player, kind) = rec::unit_and_class_in(world, unit)
             .map(|(u, class)| {
-                (u.rts.mPlayer.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.mUnitType as i32))
+                (u.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type as i32))
             })
             .unwrap_or_default();
         let node = crate::tech::nodes::PlayerTechnology(self.0 as i32).read(world, player);
@@ -443,7 +444,7 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: UnitHandle) ->
     let Some(owner) = ResearchOwner::read(world, handle) else { return false };
     let Some(node) = owner.technology(world, T::kTechCitizen as i32) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
-    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.mUnitType as i32))
+    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.unit_type as i32))
 }
 
 #[cfg(not(test))]
@@ -474,7 +475,7 @@ impl super::player::PlayerQuery for GateResearch {
             return None;
         }
         let owner = world.player_id_of_addr(player).and_then(|id| world.player(id));
-        let tree = owner.and_then(|pl| pl.objects.mTechnologies);
+        let tree = owner.and_then(|pl| pl.objects.technologies);
         Some(tree.and_then(|t| world.tech().tree_get(t, T::kTechGateSpace as i32)))
     }
 }
@@ -485,7 +486,7 @@ pub(crate) fn space_gates(world: &crate::World, node: Option<TechNodeId>, class:
         && world
             .unit_classes()
             .by_handle(class)
-            .is_some_and(|c| c.fields.mUnitType != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as u32)
+            .is_some_and(|c| c.fields.unit_type != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as u32)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).
@@ -499,8 +500,8 @@ pub(super) fn carrier_fighter(world: &crate::World, player: i32) -> Option<usize
     let tech = world.tech();
     UCA_FIGHTERS.into_iter().find_map(|technology| {
         let node = tech.tree_get(tree, technology)?;
-        (world.tech_available(node) && tech.fields(node).mIsAllowed)
-            .then(|| tech.node_data(node).map_or(0, |d| d.fields.mUnitClass as usize))
+        (world.tech_available(node) && tech.fields(node).is_allowed)
+            .then(|| tech.node_data(node).map_or(0, |d| d.fields.unit_class as usize))
     })
 }
 
@@ -510,7 +511,7 @@ pub(super) fn repair_technology(world: &mut crate::World, player: PlayerHandle, 
         return false;
     };
     if check_class && class.flatten().is_none() {
-        world.tech_mut().fields_mut(node).mIsAllowed = false;
+        world.tech_mut().fields_mut(node).is_allowed = false;
     }
     true
 }
@@ -523,7 +524,7 @@ impl PlayerQuery for TechnologyCalamity {
     type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
-        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
+        let index = world.tech().node_data(node).map_or(0, |data| data.fields.calamity);
         let class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(index));
         Some((index, class))
     }
@@ -541,7 +542,7 @@ pub(crate) fn garrison_upgrade(world: &crate::World, unit: UnitHandle, technolog
     let effect = world.tech().research_step(node, Some(0), None).1.and_then(|step| step.effect);
     // An installed tree can contain an epoch without a replacement event.
     let effect = if super::rec::standalone_orders(world) { effect? } else { effect.expect("researched event effect") };
-    let upgrade = effect.mNewUnitClass;
+    let upgrade = effect.new_unit_class;
     let available = class_slot(world, upgrade)
         .flatten()
         .and_then(|handle| crate::world::ClassView::from_world_handle(world, handle))
@@ -553,7 +554,7 @@ pub(crate) fn garrison_upgrade(world: &crate::World, unit: UnitHandle, technolog
 
 pub(crate) fn node_info(world: &crate::World, node: TechNodeId) -> (i32, i32, i32) {
     let data = &world.tech().node_data(node).expect("a loaded tech node").fields;
-    (data.mID, data.mKind, to::build_time(world, node))
+    (data.id, data.kind, to::build_time(world, node))
 }
 
 /// Both the command's range and the goal's class come from the caster's
@@ -568,7 +569,7 @@ pub(super) struct Caster {
 impl Caster {
     pub(crate) fn read_in(world: &crate::World, handle: UnitHandle, technology: i32) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;
-        let owner = world.player_key(source.rts.mPlayer?)?;
+        let owner = world.player_key(source.rts.player?)?;
         let (index, class) = TechnologyCalamity(technology).read(world, Some(owner))?;
         Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
     }
@@ -587,23 +588,23 @@ mod slot_tests {
         let mut world = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.mPlayerID = 7;
+        owner.rts.player_id = 7;
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mPlayer = Some(player);
-        unit.complex.mCurrentResearch = 42;
-        let (key, unit) = world.units_mut().insert_unit(unit, true);
+        unit.rts.player = Some(player);
+        unit.complex.current_research = 42;
+        let (key, unit) = world.units_mut().insert(unit, true);
         let started = ResearchChange::Play(43).apply(UnitStep::for_tick(&mut world, unit));
         assert_eq!(started.load, Some(PreloadPost { player: 7, technology: 43 }));
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 43);
-        world.units_mut().get_mut(key).unwrap().complex.mProductionTime = 27;
+        assert_eq!(world.units().get(key).unwrap().complex.current_research, 43);
+        world.units_mut().get_mut(key).unwrap().complex.production_time = 27;
         let clear = ResearchChange::FinishProduction { technology: Some(43) };
         let done = clear.apply(UnitStep::for_tick(&mut world, unit));
         assert_eq!(done.goal, Some(None));
         assert!(done.load.is_none());
         assert_eq!(done.completion.unwrap().player, world.player_key(player));
-        assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 100000);
+        assert_eq!(world.units().get(key).unwrap().complex.production_time, 0);
+        assert_eq!(world.units().get(key).unwrap().complex.current_research, 100000);
         assert!(ResearchChange::Play(44).apply(UnitStep::for_tick(&mut world, unit)).load.is_some());
     }
 
@@ -612,28 +613,25 @@ mod slot_tests {
         use super::super::{cu_records::production_entry, step::UnitStep};
         let mut world = crate::World::new();
         let mut producer = Box::new(crate::world::Unit::new(true));
-        producer.complex.mCurrentResearch = 17;
-        producer.complex.mProductionTime = 51;
-        producer.complex.mBuildQueue.extend([production_entry(17, 0), production_entry(17, 1)]);
-        let (key, unit) = world.units_mut().insert_unit(producer, true);
+        producer.complex.current_research = 17;
+        producer.complex.production_time = 51;
+        producer.complex.build_queue.extend([production_entry(17, 0), production_entry(17, 1)]);
+        let (key, unit) = world.units_mut().insert(producer, true);
         let change = ResearchChange::Replace { technology: 17, new: 23 };
         assert!(change.apply(UnitStep::for_tick(&mut world, unit)).load.is_some());
         let producer = &world.units().get(key).unwrap().complex;
-        assert_eq!(producer.mCurrentResearch, 23);
-        assert_eq!(
-            producer.mBuildQueue.iter().map(|e| (e.mTechnology, e.mFlag)).collect::<Vec<_>>(),
-            [(23, 0), (23, 1)]
-        );
+        assert_eq!(producer.current_research, 23);
+        assert_eq!(producer.build_queue.iter().map(|e| (e.technology, e.flag)).collect::<Vec<_>>(), [(23, 0), (23, 1)]);
         // Another technology's research goes on while the queue changes.
-        world.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 42;
+        world.units_mut().get_mut(key).unwrap().complex.current_research = 42;
         let remove = ResearchChange::Replace { technology: 23, new: 100000 };
         assert!(remove.apply(UnitStep::for_tick(&mut world, unit)).load.is_none());
         let producer = &world.units().get(key).unwrap().complex;
-        assert!(producer.mBuildQueue.is_empty());
-        assert_eq!((producer.mProductionTime, producer.mCurrentResearch), (51, 42));
+        assert!(producer.build_queue.is_empty());
+        assert_eq!((producer.production_time, producer.current_research), (51, 42));
         assert!(ResearchChange::Cancel.apply(UnitStep::for_tick(&mut world, unit)).non_wall);
         let producer = &world.units().get(key).unwrap().complex;
-        assert_eq!((producer.mProductionTime, producer.mCurrentResearch), (0, 100000));
+        assert_eq!((producer.production_time, producer.current_research), (0, 100000));
     }
 
     #[test]
@@ -642,29 +640,29 @@ mod slot_tests {
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mBuildTimeScale = 1.5;
+        stats.fields.build_time_scale = 1.5;
         let stats = world.register_upgrade(stats);
         owner.objects.upgrades = vec![None, None, Some(stats)];
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mPlayer = Some(player);
-        let (_, handle) = world.units_mut().insert_unit(unit, true);
+        unit.rts.player = Some(player);
+        let (_, handle) = world.units_mut().insert(unit, true);
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
         let store = world.tech_mut();
         let data = store.new_data();
         let node = store.new_node(false);
-        store.fields_mut(node).mData = Some(data);
+        store.fields_mut(node).data = Some(data);
         let fields = &mut store.data_mut(data).unwrap().fields;
-        fields.mMakesUnit = true;
-        fields.mUnitClass = 2;
-        fields.mBuildTime = 8;
+        fields.makes_unit = true;
+        fields.unit_class = 2;
+        fields.build_time = 8;
         let product = ProductStats(node);
         assert_eq!(product.resolve(&world, Some(handle)), Some((2, Some(class), 1.5)));
-        world.upgrade_mut(stats).unwrap().fields.mBuildTimeScale = 2.0;
+        world.upgrade_mut(stats).unwrap().fields.build_time_scale = 2.0;
         assert_eq!(product.resolve(&world, Some(handle)), Some((2, Some(class), 2.0)));
         let duration = ProductionTime { node, flags: 1, scale: 1.5 };
         assert_eq!(duration.resolve(&world, Some(handle)), 2);
-        world.tech_mut().data_mut(data).unwrap().fields.mMakesUnit = false;
+        world.tech_mut().data_mut(data).unwrap().fields.makes_unit = false;
         assert!(product.resolve(&world, Some(handle)).is_none());
         assert_eq!(duration.resolve(&world, Some(handle)), 12);
     }
@@ -674,16 +672,16 @@ mod slot_tests {
         let mut world = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mPlayer = Some(player);
-        unit.complex.mCurrentResearch = 42;
-        let (id, handle) = world.units_mut().insert_unit(unit, true);
+        unit.rts.player = Some(player);
+        unit.complex.current_research = 42;
+        let (id, handle) = world.units_mut().insert(unit, true);
         assert!(Research::read(&world, handle).is_none());
         world.set_player(player, Box::new(crate::world::Player::new()));
         let task = Research::read(&world, handle).unwrap();
         assert_eq!(task.technology, 42);
         assert_eq!(task.owner.unit, id);
         let old = world.units_mut().remove(id).unwrap();
-        let (replacement, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (replacement, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         assert_ne!(replacement, task.owner.unit);
         assert!(world.units().get(task.owner.unit).is_none());
         assert!(ResearchOwner::read(&world, handle).is_none());
@@ -695,18 +693,18 @@ mod slot_tests {
         let mut world = crate::World::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mPlayer = Some(slot);
-        unit.complex.mCurrentResearch = 0;
-        let (_, handle) = world.units_mut().insert_unit(unit, true);
+        unit.rts.player = Some(slot);
+        unit.complex.current_research = 0;
+        let (_, handle) = world.units_mut().insert(unit, true);
         let store = world.tech_mut();
         let tree = store.new_tree();
         let epoch = store.new_node(true);
         let data = store.new_data();
-        store.data_mut(data).unwrap().fields.mID = 0;
-        store.fields_mut(epoch).mData = Some(data);
+        store.data_mut(data).unwrap().fields.id = 0;
+        store.fields_mut(epoch).data = Some(data);
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
         let mut owner = Box::new(crate::world::Player::new());
-        owner.objects.mTechnologies = Some(tree);
+        owner.objects.technologies = Some(tree);
         let player = world.register_unplaced_player(owner);
         world.stage_player(slot, player);
         let staged = ResearchOwner::read(&world, handle).unwrap();
@@ -715,7 +713,7 @@ mod slot_tests {
         world.install_player_from_handle(slot, player);
         let installed = ResearchOwner::read(&world, handle).unwrap();
         assert_eq!(installed.current(&world), Some((0, Some(epoch))));
-        world.player_mut(slot).unwrap().objects.mTechnologies = None;
+        world.player_mut(slot).unwrap().objects.technologies = None;
         assert_eq!(ResearchOwner::read(&world, handle).unwrap().current(&world), Some((0, None)));
     }
 
@@ -728,25 +726,25 @@ mod slot_tests {
         let tree = tech.new_tree();
         let epoch = tech.prepare_epoch(tree, 0);
         let node = tech.prepare_node(epoch);
-        tech.node_data_mut(node).unwrap().fields.mID = 18;
+        tech.node_data_mut(node).unwrap().fields.id = 18;
         tech.index_database_node(epoch, 0, node);
         tech.finish_database(tree, 1);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         world.set_player(pid, player);
         let class_id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 11;
-        class.fields.mTechnology = 18;
+        class.fields.unit_type = 11;
+        class.fields.technology = 18;
         world.unit_classes_mut().insert(class_id, class);
         let mut producer = Box::new(crate::world::Unit::new(true));
-        producer.rts.mPlayer = Some(pid);
-        producer.unit.mUnitClass = Some(class_id);
-        producer.complex.mCurrentResearch = 18;
-        let (id, unit) = world.units_mut().insert_unit(producer, false);
+        producer.rts.player = Some(pid);
+        producer.unit.unit_class = Some(class_id);
+        producer.complex.current_research = 18;
+        let (id, unit) = world.units_mut().insert(producer, false);
         let mut building = Box::new(crate::world::Unit::new(true));
-        building.unit.mUnitClass = Some(class_id);
-        let (_, building) = world.units_mut().insert_unit(building, false);
+        building.unit.unit_class = Some(class_id);
+        let (_, building) = world.units_mut().insert(building, false);
         let offer = ResearchOffer(18).resolve(&world, Some(unit));
         assert_eq!((offer.node, offer.player, offer.kind), (Some(node), world.player_key(pid), 11));
         for completion in [Completion::Explicit(18), Completion::Queued] {
@@ -758,7 +756,7 @@ mod slot_tests {
         assert_eq!(plan.player, offer.player);
         let pending = plan.research.unwrap();
         assert_eq!((pending.technology, pending.researcher), (18, None));
-        world.player_mut(pid).unwrap().objects.mTechnologies = None;
+        world.player_mut(pid).unwrap().objects.technologies = None;
         let plan = Completion::Building(building).plan(&world, unit).unwrap();
         assert_eq!(plan.player, offer.player);
         assert!(plan.research.is_none());
@@ -775,30 +773,30 @@ mod slot_tests {
         let nodes = UCA_FIGHTERS.map(|id| {
             let node = tech.prepare_node(epoch);
             let data = &mut tech.node_data_mut(node).unwrap().fields;
-            data.mID = id;
-            data.mUnitClass = id;
+            data.id = id;
+            data.unit_class = id;
             let f = tech.fields_mut(node);
-            f.mIsAvailable = true;
-            f.mIsAllowed = true;
-            f.mObsoleteEpoch = 5;
+            f.is_available = true;
+            f.is_allowed = true;
+            f.obsolete_epoch = 5;
             tech.index_database_node(epoch, 0, node);
             node
         });
         tech.finish_database(tree, 1);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         let pid = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(pid, player);
-        header.rts.mPlayers[3] = Some(world.player(pid).unwrap().handle());
+        header.rts.players[3] = Some(world.player(pid).unwrap().handle());
         let records = crate::world::WorldView::fixture(&header).fixture_records();
         crate::world::game_hooks::GameSession::publish(&mut world, records);
         assert_eq!(carrier_fighter(&world, 1), None);
         for (i, node) in nodes.into_iter().enumerate() {
             assert_eq!(carrier_fighter(&world, 3), Some(UCA_FIGHTERS[i] as usize));
             if i == 0 {
-                world.tech_mut().fields_mut(node).mIsAllowed = false;
+                world.tech_mut().fields_mut(node).is_allowed = false;
             } else {
-                world.tech_mut().fields_mut(node).mIsAvailable = false;
+                world.tech_mut().fields_mut(node).is_available = false;
             }
         }
         assert_eq!(carrier_fighter(&world, 3), None);

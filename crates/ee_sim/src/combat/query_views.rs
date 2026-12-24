@@ -7,6 +7,12 @@ use super::world::EeCombatWorldHost;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
+
+/// A class's category, None without a class. The macro below takes a type of one word.
+#[cfg(test)]
+type OptCategory = Option<EEUnitCategory>;
 
 // Keep the store fallback, world-host forwarding and test recorder tied to
 // the same method signatures. No operation tags are passed at runtime.
@@ -129,6 +135,9 @@ macro_rules! fixture_value {
     (f32,$x:expr) => {
         f32::from_bits($x)
     };
+    (OptCategory,$x:expr) => {
+        EEUnitCategory::from_id($x)
+    };
 }
 
 query_reads! {
@@ -140,12 +149,12 @@ query_reads! {
         TileY tile_y(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
         HitPoints hit_points(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.hit_points);
         UnitType unit_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.unit_type.unwrap_or(u32::MAX));
-        Category category(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.category);
+        Category category(object:Option<UnitHandle>) -> OptCategory |w| store::unit_of_in(w,object).map(|r|r.category);
         Wall is_wall(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.wall);
         Melee is_melee(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.melee);
         Built built(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
         Command command_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.command);
-        Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.domains as u32);
+        Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|u32::from(r.domains.bits()));
         Container has_container(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.container!=0);
         GoalKind goal_kind(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.goal_kind as u32);
         LandBuilding land_building(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.land_building!=0);
@@ -181,7 +190,7 @@ query_reads! {
         #[cfg(test)] LineOfSight line_of_sight(object:Option<UnitHandle>) -> f32;
         #[cfg(test)] SpecialAttack special_attack(object:Option<UnitHandle>) -> bool;
         #[cfg(test)] HealRange heal_range(object:Option<UnitHandle>) -> f32;
-        #[cfg(test)] ProjectileCategory projectile_category(object:Option<UnitHandle>) -> u32;
+        #[cfg(test)] ProjectileCategory projectile_category(object:Option<UnitHandle>) -> OptCategory;
         #[cfg(test)] CollisionRadius collision_radius(object:Option<UnitHandle>) -> f32;
         #[cfg(test)] HitDistanceSquared hit_distance_squared(object:Option<UnitHandle>) -> f32;
         #[cfg(test)] TagCount weapon_tag_count(object:Option<UnitHandle>) -> u32;
@@ -246,7 +255,7 @@ pub(super) fn distance_squared_in(world: &crate::World, unit: Option<UnitHandle>
 }
 
 pub(super) fn sight_range(w: &crate::World, u: &crate::world::UnitView) -> f32 {
-    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight())
+    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.line_of_sight + u.sight())
 }
 
 #[cfg(not(test))]
@@ -275,17 +284,17 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mMaxVelocity = 4.25;
+        class.fields.max_velocity = 4.25;
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(id);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, handle) = world.units_mut().insert(unit, false);
         assert_eq!(
-            super::class_value(&world, UnitHandle::from_u64(handle), true, |_, c| c.unit_class().fields.mMaxVelocity),
+            super::class_value(&world, Some(handle), true, |_, c| c.unit_class().fields.max_velocity),
             Some(4.25)
         );
-        assert!(super::class_value(&crate::World::new(), UnitHandle::from_u64(handle), true, |_, _| ()).is_none());
+        assert!(super::class_value(&crate::World::new(), Some(handle), true, |_, _| ()).is_none());
     }
 
     #[test]
@@ -293,7 +302,7 @@ mod tests {
         let w = crate::World::new();
         assert_eq!(super::game_time(&w), None);
         assert_eq!(
-            super::class_value(&w, UnitHandle::from_raw(0x1000), true, |u, _| u.complex_fields().mIsFiringHigh),
+            super::class_value(&w, UnitHandle::from_raw(0x1000), true, |u, _| u.complex_fields().is_firing_high),
             None
         );
     }

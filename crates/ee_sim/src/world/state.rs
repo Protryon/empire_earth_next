@@ -44,6 +44,7 @@ use crate::ids::{
     PlayerKey, SavedUnitId, StatsHandle, TileHandle, UnitHandleKey, UnitId,
 };
 use crate::scenario::store::ScenarioStore;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
@@ -83,7 +84,7 @@ pub struct World {
     pub(super) last_alert_channel: u64,
     pub(crate) voices: crate::units::audio::Voices,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
-    /// Owned per-player unit-class upgrades (`mStats`), keyed by the handle each got when it was registered.
+    /// Owned per-player unit-class upgrades (`stats`), keyed by the handle each got when it was registered.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
     upgrades: HandleMap<StatsHandle, Box<UnitClassUpgrade>>,
     upgrade_keys: crate::ids::KeyIssuer<crate::ids::StatsHandle>,
@@ -227,8 +228,6 @@ pub struct World {
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
-    /// Pending edict proposal. The server tallies votes separately.
-    pub voting: crate::app::voting::EeAppVoting,
     /// Per-match inputs for sessions without published population and lobby records.
     /// Set after loading the roster. Published records always take priority.
     pub population_rules: Option<crate::units::player_econ::PopulationRules>,
@@ -330,7 +329,7 @@ impl World {
     /// Published options take precedence. Clearing the match resets it to zero.
     pub fn set_game_variant(&mut self, index: u32) {
         if let Some(options) = &mut self.standalone_options {
-            options.mVariant = index;
+            options.variant = index;
         }
         self.standalone_variant = index;
     }
@@ -426,7 +425,6 @@ impl World {
             formations: crate::formations::units::FormationStore::new(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
-            voting: Default::default(),
             population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
@@ -564,7 +562,6 @@ impl World {
         self.unit_diagnostics = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
-        self.voting = Default::default();
         self.population_rules = None;
         self.collision_settings = Default::default();
         self.collision_period = 1;
@@ -835,9 +832,11 @@ impl World {
 
     /// Whether units of the type have the role.
     pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: i32) -> bool {
-        let category =
-            u16::try_from(unit_type).ok().and_then(|id| self.class(ClassId::new(id))).map_or(0, |c| c.fields.mCategory);
-        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category)
+        let category = u16::try_from(unit_type)
+            .ok()
+            .and_then(|id| self.class(ClassId::new(id)))
+            .map_or(EEUnitCategory::default(), |c| c.fields.category);
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category as u32)
     }
 
     /// Looks up a unit class by [`ClassId`].
@@ -933,7 +932,7 @@ impl World {
     pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
         if !on {
             self.maps.append(&mut self.incoming_maps);
-        } else if let Some(current) = self.maps.iter().position(|m| m.key() == self.rts_record.mMap) {
+        } else if let Some(current) = self.maps.iter().position(|m| m.key() == self.rts_record.map) {
             self.incoming_maps = self.maps.split_off(current + 1);
         }
     }
@@ -1204,7 +1203,7 @@ mod tests {
         let mut world = World::new();
         let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
         let maps = |world: &World| world.maps.iter().filter_map(|m| m.key()).collect::<Vec<_>>();
-        world.rts_record.mMap = Some(test);
+        world.rts_record.map = Some(test);
         world.set_aside_incoming_maps(true);
         assert_eq!(maps(&world), [editor, test]);
         // The current map can outlive the clear: the newest map is active again, as before.
@@ -1223,7 +1222,7 @@ mod tests {
         let other = world.install_map(Box::new(Map::new(1.0)));
         assert!(world.remove_map(other).is_some());
         for current in [None, Some(other)] {
-            world.rts_record.mMap = current;
+            world.rts_record.map = current;
             world.set_aside_incoming_maps(true);
             assert_eq!(world.map().and_then(Map::key), Some(map));
             world.set_aside_incoming_maps(false);
@@ -1267,7 +1266,7 @@ mod tests {
         use std::sync::Arc;
         let rows = |value| {
             Arc::new(SimulationData {
-                world_entries: vec![EeDataWorldEntry { mFloatValue: value, ..Default::default() }],
+                world_entries: vec![EeDataWorldEntry { float_value: value, ..Default::default() }],
                 ..Default::default()
             })
         };
@@ -1360,11 +1359,11 @@ mod tests {
         assert!(w.player(p0).is_none());
 
         let mut human = Box::new(Player::new());
-        human.rts.mPlayerID = 0;
+        human.rts.player_id = 0;
         assert!(w.set_player(p0, human).is_none());
 
         let mut ai = Box::new(Player::new_computer());
-        ai.rts.mPlayerID = 2;
+        ai.rts.player_id = 2;
         assert!(w.set_player(p2, ai).is_none());
 
         assert_eq!(w.player(p0).unwrap().raw_id(), 0);

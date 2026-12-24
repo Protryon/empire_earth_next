@@ -45,20 +45,20 @@ pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_si
 /// Keeps the unit under the pointer in the call; whether there is one.
 pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
-        rec.o.mPicked = None;
+        rec.o.picked = None;
         return false;
     };
     let u = pick_at_mouse(owner, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    rec.o.picked = crate::gamecpp::records::arena_unit_id(u, sim_world);
     u.is_some()
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
-        rec.o.mPicked = None;
+        rec.o.picked = None;
         return false;
     };
     let u = pick_at(owner, x, y, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    rec.o.picked = crate::gamecpp::records::arena_unit_id(u, sim_world);
     u.is_some()
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
@@ -69,27 +69,21 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim:
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
-/// Give each lookup its own file. A nested preview must not overwrite the
-/// outer preview's file or release its archive member.
-/// The caller frees the file.
-fn map_file(name: &[u8]) -> Option<ee_base::fs::FileHandle> {
+/// The picture's file: on the data path, else below the startup folder.
+fn map_file(name: &[u8]) -> Option<ee_base::fs::spec::TempSpec> {
     use ee_base::fs::path_obj::FsPath;
 
-    if let Ok(resource) = crate::ui_host::ui15a_direct::find_save_game_file(name, b"") {
-        return Some(resource);
+    if let Ok(found) = crate::ui_host::data_file::DataFile::find(name) {
+        return Some(found.0);
     }
-
     let path = FsPath::startup_directory_path(b"");
-    let found = path.find_owned(name).ok()?;
-    Some(found.into_handle())
+    path.find_owned(name).ok().map(|found| found.into_spec())
 }
 
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     let file = map_file(name)?;
-    let read = file.with(|f| ee_base::fs::spec::read_spec_bytes(f.spec()));
-    file.free();
-    let (_, bytes) = read?;
+    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(&file.0)?;
     crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes)
 }
 
@@ -106,6 +100,12 @@ pub(crate) fn ui_minimize() {
 }
 pub(crate) fn ui_mute(muted: bool) {
     ee_audio::sound::engine::set_output_muted(muted);
+}
+/// The game's pointer to the system's place, in the window's client pixels: false for one outside the window.
+pub(crate) fn ui_place_mouse(x: i32, y: i32) -> bool {
+    let client = ee_base::plat_winit::GameWindow::current().map_or((0, 0), |window| window.client_size()).into();
+    let frame = [false, true].map(|height| crate::ui_host::obj_direct::window_size(height) as i32);
+    crate::rts::mouse::with(|m| crate::rts::mouse::place(m, [x, y], client, frame)).unwrap_or(false)
 }
 /// `gMouse->SetPosition(the game window's centre)`.
 pub(crate) fn ui_center_mouse() {
@@ -145,7 +145,7 @@ pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) {
 }
 
 fn rec_form(rec: &FormCallHead) -> Option<FormKey> {
-    rec.o.mForm
+    rec.o.form
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
     if let Some(form) = crate::ui_runtime::world_form::find(rec_form(rec)) {
@@ -189,7 +189,7 @@ pub(crate) fn mg_cancel_hidden() -> bool {
 
 /// The UI owns the posted text through both HUD display and chat logging.
 pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
-    let text = rec.o.mMessage.as_ref().map_or(&[][..], |msg| msg.mText.bytes());
+    let text = rec.o.message.as_ref().map_or(&[][..], |msg| msg.text.bytes());
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, text);
 }
 

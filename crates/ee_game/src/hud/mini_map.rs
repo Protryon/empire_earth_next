@@ -207,7 +207,7 @@ mod replay_draw {
     }
 }
 
-/// `Update`'s record: the map's width (`mL195614`), height (`mL195610`) and size, the mini map's map-to-pixel
+/// `Update`'s record: the map's width (`l195614`), height (`l195610`) and size, the mini map's map-to-pixel
 /// matrix (in); the units texture's coordinate extent and the map's bounds in mini-map units (left, top, right,
 /// bottom) (out).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -5,11 +5,11 @@
 //! ([`TownHost`]: the units, the area the town is, the continent manager, the patrol groups; the game's host is
 //! town_game.rs over town_world.rs, Rust's whole), in the original's order of calls.
 
-#![allow(non_snake_case)]
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle};
+use ee_data::known;
 
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
 /// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
@@ -17,48 +17,48 @@ use crate::ids::{PlayerHandle, TownHandle, UnitHandle};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeTownFields {
     /// +0x70 the town's continent (the first tile's)
-    pub mContinent: u16,
+    pub continent: u16,
     /// +0x74 the town id (the constructor's)
-    pub mTownID: i32,
+    pub town_id: i32,
     /// +0x78 the buildings' influence (walls a tenth)
-    pub mValue: u32,
-    pub mNumWalls: i32,
+    pub value: u32,
+    pub num_walls: i32,
     /// +0x80 the buildings that count (not walls or wonders)
-    pub mL80: i32,
-    pub mNumWonders: i32,
-    pub mNumDocks: i32,
-    pub mNumAirports: i32,
-    pub mNumUnits: i32,
+    pub l80: i32,
+    pub num_wonders: i32,
+    pub num_docks: i32,
+    pub num_airports: i32,
+    pub num_units: i32,
     /// +0x94 the reach (squared tiles) a building may stand from the hull and join
-    pub mReach: i32,
-    pub mNearWater: bool,
-    pub mNearMapEdge: bool,
+    pub reach: i32,
+    pub near_water: bool,
+    pub near_map_edge: bool,
     /// +0x68 the owner (the constructor's)
-    pub mPlayer: Option<PlayerHandle>,
-    /// +0x6c the town's patrol group (AddUnit makes one and registers it with mPlayer; Reset releases it)
-    pub mPatrolGroup: Option<crate::ids::PatrolGroupId>,
+    pub player: Option<PlayerHandle>,
+    /// +0x6c the town's patrol group (AddUnit makes one and registers it with player; Reset releases it)
+    pub patrol_group: Option<crate::ids::PatrolGroupId>,
 }
 
 impl EeTownFields {
     /// Writes the members a body changed on its copy (`after`, copied as `before`) over the World's record: a member
-    /// written by nested code meanwhile (the patrol group's holders write `mPatrolGroup` in place), which the body
+    /// written by nested code meanwhile (the patrol group's holders write `patrol_group` in place), which the body
     /// left alone, is kept (cp/town_game.rs `with_town`).
     pub(crate) fn merge_changed(&mut self, before: &Self, after: Self) {
         let EeTownFields {
-            mContinent,
-            mTownID,
-            mValue,
-            mNumWalls,
-            mL80,
-            mNumWonders,
-            mNumDocks,
-            mNumAirports,
-            mNumUnits,
-            mReach,
-            mNearWater,
-            mNearMapEdge,
-            mPlayer,
-            mPatrolGroup,
+            continent,
+            town_id,
+            value,
+            num_walls,
+            l80,
+            num_wonders,
+            num_docks,
+            num_airports,
+            num_units,
+            reach,
+            near_water,
+            near_map_edge,
+            player,
+            patrol_group,
         } = after;
         macro_rules! changed {
             ($($m:ident),*) => {$(
@@ -68,20 +68,20 @@ impl EeTownFields {
             )*};
         }
         changed!(
-            mContinent,
-            mTownID,
-            mValue,
-            mNumWalls,
-            mL80,
-            mNumWonders,
-            mNumDocks,
-            mNumAirports,
-            mNumUnits,
-            mReach,
-            mNearWater,
-            mNearMapEdge,
-            mPlayer,
-            mPatrolGroup
+            continent,
+            town_id,
+            value,
+            num_walls,
+            l80,
+            num_wonders,
+            num_docks,
+            num_airports,
+            num_units,
+            reach,
+            near_water,
+            near_map_edge,
+            player,
+            patrol_group
         );
     }
 }
@@ -90,20 +90,20 @@ impl Default for EeTownFields {
     /// zero counters and flags, null pointers (the C++ value initialization)
     fn default() -> Self {
         EeTownFields {
-            mContinent: 0,
-            mTownID: 0,
-            mValue: 0,
-            mNumWalls: 0,
-            mL80: 0,
-            mNumWonders: 0,
-            mNumDocks: 0,
-            mNumAirports: 0,
-            mNumUnits: 0,
-            mReach: 0,
-            mNearWater: false,
-            mNearMapEdge: false,
-            mPlayer: None,
-            mPatrolGroup: None,
+            continent: 0,
+            town_id: 0,
+            value: 0,
+            num_walls: 0,
+            l80: 0,
+            num_wonders: 0,
+            num_docks: 0,
+            num_airports: 0,
+            num_units: 0,
+            reach: 0,
+            near_water: false,
+            near_map_edge: false,
+            player: None,
+            patrol_group: None,
         }
     }
 }
@@ -120,14 +120,14 @@ pub struct EeCpTownObj {
 pub struct EeTownUnit {
     /// the class's `GetInfluence()`
     pub influence: i32,
-    /// the unit's tech node is a wonder (`mData->mKind == 4`)
+    /// the unit's technology is a wonder
     pub wonder: bool,
     pub wall: bool,
     pub unit_type: i32,
     /// `FindAreaTile(true, 1)`
     pub area_x: i32,
     pub area_y: i32,
-    /// `mPlayer`
+    /// `player`
     pub player: Option<PlayerHandle>,
 }
 
@@ -177,7 +177,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
 
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn set_town_id(&mut self, id: i32) {
-        self.f.mTownID = id;
+        self.f.town_id = id;
     }
 
     fn f(&mut self) -> &mut EeTownFields {
@@ -186,13 +186,13 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     /// The patrol group found or made once the hull has two points (`!gLoadingSavedGame` already tested by the
     /// callers that need it), its points the hull's.
     fn patrol_hull(&mut self, make: bool) {
-        if make && self.f.mPatrolGroup.is_none() && self.h.hull_points().len() > 1 {
+        if make && self.f.patrol_group.is_none() && self.h.hull_points().len() > 1 {
             self.h.find_patrol(self.f);
-            if self.f.mPatrolGroup.is_none() {
+            if self.f.patrol_group.is_none() {
                 self.h.new_patrol(self.f);
             }
         }
-        if self.f.mPatrolGroup.is_some() {
+        if self.f.patrol_group.is_some() {
             let points = self.h.hull_points();
             self.h.set_patrol(self.f, &points);
         }
@@ -213,25 +213,27 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
                 self.patrol_hull(true);
             }
             if u.wall {
-                self.f().mNumWalls = self.f().mNumWalls.wrapping_add(1);
+                self.f().num_walls = self.f().num_walls.wrapping_add(1);
                 value = (value as f32 * 0.1f32) as u32;
                 count = 0;
             }
             match u.unit_type {
-                TYPE_AIRPORT => self.f().mNumAirports = self.f().mNumAirports.wrapping_add(1),
-                TYPE_DOCK | TYPE_NAVY_YARD => self.f().mNumDocks = self.f().mNumDocks.wrapping_add(1),
+                known::unit::B_AIRPORT => self.f().num_airports = self.f().num_airports.wrapping_add(1),
+                known::unit::B_DOCK | known::unit::B_NAVY_YARD => {
+                    self.f().num_docks = self.f().num_docks.wrapping_add(1)
+                }
                 _ => {}
             }
             if u.wonder {
-                self.f().mNumWonders = self.f().mNumWonders.wrapping_add(1);
+                self.f().num_wonders = self.f().num_wonders.wrapping_add(1);
                 count -= 1;
             }
             let f = self.f();
-            f.mNumUnits = f.mNumUnits.wrapping_add(1);
+            f.num_units = f.num_units.wrapping_add(1);
             if count > 0 {
-                f.mL80 = f.mL80.wrapping_add(1);
+                f.l80 = f.l80.wrapping_add(1);
             }
-            f.mValue = f.mValue.wrapping_add(value);
+            f.value = f.value.wrapping_add(value);
         }
         result
     }
@@ -239,8 +241,8 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     /// `AddTile` (0xabdf3): a tile joins (the first sets the continent); the hull is made again, and the water flags
     /// worked out, unless the tile is inside the hull and not one of its points.
     pub fn add_tile(&mut self, t: Point) -> bool {
-        if self.f().mContinent == 0 {
-            self.f().mContinent = self.h.continent_at(t);
+        if self.f().continent == 0 {
+            self.f().continent = self.h.continent_at(t);
         }
         let remake = if self.h.hull_contains(t) {
             let on_hull = self.h.hull_points().contains(&t);
@@ -264,13 +266,13 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     pub fn merge(&mut self, other: TownHandle, o: &EeTownFields) {
         let points = self.h.tiles(Some(other));
         let f = self.f();
-        f.mNumAirports = f.mNumAirports.wrapping_add(o.mNumAirports);
-        f.mNumUnits = f.mNumUnits.wrapping_add(o.mNumUnits);
-        f.mL80 = f.mL80.wrapping_add(o.mL80);
-        f.mNumDocks = f.mNumDocks.wrapping_add(o.mNumDocks);
-        f.mValue = f.mValue.wrapping_add(o.mValue);
-        f.mNumWalls = f.mNumWalls.wrapping_add(o.mNumWalls);
-        f.mNumWonders = f.mNumWonders.wrapping_add(o.mNumWonders);
+        f.num_airports = f.num_airports.wrapping_add(o.num_airports);
+        f.num_units = f.num_units.wrapping_add(o.num_units);
+        f.l80 = f.l80.wrapping_add(o.l80);
+        f.num_docks = f.num_docks.wrapping_add(o.num_docks);
+        f.value = f.value.wrapping_add(o.value);
+        f.num_walls = f.num_walls.wrapping_add(o.num_walls);
+        f.num_wonders = f.num_wonders.wrapping_add(o.num_wonders);
         for &t in points.iter().rev() {
             self.h.insert_tile(t);
         }
@@ -279,28 +281,28 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     /// `Reset` (0xabf8f): the counters and continent zeroed, the reach 256, the patrol group released.
     pub fn reset(&mut self) {
         let f = self.f();
-        f.mNumAirports = 0;
-        f.mNumUnits = 0;
-        f.mL80 = 0;
-        f.mNumDocks = 0;
-        f.mValue = 0;
-        f.mNumWalls = 0;
-        f.mNumWonders = 0;
-        f.mContinent = 0;
-        f.mReach = 0x100;
+        f.num_airports = 0;
+        f.num_units = 0;
+        f.l80 = 0;
+        f.num_docks = 0;
+        f.value = 0;
+        f.num_walls = 0;
+        f.num_wonders = 0;
+        f.continent = 0;
+        f.reach = 0x100;
         self.h.drop_patrol(self.f);
     }
 
     /// `UpdateNearWater` (0xabfda): within 10 tiles of a connected water continent (and of a space one: the map-edge
     /// flag); the water flag returned.
     pub fn update_near_water(&mut self) -> bool {
-        self.f().mNearWater = false;
-        self.f().mNearMapEdge = false;
-        let continent = self.f().mContinent;
+        self.f().near_water = false;
+        self.f().near_map_edge = false;
+        let continent = self.f().continent;
         if continent != 0 && self.h.has_tiles() {
             let ids = self.h.connected(continent);
             for id in ids.into_iter().rev() {
-                if self.f().mNearWater {
+                if self.f().near_water {
                     break;
                 }
                 let category = self.h.category(id);
@@ -310,15 +312,15 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
                         let dy = y.wrapping_sub(b);
                         let near = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 100;
                         if category == CONTINENT_WATER {
-                            self.f().mNearWater = near;
+                            self.f().near_water = near;
                         } else {
-                            self.f().mNearMapEdge = near;
+                            self.f().near_map_edge = near;
                         }
                     }
                 }
             }
         }
-        self.f().mNearWater
+        self.f().near_water
     }
 
     /// `RemoveUnit` (0xac351): the mirror of `AddUnit`, the counters down to 0 at least; whether its tile was in the
@@ -332,28 +334,28 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
         if self.can_take(unit) {
             result = self.remove_hull_tile((u.area_x, u.area_y));
             if u.wall {
-                self.f().mNumWalls = down(self.f().mNumWalls);
+                self.f().num_walls = down(self.f().num_walls);
                 count = 0;
                 value = (value as f32 * 0.1f32) as u32;
             }
             match u.unit_type {
-                TYPE_AIRPORT => self.f().mNumAirports = down(self.f().mNumAirports),
-                TYPE_DOCK | TYPE_NAVY_YARD => self.f().mNumDocks = down(self.f().mNumDocks),
+                known::unit::B_AIRPORT => self.f().num_airports = down(self.f().num_airports),
+                known::unit::B_DOCK | known::unit::B_NAVY_YARD => self.f().num_docks = down(self.f().num_docks),
                 _ => {}
             }
             if u.wonder {
-                self.f().mNumWonders = down(self.f().mNumWonders);
+                self.f().num_wonders = down(self.f().num_wonders);
                 count -= 1;
             }
             let f = self.f();
-            f.mNumUnits = down(f.mNumUnits);
+            f.num_units = down(f.num_units);
             if count > 0 {
-                f.mL80 = down(f.mL80);
+                f.l80 = down(f.l80);
             }
-            if f.mValue > value {
-                f.mValue -= value;
+            if f.value > value {
+                f.value -= value;
             } else {
-                f.mValue = 0;
+                f.value = 0;
             }
         }
         result
@@ -385,7 +387,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
                 self.h.clear_hull();
             }
             if !self.h.flags().0 {
-                if self.f.mPatrolGroup.is_none() {
+                if self.f.patrol_group.is_none() {
                     self.h.find_patrol(self.f);
                 }
                 self.patrol_hull(false);
@@ -398,21 +400,21 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     /// continent inside the hull or within the reach of its closest hull point.
     pub fn can_take(&mut self, unit: UnitHandle) -> bool {
         let mut result = false;
-        let player = self.f.mPlayer;
+        let player = self.f.player;
         let u = self.h.unit(unit);
         if u.player == player && self.h.is_town_unit(unit) {
             result = !self.h.has_tiles();
             if !result {
                 let t = (u.area_x, u.area_y);
                 let id = self.h.continent_at(t);
-                let continent = self.f().mContinent;
+                let continent = self.f().continent;
                 if id == continent || continent == 0 {
                     result = self.h.hull_contains(t);
                     if !result {
                         let (x, y) = self.h.closest_hull(t);
                         let dx = x.wrapping_sub(t.0);
                         let dy = y.wrapping_sub(t.1);
-                        result = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= self.f().mReach;
+                        result = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= self.f().reach;
                     }
                 } else {
                     result = false;
@@ -422,8 +424,3 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
         result
     }
 }
-
-/// `kUnitTypeAirport`, `kUnitTypeDock`, `kUnitTypeNavyYard` (ee/EEUnitClassIDs.h).
-const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
-const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
-const TYPE_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;

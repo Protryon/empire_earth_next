@@ -7,6 +7,7 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
 use std::ops::ControlFlow::{self, Break, Continue};
@@ -26,10 +27,6 @@ pub(super) fn water_or_space(terrain: i32) -> bool {
     matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | TERRAIN_SPACE)
 }
 
-/// `kMovementSeaOrSpace`
-const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_GATE: i64 = 0x19;
 const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 
 /// A refresh can change the selected view or the rest of the roster. Keep
@@ -83,11 +80,11 @@ impl super::cu_records::RecordQuery for ViewerScan {
             world,
             |w, index| (index < count).then(|| SlotPlayer(index as u16).resolve(w, unit)),
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.mViewedUnit == self.part)
+                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.viewed_unit == self.part)
                     .unwrap_or(false)
             },
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.mSelectedViewedUnit == self.part)
+                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.selected_viewed_unit == self.part)
                     .unwrap_or(false)
             },
         )
@@ -222,7 +219,7 @@ impl Cleanup {
                 }
                 Self::Move(part) => {
                     super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
-                    let z = super::rec::unit_in(step.world, part).map_or(0., |u| u.complex.mLastMapPosition.z);
+                    let z = super::rec::unit_in(step.world, part).map_or(0., |u| u.complex.last_map_position.z);
                     *self = Self::Deactivate(part);
                     return CleanupCall::Move(part, z);
                 }
@@ -263,7 +260,7 @@ impl Cleanup {
                 Self::ReleaseCloak => {
                     *self = Self::Finish;
                     if let Some((key, handle)) = step.key.and_then(|key| {
-                        let handle = step.world.units().get(key)?.complex.mCloaked;
+                        let handle = step.world.units().get(key)?.complex.cloaked;
                         (handle as i32 > 0).then_some((key, handle))
                     }) {
                         step.world.destroy_effect(crate::world::effects::EffectHandle(handle));
@@ -433,19 +430,19 @@ fn death_reads_attached_graphics_after_the_last_area_release() {
     let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let generated = world.area_effects.fixture_healing(1);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
-    cx.mAreaEffects.items.push(generated);
-    cx.mConversionEffect.mValue = 11;
-    let mut death = Cleanup::Areas(UnitEffects::death(UnitHandle::from_u64(unit)));
+    cx.area_effects.items.push(generated);
+    cx.conversion_effect.value = 11;
+    let mut death = Cleanup::Areas(UnitEffects::death(Some(unit)));
     let mut advance = |world: &mut crate::World| death.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
     let CleanupCall::Area(EffectWork::Release(links)) = advance(&mut world) else { panic!("expected area release") };
     assert_eq!(links.items, [generated]);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
-    assert_eq!(cx.mAreaEffects.items, [generated]);
-    cx.mConversionEffect.mValue = 22;
+    assert_eq!(cx.area_effects.items, [generated]);
+    cx.conversion_effect.value = 22;
     assert!(matches!(advance(&mut world), CleanupCall::Commit));
-    assert!(world.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
+    assert!(world.units().get(id).unwrap().complex.area_effects.items.is_empty());
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
-    assert_eq!(world.units().get(id).unwrap().complex.mConversionEffect.mValue, 22);
+    assert_eq!(world.units().get(id).unwrap().complex.conversion_effect.value, 22);
 }
 
 /// Kill leaves the unit in place. Destructors still see the old goals
@@ -532,7 +529,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn update_water_state(&mut self, on_tile: bool) {
         let class = super::rec::unit_and_class_in(self.world, self.handle)
             .and_then(|(_, c)| c)
-            .filter(|c| i64::from(c.fields.mDomains) & MOVEMENT_SEA_OR_SPACE != 0);
+            .filter(|c| c.fields.domains.has(Domains::SEA | Domains::SPACE));
         let level = if on_tile {
             if class.is_none() {
                 return;
@@ -547,7 +544,7 @@ impl super::step::UnitStep<'_> {
         } else {
             0
         };
-        let state = match class.map(|c| c.fields.mWaterKind) {
+        let state = match class.map(|c| c.fields.water_kind) {
             Some(1) if level >= 0 => 2,
             Some(2) if level > 0 => 2,
             Some(2) if level == 0 => 3,
@@ -603,7 +600,7 @@ impl super::step::UnitStep<'_> {
         self.change(Change::Field(Field::DisabledReason(reason as u32)));
         if let Some((record, Some(class))) = super::rec::unit_and_class_in(self.world, unit) {
             if class.fields.is_air_base() {
-                let traffic = i64::from(class.fields.mAirTrafficType);
+                let traffic = i64::from(class.fields.air_traffic_type);
                 let control = super::atc::controller(self.world, record, traffic);
                 if let Some((control, airport)) = control.zip(self.key) {
                     super::atc::add_airport_in(self.world, control, airport);
@@ -704,8 +701,8 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
         let timing = || world.data.entry(kWorldCamouflageTiming as u32);
         let duration = match transition {
             CamouflageClock::Keep => 0,
-            CamouflageClock::EnterIdle => timing().mLongValue as u32,
-            CamouflageClock::LeaveIdle => timing().mLongValue2,
+            CamouflageClock::EnterIdle => timing().long_value as u32,
+            CamouflageClock::LeaveIdle => timing().long_value2,
         };
         (transition, duration)
     }
@@ -831,7 +828,7 @@ impl super::step::UnitStep<'_> {
         let units = self.world.units_mut();
         let id = units.id_of_handle(resource);
         if let Some(worker) = self.key.and_then(|key| units.get_mut(key)) {
-            worker.complex.mGatheredResource = id;
+            worker.complex.gathered_resource = id;
         }
         if let Some(id) = id {
             units.add_holder(id);
@@ -843,10 +840,10 @@ impl super::step::UnitStep<'_> {
     /// nothing to release. Zero skips the search but still releases the link.
     pub(super) fn release_resource(&mut self) -> Option<Option<UnitHandle>> {
         let id = self.key?;
-        let resource_id = self.world.units().get(id)?.complex.mGatheredResource?;
+        let resource_id = self.world.units().get(id)?.complex.gathered_resource?;
         let resource = self.world.units().get(resource_id)?.key();
         self.world.units_mut().set_gathering(self.handle, false);
-        let valid = self.world.units().get(resource_id)?.rts.mIsValid;
+        let valid = self.world.units().get(resource_id)?.rts.is_valid;
         if valid {
             let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
             if worker.command_key().is_some() && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
@@ -1162,8 +1159,10 @@ enum FireRelease {
 
 impl FireRelease {
     fn for_class(mut read: impl FnMut(ClassField) -> i64) -> Self {
-        let category = read(ClassField::Category);
-        if category == CATEGORY_LAND_CITIZEN || category == CATEGORY_GATE || read(ClassField::IsWall) != 0 {
+        let category = EEUnitCategory::from_id(read(ClassField::Category) as u32);
+        if matches!(category, Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryGate))
+            || read(ClassField::IsWall) != 0
+        {
             Self::Fire
         } else if read(ClassField::UnsignedType) == UNIT_TYPE_MARKET_CP {
             Self::Cloak
@@ -1448,7 +1447,7 @@ impl super::step::UnitStep<'_> {
     /// An airport must finish clearing traffic before refreshing links.
     /// A class slot may still be present even when the class is missing.
     fn refresh_after_claim(self) -> bool {
-        let Some(class) = self.key.and_then(|id| self.world.units().get(id)?.unit.mUnitClass) else { return false };
+        let Some(class) = self.key.and_then(|id| self.world.units().get(id)?.unit.unit_class) else { return false };
         if self.world.class(class).is_some_and(|c| c.fields.is_air_base()) {
             return true;
         }

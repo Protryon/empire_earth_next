@@ -10,7 +10,7 @@ use ee_sim::units::ghost_body::{preview_gate, preview_placement};
 use ee_sim::World;
 
 /// An editor action can run after its originating tab has gone away.
-/// Keep its placement section paired with the arena that owns those ghosts.
+/// Keep its session's World paired with the switch that shows those ghosts.
 #[derive(Clone)]
 pub(crate) struct PlacementOwner {
     pub(crate) world: &'static crate::sim_world::WorldCell,
@@ -39,15 +39,10 @@ impl GhostHost for Preview<'_> {
     fn edit_ghosts<R>(&mut self, edit: impl FnOnce(&mut World) -> R, sim_world: &mut ee_sim::World) -> R {
         edit(sim_world)
     }
-    type Guard = ee_base::ts::ReentrantArcGuard;
-    fn lock(&self) -> Self::Guard {
-        self.owner.ghost_section.lock_arc()
-    }
     fn changed(&mut self, on: bool) {
         self.preview.set_visible(on);
     }
     fn clear(&mut self, sim_world: &mut ee_sim::World) {
-        // Creation holds the preview section across clearing and publication.
         ghosts::clear_in(sim_world);
     }
     fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> Option<GhostId> {
@@ -93,7 +88,7 @@ impl GhostHost for Preview<'_> {
     }
 
     fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
-        let pick = super::utilities::point_unit_or_tile_on(sim_world.rts_record.mMap, self.screen, true, sim_world);
+        let pick = super::utilities::point_unit_or_tile_on(sim_world.rts_record.map, self.screen, true, sim_world);
         let point = pick.position;
         (pick.hit, [point.x, point.y, point.z])
     }
@@ -103,7 +98,7 @@ impl GhostHost for Preview<'_> {
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
-        super::utilities::point_tile_xy_on(sim_world.rts_record.mMap, self.screen, true, sim_world).position
+        super::utilities::point_tile_xy_on(sim_world.rts_record.map, self.screen, true, sim_world).position
     }
 
     #[cfg(not(test))]

@@ -9,9 +9,9 @@ impl TechStore {
     pub fn initialize_tree(&mut self, tree: TechTreeId) {
         let count = self.epochs.count;
         *self.tree_fields_mut(tree) = EeTechTreeFields {
-            mEndEpoch: count - 1,
-            mEpochNameID: IDS_PREHISTORIC_AGE as i32,
-            mEpochsBeforeWonders: 1,
+            end_epoch: count - 1,
+            epoch_name_id: IDS_PREHISTORIC_AGE as i32,
+            epochs_before_wonders: 1,
             ..Default::default()
         };
         self.grow_epochs(tree, count.max(0) as usize);
@@ -35,13 +35,13 @@ impl TechStore {
         assert_ne!(tree, source);
         let src = self.tree_fields(source);
         let (cur, start, end, idx, player, n) =
-            (src.mCurrentEpoch, src.mStartEpoch, src.mEndEpoch, src.mPlayerIndex, src.mPlayer, src.epochs().len());
+            (src.current_epoch, src.start_epoch, src.end_epoch, src.player_index, src.player, src.epochs().len());
         let dst = self.tree_fields_mut(tree);
-        dst.mCurrentEpoch = cur;
-        dst.mStartEpoch = start;
-        dst.mEndEpoch = end;
-        dst.mPlayerIndex = idx;
-        dst.mPlayer = player;
+        dst.current_epoch = cur;
+        dst.start_epoch = start;
+        dst.end_epoch = end;
+        dst.player_index = idx;
+        dst.player = player;
         self.grow_epochs(tree, n);
         self.copy_epochs(tree, source, 0..n)
     }
@@ -65,16 +65,16 @@ impl TechStore {
             }
             self.copy_children(tree, dst, src);
         }
-        self.tree_fields_mut(tree).mIsLoaded = false;
+        self.tree_fields_mut(tree).is_loaded = false;
         None
     }
 
     fn copy_fields(&mut self, tree: TechTreeId, dst: TechNodeId, source: TechNodeId, epoch: bool) {
         let fields = *self.fields(source);
         let target = self.fields_mut(dst);
-        target.mTree = Some(tree);
-        target.mData = fields.mData;
-        target.mButton = fields.mButton;
+        target.tree = Some(tree);
+        target.data = fields.data;
+        target.button = fields.button;
         crate::tech::nodes::assign(target, &fields, epoch);
     }
 
@@ -84,14 +84,14 @@ impl TechStore {
         for node in nodes {
             let copy = self.new_node(false);
             self.copy_fields(tree, copy, node, false);
-            let id = self.node_data(copy).expect("source technology").fields.mID;
+            let id = self.node_data(copy).expect("source technology").fields.id;
             self.lists_mut(epoch).expect("epoch").nodes.entry(id).or_insert(copy);
         }
     }
 
     fn retire_node(&mut self, id: TechNodeId) {
         if self.node_data(id).is_some_and(|data| data.own) {
-            let data = self.fields(id).mData.expect("node data");
+            let data = self.fields(id).data.expect("node data");
             self.remove_data(data);
         } else if let Some(data) = self.node_data_mut(id) {
             // ClearClassCosts also clears the table shared with the master tree.
@@ -179,7 +179,7 @@ impl TreeLifecycle {
                 Step::Replace(epoch) => self.replace(epoch.resume(world.tech_mut(), self.tree)),
                 Step::Delete => {
                     let tree = world.tech_mut().tree_fields_mut(self.tree);
-                    tree.mSaved = None;
+                    tree.saved = None;
                     self.work.push(Step::RemoveTree);
                     self.visit(tree.take_epochs());
                 }
@@ -241,7 +241,7 @@ mod tests {
             let epoch = store.prepare_epoch(master, index);
             let node = store.prepare_node(epoch);
             let id = 1000 + index as i32;
-            store.node_data_mut(node).unwrap().fields.mID = id;
+            store.node_data_mut(node).unwrap().fields.id = id;
             store.lists_mut(epoch).unwrap().nodes.insert(id, node);
         }
         let tree = store.create_player_tree();
@@ -252,7 +252,7 @@ mod tests {
         for (index, old) in original.into_iter().enumerate() {
             assert!(world.tech().node(old).is_none());
             let node = world.tech().epoch_nodes(epochs[index])[0];
-            assert_eq!(world.tech().node_data(node).unwrap().fields.mID, 1000 + index as i32);
+            assert_eq!(world.tech().node_data(node).unwrap().fields.id, 1000 + index as i32);
         }
     }
 
@@ -290,44 +290,44 @@ mod tests {
         let source = s.global_tree();
         s.initialize_tree(source);
         let original = s.tree_fields(source).epochs()[0];
-        s.tree_fields_mut(source).mCurrentEpoch = 1;
-        s.tree_fields_mut(source).mPlayerIndex = 5;
-        s.fields_mut(original).mCurrentSOL = 9;
+        s.tree_fields_mut(source).current_epoch = 1;
+        s.tree_fields_mut(source).player_index = 5;
+        s.fields_mut(original).current_sol = 9;
         let id = s.new_node(false);
         let data = s.new_data();
-        s.data_mut(data).unwrap().fields.mID = 1000;
+        s.data_mut(data).unwrap().fields.id = 1000;
         s.data_mut(data).unwrap().classes.costs.push((17, [3; 7]));
-        s.fields_mut(id).mData = Some(data);
-        s.fields_mut(id).mIsResearched = true;
+        s.fields_mut(id).data = Some(data);
+        s.fields_mut(id).is_researched = true;
         s.lists_mut(original).unwrap().nodes.insert(1000, id);
 
         let player = s.create_player_tree();
-        assert_eq!(s.tree_fields(player).mEpochNameID, IDS_PREHISTORIC_AGE as i32);
-        assert_eq!(s.tree_fields(player).mEndEpoch, 1);
+        assert_eq!(s.tree_fields(player).epoch_name_id, IDS_PREHISTORIC_AGE as i32);
+        assert_eq!(s.tree_fields(player).end_epoch, 1);
         assert!(s.begin_copy(player).is_none());
         let dst = s.tree_fields(player).epochs()[0];
         assert_ne!(original, dst);
-        assert_eq!(s.fields(dst).mCurrentSOL, 9);
-        assert_eq!(s.tree_fields(player).mCurrentEpoch, 1);
-        assert_eq!(s.tree_fields(player).mPlayerIndex, 5);
+        assert_eq!(s.fields(dst).current_sol, 9);
+        assert_eq!(s.tree_fields(player).current_epoch, 1);
+        assert_eq!(s.tree_fields(player).player_index, 5);
         let copy = s.lists(dst).unwrap().nodes[&1000];
         assert_ne!(copy, id);
-        assert_eq!(s.fields(copy).mTree, Some(player));
-        assert_eq!(s.fields(copy).mData, Some(data));
-        assert!(s.fields(copy).mIsResearched);
-        s.fields_mut(copy).mIsResearched = false;
-        assert!(s.fields(id).mIsResearched);
-        s.tree_fields_mut(player).mIsLoaded = true;
+        assert_eq!(s.fields(copy).tree, Some(player));
+        assert_eq!(s.fields(copy).data, Some(data));
+        assert!(s.fields(copy).is_researched);
+        s.fields_mut(copy).is_researched = false;
+        assert!(s.fields(id).is_researched);
+        s.tree_fields_mut(player).is_loaded = true;
         let pending = s.begin_copy(player).unwrap();
         assert_eq!(pending.old, [copy]);
-        assert!(s.tree_fields(player).mIsLoaded);
+        assert!(s.tree_fields(player).is_loaded);
         assert_eq!(s.lists(dst).unwrap().nodes[&1000], copy);
         s.retire_node(copy);
         assert!(pending.resume(&mut s, player).is_none());
-        assert!(!s.tree_fields(player).mIsLoaded);
+        assert!(!s.tree_fields(player).is_loaded);
         let replacement = s.lists(dst).unwrap().nodes[&1000];
         assert_ne!(replacement, copy);
-        assert!(s.fields(replacement).mIsResearched);
+        assert!(s.fields(replacement).is_researched);
         assert!(s.node(copy).is_none());
         assert!(s.node_data(id).unwrap().classes.costs.is_empty());
         assert_eq!(s.data_count(), 1);
@@ -339,15 +339,15 @@ mod tests {
         let shared = s.new_data();
         s.data_mut(shared).unwrap().classes.costs.push((17, [3; 7]));
         let node = s.new_node(false);
-        s.fields_mut(node).mData = Some(shared);
-        s.own_data(node).fields.mUnitClass = 5;
-        let own = s.fields(node).mData.unwrap();
+        s.fields_mut(node).data = Some(shared);
+        s.own_data(node).fields.unit_class = 5;
+        let own = s.fields(node).data.unwrap();
         assert_ne!(own, shared);
-        s.own_data(node).fields.mNameID = 6;
-        assert_eq!((s.fields(node).mData, s.data_count()), (Some(own), 2));
+        s.own_data(node).fields.name_id = 6;
+        assert_eq!((s.fields(node).data, s.data_count()), (Some(own), 2));
         s.retire_node(node);
         assert!(s.data(own).is_none());
         let shared = s.data(shared).unwrap();
-        assert_eq!((shared.fields.mUnitClass, shared.classes.costs.len()), (0, 1));
+        assert_eq!((shared.fields.unit_class, shared.classes.costs.len()), (0, 1));
     }
 }

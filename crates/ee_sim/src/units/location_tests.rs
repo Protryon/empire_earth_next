@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::*;
 use ee_base::math::types::GeTransformation;
@@ -11,7 +12,7 @@ const U: UnitHandle = UnitHandle::fixture(0x7100);
 #[derive(Default)]
 struct World {
     log: Vec<String>,
-    category: i64,
+    category: EEUnitCategory,
     transformation: GeTransformation,
     queue_len: i64,
     file: Vec<u32>,
@@ -116,8 +117,9 @@ impl World {
 impl LocationHost for World {
     fn start_location(&mut self, u: UnitHandle, destination: EeUnitsLocationGoal, sim_world: &mut crate::World) {
         let t = self.transformation;
-        let position =
-            (![CATEGORY_AIRPLANE, CATEGORY_PLANET_SPACESHIP].contains(&self.category)).then(|| [t.x(), t.y(), t.z()]);
+        let position = (![EEUnitCategory::kUnitCategoryAirplane, EEUnitCategory::kUnitCategoryPlanetSpaceship]
+            .contains(&self.category))
+        .then(|| [t.x(), t.y(), t.z()]);
         let (action, reset) = destination.movement(position);
         if reset {
             self.log.push(format!("search timer {u:x} 0"));
@@ -245,7 +247,7 @@ fn start_by_place_and_flags() {
     let g = GoalId::fixture(0x73_0001);
     // elsewhere, unforced: the target search timer reset, then prepare to move
     let mut w = new(g, [4.0, 5.0, 0.0], 0.0, [0, 1, 0, 0], sim_world);
-    w.category = 1;
+    w.category = EEUnitCategory::kUnitCategoryResource;
     w.transformation = at(1.0, 1.0, 0.0, 0.0);
     run(GoalAction::Start, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
     assert_eq!(w.log, ["search timer 7100 0", "start 7100 8000"]);
@@ -265,7 +267,7 @@ fn start_by_place_and_flags() {
     run(GoalAction::Start, g2, GoalArgs::Unit(Some(U)), &mut w2, sim_world);
     assert_eq!(w2.log, ["start 7100 8000"]);
     // an aircraft prepares to move even on the location, its timer untouched
-    for category in [CATEGORY_AIRPLANE, CATEGORY_PLANET_SPACESHIP] {
+    for category in [EEUnitCategory::kUnitCategoryAirplane, EEUnitCategory::kUnitCategoryPlanetSpaceship] {
         w.log.clear();
         w.category = category;
         w.transformation = at(4.0, 5.0, 0.0, 0.0);
@@ -293,7 +295,17 @@ fn facing_triggers() {
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { yaw, ..get(g, sim_world) }, sim_world);
     w.transformation = t;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9015), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerCompletedUnitFacing),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert_eq!(w.log, ["transform 7100"]);
     let mut want = t;
     want.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -316,17 +328,57 @@ fn facing_triggers() {
     // facing not required: no facing, or more than one goal queued (read only when facing)
     w.log.clear();
     w.queue_len = 1;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 0);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        0
+    );
     w.queue_len = 2;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert_eq!(w.log, ["queue", "queue"]);
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { should_face: false, ..get(g, sim_world) }, sim_world);
     w.log.clear();
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert!(w.log.is_empty());
     // any other event: the base goal's
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9013), &mut w, sim_world).0, 0);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerGoalIsPatrol),
+            &mut w,
+            sim_world
+        )
+        .0,
+        0
+    );
     run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
 }
 

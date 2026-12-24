@@ -1,16 +1,14 @@
-//! The calls out of the client, the server and the client's lag simulator (`lagloss`): the engine's events, threads,
-//! clock and floating-point control and the messages, in the original's terms, and the simulator's messages back to
-//! the client.
+//! The calls out that the client and the server share: the engine's events, threads, clock and floating-point control
+//! and the messages, in the original's terms.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
-use crate::net::handles::NetError;
+/// A message as the client, the server and their queues hold it. Whoever has one may read it; a clone holds the same
+/// message, and the last holder's end frees it.
+pub trait Message: Clone + Send + Sync + 'static {}
 
-/// A C++ `NEMessage*` (0: none).
-pub type Msg = usize;
-
-/// `kTSWaitInfinite`
-pub const WAIT_INFINITE: u32 = 0xffff_ffff;
+impl<T: Clone + Send + Sync + 'static> Message for T {}
 
 /// What a wait on one event ended with (`TSEvent::Wait`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +32,12 @@ pub enum WaitAny {
 #[cfg(test)]
 pub(crate) mod recorded {
     use super::{Wait, WaitAny};
+    use std::time::Duration;
+
+    /// A timeout in milliseconds, 0xffffffff for none.
+    pub fn timeout(timeout: Option<Duration>) -> u32 {
+        timeout.map_or(u32::MAX, |timeout| timeout.as_millis().try_into().unwrap())
+    }
 
     /// 0 set, 0x11 (`kErrorTimeout`) timed out, any other failed.
     pub fn wait(status: i64) -> Wait {
@@ -53,56 +57,7 @@ pub(crate) mod recorded {
     }
 }
 
-/// An event a queue makes and frees while its other threads may signal it: empty outside that span.
-pub struct EventSlot<E>(Mutex<Option<E>>);
-
-impl<E: Clone> Default for EventSlot<E> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<E: Clone> EventSlot<E> {
-    pub const fn new() -> Self {
-        EventSlot(Mutex::new(None))
-    }
-    pub fn get(&self) -> Option<E> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-    pub fn put(&self, event: E) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(event);
-    }
-    pub fn take(&self) -> Option<E> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
-    }
-    pub fn is_some(&self) -> bool {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).is_some()
-    }
-    /// `Set()` (nothing while empty).
-    pub fn set<H: QHost<Event = E> + ?Sized>(&self, host: &H) {
-        if let Some(e) = self.get() {
-            host.event_set(&e);
-        }
-    }
-    /// `Clear()` (nothing while empty).
-    pub fn clear<H: QHost<Event = E> + ?Sized>(&self, host: &H) {
-        if let Some(e) = self.get() {
-            host.event_clear(&e);
-        }
-    }
-    /// `Wait(timeout)`: failed while empty (the original's wait on no event).
-    pub fn wait<H: QHost<Event = E> + ?Sized>(&self, host: &H, timeout: u32) -> Wait {
-        self.get().map_or(Wait::Failed, |e| host.event_wait(&e, timeout))
-    }
-    /// `DestroyEvent`: emptied.
-    pub fn free<H: QHost<Event = E> + ?Sized>(&self, host: &H) {
-        if let Some(e) = self.take() {
-            host.event_free(&e);
-        }
-    }
-}
-
-/// A thread a queue starts and frees: empty outside that span.
+/// A thread the client or the server starts and frees: empty outside that span.
 pub struct ThreadSlot<T>(Mutex<Option<T>>);
 
 impl<T> Default for ThreadSlot<T> {
@@ -165,47 +120,32 @@ pub fn thread_body(run: impl FnOnce() + Send + 'static, lost: impl FnOnce() + Se
     })
 }
 
-/// The thread `LagLoss` starts (the recorded runs tell the threads apart by it).
-pub const THREAD_LAG: u32 = 0;
-
 pub trait QHost {
     /// The engine's event (`TSEvent`) as this host makes it.
     type Event: Clone + Send + Sync + 'static;
     /// The engine's thread (`TSThread`) as this host starts it.
     type Thread: Send + Sync + 'static;
+    /// The game's and the engine's messages.
+    type Msg: Message;
     /// `TMGetTime`
     fn time(&self) -> u32;
-    /// `ESVERIFY_AT(false, line)` of the original unit (`unit`: 0 NELagLossSimulator.cpp, 1 NERecordPlayback.cpp,
-    /// 2 NETimestampedMessage.cpp); the game's verification ends the process
+    /// `ESVERIFY_AT(false, line)` of the original unit (`unit`: 3 NESynchronousClient.cpp, 4 NESynchronousServer.cpp); the game's verification ends the process
     fn verify(&self, unit: u32, line: u32);
     /// A thread loop's top: the rounding mode set back to nearest when a library changed it
     fn round_to_nearest(&self);
     /// `TSScheduler::CreateEvent` (manually reset)
     fn event_new(&self) -> Self::Event;
-    /// `TSScheduler::DestroyEvent`
-    fn event_free(&self, e: &Self::Event);
     fn event_set(&self, e: &Self::Event);
     fn event_clear(&self, e: &Self::Event);
     /// `TSEvent::Wait`
-    fn event_wait(&self, e: &Self::Event, timeout: u32) -> Wait;
+    fn event_wait(&self, e: &Self::Event, timeout: Option<Duration>) -> Wait;
     /// `TSScheduler::CreateThread` of `kind` over `body`: None when it could not start
     fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<Self::Thread>;
-    fn thread_name(&self, t: &Self::Thread, name: &str);
     /// `TSScheduler::DestroyThread`
     fn thread_free(&self, t: Self::Thread);
-    fn msg_reference(&self, m: Msg);
-    fn msg_dereference(&self, m: Msg);
-    fn msg_export_size(&self, m: Msg) -> u32;
-    /// `NEMessage::ConvertMemoryToMessage` (None: the original's NULL buffer)
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg;
-}
-
-/// The lag simulator's messages back to its client.
-pub trait LagHost: QHost {
-    /// A received message whose lag is over.
-    fn received(&self, m: Msg);
-    /// The simulator's message sent by its owner
-    fn send(&self, m: Msg) -> Result<(), NetError>;
+    fn msg_export_size(&self, m: &Self::Msg) -> u32;
+    /// `NEMessage::ConvertMemoryToMessage` (None: the bytes are no message)
+    fn msg_from_bytes(&self, data: &[u8]) -> Option<Self::Msg>;
 }
 
 #[cfg(test)]

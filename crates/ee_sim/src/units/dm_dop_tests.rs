@@ -127,7 +127,7 @@ fn load_keeps_the_ids_and_returns_the_second_read() {
     let (status, _) = load(&mut world, image, &mut file);
     assert_eq!(status, Err(Error::EndOfFile));
     let base = &world.doppelganger(image).unwrap().base;
-    assert_eq!((base.mUnit, base.mPlayer), (ImageLink::Saved(17), ImageLink::Saved(0)));
+    assert_eq!((base.unit, base.player), (ImageLink::Saved(17), ImageLink::Saved(0)));
 }
 #[test]
 fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
@@ -189,15 +189,15 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     let mut world = crate::World::new();
     let id = world.register_doppelganger(Default::default());
     let image = world.doppelganger_mut(id).unwrap();
-    image.base.mIsComplex = true;
-    image.complex.mFrame = 112;
+    image.base.is_complex = true;
+    image.complex.frame = 112;
     let (status, tail) = load(&mut world, id, &mut BufferIo::reader(17u32.to_le_bytes().to_vec()));
     assert_eq!(status, Err(Error::EndOfFile));
-    assert_eq!(world.doppelganger(id).unwrap().base.mUnit, ImageLink::Saved(17));
-    assert_eq!(tail.unwrap().mFrame, 112);
+    assert_eq!(world.doppelganger(id).unwrap().base.unit, ImageLink::Saved(17));
+    assert_eq!(tail.unwrap().frame, 112);
     use crate::units::dop_records::RecordUpdate;
     let clear = || Links { unit: Some(ImageLink::None), player: Some(ImageLink::None), tile: Some(None) };
-    assert_eq!(clear().apply(&mut world, id).unwrap().mFrame, 112);
-    world.doppelganger_mut(id).unwrap().base.mIsComplex = false;
+    assert_eq!(clear().apply(&mut world, id).unwrap().frame, 112);
+    world.doppelganger_mut(id).unwrap().base.is_complex = false;
     assert!(clear().apply(&mut world, id).is_none());
 }

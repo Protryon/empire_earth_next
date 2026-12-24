@@ -8,6 +8,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
@@ -19,7 +20,6 @@ use crate::renderer::textures::AnimatedTextureId;
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_TECH_NONE: i32 = 100000;
-const EE_GFX_FILL_CATEGORY_GATE: u64 = 0x19;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
@@ -73,7 +73,7 @@ pub struct EeGfxFillUnit {
     pub fraction: f32,
     pub sub_model_offset_scale: f32,
     pub fog_scale: f32,
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub unit_class_index: u32,
     pub l118: i32,
     pub command_type: i32,
@@ -140,7 +140,7 @@ pub trait FillHost {
     /// a complex unit's `mPhysicalModel.GetScale()` and `GetFrame()`
     fn physical_scale(&mut self, unit: UnitId) -> f32;
     fn physical_frame(&mut self, unit: UnitId) -> u32;
-    /// a complex unit's `mColor`
+    /// a complex unit's `color`
     fn tint(&mut self, unit: UnitId) -> EeGfxColor;
     /// the gate class's `IsSidePart(unit)`, the class's `IsLandBuilding()`, `GroundLocation(point)`
     fn side_part(&mut self, unit: UnitId) -> bool;
@@ -238,15 +238,15 @@ pub fn fill_object_fields<H: FillHost>(
     if !tile_has_tree(world, map.tile(tile_x - 1, tile_y - 1))
         || !tile_has_tree(world, map.tile(tile_x + 1, tile_y + 1))
     {
-        out.scale = class.unit_class().fields.mShadowScale;
-        out.f1c = class.unit_class().fields.mL170;
+        out.scale = class.unit_class().fields.shadow_scale;
+        out.f1c = class.unit_class().fields.l170;
     } else {
         out.scale = 0.0;
         out.f1c = 0.0;
     }
-    let editor_selected = unit.rts_fields().mIsEditorSelected;
+    let editor_selected = unit.rts_fields().is_editor_selected;
     if player.viewed_unit_key() == Some(unit.key()) || frame.free_camera && (editor_selected || picked(frame, id)) {
-        out.selection_size = class.unit_class().fields.mSelectionSize;
+        out.selection_size = class.unit_class().fields.selection_size;
         selected = true;
     }
     out.model_index = 0;
@@ -300,18 +300,18 @@ pub fn fill_unit_fields<H: FillHost>(
     let (tile_x, tile_y) = unit.tile_xy();
     let category = class.category();
     let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
-    let fogged = owned_food(food, complex.is_some(), category as u32 as i32, owner.id() as i32);
+    let fogged = owned_food(food, complex.is_some(), category, owner.id() as i32);
     out.head.info = Some(class.handle());
     out.head.grid_size = tile_size(class);
     out.head.player_color = owner.color();
-    out.head.category = category as i32;
+    out.head.category = category;
     out.head.unit_class_index = class.unit_type() as u32;
     out.head.l118 = class.family() as i32;
     let alive = unit.hit_points() > 0;
     let class_fields = &class.unit_class().fields;
-    out.head.shadow_scale = if alive { class_fields.mShadowScale } else { 0.0 };
-    out.head.ff4 = if alive { class_fields.mL170 } else { 0.0 };
-    out.head.selection_size = class_fields.mSelectionSize;
+    out.head.shadow_scale = if alive { class_fields.shadow_scale } else { 0.0 };
+    out.head.ff4 = if alive { class_fields.l170 } else { 0.0 };
+    out.head.selection_size = class_fields.selection_size;
     out.head.player_id = owner.id() as i32;
     out.head.current_research = EE_GFX_FILL_TECH_NONE;
     out.head.unit_id = unit.id();
@@ -326,20 +326,20 @@ pub fn fill_unit_fields<H: FillHost>(
     } else {
         out.head.is_fogged = false;
     }
-    let editor_selected = unit.rts_fields().mIsEditorSelected;
+    let editor_selected = unit.rts_fields().is_editor_selected;
     if let Some(c) = complex {
         let ch = c.unit_id().expect("a complex unit's id");
         let c_class = c.class_in(world).expect("a unit's class");
         let cf = c.complex_fields();
         out.head.scale = host.physical_scale(ch);
-        out.head.is_tinted = cf.mIsTinted;
+        out.head.is_tinted = cf.is_tinted;
         if out.head.is_tinted {
             let tint = host.tint(ch);
             out.head.tint_color = [tint.red, tint.green, tint.blue];
             out.head.fog_scale = 0.6;
         }
-        if c_class.category() == EE_GFX_FILL_CATEGORY_GATE && c.hit_points() > 0 && host.side_part(ch) {
-            out.head.sub_model_offset_scale = cf.mOpenFraction;
+        if c_class.category() == EEUnitCategory::kUnitCategoryGate && c.hit_points() > 0 && host.side_part(ch) {
+            out.head.sub_model_offset_scale = cf.open_fraction;
             out.head.has_sub_model_offset = true;
         }
         if frame.music_follows_battle
@@ -358,7 +358,7 @@ pub fn fill_unit_fields<H: FillHost>(
         {
             result.circle = true;
         }
-        let foundation = cf.mIsFoundation;
+        let foundation = cf.is_foundation;
         if !foundation {
             host.parts(out, ch);
         }
@@ -368,7 +368,7 @@ pub fn fill_unit_fields<H: FillHost>(
             || picked(frame, unit.id());
         if selected {
             if !host.land_building(class.handle()) || unit.hit_points() != 0 {
-                out.head.selection_size = class_fields.mSelectionSize;
+                out.head.selection_size = class_fields.selection_size;
                 bars(world, unit, c, current, out);
                 host.select();
             }
@@ -382,22 +382,22 @@ pub fn fill_unit_fields<H: FillHost>(
         } else if frame.collision_spheres {
             out.set_name(&host.stats_name(ch));
         }
-        let research = cf.mCurrentResearch;
-        let production = cf.mProductionTime;
+        let research = cf.current_research;
+        let production = cf.production_time;
         if research != EE_GFX_FILL_TECH_NONE && production > 0 {
             out.head.current_research = research;
         }
         if !foundation {
             out.head.current_frame = host.physical_frame(ch);
-            out.head.next_frame = cf.mNextFrame as u32;
-            out.head.fraction = cf.mAnimationFraction;
+            out.head.next_frame = cf.next_frame as u32;
+            out.head.fraction = cf.animation_fraction;
         } else {
             out.head.current_frame = 0;
             out.head.next_frame = 0;
             out.head.fraction = 0.0;
         }
         out.head.transformation = GeTransformation { m: c.transform() };
-        if c_class.unit_class().fields.mFacesCamera {
+        if c_class.unit_class().fields.faces_camera {
             // Apply(up (0, 1, 0)): the vector's z, as GETransformation::Apply sums it
             let m = &out.head.transformation.m;
             let forward_z = 0.0 * m[2][0] + 0.0 * m[2][2] + 1.0 * m[2][1];
@@ -409,7 +409,7 @@ pub fn fill_unit_fields<H: FillHost>(
             );
         }
         out.head.command_type = c.command_type() as i32;
-        out.head.animation = cf.mAnimation as i32;
+        out.head.animation = cf.animation as i32;
         if unit.hit_points() > 0 {
             if let Some(strength) = host.morale(ch) {
                 out.head.area_effect_strength = strength;
@@ -466,7 +466,7 @@ pub fn fill_unit_fields<H: FillHost>(
         if path_marker && tile.expect("a unit's tile").height() < frame.sea_level {
             point[2] = frame.sea_level;
         }
-        let faces = class_fields.mFacesCamera;
+        let faces = class_fields.faces_camera;
         out.head.transformation.set_orientation(RotationOrder::Ypr, if faces { frame.yaw } else { 0.0 }, 0.0, 0.0);
         out.head.transformation.m[0][3] = point[0];
         out.head.transformation.m[1][3] = point[1];
@@ -513,7 +513,7 @@ pub fn unit_drawn_facts(
     let mut f = EeGfxUnitFacts {
         food: unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0,
         has_complex: complex.is_some(),
-        category: class.category() as u32 as i32,
+        category: class.category(),
         owner_id: owner.id() as i32,
         seen: tile.visibility(current.id() as usize) > 1 || current.sees_all(),
         free_camera,
@@ -535,10 +535,10 @@ pub fn unit_drawn_facts(
     if let Some(c) = complex {
         let c_class = c.class_in(world).expect("a unit's class");
         f.dead = c.command_key().is_some() && c.command_type() == EE_GFX_FILL_ACTION_DEAD;
-        f.complex_gate = c_class.category() == EE_GFX_FILL_CATEGORY_GATE;
+        f.complex_gate = c_class.category() == EEUnitCategory::kUnitCategoryGate;
         f.complex_path_point = c_class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
-        f.complex_flare = c_class.unit_class().fields.mIsFlare;
-        f.foundation = c.complex_fields().mIsFoundation;
+        f.complex_flare = c_class.unit_class().fields.is_flare;
+        f.foundation = c.complex_fields().is_foundation;
     }
     f
 }
@@ -552,7 +552,6 @@ pub trait OpacityHost {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
-const EE_GFX_FILL_HIDDEN_MOVED: u8 = 0x10;
 const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
 
 /// Snapshot of the unit fields read by [`unit_opacity_from_facts`] under `&World` so the `World` borrow ends before
@@ -568,28 +567,27 @@ pub struct EeGfxUnitOpacityFacts {
 
 impl EeGfxUnitOpacityFacts {
     pub fn of(world: &World, unit: &ee_sim::world::Unit, show_hidden: i32, stats_scale: f32) -> Self {
-        let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class");
-        let obstacle = class.fields.mIsObstacle;
-        let unit_handle = unit.as_handle();
+        let class = unit.unit.unit_class.and_then(|id| world.class(id)).expect("a unit's class");
+        let obstacle = class.fields.is_obstacle;
+        let unit_handle = unit.key();
         let translucent = match show_hidden {
             1 => {
-                let flags = unit.hidden_flags.load(std::sync::atomic::Ordering::Relaxed);
-                (obstacle || flags & EE_GFX_FILL_HIDDEN_MOVED == EE_GFX_FILL_HIDDEN_MOVED)
+                (obstacle || unit.hidden_flags.get().moved())
                     && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
             }
             2 => obstacle,
             _ => false,
         };
-        let complex = unit.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id)).map(|cx| {
+        let complex = unit.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id)).map(|cx| {
             let appearance = ee_sim::units::uu_cloak::Appearance::read(world, cx, translucent);
-            (appearance, cx.complex_fields().mAnimation, super::effect_reads::physical(&cx))
+            (appearance, cx.complex_fields().animation, super::effect_reads::physical(&cx))
         });
         Self {
             unit: world.unit_id_of_handle(unit_handle).expect("a live unit"),
-            land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory as usize),
+            land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.category),
             translucent,
             complex,
-            tile_xy: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
+            tile_xy: (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y)),
             stats_scale,
         }
     }

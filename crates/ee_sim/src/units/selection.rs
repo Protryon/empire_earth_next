@@ -3,7 +3,7 @@
 //! AddAndRemoveUnitsFromSelectedGroup, RemoveUnitFromSelectedGroup, DeselectUnit, PlayAcknowledgement) over the
 //! group objects (group_obj.rs) and [`SelectionHost`]: the player's units by id, the class's selectable test, the
 //! doppelgangers, the selection's sounds, the viewed unit and the acknowledgement's timing. The player's "active"
-//! selection (`mActiveGroup`, an `EESelectedGroup`) is the one these members change; `mSelectedGroup` is the network
+//! selection (`active_group`, an `EESelectedGroup`) is the one these members change; `selected_group` is the network
 //! selection.
 
 use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
@@ -562,7 +562,7 @@ impl DeselectTarget {
             DeselectTarget::Handle { player, unit } => (player, unit),
             #[cfg(not(test))]
             DeselectTarget::Owned(unit) => {
-                let id = _world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer);
+                let id = _world.units().get_by_handle(unit).and_then(|u| u.rts.player);
                 (_world.player_key(id?)?, Some(unit))
             }
             DeselectTarget::Saved { player, id } => (player, Some(records.member_by_id(id)?)),
@@ -576,7 +576,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn install_view(mut self, player: PlayerHandle) {
         let unit = self.handle;
         super::player::with_player_mut_in(self.world, player, |p| {
-            p.objects.mViewedUnit = unit;
+            p.objects.viewed_unit = unit;
         });
         if unit.is_some() {
             self.retain();
@@ -605,13 +605,13 @@ impl Speaker {
         use ee_data::world_constants::EEWorldConstant;
         if cue == Sound::Acknowledgement {
             let (active, last) = crate::units::player::with_player_in(world, player, |p| {
-                (p.objects.mActiveGroup, (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime))
+                (p.objects.active_group, (p.fields.last_acknowledged_group, p.fields.last_acknowledgement_time))
             })
             .unwrap_or_default();
             let change = active.map_or(0, |id| go::change_time_of(world, id));
             let now = world.shared.clock.presentation_ms();
             let delay = if change == last.0 {
-                world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
+                world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).long_value as u32
             } else {
                 0
             };
@@ -619,8 +619,8 @@ impl Speaker {
                 return;
             }
             crate::units::player::with_player_mut_in(world, player, |p| {
-                p.fields.mLastAcknowledgedGroup = change;
-                p.fields.mLastAcknowledgementTime = now as i32;
+                p.fields.last_acknowledged_group = change;
+                p.fields.last_acknowledgement_time = now as i32;
             });
         }
         let unit = self.resolve(world);
@@ -771,7 +771,7 @@ impl super::step::UnitStep<'_> {
     /// Re-resolve after the hit-point callback. A depleted aircraft stays depleted.
     pub(super) fn rescale_flight_time(self, old: i32, new: i32) {
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
-        let time = &mut unit.complex.mFlightTime;
+        let time = &mut unit.complex.flight_time;
         if let Some(value) = scaled_flight(*time, old, new) {
             *time = value;
         }
@@ -883,10 +883,10 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let count = world.units().holders(id).unwrap();
     UnitStep::for_tick(&mut world, handle).install_view(player);
-    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, UnitHandle::from_u64(handle));
+    assert_eq!(world.player_by_handle(player).unwrap().objects.viewed_unit, Some(handle));
     assert_eq!(world.units().holders(id), Some(count + 1));
-    UnitStep::for_tick(&mut world, 0).install_view(player);
-    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, None);
+    UnitStep::for_tick(&mut world, None::<UnitHandle>).install_view(player);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.viewed_unit, None);
     assert_eq!(world.units().holders(id), Some(count + 1));
 }
 
@@ -899,37 +899,37 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let slot = PlayerId::new(1).unwrap();
     let class = ClassId::new(1);
     let mut base = crate::world::UnitClass::new();
-    base.fields.mUnitType = 7;
+    base.fields.unit_type = 7;
     world.unit_classes_mut().insert(class, base);
     let mut stats = crate::world::UnitClassUpgrade::new(Some(class));
-    stats.fields.mAreaEffectTemplates = [3, 0, 0, 0];
+    stats.fields.area_effect_templates = [3, 0, 0, 0];
     let stats = Some(world.register_upgrade(stats));
     let [(first, handle), (second, other)] = [1, 2].map(|id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = id;
-        unit.rts.mPlayer = Some(slot);
-        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mStats = stats;
-        unit.unit.mHitPoints = 7;
-        unit.complex.mIsBuilt = true;
-        unit.complex.mFlightTime = 5;
+        unit.rts.object_kind.value = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = id;
+        unit.rts.player = Some(slot);
+        unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+        unit.unit.unit_class = Some(class);
+        unit.unit.stats = stats;
+        unit.unit.hit_points = 7;
+        unit.complex.is_built = true;
+        unit.complex.flight_time = 5;
         let (key, unit) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         (key, unit)
     });
-    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
+    world.units_mut().get_mut(first).unwrap().rts.next = Some(second);
     let mut pl = Box::new(crate::world::Player::new());
     let player = world.name_player(&mut pl);
-    pl.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
+    pl.objects.first_unit = Some(handle);
     let selected = go::new_in(&mut world, GroupKind::Selected, player, 0);
-    world.groups_mut().get_mut(selected).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
-    pl.objects.mSelectedGroup = Some(selected);
+    world.groups_mut().get_mut(selected).unwrap().units.push(handle);
+    pl.objects.selected_group = Some(selected);
     let mut header = FakeWorld::default();
-    header.fields.mCurrentPlayer = 1;
-    header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = Some(world.name_player(&mut pl));
+    header.fields.current_player = 1;
+    header.rts.num_players = 2;
+    header.rts.players[1] = Some(world.name_player(&mut pl));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 
@@ -946,21 +946,21 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
         [crate::world::outputs::Output::Ui(crate::world::ui_posts::UiPost::IconBar)]
     ));
     let unit = world.units_mut().get_mut(first).unwrap();
-    assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
-    unit.complex.mFlightTime = 6;
+    assert_eq!((unit.unit.hit_points, unit.complex.flight_time), (21, 5));
+    unit.complex.flight_time = 6;
     assert!(
-        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == UnitHandle::from_u64(handle))
+        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == Some(handle))
     );
-    assert_eq!(world.units().get(first).unwrap().complex.mFlightTime, 12);
+    assert_eq!(world.units().get(first).unwrap().complex.flight_time, 12);
     let unit = world.units_mut().get_mut(second).unwrap();
-    assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (7, 5));
+    assert_eq!((unit.unit.hit_points, unit.complex.flight_time), (7, 5));
     // No second panel. The area-effect callback changed the next member's health.
-    unit.unit.mHitPoints = 3;
+    unit.unit.hit_points = 3;
     assert!(
-        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == UnitHandle::from_u64(other))
+        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == Some(other))
     );
     let unit = world.units().get(second).unwrap();
-    assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (9, 10));
+    assert_eq!((unit.unit.hit_points, unit.complex.flight_time), (9, 10));
     assert!(refresh.advance(&mut world, player).is_none());
     assert!(UpgradeBatch::prepare(&world, player, after, after).is_none());
 }
@@ -971,18 +971,18 @@ fn view_replacement_preserves_the_group_and_releases_before_installing() {
     let (_, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (id, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let mut pl = Box::new(crate::world::Player::new());
-    pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
-    pl.objects.mViewedUnit = crate::ids::UnitHandle::from_u64(old);
+    pl.objects.active_group = Some(crate::ids::GroupId::from_parts(7, 1));
+    pl.objects.viewed_unit = Some(old);
     let player = world.register_unplaced_player(pl);
-    let mut change = ViewReplacement::new(player, UnitHandle::from_u64(next));
-    assert_eq!(change.advance(&mut world).unwrap_err().unit, UnitHandle::from_u64(old));
-    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(old));
+    let mut change = ViewReplacement::new(player, Some(next));
+    assert_eq!(change.advance(&mut world).unwrap_err().unit, Some(old));
+    assert_eq!(world.viewed_unit(player), Some(old));
     assert_eq!(world.units().holders(id), Some(1));
     // Destruction can replace the active group. The caller still needs the
     // original group for the remainder of its selection command.
-    world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
+    world.player_by_handle_mut(player).unwrap().objects.active_group = Some(crate::ids::GroupId::from_parts(12, 1));
     assert_eq!(change.advance(&mut world).unwrap().unwrap().index(), 7);
-    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(next));
+    assert_eq!(world.viewed_unit(player), Some(next));
     assert_eq!(world.units().holders(id), Some(2));
     // A retained old view needs no destructor or second edit.
     assert_eq!(ViewReplacement::new(player, None).advance(&mut world).unwrap().unwrap().index(), 12);

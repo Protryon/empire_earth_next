@@ -1,19 +1,18 @@
 //! Choose the four favourite classes in domain order, pausing only
 //! for the two random draws needed to choose a line and then a type.
-use super::events::{
-    names::CP_AI_KIND_NONE, FavoriteChoice, EE_CP_FAVORITE_AIR as AIR, EE_CP_FAVORITE_LAND as LAND,
-    EE_CP_FAVORITE_SEA as SEA, EE_CP_FAVORITE_SPACE as SPACE,
-};
-use super::{player_ops as ops, Selection};
+use super::events::FavoriteChoice;
+use super::player_ops::{self as ops, Domain};
+use super::Selection;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::AiKind;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub(super) struct Lines(BTreeMap<i32, Vec<i32>>);
+pub(super) struct Lines(BTreeMap<AiKind, Vec<i32>>);
 impl Lines {
-    fn add(&mut self, line: i32, unit: i32) {
-        if line != CP_AI_KIND_NONE {
+    fn add(&mut self, line: AiKind, unit: i32) {
+        if line != AiKind::NONE {
             self.0.entry(line).or_default().push(unit);
         }
     }
@@ -27,46 +26,40 @@ impl Lines {
 
 /// Check class and builder technologies in class order. A unit excluded
 /// by the unit sets still triggers the builder's PLCE count.
-fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> Lines {
+fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Lines {
     let mut lines = Lines::default();
-    let Some(tree) = player.objects.mTechnologies else { return lines };
+    let Some(tree) = player.objects.technologies else { return lines };
     let tech = w.tech();
-    let epoch = tech.tree(tree).map_or(0, |t| t.mCurrentEpoch);
+    let epoch = tech.tree(tree).map_or(0, |t| t.current_epoch);
     let epoch = if (0..tech.epoch_count()).contains(&epoch) { epoch } else { 0 };
     let mut owned = None;
     for (_, class) in w.classes() {
         let f = &class.fields;
-        if !f.mIsEnabled {
+        if !f.is_enabled {
             continue;
         }
         let facts = ops::FavoriteClass {
-            epoch: f.mEpoch,
-            max_velocity: f.mMaxVelocity,
-            attack: f.mAttack,
-            category: f.mCategory,
-            domains: f.mDomains,
-            ai_kind: f.mAIKind,
-            calamity_powers: f.mHasCalamityPowers,
-            conversion_rate: f.mConversionRate,
+            epoch: f.epoch,
+            max_velocity: f.max_velocity,
+            attack: f.attack,
+            category: f.category,
+            domains: f.domains,
+            ai_kind: f.ai_kind,
+            calamity_powers: f.has_calamity_powers,
+            conversion_rate: f.conversion_rate,
             priest: f.is_priest(),
-            ammo_type: f.mAmmoType,
-            medic: f.mIsMedic,
+            ammo_type: f.ammo_type,
+            medic: f.is_medic,
             transport: f.is_transport(),
-            family: f.mFamily,
-            flies_over: crate::units::cls_dispatch::flies_over(f.mCategory as usize, f.mDomains),
-            unit_type: f.mUnitType,
+            family: f.family,
+            flies_over: crate::units::cls_dispatch::flies_over(f.category, f.domains),
+            unit_type: f.unit_type,
         };
         if !ops::screen_class(&facts, epoch, 0) {
             continue;
         }
         let domain = ops::domain(&facts);
-        let kind = match domain {
-            ops::Domain::Air => AIR,
-            ops::Domain::Sea => SEA,
-            ops::Domain::Space => SPACE,
-            ops::Domain::Land => LAND,
-        };
-        if domain_kind != kind {
+        if domain != wanted {
             continue;
         }
         let Some(node) = tech.tree_get(tree, w.technology_of(Some(player), class)) else { continue };
@@ -75,14 +68,14 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             .ok()
             .and_then(|index| w.unit_classes().at(index))
             .and_then(|b| tech.tree_get(tree, w.technology_of(Some(player), b)))
-            .map(|id| tech.is_obsolete(id) || tech.fields(id).mScenEditorObsoleted);
+            .map(|id| tech.is_obsolete(id) || tech.fields(id).scen_editor_obsoleted);
         let eligible = ops::is_favorite(&facts, domain, |set| {
             let set = set as i32 as usize;
             (!crate::app::unit_sets::is_empty_in(w, set))
                 .then(|| crate::app::unit_sets::contains_in(w, set, facts.unit_type))
         });
 
-        if tech.is_obsolete(node) || tech.fields(node).mScenEditorObsoleted {
+        if tech.is_obsolete(node) || tech.fields(node).scen_editor_obsoleted {
             continue;
         }
         let Some(obsolete) = builder else {
@@ -107,7 +100,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             }
         }
         if eligible {
-            lines.add(f.mAIKind as i32, f.mUnitType as i32);
+            lines.add(f.ai_kind, f.unit_type as i32);
         }
     }
     lines
@@ -128,15 +121,16 @@ impl Favorites {
         player: PlayerHandle,
         mut selected: Option<u32>,
     ) -> Option<Lines> {
-        let order = if self.restore { [AIR, LAND, SEA, SPACE] } else { [LAND, SEA, AIR, SPACE] };
+        use Domain::{Air, Land, Sea, Space};
+        let order = if self.restore { [Air, Land, Sea, Space] } else { [Land, Sea, Air, Space] };
         while let Some(&domain) = order.get(self.index) {
             let owner = world.player_by_handle(player).expect("registered player");
             let fields = &owner.computer().expect("computer player").fields;
             let (current, default) = match domain {
-                LAND => (fields.mFavoriteLandType, ee_data::known::unit::INF01_CLUBMAN as _),
-                SEA => (fields.mFavoriteSeaType, ee_data::known::unit::S02_STONE_FRIGATE_WAR_RAFT as _),
-                AIR => (fields.mFavoriteAirType, ee_data::known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1 as _),
-                _ => (fields.mFavoriteSpaceType, ee_data::known::unit::SP15_CAPITAL_SHIP as _),
+                Land => (fields.favorite_land_type, ee_data::known::unit::INF01_CLUBMAN as _),
+                Sea => (fields.favorite_sea_type, ee_data::known::unit::S02_STONE_FRIGATE_WAR_RAFT as _),
+                Air => (fields.favorite_air_type, ee_data::known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1 as _),
+                Space => (fields.favorite_space_type, ee_data::known::unit::SP15_CAPITAL_SHIP as _),
             };
             if selected.is_none() {
                 if self.restore && super::place_world::SiteClass(current as i32).select_in(world).is_some() {
@@ -171,9 +165,9 @@ mod tests {
     fn favorite_by_line() {
         let mut lines = Lines::default();
         for (kind, unit) in [(5, 40), (2, 41), (5, 42), (0, 43)] {
-            lines.add(kind, unit);
+            lines.add(AiKind::new(kind), unit);
         }
-        assert_eq!(lines.0, BTreeMap::from([(2, vec![41]), (5, vec![40, 42])]));
+        assert_eq!(lines.0, BTreeMap::from([(AiKind::new(2), vec![41]), (AiKind::new(5), vec![40, 42])]));
         let mut world = crate::World::new();
         let mut expected = ee_base::random::LcgRandom { seed: 31, ..Default::default() };
         world.restore_gameplay_seed(31);
@@ -188,18 +182,18 @@ mod tests {
         let mut world = crate::World::new();
         let mut owner = Box::new(crate::world::Player::new_computer());
         let f = &mut owner.computer_mut().unwrap().fields;
-        f.mLists = Some(Box::default());
-        f.mFavoriteAirType = 10;
-        f.mFavoriteLandType = 11;
-        f.mFavoriteSeaType = 12;
-        f.mFavoriteSpaceType = 13;
+        f.lists = Some(Box::default());
+        f.favorite_air_type = 10;
+        f.favorite_land_type = 11;
+        f.favorite_sea_type = 12;
+        f.favorite_space_type = 13;
         let player = world.register_unplaced_player(owner);
         let mut pass = Favorites::new(false);
         assert!(pass.advance(&mut world, player, Some(25)).is_none());
         assert!(pass.advance(&mut world, player, None).is_none());
         let f = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
         assert_eq!(f.lists().history, [(25, 0), (12, 0), (10, 0), (13, 0)]);
-        assert_eq!(f.mFavoriteLandType, 25);
+        assert_eq!(f.favorite_land_type, 25);
     }
 
     #[test]
@@ -207,18 +201,18 @@ mod tests {
         let mut world = crate::World::new();
         let mut owner = Box::new(crate::world::Player::new_computer());
         let f = &mut owner.computer_mut().unwrap().fields;
-        f.mLists = Some(Box::default());
-        f.mFavoriteAirType = 10;
-        f.mFavoriteLandType = 11;
-        f.mFavoriteSeaType = 12;
-        f.mFavoriteSpaceType = 13;
+        f.lists = Some(Box::default());
+        f.favorite_air_type = 10;
+        f.favorite_land_type = 11;
+        f.favorite_sea_type = 12;
+        f.favorite_space_type = 13;
         let player = world.register_unplaced_player(owner);
         world.unit_classes_mut().insert(crate::ids::ClassId::new(12), crate::world::UnitClass::new());
         assert!(Favorites::new(true).advance(&mut world, player, None).is_none());
         let f = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
         assert_eq!(f.lists().history, [(10, 0), (11, 0), (13, 0)]);
         assert_eq!(
-            (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType),
+            (f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type, f.favorite_space_type),
             (20, 12, 72, 730)
         );
     }

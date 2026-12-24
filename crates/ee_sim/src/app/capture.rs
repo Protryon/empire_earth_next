@@ -547,10 +547,10 @@ pub(crate) mod tests {
 
         let id = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 2;
-        player.statistics.mEndTime = 31;
+        player.rts.player_id = 2;
+        player.statistics.end_time = 31;
         player.events.events = Some(Box::default());
-        player.saved.mResourceCaps[2] = 73;
+        player.saved.resource_caps[2] = 73;
         let stats = statistics_digest(&player.stats_store, 31);
         let events = player.events.events.as_ref().unwrap().digest();
         let mut world = crate::World::new();

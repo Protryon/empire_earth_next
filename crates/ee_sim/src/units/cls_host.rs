@@ -6,6 +6,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -28,7 +29,7 @@ pub(super) fn current_goal(
     unit: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> Option<crate::ids::GoalId> {
-    rec::with_unit_in(owner, unit, |u| u.complex.mGoalState, sim_world).unwrap_or_default()
+    rec::with_unit_in(owner, unit, |u| u.complex.goal_state, sim_world).unwrap_or_default()
 }
 pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -88,7 +89,7 @@ impl<'w> TransportView<'w> {
     }
     fn complex(&self, unit: Option<UnitHandle>) -> Option<&crate::world::Unit> {
         rec::unit_in(self.world, unit)
-            .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
     }
 }
 
@@ -103,14 +104,14 @@ impl tr::TransportMap for TransportView<'_> {
         super::uu::SearchHost::line_blocked(&mut self.world, x1, y1, x2, y2, sim_world)
     }
     fn unload_origin(&mut self, unit: Option<UnitHandle>) -> (Tile, crate::units::uu_line::CombatCapture) {
-        let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]);
         (tile, crate::units::uu_line::CombatCapture::new(&self.world.shared.recording))
     }
     fn unit(&mut self, obj: Option<UnitHandle>) -> tr::TrUnit {
         let Some((u, cls)) = rec::unit_and_class_in(self.world, obj) else { return Default::default() };
         tr::TrUnit {
             uu: crate::units::uu::unit_record(self.world, obj),
-            tile: [u.rts.mTileX, u.rts.mTileY],
+            tile: [u.rts.tile_x, u.rts.tile_y],
             class: cls.map(|c| c.fields).unwrap_or_default(),
             cx: u.complex.clone(),
         }
@@ -231,11 +232,11 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn cargo(&mut self, unit: Option<UnitHandle>, index: i32) -> Option<UnitHandle> {
         let cargo =
-            self.complex(unit).and_then(|u| u.complex.mCargo.get(usize::try_from(index).ok()?)).copied().flatten();
+            self.complex(unit).and_then(|u| u.complex.cargo.get(usize::try_from(index).ok()?)).copied().flatten();
         cargo.and_then(|id| self.world.units().key_of(id))
     }
     fn container(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        self.complex(unit).and_then(|u| u.complex.mContainer).and_then(|id| self.world.units().key_of(id))
+        self.complex(unit).and_then(|u| u.complex.container).and_then(|id| self.world.units().key_of(id))
     }
     fn waypoints(&mut self, unit: Option<UnitHandle>) -> i32 {
         rec::unit_in(self.world, unit).and_then(|u| u.waypoints.as_deref()).map_or(0, |l| l.len() as i32)
@@ -299,7 +300,7 @@ impl air::HeightMap for super::uu_cases::View<'_> {
         (self.transform(unit), self.capture())
     }
     fn physics_order(&mut self, unit: Option<UnitHandle>) -> u32 {
-        rec::unit_in(self.0, unit).map_or(0, |u| u.complex.mCurrentPhysicsOrder)
+        rec::unit_in(self.0, unit).map_or(0, |u| u.complex.current_physics_order)
     }
     fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32) {
         air::turn_speeds_in(self.0, rec::unit_in(self.0, unit))
@@ -518,14 +519,14 @@ impl CondHost for ClsGame<'_> {
     fn invoke_goal(
         &mut self,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         active: cond::ActiveGoal,
         sim_world: &mut crate::World,
     ) -> bool {
         match active.trigger {
             cond::GoalTrigger::Answered(answer) => answer,
             cond::GoalTrigger::Call(call) => {
-                let args = crate::units::rust_goal::GoalArgs::Event(unit, event.into());
+                let args = crate::units::rust_goal::GoalArgs::Event(unit, event);
                 call.invoke_in(self.owner, args, sim_world) != 0
             }
         }
@@ -667,7 +668,7 @@ pub fn ee_units_cls_base_condition(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
-    event: u32,
+    event: EEUnitTriggerID,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut h = ClsGame::new(owner);

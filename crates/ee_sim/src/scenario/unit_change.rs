@@ -25,7 +25,7 @@ impl UnitIdentity {
         if handle.is_none() {
             return Self::MISSING;
         }
-        let id = world.units().get_by_handle(handle).map_or(0, |unit| unit.rts.mUnitID as i32);
+        let id = world.units().get_by_handle(handle).map_or(0, |unit| unit.rts.unit_id as i32);
         Self { handle, id }
     }
 }
@@ -122,7 +122,7 @@ impl UnitMutation for ChangePhase {
             Self::GarrisonAdded(capacity) => {
                 let complex = complex_of(world, part);
                 let unit = world.units().get_by_handle(complex)?;
-                (unit.complex.mGarrisonCount == capacity).then_some(FollowUp::QueueLoad(complex))
+                (unit.complex.garrison_count == capacity).then_some(FollowUp::QueueLoad(complex))
             }
             Self::LoadQueued => Some(FollowUp::WaitForCost(complex_of(world, part))),
             Self::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(world, part))),
@@ -407,38 +407,35 @@ mod tests {
         let owner = TestOwner::new();
         let (part, handle, original) = owner.update(|world| {
             let mut complex = Box::new(crate::world::Unit::new(true));
-            complex.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            complex.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let (original, _) = world.units_mut().insert(complex, false);
             let mut unit = Box::new(crate::world::Unit::new(false));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-            unit.unit.mComplexUnit = Some(original);
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.unit.complex_unit = Some(original);
             let (part, handle) = world.units_mut().insert(unit, false);
             let change = AttributeChange { attribute: 1, percent: false, amount: 8, mode: 2 };
-            assert_eq!(
-                ChangePhase::Start(change).apply(world, UnitHandle::from_u64(handle)),
-                Some(FollowUp::RandomResource)
-            );
+            assert_eq!(ChangePhase::Start(change).apply(world, Some(handle)), Some(FollowUp::RandomResource));
             (part, handle, original)
         });
         let replacement = owner.update(|world| {
-            assert_eq!(world.units().get(part).unwrap().unit.mResourceAmount, 8);
+            assert_eq!(world.units().get(part).unwrap().unit.resource_amount, 8);
             let mut complex = Box::new(crate::world::Unit::new(true));
-            complex.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            complex.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let (replacement, _) = world.units_mut().insert(complex, false);
-            world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(replacement);
+            world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(replacement);
             replacement
         });
         owner.update(|world| {
-            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, UnitHandle::from_u64(handle)), None);
-            assert_eq!(world.units().get(part).unwrap().unit.mResourceType, 4);
+            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, Some(handle)), None);
+            assert_eq!(world.units().get(part).unwrap().unit.resource_type, 4);
             let before = world.units().get(original).unwrap().physical_model.scale;
             let scale = AttributeChange { attribute: 13, percent: false, amount: 3, mode: 2 };
-            assert_eq!(ChangePhase::Start(scale).apply(world, UnitHandle::from_u64(handle)), None);
+            assert_eq!(ChangePhase::Start(scale).apply(world, Some(handle)), None);
             assert_eq!(world.units().get(original).unwrap().physical_model.scale, before);
             assert_eq!(world.units().get(replacement).unwrap().physical_model.scale, 3.);
             let built = AttributeChange { attribute: 16, ..scale };
             assert_eq!(
-                ChangePhase::Start(built).apply(world, UnitHandle::from_u64(handle)),
+                ChangePhase::Start(built).apply(world, Some(handle)),
                 Some(FollowUp::Built { complex: Some(world.units().key_of(replacement).unwrap()), built: true })
             );
         });
@@ -451,39 +448,38 @@ mod tests {
         let owner = TestOwner::new();
         let (part, handle, first, second) = owner.update(|world| {
             let (part, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-            world.units_mut().get_mut(part).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+            world.units_mut().get_mut(part).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
             let (id, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(id);
-            world.units_mut().get_mut(id).unwrap().complex.mGarrisonCount = 3;
+            world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(id);
+            world.units_mut().get_mut(id).unwrap().complex.garrison_count = 3;
             let second = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(second.0).unwrap().rts.mObjectKind.mValue =
+            world.units_mut().get_mut(second.0).unwrap().rts.object_kind.value =
                 crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             (part, handle, first, second)
         });
-        let step = |phase: ChangePhase| {
-            owner.update(|sim_world| owner.scene().edit_unit(UnitHandle::from_u64(handle), phase, sim_world))
-        };
+        let step =
+            |phase: ChangePhase| owner.update(|sim_world| owner.scene().edit_unit(Some(handle), phase, sim_world));
         assert_eq!(step(ChangePhase::GarrisonAdded(4)), None);
-        assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(UnitHandle::from_u64(first))));
-        owner.update(|world| world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second.0));
-        assert_eq!(step(ChangePhase::LoadQueued), Some(FollowUp::WaitForCost(UnitHandle::from_u64(second.1))));
+        assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(Some(first))));
+        owner.update(|world| world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(second.0));
+        assert_eq!(step(ChangePhase::LoadQueued), Some(FollowUp::WaitForCost(Some(second.1))));
         let expected = owner.update(|world| {
             let class = crate::ids::ClassId::new(2);
             world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-            world.units_mut().get_mut(second.0).unwrap().unit.mUnitClass = Some(class);
+            world.units_mut().get_mut(second.0).unwrap().unit.unit_class = Some(class);
             ActionChange::for_unit(world, second.1)
         });
         assert_eq!(step(ChangePhase::CommandStarted), Some(FollowUp::Notify(expected)));
         owner.update(|world| {
             let complex = world.units_mut().get_mut(second.0).unwrap();
-            complex.complex.mAnimation = 5;
+            complex.complex.animation = 5;
             complex.physical_model.frame = 6;
         });
         let pause = AttributeChange { attribute: 11, percent: false, amount: 1, mode: 0 };
         assert_eq!(
             step(ChangePhase::Start(pause)),
-            Some(FollowUp::Pause(Animation { complex: UnitHandle::from_u64(second.1), animation: 5, frame: 6 }, true))
+            Some(FollowUp::Pause(Animation { complex: Some(second.1), animation: 5, frame: 6 }, true))
         );
     }
 

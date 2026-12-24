@@ -54,7 +54,7 @@ pub struct EeGfxMiniMapTransforms {
     pub pixel_height: u32,
 }
 
-/// A map's extent as the mini-map reads it: `height` (`mL195610`) by `width` (`mL195614`) tiles, `size` tiles per
+/// A map's extent as the mini-map reads it: `height` (`l195610`) by `width` (`l195614`) tiles, `size` tiles per
 /// side.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MapExtent {

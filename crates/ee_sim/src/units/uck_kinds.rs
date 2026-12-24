@@ -2,6 +2,10 @@
 #[cfg(not(test))]
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::Domains;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -35,7 +39,8 @@ impl ActionChange {
 
     fn read(target: super::unit_queries::Target<'_>) -> Self {
         let class = target.class_handle();
-        let action = action_for(target.dispatch_class().map_or(0, |c| class_kinds_of(c.fields.mCategory)));
+        let action =
+            action_for(target.dispatch_class().map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category)));
         #[cfg(not(test))]
         let entry = super::upd_entry::ActionEntry::read(&target);
         Self {
@@ -56,61 +61,61 @@ fn action_change_resolves_the_current_class_of_the_complex_unit() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 3;
+    class.fields.category = EEUnitCategory::kUnitCategoryAirplane;
     let handle = world.unit_classes_mut().insert(id, class);
     let (cid, complex) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.units_mut().get_mut(cid).unwrap().unit.mUnitClass = Some(id);
+    world.units_mut().get_mut(cid).unwrap().unit.unit_class = Some(id);
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.unit.mComplexUnit = Some(cid);
+    part.unit.complex_unit = Some(cid);
     let (_, part) = world.units_mut().insert(part, false);
-    let change = ActionChange::for_part(&world, UnitHandle::from_u64(part));
+    let change = ActionChange::for_part(&world, Some(part));
     assert_eq!(
         (change.unit, change.class, change.action),
-        (UnitHandle::from_u64(complex), Some(handle), action_for(class_kinds_of(3)))
+        (Some(complex), Some(handle), action_for(class_kinds_of(EEUnitCategory::kUnitCategoryAirplane)))
     );
     world.units_mut().remove(cid);
-    let stale = ActionChange::for_part(&world, UnitHandle::from_u64(part));
-    assert_eq!((stale.unit, stale.class, stale.action), (None, None, action_for(0)));
+    let stale = ActionChange::for_part(&world, Some(part));
+    assert_eq!((stale.unit, stale.class, stale.action), (None, None, action_for(ClassKinds::NONE)));
 }
 
-fn action_for(k: u64) -> Action {
-    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+fn action_for(k: ClassKinds) -> Action {
+    if k.is(ClassKinds::AIR_ANIMAL) {
         Action::Sequence(ActionSequence::AirAnimal)
-    } else if k & EE_CLASS_KIND_AIRPLANE != 0 {
+    } else if k.is(ClassKinds::AIRPLANE) {
         Action::Sequence(ActionSequence::Airplane)
-    } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
+    } else if k.is(ClassKinds::BUILDING_PRIEST) {
         Action::Sequence(ActionSequence::BuildingPriest)
-    } else if k & EE_CLASS_KIND_GATE != 0 {
+    } else if k.is(ClassKinds::GATE) {
         Action::Sequence(ActionSequence::Gate)
-    } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
+    } else if k.is(ClassKinds::HELICOPTER_PRIEST) {
         Action::Sequence(ActionSequence::HelicopterPriest)
-    } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+    } else if k.is(ClassKinds::HELICOPTER_TRANSPORT) {
         Action::Sequence(ActionSequence::HelicopterTransport)
-    } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
+    } else if k.is(ClassKinds::MINING_BUILDING) {
         Action::Sequence(ActionSequence::MiningBuilding)
-    } else if k & EE_CLASS_KIND_PLANET_SPACESHIP != 0 {
+    } else if k.is(ClassKinds::PLANET_SPACESHIP) {
         Action::Sequence(ActionSequence::PlanetSpaceship)
-    } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
+    } else if k.is(ClassKinds::BASIC_CITIZEN) {
         Action::Sequence(ActionSequence::Citizen)
-    } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
+    } else if k.is(ClassKinds::BASIC_PRIEST) {
         Action::Sequence(ActionSequence::BasicPriest)
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+    } else if k.is(ClassKinds::BUILDING) {
         Action::Sequence(ActionSequence::Building)
-    } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
+    } else if k.is(ClassKinds::HELICOPTER) {
         Action::Sequence(ActionSequence::Helicopter)
-    } else if k & EE_CLASS_KIND_LAND != 0 {
+    } else if k.is(ClassKinds::LAND) {
         Action::Sequence(ActionSequence::Land)
-    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+    } else if k.is(ClassKinds::LANDABLE) {
         Action::Sequence(ActionSequence::Landable)
-    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+    } else if k.is(ClassKinds::MISSILE) {
         Action::Missile
-    } else if k & EE_CLASS_KIND_NAVAL != 0 {
+    } else if k.is(ClassKinds::NAVAL) {
         Action::Sequence(ActionSequence::Naval)
-    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+    } else if k.is(ClassKinds::PROJECTILE) {
         Action::Projectile
-    } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
+    } else if k.is(ClassKinds::SPACESHIP) {
         Action::Sequence(ActionSequence::Spaceship)
-    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+    } else if k.is(ClassKinds::SUBMERGED_NAVAL) {
         Action::Sequence(ActionSequence::SubmergedNaval)
     } else {
         Action::Sequence(ActionSequence::Base)
@@ -128,58 +133,58 @@ enum Update {
     Projectile,
     None,
 }
-fn update_for(k: u64) -> Update {
-    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+fn update_for(k: ClassKinds) -> Update {
+    if k.is(ClassKinds::AIR_ANIMAL) {
         Update::Sequence(UpdateSequence::AirAnimal)
-    } else if k & EE_CLASS_KIND_FORTRESS != 0 {
+    } else if k.is(ClassKinds::FORTRESS) {
         Update::Sequence(UpdateSequence::Fortress)
-    } else if k & EE_CLASS_KIND_BOMB != 0 {
+    } else if k.is(ClassKinds::BOMB) {
         Update::Bomb
-    } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
+    } else if k.is(ClassKinds::BUILDING_PRIEST) {
         Update::Priest
-    } else if k & EE_CLASS_KIND_GATE != 0 {
+    } else if k.is(ClassKinds::GATE) {
         Update::Sequence(UpdateSequence::Gate)
-    } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+    } else if k.is(ClassKinds::HELICOPTER_TRANSPORT) {
         Update::Sequence(UpdateSequence::HelicopterTransport)
-    } else if k & EE_CLASS_KIND_LAND_CITIZEN != 0 {
+    } else if k.is(ClassKinds::LAND_CITIZEN) {
         Update::Sequence(UpdateSequence::LandCitizen)
-    } else if k & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
+    } else if k.is(ClassKinds::LAND_TRANSPORT) {
         Update::Sequence(UpdateSequence::LandTransport)
-    } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
+    } else if k.is(ClassKinds::MINING_BUILDING) {
         Update::Sequence(UpdateSequence::MiningBuilding)
-    } else if k & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
+    } else if k.is(ClassKinds::NAVAL_BUILDING) {
         Update::Sequence(UpdateSequence::NavalBuilding)
-    } else if k & EE_CLASS_KIND_NAVAL_CITIZEN != 0 {
+    } else if k.is(ClassKinds::NAVAL_CITIZEN) {
         Update::Sequence(UpdateSequence::NavalCitizen)
-    } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
+    } else if k.is(ClassKinds::SPACE_BUILDING) {
         Update::Sequence(UpdateSequence::SpaceBuilding)
-    } else if k & EE_CLASS_KIND_TORPEDO != 0 {
+    } else if k.is(ClassKinds::TORPEDO) {
         Update::Torpedo
-    } else if k & EE_CLASS_KIND_AMBIENT != 0 {
+    } else if k.is(ClassKinds::AMBIENT) {
         Update::Sequence(UpdateSequence::Ambient)
-    } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
+    } else if k.is(ClassKinds::BASIC_CITIZEN) {
         Update::Citizen
-    } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
+    } else if k.is(ClassKinds::BASIC_PRIEST) {
         Update::Sequence(UpdateSequence::BasicPriest)
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+    } else if k.is(ClassKinds::BUILDING) {
         Update::Sequence(UpdateSequence::Building)
-    } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
+    } else if k.is(ClassKinds::HELICOPTER) {
         Update::Sequence(UpdateSequence::Helicopter)
-    } else if k & EE_CLASS_KIND_LAND != 0 {
+    } else if k.is(ClassKinds::LAND) {
         Update::Sequence(UpdateSequence::Land)
-    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+    } else if k.is(ClassKinds::LANDABLE) {
         Update::Sequence(UpdateSequence::Landable)
-    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+    } else if k.is(ClassKinds::MISSILE) {
         Update::Missile
-    } else if k & EE_CLASS_KIND_NAVAL != 0 {
+    } else if k.is(ClassKinds::NAVAL) {
         Update::Sequence(UpdateSequence::Naval)
-    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+    } else if k.is(ClassKinds::PROJECTILE) {
         Update::Projectile
-    } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
+    } else if k.is(ClassKinds::SPACESHIP) {
         Update::Sequence(UpdateSequence::Spaceship)
-    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+    } else if k.is(ClassKinds::SUBMERGED_NAVAL) {
         Update::Sequence(UpdateSequence::SubmergedNaval)
-    } else if k & EE_CLASS_KIND_TRANSPORT != 0 {
+    } else if k.is(ClassKinds::TRANSPORT) {
         Update::Sequence(UpdateSequence::Transport)
     } else {
         Update::None
@@ -201,7 +206,7 @@ impl ClassUpdate {
     pub(super) fn for_unit(world: &mut crate::World, unit: impl Into<UnitRef>) -> Option<Self> {
         let id = unit.into().id_in(world.units())?;
         let unit = world.units().get(id)?;
-        let class = world.class(unit.unit.mUnitClass?)?;
+        let class = world.class(unit.unit.unit_class?)?;
         let mut step = Self::read(world, unit, class);
         step.target.unit.id = Some(id);
         if step.update == Update::Bomb {
@@ -213,7 +218,7 @@ impl ClassUpdate {
     }
 
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
-        let update = update_for(class_kinds_of(class.fields.mCategory));
+        let update = update_for(class_kinds_of(class.fields.category));
         Self {
             #[cfg(not(test))]
             capture: world.shared.recording.active().then(|| world.shared.recording.clone()),
@@ -223,9 +228,9 @@ impl ClassUpdate {
                 .then(|| crate::combat::shots::ShotTick::read(world, unit)),
             update: match update {
                 Update::Priest
-                    if unit.complex.mIsFoundation
-                        && unit.unit.mHitPoints > 0
-                        && unit.complex.mCurrentPhysicsAction != 2 =>
+                    if unit.complex.is_foundation
+                        && unit.unit.hit_points > 0
+                        && unit.complex.current_physics_action != 2 =>
                 {
                     Update::None
                 }
@@ -244,36 +249,33 @@ enum Effect {
     Trail,
     Projectile,
 }
-fn effect_for(k: u64) -> Effect {
-    if k & (EE_CLASS_KIND_AIR_ANIMAL
-        | EE_CLASS_KIND_FORTRESS
-        | EE_CLASS_KIND_HELICOPTER_PRIEST
-        | EE_CLASS_KIND_HELICOPTER_TRANSPORT
-        | EE_CLASS_KIND_SPACE_BUILDING)
-        != 0
+fn effect_for(k: ClassKinds) -> Effect {
+    if k.is(ClassKinds::AIR_ANIMAL
+        | ClassKinds::FORTRESS
+        | ClassKinds::HELICOPTER_PRIEST
+        | ClassKinds::HELICOPTER_TRANSPORT
+        | ClassKinds::SPACE_BUILDING)
     {
         return Effect::None;
     }
-    if k & EE_CLASS_KIND_AIRPLANE != 0 {
+    if k.is(ClassKinds::AIRPLANE) {
         Effect::Catalina
-    } else if k
-        & (EE_CLASS_KIND_NAVAL_BUILDING
-            | EE_CLASS_KIND_SEA_ANIMAL
-            | EE_CLASS_KIND_TORPEDO
-            | EE_CLASS_KIND_BASIC_CITIZEN
-            | EE_CLASS_KIND_BASIC_PRIEST
-            | EE_CLASS_KIND_NAVAL
-            | EE_CLASS_KIND_TRANSPORT)
-        != 0
+    } else if k.is(ClassKinds::NAVAL_BUILDING
+        | ClassKinds::SEA_ANIMAL
+        | ClassKinds::TORPEDO
+        | ClassKinds::BASIC_CITIZEN
+        | ClassKinds::BASIC_PRIEST
+        | ClassKinds::NAVAL
+        | ClassKinds::TRANSPORT)
     {
         Effect::Naval
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+    } else if k.is(ClassKinds::BUILDING) {
         Effect::Dock
-    } else if k & EE_CLASS_KIND_LAND != 0 {
+    } else if k.is(ClassKinds::LAND) {
         Effect::Land
-    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+    } else if k.is(ClassKinds::MISSILE) {
         Effect::Trail
-    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+    } else if k.is(ClassKinds::PROJECTILE) {
         Effect::Projectile
     } else {
         Effect::None
@@ -287,18 +289,18 @@ enum Arrival {
     Naval,
     Submerged,
 }
-fn arrival_for(k: u64, landing: impl FnOnce(bool) -> bool, base: impl FnOnce() -> bool) -> Arrival {
-    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+fn arrival_for(k: ClassKinds, landing: impl FnOnce(bool) -> bool, base: impl FnOnce() -> bool) -> Arrival {
+    if k.is(ClassKinds::AIR_ANIMAL) {
         Arrival::Decided(landing(true))
-    } else if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
+    } else if k.is(ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING) {
         Arrival::OffshoreBuilding
-    } else if k & EE_CLASS_KIND_NAVAL_TRANSPORT != 0 {
+    } else if k.is(ClassKinds::NAVAL_TRANSPORT) {
         Arrival::Transport
-    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+    } else if k.is(ClassKinds::LANDABLE) {
         Arrival::Decided(landing(false))
-    } else if k & EE_CLASS_KIND_NAVAL != 0 {
+    } else if k.is(ClassKinds::NAVAL) {
         Arrival::Naval
-    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+    } else if k.is(ClassKinds::SUBMERGED_NAVAL) {
         Arrival::Submerged
     } else {
         Arrival::Decided(base())
@@ -311,22 +313,22 @@ fn arrival_for(k: u64, landing: impl FnOnce(bool) -> bool, base: impl FnOnce() -
 fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, value: f32) -> bool {
     use ee_base::math::um::floor;
     let slow = value <= 0.05;
-    if u.complex.mCollisionState == 8 || (kind != Arrival::Submerged && slow) {
+    if u.complex.collision_state == 8 || (kind != Arrival::Submerged && slow) {
         return true;
     }
     let path = u.waypoints.as_deref();
     let point = path.and_then(|l| l.path_start()).map(|v| v.0).unwrap_or_default();
-    let at_tile = [u.rts.mTileX, u.rts.mTileY] == [floor(point[0]), floor(point[1])];
+    let at_tile = [u.rts.tile_x, u.rts.tile_y] == [floor(point[0]), floor(point[1])];
     if kind == Arrival::OffshoreBuilding {
         return at_tile;
     }
-    let radius = u.complex.mCollisionRadius;
+    let radius = u.complex.collision_radius;
     if at_tile
         && (path.is_some_and(|l| l.len() > 1)
             || (kind == Arrival::Naval && radius >= 2.)
             || (u.owned_goal_queue(0).is_some_and(|q| q.goal(1).is_some())
                 && u.complex
-                    .mGoalState
+                    .goal_state
                     .and_then(|id| world.goals().get(id))
                     .is_some_and(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8)))
     {
@@ -348,19 +350,16 @@ impl Room {
         cargo: Option<UnitHandle>,
     ) -> Self {
         let k = super::uck_dispatch::class_kinds(world, transport.class);
-        if k & EE_CLASS_KIND_FORTRESS != 0 {
-            let player = super::rec::player_key_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+        if k.is(ClassKinds::FORTRESS) {
+            let player = super::rec::player_key_in(world, transport.resolve(world).unit().and_then(|u| u.rts.player));
             let weight =
-                super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.mWeight);
+                super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.weight);
             return Self::Fortress { player, weight };
         }
-        Self::Decided(
-            k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT
-                | EE_CLASS_KIND_LAND_TRANSPORT
-                | EE_CLASS_KIND_NAVAL_TRANSPORT
-                | EE_CLASS_KIND_SPACE_TRANSPORT)
-                != 0,
-        )
+        Self::Decided(k.is(ClassKinds::HELICOPTER_TRANSPORT
+            | ClassKinds::LAND_TRANSPORT
+            | ClassKinds::NAVAL_TRANSPORT
+            | ClassKinds::SPACE_TRANSPORT))
     }
 
     /// Keep the population capture ahead of the limit calculation.
@@ -390,10 +389,11 @@ pub mod game {
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        let k = world.unit_classes().by_handle(objects.0).map_or(0, |c| class_kinds_of(c.fields.mCategory));
-        if k & EE_CLASS_KIND_GATE != 0 {
+        let k =
+            world.unit_classes().by_handle(objects.0).map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
+        if k.is(ClassKinds::GATE) {
             crate::units::ucb_gate::game::collect_surrounding(world, objects, corners, append, tiles);
-        } else if k & EE_CLASS_KIND_BUILDING != 0 {
+        } else if k.is(ClassKinds::BUILDING) {
             ucb_release::game::collect_surrounding(world, objects, corners, append, tiles);
         } else {
             let objects = (objects.0, objects.1);
@@ -547,7 +547,7 @@ pub mod game {
             |target| {
                 let ctx = target.dispatch()?;
                 let cls = &ctx.class.fields;
-                let effect = effect_for(class_kinds_of(cls.mCategory));
+                let effect = effect_for(class_kinds_of(cls.category));
                 let links = &ctx.class.links;
                 match effect {
                     Effect::None => return None,
@@ -556,27 +556,27 @@ pub mod game {
                             .map(Emission::Projectile)
                     }
                     Effect::Trail => {
-                        let trail = links.mTrailEffect;
+                        let trail = links.trail_effect;
                         trail?;
                         let u = ctx.unit?;
-                        return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
+                        return (u.unit.hit_points > 0 && u.complex.velocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
                     }
                     Effect::Dock
                         if ![ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD]
-                            .contains(&(cls.mUnitType as i32)) =>
+                            .contains(&(cls.unit_type as i32)) =>
                     {
                         return None
                     }
                     _ => {}
                 }
-                let ripple = links.mRippleEffect;
+                let ripple = links.ripple_effect;
                 ripple?;
                 let u = ctx.unit?;
-                let hp = u.unit.mHitPoints;
+                let hp = u.unit.hit_points;
                 let due = match effect {
                     Effect::Catalina => {
-                        ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == ee_data::known::unit::A_CATALINA as u32
+                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == ee_data::known::unit::A_CATALINA as u32
                             && hp != 0
                     }
                     Effect::Land => hp > 0,
@@ -612,11 +612,10 @@ pub mod game {
             return false;
         };
         let class = c.map(|c| c.as_handle());
-        let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
-        note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
-        use super::super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        let kinds = c.map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
+        note.i(c.map_or(-2, |c| i64::from(c.fields.unit_type))).i(i64::from(u.rts.unit_id)).f(value);
         if value <= 2.5
-            && c.is_some_and(|c| matches!(c.fields.mDomains, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE))
+            && c.is_some_and(|c| matches!(c.fields.domains, Domains::SEA | Domains::SPACE))
             && u.key().is_some_and(|key| crate::units::waypoints::near_fleet_waypoint(world, key, u, value))
         {
             return true;
@@ -628,7 +627,7 @@ pub mod game {
                 crate::units::cls_move::base_has_arrived(
                     world,
                     u,
-                    c.map_or(0.0, |c| c.fields.mInnerCollisionSphere),
+                    c.map_or(0.0, |c| c.fields.inner_collision_sphere),
                     value,
                 )
             },
@@ -644,9 +643,10 @@ pub mod game {
         class: Option<UnitClassHandle>,
         unit: Option<UnitHandle>,
     ) -> Option<ucb_release::Departure> {
-        let flags = world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory));
-        let naval = flags & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0;
-        if !naval && flags & EE_CLASS_KIND_BUILDING == 0 {
+        let flags =
+            world.unit_classes().by_handle(class).map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
+        let naval = flags.is(ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING);
+        if !naval && !flags.is(ClassKinds::BUILDING) {
             return None;
         }
         ucb_release::reserve_departure(world, unit, naval)

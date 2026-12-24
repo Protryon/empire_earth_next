@@ -181,10 +181,10 @@ fn gather_next_tree<H: GtHost + ?Sized>(
 
 fn prepare_load(world: &mut crate::World, unit: Option<UnitHandle>, resource: Option<UnitHandle>) -> u32 {
     use crate::units::rec;
-    let kind = rec::unit_in(world, resource).map_or(0, |target| target.unit.mResourceType);
+    let kind = rec::unit_in(world, resource).map_or(0, |target| target.unit.resource_type);
     if let Some(worker) = rec::unit_mut_in(world, unit) {
-        if worker.unit.mResourceAmount > 0 && worker.unit.mResourceType != kind {
-            worker.unit.mResourceAmount = 0;
+        if worker.unit.resource_amount > 0 && worker.unit.resource_type != kind {
+            worker.unit.resource_amount = 0;
         }
     }
     kind
@@ -208,19 +208,19 @@ pub(crate) mod game {
             crate::units::eu_body::gather_class_in(self.0, (unit, tree), (x.into(), y.into()), (false, false))
         }
         fn resource_type(&mut self, unit: Option<UnitHandle>) -> u32 {
-            rec::unit_in(self.0, unit).map(|u| u.unit.mResourceType).unwrap_or_default()
+            rec::unit_in(self.0, unit).map(|u| u.unit.resource_type).unwrap_or_default()
         }
         fn animal(&mut self, resource: Option<UnitHandle>) -> bool {
             rec::unit_and_class_in(self.0, resource)
-                .map(|(_, cls)| cls.is_some_and(|c| c.fields.mFamily == 0x11))
+                .map(|(_, cls)| cls.is_some_and(|c| c.fields.family == 0x11))
                 .unwrap_or(false)
         }
         fn tile(&mut self, unit: Option<UnitHandle>) -> [i32; 2] {
-            rec::unit_in(self.0, unit).map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+            rec::unit_in(self.0, unit).map(|u| [u.rts.tile_x, u.rts.tile_y]).unwrap_or_default()
         }
         fn sight(&mut self, unit: Option<UnitHandle>) -> f32 {
             unit_geom::geometry_in(self.0, unit, |_, u| {
-                Some(u.stats().map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight()))
+                Some(u.stats().map_or(0., |s| s.upgrade().fields.line_of_sight + u.sight()))
             })
             .unwrap_or_default()
         }
@@ -233,7 +233,7 @@ pub(crate) mod game {
             units
         }
         fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
-            rec::player_key_in(self.0, rec::unit_in(self.0, unit).and_then(|u| u.rts.mPlayer))
+            rec::player_key_in(self.0, rec::unit_in(self.0, unit).and_then(|u| u.rts.player))
         }
         fn accepts_wood(&mut self, unit: Option<UnitHandle>) -> bool {
             if !rec::unit_and_class_in(self.0, unit)
@@ -319,7 +319,7 @@ mod tests {
 
         let mut w = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 4;
+        map.rts.size = 4;
         w.install_map(map);
         let (_, land) = w.areas_mut().alloc(Table::Continents);
         w.areas_mut().continent_mut(land).unwrap().rec.lists_mut().add_id(EeAStarContinentList::Forests, 1);
@@ -594,17 +594,14 @@ mod tests {
         let mut world = crate::World::new();
         let (worker, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let mut tree = Box::new(Unit::new(false));
-        tree.unit.mResourceType = RESOURCE_WOOD;
+        tree.unit.resource_type = RESOURCE_WOOD;
         let (_, resource) = world.units_mut().insert(tree, false);
         for (kind, amount, expected) in [(2, 5, 0), (2, -5, -5), (RESOURCE_WOOD, 5, 5)] {
             let u = world.units_mut().get_mut(worker).unwrap();
-            u.unit.mResourceType = kind;
-            u.unit.mResourceAmount = amount;
-            assert_eq!(
-                prepare_load(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(resource)),
-                RESOURCE_WOOD
-            );
-            assert_eq!(world.units().get(worker).unwrap().unit.mResourceAmount, expected);
+            u.unit.resource_type = kind;
+            u.unit.resource_amount = amount;
+            assert_eq!(prepare_load(&mut world, Some(unit), Some(resource)), RESOURCE_WOOD);
+            assert_eq!(world.units().get(worker).unwrap().unit.resource_amount, expected);
         }
     }
 }

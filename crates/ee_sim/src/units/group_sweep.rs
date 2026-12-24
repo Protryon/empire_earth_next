@@ -11,6 +11,7 @@
 
 use crate::app::capture::Divergence;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 
 /// The bodies (the record's first word).
@@ -103,7 +104,7 @@ pub struct OwnClass {
     pub unit_type: u64,
     /// `IsLandBuilding()`
     pub land_building: bool,
-    /// `mGarrisonCapacity > 0`
+    /// `garrison_capacity > 0`
     pub garrison: bool,
     /// `IsTransport()`
     pub transport: bool,
@@ -614,26 +615,31 @@ fn run_body(
 
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
-const AI_KIND_HERO: u64 = 0x1b;
 const UNIT_TYPE_HOUSE: u64 = ee_data::known::unit::B_HOUSE as u64;
 const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const TECH_TELEPORT: i64 = ee_data::known::tech::TELEPORT as i64;
 
 fn land_building(c: &ClassView<'_>) -> bool {
-    let k = c.category();
-    crate::units::cls_dispatch::is_land_building(k as usize)
+    crate::units::cls_dispatch::is_land_building(c.category())
 }
 
 /// `IsTransport()`: land, helicopter, naval and space transports and the fortress
 fn transport(c: &ClassView<'_>) -> bool {
-    matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
+    matches!(
+        c.category(),
+        EEUnitCategory::kUnitCategoryLandTransport
+            | EEUnitCategory::kUnitCategoryHelicopterTransport
+            | EEUnitCategory::kUnitCategoryNavalTransport
+            | EEUnitCategory::kUnitCategorySpaceTransport
+            | EEUnitCategory::kUnitCategoryFortress
+    )
 }
 
 fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {
     let class = u.class_in(world).map(|c| OwnClass {
         unit_type: c.unit_type(),
         land_building: land_building(&c),
-        garrison: c.unit_class().fields.mGarrisonCapacity > 0,
+        garrison: c.unit_class().fields.garrison_capacity > 0,
         transport: transport(&c),
     });
     OwnUnit {
@@ -648,7 +654,7 @@ fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {
 /// The tree's node ids, epoch by epoch, in the order of `GetNodeIDs`, with each node's data (None: no data).
 fn nodes(world: &crate::World, p: &PlayerView<'_>) -> Vec<(i64, Option<crate::tech::nodes::EeTechNodeDataFields>)> {
     let mut out = Vec::new();
-    let Some(tree) = p.player().objects.mTechnologies else { return out };
+    let Some(tree) = p.player().objects.technologies else { return out };
     let store = world.tech();
     for &epoch in store.tree_fields(tree).epochs() {
         let Some(lists) = store.lists(epoch) else { continue };
@@ -691,34 +697,37 @@ impl PlayerInput {
         let find = |unit_type: u64| {
             nodes
                 .iter()
-                .find(|(_, d)| d.is_some_and(|d| d.mUnitClass as i64 == unit_type as i64))
+                .find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type as i64))
                 .map_or(NONE, |(id, _)| *id as i32)
         };
         let build_techs = [find(UNIT_TYPE_GRANARY), find(UNIT_TYPE_HOUSE), find(UNIT_TYPE_CAPITOL)];
         let calamity_indices = nodes
             .iter()
             .filter_map(|(id, d)| {
-                let index = d.as_ref()?.mCalamity;
+                let index = d.as_ref()?.calamity;
                 (index != 0 && *id != TECH_TELEPORT).then_some((*id as i32, index))
             })
             .collect();
         let teleport = p
             .player()
             .objects
-            .mTechnologies
+            .technologies
             .is_some_and(|tree| world.tech().tree_get(tree, TECH_TELEPORT as i32).is_some());
         // the first technology of each kind 0-9 and the first hero's
         let research = {
             let mut by_kind = [NONE; 11];
             for (id, d) in &nodes {
                 let Some(d) = d else { continue };
-                let (kind, class) = (d.mKind as i64, d.mUnitClass as i64);
+                let (kind, class) = (d.kind as i64, d.unit_class as i64);
                 if (0..10).contains(&kind) && by_kind[kind as usize] == NONE {
                     by_kind[kind as usize] = *id as i32;
                 }
                 if by_kind[10] == NONE
                     && class > 0
-                    && world.unit_classes().at(class as usize).is_some_and(|c| c.fields.mAIKind as u64 == AI_KIND_HERO)
+                    && world
+                        .unit_classes()
+                        .at(class as usize)
+                        .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
                 {
                     by_kind[10] = *id as i32;
                 }

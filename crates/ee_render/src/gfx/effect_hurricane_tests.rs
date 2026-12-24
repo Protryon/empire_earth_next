@@ -96,6 +96,9 @@ impl Effect3DHost for Host {
         self.calls.push(format!("spawn {} {} {}", point.x, point.y, point.z));
         self.spawn_stop.map_or(Ok(()), Err)
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn host() -> Host {

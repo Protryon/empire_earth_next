@@ -3,6 +3,7 @@ use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalFile;
 
 use crate::combat::goal_dispatch::body;
@@ -94,7 +95,7 @@ impl GoalHost for World {
         &mut self,
         kind: CombatGoal,
         unit: Option<crate::ids::UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -117,7 +118,7 @@ impl GoalHost for World {
     }
     fn text_id(&mut self, u: Option<crate::ids::UnitHandle>, _world: &crate::World) -> u32 {
         self.log.push(Event::Read);
-        _world.units().get_by_handle(u).unwrap().rts.mUnitID
+        _world.units().get_by_handle(u).unwrap().rts.unit_id
     }
     fn set_hit_points(&mut self, u: Option<crate::ids::UnitHandle>, hp: i32, sim_world: &mut crate::World) {
         self.log.push(Event::Heal);
@@ -148,14 +149,14 @@ fn world() -> World {
     w.actors = (w.session().update(|world| {
         [0x41, 0x43].map(|id| {
             let mut unit = Box::new(crate::world::Unit::new(id == 0x41));
-            unit.rts.mUnitID = if id == 0x41 { 0x0200_0041 } else { 0x0200_0042 };
+            unit.rts.unit_id = if id == 0x41 { 0x0200_0041 } else { 0x0200_0042 };
             let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = (id == 0x41).then_some(key);
-            world.unit_ids.register(id, crate::ids::UnitHandle::from_u64(handle));
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = (id == 0x41).then_some(key);
+            world.unit_ids.register(id, Some(handle));
             handle
         })
     }))
-    .map(crate::ids::UnitHandle::from_u64);
+    .map(Some);
     let [first, second] = w.actors;
     w.place(first, [3.5, -1.25, 2.0]);
     w.place(second, [7.0, 8.0, 0.0]);
@@ -484,7 +485,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     let mut header = crate::world::view_tests::FakeWorld::default();
     let published = crate::world::WorldView::fixture(&header).fixture_records();
     records.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mTickTimeMs: 400,
+        tick_time_ms: 400,
         ..records.saved_physics()
     });
     records.publish_clock();
@@ -592,7 +593,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
         ))
     );
     // in a cinematic: nothing, the capture still made
-    header.fields.mInCinematic = true;
+    header.fields.in_cinematic = true;
     let published = crate::world::WorldView::fixture(&header).fixture_records();
     w.session().update(|w| crate::world::game_hooks::GameSession::publish(w, published));
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -714,13 +715,22 @@ fn the_heal_goal_through_the_dispatch() {
         run(
             GoalAction::Evaluate,
             goal,
-            GoalArgs::Event(crate::ids::UnitHandle::from_raw(0x300), 9015),
+            GoalArgs::Event(crate::ids::UnitHandle::from_raw(0x300), EEUnitTriggerID::kTriggerCompletedUnitFacing),
             &mut w,
             &mut p,
             sim_world,
         )
     });
-    assert_eq!(w.condition, Some((CombatGoal::Heal, crate::ids::UnitHandle::from_raw(0x300), 9015, first, goal)));
+    assert_eq!(
+        w.condition,
+        Some((
+            CombatGoal::Heal,
+            crate::ids::UnitHandle::from_raw(0x300),
+            EEUnitTriggerID::kTriggerCompletedUnitFacing,
+            first,
+            goal
+        ))
+    );
     // Suits: EECanHeal on the target, CBGO with the heal kind
     assert_eq!(
         (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -733,19 +743,19 @@ fn the_heal_goal_through_the_dispatch() {
         use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
         let id = ClassId::new(2);
         let mut class = UnitClass::new();
-        class.fields.mUnitType = 7;
-        class.fields.mHealThreshold = 0.9;
+        class.fields.unit_type = 7;
+        class.fields.heal_threshold = 0.9;
         world.unit_classes_mut().insert(id, class);
         let mut stats = UnitClassUpgrade::new(Some(id));
-        stats.fields.mWonderUnitSet = 2;
-        stats.fields.mMaxHitPoints = 100;
+        stats.fields.wonder_unit_set = 2;
+        stats.fields.max_hit_points = 100;
         let handle = world.register_upgrade(stats);
         for unit in [first, second] {
             let u = world.units_mut().get_by_handle_mut(unit).unwrap();
-            u.unit.mUnitClass = Some(id);
-            u.unit.mStats = Some(handle);
-            u.unit.mHitPoints = 50;
-            u.complex.mIsBuilt = true;
+            u.unit.unit_class = Some(id);
+            u.unit.stats = Some(handle);
+            u.unit.hit_points = 50;
+            u.complex.is_built = true;
         }
         let mut row = [0u8; 184];
         for _ in 0..2 {

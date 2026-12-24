@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn tile_facts_keep_signed_ai_values_and_null_nodes() {
     let mut map = Map::new(1.);
-    map.rts.mSize = 2;
-    map.rts.mU19561C = 2;
-    map.rts.mF1955F4 = 2.;
+    map.rts.size = 2;
+    map.rts.u19561c = 2;
+    map.rts.f1955f4 = 2.;
     map.reserve_tiles(4);
     map.reset_grid(4);
     let (index, _) = map.take_next_tile(-0.5).unwrap();
@@ -27,7 +27,7 @@ fn unit() -> TileUnit {
     TileUnit {
         id: 7,
         hit_points: 10,
-        category: 3,
+        category: Some(EEUnitCategory::kUnitCategoryAirplane),
         unit_type: 0,
         blocks_tile: true,
         is_wall: false,
@@ -40,15 +40,15 @@ fn unit() -> TileUnit {
 fn the_area_blocker_is_a_live_tile_blocker_or_gate_not_a_foundation() {
     assert!(unit().blocks_area());
     assert!(!TileUnit { blocks_tile: false, ..unit() }.blocks_area());
-    assert!(TileUnit { blocks_tile: false, category: CATEGORY_GATE, ..unit() }.blocks_area());
+    assert!(TileUnit { blocks_tile: false, category: Some(EEUnitCategory::kUnitCategoryGate), ..unit() }.blocks_area());
     assert!(!TileUnit { foundation: true, ..unit() }.blocks_area());
     assert!(!TileUnit { hit_points: 0, ..unit() }.blocks_area());
     // a dead resource still blocks
-    assert!(TileUnit { hit_points: 0, category: CATEGORY_RESOURCE, ..unit() }.blocks_area());
+    assert!(TileUnit { hit_points: 0, category: Some(EEUnitCategory::kUnitCategoryResource), ..unit() }.blocks_area());
     // the obstacle test: a gate foundation is an obstacle, a blocking foundation is not
-    assert!(TileUnit { foundation: true, category: CATEGORY_GATE, ..unit() }.is_obstacle());
+    assert!(TileUnit { foundation: true, category: Some(EEUnitCategory::kUnitCategoryGate), ..unit() }.is_obstacle());
     assert!(!TileUnit { foundation: true, ..unit() }.is_obstacle());
-    assert!(!TileUnit { foundation: true, category: CATEGORY_GATE, ..unit() }.blocks_area());
+    assert!(!TileUnit { foundation: true, category: Some(EEUnitCategory::kUnitCategoryGate), ..unit() }.blocks_area());
 }
 
 #[test]
@@ -85,8 +85,8 @@ fn mover() -> Mover {
         collision_radius: 0.5,
         command_type: ACTION_IDLE,
         velocity: 0.0,
-        domains: MOVEMENT_SEA,
-        category: 0,
+        domains: Domains::SEA,
+        category: Some(EEUnitCategory::kUnitCategoryAmbient),
         air_traffic_type: 0,
     }
 }
@@ -132,23 +132,57 @@ fn the_crowd_cost_counts_idle_and_attacking_collidable_units() {
 #[test]
 fn the_step_blockers_at_sea_and_in_space() {
     let m = mover();
-    assert!(sea_blocker(&m, UnitHandle::fixture(1), None, 0));
-    assert!(!sea_blocker(&Mover { velocity: 1.0, ..m }, UnitHandle::fixture(1), None, 0), "a moving unit");
-    assert!(!sea_blocker(&m, UnitHandle::fixture(10), None, 0), "the walker");
-    assert!(!sea_blocker(&Mover { domains: 2, ..m }, UnitHandle::fixture(1), None, 0), "not sea-going");
-    assert!(!sea_blocker(&Mover { active_group: group(3), ..m }, UnitHandle::fixture(1), group(3), 0), "its own group");
+    assert!(sea_blocker(&m, UnitHandle::fixture(1), None, Some(EEUnitCategory::kUnitCategoryAmbient)));
+    assert!(
+        !sea_blocker(
+            &Mover { velocity: 1.0, ..m },
+            UnitHandle::fixture(1),
+            None,
+            Some(EEUnitCategory::kUnitCategoryAmbient)
+        ),
+        "a moving unit"
+    );
+    assert!(!sea_blocker(&m, UnitHandle::fixture(10), None, Some(EEUnitCategory::kUnitCategoryAmbient)), "the walker");
+    assert!(
+        !sea_blocker(
+            &Mover { domains: Domains::LAND, ..m },
+            UnitHandle::fixture(1),
+            None,
+            Some(EEUnitCategory::kUnitCategoryAmbient)
+        ),
+        "not sea-going"
+    );
+    assert!(
+        !sea_blocker(
+            &Mover { active_group: group(3), ..m },
+            UnitHandle::fixture(1),
+            group(3),
+            Some(EEUnitCategory::kUnitCategoryAmbient)
+        ),
+        "its own group"
+    );
     // a naval building with air traffic blocks in any group
-    let yard = Mover { active_group: group(3), category: CATEGORY_NAVAL_BUILDING, air_traffic_type: 1, ..m };
-    assert!(sea_blocker(&yard, UnitHandle::fixture(1), group(3), 0));
+    let yard = Mover {
+        active_group: group(3),
+        category: Some(EEUnitCategory::kUnitCategoryNavalBuilding),
+        air_traffic_type: 1,
+        ..m
+    };
+    assert!(sea_blocker(&yard, UnitHandle::fixture(1), group(3), Some(EEUnitCategory::kUnitCategoryAmbient)));
     // submerged against surfaced do not block each other
-    assert!(!sea_blocker(&Mover { category: CATEGORY_SUBMERGED_NAVAL, ..m }, UnitHandle::fixture(1), None, 0));
-    assert!(sea_blocker(
-        &Mover { category: CATEGORY_SUBMERGED_NAVAL, ..m },
+    assert!(!sea_blocker(
+        &Mover { category: Some(EEUnitCategory::kUnitCategorySubmergedNaval), ..m },
         UnitHandle::fixture(1),
         None,
-        CATEGORY_SEA_ANIMAL
+        Some(EEUnitCategory::kUnitCategoryAmbient)
     ));
-    let ship = Mover { domains: MOVEMENT_SPACE, ..m };
+    assert!(sea_blocker(
+        &Mover { category: Some(EEUnitCategory::kUnitCategorySubmergedNaval), ..m },
+        UnitHandle::fixture(1),
+        None,
+        Some(EEUnitCategory::kUnitCategorySeaAnimal)
+    ));
+    let ship = Mover { domains: Domains::SPACE, ..m };
     assert!(land_blocker(&ship, UnitHandle::fixture(1), None));
     assert!(!land_blocker(&m, UnitHandle::fixture(1), None), "not space-going");
     assert!(!land_blocker(&Mover { active_group: group(3), ..ship }, UnitHandle::fixture(1), group(3)));
@@ -171,7 +205,7 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     fn session(state: i32) -> (crate::World, Option<crate::ids::UnitId>) {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mWaterState = state;
+        unit.complex.water_state = state;
         let (id, _) = world.units_mut().insert(unit, false);
         (world, Some(id))
     }
@@ -179,7 +213,7 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     let (mut b, second) = session(3);
     assert_eq!(first, second);
     let only_in_b = b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
-    b.units_mut().get_mut(only_in_b).unwrap().complex.mWaterState = 4;
+    b.units_mut().get_mut(only_in_b).unwrap().complex.water_state = 4;
     let mut view = EeAStarWorldView::default();
     let mut left = view.bind(&a);
     let mut other = EeAStarWorldView::default();
@@ -218,7 +252,7 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
 fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     let mut world = crate::World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(1);
     map.reset_grid(4);
     let (index, _) = map.take_next_tile(0.).unwrap();

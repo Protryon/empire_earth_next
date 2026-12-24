@@ -34,7 +34,7 @@ impl Catalog {
                 let Some(model) = model else { continue };
                 slots.entry(model).or_insert_with(|| {
                     let mut hash = Fnv::default();
-                    hash.i32(data.fields.mMediaIndex);
+                    hash.i32(data.fields.media_index);
                     name(&mut hash, &data.names[0]);
                     if slot != 0 {
                         name(&mut hash, &data.names[3 + 2 * (slot - 1)]);

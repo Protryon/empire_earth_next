@@ -85,7 +85,7 @@ impl UnitArchive {
                 let resource = ids.resolve(saved).expect("installed resource");
                 if previous.current.is_some() {
                     // Row::apply zeroed the link. Its holder and claim are still live.
-                    world.units_mut().get_mut(worker).unwrap().complex.mGatheredResource = Some(resource);
+                    world.units_mut().get_mut(worker).unwrap().complex.gathered_resource = Some(resource);
                 } else {
                     let target = world.units().key_of(resource).unwrap();
                     crate::units::step::UnitStep::retained(world, worker).acquire_resource(Some(target));
@@ -96,7 +96,7 @@ impl UnitArchive {
                 if previous.last.is_none() {
                     world.units_mut().add_holder(resource).expect("retained last resource");
                 }
-                world.units_mut().get_mut(worker).unwrap().complex.mLastResource = Some(resource);
+                world.units_mut().get_mut(worker).unwrap().complex.last_resource = Some(resource);
             }
         }
     }

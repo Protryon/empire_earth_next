@@ -44,180 +44,170 @@ pub const EE_NETMSG_CLEAR_AIRPORT_COMMANDS: u32 = 17;
 pub const EE_NETMSG_DISBAND: u32 = 18;
 /// `EEMDropoffResource`
 pub const EE_NETMSG_DROPOFF_RESOURCE: u32 = 19;
-/// `EEMEdictPreProposal`
-pub const EE_NETMSG_EDICT_PRE_PROPOSAL: u32 = 20;
-/// `EEMEdictPreProposalResponse`
-pub const EE_NETMSG_EDICT_PRE_PROPOSAL_RESPONSE: u32 = 21;
-/// `EEMEdictProposal`
-pub const EE_NETMSG_EDICT_PROPOSAL: u32 = 22;
-/// `EEMEdictVote`
-pub const EE_NETMSG_EDICT_VOTE: u32 = 23;
 /// `EEMEndCinematic`
-pub const EE_NETMSG_END_CINEMATIC: u32 = 24;
+pub const EE_NETMSG_END_CINEMATIC: u32 = 20;
 /// `EEMEnterShiftMode`
-pub const EE_NETMSG_ENTER_SHIFT_MODE: u32 = 25;
+pub const EE_NETMSG_ENTER_SHIFT_MODE: u32 = 21;
 /// `EEMExchangeResources`
-pub const EE_NETMSG_EXCHANGE_RESOURCES: u32 = 26;
+pub const EE_NETMSG_EXCHANGE_RESOURCES: u32 = 22;
 /// `EEMExitShiftMode`
-pub const EE_NETMSG_EXIT_SHIFT_MODE: u32 = 27;
+pub const EE_NETMSG_EXIT_SHIFT_MODE: u32 = 23;
 /// `EEMExplore`
-pub const EE_NETMSG_EXPLORE: u32 = 28;
+pub const EE_NETMSG_EXPLORE: u32 = 24;
 /// `EEMFullGameOptions`
-pub const EE_NETMSG_FULL_GAME_OPTIONS: u32 = 29;
+pub const EE_NETMSG_FULL_GAME_OPTIONS: u32 = 25;
 /// `EEMFullPlayerInformation`
-pub const EE_NETMSG_FULL_PLAYER_INFORMATION: u32 = 30;
+pub const EE_NETMSG_FULL_PLAYER_INFORMATION: u32 = 26;
 /// `EEMGameOptions`
-pub const EE_NETMSG_GAME_OPTIONS: u32 = 31;
+pub const EE_NETMSG_GAME_OPTIONS: u32 = 27;
 /// `EEMGameRestarting`
-pub const EE_NETMSG_GAME_RESTARTING: u32 = 32;
+pub const EE_NETMSG_GAME_RESTARTING: u32 = 28;
 /// `EEMGameSpeed`
-pub const EE_NETMSG_GAME_SPEED: u32 = 33;
+pub const EE_NETMSG_GAME_SPEED: u32 = 29;
 /// `EEMGatherResource`
-pub const EE_NETMSG_GATHER_RESOURCE: u32 = 34;
+pub const EE_NETMSG_GATHER_RESOURCE: u32 = 30;
 /// `EEMGoFanatic`
-pub const EE_NETMSG_GO_FANATIC: u32 = 35;
+pub const EE_NETMSG_GO_FANATIC: u32 = 31;
 /// `EEMHackANewUnit`
-pub const EE_NETMSG_HACK_A_NEW_UNIT: u32 = 36;
+pub const EE_NETMSG_HACK_A_NEW_UNIT: u32 = 32;
 /// `EEMHaltSelectedGroup`
-pub const EE_NETMSG_HALT_SELECTED_GROUP: u32 = 37;
+pub const EE_NETMSG_HALT_SELECTED_GROUP: u32 = 33;
 /// `EEMHealUnit`
-pub const EE_NETMSG_HEAL_UNIT: u32 = 38;
+pub const EE_NETMSG_HEAL_UNIT: u32 = 34;
 /// `EEMImmediateCargoUnload`
-pub const EE_NETMSG_IMMEDIATE_CARGO_UNLOAD: u32 = 39;
+pub const EE_NETMSG_IMMEDIATE_CARGO_UNLOAD: u32 = 35;
 /// `EEMImproveUnit`
-pub const EE_NETMSG_IMPROVE_UNIT: u32 = 40;
+pub const EE_NETMSG_IMPROVE_UNIT: u32 = 36;
 /// `EEMInGameChat`
-pub const EE_NETMSG_IN_GAME_CHAT: u32 = 41;
+pub const EE_NETMSG_IN_GAME_CHAT: u32 = 37;
 /// `EEMIncrementEpic`
-pub const EE_NETMSG_INCREMENT_EPIC: u32 = 42;
+pub const EE_NETMSG_INCREMENT_EPIC: u32 = 38;
 /// `EEMIncrementRallyTimer`
-pub const EE_NETMSG_INCREMENT_RALLY_TIMER: u32 = 43;
+pub const EE_NETMSG_INCREMENT_RALLY_TIMER: u32 = 39;
 /// `EEMJITManufacturing`
-pub const EE_NETMSG_J_I_T_MANUFACTURING: u32 = 44;
+pub const EE_NETMSG_J_I_T_MANUFACTURING: u32 = 40;
 /// `EEMKillUnit`
-pub const EE_NETMSG_KILL_UNIT: u32 = 45;
+pub const EE_NETMSG_KILL_UNIT: u32 = 41;
 /// `EEMLagStatus`
-pub const EE_NETMSG_LAG_STATUS: u32 = 46;
+pub const EE_NETMSG_LAG_STATUS: u32 = 42;
 /// `EEMLoadGarrison`
-pub const EE_NETMSG_LOAD_GARRISON: u32 = 47;
+pub const EE_NETMSG_LOAD_GARRISON: u32 = 43;
 /// `EEMLoadMainScreen`
-pub const EE_NETMSG_LOAD_MAIN_SCREEN: u32 = 48;
+pub const EE_NETMSG_LOAD_MAIN_SCREEN: u32 = 44;
 /// `EEMLoadMainScreenResponse`
-pub const EE_NETMSG_LOAD_MAIN_SCREEN_RESPONSE: u32 = 49;
+pub const EE_NETMSG_LOAD_MAIN_SCREEN_RESPONSE: u32 = 45;
 /// `EEMLoadOrSaveGame`
-pub const EE_NETMSG_LOAD_OR_SAVE_GAME: u32 = 50;
+pub const EE_NETMSG_LOAD_OR_SAVE_GAME: u32 = 46;
 /// `EEMLoadOrSaveGameResponse`
-pub const EE_NETMSG_LOAD_OR_SAVE_GAME_RESPONSE: u32 = 51;
+pub const EE_NETMSG_LOAD_OR_SAVE_GAME_RESPONSE: u32 = 47;
 /// `EEMLoadPercent`
-pub const EE_NETMSG_LOAD_PERCENT: u32 = 52;
+pub const EE_NETMSG_LOAD_PERCENT: u32 = 48;
 /// `EEMLoadTransport`
-pub const EE_NETMSG_LOAD_TRANSPORT: u32 = 53;
+pub const EE_NETMSG_LOAD_TRANSPORT: u32 = 49;
 /// `EEMLoadUnitData`
-pub const EE_NETMSG_LOAD_UNIT_DATA: u32 = 54;
+pub const EE_NETMSG_LOAD_UNIT_DATA: u32 = 50;
 /// `EEMLockUnlock`
-pub const EE_NETMSG_LOCK_UNLOCK: u32 = 55;
+pub const EE_NETMSG_LOCK_UNLOCK: u32 = 51;
 /// `EEMMakeWorldVisible`
-pub const EE_NETMSG_MAKE_WORLD_VISIBLE: u32 = 56;
+pub const EE_NETMSG_MAKE_WORLD_VISIBLE: u32 = 52;
 /// `EEMMigrationSlotInfo`
-pub const EE_NETMSG_MIGRATION_SLOT_INFO: u32 = 57;
-/// `EEMNewEdictEnacted`
-pub const EE_NETMSG_NEW_EDICT_ENACTED: u32 = 58;
+pub const EE_NETMSG_MIGRATION_SLOT_INFO: u32 = 53;
 /// `EEMPackUnpack`
-pub const EE_NETMSG_PACK_UNPACK: u32 = 59;
+pub const EE_NETMSG_PACK_UNPACK: u32 = 54;
 /// `EEMPathTo`
-pub const EE_NETMSG_PATH_TO: u32 = 60;
+pub const EE_NETMSG_PATH_TO: u32 = 55;
 /// `EEMPatrol`
-pub const EE_NETMSG_PATROL: u32 = 61;
+pub const EE_NETMSG_PATROL: u32 = 56;
 /// `EEMPayTribute`
-pub const EE_NETMSG_PAY_TRIBUTE: u32 = 62;
+pub const EE_NETMSG_PAY_TRIBUTE: u32 = 57;
 /// `EEMPlayerInformation`
-pub const EE_NETMSG_PLAYER_INFORMATION: u32 = 63;
+pub const EE_NETMSG_PLAYER_INFORMATION: u32 = 58;
 /// `EEMPlayerSlotInfo`
-pub const EE_NETMSG_PLAYER_SLOT_INFO: u32 = 64;
+pub const EE_NETMSG_PLAYER_SLOT_INFO: u32 = 59;
 /// `EEMRecordFrames`
-pub const EE_NETMSG_RECORD_FRAMES: u32 = 65;
+pub const EE_NETMSG_RECORD_FRAMES: u32 = 60;
 /// `EEMRemoveImprovement`
-pub const EE_NETMSG_REMOVE_IMPROVEMENT: u32 = 66;
+pub const EE_NETMSG_REMOVE_IMPROVEMENT: u32 = 61;
 /// `EEMRemoveTechnology`
-pub const EE_NETMSG_REMOVE_TECHNOLOGY: u32 = 67;
+pub const EE_NETMSG_REMOVE_TECHNOLOGY: u32 = 62;
 /// `EEMRemoveUnitFromSelectedGroup`
-pub const EE_NETMSG_REMOVE_UNIT_FROM_SELECTED_GROUP: u32 = 68;
+pub const EE_NETMSG_REMOVE_UNIT_FROM_SELECTED_GROUP: u32 = 63;
 /// `EEMRepairUnit`
-pub const EE_NETMSG_REPAIR_UNIT: u32 = 69;
+pub const EE_NETMSG_REPAIR_UNIT: u32 = 64;
 /// `EEMReplantFarms`
-pub const EE_NETMSG_REPLANT_FARMS: u32 = 70;
+pub const EE_NETMSG_REPLANT_FARMS: u32 = 65;
 /// `EEMReportStatistics`
-pub const EE_NETMSG_REPORT_STATISTICS: u32 = 71;
+pub const EE_NETMSG_REPORT_STATISTICS: u32 = 66;
 /// `EEMResearchTechnology`
-pub const EE_NETMSG_RESEARCH_TECHNOLOGY: u32 = 72;
+pub const EE_NETMSG_RESEARCH_TECHNOLOGY: u32 = 67;
 /// `EEMResign`
-pub const EE_NETMSG_RESIGN: u32 = 73;
+pub const EE_NETMSG_RESIGN: u32 = 68;
 /// `EEMReturnToBase`
-pub const EE_NETMSG_RETURN_TO_BASE: u32 = 74;
+pub const EE_NETMSG_RETURN_TO_BASE: u32 = 69;
 /// `EEMSavedGroupAddSelection`
-pub const EE_NETMSG_SAVED_GROUP_ADD_SELECTION: u32 = 75;
+pub const EE_NETMSG_SAVED_GROUP_ADD_SELECTION: u32 = 70;
 /// `EEMSavedGroupClear`
-pub const EE_NETMSG_SAVED_GROUP_CLEAR: u32 = 76;
+pub const EE_NETMSG_SAVED_GROUP_CLEAR: u32 = 71;
 /// `EEMSavedGroupCreate`
-pub const EE_NETMSG_SAVED_GROUP_CREATE: u32 = 77;
+pub const EE_NETMSG_SAVED_GROUP_CREATE: u32 = 72;
 /// `EEMSavedGroupSelect`
-pub const EE_NETMSG_SAVED_GROUP_SELECT: u32 = 78;
+pub const EE_NETMSG_SAVED_GROUP_SELECT: u32 = 73;
 /// `EEMScrambleAircraft`
-pub const EE_NETMSG_SCRAMBLE_AIRCRAFT: u32 = 79;
+pub const EE_NETMSG_SCRAMBLE_AIRCRAFT: u32 = 74;
 /// `EEMSelectCustomPlayerForChat`
-pub const EE_NETMSG_SELECT_CUSTOM_PLAYER_FOR_CHAT: u32 = 80;
+pub const EE_NETMSG_SELECT_CUSTOM_PLAYER_FOR_CHAT: u32 = 75;
 /// `EEMSelectPatrolGroup`
-pub const EE_NETMSG_SELECT_PATROL_GROUP: u32 = 81;
+pub const EE_NETMSG_SELECT_PATROL_GROUP: u32 = 76;
 /// `EEMSelectPlayerChatType`
-pub const EE_NETMSG_SELECT_PLAYER_CHAT_TYPE: u32 = 82;
+pub const EE_NETMSG_SELECT_PLAYER_CHAT_TYPE: u32 = 77;
 /// `EEMSelectTheseUnits`
-pub const EE_NETMSG_SELECT_THESE_UNITS: u32 = 83;
+pub const EE_NETMSG_SELECT_THESE_UNITS: u32 = 78;
 /// `EEMSelectUnit`
-pub const EE_NETMSG_SELECT_UNIT: u32 = 84;
+pub const EE_NETMSG_SELECT_UNIT: u32 = 79;
 /// `EEMSelectUnits`
-pub const EE_NETMSG_SELECT_UNITS: u32 = 85;
+pub const EE_NETMSG_SELECT_UNITS: u32 = 80;
 /// `EEMSelfDestruct`
-pub const EE_NETMSG_SELF_DESTRUCT: u32 = 86;
+pub const EE_NETMSG_SELF_DESTRUCT: u32 = 81;
 /// `EEMSendFlare`
-pub const EE_NETMSG_SEND_FLARE: u32 = 87;
+pub const EE_NETMSG_SEND_FLARE: u32 = 82;
 /// `EEMSetAirportCommand`
-pub const EE_NETMSG_SET_AIRPORT_COMMAND: u32 = 88;
+pub const EE_NETMSG_SET_AIRPORT_COMMAND: u32 = 83;
 /// `EEMSetDiplomaticStance`
-pub const EE_NETMSG_SET_DIPLOMATIC_STANCE: u32 = 89;
+pub const EE_NETMSG_SET_DIPLOMATIC_STANCE: u32 = 84;
 /// `EEMSetRallyGoal`
-pub const EE_NETMSG_SET_RALLY_GOAL: u32 = 90;
+pub const EE_NETMSG_SET_RALLY_GOAL: u32 = 85;
 /// `EEMSetUnitBehavior`
-pub const EE_NETMSG_SET_UNIT_BEHAVIOR: u32 = 91;
+pub const EE_NETMSG_SET_UNIT_BEHAVIOR: u32 = 86;
 /// `EEMSetWaterLevel`
-pub const EE_NETMSG_SET_WATER_LEVEL: u32 = 92;
+pub const EE_NETMSG_SET_WATER_LEVEL: u32 = 87;
 /// `EEMSmartFarmers`
-pub const EE_NETMSG_SMART_FARMERS: u32 = 93;
+pub const EE_NETMSG_SMART_FARMERS: u32 = 88;
 /// `EEMSnapToDaylight`
-pub const EE_NETMSG_SNAP_TO_DAYLIGHT: u32 = 94;
+pub const EE_NETMSG_SNAP_TO_DAYLIGHT: u32 = 89;
 /// `EEMStartLoading`
-pub const EE_NETMSG_START_LOADING: u32 = 95;
+pub const EE_NETMSG_START_LOADING: u32 = 90;
 /// `EEMStartLoadingResponse`
-pub const EE_NETMSG_START_LOADING_RESPONSE: u32 = 96;
+pub const EE_NETMSG_START_LOADING_RESPONSE: u32 = 91;
 /// `EEMStopActiveGroup`
-pub const EE_NETMSG_STOP_ACTIVE_GROUP: u32 = 97;
+pub const EE_NETMSG_STOP_ACTIVE_GROUP: u32 = 92;
 /// `EEMToggleCollisionDetection`
-pub const EE_NETMSG_TOGGLE_COLLISION_DETECTION: u32 = 98;
+pub const EE_NETMSG_TOGGLE_COLLISION_DETECTION: u32 = 93;
 /// `EEMToggleDayNight`
-pub const EE_NETMSG_TOGGLE_DAY_NIGHT: u32 = 99;
+pub const EE_NETMSG_TOGGLE_DAY_NIGHT: u32 = 94;
 /// `EEMUnloadTransport`
-pub const EE_NETMSG_UNLOAD_TRANSPORT: u32 = 100;
+pub const EE_NETMSG_UNLOAD_TRANSPORT: u32 = 95;
 /// `EEMUnselectAllUnits`
-pub const EE_NETMSG_UNSELECT_ALL_UNITS: u32 = 101;
+pub const EE_NETMSG_UNSELECT_ALL_UNITS: u32 = 96;
 /// `EEMUpdatePingStat`
-pub const EE_NETMSG_UPDATE_PING_STAT: u32 = 102;
+pub const EE_NETMSG_UPDATE_PING_STAT: u32 = 97;
 /// `EEMZoomInfo`
-pub const EE_NETMSG_ZOOM_INFO: u32 = 103;
+pub const EE_NETMSG_ZOOM_INFO: u32 = 98;
 /// port: `EEMComputerAI` (the port's classes follow the original's, so their ids stay)
-pub const EE_NETMSG_COMPUTER_AI: u32 = 104;
+pub const EE_NETMSG_COMPUTER_AI: u32 = 99;
 /// port: a mod's command (`ee_data::mod_commands`)
-pub const EE_NETMSG_MOD_COMMAND: u32 = 105;
+pub const EE_NETMSG_MOD_COMMAND: u32 = 100;
 
-pub const CLASS_COUNT: usize = 106;
+pub const CLASS_COUNT: usize = 101;
 
 pub static CLASSES: [MsgClass; CLASS_COUNT] = [
     MsgClass {
@@ -352,31 +342,6 @@ pub static CLASSES: [MsgClass; CLASS_COUNT] = [
         name: "EEMDropoffResource",
         fields: &[Field::new("mFastSelectionID", U8), Field::new("mDropoffID", I32)],
         import_fields: 2,
-    },
-    MsgClass {
-        name: "EEMEdictPreProposal",
-        fields: &[Field::new("mFastSelectionID", U8), Field::new("mEdict", U16)],
-        import_fields: 2,
-    },
-    MsgClass {
-        name: "EEMEdictPreProposalResponse",
-        fields: &[Field::new("mFastSelectionID", U8), Field::new("mEdict", U16), Field::new("mW12", U16)],
-        import_fields: 3,
-    },
-    MsgClass {
-        name: "EEMEdictProposal",
-        fields: &[Field::new("mFastSelectionID", U8), Field::new("mEdict", U16)],
-        import_fields: 2,
-    },
-    MsgClass {
-        name: "EEMEdictVote",
-        fields: &[
-            Field::new("mFastSelectionID", U8),
-            Field::new("mEdict", U16),
-            Field::new("mIsYes", Bool),
-            Field::new("mCount", U8),
-        ],
-        import_fields: 4,
     },
     MsgClass {
         name: "EEMEndCinematic",
@@ -595,17 +560,6 @@ pub static CLASSES: [MsgClass; CLASS_COUNT] = [
         name: "EEMMigrationSlotInfo",
         fields: &[Field::new("mFastSelectionID", U8), Field::new("mPlayerID", U8), Field::new("mSlot", U8)],
         import_fields: 3,
-    },
-    MsgClass {
-        name: "EEMNewEdictEnacted",
-        fields: &[
-            Field::new("mFastSelectionID", U8),
-            Field::new("mEdict", U16),
-            Field::new("mYesVotes", U16),
-            Field::new("mNoVotes", U16),
-            Field::new("mIsEnacted", U8),
-        ],
-        import_fields: 5,
     },
     MsgClass {
         name: "EEMPackUnpack",
@@ -896,13 +850,9 @@ pub static CLASSES: [MsgClass; CLASS_COUNT] = [
 ];
 
 /// (message type, class) for every type the game's factory builds (`EEMessage::BuildEEMessage`)
-pub static TYPES: [(u8, u32); 109] = [
-    (0x41, EE_NETMSG_EDICT_PROPOSAL),
-    (0x42, EE_NETMSG_EDICT_VOTE),
-    (0x43, EE_NETMSG_NEW_EDICT_ENACTED),
+/// (0x41, 0x42, 0x43, 0x46 and 0x47 stay reserved: the votes on edicts)
+pub static TYPES: [(u8, u32); 104] = [
     (0x44, EE_NETMSG_PAY_TRIBUTE),
-    (0x46, EE_NETMSG_EDICT_PRE_PROPOSAL),
-    (0x47, EE_NETMSG_EDICT_PRE_PROPOSAL_RESPONSE),
     (0x48, EE_NETMSG_SELECT_UNIT),
     (0x49, EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP),
     (0x4a, EE_NETMSG_REMOVE_UNIT_FROM_SELECTED_GROUP),

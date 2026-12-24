@@ -50,7 +50,7 @@ mod rust {
     }
 }
 
-/// The players array's length (`mPlayers[17]`).
+/// The players array's length (`players[17]`).
 const PLAYERS: usize = 17;
 
 /// The world's record (`RTSWorld`'s first base).
@@ -67,7 +67,7 @@ pub trait WorldRoster: WorldRecord {
 }
 
 fn player<C: WorldRecord>(c: &C, world: usize, i: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-    c.record(world, sim_world).mPlayers[i]
+    c.record(world, sim_world).players[i]
 }
 fn set_player_slot<C: WorldRoster + PlayerLifecycle>(
     c: &mut C,
@@ -95,7 +95,7 @@ fn set_player_slot<C: WorldRoster + PlayerLifecycle>(
 }
 
 fn count<C: WorldRecord>(c: &C, world: usize, sim_world: &ee_sim::World) -> u32 {
-    c.record(world, sim_world).mNumPlayers
+    c.record(world, sim_world).num_players
 }
 
 /// `RTSWorld::RTSWorld` initializes an empty world with the default population limit.
@@ -104,11 +104,11 @@ pub fn construct<C: WorldRoster>(c: &mut C, world: usize, sim_world: &mut ee_sim
     c.edit_record(
         world,
         |r| {
-            r.mGameSpeed = 1.0;
-            r.mCameraYaw = 0.0;
-            r.mMap = None;
-            r.mCameraPitch = 0.0;
-            r.mPopulationLimit = crate::app::game_options::DEFAULT_UNIT_LIMIT as i32;
+            r.game_speed = 1.0;
+            r.camera_yaw = 0.0;
+            r.map = None;
+            r.camera_pitch = 0.0;
+            r.population_limit = crate::app::game_options::DEFAULT_UNIT_LIMIT as i32;
         },
         sim_world,
     );
@@ -117,7 +117,7 @@ pub fn construct<C: WorldRoster>(c: &mut C, world: usize, sim_world: &mut ee_sim
 /// Preserve slot order, including holes, and exclude player zero.
 fn population_roster(fields: &EeRtsWorldFields) -> [Option<PlayerHandle>; PLAYERS - 1] {
     let mut roster = [None; PLAYERS - 1];
-    for (slot, player) in roster.iter_mut().zip(fields.mPlayers.iter().take(fields.mNumPlayers as usize).skip(1)) {
+    for (slot, player) in roster.iter_mut().zip(fields.players.iter().take(fields.num_players as usize).skip(1)) {
         *slot = *player;
     }
     roster
@@ -130,22 +130,22 @@ fn update_population_limit(world: usize, recount: bool, sim_world: &mut ee_sim::
     let fields = sim_world.rts_record;
     let roster: Vec<_> = population_roster(&fields).into_iter().flatten().collect();
     if roster.is_empty() {
-        sim_world.rts_record.mPlayerPopulationLimit = 0;
+        sim_world.rts_record.player_population_limit = 0;
         return;
     }
     // (the recount does not read the limit: it is published once the update returns)
-    let mut limit = fields.mPlayerPopulationLimit;
+    let mut limit = fields.player_population_limit;
     ({
         let arena = &mut *sim_world;
         ee_sim::units::player_units::update_population_limit(
             arena,
             &roster,
-            fields.mPopulationLimit,
+            fields.population_limit,
             &mut limit,
             recount,
         );
     });
-    sim_world.rts_record.mPlayerPopulationLimit = limit;
+    sim_world.rts_record.player_population_limit = limit;
 }
 
 /// `RTSWorld::Clear`: every player deleted, then the map.
@@ -160,10 +160,10 @@ pub fn clear<C: WorldCpp + WorldRoster + PlayerLifecycle>(c: &mut C, world: usiz
 }
 
 fn delete_map<C: WorldCpp + WorldRecord>(c: &mut C, world: usize, sim_world: &mut ee_sim::World) {
-    if let Some(map) = c.record(world, sim_world).mMap {
+    if let Some(map) = c.record(world, sim_world).map {
         c.map_delete(map, sim_world);
     }
-    c.edit_record(world, |r| r.mMap = None, sim_world);
+    c.edit_record(world, |r| r.map = None, sim_world);
 }
 
 /// `RTSWorld::Reset`: every player cleared (kept), the map deleted.
@@ -182,11 +182,11 @@ pub fn checksum(
     checksum: &mut ee_base::error::checksum::ErrorChecksum,
     mut player_checksum: impl FnMut(PlayerHandle, &mut ee_base::error::checksum::ErrorChecksum),
 ) {
-    for &p in record.mPlayers[..record.mNumPlayers as usize].iter().flatten() {
+    for &p in record.players[..record.num_players as usize].iter().flatten() {
         player_checksum(p, checksum);
     }
     // (the map adds nothing: RTSMap's GetChecksum was empty)
-    checksum.add(b"RTSWorld", record.mNumPlayers);
+    checksum.add(b"RTSWorld", record.num_players);
 }
 
 /// `RTSWorld::GetPlayerIndex`: the last index of the player among the counted ones, -1 if absent.
@@ -203,10 +203,10 @@ pub fn player_index<C: WorldRecord>(c: &C, world: usize, wanted: PlayerHandle, s
 /// `RTSWorld::GetUnit`: the unit of an id through its player (the id's top byte), none past the counted players.
 pub(crate) fn unit(roster: &EeRtsWorldFields, id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     let index = (id >> 24) as usize;
-    if index >= roster.mNumPlayers as usize {
+    if index >= roster.num_players as usize {
         return None;
     }
-    ee_sim::units::player_units::player_unit_in(sim_world, roster.mPlayers[index]?, id)?.key()
+    ee_sim::units::player_units::player_unit_in(sim_world, roster.players[index]?, id)?.key()
 }
 
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
@@ -429,12 +429,12 @@ mod tests {
 
     fn world() -> Box<World> {
         let mut w = Box::new(World::default());
-        w.mPlayers[0] = PlayerHandle::from_raw(10);
-        w.mPlayers[1] = PlayerHandle::from_raw(11);
-        w.mPlayers[3] = PlayerHandle::from_raw(13);
-        w.mNumPlayers = 4;
-        w.mPopulationLimit = 800;
-        w.mMap = MapHandle::from_raw(0x70);
+        w.players[0] = PlayerHandle::from_raw(10);
+        w.players[1] = PlayerHandle::from_raw(11);
+        w.players[3] = PlayerHandle::from_raw(13);
+        w.num_players = 4;
+        w.population_limit = 800;
+        w.map = MapHandle::from_raw(0x70);
         w
     }
 
@@ -442,9 +442,9 @@ mod tests {
     fn population_uses_only_published_non_gaia_slots() {
         let mut w = world();
         assert_eq!(population_roster(&w)[..4], [PlayerHandle::from_raw(11), None, PlayerHandle::from_raw(13), None]);
-        w.mNumPlayers = 2;
+        w.num_players = 2;
         assert_eq!(population_roster(&w)[..4], [PlayerHandle::from_raw(11), None, None, None]);
-        w.mNumPlayers = 0;
+        w.num_players = 0;
         assert_eq!(population_roster(&w), [None; PLAYERS - 1]);
     }
 
@@ -456,20 +456,17 @@ mod tests {
         let id = 0x0300_0005;
         let handle = simulation.update(std::panic::Location::caller(), |world| {
             let mut record = Box::new(ee_sim::world::Unit::new(true));
-            record.rts.mUnitID = id;
+            record.rts.unit_id = id;
             let (_, handle) = world.units_mut().insert(record, false);
-            player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
+            player.buckets[5].first = Some(handle);
             player.buckets[5].count = 1;
-            roster.mPlayers[3] = Some(world.name_player(&mut player));
+            roster.players[3] = Some(world.name_player(&mut player));
             world.register_unplaced_player(player);
             handle
         });
-        assert_eq!(
-            simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)),
-            UnitHandle::from_u64(handle)
-        );
+        assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)), Some(handle));
         assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id + 128, w)), None);
-        roster.mNumPlayers = 3;
+        roster.num_players = 3;
         assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)), None);
     }
 
@@ -490,9 +487,9 @@ mod tests {
         assert_eq!(c.c.count("player_delete"), 0);
         set_player(&mut c, 1, 3, key(14), TreeBinding::Bind, sim_world);
         assert!(c.c.calls().contains("player_delete(13)"));
-        assert_eq!(c.w.borrow().mPlayers[3], key(14));
+        assert_eq!(c.w.borrow().players[3], key(14));
         set_num_players(&mut c, 1, 2, sim_world);
-        assert_eq!(c.w.borrow().mNumPlayers, 2);
+        assert_eq!(c.w.borrow().num_players, 2);
         assert!(c.c.calls().contains("update_population_limit(1, true)"));
     }
 
@@ -502,12 +499,12 @@ mod tests {
         let mut c = host(world());
         reset(&mut c, 1, sim_world);
         assert_eq!(c.c.count("player_clear"), 3);
-        assert!(c.w.borrow().mMap.is_none());
-        assert_eq!(c.w.borrow().mPlayers[1], key(11));
-        c.w.borrow_mut().mMap = MapHandle::from_raw(0x71);
+        assert!(c.w.borrow().map.is_none());
+        assert_eq!(c.w.borrow().players[1], key(11));
+        c.w.borrow_mut().map = MapHandle::from_raw(0x71);
         clear(&mut c, 1, sim_world);
         assert_eq!(c.c.count("player_delete"), 3);
-        assert!(c.w.borrow().mPlayers.iter().all(Option::is_none));
+        assert!(c.w.borrow().players.iter().all(Option::is_none));
         assert!(c.c.calls().contains("map_delete(113)"));
     }
 
@@ -582,8 +579,8 @@ mod tests {
         let cell = crate::sim_world::WorldCell::isolated();
         let edit = std::panic::AssertUnwindSafe(|| {
             cell.update(std::panic::Location::caller(), |world| {
-                world.rts_record.mPlayers[0] = key(5);
-                world.rts_record.mNumPlayers = 1;
+                world.rts_record.players[0] = key(5);
+                world.rts_record.num_players = 1;
             })
         });
         assert!(std::panic::catch_unwind(edit).is_err());
@@ -594,7 +591,7 @@ mod tests {
         let mut c = host(world());
         construct(&mut c, 1, &mut ee_sim::World::new());
         let r = **c.w.borrow();
-        assert_eq!((r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (1.0, 0, 2000));
-        assert!(r.mMap.is_none() && r.mPlayers.iter().all(Option::is_none));
+        assert_eq!((r.game_speed, r.num_players, r.population_limit), (1.0, 0, 2000));
+        assert!(r.map.is_none() && r.players.iter().all(Option::is_none));
     }
 }

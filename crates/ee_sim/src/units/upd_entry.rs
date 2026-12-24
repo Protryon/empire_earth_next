@@ -14,7 +14,7 @@ pub struct UpdateTarget {
 
 impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
-        Self { unit: unit.key().into(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
+        Self { unit: unit.key().into(), id: unit.rts.unit_id, frame: unit.physical_model.frame }
     }
 }
 
@@ -88,19 +88,19 @@ mod tests {
     fn target_retains_the_original_unit_id_and_pre_animation_frame() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         let handle = crate::world::unit::Units::new().name(&mut unit);
-        unit.rts.mUnitID = 33;
+        unit.rts.unit_id = 33;
         unit.physical_model.frame = u32::MAX;
         let target = UpdateTarget::from_unit(&unit);
-        unit.rts.mUnitID = 88;
+        unit.rts.unit_id = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit.handle, crate::ids::UnitHandle::from_u64(handle));
+        assert_eq!(target.unit.handle, Some(handle));
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]
     fn action_changed_is_bracketed_by_its_notes() {
         let events = std::cell::RefCell::new(Vec::new());
-        let target = UpdateTarget { unit: 32.into(), id: 33, frame: 17 };
+        let target = UpdateTarget { unit: crate::ids::UnitHandle::fixture(32).into(), id: 33, frame: 17 };
         let handled = action_scope(
             target,
             &mut crate::World::new(),

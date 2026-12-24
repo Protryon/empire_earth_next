@@ -121,7 +121,7 @@ impl UnitSpell<'_> {
     }
 
     fn jump(&mut self, world: &mut crate::World) -> Event {
-        if teleport::alive(world, self.links.mCasterUnit) {
+        if teleport::alive(world, self.links.caster_unit) {
             return Event::Jump;
         }
         // The hold or capture observer killed the caster. Consume the jump
@@ -135,12 +135,12 @@ impl UnitSpell<'_> {
     fn advance_bomb(&mut self, world: &mut crate::World, mut phase: BombPhase) -> Event {
         use BombPhase::*;
         let (db, slot) = self.active.expect("active bomb");
-        let target = self.links.mTargetUnit;
+        let target = self.links.target_unit;
         let action = loop {
             phase = match phase {
-                Begin if self.fields.mTimeAlive >= self.class.bomb_time2 as f32 && !self.fields.mBoolPlaceHolder1 => {
-                    self.fields.mBoolPlaceHolder1 = true;
-                    world.active_casts.edit_order(slot, self.handle, |head| head.fields.mBoolPlaceHolder1 = true);
+                Begin if self.fields.time_alive >= self.class.bomb_time2 as f32 && !self.fields.bool_place_holder1 => {
+                    self.fields.bool_place_holder1 = true;
+                    world.active_casts.edit_order(slot, self.handle, |head| head.fields.bool_place_holder1 = true);
                     if self.class.effects[1].is_none() {
                         Trigger
                     } else if db.recording.active() {
@@ -155,9 +155,9 @@ impl UnitSpell<'_> {
                     return Event::Marked;
                 }
                 Trigger => {
-                    if self.fields.mTimeAlive >= self.class.bomb_time3 as f32 && !self.fields.mBoolPlaceHolder2 {
-                        self.fields.mBoolPlaceHolder2 = true;
-                        world.active_casts.edit_order(slot, self.handle, |head| head.fields.mBoolPlaceHolder2 = true);
+                    if self.fields.time_alive >= self.class.bomb_time3 as f32 && !self.fields.bool_place_holder2 {
+                        self.fields.bool_place_holder2 = true;
+                        world.active_casts.edit_order(slot, self.handle, |head| head.fields.bool_place_holder2 = true);
                         if db.recording.active() {
                             return Event::ObserveDisable;
                         }
@@ -173,7 +173,7 @@ impl UnitSpell<'_> {
                     break bomb::Disable::Begin;
                 }
                 Attach(effect) => {
-                    world.active_casts.edit_order(slot, self.handle, |head| head.links.mEffectHandle.mValue = effect);
+                    world.active_casts.edit_order(slot, self.handle, |head| head.links.effect_handle.value = effect);
                     break bomb::Disable::Begin;
                 }
                 Disable(action) => break action,
@@ -202,20 +202,20 @@ impl<'a> Update<'a> {
         let timed = !matches!(order, UnitOrder::Infection | UnitOrder::Special(_));
         let infection = matches!(order, UnitOrder::Infection);
         let class = if timed || infection || capture {
-            world.calamity_classes.class(ClassKey::Handle(links.mClass)).expect("live order class")
+            world.calamity_classes.class(ClassKey::Handle(links.class)).expect("live order class")
         } else {
             ClassSnapshot::default()
         };
-        let before = fields.mTimeAlive;
+        let before = fields.time_alive;
         let expired = if timed {
             let age = crate::tech::calamity::update_time_alive(before, elapsed, class.lifetime);
-            fields.mTimeAlive = age.time_alive;
-            world.active_casts.edit_order(slot, handle, |head| head.fields.mTimeAlive = age.time_alive);
+            fields.time_alive = age.time_alive;
+            world.active_casts.edit_order(slot, handle, |head| head.fields.time_alive = age.time_alive);
             age.done
         } else {
             false
         };
-        let audible = order.audible(&class, fields.mTimeAlive);
+        let audible = order.audible(&class, fields.time_alive);
         let mut step = if infection || kind == Calamity::kCalamityTimeWarp && !audible {
             db.unit_spell_in(world, owner, &class, slot)
         } else {
@@ -246,18 +246,18 @@ impl<'a> Update<'a> {
 
     fn advance(&mut self, world: &mut crate::World, elapsed: f32) -> Event {
         let step = &mut self.step;
-        let target = step.links.mTargetUnit;
+        let target = step.links.target_unit;
         let links = &step.links;
         match std::mem::replace(&mut self.phase, Phase::Timed) {
             Phase::Timed => Event::Done(false),
             phase @ (Phase::Morale | Phase::ApplyMorale) => {
                 let (db, slot) = step.active.expect("active morale");
                 if matches!(phase, Phase::Morale) {
-                    if step.fields.mBoolPlaceHolder1 || step.fields.mTimeAlive < step.class.morale_delay as f32 {
+                    if step.fields.bool_place_holder1 || step.fields.time_alive < step.class.morale_delay as f32 {
                         return Event::Done(false);
                     }
-                    step.fields.mBoolPlaceHolder1 = true;
-                    world.active_casts.edit_order(slot, step.handle, |head| head.fields.mBoolPlaceHolder1 = true);
+                    step.fields.bool_place_holder1 = true;
+                    world.active_casts.edit_order(slot, step.handle, |head| head.fields.bool_place_holder1 = true);
                     if db.recording.active() {
                         self.phase = Phase::ApplyMorale;
                         return Event::ObserveMorale;
@@ -268,9 +268,9 @@ impl<'a> Update<'a> {
                     world,
                     target,
                     step.class.positive,
-                    links.mEffectHandle.mValue,
+                    links.effect_handle.value,
                 );
-                world.active_casts.edit_order(slot, step.handle, |head| head.links.mEffectHandle.mValue = effect);
+                world.active_casts.edit_order(slot, step.handle, |head| head.links.effect_handle.value = effect);
                 if step.class.sounds[1].is_some() {
                     Event::PlaySecondary
                 } else {
@@ -285,7 +285,7 @@ impl<'a> Update<'a> {
                 } else {
                     step.capture = step.active.expect("active teleport").0.recording.active();
                 }
-                let alive = previous.is_some() || teleport::alive(world, step.links.mCasterUnit);
+                let alive = previous.is_some() || teleport::alive(world, step.links.caster_unit);
                 let Some(mut due) = step.fields.teleport_steps(&step.class, alive) else {
                     return Event::Done(true);
                 };
@@ -293,13 +293,13 @@ impl<'a> Update<'a> {
                     None => Event::Done(false),
                     Some(TeleportStep::Hold) if step.capture => Event::ObserveHold,
                     Some(TeleportStep::Hold) => {
-                        Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit, None))
+                        Event::Hold(teleport::Hold::prepare(world, step.links.caster_unit, None))
                     }
                     Some(TeleportStep::Jump) if step.capture => Event::ObserveJump,
                     Some(TeleportStep::Jump) => step.jump(world),
                 }
             }
-            Phase::Hold(resume) => Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit, resume)),
+            Phase::Hold(resume) => Event::Hold(teleport::Hold::prepare(world, step.links.caster_unit, resume)),
             Phase::Jump => step.jump(world),
             #[cfg(not(test))]
             Phase::Arrival(mut arrival) => {
@@ -327,7 +327,7 @@ impl<'a> Update<'a> {
                     return Event::Warp(event);
                 }
                 step.commit_in(world);
-                Event::Done(step.fields.mIntPlaceHolder2 == -1)
+                Event::Done(step.fields.int_place_holder2 == -1)
             }
             Phase::Special(order) => Event::Special(order.prepare_for(world, links)),
             Phase::Bomb(phase) => step.advance_bomb(world, phase),
@@ -355,7 +355,7 @@ impl<'a> Update<'a> {
                     }
                     _ => {
                         let secondary = self.kind == Calamity::kCalamityMorale
-                            && step.fields.mTimeAlive >= step.class.morale_delay as f32;
+                            && step.fields.time_alive >= step.class.morale_delay as f32;
                         OrderMedia::UpdateSound { handle, secondary }.emit(owner, sim_world);
                     }
                 }
@@ -484,7 +484,7 @@ impl CalamityTick {
                             .map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
                         for (id, player) in world.players_mut() {
                             if (1..count).contains(&id.index()) {
-                                player.fields.mEarthquakeShaken = false;
+                                player.fields.earthquake_shaken = false;
                             }
                         }
                     }

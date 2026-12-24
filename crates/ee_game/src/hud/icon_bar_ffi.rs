@@ -71,13 +71,13 @@ impl IconBarHost for Bar {
     }
 
     fn card(&mut self, unit: IconUnit, world: &World) -> Card {
-        let class = world.units().get_by_handle(unit.0).and_then(|u| world.class(u.unit.mUnitClass?));
+        let class = world.units().get_by_handle(unit.0).and_then(|u| world.class(u.unit.unit_class?));
         let Some(class) = class.map(|class| &class.fields) else { return Card::OWN };
         let args = [
             world.script_unit(unit.0),
-            ScriptValue::Whole(class.mUnitType as i64),
-            ScriptValue::Whole(class.mFamily as i64),
-            ScriptValue::Whole(class.mCategory as i64),
+            ScriptValue::Whole(class.unit_type as i64),
+            ScriptValue::Whole(class.family as i64),
+            ScriptValue::Whole(class.category as i64),
         ];
         let own = ScriptValue::Whole(Card::OWN.number.into());
         match presentation::ask(world, ViewEvent::SelectionCard, &args, own) {
@@ -100,6 +100,6 @@ impl IconBarHost for Bar {
     }
 
     fn select_these(&mut self, ids: &[i32]) {
-        crate::ui_host::ui14a_direct::ib_send(crate::ui_host::ui15a_direct::ib_select_these(ids));
+        crate::gamecpp::msg_objs::select_these(ids).into_iter().for_each(crate::ui_host::ui14a_direct::ib_send);
     }
 }

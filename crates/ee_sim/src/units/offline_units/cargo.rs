@@ -60,7 +60,7 @@ impl Cargo {
             }
             let key = ids.resolve(carrier).expect("validated carrier");
             let cx = &world.units().get(key).unwrap().complex;
-            if cx.mCargo.is_empty() && cx.mCargoRoom == 0 && cx.mGarrisonCount == 0 && cx.mGarrisonPopulation == 0 {
+            if cx.cargo.is_empty() && cx.cargo_room == 0 && cx.garrison_count == 0 && cx.garrison_population == 0 {
                 continue;
             }
             let class = &world
@@ -68,18 +68,18 @@ impl Cargo {
                 .ok_or("missing carrier class")?
                 .fields;
             let mut passengers = Vec::new();
-            for slot in &cx.mCargo {
+            for slot in &cx.cargo {
                 let passenger = slot.ok_or("empty cargo slot")?;
                 let unit = world.units().get(passenger).ok_or("stale passenger")?;
-                if unit.complex.mContainer != Some(key) || !aboard.insert(passenger) {
+                if unit.complex.container != Some(key) || !aboard.insert(passenger) {
                     return Err("inconsistent cargo links");
                 }
                 let id = ids.saved(world, unit.key()).map_err(|_| "unregistered passenger")?;
                 let weight = world
-                    .class(unit.unit.mUnitClass.ok_or("classless passenger")?)
+                    .class(unit.unit.unit_class.ok_or("classless passenger")?)
                     .ok_or("missing passenger class")?
                     .fields
-                    .mWeight;
+                    .weight;
                 consume(carrier)?;
                 consume(id)?;
                 passengers.push((id, weight));
@@ -87,30 +87,30 @@ impl Cargo {
             saved.holds.insert(
                 carrier,
                 Hold {
-                    capacity: class.mTransportCapacity,
-                    room: cx.mCargoRoom,
-                    garrison_capacity: class.mGarrisonCapacity,
-                    count: cx.mGarrisonCount,
-                    population: cx.mGarrisonPopulation,
+                    capacity: class.transport_capacity,
+                    room: cx.cargo_room,
+                    garrison_capacity: class.garrison_capacity,
+                    count: cx.garrison_count,
+                    population: cx.garrison_population,
                     passengers,
                 },
             );
         }
         for &id in rows.keys() {
             let key = ids.resolve(id).expect("validated unit");
-            if world.units().get(key).unwrap().complex.mContainer.is_some() != aboard.contains(&key) {
+            if world.units().get(key).unwrap().complex.container.is_some() != aboard.contains(&key) {
                 return Err("unaccounted passenger");
             }
         }
         for (seat, p) in world.players().filter(|(seat, _)| player.is_none_or(|slot| slot == *seat)) {
             let Some(lists) = p.lists.as_deref() else { continue };
             for rec in &lists.off_map {
-                let unit = ids.saved(world, rec.mUnit.live()).map_err(|_| "unresolved off-map unit")?;
+                let unit = ids.saved(world, rec.unit.live()).map_err(|_| "unresolved off-map unit")?;
                 if unit.player() != Some(seat) {
                     return Err("foreign off-map passenger");
                 }
                 consume(unit)?;
-                saved.away.push(Departure { unit, tile: rec.mLocation, time: rec.mTime, reason: rec.mReason });
+                saved.away.push(Departure { unit, tile: rec.location, time: rec.time, reason: rec.reason });
             }
         }
         Ok(saved)
@@ -188,11 +188,11 @@ impl Cargo {
         };
         for (&id, h) in &self.holds {
             let carrier = class(id)?;
-            if carrier.mTransportCapacity != h.capacity || carrier.mGarrisonCapacity != h.garrison_capacity {
+            if carrier.transport_capacity != h.capacity || carrier.garrison_capacity != h.garrison_capacity {
                 return Err("changed cargo capacity");
             }
             for &(passenger, weight) in &h.passengers {
-                if class(passenger)?.mWeight != weight {
+                if class(passenger)?.weight != weight {
                     return Err("changed passenger weight");
                 }
             }
@@ -213,14 +213,14 @@ impl Cargo {
                     world.units_mut().add_holder(carrier).unwrap();
                     world.units_mut().add_holder(passenger).unwrap();
                 }
-                world.units_mut().get_mut(passenger).unwrap().complex.mContainer = Some(carrier);
+                world.units_mut().get_mut(passenger).unwrap().complex.container = Some(carrier);
                 slots.push(Some(passenger));
             }
             let cx = &mut world.units_mut().get_mut(carrier).unwrap().complex;
-            cx.mCargo = slots;
-            cx.mCargoRoom = h.room;
-            cx.mGarrisonCount = h.count;
-            cx.mGarrisonPopulation = h.population;
+            cx.cargo = slots;
+            cx.cargo_room = h.room;
+            cx.garrison_count = h.count;
+            cx.garrison_population = h.population;
         }
         let fresh = prior.is_none_or(|a| a.away.is_empty());
         let mut previous = None;
@@ -237,10 +237,10 @@ impl Cargo {
                 previous = Some(seat);
             }
             records.push(EeUnitsOffMapInfo {
-                mLocation: rec.tile,
-                mUnit: ImageLink::Live(handle),
-                mTime: rec.time,
-                mReason: rec.reason,
+                location: rec.tile,
+                unit: ImageLink::Live(handle),
+                time: rec.time,
+                reason: rec.reason,
             });
         }
     }

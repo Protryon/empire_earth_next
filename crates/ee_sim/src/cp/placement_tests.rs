@@ -2,6 +2,8 @@
 //! effects a test sets), shared with `resource_center_tests`.
 
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 use std::collections::BTreeSet;
 
@@ -42,7 +44,7 @@ pub(crate) struct Fake {
     pub rec: Box<super::fields::EeCpFields>,
     pub players: Vec<(bool, i32)>,
     pub wonder_teams: Vec<bool>,
-    pub cheats: i32,
+    pub cheats: crate::ai::switches::AiCheats,
 }
 
 impl Default for Fake {
@@ -65,7 +67,7 @@ impl Default for Fake {
             rec: Box::default(),
             players: Vec::new(),
             wonder_teams: Vec::new(),
-            cheats: 0,
+            cheats: crate::ai::switches::AiCheats::NONE,
         }
     }
 }
@@ -264,7 +266,7 @@ impl PlaceHost for Fake {
         }
     }
     fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
-        if class == CP_TYPE_SPACE_DOCK {
+        if class == known::unit::B_SPACE_DOCK {
             return false;
         }
         let area = self.tile_continent(tile);
@@ -331,7 +333,7 @@ impl PlaceHost for Fake {
         } else if let Some(class) = strict_class {
             let safety = strict_site(self.layout().map_flags.unwrap_or_default(), |_| false);
             farm_clearance(safety, Role::Farm.is_given(class, 0), || {
-                self.units.iter().any(|u| u.tile == t && u.unit_type == CP_TYPE_FORAGE_BUSH)
+                self.units.iter().any(|u| u.tile == t && u.unit_type == known::unit::RES_FORAGE_BUSH)
             })
         } else {
             SiteSafety::Clear
@@ -483,36 +485,36 @@ fn only_strict_clear_farm_sites_query_forage() {
 #[test]
 fn can_build_at_open_land_and_border() {
     let mut h = Fake::default();
-    assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
+    assert!(can_build_at(&mut h, 1, known::unit::B_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
     // the wrong continent, or an enemy near
-    assert!(!can_build_at(&mut h, 2, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
+    assert!(!can_build_at(&mut h, 2, known::unit::B_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
     h.threats.insert([10, 10]);
-    assert!(!can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
-    assert!(!can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, false, [-1, -1]));
+    assert!(!can_build_at(&mut h, 1, known::unit::B_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
+    assert!(!can_build_at(&mut h, 1, known::unit::B_BARRACKS, [10, 10], 2, false, false, [-1, -1]));
     h.threats.clear();
     // one blocked run on the border is let through, two are not
     h.set([9, 10], WATER);
     h.set([9, 11], WATER);
-    assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
+    assert!(can_build_at(&mut h, 1, known::unit::B_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
     h.set([12, 12], WATER);
-    assert!(!can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
+    assert!(!can_build_at(&mut h, 1, known::unit::B_BARRACKS, [10, 10], 2, false, true, [-1, -1]));
     // not strict: the border is not asked
-    assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, false, [-1, -1]));
+    assert!(can_build_at(&mut h, 1, known::unit::B_BARRACKS, [10, 10], 2, false, false, [-1, -1]));
     // the margin needs the grown footprint free
-    h.add(CP_TYPE_HOUSE, [15, 15], false);
-    assert!(!can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [16, 16], 2, true, false, [-1, -1]));
-    assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [17, 17], 2, true, false, [-1, -1]));
+    h.add(known::unit::B_HOUSE, [15, 15], false);
+    assert!(!can_build_at(&mut h, 1, known::unit::B_BARRACKS, [16, 16], 2, true, false, [-1, -1]));
+    assert!(can_build_at(&mut h, 1, known::unit::B_BARRACKS, [17, 17], 2, true, false, [-1, -1]));
 }
 
 #[test]
 fn town_center_and_units_near() {
     let mut h = Fake::default();
     let mut place = EeCpPlacementObj::new(PlayerHandle::fixture(42));
-    let house = h.add(CP_TYPE_HOUSE, [3, 3], true);
+    let house = h.add(known::unit::B_HOUSE, [3, 3], true);
     h.record(house).land_building = 1;
     place.unit_added(h.unit(house), Some(0));
     assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
-    let citizen = h.add(CP_TYPE_CITIZEN, [8, 9], true);
+    let citizen = h.add(known::unit::CITIZEN, [8, 9], true);
     place.unit_added(h.unit(citizen), Some(0));
     assert_eq!(place.town, [8, 9]);
     // a second class does not move it; a seen class is not asked again
@@ -525,9 +527,9 @@ fn town_center_and_units_near() {
     assert!(place.rust.types_seen.is_empty());
     h.add(tower_class(era(1)), [5, 5], true);
     assert!(has_tower_near(&mut h, [5, 8], 9.0) && !has_tower_near(&mut h, [5, 8], 8.9));
-    h.add(CP_TYPE_TOWN_CENTER, [30, 30], true);
+    h.add(known::unit::B_TOWN_CENTER, [30, 30], true);
     assert!(has_town_center_near(&mut h, [33, 30], 3.0) && !has_town_center_near(&mut h, [34, 30], 3.0));
-    assert_eq!(count_own(&mut h, CP_TYPE_CITIZEN), 1);
+    assert_eq!(count_own(&mut h, known::unit::CITIZEN), 1);
 }
 
 #[test]
@@ -551,7 +553,7 @@ fn next_place_search_rings() {
     let mut h = Fake::default();
     let s = EeCpPlacement::default();
     let request = SiteRequest {
-        class: CP_TYPE_BARRACKS,
+        class: known::unit::B_BARRACKS,
         mode: PlacementMode::Ring,
         at: [10, 10],
         first: 0,
@@ -564,10 +566,10 @@ fn next_place_search_rings() {
     let r = next_place_search(&mut h, &s, request, &area);
     assert_eq!((r.found, r.x, r.y, r.gap), (1, 10, 10, -1));
     // blocked there: the first tile of ring 1 that fits (the top row, left to right)
-    h.add(CP_TYPE_HOUSE, [11, 11], false);
+    h.add(known::unit::B_HOUSE, [11, 11], false);
     let r = next_place_search(&mut h, &s, request, &area);
     assert_eq!(r.found, 1);
-    assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [r.x, r.y], 2, true, true, [10, 10]));
+    assert!(can_build_at(&mut h, 1, known::unit::B_BARRACKS, [r.x, r.y], 2, true, true, [10, 10]));
     // The Lua entry rejects unknown rules before invoking a search.
     assert_eq!(PlacementMode::from_name(b"unknown"), None);
     let invalid = SiteRequest { first: 4, ..request };
@@ -581,7 +583,7 @@ fn next_place_adjacent_prefers_the_touching_tile() {
     let mine = h.add(0x60, [20, 20], false);
     let info = h.unit(mine);
     let request = SiteRequest {
-        class: CP_TYPE_SETTLEMENT,
+        class: known::unit::B_SETTLEMENT,
         mode: PlacementMode::Adjacent,
         at: [20, 20],
         first: 0,
@@ -638,12 +640,12 @@ fn runway_search_resumes_after_threat_and_rechecks_the_remaining_tiles() {
     let mut tiles = candidates.iter();
     h.set(candidates[0], WATER);
     h.threats.insert(candidates[1]);
-    let first = h.next_open_block(CP_TYPE_AIRPORT, 2, block, &mut tiles).unwrap();
+    let first = h.next_open_block(known::unit::B_AIRPORT, 2, block, &mut tiles).unwrap();
     assert_eq!(first, candidates[1]);
     assert!(has_enemy_near(&mut h, first));
     assert_eq!(tiles.as_slice(), &candidates[2..]);
-    h.add(CP_TYPE_HOUSE, candidates[2], true);
-    assert_eq!(h.next_open_block(CP_TYPE_AIRPORT, 2, block, &mut tiles), Some(candidates[3]));
+    h.add(known::unit::B_HOUSE, candidates[2], true);
+    assert_eq!(h.next_open_block(known::unit::B_AIRPORT, 2, block, &mut tiles), Some(candidates[3]));
 }
 
 #[test]
@@ -670,7 +672,7 @@ fn placement_snapshots_survive_arrival_restore_and_reset() {
     assert_eq!(current.town, [CP_NO_TILE; 2]);
     let at_sea = current.clone();
     let live = Arc::make_mut(&mut current);
-    live.unit_added(EeCpUnitInfo { unit_type: CP_TYPE_CITIZEN, ..unit }, None);
+    live.unit_added(EeCpUnitInfo { unit_type: known::unit::CITIZEN, ..unit }, None);
     live.rust.site_tiles_collected = true;
     live.rust.space_sites.push([4, 5]);
     live.restore_sites(EeCpPlacement { water_sites: vec![[7, 6]], ..Default::default() });
@@ -712,24 +714,24 @@ fn border_counts_one_blocked_run_across_the_first_corner() {
 #[test]
 fn builder_reaches_across_water_only_for_shore_sites_and_the_current_tower() {
     let mut h = Fake { epoch: 0, class_size: 2, ..Default::default() };
-    h.add(CP_TYPE_CITIZEN, [1, 2], true);
-    h.units[0].category = CP_CATEGORY_LAND_CITIZEN;
+    h.add(known::unit::CITIZEN, [1, 2], true);
+    h.units[0].category = EEUnitCategory::kUnitCategoryLandCitizen;
     let tile = [3, 4];
-    assert!(h.has_builder_for(tile, CP_TYPE_HOUSE));
+    assert!(h.has_builder_for(tile, known::unit::B_HOUSE));
     h.terrain[(4 * SIZE + 3) as usize] = WATER;
-    assert!(!h.has_builder_for(tile, CP_TYPE_HOUSE));
-    assert!(h.has_builder_for(tile, CP_TYPE_DOCK));
+    assert!(!h.has_builder_for(tile, known::unit::B_HOUSE));
+    assert!(h.has_builder_for(tile, known::unit::B_DOCK));
     assert!(h.has_builder_for(tile, tower_class(era(0))));
     assert!(!h.has_builder_for(tile, tower_class(era(2))));
     h.units[0].hit_points = 0;
-    assert!(!h.has_builder_for(tile, CP_TYPE_DOCK));
+    assert!(!h.has_builder_for(tile, known::unit::B_DOCK));
 }
 
 #[test]
 fn dock_retries_corners_only_when_sides_are_disconnected() {
     let mut h = Fake::default();
     let tile = [8, 9];
-    let allowed = |h: &mut Fake| can_build_at(h, 2, CP_TYPE_DOCK, tile, 1, false, false, [-1, -1]);
+    let allowed = |h: &mut Fake| can_build_at(h, 2, known::unit::B_DOCK, tile, 1, false, false, [-1, -1]);
     assert!(!allowed(&mut h));
     h.set([7, 8], WATER);
     assert!(allowed(&mut h));
@@ -746,10 +748,10 @@ fn anti_air_ignores_land_mass_but_still_checks_threats() {
     let mut h = Fake::default();
     let tile = [8, 9];
     let allowed = |h: &mut Fake, class| can_build_at(h, 2, class, tile, 1, false, false, [-1, -1]);
-    assert!(!allowed(&mut h, CP_TYPE_BARRACKS));
-    assert!(allowed(&mut h, CP_TYPE_AA_GUN_88MM));
+    assert!(!allowed(&mut h, known::unit::B_BARRACKS));
+    assert!(allowed(&mut h, known::unit::B_AA10_GUN_88MM));
     h.threats.insert(tile);
-    assert!(!allowed(&mut h, CP_TYPE_AA_GUN_88MM));
+    assert!(!allowed(&mut h, known::unit::B_AA10_GUN_88MM));
 }
 
 #[test]
@@ -781,7 +783,7 @@ fn farm_uses_first_unbuilt_complex_foundation_in_roster_order() {
     let mut h = Fake::default();
     let mut at = [9, 9];
     let sites = EeCpPlacement::default();
-    for ty in [CP_TYPE_FARM, CP_TYPE_ROBOTIC_FARM] {
+    for ty in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
         h.add(ty, [4, 4], true);
         h.add(ty, [5, 5], true);
     }
@@ -790,11 +792,11 @@ fn farm_uses_first_unbuilt_complex_foundation_in_roster_order() {
     }
     h.units[0].complex_built = 1;
     h.units[1].complex_tile = [11, 12];
-    assert!(find_site(&mut h, &sites, CP_TYPE_FARM, &mut at));
+    assert!(find_site(&mut h, &sites, known::unit::B_FARM, &mut at));
     assert_eq!(at, [11, 12]);
     h.units[1].complex = None;
-    assert!(!find_site(&mut h, &sites, CP_TYPE_FARM, &mut at));
+    assert!(!find_site(&mut h, &sites, known::unit::B_FARM, &mut at));
     assert_eq!(at, [11, 12]);
-    assert!(find_site(&mut h, &sites, CP_TYPE_ROBOTIC_FARM, &mut at));
+    assert!(find_site(&mut h, &sites, known::unit::B_ROBOTIC_FARM, &mut at));
     assert_eq!(at, [4, 4]);
 }

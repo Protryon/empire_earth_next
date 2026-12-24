@@ -2587,7 +2587,7 @@
      "type": "str",
      "count": 104,
      "cls": "named",
-     "comment": "The texture file (the class's `mName`)."
+     "comment": "The texture file (the class's name)."
     },
     {
      "name": "mID",
@@ -4198,7 +4198,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": "Zero in every record; not copied (`mUnused1` .. `mUnused10`)."
+     "comment": "Zero in every record; not copied."
     },
     {
      "name": "mUnused2",
@@ -6604,7 +6604,7 @@
      "type": "str",
      "count": 100,
      "cls": "named",
-     "comment": "+0x000 the unit name (UString::Copy into mName)"
+     "comment": "+0x000 the unit name (the ctor copies it)"
     },
     {
      "name": "mUnusedRowID",
@@ -6946,7 +6946,7 @@
      "type": "str",
      "count": 52,
      "cls": "named",
-     "comment": "+0x0ec a name (UString::Copy into mAIScriptName)"
+     "comment": "+0x0ec the name of its script (the ctor copies it)"
     },
     {
      "name": "mCategory",
@@ -7576,7 +7576,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": "+0x1fc (EEUnitClass mL170, a float)"
+     "comment": "+0x1fc (EEUnitClass +0x170, a float)"
     },
     {
      "name": "mOuterCollisionSphere",
@@ -8944,7 +8944,7 @@
      "type": "u32",
      "count": 200,
      "cls": "named",
-     "comment": "+0x484 mNumAttributes technology ids (the ctor copies them into mResearchTechnologies)"
+     "comment": "+0x484 technology ids, as many as the class has attributes (the ctor copies them)"
     },
     {
      "name": "mHasSpecialAttack",
@@ -9281,7 +9281,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x70 -> mL18"
+     "comment": "+0x70 -> the node's +0x18"
     },
     {
      "name": "mResearchedEvent",
@@ -9425,7 +9425,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0xb0 `EEButtonObject::Get` -> the node's `mButton`"
+     "comment": "+0xb0 `EEButtonObject::Get` -> the node's button"
     },
     {
      "name": "mMakesUnit",
@@ -9668,7 +9668,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x104 -> the epoch's mFirstNodeID"
+     "comment": "+0x104 -> the epoch's first node"
     },
     {
      "name": "mDefaultUnitClass",
@@ -9698,7 +9698,7 @@
      "type": "str",
      "count": 104,
      "cls": "named",
-     "comment": "The terrain's name (the class's `mName`: the random map scripts name a terrain by it, spaces removed)."
+     "comment": "The terrain's name (the class's: the random map scripts name a terrain by it, spaces removed)."
     },
     {
      "name": "mID",
@@ -9752,7 +9752,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "The texture grid: `mColumns` x `mRows` textures, the file name numbered `_1` .. `_n`."
+     "comment": "The texture grid: columns x rows textures, the file name numbered `_1` .. `_n`."
     },
     {
      "name": "mRows",

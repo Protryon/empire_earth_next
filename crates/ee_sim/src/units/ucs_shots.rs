@@ -61,11 +61,11 @@ impl Launch {
     ) -> Option<Self> {
         use super::kinds::*;
         let kinds = super::uck_dispatch::class_kinds(world, class);
-        if kinds & EE_CLASS_KIND_BOMB != 0 {
+        if kinds.is(ClassKinds::BOMB) {
             Some(Self::Bomb(LaunchSnapshot::read(world, unit)))
-        } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+        } else if kinds.is(ClassKinds::MISSILE) {
             Some(Self::Missile(LaunchSnapshot::read(world, unit)))
-        } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+        } else if kinds.is(ClassKinds::PROJECTILE) {
             let (transform, input) = projectile_input(world, unit, to);
             let arc = input.map(|i| (i, super::uu_line::CombatCapture::new(&world.shared.recording)));
             Some(Self::Projectile { transform, arc })
@@ -209,11 +209,11 @@ fn projectile_input(
 ) -> (GeTransformation, Option<crate::combat::EeCombatBallisticIn>) {
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return (GeTransformation::IDENTITY, None) };
     let transform = u.physical_model.location;
-    let Some(launcher) = u.complex.mLauncherClass.and_then(|id| world.class(id)) else { return (transform, None) };
-    let player = crate::units::rec::player_key_in(world, u.rts.mPlayer);
+    let Some(launcher) = u.complex.launcher_class.and_then(|id| world.class(id)) else { return (transform, None) };
+    let player = crate::units::rec::player_key_in(world, u.rts.player);
     let stats =
-        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.mUnitType as usize)?);
-    let source = world.units().key_of_opt(u.complex.mOwner);
+        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.unit_type as usize)?);
+    let source = world.units().key_of_opt(u.complex.owner);
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
 
@@ -324,12 +324,12 @@ impl ProjectileEffects {
         unit: &crate::world::Unit,
         class: &crate::world::UnitClass,
     ) -> Option<Self> {
-        if unit.unit.mHitPoints <= 0 {
+        if unit.unit.hit_points <= 0 {
             return None;
         }
-        let trail = class.links.mTrailEffect;
+        let trail = class.links.trail_effect;
         let trail =
-            (trail.is_some() && unit.complex.mVelocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
+            (trail.is_some() && unit.complex.velocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
         Some(Self { trail })
     }
 
@@ -366,7 +366,7 @@ impl BombBlink {
         if !class.fields.has_role(ee_data::unit_roles::Role::TintsTarget) {
             return None;
         }
-        let goal = world.goals().get(unit.complex.mGoalState?)?;
+        let goal = world.goals().get(unit.complex.goal_state?)?;
         if goal.kind != GOAL_ATTACK_UNIT {
             return None;
         }
@@ -375,10 +375,10 @@ impl BombBlink {
         };
         let target = attack.target;
         let victim = world.units().get_by_handle(target)?;
-        if victim.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if victim.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        Some(Self { target, tinted: (unit.complex.mFlightTime as u32) % 1000 > 500 })
+        Some(Self { target, tinted: (unit.complex.flight_time as u32) % 1000 > 500 })
     }
 
     pub(super) fn apply(self, world: &mut crate::World) {

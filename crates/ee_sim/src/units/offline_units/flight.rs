@@ -2,39 +2,35 @@
 //! collision record use the shared movement codec. Controllers are resolved
 //! by seat and traffic type, never by the source arena key.
 use super::UnitArchive;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::{
     ids::AtcId,
-    unit_ids::{EEUnitCategory as Category, EEUnitMovementFlag as Domain},
     world::{unit_fields::EeUnitsComplexUnitFields as Fields, Unit, UnitClass},
     World,
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
 use std::collections::BTreeMap;
 
-pub(super) fn domain(category: u32) -> Option<u8> {
-    use Category::*;
-    if [kUnitCategoryHelicopter, kUnitCategoryHelicopterTransport, kUnitCategoryAirplane, kUnitCategoryAirAnimal]
-        .into_iter()
-        .any(|k| k as u32 == category)
-    {
-        Some(Domain::kMovementAir as u8)
-    } else if [kUnitCategorySpaceship, kUnitCategorySpaceTransport, kUnitCategoryPlanetSpaceship]
-        .into_iter()
-        .any(|k| k as u32 == category)
-    {
-        Some(Domain::kMovementSpace as u8)
-    } else {
-        None
+pub(super) fn domain(category: EEUnitCategory) -> Option<Domains> {
+    match category {
+        EEUnitCategory::kUnitCategoryHelicopter
+        | EEUnitCategory::kUnitCategoryHelicopterTransport
+        | EEUnitCategory::kUnitCategoryAirplane
+        | EEUnitCategory::kUnitCategoryAirAnimal => Some(Domains::AIR),
+        EEUnitCategory::kUnitCategorySpaceship
+        | EEUnitCategory::kUnitCategorySpaceTransport
+        | EEUnitCategory::kUnitCategoryPlanetSpaceship => Some(Domains::SPACE),
+        _ => None,
     }
 }
 pub(super) fn supports(class: &UnitClass) -> bool {
-    class.fields.mIsComplex == 1
-        && domain(class.fields.mCategory) == Some(class.fields.mDomains)
-        && (class.fields.mCategory != Category::kUnitCategoryAirAnimal as u32
-            || class.links.mPhysicsModel == Some(crate::units::pm::Kind::AirAnimal))
+    class.fields.is_complex == 1
+        && domain(class.fields.category) == Some(class.fields.domains)
+        && (class.fields.category != EEUnitCategory::kUnitCategoryAirAnimal
+            || class.links.physics_model == Some(crate::units::pm::Kind::AirAnimal))
 }
-pub(super) fn landable(category: u32) -> bool {
-    category == Category::kUnitCategoryAirplane as u32 || category == Category::kUnitCategoryPlanetSpaceship as u32
+pub(super) fn landable(category: EEUnitCategory) -> bool {
+    category == EEUnitCategory::kUnitCategoryAirplane || category == EEUnitCategory::kUnitCategoryPlanetSpaceship
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,41 +52,41 @@ pub(super) struct Flight {
 
 impl Flight {
     pub(super) fn capture(world: &World, u: &Unit) -> Result<Option<Self>, &'static str> {
-        let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)).filter(|class| supports(class)) else {
+        let Some(class) = u.unit.unit_class.and_then(|id| world.class(id)).filter(|class| supports(class)) else {
             return Ok(None);
         };
         let c = &class.fields;
         let cx = &u.complex;
-        let max_time = if let Some(key) = u.unit.mStats {
-            world.upgrade(key).ok_or("missing aircraft stats")?.fields.mFlightTime
+        let max_time = if let Some(key) = u.unit.stats {
+            world.upgrade(key).ok_or("missing aircraft stats")?.fields.flight_time
         } else {
             0
         };
         let saved = Self {
-            planet: cx.mPlanetID,
-            remaining: cx.mFlightTime,
-            ammunition: cx.mAmmunition,
-            heading: cx.mF220,
-            growth: cx.mGrowth,
-            color: [cx.mColor.red, cx.mColor.green, cx.mColor.blue],
-            locked: cx.mIsLocked,
-            exiting: cx.mExitingUnitID,
+            planet: cx.planet_id,
+            remaining: cx.flight_time,
+            ammunition: cx.ammunition,
+            heading: cx.f220,
+            growth: cx.growth,
+            color: [cx.color.red, cx.color.green, cx.color.blue],
+            locked: cx.is_locked,
+            exiting: cx.exiting_unit_id,
             max_time,
-            max_ammo: c.mAmmunition,
-            traffic: c.mAirTrafficType,
-            weight: c.mWeight,
+            max_ammo: c.ammunition,
+            traffic: c.air_traffic_type,
+            weight: c.weight,
         };
         Ok(Some(saved))
     }
     pub(super) fn apply(&self, c: &mut Fields) {
-        c.mPlanetID = self.planet;
-        c.mFlightTime = self.remaining;
-        c.mAmmunition = self.ammunition;
-        c.mF220 = self.heading;
-        c.mGrowth = self.growth;
-        [c.mColor.red, c.mColor.green, c.mColor.blue] = self.color;
-        c.mIsLocked = self.locked;
-        c.mExitingUnitID = self.exiting;
+        c.planet_id = self.planet;
+        c.flight_time = self.remaining;
+        c.ammunition = self.ammunition;
+        c.f220 = self.heading;
+        c.growth = self.growth;
+        [c.color.red, c.color.green, c.color.blue] = self.color;
+        c.is_locked = self.locked;
+        c.exiting_unit_id = self.exiting;
     }
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
         f.write_u16(self.planet)?;
@@ -130,7 +126,7 @@ impl Flight {
     pub(super) fn uses_control(&self, index: u8) -> bool {
         self.traffic == i32::from(index) + 1
     }
-    pub(super) fn valid(&self, category: u32) -> bool {
+    pub(super) fn valid(&self, category: EEUnitCategory) -> bool {
         domain(category).is_some()
             && matches!(self.exiting, -1 | 0)
             && self.heading.is_finite()
@@ -150,7 +146,7 @@ impl UnitArchive {
         let mut totals = BTreeMap::<AtcId, i32>::new();
         for (seat, owner) in w.players() {
             if self.player.is_none_or(|p| p == seat) {
-                for id in owner.objects.mAirTraffic.into_iter().flatten() {
+                for id in owner.objects.air_traffic.into_iter().flatten() {
                     totals.insert(id, 0);
                 }
             }
@@ -169,15 +165,15 @@ impl UnitArchive {
                     .and_then(|&h| w.upgrade(h))
                     .ok_or("missing flight upgrade")?
                     .fields
-                    .mFlightTime
+                    .flight_time
             } else {
                 0
             };
             if !supports(class)
-                || c.mCategory != binding.category
-                || c.mAirTrafficType != flight.traffic
-                || c.mWeight != flight.weight
-                || c.mAmmunition != flight.max_ammo
+                || c.category != binding.category
+                || c.air_traffic_type != flight.traffic
+                || c.weight != flight.weight
+                || c.ammunition != flight.max_ammo
                 || time != flight.max_time
             {
                 return Err("incompatible aircraft definition");
@@ -185,14 +181,14 @@ impl UnitArchive {
             if !landable(binding.category) {
                 continue;
             }
-            let id = owner.objects.mAirTraffic[flight.traffic as usize - 1].ok_or("missing air traffic controller")?;
+            let id = owner.objects.air_traffic[flight.traffic as usize - 1].ok_or("missing air traffic controller")?;
             let total = totals.entry(id).or_default();
             *total = total.checked_add(flight.weight).ok_or("aircraft weight overflow")?;
         }
         self.airports.check_content(w, self, &mut totals)?;
         for (&id, &total) in &totals {
             let control = w.atcs().get(id).ok_or("stale air traffic controller")?;
-            let slots = w.players().flat_map(|(_, p)| p.objects.mAirTraffic).filter(|key| *key == Some(id)).count();
+            let slots = w.players().flat_map(|(_, p)| p.objects.air_traffic).filter(|key| *key == Some(id)).count();
             if slots != 1
                 || (install && (!control.slots.is_empty() || control.max_cargo != 0))
                 || control.used_cargo != if install { 0 } else { total }

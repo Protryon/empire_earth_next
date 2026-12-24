@@ -28,7 +28,7 @@ fn color(c: [f32; 3]) -> EeGfxColor {
 
 /// The object's model and texture for an animation.
 fn loaded_part(g: &Gobj, animation: usize) -> (Option<ModelHandle>, Option<AnimatedTextureId>) {
-    g.read(|o| (o.mModels.get(animation).copied().flatten(), o.mTextures.get(animation).copied().flatten()))
+    g.read(|o| (o.models.get(animation).copied().flatten(), o.textures.get(animation).copied().flatten()))
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
@@ -43,7 +43,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
             let f = g.fields();
             let (model, texture) = loaded_part(g, animation);
             let center = g.model_info(animation).filter(|_| model.is_some()).map(|m| m.center).unwrap_or_default();
-            (model, texture, g.bar(), center, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
+            (model, texture, g.bar(), center, f.is_drawn, f.alpha_reference, f.opacity)
         })
         .unwrap_or_default();
     let mut r = EeGfxRenderUnit {
@@ -78,7 +78,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
         sub_model_offset_scale: u.sub_model_offset_scale,
         fog_scale: u.fog_scale,
         inner_collision_sphere: unit.inner_collision_sphere,
-        category: u.category as i32,
+        category: u.category,
         command_type: u.command_type as i32,
         animation: u.animation as i32,
         current_frame: u.current_frame as u32,
@@ -93,10 +93,10 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
     };
     if let Some(second) = graphics.and_then(|g| Gobj::of(g, u.source2)) {
         second.read(|o| {
-            r.model2 = EeGfxModel::loaded(o.mModel);
-            r.texture2 = EeGfxTexture::loaded(o.mTexture);
+            r.model2 = EeGfxModel::loaded(o.model);
+            r.texture2 = EeGfxTexture::loaded(o.texture);
         });
-        r.drawn2 = second.fields().mIsDrawn;
+        r.drawn2 = second.fields().is_drawn;
         r.object2 = Some(second);
     }
     r
@@ -113,8 +113,8 @@ fn object_record(graphics: Option<&GraphicTable>, s: &EeGfxFillObject) -> EeGfxR
         model: EeGfxModel::loaded(model),
         texture: EeGfxTexture::loaded(texture),
         bar,
-        alpha_ref: fields.mAlphaReference,
-        object_opacity: fields.mOpacity,
+        alpha_ref: fields.alpha_reference,
+        object_opacity: fields.opacity,
         model_scale: s.model_scale,
         selection_size: s.selection_size,
         health: s.health,

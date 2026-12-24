@@ -10,7 +10,7 @@
 //! coordinates as unsigned: a negative one is off the grid); `GetValue` of a player past the entries reads 0 (the
 //! route planner passes -1); the removals clamp at 0; `SumValue`'s rectangle is not clipped, `SumOthersValue`'s and
 //! `SumEnemyValue`'s start corner is clipped at 0. The enemies are read through the world's views: the players at
-//! war with the given one (`mEnemies[id] != 0`), player 0 only when asked.
+//! war with the given one (`enemies[id] != 0`), player 0 only when asked.
 
 #![allow(clippy::unnecessary_cast)]
 
@@ -164,7 +164,7 @@ impl EeCpInfluence {
 
 /// The enemies' loop of `GetEnemyValue` and `SumEnemyValue`: the slots from `!with_first` (player 0 only when asked)
 /// to the table's `players` whose player (`slot(i)`: its handle and id) is not `me` and with which `me` is at war
-/// (`at_war(id)`: `mEnemies[id] != 0`). None when `me` has no player (the original's `thePlayer != NULL`).
+/// (`at_war(id)`: `enemies[id] != 0`). None when `me` has no player (the original's `thePlayer != NULL`).
 pub fn enemy_indices(
     players: u32,
     with_first: bool,
@@ -220,14 +220,14 @@ struct UnitInfluence {
 
 impl InfluenceChange {
     fn read(self, world: &crate::World, unit: crate::world::UnitView<'_>) -> Option<UnitInfluence> {
-        let value = unit.class_in(world)?.unit_class().fields.mInfluence;
+        let value = unit.class_in(world)?.unit_class().fields.influence;
         if value == 0 && !matches!(self, Self::Remove) {
             return None;
         }
         let player = unit.player_in(world)?.id();
         let tile = match self {
             Self::Enter(x, y) => (x, y),
-            _ => (unit.rts_fields().mTileX, unit.rts_fields().mTileY),
+            _ => (unit.rts_fields().tile_x, unit.rts_fields().tile_y),
         };
         Some(UnitInfluence { player, value, tile, add: matches!(self, Self::Place | Self::Enter(..)) })
     }
@@ -309,7 +309,7 @@ impl EeCpInfluence {
         // player slots so sparse rosters keep their original indices.
         let mut table = Self::new(side, Self::INSTALLED_SIZE, PlayerId::MAX_SLOTS as u32);
         for (id, record) in world.units().iter() {
-            if record.rts.mTileNode.is_none() || record.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_none() {
+            if record.rts.tile_node.is_none() || record.rts.tile.and_then(|pos| map.tile_at_pos(pos)).is_none() {
                 continue;
             }
             let Some(unit) = crate::world::UnitView::from_world_id(world, id).filter(|u| u.is_unit()) else {
@@ -333,7 +333,7 @@ impl EeCpInfluence {
                 let p = world.player(PlayerId::from_index(i)?)?;
                 Some((p.handle(), p.raw_id()))
             },
-            |id| me.saved.mEnemies.get(id as usize).is_some_and(|&v| v != 0),
+            |id| me.saved.enemies.get(id as usize).is_some_and(|&v| v != 0),
         )
         .map_or(0, |enemies| self.sum_enemy_value(&enemies, r))
     }

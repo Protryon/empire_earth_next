@@ -23,12 +23,12 @@ impl<'a> HudPortrait<'a> {
 
     fn research_name(&self, node: TechNodeId) -> Option<&'static [u8]> {
         let data = &self.world.tech().node_data(node)?.fields;
-        let name = if data.mMakesUnit {
-            crate::gamecpp::records::with_class_at_in(self.world, data.mUnitClass as usize, |class| {
-                class.fields().get().mNameStringID as i64
+        let name = if data.makes_unit {
+            crate::gamecpp::records::with_class_at_in(self.world, data.unit_class as usize, |class| {
+                class.fields().get().name_string_id as i64
             })?
         } else {
-            data.mNameID as i64
+            data.name_id as i64
         };
         crate::hud::hud_direct::resource_string(name)
     }
@@ -37,10 +37,10 @@ impl<'a> HudPortrait<'a> {
         hud_views::unit_owner(
             crate::gamecpp::records::UnitKey::of(self.unit),
             |world, unit, owner| {
-                let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+                let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
                 let base = world.class(stats.class_id()?)?;
-                let kind = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
-                let improvement = owner.player().fields.mQueued.first_improvement(kind);
+                let kind = world.class(unit.unit.unit_class?)?.fields.unit_type;
+                let improvement = owner.player().fields.queued.first_improvement(kind);
                 ee_sim::units::improve::ee_units_improvement_name(&base.fields, improvement as i32)
             },
             self.world,

@@ -12,11 +12,15 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[cfg(not(test))]
+use crate::ai::switches::AiCheats;
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
+use ee_data::known;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -28,16 +32,15 @@ use super::save::{self, EeCpLoaded};
 use super::{LiveUnit, UnitKey};
 use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
-use crate::units::player_save::SaveCtx as Stream;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
+use ee_base::fs::GameFile;
 
 use super::placement::EeCpPlacementObj;
 use super::player_world as pw;
 use std::sync::Arc;
 
 fn is_node_epoch(world: &crate::World, node: Option<TechNodeId>) -> bool {
-    node.and_then(|n| world.tech().node_data(n))
-        .is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.mID))
+    node.and_then(|n| world.tech().node_data(n)).is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.id))
 }
 
 /// Only the current call's context crosses a reentry point. A placement
@@ -232,8 +235,8 @@ impl Drop for Scope<'_> {
 }
 
 fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids::UnitId) -> bool {
-    let id = world.units().get(uid).map_or(0, |u| u.rts.mUnitID as i32);
-    let Some(key) = player.computer().and_then(|cp| cp.objects.mUnitsState) else { return false };
+    let id = world.units().get(uid).map_or(0, |u| u.rts.unit_id as i32);
+    let Some(key) = player.computer().and_then(|cp| cp.objects.units_state) else { return false };
     world.ai_units_states().get(key).is_some_and(|state| state.held.contains(&id))
 }
 
@@ -243,7 +246,7 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 pub(crate) fn lobby_difficulty(world: &crate::World) -> u32 {
     WorldView::from_world(world).map_or_else(
         || world.population_rules.map_or(0, |rules| rules.lobby_difficulty),
-        |view| view.lobby_options().get().mDifficulty,
+        |view| view.lobby_options().get().difficulty,
     )
 }
 
@@ -274,15 +277,14 @@ pub(crate) fn construct_at_difficulty(
     let session = pl.ai_session();
     let level = super::init::ai_level(&data.rules, difficulty);
     crate::ai::personality::initialize_trace(session);
-    let cheat =
-        session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    let cheat = session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, AiCheats::COST);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
-    computer.fields.mLists = Some(Box::default());
+    computer.fields.lists = Some(Box::default());
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
-    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    pl.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.computer = Some(computer);
-    pl.objects.mComputerPlayer = Some(player);
+    pl.objects.computer_player = Some(player);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -291,8 +293,8 @@ pub(crate) fn construct_at_difficulty(
 pub fn set_citizen_percentage_in(world: &mut crate::World, player: PlayerHandle, value: f32) {
     let p = world.player_by_handle_mut(player).expect("registered player");
     let f = &mut p.computer_mut().expect("computer player").fields;
-    f.mCitizenPercentage = value;
-    f.mIsCitizenPercentageSet = true;
+    f.citizen_percentage = value;
+    f.is_citizen_percentage_set = true;
 }
 
 fn clock(w: &crate::World) -> u32 {
@@ -306,7 +308,7 @@ pub use crate::app::options_fields::is_deathmatch;
 pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, index: i32, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::next_game::trace::ee_ai_trace_income(world, player.raw_id(), index, amount);
+        crate::ai::trace_stats::ee_ai_trace_income(world, player.raw_id(), index, amount);
     }
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
@@ -324,7 +326,7 @@ fn rival_has_wonders(world: &crate::World, player_id: u32, rules: Option<Populat
 
 fn population_weights(data: &ee_data::tables::SimulationData) -> [f32; 2] {
     use super::events as ev;
-    [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN].map(|i| data.cp_behavior(i as usize).mFloatValue)
+    [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN].map(|i| data.cp_behavior(i as usize).float_value)
 }
 
 /// An inactive computer can need the database weights on its first census.
@@ -335,9 +337,9 @@ pub(crate) fn can_recount(world: &crate::World, player: &crate::world::Player, r
     }
     let Some(computer) = player.computer() else { return false };
     let f = &computer.fields;
-    if f.mIgnoreOthers
-        || f.mActive
-        || f.mPopulationCap != 0
+    if f.ignore_others
+        || f.active
+        || f.population_cap != 0
         || rules.deathmatch
         || rival_has_wonders(world, player.raw_id(), Some(rules))
     {
@@ -406,16 +408,16 @@ impl PlayerMutation for RecountPopulation<'_> {
                     super::difficulty::own(player)
                         .map(u32::from)
                         .unwrap_or_else(|| rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty)),
-                    ev::CP_CHEAT_POP_BAND,
+                    AiCheats::POPULATION_BAND,
                 )
             },
         );
         let result = if let Some(cap) = cap {
             let player = world.player_by_handle_mut(ctx.player).expect("registered player");
-            player.computer_mut().expect("computer player").fields.mPopulationCap = cap;
+            player.computer_mut().expect("computer player").fields.population_cap = cap;
             cap
         } else {
-            fields.mPopulationCap
+            fields.population_cap
         };
         if let Some(scope) = scope {
             scope.finish_event(world);
@@ -501,11 +503,11 @@ fn computer_limit(
 ) -> std::ops::ControlFlow<i32, EeCpPlaceCtx> {
     use std::ops::ControlFlow::{Break, Continue};
     let fields = &player.computer().expect("computer player").fields;
-    if fields.mIgnoreOthers {
+    if fields.ignore_others {
         return Break(population_base(world, player, rules));
     }
-    if fields.mPopulationCap != 0 || fields.mActive {
-        return Break(fields.mPopulationCap);
+    if fields.population_cap != 0 || fields.active {
+        return Break(fields.population_cap);
     }
     Continue(controller(world, player).expect("registered computer player"))
 }
@@ -567,14 +569,14 @@ pub struct AffordQuery {
 }
 
 pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, node: Option<TechNodeId>) -> bool {
-    if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
+    if player.objects.technologies.is_none() || !is_node_epoch(world, node) {
         return false;
     }
     let difficulty = rules_difficulty(world, player);
     player.ai_session().switches_for(world.data().clone()).cheat_on(
         player.raw_id() as u64,
         difficulty,
-        ops::CHEAT_EPOCHS as i32,
+        AiCheats::EPOCHS,
     )
 }
 
@@ -604,7 +606,7 @@ pub(crate) fn can_produce_in(
             wonder_mode,
             reason,
         )
-        .is_some_and(|kind| kind != 5);
+        .is_some_and(|approved| approved.kind != Some(EETechKind::kTechKindCalamity));
     if let Some(mut scope) = scope {
         scope.word(u32::from(allowed));
         scope.finish_event(world);
@@ -655,7 +657,7 @@ impl PlayerMutation for ArrivalNotice<'_> {
         match kind {
             UnitArrival::Placed(recording) => {
                 let p = world.player_by_handle(player.0).expect("registered player");
-                if p.computer().expect("computer player").fields.mActive {
+                if p.computer().expect("computer player").fields.active {
                     ops::unit_added(world, player.0, unit, recording);
                 }
             }
@@ -698,7 +700,7 @@ pub(crate) fn stage_current(
 ) -> Result<(), &'static str> {
     let mut snapshot =
         world.player_by_handle(player).and_then(|p| p.computer()).ok_or("missing native computer")?.fields.clone();
-    if fields.mLists.is_none() || !loaded.favorites_ok || !loaded.running {
+    if fields.lists.is_none() || !loaded.favorites_ok || !loaded.running {
         return Err("incomplete native computer block");
     }
     save::overlay_current(&mut snapshot, fields);
@@ -894,7 +896,7 @@ impl DamageTaken {
         let ctx = controller(world, computer).expect("registered computer player");
         let player = ctx.player;
         let view = LiveUnit(unit.into()).select_in(world);
-        let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
+        let category = view.and_then(|u| u.class_in(world)).map(|c| c.category());
         let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::DAMAGE_TAKEN);
         if let Some(record) = &mut scope {
             record.word(hit.0);
@@ -935,7 +937,7 @@ impl DamageTaken {
                 }
                 ops::DamageStep::Citizen => {
                     let p = world.player_by_handle_mut(me.0).expect("registered player");
-                    p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
+                    p.computer_mut().expect("computer player").fields.citizen_damaged = true;
                     if crate::ai::personality::trace_on(&self.ctx.session) {
                         crate::ai::next_game::trace_hit_in(world, me, self.attacker, self.unit);
                     }
@@ -1007,14 +1009,14 @@ impl Spending {
         (id < 64
             && crate::ai::personality::trace_on(session)
             && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
-        .then(|| Self { owner: super::Owner::Player(buyer.handle()), before: buyer.saved.mResourceCaps })
+        .then(|| Self { owner: super::Owner::Player(buyer.handle()), before: buyer.saved.resource_caps })
     }
 
     fn finish(self, world: &crate::World, kind: i32) {
         let buyer = self.owner.select_in(world).expect("payment owner");
-        let after = buyer.saved.mResourceCaps;
+        let after = buyer.saved.resource_caps;
         let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
-        crate::ai::next_game::trace::trace_spend(world, buyer.raw_id(), kind, &cost);
+        crate::ai::trace_stats::trace_spend(world, buyer.raw_id(), kind, &cost);
     }
 }
 
@@ -1069,7 +1071,7 @@ pub(crate) fn pay_in(
             && session.switches_for(world.data().clone()).cheat_on(
                 u64::from(id),
                 rules_difficulty(world, buyer),
-                ops::CHEAT_EPOCHS as i32,
+                AiCheats::EPOCHS,
             )
         {
             return;
@@ -1082,13 +1084,13 @@ pub(crate) fn pay_in(
     let Some((payment, epoch)) = trace else { return };
     let facts = tech
         .and_then(|id| world.tech().node_data(id))
-        .map(|data| data.fields.mUnitClass)
+        .map(|data| data.fields.unit_class)
         .filter(|&made| made > 0)
         .and_then(|made| world.unit_classes().at(made as usize))
         .map(|class| {
             let f = &class.fields;
-            let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-            (f.mCategory, super::player_world::building(f.mCategory), military)
+            let military = f.is_attack_unit || f.is_defense_unit;
+            (f.category, crate::units::cls_dispatch::is_building(f.category), military)
         });
     payment.finish(world, ops::pay_kind(epoch, facts));
 }
@@ -1112,7 +1114,7 @@ impl IdleTransport {
                     PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
                 Some(Self::Load { goal, roster: roster.into_iter(), changed: false })
             }
-            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().mIsDetachedFromAI && unit.cargo_len() > 0 => {
+            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().is_detached_from_ai && unit.cargo_len() > 0 => {
                 Some(Self::RetryUnload(goal))
             }
             _ => None,
@@ -1165,7 +1167,10 @@ impl GoalCallback {
                         owner,
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
-                        crate::units::rust_goal::GoalArgs::Event(Some(unit), ops::TRIGGER_AT_RENDEZVOUS as u32 as i64),
+                        crate::units::rust_goal::GoalArgs::Event(
+                            Some(unit),
+                            EEUnitTriggerID::kTriggerHaveReachedRendezvousPoint,
+                        ),
                         sim_world,
                     ) != 0
                     {
@@ -1214,14 +1219,14 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
         return None;
     }
     let class = u.class_in(world)?;
-    let base = match class.category() as u32 {
-        ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
-        ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
-        ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
+    let base = match class.category() {
+        EEUnitCategory::kUnitCategoryNavalTransport => known::unit::B_DOCK,
+        EEUnitCategory::kUnitCategoryHelicopterTransport => known::unit::B_AIRPORT,
+        EEUnitCategory::kUnitCategorySpaceTransport => known::unit::B_SPACE_DOCK,
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
-    let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
+    let tile = (u.rts_fields().tile_x, u.rts_fields().tile_y);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::begin(world, 40);
@@ -1370,7 +1375,7 @@ struct EpochWalk {
 impl EpochReached {
     pub(crate) fn begin(world: &mut crate::World, player: PlayerHandle, epoch: i32) -> Option<Self> {
         let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
-        let tree = selected.objects.mTechnologies;
+        let tree = selected.objects.technologies;
         let ctx = controller(world, selected).expect("registered computer player");
         let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::EPOCH_REACHED);
         if let Some(s) = &mut scope {
@@ -1387,9 +1392,9 @@ impl EpochReached {
             let loading = WorldView::from_world(world).map_or(world.native_restore, |v| v.loading_saved_game());
             let tech = world.tech_mut();
             if !loading {
-                let current = tech.tree_fields(tree).mCurrentEpoch;
+                let current = tech.tree_fields(tree).current_epoch;
                 if let Some(node) = tech.tree_get(tree, current) {
-                    tech.fields_mut(node).mCurrentSOL = 0;
+                    tech.fields_mut(node).current_sol = 0;
                 }
             }
             let id = tech.tree_get(tree, epoch)?;
@@ -1454,11 +1459,11 @@ fn trace_start(
     let id = ctx.player_id as u64;
     let (difficulty, cheating, cost100, aggression, extra) = {
         let f = &player.computer().expect("computer player").fields;
-        (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
+        (f.difficulty, i32::from(f.is_cheating), f.scale_cost(100), f.computer_aggression as i32, f.extra_resources)
     };
     let settings = ctx.session.switches_for(world.data().clone());
     let cheats = settings.cheats(id, rules_difficulty(world, player));
-    let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
+    let extra = if cheats.has(AiCheats::EXTRA) { extra } else { 0 };
     let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
     let sees_all = entry.is_some_and(|e| e.sees_all);
@@ -1469,7 +1474,7 @@ fn trace_start(
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
         String::from_utf8_lossy(&settings.rule(id).id),
-        crate::ai::switches::cheat_names(cheats),
+        cheats.names(),
         i32::from(settings.demand_split_on(id)),
         exp.to_string_lossy(),
     )
@@ -1497,10 +1502,10 @@ impl ScheduledPlayer {
     pub(crate) fn active_in(world: &crate::World, player: PlayerHandle) -> Option<Self> {
         let p = world.player_by_handle(player).expect("registered player");
         let fields = &p.computer().expect("computer player").fields;
-        fields.mActive.then(|| Self {
+        fields.active.then(|| Self {
             ctx: controller(world, p).expect("computer player"),
-            starting: !fields.mIsStarted,
-            observer: p.rts.mObserverMode,
+            starting: !fields.is_started,
+            observer: p.rts.observer_mode,
         })
     }
 }
@@ -1555,15 +1560,15 @@ impl<'t> Update<'t> {
         scripts: crate::ai::next_game::ScriptInputs<'t>,
     ) -> Option<ops::TurnAction> {
         let player = self.cp.me();
-        let cheat = |world: &crate::World, mask: i64| {
+        let cheat = |world: &crate::World, cheat: AiCheats| {
             self.cp.session().switches_for(world.data().clone()).cheat_on(
                 u64::from(self.cp.ctx.player_id),
                 world.player_by_handle(player).map_or_else(|| lobby_difficulty(world), |p| rules_difficulty(world, p)),
-                mask as i32,
+                cheat,
             )
         };
         if self.start == ops::Start::Islands {
-            if cheat(world, ops::CHEAT_REVEAL) {
+            if cheat(world, AiCheats::REVEAL) {
                 crate::units::tile_sight_host::explore_unseen(world, player);
             }
             let p = world.player_by_handle(player).expect("registered player");
@@ -1599,7 +1604,7 @@ impl<'t> Update<'t> {
             scope.i(i64::from(ops::commit_civilization(p, file.as_deref()) as i32));
             scope.finish_event(world);
         }
-        let bonus = self.start.take_bonus().then(|| cheat(world, ops::CHEAT_EXTRA));
+        let bonus = self.start.take_bonus().then(|| cheat(world, AiCheats::EXTRA));
         if let Some(p) = self.cursor.begin_in(world, player, bonus) {
             crate::ai::next_game::ensure_next_state(p);
             self.strategy_scope = Some(scope(world, "next"));
@@ -1734,7 +1739,7 @@ impl PlayerMutation for RestoreRoster {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let p = world.player_by_handle_mut(self.player).expect("registered player");
-        p.computer_mut().expect("computer player").fields.mSeed = self.seed as _;
+        p.computer_mut().expect("computer player").fields.seed = self.seed as _;
         let p = world.player_by_handle(self.player).expect("registered player");
         let stranded = PlayerView::from_player(p)
             .units_in(world)
@@ -1753,8 +1758,8 @@ impl PlayerMutation for RestoreRoster {
                     u.complex_key_in(world).is_some(),
                     terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
-                    c.map_or(0, |c| c.domains()),
-                    c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
+                    c.map_or(Domains::NONE, |c| c.domains()),
+                    c.is_some_and(|c| c.unit_class().fields.is_projectile),
                     || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
                 )
                 .then(|| u.key())
@@ -1874,7 +1879,7 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool, sim_worl
         s.state(c.placement.as_deref());
     }
     let mut result = 4;
-    if c.file.is_open() {
+    if c.open {
         let mut tile = save::Sections::town_tile(c);
         result = save::town_section(file, &mut tile, load);
         if load {
@@ -1889,12 +1894,12 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool, sim_worl
     result
 }
 
-/// The save's callback context: the player and its file.
+/// The save's callback context: the player, and whether its file is open.
 struct SaveCtx<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     cp: Cp<'a>,
     placement: Option<Arc<EeCpPlacementObj>>,
-    file: ee_base::fs::FileHandle,
+    open: bool,
     major: u32,
     minor: u32,
 }
@@ -1943,44 +1948,41 @@ fn file_snapshot(
 pub struct ComputerArchive<'a> {
     cp: Cp<'a>,
     player: PlayerHandle,
-    archive: crate::units::player_save::SaveFile,
 }
 
 impl<'a> ComputerArchive<'a> {
     pub fn capture(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         player: PlayerHandle,
-        archive: crate::units::player_save::SaveFile,
         sim_world: &crate::World,
     ) -> Option<Self> {
         let cp = Cp::controller(owner, player, sim_world)?;
-        Some(Self { cp, player, archive })
+        Some(Self { cp, player })
     }
 
-    pub fn save(self, r: i32, sim_world: &mut crate::World) -> i32 {
-        let Self { cp, player, archive } = self;
+    pub fn save(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
+        let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
         let (now, snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut stream = Stream(file);
-        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
-        let mut sf = SaveFile::new(&mut stream);
+        let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), major, minor };
+        let mut sf = SaveFile::new(file);
         save::save(&mut c, &mut sf, &snapshot, major, minor, now, r, sim_world)
     }
 
     /// Load the computer block after the player. The favourites, history and running values are
     /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-    pub fn load(self, r: i32, sim_world: &mut crate::World) -> i32 {
-        let Self { cp, player, archive } = self;
+    pub fn load(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
+        let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-        let mut stream = Stream(file);
         let mut loaded = EeCpLoaded::default();
-        let mut sf = SaveFile::new(&mut stream);
+        let open = file.is_open();
+        let mut sf = SaveFile::new(file);
         // File operations call the live placement and centre handlers. Never borrow
         // the world across them, and retain their changes even on a partial load.
         let (_, mut snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
+        let mut c = SaveCtx { owner, cp, placement, open, major, minor };
         let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded, sim_world);
         let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
         c.cp.notify(change, sim_world);
@@ -2006,13 +2008,8 @@ pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>)
 }
 
 /// Persist experiment timers without changing the active timers on load.
-pub fn experiment_timers(
-    world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
-    load: bool,
-) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file);
-    let mut sf = SaveFile::new(&mut stream);
+pub fn experiment_timers(world: &mut crate::World, file: &mut GameFile, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut sf = SaveFile::new(file);
     if !load {
         return (super::timers::save_timers(&mut sf, &world.cp_timers.running), None);
     }
@@ -2024,13 +2021,8 @@ pub fn experiment_timers(
 }
 
 /// Resource claims and danger zones share a block and are applied together.
-pub fn resource_state(
-    world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
-    load: bool,
-) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file);
-    let mut sf = SaveFile::new(&mut stream);
+pub fn resource_state(world: &mut crate::World, file: &mut GameFile, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut sf = SaveFile::new(file);
     if !load {
         let running = world.cp_timers.running;
         let n = player_count(world);
@@ -2063,15 +2055,15 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
             && u16::try_from(class)
                 .ok()
                 .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .is_some_and(|c| c.fields.mAIKind == ops::AI_KIND_HERO)
+                .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
     };
     let makes_hero = |tech: i64| {
         owner
             .objects
-            .mTechnologies
+            .technologies
             .and_then(|tree| w.tech().tree_get(tree, tech as i32))
             .and_then(|id| w.tech().node_data(id))
-            .is_some_and(|d| hero(i64::from(d.fields.mUnitClass)))
+            .is_some_and(|d| hero(i64::from(d.fields.unit_class)))
     };
     // The total is additive. Count each matching class once per live unit
     // while walking the list, and query only the buildings' actual queues.
@@ -2082,7 +2074,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
                 ops::hero_walk_counts(
                     unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
-                    c.category() as u32,
+                    c.category(),
                     c.unit_type() as u32,
                 ) && hero(c.unit_type() as i64)
             })

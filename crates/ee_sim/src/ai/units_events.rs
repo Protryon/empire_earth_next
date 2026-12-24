@@ -4,17 +4,15 @@ use super::next_scan::Roster;
 use super::units_state::*;
 use super::CpHandle;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
 
-pub(super) const CAT_LAND_CITIZEN: u64 = 6;
-pub(super) const CAT_NAVAL_CITIZEN: u64 = 0x16;
 pub(super) const NO_TILE: i64 = -10000;
 
 /// `EEUnitClass::IsBuilding`: the class body table's answer for its category.
 pub(super) fn is_building(c: &ClassView<'_>) -> bool {
-    let k = c.category();
-    crate::units::cls_dispatch::is_building(k as usize)
+    crate::units::cls_dispatch::is_building(c.category())
 }
 
 pub(super) enum Notice {
@@ -45,7 +43,7 @@ impl<'a> Notification<'a> {
                     return None;
                 }
                 let player = PlayerView::from_world(world, attacker)?;
-                player.player().computer()?.objects.mUnitsState?;
+                player.player().computer()?.objects.units_state?;
                 Some((roster.computer(player)?, Event::Unit(victim, Notice::Dealt(amount))))
             }
         }
@@ -92,7 +90,7 @@ impl Event<'_> {
         if let Self::Unit(_, Notice::Damage { .. }) = &self {
             let cp =
                 world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player");
-            cp.fields.mLastDamagedTime = now;
+            cp.fields.last_damaged_time = now;
         }
         if let Some(gaia) = gaia {
             self.record(world, me, gaia, now);
@@ -188,7 +186,7 @@ pub(crate) fn receive_flare(
         Some(Roster::Installed(_)) => p.computer().is_some(),
         _ => p.is_computer(),
     };
-    if !computer || p.rts.mObserverMode {
+    if !computer || p.rts.observer_mode {
         return;
     }
     let Some(key) = CpHandle(p.handle()).units_key(world) else { return };
@@ -240,14 +238,18 @@ impl Notice {
     ) {
         let Some(u) = UnitView::from_world_id(world, unit) else { return };
         let Some(player) = world.player_by_handle(cp.0) else { return };
-        let Some(key) = player.computer().and_then(|c| c.objects.mUnitsState) else { return };
+        let Some(key) = player.computer().and_then(|c| c.objects.units_state) else { return };
         let me = PlayerView::from_player(player);
         let id = u.id() as i32;
         match self {
             Self::Damage { attacker_player, amount, lost } => {
                 let attacker = attacker_id(world, &me, gaia, u.complex_unit_in(world), true);
-                let citizen =
-                    u.class_in(world).is_some_and(|c| matches!(c.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN));
+                let citizen = u.class_in(world).is_some_and(|c| {
+                    matches!(
+                        c.category(),
+                        EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+                    )
+                });
                 let (x, y) = u.tile_xy();
                 let mapped = on_map(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
@@ -308,10 +310,10 @@ mod tests {
         world.set_player(me, player);
         let mut add = |id, owner| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = 2;
-            unit.rts.mUnitID = id;
-            unit.rts.mPlayer = owner;
-            world.units_mut().insert_unit(unit, false).1
+            unit.rts.object_kind.value = 2;
+            unit.rts.unit_id = id;
+            unit.rts.player = owner;
+            world.units_mut().insert(unit, false).1
         };
         let a = add(41, Some(me));
         let b = add(42, Some(me));
@@ -341,11 +343,11 @@ mod tests {
         );
         let hit = |unit| Event::Unit(unit, Notice::Damage { attacker_player: 0, amount: 2, lost: 0 });
         hit(UnitHandle::fixture(usize::MAX)).deliver(&mut world, cp, None, -8);
-        assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, -8);
+        assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.last_damaged_time, -8);
         assert!(cp.units_in(&world).is_none());
         cp.ensure_units(&mut world);
         hit(UnitHandle::fixture(usize::MAX)).deliver(&mut world, cp, Some(None), 42);
-        assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, 42);
+        assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.last_damaged_time, 42);
         assert!(cp.units_in(&world).unwrap().events.is_empty());
     }
 
@@ -355,10 +357,10 @@ mod tests {
         let slot = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
         let cp = CpHandle(world.name_player(&mut player));
-        player.objects.mComputerPlayer = Some(cp.0);
+        player.objects.computer_player = Some(cp.0);
         world.set_player(slot, player);
         let mut header = crate::world::view_tests::FakeWorld::default();
-        header.rts.mNumPlayers = 3;
+        header.rts.num_players = 3;
         fn roster<'a>(h: &'a crate::world::view_tests::FakeWorld, world: &'a World) -> Option<Roster<'a>> {
             Some(Roster::Published(crate::world::WorldView::fixture(h).in_arena(world)))
         }
@@ -366,9 +368,9 @@ mod tests {
         assert!(dealt().resolve(&world, roster(&header, &world)).is_none());
         cp.ensure_units(&mut world);
         assert!(dealt().resolve(&world, Roster::current(&world)).is_none());
-        header.rts.mNumPlayers = 2;
+        header.rts.num_players = 2;
         assert!(dealt().resolve(&world, roster(&header, &world)).is_none());
-        header.rts.mNumPlayers = 3;
+        header.rts.num_players = 3;
         let (receiver, event) = dealt().resolve(&world, roster(&header, &world)).unwrap();
         assert_eq!(receiver, cp);
         assert!(matches!(event, Event::Unit(unit, Notice::Dealt(7)) if unit.raw() == 12));
@@ -385,14 +387,14 @@ mod tests {
         world.set_player(PlayerId::new(1).unwrap(), receiver);
         world.set_standalone_rate(1, 1.);
         let mut sender = Box::new(Player::new());
-        sender.rts.mPlayerID = 3;
+        sender.rts.player_id = 3;
         let from = world.name_player(&mut sender);
         world.set_player(PlayerId::new(3).unwrap(), sender);
         receive_flare(&mut world, Some(cp.0), Some(from), (11, 12));
         assert!(cp.units_in(&world).is_none());
         cp.ensure_units(&mut world);
         receive_flare(&mut world, Some(cp.0), Some(from), (17, 41));
-        world.player_by_handle_mut(cp.0).unwrap().rts.mObserverMode = true;
+        world.player_by_handle_mut(cp.0).unwrap().rts.observer_mode = true;
         receive_flare(&mut world, Some(cp.0), Some(from), (1, 2));
         let events = &cp.units_in(&world).unwrap().events;
         assert_eq!(events.len(), 1);
@@ -413,21 +415,21 @@ mod tests {
         use crate::world::WorldView;
         let mut w = World::new();
         let mut header = crate::world::view_tests::FakeWorld::default();
-        header.rts.mNumPlayers = 6;
+        header.rts.num_players = 6;
         let mut seats = Vec::new();
         for i in 0..6 {
             let mut p = Box::new(Player::new_computer());
-            p.rts.mPlayerID = i as u32;
-            p.rts.mObserverMode = i == 4;
+            p.rts.player_id = i as u32;
+            p.rts.observer_mode = i == 4;
             if i == 1 {
                 for enemy in [0, 1, 2, 4, 5] {
-                    p.saved.mEnemies[enemy] = 1;
+                    p.saved.enemies[enemy] = 1;
                 }
             }
             let cp = CpHandle(w.name_player(&mut p));
             if published {
-                p.objects.mComputerPlayer = Some(cp.0);
-                header.rts.mPlayers[i] = Some(cp.0);
+                p.objects.computer_player = Some(cp.0);
+                header.rts.players[i] = Some(cp.0);
             }
             w.set_player(PlayerId::new(i as u8).unwrap(), p);
             cp.ensure_units(&mut w);
@@ -435,7 +437,7 @@ mod tests {
         }
         attack_players(&mut w, 1, true); // Staged players cannot receive orders.
         let mut saved = w.physics_snapshot(None);
-        saved.mGameTime = 153;
+        saved.game_time = 153;
         w.install_legacy_physics(saved);
         w.set_standalone_rate(1, 1.);
         if published {
@@ -462,50 +464,50 @@ mod tests {
         let me = PlayerId::new(1).unwrap();
         let enemy = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
-        player.rts.mPlayerID = 1;
-        player.saved.mEnemies[2] = 1;
+        player.rts.player_id = 1;
+        player.saved.enemies[2] = 1;
         let cp = CpHandle(world.name_player(&mut player));
         world.set_player(me, player);
         let mut other = Box::new(Player::new());
-        other.rts.mPlayerID = 2;
+        other.rts.player_id = 2;
         world.set_player(enemy, other);
         let key = cp.ensure_units(&mut world);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
         state.held.insert(42);
         state.danger_begin(4, 4);
         let mut map = Box::new(Map::new(1.0));
-        map.rts.mSize = 1;
+        map.rts.size = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (index, _) = map.take_next_tile(0.0).unwrap();
         map.set_grid_slot(0, 0, Some(index));
         world.install_map(map);
         let mut class = UnitClass::new();
-        class.fields.mCategory = CAT_LAND_CITIZEN as u32;
-        class.fields.mUnitType = 55;
+        class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+        class.fields.unit_type = 55;
         world.unit_classes_mut().insert(ClassId::new(3), class);
         let mut attacker = Box::new(Unit::new(true));
-        attacker.rts.mUnitID = 43;
-        attacker.rts.mObjectKind.mValue = 2;
-        attacker.rts.mPlayer = Some(me);
-        attacker.unit.mHitPoints = 0;
+        attacker.rts.unit_id = 43;
+        attacker.rts.object_kind.value = 2;
+        attacker.rts.player = Some(me);
+        attacker.unit.hit_points = 0;
         let (attacker_id, _) = world.units_mut().insert(attacker, false);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
-        unit.rts.mUnitID = 42;
-        unit.rts.mPlayer = Some(me);
-        unit.rts.mTile = Some(TilePos::new(0, 0));
-        unit.unit.mHitPoints = 1;
-        unit.unit.mUnitClass = Some(ClassId::new(3));
-        unit.complex.mLastAttacker = Some(attacker_id);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        unit.rts.object_kind.value = 2;
+        unit.rts.unit_id = 42;
+        unit.rts.player = Some(me);
+        unit.rts.tile = Some(TilePos::new(0, 0));
+        unit.unit.hit_points = 1;
+        unit.unit.unit_class = Some(ClassId::new(3));
+        unit.complex.last_attacker = Some(attacker_id);
+        let (id, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
 
         Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, None, 10);
         world.set_standalone_rate(1, 1.);
         let notify = |world: &mut World, time, event: Notification<'_>| {
             let mut saved = world.physics_snapshot(None);
-            saved.mGameTime = time;
+            saved.game_time = time;
             world.install_legacy_physics(saved);
             event.notify(world);
         };
@@ -516,10 +518,10 @@ mod tests {
         notify(&mut world, 30, dealt(8));
         notify(&mut world, 40, taken());
         Notice::Status(EV_IDLE).record(&mut world, cp, id, None, 50);
-        world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(enemy);
+        world.units_mut().get_mut(id).unwrap().rts.player = Some(enemy);
         notify(&mut world, 60, dealt(5));
         notify(&mut world, 70, taken());
-        assert_eq!(world.player(me).unwrap().computer().unwrap().fields.mLastDamagedTime, 20);
+        assert_eq!(world.player(me).unwrap().computer().unwrap().fields.last_damaged_time, 20);
         let state = world.ai_units_states().get(key).unwrap();
         assert_eq!(
             state.events.iter().map(|e| (e.kind, e.time)).collect::<Vec<_>>(),

@@ -4,7 +4,7 @@ use ee_sim::{astar::pm, world::game_hooks::WorldStore};
 pub fn at(store: &WorldStore, now: i32) {
     store.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: now,
+            game_time: now,
             ..world.saved_physics()
         })
     });

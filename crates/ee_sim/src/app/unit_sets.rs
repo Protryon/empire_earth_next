@@ -11,19 +11,18 @@ use std::collections::BTreeSet;
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
 #[repr(C)]
 #[derive(Clone, Copy)]
-#[allow(non_snake_case)]
 pub struct DbUnitSet {
-    pub mName: [u8; 0x68],
+    pub name: [u8; 0x68],
     /// 0 or less: no set at this index
-    pub mID: i32,
+    pub id: i32,
     /// unit families (all eight are added; the valid ones kept)
-    pub mFamilies: [u32; 8],
+    pub families: [u32; 8],
     /// unit types (only the positive ones are added)
-    pub mUnitTypes: [i32; 8],
+    pub unit_types: [i32; 8],
     /// the index of the included set, of the excluded set (0: none)
-    pub mIncludedSet: i32,
-    pub mExcludedSet: i32,
-    pub mShowInEditor: u8,
+    pub included_set: i32,
+    pub excluded_set: i32,
+    pub show_in_editor: u8,
 }
 
 const _: () = assert!(std::mem::size_of::<DbUnitSet>() == 184);
@@ -31,13 +30,13 @@ const _: () = assert!(std::mem::size_of::<DbUnitSet>() == 184);
 impl Default for DbUnitSet {
     fn default() -> Self {
         Self {
-            mName: [0; 0x68],
-            mID: 0,
-            mFamilies: [0; 8],
-            mUnitTypes: [0; 8],
-            mIncludedSet: 0,
-            mExcludedSet: 0,
-            mShowInEditor: 0,
+            name: [0; 0x68],
+            id: 0,
+            families: [0; 8],
+            unit_types: [0; 8],
+            included_set: 0,
+            excluded_set: 0,
+            show_in_editor: 0,
         }
     }
 }
@@ -48,15 +47,15 @@ impl DbUnitSet {
         let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
         let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
         let mut r = Self::default();
-        r.mName.copy_from_slice(&bytes[0..0x68]);
-        r.mID = i32_at(0x68);
+        r.name.copy_from_slice(&bytes[0..0x68]);
+        r.id = i32_at(0x68);
         for i in 0..8 {
-            r.mFamilies[i] = u32_at(0x6c + i * 4);
-            r.mUnitTypes[i] = i32_at(0x8c + i * 4);
+            r.families[i] = u32_at(0x6c + i * 4);
+            r.unit_types[i] = i32_at(0x8c + i * 4);
         }
-        r.mIncludedSet = i32_at(0xac);
-        r.mExcludedSet = i32_at(0xb0);
-        r.mShowInEditor = bytes[0xb4];
+        r.included_set = i32_at(0xac);
+        r.excluded_set = i32_at(0xb0);
+        r.show_in_editor = bytes[0xb4];
         r
     }
 }
@@ -91,10 +90,10 @@ pub(crate) fn check_native_sets(sets: &[DbUnitSet]) -> Result<(), &'static str> 
         work[index] = Some(Expansion { depth: 0, size: 0 });
         let row = &sets[index];
         let mut tree = Expansion { depth: 1, size: 1 };
-        for link in [row.mIncludedSet, row.mExcludedSet] {
+        for link in [row.included_set, row.excluded_set] {
             if link > 0 {
                 let slot = link as usize;
-                if sets.get(slot).is_none_or(|set| set.mID <= 0) {
+                if sets.get(slot).is_none_or(|set| set.id <= 0) {
                     return Err("unresolved native unit set");
                 }
                 let child = visit(sets, slot, work, active + 1)?;
@@ -110,7 +109,7 @@ pub(crate) fn check_native_sets(sets: &[DbUnitSet]) -> Result<(), &'static str> 
     }
     let mut work = vec![None; sets.len()];
     for (index, set) in sets.iter().enumerate() {
-        if set.mID > 0 {
+        if set.id > 0 {
             visit(sets, index, &mut work, 0)?;
         }
     }
@@ -137,18 +136,18 @@ impl EeUnitSet {
     /// A set from its record (`family_count`: the rows of dbfamily; a family must be below it).
     pub fn from_record(r: &DbUnitSet, family_count: u32) -> EeUnitSet {
         let mut s = EeUnitSet::default();
-        let len = r.mName.iter().position(|&b| b == 0).unwrap_or(r.mName.len());
-        s.name = r.mName[..len].to_vec();
+        let len = r.name.iter().position(|&b| b == 0).unwrap_or(r.name.len());
+        s.name = r.name[..len].to_vec();
         s.name.push(0);
-        s.show_in_editor = r.mShowInEditor != 0;
-        for &f in &r.mFamilies {
+        s.show_in_editor = r.show_in_editor != 0;
+        for &f in &r.families {
             // AddFamily: 1 .. the family count - 1
             if f > 0 && f < family_count {
                 s.families.insert(f);
                 s.has_families = true;
             }
         }
-        for &t in &r.mUnitTypes {
+        for &t in &r.unit_types {
             if t > 0 {
                 s.types.insert(t as u32);
             }
@@ -162,7 +161,7 @@ impl EeUnitSet {
     }
 }
 
-/// The table (`gUnitSetManager.mSets`; None: an unused record's empty slot).
+/// The table (`gUnitSetManager.sets`; None: an unused record's empty slot).
 pub type UnitSets = Vec<Option<Box<EeUnitSet>>>;
 
 /// `EEUnitSet::Contains(type)` of set `index`: a family set holds the types of its families but its listed ones, a
@@ -212,7 +211,7 @@ pub struct UnitSetTable {
 /// The family of unit type `t`'s class (`gUnitClassTable[t]->mFamily`).
 #[cfg(not(test))]
 fn family_of_in(classes: &UnitClassTable, t: u32) -> Option<u32> {
-    u16::try_from(t).ok().and_then(|i| classes.get(crate::ids::ClassId::new(i))).map(|c| c.fields.mFamily)
+    u16::try_from(t).ok().and_then(|i| classes.get(crate::ids::ClassId::new(i))).map(|c| c.fields.family)
 }
 
 #[cfg(test)]
@@ -250,11 +249,11 @@ fn load_db_record_in(w: &mut crate::World, r: &DbUnitSet) {
 }
 
 fn append(t: &mut UnitSetTable, r: &DbUnitSet, families: u32) {
-    if r.mID > 0 {
+    if r.id > 0 {
         let mut set = EeUnitSet::from_record(r, families);
         set.index = t.sets.len();
         t.sets.push(Some(Box::new(set)));
-        t.links.push((r.mIncludedSet, r.mExcludedSet));
+        t.links.push((r.included_set, r.excluded_set));
     } else {
         t.sets.push(None);
         t.links.push((0, 0));
@@ -394,7 +393,6 @@ pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
 
     #[test]
     fn native_depth_includes_cached_children_in_both_directions() {
@@ -421,7 +419,7 @@ mod tests {
     fn native_exclusions_count_toward_cycles_and_expanded_size() {
         let mut rows = vec![DbUnitSet::default(), record(1, &[], &[], 0, 1)];
         assert_eq!(check_native_sets(&rows), Err("cyclic native unit set"));
-        rows[1].mExcludedSet = 0;
+        rows[1].excluded_set = 0;
         for id in 2..=13 {
             rows.push(record(id, &[], &[], id - 1, id - 1));
         }
@@ -430,10 +428,10 @@ mod tests {
     }
 
     fn record(id: i32, families: &[u32], types: &[i32], inc: i32, exc: i32) -> DbUnitSet {
-        let mut r = DbUnitSet { mID: id, mIncludedSet: inc, mExcludedSet: exc, ..DbUnitSet::default() };
-        r.mName[..3].copy_from_slice(b"set");
-        r.mFamilies[..families.len()].copy_from_slice(families);
-        r.mUnitTypes[..types.len()].copy_from_slice(types);
+        let mut r = DbUnitSet { id, included_set: inc, excluded_set: exc, ..DbUnitSet::default() };
+        r.name[..3].copy_from_slice(b"set");
+        r.families[..families.len()].copy_from_slice(families);
+        r.unit_types[..types.len()].copy_from_slice(types);
         r
     }
 
@@ -473,15 +471,15 @@ mod tests {
         load_db_record_in(&mut world, &record(2, &[], &[], 0, 0));
         let id = crate::ids::ClassId::new(12);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 12;
+        class.fields.unit_type = 12;
         world.unit_classes_mut().insert(id, class);
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(uid).unwrap().unit.mUnitClass = Some(id);
-        assert!(UnitMembership { unit: UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
+        world.units_mut().get_mut(uid).unwrap().unit.unit_class = Some(id);
+        assert!(UnitMembership { unit: Some(unit), index: 0 }.resolve(&world));
         let removed = world.units_mut().remove(uid).unwrap();
-        for unit in [0, unit] {
-            assert!(!UnitMembership { unit: UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
-            assert!(UnitMembership { unit: UnitHandle::from_u64(unit), index: 1 }.resolve(&world));
+        for unit in [None, Some(unit)] {
+            assert!(!UnitMembership { unit, index: 0 }.resolve(&world));
+            assert!(UnitMembership { unit, index: 1 }.resolve(&world));
         }
         drop(removed);
     }
@@ -547,11 +545,7 @@ mod tests {
         assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
         let mut data = ee_data::tables::SimulationData::default();
         data.variants.push(Default::default());
-        data.variants.push(ee_data::tables::EeDataGameVariantFields {
-            mSets: sets,
-            mFactors: factors,
-            ..Default::default()
-        });
+        data.variants.push(ee_data::tables::EeDataGameVariantFields { sets, factors, ..Default::default() });
         world.install_data(data.into());
         assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
         world.set_game_variant(1);
@@ -575,7 +569,7 @@ mod tests {
         load_db_record_in(&mut w, &record(1, &[], &[12, 14], 0, 0));
         load_db_record_in(&mut w, &record(0, &[], &[], 0, 0));
         let mut row = record(3, &[], &[13], 0, 0);
-        row.mShowInEditor = 1;
+        row.show_in_editor = 1;
         load_db_record_in(&mut w, &row);
         link_in(&mut w);
         assert_eq!(next_in_handle_in(&w, s.unwrap(), 0), 12);

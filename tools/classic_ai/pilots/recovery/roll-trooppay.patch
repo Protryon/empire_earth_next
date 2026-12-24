@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -531,5 +531,6 @@
+         return {keep = advance_floor(view, memory, reserved)}
+     end)
+     if forecast.used or not forecast.keep then return false end
++    if citizen then return false end
+     -- Other units can start in the same pass before this one.
+     local current = ai.stock()

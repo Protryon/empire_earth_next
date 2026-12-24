@@ -29,7 +29,7 @@ pub trait ScrollBarHost {
     fn load(&self) -> ScrollBarFields;
     /// Writes the record.
     fn store(&mut self, f: &ScrollBarFields);
-    /// `mRectangle`.
+    /// `rectangle`.
     fn rectangle(&self) -> UiRect;
     /// `GetMouseLocation()`.
     fn mouse_location(&self) -> UiPoint;

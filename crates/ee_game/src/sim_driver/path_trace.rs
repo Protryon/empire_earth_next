@@ -1,8 +1,6 @@
 //! Optional live movement trace and explicit single-player order fixture.
-use ee_sim::units::{
-    group::{EE_MOVEMENT_LAND, EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE},
-    location::{get_in, GOAL_LOCATION},
-};
+use ee_sim::unit_ids::Domains;
+use ee_sim::units::location::{get_in, GOAL_LOCATION};
 use ee_sim::world::PlayerView;
 use std::{
     collections::BTreeSet,
@@ -93,9 +91,9 @@ impl Trace {
                 if let Some(handle) = goal.filter(|_| alive) {
                     let Some(class) = u.class_in(world) else { continue };
                     let domain = match class.domains() {
-                        EE_MOVEMENT_LAND => "land",
-                        EE_MOVEMENT_SEA => "sea",
-                        EE_MOVEMENT_SPACE => "space",
+                        Domains::LAND => "land",
+                        Domains::SEA => "sea",
+                        Domains::SPACE => "space",
                         _ => continue,
                     };
                     let order = get_in(world, handle);
@@ -109,7 +107,7 @@ impl Trace {
                             .map_or(-1, |tile| tile.terrain_type());
                         let stats = u.stats();
                         let fields = &class.unit_class().fields;
-                        let passable = if (0..32).contains(&terrain) && (terrain as usize) < fields.mTerrainTypes.len()
+                        let passable = if (0..32).contains(&terrain) && (terrain as usize) < fields.terrain_types.len()
                         {
                             i32::from(ee_sim::units::cls_answers::can_move_on_terrain(
                                 fields,
@@ -119,7 +117,7 @@ impl Trace {
                         } else {
                             -1
                         };
-                        let path = world.units().get_by_handle(u.handle()).and_then(|v| v.waypoints.as_deref());
+                        let path = world.units().get_by_handle(u.key()).and_then(|v| v.waypoints.as_deref());
                         let [wx, wy, _] = path.and_then(|p| p.path_start()).map_or([0.; 3], |p| p.0);
                         writeln!(
                             self.file,
@@ -127,13 +125,13 @@ impl Trace {
                             player.id(),
                             class.unit_type(),
                             u.active_group_id().map_or(0, |id| id.to_raw()),
-                            cx.mCollisionState,
-                            cx.mNumPathRequests,
-                            cx.mVelocity,
+                            cx.collision_state,
+                            cx.num_path_requests,
+                            cx.velocity,
                             path.map_or(0, |p| p.len()),
-                            cx.mCollisionResolutionCount,
-                            cx.mCurrentPhysicsAction,
-                            cx.mBlockingUnit.map_or(0, |id| id.to_raw())
+                            cx.collision_resolution_count,
+                            cx.current_physics_action,
+                            cx.blocking_unit.map_or(0, |id| id.to_raw())
                         )?;
                         next.insert(id);
                         continue;
@@ -149,7 +147,7 @@ impl Trace {
                         u.goal_in(world).map_or(0, |g| g.0),
                         u.active_goal_in(world).map_or(0, |g| g.0),
                         u.command_type(),
-                        u.complex_fields().mCurrentPhysicsAction,
+                        u.complex_fields().current_physics_action,
                         u.active_group_id().map_or(0, |id| id.to_raw())
                     )?;
                 }

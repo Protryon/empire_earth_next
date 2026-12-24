@@ -234,9 +234,9 @@ fn worker_and_target() -> (crate::World, [(crate::ids::UnitId, Option<UnitHandle
     let mut world = crate::World::new();
     let ids = [[5, 7], [8, 9]].map(|[x, y]| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        [unit.rts.mTileX, unit.rts.mTileY] = [x, y];
+        [unit.rts.tile_x, unit.rts.tile_y] = [x, y];
         let (id, handle) = world.units_mut().insert(unit, true);
-        (id, UnitHandle::from_u64(handle))
+        (id, Some(handle))
     });
     let m = &mut world.units_mut().get_mut(ids[0].0).unwrap().physical_model.location.m;
     [m[0][3], m[1][3], m[2][3]] = [5.25, 7.75, 1.5];
@@ -252,14 +252,14 @@ fn a_worker_turns_on_its_tile_towards_a_tree_a_mine_and_a_unit() {
     // a mine of 3 x 3 tiles: the middle of the tile at its centre
     let class = crate::ids::ClassId::new(1);
     let mut mine = crate::world::UnitClass::new();
-    mine.fields.mTileSize = 3;
+    mine.fields.tile_size = 3;
     world.unit_classes_mut().insert(class, mine);
-    world.units_mut().get_mut(target).unwrap().unit.mUnitClass = Some(class);
+    world.units_mut().get_mut(target).unwrap().unit.unit_class = Some(class);
     assert_eq!(way(&world), Some([4.25, 2.75]));
     // an animal without a top point in its model: where its model stands
     let animal = world.units_mut().get_mut(target).unwrap();
-    animal.unit.mUnitClass = None;
-    animal.unit.mComplexUnit = Some(target);
+    animal.unit.unit_class = None;
+    animal.unit.complex_unit = Some(target);
     let m = &mut animal.physical_model.location.m;
     [m[0][3], m[1][3]] = [6.25, 7.];
     assert_eq!(way(&world), Some([1., -0.75]));
@@ -293,7 +293,7 @@ fn a_worker_faces_its_target_only_when_a_turn_would_change_nothing() {
     };
     assert_eq!(turns(|_, _| {}), (false, false), "the first turn");
     assert_eq!(turns(|_, _| {}), (true, true));
-    assert_eq!(turns(|_, target| target.rts.mTileX = 2), (false, false), "the target went elsewhere");
+    assert_eq!(turns(|_, target| target.rts.tile_x = 2), (false, false), "the target went elsewhere");
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[0][3] = 5.5), (false, false), "a step aside");
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[1][0] = 0.), (false, false), "turned by others");
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[2][3] = 9.), (true, true), "only lifted");
@@ -306,10 +306,10 @@ fn a_moved_walking_or_swimming_worker_takes_the_full_placement() {
         edit(world.units_mut().get_mut(worker).unwrap());
         turn_in_place(&world, world.units().get(worker).unwrap(), target)
     };
-    assert_eq!(way(|u| u.complex.mAnimation = 2), None);
-    assert_eq!(way(|u| u.complex.mAnimation = 0xd), None);
-    assert!(way(|u| u.complex.mAnimation = 7).is_some());
-    assert_eq!(way(|u| u.rts.mTileX = 4), None);
+    assert_eq!(way(|u| u.complex.animation = 2), None);
+    assert_eq!(way(|u| u.complex.animation = 0xd), None);
+    assert!(way(|u| u.complex.animation = 7).is_some());
+    assert_eq!(way(|u| u.rts.tile_x = 4), None);
 }
 
 #[test]
@@ -363,10 +363,10 @@ fn pending_effect_height_releases_the_session_before_model_lookup() {
     let mut world = crate::World::new();
     let session = std::sync::Arc::downgrade(&world.shared);
     let mut record = Box::new(crate::world::Unit::new(true));
-    record.complex.mIsBuilt = true;
+    record.complex.is_built = true;
     record.physical_model.frame = 17;
     let (key, unit) = world.units_mut().insert(record, true);
-    let height = EffectHeight::read(&world, UnitHandle::from_u64(unit), world.units().get(key));
+    let height = EffectHeight::read(&world, Some(unit), world.units().get(key));
     assert!(std::sync::Arc::ptr_eq(&height.graphics, world.graphics()));
     drop(world);
     assert!(session.upgrade().is_none());

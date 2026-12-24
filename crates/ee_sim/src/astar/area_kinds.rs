@@ -24,11 +24,11 @@ pub struct EeAStarPathAreaRecord {
     pub sector_ids: Vec<u16>,
     /// `mContinentID`
     pub continent_id: u16,
-    /// `mID`: the index in the manager's path areas
+    /// `id`: the index in the manager's path areas
     pub id: u16,
-    /// `mKind`: the tile kind (`EEAIGetTileKind`)
+    /// `kind`: the tile kind (`EEAIGetTileKind`)
     pub kind: i32,
-    /// `mUnitID`: the wall or gate of an obstacle area, -1
+    /// `unit_id`: the wall or gate of an obstacle area, -1
     pub unit_id: i32,
     /// the region ids by kind
     pub surface_region: u16,
@@ -42,7 +42,7 @@ pub struct EeAStarPathAreaRecord {
 pub struct EeAStarChokeRecord {
     /// `mAreaSerials`: the areas it joins
     pub area_serials: Vec<u32>,
-    /// `mIndex`: its index in the manager's choke points
+    /// `index`: its index in the manager's choke points
     pub index: i32,
     /// `mContinentID`
     pub continent_id: u16,
@@ -61,7 +61,7 @@ pub struct EeAStarForestRecord {
     pub l78: i32,
     /// `mNextRenewal`: the game time of the next regrowth
     pub next_renewal: u32,
-    /// `mContinentID`, `mID`
+    /// `mContinentID`, `id`
     pub continent_id: u16,
     pub id: u16,
 }
@@ -76,7 +76,7 @@ pub struct EeAStarHillRecord {
 /// `EEAIRectangleArea`'s members.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarRectRecord {
-    /// `mRect`: the scenario area's tiles
+    /// `rect`: the scenario area's tiles
     pub rect: EeHullRect,
     /// `mScenarioAreaID`
     pub scenario_area_id: i32,
@@ -86,7 +86,7 @@ pub struct EeAStarRectRecord {
     pub num_space_tiles: i32,
     /// `mContinentID`: the continent with most of its tiles
     pub continent_id: u16,
-    /// `mID`
+    /// `id`
     pub id: u16,
 }
 

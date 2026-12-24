@@ -22,7 +22,7 @@ pub(crate) fn first_selected_unit(sim_world: &ee_sim::World) -> Option<UnitHandl
 }
 
 pub(crate) fn has_complex(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> bool {
-    records::with_unit_in(unit, |u| u.unit.mComplexUnit.is_some(), sim_world)
+    records::with_unit_in(unit, |u| u.unit.complex_unit.is_some(), sim_world)
 }
 
 /// The sound of the unit's class or of its class's model, if it has one.
@@ -36,16 +36,16 @@ pub(crate) fn sound_of(
         sound(records::try_with_unit_class_in(class, |class| class.links, sim_world).expect("live unit class"))
     };
     let of_model = |second, index| {
-        let model = records::try_with_unit_class(class, |class| class.links.mModel, sim_world).flatten();
+        let model = records::try_with_unit_class(class, |class| class.links.model, sim_world).flatten();
         preload_media::graphic_sound(model, second, index, sim_world)
     };
     match slider {
-        Slider::AcknowledgeOne => of_class(|class| class.mAcknowledgeSounds[0]),
-        Slider::AcknowledgeTwo => of_class(|class| class.mAcknowledgeSounds[1]),
-        Slider::Creation => of_class(|class| class.mCreationSound),
-        Slider::Death => of_class(|class| class.mDeathSound),
-        Slider::SelectionOne => of_class(|class| class.mSelectionSounds[0]),
-        Slider::SelectionTwo => of_class(|class| class.mSelectionSounds[1]),
+        Slider::AcknowledgeOne => of_class(|class| class.acknowledge_sounds[0]),
+        Slider::AcknowledgeTwo => of_class(|class| class.acknowledge_sounds[1]),
+        Slider::Creation => of_class(|class| class.creation_sound),
+        Slider::Death => of_class(|class| class.death_sound),
+        Slider::SelectionOne => of_class(|class| class.selection_sounds[0]),
+        Slider::SelectionTwo => of_class(|class| class.selection_sounds[1]),
         Slider::FirstModelStart => of_model(false, 0),
         Slider::SecondModelStart => of_model(true, 0),
         Slider::FirstModelEnd => of_model(false, 13),

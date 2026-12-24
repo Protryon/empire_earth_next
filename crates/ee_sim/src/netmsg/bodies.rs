@@ -11,6 +11,7 @@ use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
 
 #[path = "unit_commands.rs"]
@@ -101,11 +102,11 @@ impl DaylightCommand {
     fn apply(self, saved: &mut crate::units::physics_save::EeUnitsPhysicsSaved) -> Option<f32> {
         match self {
             Self::Toggle => {
-                saved.mTimeOfDayRuns = !saved.mTimeOfDayRuns;
+                saved.time_of_day_runs = !saved.time_of_day_runs;
                 None
             }
             Self::Snap => {
-                saved.mTimeOfDayRuns = false;
+                saved.time_of_day_runs = false;
                 Some(Self::SNAP_HOUR)
             }
         }
@@ -143,9 +144,8 @@ pub enum WorldCommand {
         player: i64,
         percent: i64,
     },
-    OptionsLock {
-        lock: bool,
-    },
+    /// The lobby's options changed: its form shows them again.
+    OptionsChanged,
     PlayerInfo {
         slot_index: i64,
         field: SlotField,
@@ -208,14 +208,10 @@ const UNIT_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
-const CATEGORY_AIRPLANE: u32 = 3;
-const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
-const MOVEMENT_SEA: u8 = 4;
 const UNIT_SET_FANATICS: usize = 0x2f;
 
 /// The message types (ee/EEMessageID.h).
 pub mod t {
-    pub const EDICT_PROPOSAL: u8 = 0x41;
     pub const PAY_TRIBUTE: u8 = 0x44;
     pub const SELECT_UNIT: u8 = 0x48;
     pub const ADD_UNIT_TO_SELECTED_GROUP: u8 = 0x49;
@@ -406,14 +402,14 @@ pub trait MsgHost {
     fn load_responses(&mut self) -> u8;
     fn humans(&mut self) -> u8;
 
-    fn sender(&mut self, message: u64, sim_world: &crate::World) -> Option<PlayerHandle>;
+    fn sender(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> Option<GroupId>;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
-    fn game_message(&mut self, message: u64, body: GameMessage, sim_world: &mut crate::World);
+    fn game_message(&mut self, body: GameMessage, sim_world: &mut crate::World);
     #[cfg(test)]
     fn refund(&mut self, quote: DeleteRefund);
     #[cfg(test)]
@@ -421,8 +417,8 @@ pub trait MsgHost {
     #[cfg(test)]
     fn unit_command(&mut self, unit: Option<UnitHandle>, command: UnitCommand);
     fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut crate::World);
-    fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut crate::World);
-    fn option(&mut self, message: u64, option: LobbyOption, value: i64);
+    fn world_command(&mut self, command: WorldCommand, sim_world: &mut crate::World);
+    fn option(&mut self, option: LobbyOption, value: i64);
     #[cfg(test)]
     fn order(&mut self, player: Option<PlayerHandle>, group: Option<GroupId>, order: Order) -> OrderResult;
 }
@@ -526,14 +522,13 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
     #[cfg(not(test))]
     owner: &'h dyn crate::world::game_hooks::GameWorld,
     h: &'h mut H,
-    message: u64,
     slot: u8,
     m: Record<'r>,
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn sender(&mut self, sim_world: &crate::World) -> Option<PlayerHandle> {
-        self.h.sender(self.message, sim_world)
+        self.h.sender(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> Option<GroupId> {
         self.h.group(player, sim_world)
@@ -551,7 +546,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
         self.h.sound(sound);
     }
     fn body(&mut self, body: GameMessage, sim_world: &mut crate::World) {
-        self.h.game_message(self.message, body, sim_world);
+        self.h.game_message(body, sim_world);
     }
     fn order(
         &mut self,
@@ -582,7 +577,6 @@ fn is_granary(unit_type: u32) -> bool {
 pub fn execute<'r>(
     #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
     h: &mut impl MsgHost,
-    message: u64,
     message_type: u8,
     slot: u8,
     record: &'r mut [u8],
@@ -593,7 +587,6 @@ pub fn execute<'r>(
         #[cfg(not(test))]
         owner,
         h,
-        message,
         slot,
         m: Record::new(message_type, record),
     };
@@ -612,7 +605,7 @@ pub fn execute<'r>(
 
 /// The game was started with its speed locked: the players' speed keys send nothing then.
 fn speed_locked(world: &crate::World) -> bool {
-    crate::world::WorldView::from_world(world).is_some_and(|view| view.game_options().get().mLockSpeed)
+    crate::world::WorldView::from_world(world).is_some_and(|view| view.game_options().get().lock_speed)
 }
 
 /// Resolve the same immediate edits for the live queue and standalone
@@ -676,7 +669,7 @@ pub use membership::{AcceptedSelection, SavedRecall};
 
 /// Decode only the command payload. The caller chooses the player and selection,
 /// and decides whether any execution results belong in the original record.
-pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
+pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
     Some(match message_type {
         t::ADD_PATROL_POINT => {
             let (x, y) = m.point(1);
@@ -855,11 +848,11 @@ impl SelectionEdit {
                     let changeable = world
                         .units()
                         .get_by_handle(unit)
-                        .and_then(|u| world.class(u.unit.mUnitClass?))
-                        .is_some_and(|class| class.fields.mCanChangeBehavior);
+                        .and_then(|u| world.class(u.unit.unit_class?))
+                        .is_some_and(|class| class.fields.can_change_behavior);
                     if changeable {
                         let behavior = crate::world::unit_fields::behavior_id_from_index(world, index as usize);
-                        world.units_mut().get_by_handle_mut(unit).expect("selected unit").complex.mBehavior = behavior;
+                        world.units_mut().get_by_handle_mut(unit).expect("selected unit").complex.behavior = behavior;
                     }
                 }
             }
@@ -1040,13 +1033,13 @@ impl PlacementMap {
         use crate::units::rec::MapSource;
         let Some(unit) = world.units().get_by_handle(request.unit) else { return false };
         let Some(class) = world.unit_classes().by_handle(request.class) else { return false };
-        let at = [unit.rts.mTileX, unit.rts.mTileY];
+        let at = [unit.rts.tile_x, unit.rts.tile_y];
         let map = match self {
             Self::Published => MapSource::Published.select(world),
             Self::Active => world.map(),
         };
         let Some(map) = map else { return false };
-        footprint_fits(at, class.fields.mTileSize, |tile| {
+        footprint_fits(at, class.fields.tile_size, |tile| {
             let [x, y] = match self {
                 Self::Published => tile.map(|coord| i64::from(coord as u32)),
                 Self::Active => tile,
@@ -1055,7 +1048,7 @@ impl PlacementMap {
                 && crate::units::uu_adapt::can_place_at(
                     world,
                     free_camera,
-                    (player, class.fields.mUnitType as i32),
+                    (player, class.fields.unit_type as i32),
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
                     false,
@@ -1108,7 +1101,7 @@ enum PlayerOrder {
     ChatTarget { sender: PlayerHandle },
     LockCivilizations { local: Option<PlayerHandle> },
     Accepted(AcceptedCommand),
-    Tribute { message: u64, from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7], order: Vec<u8> },
+    Tribute { from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7], order: Vec<u8> },
 }
 
 impl PlayerOrder {
@@ -1121,12 +1114,12 @@ impl PlayerOrder {
                 }
             }
             Self::LockCivilizations { local } => lock_other_civilizations(world, local),
-            Self::ChatType { sender } => world.player_by_handle_mut(sender)?.saved.mChatType = record.u32(1),
+            Self::ChatType { sender } => world.player_by_handle_mut(sender)?.saved.chat_type = record.u32(1),
             Self::ChatTarget { sender } => {
                 let player = usize::try_from(record.i32(1)).ok()?;
-                *world.player_by_handle_mut(sender)?.saved.mSendChatMessage.get_mut(player)? = record.bool(2);
+                *world.player_by_handle_mut(sender)?.saved.send_chat_message.get_mut(player)? = record.bool(2);
             }
-            Self::Tribute { message, from, to, mut amounts, ref order } => {
+            Self::Tribute { from, to, mut amounts, ref order } => {
                 // (no such player: nothing leaves the form)
                 to?;
                 for &r in order {
@@ -1142,7 +1135,7 @@ impl PlayerOrder {
                     transfer.transfer_in(world, from, to);
                 }
                 if amounts.iter().any(|&amount| amount > 0) {
-                    return Some(PlayerNotice::Tribute { message, from, to, amounts });
+                    return Some(PlayerNotice::Tribute { from, to, amounts });
                 }
             }
         }
@@ -1159,14 +1152,14 @@ fn lock_other_civilizations(world: &mut crate::World, local: Option<PlayerHandle
             if i != current {
                 let player = header.of(world).player_key(i as usize);
                 if let Some(player) = world.player_by_handle_mut(player) {
-                    player.saved.mCivilizationLocked = true;
+                    player.saved.civilization_locked = true;
                 }
             }
         }
     } else {
         for (slot, player) in world.players_mut() {
             if slot.raw() != 0 && Some(player.handle()) != local {
-                player.saved.mCivilizationLocked = true;
+                player.saved.civilization_locked = true;
             }
         }
     }
@@ -1213,7 +1206,7 @@ fn players<H: MsgHost + ?Sized>(
                 b.chat_text(ChatText::RunningOut, false);
                 return None;
             }
-            b.h.world_command(b.message, WorldCommand::TimerExpired, sim_world);
+            b.h.world_command(WorldCommand::TimerExpired, sim_world);
             b.chat_text(ChatText::SelectionExpired, false);
             PlayerOrder::LockCivilizations { local }
         }
@@ -1230,7 +1223,7 @@ fn players<H: MsgHost + ?Sized>(
             let to = b.player(b.m.u8(6) as i64, sim_world);
             let amounts = tribute_amounts(&b.m);
             let order = tribute_order(b.h, &amounts, false);
-            PlayerOrder::Tribute { message: b.message, from, to, amounts, order }
+            PlayerOrder::Tribute { from, to, amounts, order }
         }
         _ => {
             let Some(command) = AcceptedCommand::from_record(b.slot, &b.m) else {
@@ -1330,7 +1323,7 @@ impl GameSpeed {
     pub fn range(data: &ee_data::tables::SimulationData) -> [f32; 2] {
         let range = data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32);
         let fastest = data.rules.game_options.speeds.last();
-        [range.mFloatValue, fastest.map_or(range.mFloatValue2, |speed| data.rule_float(&speed.factor))]
+        [range.float_value, fastest.map_or(range.float_value2, |speed| data.rule_float(&speed.factor))]
     }
 
     /// Whether the speed keys can send this speed. They step from the `current` one, which a scenario may have set
@@ -1359,10 +1352,10 @@ impl GameSpeed {
         if !std::ptr::eq(receiver, world.shared.as_ref()) {
             return;
         }
-        if !self.is_offered(world, Some(world.rts_record.mGameSpeed)) {
+        if !self.is_offered(world, Some(world.rts_record.game_speed)) {
             return;
         }
-        world.rts_record.mGameSpeed = self.0;
+        world.rts_record.game_speed = self.0;
         world.set_physics_rate(ticks_per_second, self.0);
     }
 }
@@ -1544,7 +1537,7 @@ pub enum PlayerNotice {
     ShiftMode { sender: PlayerHandle, enabled: bool },
     Visibility { sender: PlayerHandle },
     Jit { sender: PlayerHandle },
-    Tribute { message: u64, from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7] },
+    Tribute { from: Option<PlayerHandle>, to: Option<PlayerHandle>, amounts: [u32; 7] },
 }
 
 impl PlayerRecord<'_> {
@@ -1557,7 +1550,7 @@ impl PlayerRecord<'_> {
 impl PlayerNotice {
     /// Resolve the local viewer only after the simulation edit completes.
     pub fn deliver(self, h: &mut impl MsgHost, sim_world: &mut crate::World) {
-        let (message, from, to, amounts) = match self {
+        let (from, to, amounts) = match self {
             Self::ShiftMode { sender, enabled } => {
                 return h.player_command(Some(sender), PlayerCommand::ShowShiftMode { enabled }, sim_world)
             }
@@ -1565,7 +1558,7 @@ impl PlayerNotice {
                 return h.player_command(Some(sender), PlayerCommand::RedrawMinimap, sim_world)
             }
             Self::Jit { sender } => return h.player_command(Some(sender), PlayerCommand::UpdateJit, sim_world),
-            Self::Tribute { message, from, to, amounts } => (message, from, to, amounts),
+            Self::Tribute { from, to, amounts } => (from, to, amounts),
         };
         let local = h.current(sim_world);
         let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
@@ -1573,7 +1566,6 @@ impl PlayerNotice {
         if viewer == 1 || viewer == 2 {
             let order = tribute_order(h, &amounts, true);
             h.world_command(
-                message,
                 WorldCommand::TributeText { from, to_player: to, viewer: viewer as i64, order, amounts },
                 sim_world,
             );
@@ -1593,7 +1585,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             let sender = b.sender(sim_world);
             let local = b.current(sim_world);
             if let Some(sender) = sender {
-                b.h.world_command(b.message, WorldCommand::ChatLog { sender }, sim_world);
+                b.h.world_command(WorldCommand::ChatLog { sender }, sim_world);
             }
             if let (Some(sender), Some(local)) = (sender, local) {
                 let (s, l) = (Some(sender), Some(local));
@@ -1627,24 +1619,22 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                         _ => None,
                     };
                     let observers = observer.then_some(ChatText::Observers);
-                    b.h.world_command(b.message, WorldCommand::ShowChat { sender, local, text, observers }, sim_world);
+                    b.h.world_command(WorldCommand::ShowChat { sender, local, text, observers }, sim_world);
                 }
-                b.h.world_command(b.message, WorldCommand::LastChat, sim_world);
+                b.h.world_command(WorldCommand::LastChat, sim_world);
             }
         }
         // the lobby: EEMGameOptions (0x4bec38) one option, EEMFullGameOptions (0x4be7b7) all but the B53 flag (and the
         // port's Lock Difficulty after them);
         // EEMPlayerInformation (0x4c3589) and EEMUpdatePingStat (0x4c8972) a slot's field
         t::GAME_OPTIONS => {
-            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: true }, sim_world);
             let (k, v) = (b.m.i32(1) as i64, b.m.u32(2) as i64);
             if let Some(option) = LobbyOption::from_number(k) {
-                b.h.option(b.message, option, if option.is_flag() { (v > 0) as i64 } else { v });
+                b.h.option(option, if option.is_flag() { (v > 0) as i64 } else { v });
             }
-            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: false }, sim_world);
+            b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
         t::FULL_GAME_OPTIONS => {
-            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: true }, sim_world);
             // (option, member): the original's order
             const FULL: [(LobbyOption, u32); 18] = [
                 (LobbyOption::LoadType, 7),
@@ -1672,25 +1662,23 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                     _ if option.is_flag() => b.m.bool(member) as i64,
                     _ => b.m.i32(member) as i64,
                 };
-                b.h.option(b.message, option, v);
+                b.h.option(option, v);
             }
             // port: Lock Difficulty (member 20: after the original's)
-            b.h.option(b.message, LobbyOption::LockDifficulty, b.m.bool(20) as i64);
-            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: false }, sim_world);
+            b.h.option(LobbyOption::LockDifficulty, b.m.bool(20) as i64);
+            b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
         t::PLAYER_INFORMATION => {
             // a field no slot has changes nothing
             let Some(field) = SlotField::from_number(b.m.i32(2) as i64) else { return };
             let (slot, value) = (b.m.i32(4) as i64, b.m.u32(1) as i64);
             b.h.world_command(
-                b.message,
                 WorldCommand::PlayerInfo { slot_index: slot, field, raw: value, ping: b.m.f32(3) },
                 sim_world,
             );
         }
         t::UPDATE_PING_STAT => {
             b.h.world_command(
-                b.message,
                 WorldCommand::PlayerInfo {
                     slot_index: b.m.u8(1) as i64,
                     field: SlotField::Ping,
@@ -1713,7 +1701,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 return;
             };
             if i16::from(start) == b.h.loaded_humans() {
-                b.h.world_command(b.message, WorldCommand::StartGame, sim_world);
+                b.h.world_command(WorldCommand::StartGame, sim_world);
                 // StartGame can close the session. Never reset a new server's tally.
                 b.h.with_replies(server, |s| s.main_count = 0);
             }
@@ -1725,22 +1713,21 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             let server = b.h.loading_server();
             let n = b.h.load_responses();
             if n == 0 {
-                b.h.world_command(b.message, WorldCommand::ClearSendToSlots, sim_world);
+                b.h.world_command(WorldCommand::ClearSendToSlots, sim_world);
             }
             let slot = b.m.u8(1);
             if b.h.with_replies(server, |s| s.loading(slot, n == 0)) != Some(true) {
                 return;
             }
-            b.h.world_command(b.message, WorldCommand::LoadResponses { count: n.wrapping_add(1) }, sim_world);
+            b.h.world_command(WorldCommand::LoadResponses { count: n.wrapping_add(1) }, sim_world);
             if b.m.u8(2) != 0xff {
                 b.h.world_command(
-                    b.message,
                     WorldCommand::SendToSlot { player: b.m.u8(2) as i64, index: b.m.u8(3) as i64 },
                     sim_world,
                 );
             }
             if u16::from(n) + 1 == u16::from(b.h.humans()) {
-                b.h.world_command(b.message, WorldCommand::AllLoaded, sim_world);
+                b.h.world_command(WorldCommand::AllLoaded, sim_world);
             }
         }
         // EEMLoadPercent (0x4c142a): a slot's loading progress, capped at 100 (the message keeps the cap)
@@ -1749,19 +1736,16 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 b.m.set_u32(2, 100);
             }
             b.h.world_command(
-                b.message,
                 WorldCommand::LoadPercent { player: b.m.i32(1) as i64, percent: b.m.u32(2) as i64 },
                 sim_world,
             );
         }
         // the world's one-call bodies
         t::COMPUTER_AI => b.body(GameMessage::ComputerAi, sim_world),
-        t::GAME_RESTARTING => b.h.world_command(b.message, WorldCommand::MigratingOff, sim_world),
-        t::LAG_STATUS => b.h.world_command(
-            b.message,
-            WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 },
-            sim_world,
-        ),
+        t::GAME_RESTARTING => b.h.world_command(WorldCommand::MigratingOff, sim_world),
+        t::LAG_STATUS => {
+            b.h.world_command(WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 }, sim_world)
+        }
         // the bodies the C++ keeps
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased, sim_world),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested, sim_world),
@@ -1819,9 +1803,12 @@ pub trait Simulation {
     fn group_contains(&mut self, group: Option<GroupId>, unit: Option<UnitHandle>) -> bool;
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32;
     fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32;
-    fn category(&mut self, unit: Option<UnitHandle>) -> u32;
+    fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory>;
     fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
-        matches!(self.category(unit), CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)
+        matches!(
+            self.category(unit),
+            Some(EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship)
+        )
     }
     fn max_hp(&mut self, unit: Option<UnitHandle>) -> i32;
     fn disband_source(&mut self, player: Option<PlayerHandle>, unit: Option<UnitHandle>) -> Option<DisbandSource>;
@@ -1852,7 +1839,7 @@ impl Simulation for View<'_> {
         self.0
             .units()
             .get_by_handle(unit)
-            .is_some_and(|u| kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
+            .is_some_and(|u| kinds::object_kinds_of(u.rts.object_kind.value) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
     }
     fn can_delete(&mut self, unit: Option<UnitHandle>) -> bool {
         crate::units::cu_world::can_delete(self.0, unit)
@@ -1861,9 +1848,9 @@ impl Simulation for View<'_> {
         use crate::units::player::PlayerQuery;
         use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
         let player = self.owner(unit)?;
-        let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.mUnitClass?)?;
-        let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, Some(player))?;
-        Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue })
+        let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.unit_class?)?;
+        let node = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, Some(player))?;
+        Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).float_value })
     }
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle> {
         accepted::linked_unit(self.0, id)
@@ -1876,8 +1863,8 @@ impl Simulation for View<'_> {
         self.0
             .units()
             .get_by_handle(unit)
-            .and_then(|u| self.0.class(u.unit.mUnitClass?))
-            .is_some_and(|class| crate::units::cls_dispatch::is_land_building(class.fields.mCategory as usize))
+            .and_then(|u| self.0.class(u.unit.unit_class?))
+            .is_some_and(|class| crate::units::cls_dispatch::is_land_building(class.fields.category))
     }
     fn group_count(&mut self, group: Option<GroupId>) -> u32 {
         group.and_then(|id| self.0.groups().get(id)).map_or(0, |g| g.units.len() as u32)
@@ -1890,75 +1877,71 @@ impl Simulation for View<'_> {
         group.zip(unit).is_some_and(|(group, unit)| group.units.contains(&unit))
     }
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.0.units().get_by_handle(unit).map_or(0, |u| u.unit.mHitPoints)
+        self.0.units().get_by_handle(unit).map_or(0, |u| u.unit.hit_points)
     }
     fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32 {
         self.0
             .units()
             .get_by_handle(unit)
-            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mUnitType))
+            .and_then(|u| Some(self.0.class(u.unit.unit_class?)?.fields.unit_type))
             .unwrap_or_default()
     }
-    fn category(&mut self, unit: Option<UnitHandle>) -> u32 {
-        self.0
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCategory))
-            .unwrap_or_default()
+    fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
+        self.0.units().get_by_handle(unit).and_then(|u| Some(self.0.class(u.unit.unit_class?)?.fields.category))
     }
     fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
-        let class = self.0.units().get_by_handle(unit).and_then(|u| self.0.class(u.unit.mUnitClass?));
+        let class = self.0.units().get_by_handle(unit).and_then(|u| self.0.class(u.unit.unit_class?));
         class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane))
     }
     fn max_hp(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.0
             .units()
             .get_by_handle(unit)
-            .and_then(|u| Some(self.0.upgrade(u.unit.mStats)?.fields.mMaxHitPoints))
+            .and_then(|u| Some(self.0.upgrade(u.unit.stats)?.fields.max_hit_points))
             .unwrap_or_default()
     }
     fn disband_source(&mut self, player: Option<PlayerHandle>, unit: Option<UnitHandle>) -> Option<DisbandSource> {
         use crate::units::player::PlayerQuery;
-        let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.mUnitClass?)?;
-        if !class.fields.mCanDisband {
+        let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.unit_class?)?;
+        if !class.fields.can_disband {
             return None;
         }
-        let technology = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player);
-        Some(DisbandSource { technology, kind: class.fields.mUnitType as i32 })
+        let technology = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, player);
+        Some(DisbandSource { technology, kind: class.fields.unit_type as i32 })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
-        self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.mIsPacked)
+        self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.is_packed)
     }
     fn packed_class(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle> {
         self.0
             .units()
             .get_by_handle(unit)
-            .and_then(|u| Some(self.0.class(self.0.class(u.unit.mUnitClass?)?.links.mPackedClass?)?.as_handle()))
+            .and_then(|u| Some(self.0.class(self.0.class(u.unit.unit_class?)?.links.packed_class?)?.as_handle()))
     }
     fn flight_time(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mFlightTime)
+        self.0.units().get_by_handle(unit).map_or(0, |u| u.complex.flight_time)
     }
     fn death_spawn(&mut self, unit: Option<UnitHandle>) -> bool {
         self.0
             .units()
             .get_by_handle(unit)
-            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.links.mDeathSpawnClass.is_some()))
+            .and_then(|u| Some(self.0.class(u.unit.unit_class?)?.links.death_spawn_class.is_some()))
             .unwrap_or_default()
     }
     fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        self.0.units().key_of(self.0.units().get_by_handle(unit)?.unit.mComplexUnit?)
+        self.0.units().key_of(self.0.units().get_by_handle(unit)?.unit.complex_unit?)
     }
     fn has_tile(&mut self, unit: Option<UnitHandle>) -> bool {
-        self.0.units().get_by_handle(unit).is_some_and(|u| u.rts.mTileNode.is_some())
+        self.0.units().get_by_handle(unit).is_some_and(|u| u.rts.tile_node.is_some())
     }
     fn owner(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
-        self.0.units().get_by_handle(unit).and_then(|u| self.0.player_key(u.rts.mPlayer?))
+        self.0.units().get_by_handle(unit).and_then(|u| self.0.player_key(u.rts.player?))
     }
     fn paid(&mut self, unit: Option<UnitHandle>) -> bool {
-        self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.mIsPaidFor)
+        self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.is_paid_for)
     }
     fn built(&mut self, unit: Option<UnitHandle>) -> bool {
-        self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.mIsBuilt)
+        self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.is_built)
     }
     #[cfg(not(test))]
     fn can_unpack(&mut self, player: Option<PlayerHandle>, request: &Replacement, map: PlacementMap) -> bool {
@@ -1969,25 +1952,25 @@ impl Simulation for View<'_> {
         unreachable!("live placement requires the unit placement engine")
     }
     fn observer(&mut self, player: Option<PlayerHandle>) -> bool {
-        self.0.player_by_handle(player).is_some_and(|p| p.rts.mObserverMode)
+        self.0.player_by_handle(player).is_some_and(|p| p.rts.observer_mode)
     }
     fn civ_chosen(&mut self, player: Option<PlayerHandle>) -> bool {
-        self.0.player_by_handle(player).is_some_and(|p| p.saved.mCivilizationChosen)
+        self.0.player_by_handle(player).is_some_and(|p| p.saved.civilization_chosen)
     }
     fn slot(&mut self, player: Option<PlayerHandle>) -> u8 {
-        self.0.player_by_handle(player).map_or(0, |p| p.rts.mSlot)
+        self.0.player_by_handle(player).map_or(0, |p| p.rts.slot)
     }
     fn chat_type(&mut self, player: Option<PlayerHandle>) -> u32 {
-        self.0.player_by_handle(player).map_or(0, |p| p.saved.mChatType)
+        self.0.player_by_handle(player).map_or(0, |p| p.saved.chat_type)
     }
     fn enemy(&mut self, player: Option<PlayerHandle>, index: usize) -> u32 {
-        self.0.player_by_handle(player).and_then(|p| p.saved.mEnemies.get(index).copied()).unwrap_or_default()
+        self.0.player_by_handle(player).and_then(|p| p.saved.enemies.get(index).copied()).unwrap_or_default()
     }
     fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool {
-        self.0.player_by_handle(player).and_then(|p| p.saved.mSendChatMessage.get(index).copied()).unwrap_or_default()
+        self.0.player_by_handle(player).and_then(|p| p.saved.send_chat_message.get(index).copied()).unwrap_or_default()
     }
     fn player_id(&mut self, player: Option<PlayerHandle>) -> u32 {
-        self.0.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID)
+        self.0.player_by_handle(player).map_or(0, |p| p.rts.player_id)
     }
 }
 
@@ -2117,8 +2100,8 @@ mod tests {
         fn unit_type(&mut self, _unit: Option<UnitHandle>) -> u32 {
             self.answer(Question::Unit(UnitField::Type)) as u32
         }
-        fn category(&mut self, _unit: Option<UnitHandle>) -> u32 {
-            self.answer(Question::Unit(UnitField::Category)) as u32
+        fn category(&mut self, _unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
+            EEUnitCategory::from_id(self.answer(Question::Unit(UnitField::Category)) as u32)
         }
         fn max_hp(&mut self, _unit: Option<UnitHandle>) -> i32 {
             self.answer(Question::Unit(UnitField::MaxHitPoints)) as i32
@@ -2225,7 +2208,7 @@ mod tests {
             self.answer(Question::Network(NetworkField::Humans)) as u8
         }
 
-        fn sender(&mut self, _message: u64, _sim_world: &crate::World) -> Option<PlayerHandle> {
+        fn sender(&mut self, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::Sender) as u64)
         }
         fn player(&mut self, _index: i64, _sim_world: &crate::World) -> Option<PlayerHandle> {
@@ -2245,7 +2228,7 @@ mod tests {
         fn sound(&mut self, sound: MessageSound) {
             self.sounds.push(sound);
         }
-        fn game_message(&mut self, _message: u64, _body: GameMessage, _sim_world: &mut crate::World) {}
+        fn game_message(&mut self, _body: GameMessage, _sim_world: &mut crate::World) {}
         fn refund(&mut self, quote: DeleteRefund) {
             self.refunds.push((quote, self.killed.len()));
         }
@@ -2275,10 +2258,10 @@ mod tests {
             assert!(self.owner.0.try_lock().is_ok());
             self.player_commands.push((PlayerHandle::opt_u64(player), command));
         }
-        fn world_command(&mut self, _message: u64, command: WorldCommand, _sim_world: &mut crate::World) {
+        fn world_command(&mut self, command: WorldCommand, _sim_world: &mut crate::World) {
             self.world.push(command);
         }
-        fn option(&mut self, _message: u64, option: LobbyOption, value: i64) {
+        fn option(&mut self, option: LobbyOption, value: i64) {
             self.options.push((option, value));
         }
         fn order(&mut self, player: Option<PlayerHandle>, group: Option<GroupId>, order: Order) -> OrderResult {
@@ -2307,44 +2290,11 @@ mod tests {
         list: &[u8],
         sim_world: &mut crate::World,
     ) {
-        if let Some(AcceptedEdit::Player(PlayerEdit::Record(edit))) =
-            execute(h, 0x1000, message_type, 3, r, list, sim_world)
-        {
+        if let Some(AcceptedEdit::Player(PlayerEdit::Record(edit))) = execute(h, message_type, 3, r, list, sim_world) {
             if let Some(notice) = h.simulation_owner().update(|world| edit.apply_in(world)) {
                 notice.deliver(h, sim_world);
             }
         }
-    }
-
-    #[test]
-    fn a_busy_edict_keeps_the_first_vote_but_still_resets_the_timer() {
-        let sim_world = &mut crate::World::new();
-        let mut live = Script::default();
-        let mut replay = crate::World::new();
-        let kind = t::EDICT_PROPOSAL;
-        for edict in [0x8003u16, 42] {
-            live.simulation_owner().update(|world| {
-                let mut saved = world.physics_snapshot(None);
-                saved.mF84 = 3.5;
-                world.install_legacy_physics(saved);
-            });
-            let mut saved = replay.physics_snapshot(None);
-            saved.mF84 = 5.0;
-            replay.install_legacy_physics(saved);
-            let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
-            run(&mut live, kind, &mut bytes, &[], sim_world);
-            AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
-            live.simulation_owner().inspect(|world| {
-                assert_eq!((world.voting.mEdict, world.voting.mU06), (-0x7ffd, 15));
-                assert_eq!(world.saved_physics().mF84, 0.0);
-                assert_eq!(replay.voting, world.voting);
-                assert_eq!(replay.saved_physics().mF84, 0.0);
-            });
-        }
-        assert!(live.world.is_empty());
-        replay.clear();
-        assert_eq!(replay.voting, Default::default());
-        assert_ne!(live.simulation_owner().inspect(|world| world.voting), replay.voting);
     }
 
     #[test]
@@ -2353,7 +2303,7 @@ mod tests {
         let mut host = Script::default();
         let mut bytes = record(t::END_CINEMATIC, &[]);
         assert!(matches!(
-            execute(&mut host, 1, t::END_CINEMATIC, 3, &mut bytes, &[], sim_world),
+            execute(&mut host, t::END_CINEMATIC, 3, &mut bytes, &[], sim_world),
             Some(AcceptedEdit::EndCinematic)
         ));
         assert!(host.world.is_empty());
@@ -2370,13 +2320,13 @@ mod tests {
         ] {
             let prior = host.simulation_owner().inspect(|world| world.saved_physics());
             let mut bytes = record(kind, &[]);
-            let Some(AcceptedEdit::Daylight(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
+            let Some(AcceptedEdit::Daylight(input)) = execute(&mut host, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected a queued daylight change")
             };
             assert_eq!(input, expected);
             assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()), prior);
             assert_eq!(clock.deliver_daylight(input), hour);
-            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()).mTimeOfDayRuns, running);
+            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()).time_of_day_runs, running);
         }
         assert!(host.world.is_empty());
     }
@@ -2388,18 +2338,18 @@ mod tests {
         let clock = world.shared.clock.clone();
         world.publish_clock();
         let mut saved = world.physics_snapshot(None);
-        saved.mTimeOfDayStep = 0.007;
-        saved.mTimeOfDayRuns = true;
+        saved.time_of_day_step = 0.007;
+        saved.time_of_day_runs = true;
         world.install_legacy_physics(saved);
         let hour = clock.deliver_daylight(Snap);
-        assert!(!world.published_physics().unwrap().mTimeOfDayRuns);
+        assert!(!world.published_physics().unwrap().time_of_day_runs);
         // Scenario startup can run while the worker waits to project the hour.
         world.set_time_of_day_running(true);
         assert_eq!(hour, Some(0.35));
-        assert!(world.saved_physics().mTimeOfDayRuns);
+        assert!(world.saved_physics().time_of_day_runs);
         assert_eq!(world.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
-        assert!(world.saved_physics().mTimeOfDayRuns);
-        assert_eq!(world.saved_physics().mTimeOfDayStep, 0.007);
+        assert!(world.saved_physics().time_of_day_runs);
+        assert_eq!(world.saved_physics().time_of_day_step, 0.007);
     }
 
     #[test]
@@ -2408,10 +2358,10 @@ mod tests {
         let mut world = crate::World::new();
         let mut header = FakeWorld::default();
         for locked in [false, true] {
-            header.options.mLockSpeed = locked;
+            header.options.lock_speed = locked;
             GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
             let mut bytes = record(t::GAME_SPEED, &[(1, &2f32.to_le_bytes())]);
-            let edit = execute(&mut Script::default(), 1, t::GAME_SPEED, 3, &mut bytes, &[], &mut world);
+            let edit = execute(&mut Script::default(), t::GAME_SPEED, 3, &mut bytes, &[], &mut world);
             assert_eq!(matches!(edit, Some(AcceptedEdit::Speed(_))), !locked);
         }
     }
@@ -2427,23 +2377,23 @@ mod tests {
             world.install_data(speed_table());
         }
         let kind = t::GAME_SPEED;
-        let before = game.rts_record.mGameSpeed;
+        let before = game.rts_record.game_speed;
         GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
-        assert_eq!(game.rts_record.mGameSpeed, before);
+        assert_eq!(game.rts_record.game_speed, before);
         assert_eq!(game.saved_physics(), Default::default());
         for speed in [1.5f32, 0.875] {
             let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
-            let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
+            let Some(AcceptedEdit::Speed(input)) = execute(&mut host, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected speed command")
             };
             input.apply_live(&mut game, &receiver, 23);
             GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
-            assert_eq!(game.rts_record.mGameSpeed, speed);
+            assert_eq!(game.rts_record.game_speed, speed);
             assert_eq!(game.standalone_speed(), None);
             assert_eq!(world.standalone_speed(), Some(speed));
-            assert_eq!(game.saved_physics().mTicksPerGameSecond, 23.0 / speed);
-            assert_eq!(world.saved_physics().mTickTime, game.saved_physics().mTickTime);
-            assert_eq!(world.saved_physics().mTickTimeMs, game.saved_physics().mTickTimeMs);
+            assert_eq!(game.saved_physics().ticks_per_game_second, 23.0 / speed);
+            assert_eq!(world.saved_physics().tick_time, game.saved_physics().tick_time);
+            assert_eq!(world.saved_physics().tick_time_ms, game.saved_physics().tick_time_ms);
         }
         assert!(host.world.is_empty());
     }
@@ -2640,7 +2590,7 @@ mod tests {
             .on(Question::ByIndex, to.raw_u64() as i64)
             .on(Question::Current, to.raw_u64() as i64);
         h.simulation_owner().update(|world| {
-            world.player_by_handle_mut(from).unwrap().fields.mTributeHeld = [21, 35, 44, 52, 63];
+            world.player_by_handle_mut(from).unwrap().fields.tribute_held = [21, 35, 44, 52, 63];
         });
         let mut r = record(
             t::PAY_TRIBUTE,
@@ -2654,7 +2604,7 @@ mod tests {
             ],
         );
         let AcceptedEdit::Player(PlayerEdit::Record(edit)) =
-            execute(&mut h, 0x1000, t::PAY_TRIBUTE, 3, &mut r, &[], sim_world).unwrap()
+            execute(&mut h, t::PAY_TRIBUTE, 3, &mut r, &[], sim_world).unwrap()
         else {
             panic!("player edit")
         };
@@ -2666,10 +2616,10 @@ mod tests {
         h.simulation_owner().inspect(|world| {
             let sender = &world.player_by_handle(from).unwrap().saved;
             let receiver = &world.player_by_handle(to).unwrap().saved;
-            assert_eq!((sender.mResourceCaps[2], sender.mResourceCaps[5]), (300, 100));
-            assert_eq!(sender.mTributes, [21, 35, 44, 52, 63, 0, 0, 0, 0, 0]);
-            assert_eq!(receiver.mTributes, [0, 0, 0, 0, 0, 21, 35, 44, 52, 63]);
-            assert_eq!(&receiver.mResourceCaps[2..7], &[21, 35, 44, 52, 63]);
+            assert_eq!((sender.resource_caps[2], sender.resource_caps[5]), (300, 100));
+            assert_eq!(sender.tributes, [21, 35, 44, 52, 63, 0, 0, 0, 0, 0]);
+            assert_eq!(receiver.tributes, [0, 0, 0, 0, 0, 21, 35, 44, 52, 63]);
+            assert_eq!(&receiver.resource_caps[2..7], &[21, 35, 44, 52, 63]);
         });
         assert_eq!(h.decisions[0].0, DecisionKind::TributeOrder);
         assert_eq!(&h.decisions[0].1[7..], &[2, 5, 6, 4, 3]);
@@ -2691,12 +2641,12 @@ mod tests {
             let mut data = ee_data::tables::SimulationData::default();
             let rate = ee_data::world_constants::EEWorldConstant::kWorldTradeRateFoodWood as usize;
             data.world_entries.resize(rate + 1, Default::default());
-            data.world_entries[rate].mFloatValue = 1.0;
+            data.world_entries[rate].float_value = 1.0;
             world.install_data(std::sync::Arc::new(data));
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mSlot = 3;
-            player.saved.mResourceCaps[2] = food;
-            player.saved.mResourceCaps[5] = gold;
+            player.rts.slot = 3;
+            player.saved.resource_caps[2] = food;
+            player.saved.resource_caps[5] = gold;
             let sender = world.name_player(&mut player);
             assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
             sender
@@ -2709,7 +2659,7 @@ mod tests {
         let mut data = ee_data::tables::SimulationData::default();
         let row = ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as usize;
         data.world_entries.resize(row + 1, Default::default());
-        (data.world_entries[row].mFloatValue, data.world_entries[row].mFloatValue2) = (0.5, 2.5);
+        (data.world_entries[row].float_value, data.world_entries[row].float_value2) = (0.5, 2.5);
         // The rules' last speed goes before the table's end.
         let rules = &mut data.rules.game_options.speeds;
         rules.truncate(1);
@@ -2729,18 +2679,18 @@ mod tests {
         for (current, speed, kept) in far.into_iter().chain(near) {
             let mut game = crate::World::new();
             game.install_data(speed_table());
-            game.rts_record.mGameSpeed = current;
+            game.rts_record.game_speed = current;
             game.set_physics_rate(20, current);
             let receiver = game.shared.clone();
             GameSpeed(speed).apply_live(&mut game, &receiver, 20);
-            assert_eq!(game.rts_record.mGameSpeed, kept, "{speed} at {current}");
-            assert_eq!(game.saved_physics().mTicksPerGameSecond, 20.0 / kept, "{speed} at {current}");
+            assert_eq!(game.rts_record.game_speed, kept, "{speed} at {current}");
+            assert_eq!(game.saved_physics().ticks_per_game_second, 20.0 / kept, "{speed} at {current}");
             let mut replay = crate::World::new();
             replay.install_data(speed_table());
             replay.set_standalone_rate(20, current);
             GameSpeed(speed).apply_in(&mut replay, 20);
             assert_eq!(replay.standalone_speed(), Some(kept), "{speed} at {current}");
-            assert_eq!(replay.saved_physics().mTickTimeMs, game.saved_physics().mTickTimeMs);
+            assert_eq!(replay.saved_physics().tick_time_ms, game.saved_physics().tick_time_ms);
         }
     }
 
@@ -2752,7 +2702,7 @@ mod tests {
                 let mut host = Script::default()
                     .on(Question::FindUnit, 0x70)
                     .on(Question::Unit(UnitField::Complex), 0x70)
-                    .on(Question::Unit(UnitField::Category), CATEGORY_AIRPLANE.into());
+                    .on(Question::Unit(UnitField::Category), (EEUnitCategory::kUnitCategoryAirplane as u32).into());
                 let mut r = record(t::SCRAMBLE_AIRCRAFT, &[(field, &v.to_le_bytes())]);
                 run(&mut host, t::SCRAMBLE_AIRCRAFT, &mut r, &[], sim_world);
                 assert_eq!(host.commands.len(), sent, "field {field}, tile {v}");
@@ -2802,7 +2752,7 @@ mod tests {
         let store = |h: &Script| {
             h.simulation_owner().inspect(|world| {
                 let s = &world.player_by_handle(sender).unwrap().saved;
-                (s.mResourceCaps, s.mResourceTrade)
+                (s.resource_caps, s.resource_trade)
             })
         };
         let before = store(&h);
@@ -2840,7 +2790,7 @@ mod tests {
         assert_eq!(bytes, expected);
         h.simulation_owner().inspect(|world| {
             let s = &world.player_by_handle(sender).unwrap().saved;
-            assert_eq!((s.mResourceCaps[2], s.mResourceCaps[5], s.mResourceTrade[0]), (0, 246, -250));
+            assert_eq!((s.resource_caps[2], s.resource_caps[5], s.resource_trade[0]), (0, 246, -250));
         });
     }
 
@@ -2850,12 +2800,12 @@ mod tests {
         let mut world = crate::World::new();
         for (index, slot) in [(1, 0xfe), (2, 3)] {
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mSlot = slot;
-            player.saved.mResourceCaps[2] = 300;
+            player.rts.slot = slot;
+            player.saved.resource_caps[2] = 300;
             assert!(world.set_player(crate::ids::PlayerId::new(index).unwrap(), player).is_none());
         }
         let stores = |world: &crate::World| {
-            [1, 2].map(|i| world.player(crate::ids::PlayerId::new(i).unwrap()).unwrap().saved.mResourceCaps[2])
+            [1, 2].map(|i| world.player(crate::ids::PlayerId::new(i).unwrap()).unwrap().saved.resource_caps[2])
         };
         let orders = [
             (1i32, 1, [300, 300]),
@@ -2889,14 +2839,14 @@ mod tests {
         let mut world = crate::World::new();
         let [from, to] = [(1, 3), (2, 4)].map(|(index, slot)| {
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mSlot = slot;
-            player.fields.mTributeFee = 0.4;
-            player.saved.mResourceCaps[2] = 300;
+            player.rts.slot = slot;
+            player.fields.tribute_fee = 0.4;
+            player.saved.resource_caps[2] = 300;
             let handle = world.name_player(&mut player);
             assert!(world.set_player(crate::ids::PlayerId::new(index).unwrap(), player).is_none());
             handle
         });
-        let food = |world: &crate::World| [from, to].map(|p| world.player_by_handle(p).unwrap().saved.mResourceCaps[2]);
+        let food = |world: &crate::World| [from, to].map(|p| world.player_by_handle(p).unwrap().saved.resource_caps[2]);
         fn stock(world: &mut crate::World, resource: i32, amount: u32, add: u8) {
             let fields: [(u32, &[u8]); 4] =
                 [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
@@ -2905,7 +2855,7 @@ mod tests {
         }
         let pay = |world: &mut crate::World, amount: u32| {
             let amounts = [0, 0, amount, 0, 0, 0, 0];
-            let order = PlayerOrder::Tribute { message: 0, from: Some(from), to: Some(to), amounts, order: vec![2] };
+            let order = PlayerOrder::Tribute { from: Some(from), to: Some(to), amounts, order: vec![2] };
             let mut r = record(t::PAY_TRIBUTE, &[]);
             order.apply_in(world, &Record::new(t::PAY_TRIBUTE, &mut r)).is_some()
         };
@@ -2933,16 +2883,16 @@ mod tests {
         let mut world = crate::World::new();
         let mut header = FakeWorld::default();
         let mut player = Box::new(Player::new());
-        (player.rts.mPlayerID, player.rts.mSlot, player.rts.mSeesAll) = (1, 3, false);
-        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+        (player.rts.player_id, player.rts.slot, player.rts.sees_all) = (1, 3, false);
+        header.rts.players[1] = Some(world.name_player(&mut player));
         let player = world.register_unplaced_player(player);
-        header.rts.mNumPlayers = 2;
+        header.rts.num_players = 2;
         for (cheats, sees_all) in [(false, false), (true, true)] {
-            header.fields.mCheatsEnabled = cheats;
+            header.fields.cheats_enabled = cheats;
             GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
             let mut r = record(t::MAKE_WORLD_VISIBLE, &[]);
             AcceptedCommand::decode(3, t::MAKE_WORLD_VISIBLE, &mut r).unwrap().apply_in(&mut world);
-            assert_eq!(world.player_by_handle(player).unwrap().rts.mSeesAll, sees_all);
+            assert_eq!(world.player_by_handle(player).unwrap().rts.sees_all, sees_all);
         }
     }
 
@@ -2954,7 +2904,7 @@ mod tests {
         run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[], sim_world);
         h.simulation_owner().inspect(|world| {
             let s = &world.player_by_handle(sender).unwrap().saved;
-            assert_eq!((s.mResourceCaps[2], s.mResourceCaps[5], s.mResourceTrade[0]), (100, 149, 100));
+            assert_eq!((s.resource_caps[2], s.resource_caps[5], s.resource_trade[0]), (100, 149, 100));
         });
     }
 
@@ -2980,7 +2930,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(bytes, expected);
         h.simulation_owner().inspect(|world| {
-            assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps[2], 100);
+            assert_eq!(world.player_by_handle(player).unwrap().saved.resource_caps[2], 100);
         });
     }
 
@@ -3000,7 +2950,7 @@ mod tests {
         let mut host = Script::default();
         let kind = t::CHEAT_CODE;
         let mut bytes = record(kind, &[(1, &12i32.to_le_bytes()), (2, &4i32.to_le_bytes())]);
-        let Some(AcceptedEdit::Cheat(command)) = execute(&mut host, 1, kind, 7, &mut bytes, &[], sim_world) else {
+        let Some(AcceptedEdit::Cheat(command)) = execute(&mut host, kind, 7, &mut bytes, &[], sim_world) else {
             panic!("expected cheat code")
         };
         assert_eq!((command.slot, command.code, command.parameter), (7, 12, 4));
@@ -3013,7 +2963,7 @@ mod tests {
         let mut host = Script::default();
         let mut record = record(t::INCREMENT_EPIC, &[]);
         let Some(AcceptedEdit::Player(PlayerEdit::Epoch(order))) =
-            execute(&mut host, 1, t::INCREMENT_EPIC, 7, &mut record, &[], sim_world)
+            execute(&mut host, t::INCREMENT_EPIC, 7, &mut record, &[], sim_world)
         else {
             panic!("expected increment epic")
         };
@@ -3023,16 +2973,16 @@ mod tests {
             let tree = store.new_tree();
             for index in 0..3 {
                 let node = store.prepare_epoch(tree, index);
-                store.node_data_mut(node).unwrap().fields.mID = index as i32;
+                store.node_data_mut(node).unwrap().fields.id = index as i32;
             }
             store.finish_database(tree, 3);
             let fields = store.tree_fields_mut(tree);
-            fields.mCurrentEpoch = 0;
-            fields.mEndEpoch = 1;
+            fields.current_epoch = 0;
+            fields.end_epoch = 1;
             let next = fields.epochs()[1];
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mSlot = 7;
-            player.objects.mTechnologies = Some(tree);
+            player.rts.slot = 7;
+            player.objects.technologies = Some(tree);
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
             (tree, next)
         });
@@ -3042,11 +2992,11 @@ mod tests {
             }
         };
         advance(AcceptedEpoch { slot: 6 });
-        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 0);
+        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).current_epoch), 0);
         advance(order);
-        assert!(owner.inspect(|world| world.tech().fields(next).mIsResearched));
+        assert!(owner.inspect(|world| world.tech().fields(next).is_researched));
         advance(AcceptedEpoch { slot: 7 });
-        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 1);
+        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).current_epoch), 1);
     }
 
     #[test]
@@ -3094,29 +3044,29 @@ mod tests {
         let buyer = world.player_handle(slot);
         let class_id = crate::ids::ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.mUnitType = 55;
+        class.fields.unit_type = 55;
         world.unit_classes_mut().insert(class_id, class);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = id;
-        unit.rts.mPlayer = Some(slot);
-        unit.unit.mHitPoints = 1;
-        unit.unit.mUnitClass = Some(class_id);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = id;
+        unit.rts.player = Some(slot);
+        unit.unit.hit_points = 1;
+        unit.unit.unit_class = Some(class_id);
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut staged = Box::new(Player::new());
-        staged.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
+        staged.buckets[7].first = Some(handle);
         staged.buckets[7].count = 1;
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();
-        header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[1] = Some(source);
-        header.rts.mPlayers[2] = crate::ids::PlayerHandle::from_u64(buyer);
-        header.fields.mCurrentPlayer = 2;
+        header.rts.num_players = 3;
+        header.rts.players[1] = Some(source);
+        header.rts.players[2] = crate::ids::PlayerHandle::from_u64(buyer);
+        header.fields.current_player = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
         let mut h = Script::default();
         let Some(AcceptedEdit::Player(PlayerEdit::Improve(input))) =
-            execute(&mut h, 1, t::IMPROVE_UNIT, 7, &mut bytes, &[], sim_world)
+            execute(&mut h, t::IMPROVE_UNIT, 7, &mut bytes, &[], sim_world)
         else {
             panic!("expected an accepted improvement");
         };
@@ -3125,7 +3075,7 @@ mod tests {
             input.resolve(&world),
             Some(Improvement { buyer: PlayerHandle::from_u64(buyer), ty: 55, kind: 4, local: true })
         );
-        world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+        world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(input.resolve(&world), None);
     }
 
@@ -3169,7 +3119,7 @@ mod tests {
             world.player_key(id)
         });
         lock_other_civilizations(&mut world, seats[1]);
-        assert_eq!(seats.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked), [false, false, true]);
+        assert_eq!(seats.map(|p| world.player_by_handle(p).unwrap().saved.civilization_locked), [false, false, true]);
     }
 
     #[test]
@@ -3180,35 +3130,35 @@ mod tests {
         for excluded in [PlayerField::CivChosen, PlayerField::Observer] {
             let mut h = Script::default().on(Question::Player(excluded), 1);
             let mut r = record(kind, &[(1, &[0])]);
-            assert!(execute(&mut h, 1, kind, 0, &mut r, &[], sim_world).is_none());
+            assert!(execute(&mut h, kind, 0, &mut r, &[], sim_world).is_none());
             assert!(h.world.is_empty() && h.sounds.is_empty());
         }
         let mut h = Script::default();
         let mut warning = record(kind, &[(1, &[1])]);
-        assert!(execute(&mut h, 1, kind, 0, &mut warning, &[], sim_world).is_none());
+        assert!(execute(&mut h, kind, 0, &mut warning, &[], sim_world).is_none());
         assert_eq!(h.sounds, [MessageSound::ClockTick]);
         assert!(h.world.is_empty());
         let mut world = crate::World::new();
         let mut header = FakeWorld::default();
         let players = [0, 1, 2, 3].map(|slot| {
             let mut p = Box::new(Player::new());
-            p.rts.mPlayerID = slot;
-            header.rts.mPlayers[slot as usize] = Some(world.name_player(&mut p));
+            p.rts.player_id = slot;
+            header.rts.players[slot as usize] = Some(world.name_player(&mut p));
             world.register_unplaced_player(p)
         });
         h.answers.push((Question::Current, players[1].raw_u64() as i64));
         let mut r = record(kind, &[(1, &[0])]);
-        let Some(AcceptedEdit::Player(PlayerEdit::Record(edit))) = execute(&mut h, 1, kind, 0, &mut r, &[], sim_world)
+        let Some(AcceptedEdit::Player(PlayerEdit::Record(edit))) = execute(&mut h, kind, 0, &mut r, &[], sim_world)
         else {
             panic!("expected civilization expiry");
         };
         assert_eq!(h.world, [WorldCommand::TimerExpired]);
-        header.rts.mNumPlayers = 3;
-        header.fields.mCurrentPlayer = 2;
+        header.rts.num_players = 3;
+        header.fields.current_player = 2;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(edit.apply_in(&mut world).is_none());
         assert_eq!(
-            players.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked),
+            players.map(|p| world.player_by_handle(p).unwrap().saved.civilization_locked),
             [false, true, false, false]
         );
     }
@@ -3219,8 +3169,8 @@ mod tests {
         let [a, b] = [1, 2].map(|index| {
             let id = crate::ids::PlayerId::new(index).unwrap();
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mSlot = index;
-            player.rts.mSeesAll = false;
+            player.rts.slot = index;
+            player.rts.sees_all = false;
             world.set_player(id, player);
             id
         });
@@ -3233,19 +3183,19 @@ mod tests {
             &mut record(t::REPORT_STATISTICS, &[(1, &9i32.to_le_bytes()), (2, &8i32.to_le_bytes())]),
         )
         .unwrap();
-        world.player_mut(a).unwrap().rts.mSlot = 5;
-        world.player_mut(b).unwrap().rts.mSlot = 1;
+        world.player_mut(a).unwrap().rts.slot = 5;
+        world.player_mut(b).unwrap().rts.slot = 1;
         shift.apply_in(&mut world);
         visibility.apply_in(&mut world);
         report.apply_in(&mut world);
         decode(2, t::EXIT_SHIFT_MODE).apply_in(&mut world);
         let first = world.player(a).unwrap();
-        assert!(!first.fields.mShiftMode && !first.rts.mSeesAll);
+        assert!(!first.fields.shift_mode && !first.rts.sees_all);
         let moved = world.player(b).unwrap();
-        assert!(moved.fields.mShiftMode && moved.rts.mSeesAll);
+        assert!(moved.fields.shift_mode && moved.rts.sees_all);
         assert_eq!((moved.stats_store.last(0x14), moved.stats_store.last(0x15)), (9, 8));
         decode(1, t::EXIT_SHIFT_MODE).apply_in(&mut world);
-        assert!(!world.player(b).unwrap().fields.mShiftMode);
+        assert!(!world.player(b).unwrap().fields.shift_mode);
     }
 
     #[test]
@@ -3255,10 +3205,10 @@ mod tests {
         let sender = h.simulation_owner().update(|world| {
             let id = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mSlot = 3;
-            player.fields.mJITManufacturing = false;
-            player.rts.mSeesAll = false;
-            player.saved.mSendChatMessage[2] = false;
+            player.rts.slot = 3;
+            player.fields.jit_manufacturing = false;
+            player.rts.sees_all = false;
+            player.saved.send_chat_message[2] = false;
             assert!(world.set_player(id, player).is_none());
             world.player_key(id).unwrap()
         });
@@ -3277,12 +3227,12 @@ mod tests {
             .player_by_handle(sender)
             .unwrap()
             .fields
-            .mJITManufacturing));
+            .jit_manufacturing));
         run(&mut h, t::JIT_MANUFACTURING, &mut jit, &[], sim_world);
         assert_eq!(h.commands, [(UnitHandle::from_u64(13), UnitCommand::Jit)]);
         h.simulation_owner().inspect(|world| {
             let player = world.player_by_handle(sender).unwrap();
-            assert!(player.fields.mShiftMode && player.rts.mSeesAll && player.fields.mJITManufacturing);
+            assert!(player.fields.shift_mode && player.rts.sees_all && player.fields.jit_manufacturing);
         });
         let kind = t::EXIT_SHIFT_MODE;
         run(&mut h, kind, &mut record(kind, &[]), &[], sim_world);
@@ -3298,9 +3248,9 @@ mod tests {
         run(&mut h, kind, &mut record(kind, &[(1, &5_i32.to_le_bytes()), (2, &6_i32.to_le_bytes())]), &[], sim_world);
         h.simulation_owner().inspect(|world| {
             let player = world.player_by_handle(sender).unwrap();
-            assert!(!player.fields.mShiftMode);
-            assert_eq!(player.saved.mChatType, 4);
-            assert!(player.saved.mSendChatMessage[2]);
+            assert!(!player.fields.shift_mode);
+            assert_eq!(player.saved.chat_type, 4);
+            assert!(player.saved.send_chat_message[2]);
             assert_eq!((player.stats_store.last(0x14), player.stats_store.last(0x15)), (5, 6));
         });
         assert_eq!(
@@ -3316,8 +3266,8 @@ mod tests {
 
     fn install_selection(world: &mut crate::World, group: Option<GroupId>) {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mSlot = 3;
-        player.objects.mActiveGroup = group;
+        player.rts.slot = 3;
+        player.objects.active_group = group;
         assert!(world.set_player(crate::ids::PlayerId::new(1).unwrap(), player).is_none());
     }
 
@@ -3329,14 +3279,12 @@ mod tests {
         assert!(AcceptedCommand::decode(3, t::PAY_TRIBUTE, &mut bytes).is_none());
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let group = world
-            .groups_mut()
-            .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
+        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
         install_selection(&mut world, Some(group));
         command.apply_in(&mut world);
-        assert!(world.units().get(id).unwrap().complex.mIsLocked);
+        assert!(world.units().get(id).unwrap().complex.is_locked);
         AcceptedCommand::decode(3, t::LOCK_UNLOCK, &mut bytes).unwrap().apply_in(&mut world);
-        assert!(!world.units().get(id).unwrap().complex.mIsLocked);
+        assert!(!world.units().get(id).unwrap().complex.is_locked);
     }
 
     #[test]
@@ -3346,14 +3294,14 @@ mod tests {
         let (airport, empty) = h.simulation_owner().update(|world| {
             let id = crate::ids::ClassId::new(1);
             let mut class = crate::world::UnitClass::new();
-            class.fields.mUnitType = UNIT_TYPE_AIRPORT;
+            class.fields.unit_type = UNIT_TYPE_AIRPORT;
             world.unit_classes_mut().insert(id, class);
             let mut airport = Box::new(crate::world::Unit::new(true));
-            airport.unit.mUnitClass = Some(id);
+            airport.unit.unit_class = Some(id);
             world.units_mut().name(&mut airport);
             crate::units::goals::grow_unit_goal_queues(&mut airport, 2);
             let mut empty = Box::new(crate::world::Unit::new(true));
-            empty.unit.mUnitClass = Some(id);
+            empty.unit.unit_class = Some(id);
             world.units_mut().name(&mut empty);
             crate::units::goals::grow_unit_goal_queues(&mut empty, 2);
             airport.owned_goal_queue_mut(1).unwrap().goals.push(Some(crate::ids::GoalId::fixture(11)));
@@ -3361,7 +3309,7 @@ mod tests {
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let group = world.groups_mut().alloc(crate::world::Group {
-                units: [first, second, third].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+                units: [first, second, third].map(|unit| unit).to_vec(),
                 ..Default::default()
             });
             install_selection(world, Some(group));
@@ -3371,7 +3319,7 @@ mod tests {
         for now in [17, 27] {
             h.simulation_owner().update(|world| {
                 let mut saved = world.physics_snapshot(None);
-                saved.mGameTime = now;
+                saved.game_time = now;
                 world.install_legacy_physics(saved);
                 world.publish_clock();
             });
@@ -3400,16 +3348,15 @@ mod tests {
             world.install_data(data.into());
             let class_id = crate::ids::ClassId::new(1);
             let mut class = crate::world::UnitClass::new();
-            class.fields.mCanChangeBehavior = true;
+            class.fields.can_change_behavior = true;
             world.unit_classes_mut().insert(class_id, class);
             let mut first = Box::new(crate::world::Unit::new(true));
-            first.unit.mUnitClass = Some(class_id);
+            first.unit.unit_class = Some(class_id);
             let (a, first) = world.units_mut().insert(first, false);
             let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world.groups_mut().alloc(crate::world::Group {
-                units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
-                ..Default::default()
-            });
+            let group = world
+                .groups_mut()
+                .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
             install_selection(world, Some(group));
             (a, b)
         });
@@ -3420,9 +3367,9 @@ mod tests {
         h.simulation_owner().inspect(|world| {
             let first = &world.units().get(a).unwrap().complex;
             let second = &world.units().get(b).unwrap().complex;
-            assert!(first.mIsLocked && second.mIsLocked);
-            assert_eq!(first.mBehavior, Some(crate::ids::BehaviorId::new(3)));
-            assert!(second.mBehavior.is_none());
+            assert!(first.is_locked && second.is_locked);
+            assert_eq!(first.behavior, Some(crate::ids::BehaviorId::new(3)));
+            assert!(second.behavior.is_none());
         });
     }
 
@@ -3465,7 +3412,7 @@ mod tests {
         let kind = t::SET_DIPLOMATIC_STANCE;
         let mut r = record(kind, &[(1, &2i32.to_le_bytes()), (2, &(-1i32).to_le_bytes())]);
         let mut h = Script::default();
-        let Some(AcceptedEdit::Player(PlayerEdit::Stance(input))) = execute(&mut h, 1, kind, 7, &mut r, &[], sim_world)
+        let Some(AcceptedEdit::Player(PlayerEdit::Stance(input))) = execute(&mut h, kind, 7, &mut r, &[], sim_world)
         else {
             panic!("missing accepted stance")
         };
@@ -3484,7 +3431,7 @@ mod tests {
             let kind = t::REPLANT_FARMS;
             let mut r = record(kind, &[(1, &target.to_le_bytes())]);
             let mut h = Script::default();
-            let Some(AcceptedEdit::Replant(input)) = execute(&mut h, 1, kind, 7, &mut r, &[], sim_world) else {
+            let Some(AcceptedEdit::Replant(input)) = execute(&mut h, kind, 7, &mut r, &[], sim_world) else {
                 panic!("missing accepted replant")
             };
             assert_eq!(input, AcceptedReplant::new(7, target));
@@ -3522,20 +3469,18 @@ mod tests {
         let id = crate::ids::ClassId::new(1);
         let group = h.simulation_owner().update(|world| {
             let mut class = crate::world::UnitClass::new();
-            class.fields.mInnerCollisionSphere = 1.0;
+            class.fields.inner_collision_sphere = 1.0;
             world.unit_classes_mut().insert(id, class);
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.unit.mUnitClass = Some(id);
+            unit.unit.unit_class = Some(id);
             let (_, handle) = world.units_mut().insert(unit, false);
-            world
-                .groups_mut()
-                .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(handle).unwrap()], ..Default::default() })
+            world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() })
         });
         h.answers.push((Question::Group, group.to_raw() as i64));
         let kind = t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE;
         run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[], sim_world);
         assert_eq!(h.inspections, 0);
-        assert_eq!(h.simulation_owner().inspect(|world| world.class(id).unwrap().fields.mInnerCollisionSphere), 1.05);
+        assert_eq!(h.simulation_owner().inspect(|world| world.class(id).unwrap().fields.inner_collision_sphere), 1.05);
     }
 
     #[test]
@@ -3593,7 +3538,7 @@ mod tests {
         assert_eq!(o[9], (LobbyOption::Difficulty, -1));
         assert_eq!(o[17], (LobbyOption::Victory, 1));
         assert_eq!(o[18], (LobbyOption::LockDifficulty, 1));
-        assert_eq!(h.world, [WorldCommand::OptionsLock { lock: true }, WorldCommand::OptionsLock { lock: false }]);
+        assert_eq!(h.world, [WorldCommand::OptionsChanged]);
     }
 
     #[test]
@@ -3641,8 +3586,7 @@ mod tests {
         let mut r = record(t::SELECT_UNITS, &[(1, &[n])]);
         let list = &buffer[..n as usize];
         let expected = AcceptedSelection::decode(0, t::SELECT_UNITS, &mut r, list, false).unwrap();
-        let Some(AcceptedEdit::Selection(input)) = execute(&mut h, 1, t::SELECT_UNITS, 0, &mut r, list, sim_world)
-        else {
+        let Some(AcceptedEdit::Selection(input)) = execute(&mut h, t::SELECT_UNITS, 0, &mut r, list, sim_world) else {
             panic!("selection input")
         };
         assert_eq!(input, expected);
@@ -3690,20 +3634,19 @@ mod tests {
         let mut world = crate::World::new();
         let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let id = world.groups_mut().alloc(crate::world::Group {
-            units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
-            ..Default::default()
-        });
+        let id = world
+            .groups_mut()
+            .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
         SelectionEdit::Gate { locked: true }.apply_in(&mut world, Some(id));
-        assert!(world.units().get(a).unwrap().complex.mIsLocked);
-        assert!(world.units().get(b).unwrap().complex.mIsLocked);
+        assert!(world.units().get(a).unwrap().complex.is_locked);
+        assert!(world.units().get(b).unwrap().complex.is_locked);
         world.groups_mut().get_mut(id).unwrap().units.remove(0);
         SelectionEdit::Gate { locked: false }.apply_in(&mut world, Some(id));
-        assert!(world.units().get(a).unwrap().complex.mIsLocked);
-        assert!(!world.units().get(b).unwrap().complex.mIsLocked);
+        assert!(world.units().get(a).unwrap().complex.is_locked);
+        assert!(!world.units().get(b).unwrap().complex.is_locked);
         world.groups_mut().remove(id);
         SelectionEdit::Gate { locked: true }.apply_in(&mut world, Some(id));
-        assert!(!world.units().get(b).unwrap().complex.mIsLocked);
+        assert!(!world.units().get(b).unwrap().complex.is_locked);
     }
 
     #[test]
@@ -3735,10 +3678,10 @@ mod tests {
         assert!(world.set_player(player_id, player).is_none());
 
         let mut unit = Box::new(crate::world::unit::Unit::new(true));
-        unit.rts.mPlayer = Some(player_id);
+        unit.rts.player = Some(player_id);
         let (_, handle) = world.units_mut().insert(unit, false);
-        assert_eq!(View(&world).owner(UnitHandle::from_u64(handle)), world.player_key(player_id));
-        assert_eq!(View(&crate::World::new()).owner(UnitHandle::from_u64(handle)), None);
+        assert_eq!(View(&world).owner(Some(handle)), world.player_key(player_id));
+        assert_eq!(View(&crate::World::new()).owner(Some(handle)), None);
     }
 
     #[test]

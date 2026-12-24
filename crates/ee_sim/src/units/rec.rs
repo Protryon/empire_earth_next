@@ -42,7 +42,7 @@ pub fn unit_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<&Unit> {
 #[inline]
 pub(crate) fn unit_and_class_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<(&Unit, Option<&UnitClass>)> {
     let u = unit_in(w, handle)?;
-    let cls = u.unit.mUnitClass.and_then(|cid| w.class(cid));
+    let cls = u.unit.unit_class.and_then(|cid| w.class(cid));
     Some((u, cls))
 }
 
@@ -117,10 +117,10 @@ pub fn with_unit_and_class_in<R>(
     f: impl FnOnce(&crate::world::World, &Unit, Option<&crate::world::UnitClass>) -> R,
     sim_world: &crate::World,
 ) -> Option<R> {
-    with_world_unit_in(owner, unit, |w, _, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))), sim_world)
+    with_world_unit_in(owner, unit, |w, _, u| f(w, u, u.unit.unit_class.and_then(|cid| w.class(cid))), sim_world)
 }
 
-/// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
+/// Runs `f` on the arena [`Unit`] for `handle` and its `unit_class`.
 /// Do not call a host function or reacquire the world inside `f`.
 #[inline]
 pub(crate) fn with_unit_class_in<R>(
@@ -173,7 +173,7 @@ impl TileSource {
         match self {
             Self::Handle(handle) => map.tile_by_array_index(map.array_index_of_handle(handle)? as usize),
             Self::Order(x, y) => map.tile(x, y),
-            Self::Unit(unit) => map.tile_at_pos(world.units().get_by_handle(unit)?.rts.mTile?),
+            Self::Unit(unit) => map.tile_at_pos(world.units().get_by_handle(unit)?.rts.tile?),
         }
     }
 
@@ -382,7 +382,7 @@ pub(super) struct ClassUnit<'w> {
 #[cfg(test)]
 mod terrain_tests {
     use super::{MapSource, MapWrite, TileSource};
-    use crate::ids::{TileHandle, UnitHandle};
+    use crate::ids::TileHandle;
 
     #[test]
     fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {
@@ -414,7 +414,7 @@ mod terrain_tests {
     #[test]
     fn units_follow_the_stored_position_on_the_active_map() {
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let source = TileSource::Unit(Some(unit));
         let resolve = |w: &crate::World| {
             let map = source.source().select(w)?;
@@ -422,7 +422,7 @@ mod terrain_tests {
         };
         let make_map = |height| {
             let mut map = Box::new(crate::world::Map::new(1.0));
-            map.rts.mSize = 2;
+            map.rts.size = 2;
             map.reserve_tiles(1);
             map.reset_grid(4);
             let (i, _) = map.take_next_tile(height).unwrap();
@@ -431,7 +431,7 @@ mod terrain_tests {
         };
         world.install_map(make_map(3.0));
         assert_eq!(resolve(&world), None);
-        world.units_mut().get_mut(id).unwrap().rts.mTile = Some(crate::ids::TilePos::new(1, 1));
+        world.units_mut().get_mut(id).unwrap().rts.tile = Some(crate::ids::TilePos::new(1, 1));
         assert_eq!(resolve(&world), Some(3.0));
         let later = world.install_map(make_map(4.5));
         assert_eq!(resolve(&world), Some(4.5));
@@ -451,7 +451,7 @@ mod terrain_tests {
         let install = |owner: &dyn GameWorld, height| {
             owner.update(|world| {
                 let mut map = Box::new(crate::world::Map::new(1.0));
-                map.rts.mSize = 1;
+                map.rts.size = 1;
                 world.name_map(&mut map);
                 map.reserve_tiles(1);
                 map.reset_grid(1);
@@ -474,18 +474,13 @@ mod terrain_tests {
         assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
         let occupant = a.update(|world| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let (_, handle) = world.units_mut().insert(unit, true);
-            world
-                .map_mut()
-                .unwrap()
-                .tile_mut(0, 0)
-                .unwrap()
-                .add_unit_raw(crate::ids::UnitHandle::from_u64(handle).unwrap());
+            world.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(handle);
             handle
         });
         b.update(|world| world.set_standalone_rate(10, 1.));
-        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![UnitHandle::from_u64(occupant)]));
+        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![Some(occupant)]));
         assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
         let source = MapSource::Installed(Some(map));
         assert!(source.read(b, |_, _| (), sim_world).is_none());
@@ -526,16 +521,17 @@ mod terrain_tests {
         let mut world = crate::World::new();
         let (source, target) = (ClassId::new(1), ClassId::new(2));
         let mut class = UnitClass::new();
-        class.links.mProjectileClass = Some(target);
+        class.links.projectile_class = Some(target);
         let handle = world.unit_classes_mut().insert(source, class);
         let projectile = world.unit_classes_mut().insert(target, UnitClass::new());
         let project = |class: &UnitClass, classes: &UnitClassTable| {
-            class.links.mProjectileClass.and_then(|id| classes.get(id)).map(UnitClass::as_handle)
+            class.links.projectile_class.and_then(|id| classes.get(id)).map(UnitClass::as_handle)
         };
         for key in [ClassRef::Handle(Some(handle)), ClassRef::Slot(source)] {
             assert_eq!(key.resolve(&world).map(|c| project(c, world.unit_classes())), Some(Some(projectile)));
         }
-        let query = crate::units::unit_queries::UnitQueries { class: Some(handle), unit: 0 };
+        let query =
+            crate::units::unit_queries::UnitQueries { class: Some(handle), unit: None::<crate::ids::UnitHandle> };
         assert!(query.resolve(&world).dispatch().unwrap().unit.is_none());
         world.unit_classes_mut().set_slot(target, None);
         assert_eq!(ClassRef::Slot(source).resolve(&world).map(|c| project(c, world.unit_classes())), Some(None),);

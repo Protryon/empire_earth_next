@@ -15,7 +15,7 @@ use ee_base::math::um::{um_arctan2, um_cos};
 
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectRandom};
 
-/// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `mIntParam2`, the
+/// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `int_param2`, the
 /// linked effects 1-3).
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxDecalEffect {
@@ -55,11 +55,11 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         let ge = self.token.graphic(effect);
         let f = ge.fields();
         EeGfxDecalEffect {
-            param2: f.mParam2,
-            param3: f.mParam3,
-            param4: f.mParam4,
-            param5: f.mParam5,
-            int_param2: f.mIntParam2,
+            param2: f.param2,
+            param3: f.param3,
+            param4: f.param4,
+            param5: f.param5,
+            int_param2: f.int_param2,
             linked: [ge.linked(0), ge.linked(1), ge.linked(2)],
         }
     }

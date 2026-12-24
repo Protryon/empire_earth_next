@@ -160,7 +160,7 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     let tree = world.tech_mut().new_tree();
     world.tech_mut().prepare_epoch(tree, 0);
     world.tech_mut().finish_database(tree, 1);
-    world.player_mut(id).unwrap().objects.mTechnologies = Some(tree);
+    world.player_mut(id).unwrap().objects.technologies = Some(tree);
     world.set_standalone_rate(2, 1.);
     let later = SavedSchedule { next_player: 0, next_time: 10000 };
     schedule::restore_installed_players(&mut world, later).unwrap();
@@ -175,7 +175,7 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     lua_value::encode(&Value::Map(vec![(key("count"), Value::Int(41))]), &mut memory);
     let saved = next_save::NextSave { started: true, script: b"saved".to_vec(), memory, ..Default::default() };
     assert!(store.update(|sim_world| next_game::next_load(store.as_ref(), cp, &next_save::encode(&saved), sim_world)));
-    store.update(|w| w.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..w.saved_physics() }));
+    store.update(|w| w.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 1, ..w.saved_physics() }));
     let mut replies = ReplyReplay::default();
     let input = offline::Inputs { scripts: Some(data.scripts(&catalog, &mut replies)), ..Default::default() };
     assert!(offline::advance(&store, input).unwrap().is_some());

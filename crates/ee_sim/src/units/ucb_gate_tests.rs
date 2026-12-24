@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use std::collections::VecDeque;
 #[derive(Default)]
 struct Mock {
@@ -386,20 +387,20 @@ fn highlighting_follows_the_link_but_turning_updates_the_addressed_piece() {
     let mut w = crate::World::new();
     let (child, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut source = Box::new(crate::world::Unit::new(false));
-    source.unit.mComplexUnit = Some(child);
+    source.unit.complex_unit = Some(child);
     let (parent, handle) = w.units_mut().insert(source, false);
     for edit in [WallFacing::Highlight(3), WallFacing::Highlight(2), WallFacing::Turned(4)] {
         edit.apply(UnitStep::new(&mut w, handle, false)).unwrap();
     }
-    assert_eq!(w.units().get(parent).unwrap().complex.mGateDirection, 4);
-    assert_eq!(w.units().get(child).unwrap().complex.mGateDirection, 3);
+    assert_eq!(w.units().get(parent).unwrap().complex.gate_direction, 4);
+    assert_eq!(w.units().get(child).unwrap().complex.gate_direction, 3);
     WallFacing::Clear.apply(UnitStep::new(&mut w, handle, false)).unwrap();
-    assert!(!w.units().get(child).unwrap().complex.mIsTinted);
-    assert_eq!(w.units().get(child).unwrap().complex.mGateDirection, 0);
+    assert!(!w.units().get(child).unwrap().complex.is_tinted);
+    assert_eq!(w.units().get(child).unwrap().complex.gate_direction, 0);
     w.units_mut().remove(child).unwrap();
     let (next, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     assert_eq!(WallFacing::Highlight(3).apply(UnitStep::new(&mut w, handle, false)), None);
-    assert!(!w.units().get(next).unwrap().complex.mIsTinted);
+    assert!(!w.units().get(next).unwrap().complex.is_tinted);
 }
 
 #[test]
@@ -407,20 +408,20 @@ fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(4);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 2;
-    class.fields.mUnitType = 1;
+    class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+    class.fields.unit_type = 1;
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mUnitClass = Some(id);
-    unit.unit.mHitPoints = 1;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.unit_class = Some(id);
+    unit.unit.hit_points = 1;
     let (key, handle) = world.units_mut().insert(unit, true);
-    assert!(targetable_building(&world, UnitHandle::from_u64(handle)));
+    assert!(targetable_building(&world, Some(handle)));
     // A targetable unit without a published tile is not a ring candidate.
-    assert_eq!(nearest_target_building(&world, UnitHandle::from_u64(handle)), None);
-    assert!(!targetable_building(&crate::World::new(), UnitHandle::from_u64(handle)));
-    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    assert!(!targetable_building(&world, UnitHandle::from_u64(handle)));
+    assert_eq!(nearest_target_building(&world, Some(handle)), None);
+    assert!(!targetable_building(&crate::World::new(), Some(handle)));
+    world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
+    assert!(!targetable_building(&world, Some(handle)));
 }
 
 #[test]

@@ -168,7 +168,7 @@ impl EffectRequest<'_> {
         }
         let table = &world.shared.graphic_effects;
         let (kind, level) = table
-            .read(self.graphic_effect, |row| (row.fields.mKind, row.fields.mDetailLevel as u32))
+            .read(self.graphic_effect, |row| (row.fields.kind, row.fields.detail_level as u32))
             .unwrap_or_default();
         let kind = GraphicKind(kind);
         let icon = entry == EffectEntry::Unit && kind.is_area_icon();
@@ -264,8 +264,7 @@ mod tests {
 
     fn placed(owner: &dyn GameWorld, detail: i32) -> EffectRequest<'static> {
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
-        let fields =
-            ee_data::tables::EeDataGraphicEffectFields { mKind: 2, mDetailLevel: detail, ..Default::default() };
+        let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 2, detail_level: detail, ..Default::default() };
         EffectRequest { graphic_effect: Some(table.fixture(fields, None)), ..request(0) }
     }
 
@@ -275,7 +274,7 @@ mod tests {
         let missing = EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE };
         assert_eq!(owner.update(|w| w.create_effect(request(7))), missing);
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
-        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
+        let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 9, ..Default::default() };
         let attachment = EffectRequest {
             graphic_effect: Some(table.fixture(fields, None)),
             place: EffectPlace::Unit { unit: UnitHandle::from_u64(42), keeps_unit: false, tag_point: 0, goal_index: 0 },
@@ -298,11 +297,11 @@ mod tests {
     fn area_icon_admission_freezes_the_generation_before_delivery_and_reserves_only_retained_handles() {
         let mut world = crate::World::new();
         let mut source = Box::new(crate::world::Unit::new(true));
-        source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (id, unit) = world.units_mut().insert_unit(source, false);
+        source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, unit) = world.units_mut().insert(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
-        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
+        let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 0xf, detail_level: 2, ..Default::default() };
         let graphic_effect = table.fixture(fields, None);
         let request = EffectRequest {
             graphic_effect: Some(graphic_effect),
@@ -311,12 +310,12 @@ mod tests {
         assert_eq!(world.create_effect(request).result, EFFECT_NOT_MADE);
         world.emit_effect(request);
         assert_eq!(world.take_outputs(), None);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         MediaRequest::effect(request).queue(&mut world);
         let retained = world.create_effect(request).handle;
         assert_eq!(retained, EffectHandle(1));
         let source = world.units_mut().remove(id).unwrap().unit;
-        let (replacement, reused) = world.units_mut().insert_unit(source, false);
+        let (replacement, reused) = world.units_mut().insert(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
         let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };

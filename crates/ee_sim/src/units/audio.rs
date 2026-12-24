@@ -24,13 +24,13 @@ pub struct SoundRecord {
 
 impl SoundRecord {
     pub fn new(fields: EeDataSoundFields) -> Self {
-        Self { volume: AtomicU32::new(fields.mVolume.to_bits()), fields }
+        Self { volume: AtomicU32::new(fields.volume.to_bits()), fields }
     }
     pub fn set_volume(&self, volume: f32) {
         self.volume.store(volume.to_bits(), Ordering::Relaxed);
     }
     pub fn snapshot(&self) -> EeDataSoundFields {
-        EeDataSoundFields { mVolume: f32::from_bits(self.volume.load(Ordering::Relaxed)), ..self.fields }
+        EeDataSoundFields { volume: f32::from_bits(self.volume.load(Ordering::Relaxed)), ..self.fields }
     }
 }
 
@@ -81,7 +81,7 @@ impl Voices {
 impl UnitStep<'_> {
     /// Resolve the unit's current sound at the point its holder changes.
     fn sound(&self) -> Option<SoundInstanceHandle> {
-        self.world.units().get(self.key?)?.complex.mSound
+        self.world.units().get(self.key?)?.complex.sound
     }
 
     pub(super) fn retain_sound(self) {
@@ -191,7 +191,7 @@ impl VoicePhase<'_> {
                 (None, false)
             }
             Self::Start(VoiceChange::Copy(source)) => {
-                (step.world.units().get_by_handle(source).and_then(|u| u.complex.mSound), true)
+                (step.world.units().get_by_handle(source).and_then(|u| u.complex.sound), true)
             }
             Self::Start(VoiceChange::Clear) => (None, false),
             Self::Played(id) => (Some(id), false),
@@ -209,7 +209,7 @@ impl VoicePhase<'_> {
 
     fn attach(step: UnitStep<'_>, next: Option<SoundInstanceHandle>, retain: bool) {
         if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
-            unit.complex.mSound = next;
+            unit.complex.sound = next;
             if retain {
                 step.retain_sound();
             }
@@ -315,7 +315,7 @@ impl Sounds {
             return None;
         }
         let (row, sample) = self.lookup(handle)?;
-        let looping = row.snapshot().mLooping;
+        let looping = row.snapshot().looping;
         let id = world.voices.start(sample, looping);
         world.request_audio(Audio::Play { handle, params, looping, voice: Some(id) });
         Some(id)
@@ -333,8 +333,8 @@ pub enum Playback {
 impl Playback {
     fn resolve(self, fields: EeDataSoundFields) -> ([f32; 3], bool) {
         match self {
-            Self::DefaultVolume => ([fields.mVolume, 0.0, 1.0], false),
-            Self::Spatial(params) => (params, fields.mLooping),
+            Self::DefaultVolume => ([fields.volume, 0.0, 1.0], false),
+            Self::Spatial(params) => (params, fields.looping),
             Self::Once(params) => (params, false),
         }
     }
@@ -353,7 +353,7 @@ impl Sounds {
         }
     }
     pub fn volume(&self, handle: SoundObjectHandle) -> f32 {
-        self.record(handle).map_or_else(|| EeDataSoundFields::default().mVolume, |r| r.snapshot().mVolume)
+        self.record(handle).map_or_else(|| EeDataSoundFields::default().volume, |r| r.snapshot().volume)
     }
 }
 
@@ -405,11 +405,11 @@ pub(crate) enum UnitCue {
 
 impl UnitCue {
     pub(super) fn handle(self, world: &crate::World, unit: Option<UnitHandle>) -> Option<SoundObjectHandle> {
-        let upgrade = world.upgrade(world.units().get_by_handle(unit)?.unit.mStats)?;
+        let upgrade = world.upgrade(world.units().get_by_handle(unit)?.unit.stats)?;
         match self {
-            Self::Death => upgrade.links.mDeathSound,
+            Self::Death => upgrade.links.death_sound,
             #[cfg(not(test))]
-            Self::Creation => upgrade.links.mCreationSound,
+            Self::Creation => upgrade.links.creation_sound,
         }
     }
 }
@@ -441,7 +441,7 @@ pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Op
             return None;
         }
     }
-    let m = w.rts().get().mTransformation.m;
+    let m = w.rts().get().transformation.m;
     Some([m[0][3], m[1][3], m[2][3]])
 }
 
@@ -458,7 +458,7 @@ pub(super) fn project_audio(
 
 impl UnitAudio {
     pub(super) fn read(world: &crate::World, unit: impl Into<super::rec::UnitRef>) -> Self {
-        Self::of_sound(world, unit.into().get_in(world.units()).and_then(|u| u.complex.mSound))
+        Self::of_sound(world, unit.into().get_in(world.units()).and_then(|u| u.complex.sound))
     }
 
     pub(super) fn of_sound(world: &crate::World, current: Option<SoundInstanceHandle>) -> Self {
@@ -492,7 +492,7 @@ mod tests {
     }
 
     fn install(sounds: &Arc<Sounds>) -> Arc<SoundRecord> {
-        let row = Arc::new(SoundRecord::new(EeDataSoundFields { mLooping: true, ..Default::default() }));
+        let row = Arc::new(SoundRecord::new(EeDataSoundFields { looping: true, ..Default::default() }));
         sounds.replace([(sound(7), Arc::downgrade(&row), b"loop.wav".as_slice())].into_iter());
         row
     }
@@ -549,7 +549,7 @@ mod tests {
         let old = world.voices.start(1, true);
         let next = world.voices.start(2, false);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mSound = Some(old);
+        unit.complex.sound = Some(old);
         let (key, unit) = world.units_mut().insert(unit, false);
         let change =
             if unless_looping { VoiceChange::StopAndClear { unless_looping } } else { VoiceChange::Invalidate };
@@ -558,7 +558,7 @@ mod tests {
             world.take_outputs().unwrap(),
             [Output::Audio(Audio::Voice { id: old, action: VoiceAction::Stop { unless_looping } })]
         );
-        world.units_mut().get_mut(key).unwrap().complex.mSound = Some(next);
+        world.units_mut().get_mut(key).unwrap().complex.sound = Some(next);
         let detach = clear.advance(UnitStep::for_tick(&mut world, unit)).unwrap();
         assert_eq!(
             world.take_outputs().unwrap(),
@@ -584,7 +584,7 @@ mod tests {
         let stop = VoicePhase::Start(VoiceChange::Invalidate).advance(step).unwrap();
         assert!(world.units().get(key).unwrap().waypoints.as_ref().unwrap().is_empty());
         assert_eq!(world.take_outputs().unwrap().len(), 1);
-        world.units_mut().get_mut(key).unwrap().complex.mSound = Some(next);
+        world.units_mut().get_mut(key).unwrap().complex.sound = Some(next);
         assert!(stop.advance(UnitStep::for_tick(&mut world, handle)).is_some());
         assert_eq!(
             world.take_outputs().unwrap(),
@@ -607,7 +607,7 @@ mod tests {
         let bind = |host: &WorldStore| {
             host.update(|world| {
                 let mut unit = Box::new(crate::world::Unit::new(true));
-                unit.complex.mSound = Some(id);
+                unit.complex.sound = Some(id);
                 world.units_mut().insert(unit, false).1
             })
         };
@@ -617,11 +617,7 @@ mod tests {
         assert_eq!(snapshot().sample(), Some(0));
         assert!(second.inspect(|world| UnitAudio::read(world, b).sample()).is_none());
         first.update(|sim_world| {
-            UnitAudio::read(sim_world, a).animation(true, sound(7), params).apply(
-                &first,
-                UnitHandle::from_u64(a),
-                sim_world,
-            )
+            UnitAudio::read(sim_world, a).animation(true, sound(7), params).apply(&first, Some(a), sim_world)
         });
         drop(row);
         let _next = install(&sounds);
@@ -667,8 +663,7 @@ mod tests {
             }
         }
         let world = WorldStore::default();
-        let unit =
-            world.update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).1);
+        let unit = world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
         let host = Host { world, unit, seen: Mutex::default() };
         let sounds = host.world.shared().sounds.clone();
         let _row = install(&sounds);
@@ -677,7 +672,7 @@ mod tests {
         let frame_params = [0., 0., 1.];
         host.world.update(|sim_world| VoiceChange::Frame(sound(7)).apply(&host, Some(unit), sim_world));
         let copy =
-            host.world.update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).1);
+            host.world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
         host.world.update(|sim_world| VoiceChange::Copy(Some(unit)).apply(&host, Some(copy), sim_world));
         let old = host.world.inspect(|world| {
             let old = UnitAudio::read(world, unit).current.unwrap();

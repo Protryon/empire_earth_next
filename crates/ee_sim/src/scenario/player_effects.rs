@@ -9,7 +9,8 @@ pub trait PlayerEffects {
     fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World);
     fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World);
     fn set_stance(&mut self, players: [i32; 2], stance: u32, sim_world: &mut crate::World);
-    // EEPlayer::NoticeTargetPlayer is empty and never overridden.
+    // The original's computer player overrode EEPlayer::NoticeTargetPlayer: its attack groups against `other` left the
+    // fight. Nothing does that here yet (docs/progress/base-class-calls.md).
     fn notice_target(&mut self, _player: i32, _other: i32) {}
     fn fade_screen(&mut self, visible: bool, sim_world: &mut crate::World);
     fn change_roster(&mut self, players: &[i32], change: RosterChange, sim_world: &mut crate::World);
@@ -71,16 +72,16 @@ pub(super) fn change_trigger_in(
         return false;
     };
     for &change in changes {
-        apply_trigger(&mut trigger.mFields, change);
+        apply_trigger(&mut trigger.fields, change);
     }
     true
 }
 
 fn apply_trigger(fields: &mut EeScenarioTriggerFields, change: TriggerChange) {
     match change {
-        TriggerChange::ResetTimer => fields.mConditionStartTime = 0,
-        TriggerChange::SetOn(on) => fields.mIsOn = on,
-        TriggerChange::SetFired(fired) => fields.mHasFired = fired,
+        TriggerChange::ResetTimer => fields.condition_start_time = 0,
+        TriggerChange::SetOn(on) => fields.is_on = on,
+        TriggerChange::SetFired(fired) => fields.has_fired = fired,
     }
 }
 
@@ -134,18 +135,18 @@ fn daylight_requires_the_scene_of_its_world_and_the_published_clock() {
     let session = world.shared.clone();
     let header = Some(crate::world::view_tests::FakeWorld::default().publish_in(&mut world));
     ScenarioEdit::new(&mut world, header).set_daylight_running(&session, true);
-    assert!(!world.saved_physics().mTimeOfDayRuns);
+    assert!(!world.saved_physics().time_of_day_runs);
     world.publish_clock();
     other.publish_clock();
     ScenarioEdit::new(&mut world, header).set_daylight_running(&other.shared, true);
     ScenarioEdit::new(&mut world, None).set_daylight_running(&session, true);
-    assert!(!world.saved_physics().mTimeOfDayRuns);
-    assert!(!other.saved_physics().mTimeOfDayRuns);
+    assert!(!world.saved_physics().time_of_day_runs);
+    assert!(!other.saved_physics().time_of_day_runs);
     ScenarioEdit::new(&mut world, header).set_daylight_running(&session, true);
-    assert!(world.saved_physics().mTimeOfDayRuns);
+    assert!(world.saved_physics().time_of_day_runs);
     world.retire_clock();
     ScenarioEdit::new(&mut world, header).set_daylight_running(&session, false);
-    assert!(world.saved_physics().mTimeOfDayRuns);
+    assert!(world.saved_physics().time_of_day_runs);
 }
 
 #[test]
@@ -154,9 +155,9 @@ fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs
     let clock = world.shared.clock.clone();
     world.set_physics_rate(16, 1.5);
     world.set_scenario_speed(1.5, None, 0.5);
-    assert_eq!(world.saved_physics().mTicksPerGameSecond, 32.);
+    assert_eq!(world.saved_physics().ticks_per_game_second, 32.);
     world.set_scenario_speed(0.5, Some(20), 1.25);
-    assert_eq!(world.saved_physics().mTicksPerGameSecond, 16.);
+    assert_eq!(world.saved_physics().ticks_per_game_second, 16.);
     let previous = world.saved_physics();
     world.set_scenario_speed(1.25, Some(0), 1.);
     assert_eq!(world.saved_physics(), previous);
@@ -176,14 +177,14 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         if self.scene.offline.is_some() {
             return self.scene.offline_local.map_or(-1, |slot| i32::from(slot.raw()));
         }
-        self.scene.view(world).map_or(0, |view| view.fields().get().mCurrentPlayer)
+        self.scene.view(world).map_or(0, |view| view.fields().get().current_player)
     }
 
     fn player_observer(&mut self, player: i32, sim_world: &crate::World) -> bool {
         self.scene
             .view(sim_world)
             .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
-            .is_some_and(|p| p.rts().get().mObserverMode)
+            .is_some_and(|p| p.rts().get().observer_mode)
     }
 
     fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World) {
@@ -384,7 +385,7 @@ mod tests {
             edit.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
             assert!(!RosterChange::Visibility(true).advance(edit, None, &mut players));
             assert_eq!(players.len(), left);
-            assert!(world.player(slot).unwrap().rts.mSeesAll);
+            assert!(world.player(slot).unwrap().rts.sees_all);
             assert!(world.has_outputs());
         }
     }
@@ -418,7 +419,7 @@ mod tests {
         let view = WorldView::fixture(&f.world);
         assert!(is_current(view, 1));
         assert!(!is_current(view, 2));
-        f.world.rts.mPlayers[2] = f.world.rts.mPlayers[1];
+        f.world.rts.players[2] = f.world.rts.players[1];
         assert!(is_current(WorldView::fixture(&f.world), 2));
     }
 
@@ -447,7 +448,7 @@ mod tests {
             let mut players = &[9, 7, 7][..];
             assert!(RosterChange::CivPoints(u32::MAX).advance(edit, None, &mut players));
             assert_eq!(players, &[7]);
-            assert_eq!(world.player(slot).unwrap().civilization.mAvailablePoints, u32::MAX);
+            assert_eq!(world.player(slot).unwrap().civilization.available_points, u32::MAX);
             assert_eq!(
                 world.take_outputs(),
                 Some(vec![Output::ScenarioNotice(crate::world::outputs::ScenarioNotice::BlinkCivilization)])
@@ -483,28 +484,28 @@ mod tests {
         store.manager_mut(second).unwrap().lists.list_mut(Triggers).push(live);
         change_trigger_in(&mut store, first, 0, &[TriggerChange::SetFired(true)]);
         change_trigger_in(&mut store, second, 1, &[TriggerChange::SetFired(true)]);
-        assert!(!store.element(live).unwrap().as_trigger().unwrap().mFields.mHasFired);
+        assert!(!store.element(live).unwrap().as_trigger().unwrap().fields.has_fired);
         change_trigger_in(&mut store, second, 0, &[TriggerChange::SetFired(true)]);
-        assert!(store.element(live).unwrap().as_trigger().unwrap().mFields.mHasFired);
+        assert!(store.element(live).unwrap().as_trigger().unwrap().fields.has_fired);
     }
 
     #[test]
     fn trigger_edits_preserve_unrelated_fields() {
         let mut fields = EeScenarioTriggerFields {
-            mConditionStartTime: 31,
-            mConditionDuration: 12,
-            mHasFired: true,
+            condition_start_time: 31,
+            condition_duration: 12,
+            has_fired: true,
             ..Default::default()
         };
         let mut expected = fields;
         apply_trigger(&mut fields, TriggerChange::ResetTimer);
-        expected.mConditionStartTime = 0;
+        expected.condition_start_time = 0;
         assert_eq!(fields, expected);
         apply_trigger(&mut fields, TriggerChange::SetOn(true));
-        expected.mIsOn = true;
+        expected.is_on = true;
         assert_eq!(fields, expected);
         apply_trigger(&mut fields, TriggerChange::SetFired(false));
-        expected.mHasFired = false;
+        expected.has_fired = false;
         assert_eq!(fields, expected);
     }
 }

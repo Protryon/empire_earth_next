@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::unit_ids::EEUnitCategory;
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
@@ -57,7 +58,6 @@ const TILE_FOREST: i32 = 4;
 const TILE_UNIT_OBSTACLE: i32 = 0xc;
 const TERRAIN_CLIFF: i32 = 9;
 const RESOURCE_WOOD: i64 = 3;
-const CATEGORY_GATE: u64 = 0x19;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
@@ -306,12 +306,12 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
     let c = u.class_in(world);
     let unit_type = c.map_or(0, |c| c.unit_type());
     EeTileUnit {
-        wood: c.is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD),
+        wood: c.is_some_and(|c| c.unit_class().fields.resource_type as i64 == RESOURCE_WOOD),
         has_amount: u.resource_amount() > 0,
         blocks: c.is_some_and(|c| c.blocks_tile()),
-        gate: c.is_some_and(|c| c.category() == CATEGORY_GATE),
+        gate: c.is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryGate),
         wall: c.is_some_and(|c| c.wall()),
-        foundation: u.is_complex() && u.complex_fields().mIsFoundation,
+        foundation: u.is_complex() && u.complex_fields().is_foundation,
         alive: u.hit_points() > 0,
         dock: unit_type == TYPE_DOCK || unit_type == TYPE_NAVY_YARD,
         space_dock: unit_type == TYPE_SPACE_DOCK || unit_type == TYPE_SPACE_TURRET || unit_type == TYPE_ORBITAL_STATION,
@@ -1586,7 +1586,7 @@ fn pass_in(owner: &crate::World, map: Option<MapHandle>) -> Option<Pass> {
     let r = &m.rts;
     let region = crate::cp::influence::EeCpInfluence::region_size_in(owner);
     let keep_continent_ids =
-        r.mL195610 >= 0x4b || world.is_none_or(|view| view.num_players() >= 5 || view.population_limit() >= 1000);
+        r.l195610 >= 0x4b || world.is_none_or(|view| view.num_players() >= 5 || view.population_limit() >= 1000);
     Some(Pass {
         recording: owner.shared.recording.clone(),
         handle: map,
@@ -1594,8 +1594,8 @@ fn pass_in(owner: &crate::World, map: Option<MapHandle>) -> Option<Pass> {
         size: m.size() as i32,
         region,
         keep_continent_ids,
-        edges: EeMapEdges { sum_low: r.mL195608 as i32, half: r.mL195610 as i32, sum_high: r.mL19560C as i32 },
-        step: r.mF1955F4,
+        edges: EeMapEdges { sum_low: r.l195608 as i32, half: r.l195610 as i32, sum_high: r.l19560c as i32 },
+        step: r.f1955f4,
     })
 }
 
@@ -2099,7 +2099,7 @@ mod tests {
         let mut world = crate::World::new();
         world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         world.install_map(map);
         let mut grid = EeAStarCmRecord::new();
         grid.width = 2;
@@ -2144,8 +2144,8 @@ mod tests {
         }
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 2;
-        map.rts.mU19561C = 2;
+        map.rts.size = 2;
+        map.rts.u19561c = 2;
         map.reserve_tiles(4);
         map.reset_grid(4);
         for x in 0..2 {
@@ -2284,11 +2284,11 @@ mod tests {
         let mut world = crate::World::new();
         world.set_standalone_rate(2, 1.);
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 2;
-        map.rts.mU19561C = 2;
-        map.rts.mL195608 = -1;
-        map.rts.mL19560C = 4;
-        map.rts.mL195610 = 3;
+        map.rts.size = 2;
+        map.rts.u19561c = 2;
+        map.rts.l195608 = -1;
+        map.rts.l19560c = 4;
+        map.rts.l195610 = 3;
         map.reserve_tiles(4);
         map.reset_grid(4);
         let mut points = Vec::new();
@@ -2301,7 +2301,7 @@ mod tests {
         }
         let handle = world.install_map(map);
         if live {
-            header.rts.mMap = Some(handle);
+            header.rts.map = Some(handle);
             crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         }
         let mut continent = Box::<objects::EeAStarContinentObj>::default();
@@ -2352,21 +2352,21 @@ mod tests {
         };
 
         let mut class = UnitClass::new();
-        class.fields.mBlocksTile = true;
-        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.blocks_tile = true;
+        class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         world.unit_classes_mut().insert(ClassId::new(1), class);
         let mut building = Box::new(Unit::new(true));
-        building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        building.rts.mUnitID = 42;
-        building.unit.mHitPoints = 100;
-        building.unit.mUnitClass = Some(ClassId::new(1));
+        building.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        building.rts.unit_id = 42;
+        building.unit.hit_points = 100;
+        building.unit.unit_class = Some(ClassId::new(1));
         let (_, handle) = world.units_mut().insert(building, false);
         for expected in [TILE_UNIT_OBSTACLE, 1] {
             let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
             if expected == TILE_UNIT_OBSTACLE {
-                tile.add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+                tile.add_unit_raw(handle);
             } else {
-                assert!(tile.remove_unit_raw(UnitHandle::from_u64(handle).unwrap()));
+                assert!(tile.remove_unit_raw(handle));
             }
             queue_wall_tiles(&mut world, &[EeHullPoint::new(0, 0)]);
             assert_eq!(search_terrain(&world).unwrap().tables().sector_tiles.len(), 1);
@@ -2444,7 +2444,7 @@ mod tests {
     fn scenario_rectangle_replaces_counts_and_breaks_continent_ties_by_id() {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(2);
         map.reset_grid(4);
         for y in 0..2 {
@@ -2600,8 +2600,8 @@ mod tests {
     fn terrain_scan_resumes_from_the_existing_row_and_refreshes_the_next() {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 2;
-        map.rts.mU19561C = 2;
+        map.rts.size = 2;
+        map.rts.u19561c = 2;
         map.reserve_tiles(4);
         map.reset_grid(4);
         for x in 0..2 {
@@ -2653,8 +2653,8 @@ mod tests {
     fn a_fill_reads_the_published_map_row_even_when_a_new_map_is_staged() {
         let mut owner = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 2;
-        map.rts.mU19561C = 2;
+        map.rts.size = 2;
+        map.rts.u19561c = 2;
         map.reserve_tiles(4);
         map.reset_grid(4);
         let (index, _) = map.take_next_tile(-0.5).unwrap();

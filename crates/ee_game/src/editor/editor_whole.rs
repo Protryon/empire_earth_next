@@ -282,7 +282,7 @@ impl SewActionRef {
 }
 
 #[test]
-fn posted_move_retains_the_section_after_pickup_returns() {
+fn posted_move_retains_its_placement_after_pickup_returns() {
     let action = SewActionRef::new(SewKind::MoveUnit(SepMove::default()));
     let queued = action.clone();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
@@ -299,7 +299,6 @@ fn posted_move_retains_the_section_after_pickup_returns() {
     assert!(std::ptr::eq(preview.world, crate::sim_world::cell()));
     assert!(std::sync::Arc::ptr_eq(&preview.preview, &session.ghost_units));
     drop(session);
-    let _guard = preview.world.ghost_section.lock();
 }
 
 impl core::fmt::Debug for SewActionRef {
@@ -380,17 +379,15 @@ impl SewAction {
     }
 
     /// `EESEAPlaceGate::Place`: when every ghost can be placed, the gate queued and the
-    /// action posted (under the ghosts' lock); whether it was.
+    /// action posted; whether it was.
     pub fn place_gate<H: ActionHost + ?Sized>(&mut self, h: &mut H, gate: SewGate, world: &mut World) -> bool {
         let SewKind::PlaceGate { gates } = &mut self.kind else { return false };
-        h.with_placement(|h| {
-            let placed = (0..h.ghost_count(world)).all(|k| h.ghost(k, world).is_some_and(|ghost| ghost.can_place));
-            if placed {
-                gates.push(gate);
-                h.post();
-            }
-            placed
-        })
+        let placed = (0..h.ghost_count(world)).all(|k| h.ghost(k, world).is_some_and(|ghost| ghost.can_place));
+        if placed {
+            gates.push(gate);
+            h.post();
+        }
+        placed
     }
 
     /// `Virtual4`: the action run (on the UI thread, under the world's write lock).
@@ -448,7 +445,7 @@ impl SewAction {
         }
     }
 
-    /// A unit queued as `Place` queues one, without a ghost (the original's `mUnits.push_back`; not posted).
+    /// A unit queued as `Place` queues one, without a ghost (the original's `units.push_back`; not posted).
     pub fn place_push(&mut self, entry: crate::editor::editor_place::SepPlaced) {
         if let SewKind::PlaceUnit(place) = &mut self.kind {
             place.units.push(entry);
@@ -695,14 +692,8 @@ mod tests {
         }
     }
 
-    /// The actions here place no units: only the lock, the ghosts and the posts are asked for.
+    /// The actions here place no units: only the ghosts and the posts are asked for.
     impl PlacementHost for Rec {
-        fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-            self.note("enter");
-            let result = work(self);
-            self.note("leave");
-            result
-        }
         fn post(&mut self) {
             self.note("post");
         }
@@ -1060,11 +1051,11 @@ mod tests {
         h.ghosts_ok = false;
         h.log.clear();
         assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: player(1), technology: 3, direction: 2 }, world));
-        assert_eq!(h.log, ["enter", "leave"]);
+        assert_eq!(h.log, [""; 0]);
         h.log.clear();
         h.ghosts_ok = true;
         assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: player(1), technology: 3, direction: 0 }, world));
-        assert_eq!(h.log, ["enter", "post", "leave"]);
+        assert_eq!(h.log, ["post"]);
         h.log.clear();
         g.run(&mut h, world);
         assert_eq!(h.log, ["gate: 4 5 1 3 0", "select unit type"]);

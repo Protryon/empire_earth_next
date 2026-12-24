@@ -1,10 +1,11 @@
 //! The driver's unit tests: the options, the lobby's choices, the samples' counts and the report's text (the
 //! formats tools/sim.py and the harness read).
 
-use super::driver::{count_unit, is_building_category, realtime_factor, SampleUnit};
+use super::driver::{count_unit, is_building_category, realtime_factor, SampleUnit, StandingMessage};
 use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
 use super::report::*;
+use ee_sim::unit_ids::EEUnitCategory;
 
 fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
@@ -18,6 +19,36 @@ fn speed_counts_only_the_simulated_interval() {
     assert_eq!(realtime_factor(7_140_000, 7_140_000, 1.0), 0.0);
     assert_eq!(realtime_factor(7_140_000, 0, 1.0), 0.0);
     assert_eq!(realtime_factor(0, 1_000, 0.0), 0.0);
+}
+
+#[test]
+fn a_wait_ends_at_a_message_that_stays() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let text = || Some("The save game isn't valid.".to_owned());
+    let mut standing = StandingMessage::default();
+    assert_eq!(standing.seen(text(), at(0)), None);
+    assert_eq!(standing.seen(text(), at(999)), None);
+    // closed by the game, or another one: from the beginning
+    assert_eq!(standing.seen(None, at(1000)), None);
+    assert_eq!(standing.seen(text(), at(1500)), None);
+    assert_eq!(standing.seen(Some("other".into()), at(2600)), None);
+    assert_eq!(standing.seen(text(), at(2700)), None);
+    assert_eq!(standing.seen(text(), at(3700)), Some("The save game isn't valid."));
+}
+
+#[test]
+fn leaving_a_game_goes_past_the_message_its_scenario_left() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    let (scenario, lost) = (|| Some("Build a town center.".to_owned()), || Some("The host has gone.".to_owned()));
+    let mut standing = StandingMessage::after(scenario());
+    assert_eq!(standing.seen(scenario(), at(0)), None);
+    assert_eq!(standing.seen(scenario(), at(5)), None);
+    assert_eq!(standing.seen(lost(), at(6)), None);
+    assert_eq!(standing.seen(lost(), at(7)), Some("The host has gone."));
 }
 
 #[test]
@@ -236,15 +267,18 @@ fn a_sample_counts_units() {
     let mut p = PlayerSample::default();
     let unit =
         |category, family, wall, tower, attack| SampleUnit { category, family, wall, tower, hit_points: 10, attack };
-    assert!(!count_unit(&mut p, &unit(9, 0, false, false, Some(1.0)), 50));
-    assert!(count_unit(&mut p, &unit(6, 0, false, false, None), 50));
-    assert!(count_unit(&mut p, &unit(2, 0x25, true, true, None), 100));
-    assert!(count_unit(&mut p, &unit(0x19, 0, true, false, None), 10));
-    assert!(count_unit(&mut p, &unit(4, 0, false, false, Some(2.5)), 1));
-    assert!(count_unit(&mut p, &unit(7, 0, false, false, None), 1));
+    assert!(!count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryProjectile, 0, false, false, Some(1.0)), 50));
+    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryLandCitizen, 0, false, false, None), 50));
+    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryBuilding, 0x25, true, true, None), 100));
+    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryGate, 0, true, false, None), 10));
+    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryNaval, 0, false, false, Some(2.5)), 1));
+    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryHelicopter, 0, false, false, None), 1));
     assert_eq!((p.citizens, p.buildings, p.towers, p.walls), (1, 2, 1, 1));
     assert_eq!((p.army, p.naval, p.air, p.strength, p.value), (2, 1, 1, 25, 162));
-    assert!(is_building_category(0x20) && !is_building_category(3));
+    assert!(
+        is_building_category(EEUnitCategory::kUnitCategorySpaceBuilding)
+            && !is_building_category(EEUnitCategory::kUnitCategoryAirplane)
+    );
 }
 
 #[test]

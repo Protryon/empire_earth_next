@@ -4,6 +4,7 @@ use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
+use ee_sim::unit_ids::Domains;
 use ee_sim::units::game_over::OfflineVictory;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
@@ -18,8 +19,8 @@ fn session() -> WorldStore {
     store.update(|world| {
         for seat in 0..=2 {
             let mut p = Box::new(Player::new());
-            p.rts.mPlayerID = seat as u32;
-            p.rts.mSlot = 4 + seat;
+            p.rts.player_id = seat as u32;
+            p.rts.slot = 4 + seat;
             world.set_player(player(seat), p);
         }
     });
@@ -42,13 +43,13 @@ fn civilization_expiry_uses_the_viewer_not_the_sender_and_respects_warning_and_o
     let expiry = frame(EEMessageID::kMessageCivTimerExpired);
     let mut warning = expiry;
     warning.fields[record_member(warning.kind, 1).offset as usize] = 1;
-    let locked = || store.inspect(|w| [0, 1, 2].map(|id| w.player(player(id)).unwrap().saved.mCivilizationLocked));
+    let locked = || store.inspect(|w| [0, 1, 2].map(|id| w.player(player(id)).unwrap().saved.civilization_locked));
     cursor.play_with_local(&store, RULES, header(1), &mut [warning], local).unwrap();
     assert_eq!(locked(), [false; 3]);
-    store.update(|w| w.player_mut(player(2)).unwrap().rts.mObserverMode = true);
+    store.update(|w| w.player_mut(player(2)).unwrap().rts.observer_mode = true);
     cursor.play_with_local(&store, RULES, header(1), &mut [expiry], local).unwrap();
     assert_eq!(locked(), [false; 3]);
-    store.update(|w| w.player_mut(player(2)).unwrap().rts.mObserverMode = false);
+    store.update(|w| w.player_mut(player(2)).unwrap().rts.observer_mode = false);
     cursor.play_with_local(&store, RULES, header(1), &mut [expiry], local).unwrap();
     assert_eq!(locked(), [false, true, false]);
 }
@@ -59,17 +60,17 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
     let class = ClassId::new(4);
     let units = store.update(|world| {
         let mut row = UnitClass::new();
-        row.fields.mDomains = 4;
-        row.fields.mInnerCollisionSphere = 1.;
-        row.fields.mOuterCollisionSphere = 2.;
+        row.fields.domains = Domains::SEA;
+        row.fields.inner_collision_sphere = 1.;
+        row.fields.outer_collision_sphere = 2.;
         world.unit_classes_mut().insert(class, row);
         [1, 2].map(|seat| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mPlayer = Some(player(seat));
-            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mUnitClass = Some(class);
-            let (id, handle) = world.units_mut().insert_unit(unit, false);
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            unit.rts.player = Some(player(seat));
+            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.unit_class = Some(class);
+            let (id, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             // A rejected selection ID clears the sender's active group.
             // The group's reference must be distinct from the arena holder.
             assert_eq!(world.units_mut().add_holder(id), Some(2));
@@ -87,10 +88,10 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             let selected = Some(alloc(GroupKind::Selected, vec![]));
             let saved = std::array::from_fn(|_| Some(alloc(GroupKind::Saved, vec![])));
             let p = world.player_mut(player(seat)).unwrap();
-            p.objects.mFirstUnit = Some(handle);
-            p.objects.mActiveGroup = active;
-            p.objects.mSelectedGroup = selected;
-            p.objects.mGroups = saved;
+            p.objects.first_unit = Some(handle);
+            p.objects.active_group = active;
+            p.objects.selected_group = selected;
+            p.objects.groups = saved;
             p.group_lists = Some(Default::default());
             p.lists = Some(Box::default());
             id
@@ -115,9 +116,9 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
         assert_eq!(world.units().holders(units[0]), Some(2));
         assert_eq!(world.units().holders(units[1]), Some(1));
         let row = &world.class(class).unwrap().fields;
-        assert_eq!((row.mInnerCollisionSphere, row.mOuterCollisionSphere), (1.05, 2.05));
+        assert_eq!((row.inner_collision_sphere, row.outer_collision_sphere), (1.05, 2.05));
         for id in units {
-            assert_eq!(world.units().get(id).unwrap().complex.mCollisionRadius, 1.05);
+            assert_eq!(world.units().get(id).unwrap().complex.collision_radius, 1.05);
         }
     });
 }
@@ -137,8 +138,8 @@ fn scenario_chat_and_cinematic_end_commit_at_their_stream_positions() {
     cursor.play_with_local(&store, rules, header(3), &mut [chat, end, chat], local).unwrap();
     store.inspect(|world| {
         let mgr = world.scenario().manager(manager).unwrap();
-        assert!(mgr.fields.mIsEndingCinematic);
-        assert_eq!(mgr.data.mLastChatText.bytes(), b"last");
+        assert!(mgr.fields.is_ending_cinematic);
+        assert_eq!(mgr.data.last_chat_text.bytes(), b"last");
     });
 }
 
@@ -146,7 +147,7 @@ fn scenario_chat_and_cinematic_end_commit_at_their_stream_positions() {
 fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() {
     const UPGRADES: &[u8] = &[2, 0, 0, 0, 1, 0, 0, 0];
     let store = session();
-    store.update(|world| world.player_mut(player(2)).unwrap().civilization.mAvailablePoints = 8);
+    store.update(|world| world.player_mut(player(2)).unwrap().civilization.available_points = 8);
     let mut cursor = Cursor::default();
     let mut request = frame(EEMessageID::kMessageCivUpgradesRequested);
     request.fields[record_member(request.kind, 1).offset as usize] = 2;
@@ -155,7 +156,7 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
     for name in [Supplement::None, Supplement::Text(b"Proposal")] {
         let local = LocalInputs { fields: &[name], ..Default::default() };
         cursor.play_with_local(&store, RULES, header(1), &mut [request], local).unwrap();
-        store.inspect(|world| assert!(!world.player(player(2)).unwrap().saved.mCivUpgradesPurchased));
+        store.inspect(|world| assert!(!world.player(player(2)).unwrap().saved.civ_upgrades_purchased));
     }
     let approval = Message { kind: EEMessageID::kMessageCivUpgradesPurchased as u8, ..request };
     let grant =
@@ -168,19 +169,19 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
     );
     store.inspect(|world| {
         let p = world.player(player(2)).unwrap();
-        assert!(!p.saved.mCivUpgradesPurchased);
-        assert!(p.civilization.mPurchasedUpgrades.as_slice().is_empty());
+        assert!(!p.saved.civ_upgrades_purchased);
+        assert!(p.civilization.purchased_upgrades.as_slice().is_empty());
     });
     let fields = [grant(42, b"Rome\0tail"), grant(42, b"Duplicate")];
     cursor
         .play_with_local(&store, RULES, header(2), &mut [approval, approval], LocalInputs { fields: &fields, ..local })
         .unwrap();
     store.inspect(|world| {
-        assert!(!world.player(player(1)).unwrap().saved.mCivUpgradesPurchased);
+        assert!(!world.player(player(1)).unwrap().saved.civ_upgrades_purchased);
         let p = world.player(player(2)).unwrap();
-        assert!(p.saved.mCivUpgradesPurchased && p.saved.mCivilizationLocked && p.saved.mCivilizationChosen);
-        assert_eq!(p.civilization.mName.bytes_vec(), b"Rome");
-        assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[2, 1]);
+        assert!(p.saved.civ_upgrades_purchased && p.saved.civilization_locked && p.saved.civilization_chosen);
+        assert_eq!(p.civilization.name.bytes_vec(), b"Rome");
+        assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[2, 1]);
     });
 }
 
@@ -240,14 +241,14 @@ fn restored_batch_runs_the_same_commands_on_an_independent_server() {
     assert!(matches!(context.message_fields[2], Supplement::CollisionMode(-10)));
     let run = |batch: Batch<'_, '_>, turn: Turn<'_>| {
         let store = Rc::new(session());
-        store.update(|world| world.player_mut(player(2)).unwrap().civilization.mAvailablePoints = 8);
+        store.update(|world| world.player_mut(player(2)).unwrap().civilization.available_points = 8);
         let mut server = Server::default();
         assert!(server.step(&store, Some(batch), turn).tick.unwrap().is_none());
         store.inspect(|world| {
             let p = world.player(player(2)).unwrap();
-            assert!(p.saved.mCivUpgradesPurchased && !p.saved.mCivilizationLocked);
-            assert_eq!(p.civilization.mName.bytes_vec(), b"Rome");
-            assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[2, 1]);
+            assert!(p.saved.civ_upgrades_purchased && !p.saved.civilization_locked);
+            assert_eq!(p.civilization.name.bytes_vec(), b"Rome");
+            assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[2, 1]);
         });
         assert_eq!(server.cursor.pending_daylight.len(), 2);
         (server.cursor, store.inspect(|world| world.saved_physics()))
@@ -301,9 +302,9 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
     let store = session();
     let (manager, id, unit) = store.update(|world| {
         let mut target = Box::new(Unit::new(true));
-        target.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        target.unit.mHitPoints = 100;
-        let (id, unit) = world.units_mut().insert_unit(target, false);
+        target.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        target.unit.hit_points = 100;
+        let (id, unit) = world.units_mut().insert(target, false);
         (world.scenario_mut().new_manager(), id, unit)
     });
     let scene =
@@ -315,6 +316,6 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
     for (victory, expected) in [(Some(scene), 100), (None, 93)] {
         cursor.play_with_local(&store, Rules { victory, ..RULES }, header(1), &mut [warning], local).unwrap();
         store.update(|sim_world| ee_sim::units::eu_hit::game::run_take_hit(&store, (unit, None), 7, 0, 0, sim_world));
-        assert_eq!(store.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints), expected);
+        assert_eq!(store.inspect(|world| world.units().get(id).unwrap().unit.hit_points), expected);
     }
 }

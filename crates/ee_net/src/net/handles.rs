@@ -23,7 +23,7 @@ pub enum NetError {
     NotConnected,
     /// A client's input not sent and given back: too many in this second, or one that may not go now.
     Dropped,
-    /// The protocol plug-in's own: a failed connect, send, search or close, a detected game past the last.
+    /// The protocol plug-in's own: a failed connect, send or close.
     Protocol(ProtocolError),
 }
 

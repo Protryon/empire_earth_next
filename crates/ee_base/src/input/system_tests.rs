@@ -99,6 +99,51 @@ fn the_key_names_come_from_the_strings_and_a_missing_one_repeats() {
     assert!(key_names(60000).iter().all(|n| n.is_empty()));
 }
 
+/// The window without the focus: the device drops a click, and `is_suspended` says so.
+#[test]
+fn a_suspended_mouse_drops_a_click_and_says_so() {
+    let _g = test_system();
+    initialize(false, None, 250);
+    let click = |down| handle_event(DeviceEvent::MouseButton { button: 3, down, shift: false });
+    let mouse = mouse().unwrap();
+    for (suspended, seen) in [(false, 1), (true, 0), (false, 1)] {
+        if suspended {
+            mouse.suspend();
+        } else {
+            mouse.resume();
+        }
+        assert_eq!(mouse.is_suspended(), suspended);
+        click(true);
+        mouse.refresh_at(0);
+        assert_eq!(with_mouse(|m| m.button_changes(4).len()), Some(seen), "suspended {suspended}");
+        click(false);
+        mouse.refresh_at(0);
+    }
+    shutdown();
+    assert!(!mouse.is_suspended(), "no mouse");
+}
+
+/// The window loses the focus with a button down: nothing holds it any more, and no click comes of it.
+#[test]
+fn a_held_button_is_let_go_when_the_mouse_is_suspended() {
+    let _g = test_system();
+    initialize(false, None, 250);
+    let mouse = mouse().unwrap();
+    mouse.resume();
+    handle_event(DeviceEvent::MouseButton { button: 3, down: true, shift: false });
+    mouse.refresh_at(0);
+    let right = || with_mouse(|m| (m.value(4), m.unpressed_amount(4), m.button_changes(4).len())).unwrap();
+    assert_eq!(right(), (1, 0, 1));
+    handle_event(DeviceEvent::FocusLost);
+    mouse.suspend();
+    mouse.refresh_at(0);
+    assert_eq!(right(), (0, 0, 0));
+    mouse.resume();
+    mouse.refresh_at(0);
+    assert_eq!(right(), (0, 0, 0));
+    shutdown();
+}
+
 #[test]
 fn headless_input_never_changes_window_capture() {
     let _guard = test_system();

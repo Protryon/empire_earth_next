@@ -213,10 +213,10 @@ pub mod ffi {
         use ee_data::world_constants::EEWorldConstant as W;
         let entry = |row: W| w.data.entry(row as u32);
         let rate = match resource {
-            2 => entry(W::kWorldTradeRateFoodWood).mFloatValue,
-            3 => entry(W::kWorldTradeRateFoodWood).mFloatValue2,
-            4 => entry(W::kWorldTradeRateStoneIron).mFloatValue,
-            6 => entry(W::kWorldTradeRateStoneIron).mFloatValue2,
+            2 => entry(W::kWorldTradeRateFoodWood).float_value,
+            3 => entry(W::kWorldTradeRateFoodWood).float_value2,
+            4 => entry(W::kWorldTradeRateStoneIron).float_value,
+            6 => entry(W::kWorldTradeRateStoneIron).float_value2,
             _ => 1.0,
         };
         let trade = resource
@@ -225,7 +225,7 @@ pub mod ffi {
             .and_then(|idx| {
                 w.player_id_of_addr(player)
                     .and_then(|id| w.player(id))
-                    .and_then(|p| p.saved.mResourceTrade.get(idx).copied())
+                    .and_then(|p| p.saved.resource_trade.get(idx).copied())
             })
             .unwrap_or(0);
         trade_price(rate, trade as i64, buy)

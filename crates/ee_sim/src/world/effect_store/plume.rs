@@ -13,13 +13,13 @@ pub const VELOCITY_PARTICLE: GraphicKind = GraphicKind(0xc);
 pub struct Plume {
     /// `mAge`: 0..1 (saved)
     pub age: f32,
-    /// `mStart`: the puff's position (saved)
+    /// `start`: the puff's position (saved)
     pub start: Ge3DPoint,
     /// `mRotation`: random 0..2 pi (saved)
     pub rotation: f32,
-    /// `mBrightness`: random round param 1 by param 2, clamped to 0..1 (saved)
+    /// `brightness`: random round param 1 by param 2, clamped to 0..1 (saved)
     pub brightness: f32,
-    /// `mVelocity` (kind 0xc only): the line's direction (saved)
+    /// `velocity` (kind 0xc only): the line's direction (saved)
     pub velocity: Ge3DPoint,
 }
 
@@ -29,9 +29,9 @@ pub struct PlumeTick {
     /// `gPhysics->GetTickSeconds()` (the puff) and `GetTickTime()` (the velocity particle)
     pub tick_seconds: f32,
     pub tick_time: f32,
-    /// `gWorld.mWindDirection`
+    /// `gWorld.wind_direction`
     pub wind: Ge3DPoint,
-    /// the graphic effect's `mDuration`, `mIntParam1`, `GetParam3()`, `mFlag1`
+    /// the graphic effect's `duration`, `int_param1`, `GetParam3()`, `flag1`
     pub duration: u32,
     pub int_param1: i32,
     pub param3: f32,

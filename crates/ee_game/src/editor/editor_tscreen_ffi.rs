@@ -61,7 +61,7 @@ impl TriggerHost for Host<'_> {
     fn show_debug_ids(&mut self, sim_world: &ee_sim::World) -> bool {
         crate::editor::editor_world::current_manager(sim_world)
             .and_then(|manager| sim_world.scenario().manager(manager))
-            .is_some_and(|manager| manager.fields.mShowDebugIDs)
+            .is_some_and(|manager| manager.fields.show_debug_ids)
     }
 }
 

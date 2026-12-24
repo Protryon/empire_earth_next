@@ -10,12 +10,13 @@
 //! Determinism (RUST_PLAN 2.1): the original's `f32` sums one step at a time, its truncating casts (`(long)` of the
 //! step and of the gain's rounded values, in range), the step factor 0.1 when the table leaves it 0.
 
+use crate::unit_ids::EEUnitCategory;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 
 pub const EE_UNITS_IMPROVEMENT_REPAIR: i32 = 12;
 
-/// The armour index (`mArmor[k]`) of the armour kinds 2..7: arrow, gun, laser, missile, pierce, shock.
+/// The armour index (`armor[k]`) of the armour kinds 2..7: arrow, gun, laser, missile, pierce, shock.
 const ARMOR_INDEX: [usize; 6] = [1, 3, 4, 5, 2, 0];
 
 /// `kRoundUp` (0x449ad0): added before the gain's float values are truncated
@@ -36,12 +37,12 @@ pub struct EeUnitsImproveClass {
     pub max_velocity: f32,
     pub carry_amount: i32,
     pub transport_capacity: i32,
-    /// the class's `mUpgradesAreaEffect`, `mUpgradesArrowArmor` .. `mUpgradesShockArmor` (by improvement 2..7),
-    /// `mUpgradesRepair`
+    /// the class's `upgrades_area_effect`, `upgrades_arrow_armor` .. `upgrades_shock_armor` (by improvement 2..7),
+    /// `upgrades_repair`
     pub upgrades_area_effect: bool,
     pub upgrades_armor: [bool; 6],
     pub upgrades_repair: bool,
-    /// the class has an improvement table (`mImprovements`), and its entries' step factors
+    /// the class has an improvement table (`improvements`), and its entries' step factors
     pub has_table: bool,
     pub step_factors: [f32; 16],
 }
@@ -268,9 +269,6 @@ pub fn ee_units_improve_cost(improvement: i32) -> i32 {
 // ---- the records in place (round 28): the class's record and the upgrade's (stats.rs) read and written by the
 // C++'s `ChangeLevel`, `GetGainText` and `CanUpgrade` through the calls below; `SetRange` with them
 
-/// `kUnitCategoryBomb`, `kUnitTypeX04RomanLegionnaire` (ee/EEUnitClassIDs.h)
-const CATEGORY_BOMB: u64 = 0xb;
-
 /// A `bool` member's value.
 fn flag(b: &bool) -> bool {
     *b
@@ -281,58 +279,58 @@ fn flag(b: &bool) -> bool {
 #[allow(clippy::unnecessary_cast)] // `long` is i32 on Windows, i64 elsewhere
 pub fn improve_class(c: &EeUnitsUnitClassFields, step_factors: Option<&[f32; 16]>) -> EeUnitsImproveClass {
     EeUnitsImproveClass {
-        area_effect: c.mAreaEffect,
-        attack: c.mAttack as i32,
-        armor: c.mArmor.map(|a| a as i32),
-        flight_time: c.mFlightTime as i32,
-        power: c.mPower as i32,
-        hit_points: c.mHitPoints as i32,
-        leadership: c.mLeadership as i32,
-        range: c.mRange,
-        repair_rate: c.mRepairRate as i32,
-        max_velocity: c.mMaxVelocity,
-        carry_amount: c.mCarryAmount as i32,
-        transport_capacity: c.mTransportCapacity as i32,
-        upgrades_area_effect: flag(&c.mUpgradesAreaEffect),
+        area_effect: c.area_effect,
+        attack: c.attack as i32,
+        armor: c.armor.map(|a| a as i32),
+        flight_time: c.flight_time as i32,
+        power: c.power as i32,
+        hit_points: c.hit_points as i32,
+        leadership: c.leadership as i32,
+        range: c.range,
+        repair_rate: c.repair_rate as i32,
+        max_velocity: c.max_velocity,
+        carry_amount: c.carry_amount as i32,
+        transport_capacity: c.transport_capacity as i32,
+        upgrades_area_effect: flag(&c.upgrades_area_effect),
         // by improvement 2..7: arrow, gun, laser, missile, pierce, shock
         upgrades_armor: [
-            flag(&c.mUpgradesArrowArmor),
-            flag(&c.mUpgradesGunArmor),
-            flag(&c.mUpgradesLaserArmor),
-            flag(&c.mUpgradesMissileArmor),
-            flag(&c.mUpgradesPierceArmor),
-            flag(&c.mUpgradesShockArmor),
+            flag(&c.upgrades_arrow_armor),
+            flag(&c.upgrades_gun_armor),
+            flag(&c.upgrades_laser_armor),
+            flag(&c.upgrades_missile_armor),
+            flag(&c.upgrades_pierce_armor),
+            flag(&c.upgrades_shock_armor),
         ],
-        upgrades_repair: flag(&c.mUpgradesRepair),
+        upgrades_repair: flag(&c.upgrades_repair),
         has_table: step_factors.is_some(),
         step_factors: step_factors.copied().unwrap_or_default(),
     }
 }
 
 /// The upgrade's stats a level change moves ([`EeUnitsImproveStats`], the C++'s old `StatsRecord`); `own` is the
-/// upgrade's own class (`mUnitClass`).
+/// upgrade's own class (`unit_class`).
 #[allow(clippy::unnecessary_cast)] // `long` is i32 on Windows, i64 elsewhere
 pub fn improve_stats(u: &EeUnitsUnitClassUpgradeFields, own: &EeUnitsUnitClassFields) -> EeUnitsImproveStats {
     EeUnitsImproveStats {
-        area_effect: u.mAreaEffect,
-        attack: u.mAttack,
-        armor: u.mArmor,
-        flight_time: u.mFlightTime as i32,
-        power: u.mPower as i32,
-        max_hit_points: u.mMaxHitPoints as i32,
-        leadership: u.mLeadership,
-        range: u.mRange,
-        line_of_sight: u.mLineOfSight,
-        repair_rate: u.mRepairRate as i32,
-        max_velocity: u.mMaxVelocity,
-        carry_amount: u.mCarryAmount as i32,
-        upgrade_has_flight_time: own.mFlightTime > 0,
+        area_effect: u.area_effect,
+        attack: u.attack,
+        armor: u.armor,
+        flight_time: u.flight_time as i32,
+        power: u.power as i32,
+        max_hit_points: u.max_hit_points as i32,
+        leadership: u.leadership,
+        range: u.range,
+        line_of_sight: u.line_of_sight,
+        repair_rate: u.repair_rate as i32,
+        max_velocity: u.max_velocity,
+        carry_amount: u.carry_amount as i32,
+        upgrade_has_flight_time: own.flight_time > 0,
     }
 }
 
 /// `EEUnitClassUpgrade::SetRange`: the range and the projectile's launch speed to reach it at 45 degrees (a bomb:
 /// its top speed; a Roman Legionnaire aims for its heal range; no projectile: 0). `own` is the upgrade's class,
-/// `projectile` its `mProjectileClass`.
+/// `projectile` its `projectile_class`.
 pub fn set_range(
     u: &mut EeUnitsUnitClassUpgradeFields,
     own: &EeUnitsUnitClassFields,
@@ -341,12 +339,12 @@ pub fn set_range(
 ) {
     // the original's 0.78539819f
     let cosine = ee_base::math::um::um_cos(std::f32::consts::FRAC_PI_4);
-    u.mRange = value;
-    u.mLaunchSpeed = match projectile {
-        Some(p) if u64::from(p.mCategory) == CATEGORY_BOMB => p.mMaxVelocity,
+    u.range = value;
+    u.launch_speed = match projectile {
+        Some(p) if p.category == EEUnitCategory::kUnitCategoryBomb => p.max_velocity,
         Some(p) => {
-            let reach = if own.has_role(ee_data::unit_roles::Role::ActsAtHealRange) { own.mHealRange } else { value };
-            (p.mAcceleration * reach / (cosine * cosine * 2.0f32)).sqrt()
+            let reach = if own.has_role(ee_data::unit_roles::Role::ActsAtHealRange) { own.heal_range } else { value };
+            (p.acceleration * reach / (cosine * cosine * 2.0f32)).sqrt()
         }
         None => 0.0,
     };
@@ -354,7 +352,7 @@ pub fn set_range(
 
 /// `ChangeLevel` over the records: the level and points spent moved, and the stat the change moved written back to
 /// the upgrade (range through [`set_range`] with line of sight, speed through `set_max_velocity`), as the C++'s
-/// switch did. `class` is the class the call names, `own` the upgrade's (`mUnitClass`), `projectile` its projectile.
+/// switch did. `class` is the class the call names, `own` the upgrade's (`unit_class`), `projectile` its projectile.
 #[allow(clippy::too_many_arguments)]
 pub fn change_level_records(
     class: &EeUnitsUnitClassFields,
@@ -373,25 +371,25 @@ pub fn change_level_records(
         return;
     }
     match improvement {
-        0 => u.mAreaEffect = s.area_effect,
-        1 => u.mAttack = s.attack,
-        2..=7 => u.mArmor = s.armor,
+        0 => u.area_effect = s.area_effect,
+        1 => u.attack = s.attack,
+        2..=7 => u.armor = s.armor,
         8 => {
             if s.upgrade_has_flight_time {
-                u.mFlightTime = s.flight_time;
+                u.flight_time = s.flight_time;
             } else {
-                u.mPower = s.power;
+                u.power = s.power;
             }
         }
-        9 => u.mMaxHitPoints = s.max_hit_points,
-        10 => u.mLeadership = s.leadership,
+        9 => u.max_hit_points = s.max_hit_points,
+        10 => u.leadership = s.leadership,
         11 => {
             set_range(u, own, projectile, s.range);
-            u.mLineOfSight = s.line_of_sight;
+            u.line_of_sight = s.line_of_sight;
         }
-        12 => u.mRepairRate = s.repair_rate,
+        12 => u.repair_rate = s.repair_rate,
         14 => crate::units::stats::set_max_velocity(u, own, s.max_velocity),
-        15 => u.mCarryAmount = s.carry_amount,
+        15 => u.carry_amount = s.carry_amount,
         _ => {}
     }
 }
@@ -435,7 +433,7 @@ pub fn ee_units_improvement_name(class: &EeUnitsUnitClassFields, improvement: i3
         IDS_TRANSPORT,
     ];
     let id = if improvement == 8 {
-        if class.mFlightTime > 0 {
+        if class.flight_time > 0 {
             IDS_IMPROVEMENT_FLIGHT_TIME
         } else {
             IDS_IMPROVEMENT_POWER
@@ -464,7 +462,7 @@ pub fn ee_units_improve_change_level_records(
     improvement: i32,
     delta: i32,
 ) {
-    let factors = table.map(|t| t.mFactors.map(|f| f.mOffset));
+    let factors = table.map(|t| t.factors.map(|f| f.offset));
     change_level_records(class, factors.as_ref(), upgrade, own, projectile, levels, total_cost, improvement, delta);
 }
 
@@ -477,7 +475,7 @@ pub fn ee_units_improve_gain_records(
     level: i32,
     improvement: i32,
 ) -> i32 {
-    let factors = table.map(|t| t.mFactors.map(|f| f.mOffset));
+    let factors = table.map(|t| t.factors.map(|f| f.offset));
     let c = improve_class(class, factors.as_ref());
     let s = improve_stats(upgrade, class);
     gain(&c, &s, levels, level, improvement)
@@ -581,16 +579,16 @@ mod tests {
 
     fn class_record() -> Box<EeUnitsUnitClassFields> {
         let mut c = Box::<EeUnitsUnitClassFields>::default();
-        c.mAttack = 12;
-        c.mArmor = [3, 4, 5, 6, 7, 8];
-        c.mHitPoints = 100;
-        c.mRange = 6.0;
-        c.mMaxVelocity = 2.0;
-        c.mAcceleration = 4.0;
-        c.mAngularAcceleration = 1.0;
-        c.mMaxAngularVelocity = 1.0;
-        c.mTurretMaxAngularVelocity = 1.0;
-        c.mUpgradesGunArmor = true;
+        c.attack = 12;
+        c.armor = [3, 4, 5, 6, 7, 8];
+        c.hit_points = 100;
+        c.range = 6.0;
+        c.max_velocity = 2.0;
+        c.acceleration = 4.0;
+        c.angular_acceleration = 1.0;
+        c.max_angular_velocity = 1.0;
+        c.turret_max_angular_velocity = 1.0;
+        c.upgrades_gun_armor = true;
         c
     }
 
@@ -614,21 +612,21 @@ mod tests {
         let own = class_record();
         let mut u = EeUnitsUnitClassUpgradeFields::default();
         set_range(&mut u, &own, None, 7.0);
-        assert_eq!((u.mRange, u.mLaunchSpeed), (7.0, 0.0));
+        assert_eq!((u.range, u.launch_speed), (7.0, 0.0));
         let mut p = class_record();
-        p.mAcceleration = 9.8;
+        p.acceleration = 9.8;
         set_range(&mut u, &own, Some(&p), 7.0);
         let cosine = ee_base::math::um::um_cos(std::f32::consts::FRAC_PI_4);
-        assert_eq!(u.mLaunchSpeed, (9.8f32 * 7.0 / (cosine * cosine * 2.0)).sqrt());
+        assert_eq!(u.launch_speed, (9.8f32 * 7.0 / (cosine * cosine * 2.0)).sqrt());
         // the legionnaire aims for its heal range; a bomb falls at its top speed
         let mut legion = class_record();
-        legion.mUnitType = 0x2dc;
-        legion.mHealRange = 3.0;
+        legion.unit_type = 0x2dc;
+        legion.heal_range = 3.0;
         set_range(&mut u, &legion, Some(&p), 7.0);
-        assert_eq!((u.mRange, u.mLaunchSpeed), (7.0, (9.8f32 * 3.0 / (cosine * cosine * 2.0)).sqrt()));
-        p.mCategory = 0xb;
+        assert_eq!((u.range, u.launch_speed), (7.0, (9.8f32 * 3.0 / (cosine * cosine * 2.0)).sqrt()));
+        p.category = EEUnitCategory::kUnitCategoryBomb;
         set_range(&mut u, &own, Some(&p), 7.0);
-        assert_eq!(u.mLaunchSpeed, 2.0);
+        assert_eq!(u.launch_speed, 2.0);
     }
 
     #[test]
@@ -641,20 +639,20 @@ mod tests {
         let mut total = 0;
         // no table: nothing moves, not even the level
         change_level_records(&c, None, &mut u, &c, None, &mut levels, &mut total, 9, 1);
-        assert_eq!((levels[9], u.mMaxHitPoints), (1, 100));
+        assert_eq!((levels[9], u.max_hit_points), (1, 100));
         change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 9, 2);
-        assert_eq!((levels[9], total, u.mMaxHitPoints), (3, 4, 200));
+        assert_eq!((levels[9], total, u.max_hit_points), (3, 4, 200));
         // speed through SetMaxVelocity: the acceleration scaled too
         change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 14, 1);
-        assert_eq!((u.mMaxVelocity, u.mAcceleration), (3.0, 4.0 * 1.5));
+        assert_eq!((u.max_velocity, u.acceleration), (3.0, 4.0 * 1.5));
         // range through SetRange, with line of sight (Init's SetRange is the C++'s)
-        set_range(&mut u, &c, None, c.mRange);
-        let los = u.mLineOfSight;
+        set_range(&mut u, &c, None, c.range);
+        let los = u.line_of_sight;
         change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 11, 1);
-        assert_eq!((u.mRange, u.mLineOfSight, u.mLaunchSpeed), (9.0, los + 3.0, 0.0));
+        assert_eq!((u.range, u.line_of_sight, u.launch_speed), (9.0, los + 3.0, 0.0));
         // an armour: the six written back, one moved
         change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 3, 1);
-        assert_eq!(u.mArmor[3], 6.0 + 3.0);
-        assert_eq!(u.mArmor[0], 3.0);
+        assert_eq!(u.armor[3], 6.0 + 3.0);
+        assert_eq!(u.armor[0], 3.0);
     }
 }

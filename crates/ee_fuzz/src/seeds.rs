@@ -141,20 +141,12 @@ fn wire(packets: &[(u8, &[u8])]) -> Vec<u8> {
 
 pub fn tcp_datagrams() -> Vec<Vec<u8>> {
     // key 0 leaves the bytes as they are
-    let mut query = vec![0u8; 0x43];
-    query[1] = 0x15;
-    query[2..6].copy_from_slice(b"game");
-    let mut announcement = vec![0u8; 0x88];
-    announcement[1] = 0x16;
-    announcement[2..6].copy_from_slice(b"game");
-    announcement[0x43..0x4b].copy_from_slice(b"10.0.0.7");
     let connect = [0, 0x22, 0xff, 1, 5, 6, 7];
     let reconnect = [0, 0x37, 0xff, 1];
     let tick = [0, 0x26, 0xff, 1, 1, 0, 0, 0];
     vec![
-        wire(&[(1, &query), (2, &announcement)]),
         wire(&[(1, &connect), (1, &tick), (2, &reconnect), (3, &tick)]),
-        wire(&[(1, &announcement), (1, &[]), (2, &[9]), (0, &connect)]),
+        wire(&[(1, &[]), (2, &[9]), (0, &connect)]),
         wire(&[(1, &[77; 0x200]), (1, &[3; 0x201])]),
     ]
 }
@@ -528,15 +520,15 @@ pub fn match_archive() -> Vec<Vec<u8>> {
     seat.next_unit = 77;
     Roster { seats: vec![seat], teams: vec![vec![me]] }.install(&mut world).expect("one seat");
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-    unit.rts.mUnitID = SavedUnitId::from_parts(me, 1).raw();
-    unit.rts.mPlayer = Some(me);
-    unit.unit.mHitPoints = 50;
-    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.unit_id = SavedUnitId::from_parts(me, 1).raw();
+    unit.rts.player = Some(me);
+    unit.unit.hit_points = 50;
+    let (_, handle) = world.units_mut().insert(unit, false);
     let player = world.player_mut(me).expect("the seat's player");
-    player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = Some(handle);
-    player.objects.mLastUnit = player.objects.mFirstUnit;
+    player.rts.unit_count = 1;
+    player.objects.first_unit = Some(handle);
+    player.objects.last_unit = player.objects.first_unit;
     player.buckets[1].first = Some(handle);
     player.buckets[1].count = 1;
     world.set_standalone_rate(4, 1.);

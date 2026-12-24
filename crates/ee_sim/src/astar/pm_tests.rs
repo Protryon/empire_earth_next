@@ -425,8 +425,8 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
                     let (id, unit) = {
                         let w = &mut *sim_world;
                         let mut unit = Box::new(crate::world::Unit::new(true));
-                        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                        w.units_mut().insert_unit(unit, false)
+                        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        w.units_mut().insert(unit, false)
                     };
                     for reset in [true, false] {
                         host.prepare_bounded(MapHandle::from_raw(17), sim_world);
@@ -587,12 +587,12 @@ fn stranded_report_uses_the_controller_installed_after_cancellation() {
     let mut w = crate::World::new();
     let player = crate::ids::PlayerId::new(1).unwrap();
     let mut ai = Box::new(crate::world::Player::new_computer());
-    ai.kind.mKind = EeUnitsPlayerKindTag::Computer;
-    ai.computer_mut().unwrap().fields.mLists = Some(Box::default());
+    ai.kind.kind = EeUnitsPlayerKindTag::Computer;
+    ai.computer_mut().unwrap().fields.lists = Some(Box::default());
     w.set_player(player, ai);
     let mut obj = Box::new(crate::world::Unit::new(true));
-    obj.rts.mUnitID = 56;
-    let (id, unit) = w.units_mut().insert_unit(obj, false);
+    obj.rts.unit_id = 56;
+    let (id, unit) = w.units_mut().insert(obj, false);
     install(&mut w);
     let running = w.path_manager.as_mut().unwrap().reserve().unwrap();
     let mut pending = None;
@@ -605,7 +605,7 @@ fn stranded_report_uses_the_controller_installed_after_cancellation() {
             resume: Some(Resume::AfterStranded(vec![76].into_iter())),
         },
     });
-    w.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(player);
+    w.units_mut().get_mut(id).unwrap().rts.player = Some(player);
     assert!(report.advance(&mut w).is_none());
     assert_eq!(w.units().holders(id), Some(2));
     assert_eq!(w.player(player).unwrap().computer().unwrap().fields.lists().kill, [56]);
@@ -624,14 +624,14 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
     let keys = owner.update(|world| {
         world.install_map(Box::new(crate::world::Map::new(1.)));
         let mut ai = Box::new(crate::world::Player::new_computer());
-        ai.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        ai.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        ai.kind.kind = EeUnitsPlayerKindTag::Computer;
+        ai.computer_mut().unwrap().fields.lists = Some(Box::default());
         let keys = ids.map(|id| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.mPlayer = Some(player);
-            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mUnitID = id;
-            let (key, handle) = world.units_mut().insert_unit(u, false);
+            u.rts.player = Some(player);
+            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.unit_id = id;
+            let (key, handle) = world.units_mut().insert(u, false);
             let bucket = &mut ai.buckets[id as usize & 127];
             bucket.first = Some(handle);
             bucket.count = 1;
@@ -772,8 +772,8 @@ fn movement_map(world: &mut crate::World) -> Option<MapHandle> {
 
 fn movement_grid(world: &mut crate::World, size: usize) -> Option<MapHandle> {
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = size as _;
-    map.rts.mU19561C = 8;
+    map.rts.size = size as _;
+    map.rts.u19561c = 8;
     map.reserve_tiles(size * size);
     map.reset_grid(size * size);
     for x in 0..size {
@@ -879,13 +879,13 @@ fn captured_short_search_in_a_reset_pool_continues_with_a_full_route() {
         install_standalone(world, terrain);
         let class = crate::ids::ClassId::new(1);
         let mut land = crate::world::UnitClass::new();
-        land.fields.mTerrainTypes[0] = true;
+        land.fields.terrain_types[0] = true;
         world.unit_classes_mut().insert(class, land);
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        row.rts.mUnitID = 17;
-        row.unit.mUnitClass = Some(class);
-        let (_, unit) = world.units_mut().insert_unit(row, false);
+        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.unit_id = 17;
+        row.unit.unit_class = Some(class);
+        let (_, unit) = world.units_mut().insert(row, false);
         world.unit_ids.register(17, unit);
         (unit, world.shared.recording.clone())
     });
@@ -944,8 +944,8 @@ fn short_reset_drops_only_the_old_walker_and_preserves_a_nested_bounded_slot() {
         let (map, id, unit, recording) = owner.update(|world| {
             let map = movement_map(world);
             let mut row = Box::new(crate::world::Unit::new(true));
-            row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (id, unit) = world.units_mut().insert_unit(row, false);
+            row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (id, unit) = world.units_mut().insert(row, false);
             (map, id, unit, world.shared.recording.clone())
         });
         recording.attach_in(Reset { owner: Arc::downgrade(&cell), tag }, &[]).unwrap();
@@ -976,9 +976,9 @@ fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery()
     let (map, id, unit) = owner.update(|world| {
         let map = movement_map(world);
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        row.complex.mIsPathDone = false;
-        let (id, unit) = world.units_mut().insert_unit(row, false);
+        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.complex.is_path_done = false;
+        let (id, unit) = world.units_mut().insert(row, false);
         (map, id, unit)
     });
     let request = ShortPath { unit: Some(unit), spec: TileSpec { map, kind: 1 }, tiles: [(1, 3), (6, 3)], queued: 0 };
@@ -991,7 +991,7 @@ fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery()
         .is_some());
     owner.inspect(|world| {
         assert_eq!(world.units().holders(id), Some(1));
-        assert!(world.units().get(id).unwrap().complex.mIsPathDone);
+        assert!(world.units().get(id).unwrap().complex.is_path_done);
     });
 }
 
@@ -1582,8 +1582,8 @@ fn dump_lines() {
     m.pending.push(Pending { unit: 9, x: 3, y: 4 });
     let mut world = crate::World::new();
     let mut live = Box::new(crate::world::Unit::new(true));
-    live.rts.mUnitID = 7;
-    let (_, handle) = world.units_mut().insert_unit(live, false);
+    live.rts.unit_id = 7;
+    let (_, handle) = world.units_mut().insert(live, false);
     world.unit_ids.register(7, handle);
     let mut search = crate::astar::path_search::PathSearch::new(false, 1, None);
     search.m.steps = 2;
@@ -1625,8 +1625,8 @@ fn search_snapshot_keeps_queue_order_and_reserves_only_until_output_returns() {
     let snapshot = owner.update(|world| {
         for id in [17, 3, 6] {
             let mut row = Box::new(crate::world::Unit::new(true));
-            row.rts.mUnitID = id;
-            let (_, unit) = world.units_mut().insert_unit(row, false);
+            row.rts.unit_id = id;
+            let (_, unit) = world.units_mut().insert(row, false);
             world.unit_ids.register(id, unit);
             let machine = crate::astar::path_search::PathSearch::new(id == 3, if id == 3 { 4 } else { 1 }, None);
             let path = world.tile_searches.insert(machine);
@@ -1893,8 +1893,8 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     }
     let handle = other.update(|w| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 42;
-        w.units_mut().insert_unit(unit, false).1
+        unit.rts.unit_id = 42;
+        w.units_mut().insert(unit, false).1
     });
     other.update(|sim_world| restore_pending(other, Some(handle), (8, 9), sim_world));
     let run_fixups = |_sim_world: &mut crate::World| {
@@ -2040,9 +2040,9 @@ fn unit_admission_charges_the_walker_only_after_pending_outputs() {
     let mut world = crate::World::new();
     let mut manager = PathManager::default();
     let mut walker = Box::new(crate::world::Unit::new(true));
-    walker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    walker.rts.mUnitID = 7;
-    let (id, unit) = world.units_mut().insert_unit(walker, false);
+    walker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    walker.rts.unit_id = 7;
+    let (id, unit) = world.units_mut().insert(walker, false);
     let request = |from| PathCall::RequestUnitPath {
         unit: Some(unit),
         from,
@@ -2056,14 +2056,14 @@ fn unit_admission_charges_the_walker_only_after_pending_outputs() {
     assert!(manager.prepare_call(&mut world, request((-10000, 1))).is_none());
     world.request_replant(7);
     assert!(matches!(manager.prepare_call(&mut world, request((1, 2))), Some(CallPlan::Callbacks(_))));
-    assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 0);
+    assert_eq!(world.units().get(id).unwrap().complex.num_path_requests, 0);
     assert!(world.take_outputs().is_some());
     let Some(CallPlan::Unit { input, pending_remaining: None, .. }) = manager.prepare_call(&mut world, request((1, 2)))
     else {
         panic!("expected a prepared walker")
     };
     assert_eq!((input.unit, input.from, input.raw_to), (Some(unit), (1, 2), (3, 4)));
-    assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 1);
+    assert_eq!(world.units().get(id).unwrap().complex.num_path_requests, 1);
 }
 
 #[test]
@@ -2425,8 +2425,8 @@ fn tile_delivery_publishes_only_after_completing_a_live_failed_search() {
             owner.inspect(|world| {
                 if world.path_manager.as_ref().unwrap().queues().is_some() {
                     let row = world.units().get_by_handle(self.unit).unwrap();
-                    assert!(row.complex.mIsPathDone);
-                    assert!(row.complex.mBoundedPathTiles.is_empty());
+                    assert!(row.complex.is_path_done);
+                    assert!(row.complex.bounded_path_tiles.is_empty());
                 }
             });
         }
@@ -2435,10 +2435,10 @@ fn tile_delivery_publishes_only_after_completing_a_live_failed_search() {
     let owner: &dyn GameWorld = cell.as_ref();
     let unit = owner.update(|world| {
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.mUnitID = 17;
-        row.complex.mIsPathDone = false;
-        row.complex.mBoundedPathTiles.push(Default::default());
-        let (_, handle) = world.units_mut().insert_unit(row, false);
+        row.rts.unit_id = 17;
+        row.complex.is_path_done = false;
+        row.complex.bounded_path_tiles.push(Default::default());
+        let (_, handle) = world.units_mut().insert(row, false);
         world.unit_ids.register(17, handle);
         handle
     });
@@ -2454,12 +2454,12 @@ fn tile_delivery_publishes_only_after_completing_a_live_failed_search() {
                     probe.writes.store(0, Ordering::Relaxed);
                     m.finish_path(host, node, sim_world);
                     assert_eq!(probe.writes.load(Ordering::Relaxed), 0);
-                    assert!(!sim_world.units().get_by_handle(unit).unwrap().complex.mIsPathDone);
+                    assert!(!sim_world.units().get_by_handle(unit).unwrap().complex.is_path_done);
                     m.release_node(host, node, sim_world);
                     let live = m.new_node(host, None, Some(unit), sim_world);
                     m.node_mut(live).path_machine = Some(machine);
                     m.finish_path(host, live, sim_world);
-                    assert!(sim_world.units().get_by_handle(unit).unwrap().complex.mIsPathDone);
+                    assert!(sim_world.units().get_by_handle(unit).unwrap().complex.is_path_done);
                 },
                 sim_world,
             )
@@ -2473,11 +2473,11 @@ fn completion_returns_the_position_before_any_detour_or_snap() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let (id, handle) = owner.update(|world| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mTileX = 17;
-        unit.rts.mTileY = 21;
-        unit.complex.mIsPathDone = false;
-        unit.complex.mBoundedPathTiles.push(Default::default());
-        world.units_mut().insert_unit(unit, false)
+        unit.rts.tile_x = 17;
+        unit.rts.tile_y = 21;
+        unit.complex.is_path_done = false;
+        unit.complex.bounded_path_tiles.push(Default::default());
+        world.units_mut().insert(unit, false)
     });
     let mut services = test_services(owner);
     let machine = owner.update(|sim_world| services.prepare_bounded(MapHandle::from_raw(17), sim_world)).unwrap();
@@ -2489,8 +2489,8 @@ fn completion_returns_the_position_before_any_detour_or_snap() {
     assert_eq!(position.tile, (17, 21));
     owner.update(|world| {
         let unit = world.units_mut().remove(id).unwrap().unit;
-        assert!(unit.complex.mIsPathDone);
-        assert!(unit.complex.mBoundedPathTiles.is_empty());
+        assert!(unit.complex.is_path_done);
+        assert!(unit.complex.bounded_path_tiles.is_empty());
     });
     assert!(owner.update(|sim_world| services.tile_result(machine, TileWalker::Held(17), sim_world)).is_none());
     owner.update(|sim_world| services.free_bounded(sim_world));
@@ -2576,7 +2576,7 @@ fn final_machine_release_exposes_no_spare_and_reclaims_only_the_original_pool() 
         let owner: &dyn GameWorld = cell.as_ref();
         let probe = Probe { cell: cell.clone(), armed: AtomicBool::new(false), action };
         let (id, unit) =
-            owner.update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
+            owner.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
         let result = (&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
             with_manager(
                 &probe,
@@ -2659,8 +2659,8 @@ fn pool_destructor_observes_its_request_and_cannot_retire_reused_nodes() {
         let request = request::new(owner, 7, 1, [1, 2], [3, 4], &[false; 17]);
         let (id, unit) = owner.update(|world| {
             let mut row = Box::new(crate::world::Unit::new(false));
-            row.rts.mUnitID = 17;
-            let (id, handle) = world.units_mut().insert_unit(row, false);
+            row.rts.unit_id = 17;
+            let (id, handle) = world.units_mut().insert(row, false);
             world.unit_ids.register(17, handle);
             (id, handle)
         });
@@ -2709,8 +2709,8 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
     let owner: &dyn GameWorld = cell.as_ref();
     let (key, unit) = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mUnitID = 17;
-        let (key, handle) = world.units_mut().insert_unit(u, false);
+        u.rts.unit_id = 17;
+        let (key, handle) = world.units_mut().insert(u, false);
         world.unit_ids.register(17, handle);
         (key, handle)
     });
@@ -2795,11 +2795,11 @@ fn waypoint_probes_distinguish_pending_tile_and_automatic_paths() {
     let owner: &dyn GameWorld = cell.as_ref();
     let unit = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mUnitID = 17;
-        world.units_mut().insert_unit(u, false).1
+        u.rts.unit_id = 17;
+        world.units_mut().insert(u, false).1
     });
     let read = |world: &mut crate::World| {
-        let mut step = UnitStep::for_tick(world, unit.raw_u64());
+        let mut step = UnitStep::for_tick(world, unit);
         [WaypointProbe::Empty, WaypointProbe::Advance, WaypointProbe::Last].map(|probe| probe.check(&mut step))
     };
     assert_eq!(owner.update(read), [Some(false), Some(true), Some(true)]);
@@ -2878,8 +2878,8 @@ fn initial_idle_cancellation_keeps_the_capture_and_reserves_the_warning_for_stal
     let owner: &dyn GameWorld = cell.as_ref();
     let (id, unit) = owner.update(|world| {
         let mut new = Box::new(crate::world::Unit::new(true));
-        new.rts.mUnitID = crate::units::store::EE_UNIT_ID_UNLISTED;
-        world.units_mut().insert_unit(new, false)
+        new.rts.unit_id = crate::units::store::EE_UNIT_ID_UNLISTED;
+        world.units_mut().insert(new, false)
     });
     owner
         .update(|sim_world| {
@@ -3076,9 +3076,9 @@ fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits
     let owner: &dyn GameWorld = cell.as_ref();
     let (key, handle) = owner.update(|world| {
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        row.rts.mUnitID = 17;
-        let (key, handle) = world.units_mut().insert_unit(row, false);
+        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.unit_id = 17;
+        let (key, handle) = world.units_mut().insert(row, false);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
         world.unit_ids.register(7, handle);
         assert!(world.unit_ids.unregister(7, handle));
@@ -3134,10 +3134,10 @@ fn empty_waypoint_refresh_and_collision_reset_share_the_queue_edit() {
     let owner: &dyn GameWorld = cell.as_ref();
     let (key, unit) = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mUnitID = 17;
-        u.complex.mCollisionState = 2;
+        u.rts.unit_id = 17;
+        u.complex.collision_state = 2;
         u.waypoints = Some(Box::default());
-        world.units_mut().insert_unit(u, false)
+        world.units_mut().insert(u, false)
     });
     let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
     assert!((&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| waypoint_step(
@@ -3147,7 +3147,7 @@ fn empty_waypoint_refresh_and_collision_reset_share_the_queue_edit() {
         sim_world
     )));
     assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
-    assert_eq!(owner.inspect(|world| world.units().get(key).unwrap().complex.mCollisionState), 0);
+    assert_eq!(owner.inspect(|world| world.units().get(key).unwrap().complex.collision_state), 0);
 
     // A busy manager supplies no answer. The original pending check
     // still needs to finish against the unit that survived the call.
@@ -3171,9 +3171,9 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     let owner: &dyn GameWorld = cell.as_ref();
     let unit = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mUnitID = 17;
+        u.rts.unit_id = 17;
         world.shared.recording.attach(std::io::sink(), &[]).unwrap();
-        world.units_mut().insert_unit(u, false).1
+        world.units_mut().insert(u, false).1
     });
     owner
         .update(|sim_world| {
@@ -3458,9 +3458,9 @@ fn failed_restore_bindings_leave_spares_and_retired_units_untouched() {
     let mut graphs = VecDeque::from([graph]);
     let (key, handle) = owner.update(|world| {
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        row.rts.mUnitID = 17;
-        let (key, handle) = world.units_mut().insert_unit(row, false);
+        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.unit_id = 17;
+        let (key, handle) = world.units_mut().insert(row, false);
         world.unit_ids.register(17, handle);
         assert!(world.unit_ids.unregister(17, handle));
         (key, handle)
@@ -3498,9 +3498,9 @@ fn retired_queues_cannot_acquire_a_walker_in_a_replacement_manager() {
         let mut previous = world.path_manager.take().unwrap();
         install(world);
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        row.rts.mUnitID = 17;
-        let (key, unit) = world.units_mut().insert_unit(row, false);
+        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.unit_id = 17;
+        let (key, unit) = world.units_mut().insert(row, false);
         (previous.manager.take().unwrap(), key, unit)
     });
     owner
@@ -3519,7 +3519,7 @@ fn retired_queues_cannot_acquire_a_walker_in_a_replacement_manager() {
         .unwrap();
     owner.inspect(|world| {
         assert_eq!(world.units().holders(key), Some(1));
-        assert_eq!(world.units().get(key).unwrap().complex.mNumPathRequests, 0);
+        assert_eq!(world.units().get(key).unwrap().complex.num_path_requests, 0);
     });
 }
 
@@ -3531,9 +3531,9 @@ fn a_search_started_before_the_unit_has_an_id_still_belongs_to_it() {
     let owner: &dyn GameWorld = cell.as_ref();
     let (key, handle) = owner.update(|world| {
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        row.rts.mUnitID = EE_PATH_NO_UNIT;
-        world.units_mut().insert_unit(row, false)
+        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.unit_id = EE_PATH_NO_UNIT;
+        world.units_mut().insert(row, false)
     });
     let search = |named: bool| {
         owner
@@ -3579,7 +3579,7 @@ fn a_search_started_before_the_unit_has_an_id_still_belongs_to_it() {
     let n = search(true);
     owner.update(|world| {
         assert_eq!(world.units().holders(key), Some(2));
-        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 7;
+        world.units_mut().get_mut(key).unwrap().rts.unit_id = 7;
         world.unit_ids.register(7, handle);
         world.path_manager.as_mut().unwrap().name_walker(handle, 7);
     });
@@ -3637,8 +3637,8 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
     let mut services = test_services(owner);
     let unit = owner.update(|world| {
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 4;
-        map.rts.mU19561C = 4;
+        map.rts.size = 4;
+        map.rts.u19561c = 4;
         map.reserve_tiles(16);
         map.reset_grid(16);
         for (x, y) in [(1, 2), (2, 3)] {
@@ -3650,14 +3650,14 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
         let waypoint = EeUnitsLocationGoal { location: [2.75, 3.25, 0.], auto_waypoint: true, ..Default::default() };
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileX = 1;
-        unit.rts.mTileY = 2;
-        unit.complex.mGoalState = Some(goal);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.tile_x = 1;
+        unit.rts.tile_y = 2;
+        unit.complex.goal_state = Some(goal);
         let mut path = Box::<EeUnitsWaypoints>::default();
         path.push_back(EeUnitsWaypoint { location: [1., 2., 0.], distance: 1., start_distance: 0. });
         unit.waypoints = Some(path);
-        world.units_mut().insert_unit(unit, false).1
+        world.units_mut().insert(unit, false).1
     });
     assert!(owner
         .update(|sim_world| services.begin_unit_path(
@@ -3668,7 +3668,7 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
         .is_none());
     assert_eq!(owner.update(|sim_world| services.path_position(unit, None, sim_world)).count, 1);
     owner.update(|world| {
-        world.units_mut().get_by_handle_mut(unit).unwrap().rts.mTile = Some(crate::ids::TilePos::new(1, 2));
+        world.units_mut().get_by_handle_mut(unit).unwrap().rts.tile = Some(crate::ids::TilePos::new(1, 2));
     });
     let route = owner
         .update(|sim_world| {
@@ -3678,7 +3678,7 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
     assert_eq!((route.from, route.raw_to), ((1, 2), (2, 3)));
     assert!(matches!(route.search, UnitSearch::Tile(_)));
     assert_eq!(owner.update(|sim_world| services.path_position(unit, None, sim_world)).count, 0);
-    assert_eq!(owner.inspect(|w| w.units().get_by_handle(unit).unwrap().complex.mNumPathRequests), 1);
+    assert_eq!(owner.inspect(|w| w.units().get_by_handle(unit).unwrap().complex.num_path_requests), 1);
 }
 
 #[test]
@@ -3690,8 +3690,8 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let tiles = [(1, 2), (2, 3)];
     assert_eq!(owner.inspect(|world| Endpoints::read(world, None, tiles)), Endpoints { map: None, tiles });
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 4;
-    map.rts.mU19561C = 4;
+    map.rts.size = 4;
+    map.rts.u19561c = 4;
     map.reserve_tiles(16);
     map.reset_grid(16);
     for (x, y) in tiles {
@@ -4117,7 +4117,7 @@ fn offline_region_deadlines_follow_the_admitted_clock_only() {
     let mut staged = crate::World::new();
     for w in [&mut world, &mut staged] {
         w.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: 42_000,
+            game_time: 42_000,
             ..w.saved_physics()
         });
     }
@@ -4127,12 +4127,12 @@ fn offline_region_deadlines_follow_the_admitted_clock_only() {
     manager.set_region_updates(PathClock::read(&world), true, false);
     assert_eq!(manager.next_region_time, 57_000);
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mGameTime: 56_999,
+        game_time: 56_999,
         ..world.saved_physics()
     });
     assert!(Work::first(&manager, PathClock::read(&world).time).is_none());
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mGameTime: 57_000,
+        game_time: 57_000,
         ..world.saved_physics()
     });
     assert!(matches!(Work::first(&manager, PathClock::read(&world).time), Some(Work::Rebuild(57_000))));

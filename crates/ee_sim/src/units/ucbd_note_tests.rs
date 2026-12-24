@@ -138,19 +138,19 @@ fn a_note_belongs_to_one_world_and_takes_its_step() {
         let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |_| {
             second.publish_clock();
             second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mNumTicksDone: 55,
+                num_ticks_done: 55,
                 ..second.saved_physics()
             });
             Note::of(&second, 7).commit(&second);
             first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-                mNumTicksDone: 12,
+                num_ticks_done: 12,
                 ..first.saved_physics()
             });
             pending.commit(&first);
         });
         assert!(nested.is_empty());
         first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mNumTicksDone: 13,
+            num_ticks_done: 13,
             ..first.saved_physics()
         });
         Note::of(&first, 2).commit(&first);
@@ -166,8 +166,8 @@ fn a_note_belongs_to_one_world_and_takes_its_step() {
 fn note_words_read_the_live_path_then_observe_removal() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 17;
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.unit_id = 17;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let mut path = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
     path.push_back(crate::units::waypoints::EeUnitsWaypoint {
         location: [2.0, 3.0, 4.0],
@@ -177,9 +177,9 @@ fn note_words_read_the_live_path_then_observe_removal() {
     unit.waypoints = Some(path);
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut n = on(19);
-    n.u(&world, UnitHandle::from_u64(handle)).s(&world, UnitHandle::from_u64(handle));
+    n.u(&world, Some(handle)).s(&world, Some(handle));
     world.units_mut().remove(id).unwrap();
-    n.u(&world, UnitHandle::from_u64(handle)).u(&world, None);
+    n.u(&world, Some(handle)).u(&world, None);
     assert_eq!(
         n.words(),
         [19, 17, 1, bits(2.0), bits(3.0), bits(4.0), bits(5.0), bits(1.0), 0, 0, 0, u32::MAX, 0, (-2i32) as u32]

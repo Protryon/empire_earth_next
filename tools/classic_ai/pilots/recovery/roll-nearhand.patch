@@ -1,0 +1,12 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -976,5 +976,8 @@
+         local k = 1
+         for _, c in ipairs(cands) do
+-            if not near(c.u.x, c.u.y, tx, ty, cap) then
++            -- Keep an armed enemy in play when a worker is within its
++            -- weapon range plus three tiles, even across the town border.
++            if not near(c.u.x, c.u.y, tx, ty, cap) and ((c.u.attack or 0) <= 0 or
++                #ai.units{category = "citizen", near = {c.u.x, c.u.y, (c.u.range or 0) // 100 + 3}, limit = 1} == 0) then
+                 cands.protected = cands.protected or {}
+                 cands.protected[c.u.id] = true

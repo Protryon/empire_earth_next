@@ -40,7 +40,7 @@ impl PlayerChange<'_> {
     fn is_replacing(self, technology: i32, world: &World) -> bool {
         let class = |unit: i32| world.class(crate::ids::ClassId::new(u16::try_from(unit).ok()?));
         let mut made = world.replaced_units(self.player).iter().filter_map(|r| class(r.new));
-        made.any(|class| class.fields.mTechnology == technology)
+        made.any(|class| class.fields.technology == technology)
     }
 
     /// Hides a technology from the player, with those that need it, or shows it again, with those it needs.
@@ -49,7 +49,7 @@ impl PlayerChange<'_> {
         if shown && self.is_replacing(id, world) {
             return Err("the technology of a unit the player has in place of another, which that one's makes".into());
         }
-        let hidden = |world: &World, node| world.tech().fields(node).mScenEditorObsoleted;
+        let hidden = |world: &World, node| world.tech().fields(node).scen_editor_obsoleted;
         let store = world.tech();
         let nodes = store.node_keys(owned.tree, None).filter_map(|id| Some((id, store.tree_get(owned.tree, id)?)));
         let turned: Vec<_> = nodes.filter(|&(_, node)| hidden(world, node) == shown).collect();
@@ -75,8 +75,8 @@ impl PlayerChange<'_> {
 
     /// Takes the units that a technology makes out of the player's queues.
     fn leave_queues(self, node: TechNodeId, world: &mut World) {
-        let made = world.tech().node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit);
-        let class = made.and_then(|d| world.unit_classes().handle_at(usize::try_from(d.mUnitClass).ok()?));
+        let made = world.tech().node_data(node).map(|d| &d.fields).filter(|d| d.makes_unit);
+        let class = made.and_then(|d| world.unit_classes().handle_at(usize::try_from(d.unit_class).ok()?));
         if class.is_some() {
             let mut game = crate::units::uu_body::game::Game::for_owner(self.owner);
             crate::units::uu_body::replace_queued_technology(&mut game, Some(self.player), class, NO_TECHNOLOGY, world);
@@ -90,14 +90,14 @@ impl PlayerChange<'_> {
         }
         let owned = self.technology(id, world)?;
         let (fields, data) = (world.tech().fields(owned.node), world.tech().node_data(owned.node));
-        if fields.mIsResearched {
+        if fields.is_researched {
             return Ok(());
         }
         let refused = if data
-            .is_some_and(|d| d.fields.mMakesUnit || d.fields.kind() == Some(EETechKind::kTechKindRepeatable))
+            .is_some_and(|d| d.fields.makes_unit || d.fields.kind() == Some(EETechKind::kTechKindRepeatable))
         {
             Some("a unit's technology is built, not researched (the event age_gate makes one available before its age)")
-        } else if fields.mScenEditorObsoleted {
+        } else if fields.scen_editor_obsoleted {
             Some("the technology is hidden (player:show_tech shows it)")
         } else {
             world.tech().is_obsolete(owned.node).then_some("the technology is obsolete")
@@ -108,21 +108,21 @@ impl PlayerChange<'_> {
         let tree = self.tree(owned, world);
         tree.walk_in(self.owner).make_available(owned.node, world);
         tree.walk_in(self.owner).research(id, None, world);
-        let done = world.tech().fields(owned.node).mIsResearched;
+        let done = world.tech().fields(owned.node).is_researched;
         done.then_some(()).ok_or_else(|| "the game did not research it".into())
     }
 
     fn research_epoch(self, epoch: i32, world: &mut World) -> Result<(), String> {
         let tree = active_tree(world, self.player).ok_or("the player has no technologies")?;
         let fields = world.tech().tree_fields(tree);
-        if epoch > fields.mEndEpoch {
+        if epoch > fields.end_epoch {
             return Err("the epoch is past the game's last".into());
         }
-        for next in fields.mCurrentEpoch + 1..=epoch {
+        for next in fields.current_epoch + 1..=epoch {
             let Some(node) = world.tech().tree_fields(tree).epoch(next.into()) else { break };
-            world.tech_mut().fields_mut(node).mIsAvailable = true;
+            world.tech_mut().fields_mut(node).is_available = true;
             BoundTree::live(&world.shared, tree).walk_in(self.owner).research(next, None, world);
-            if world.tech().tree_fields(tree).mCurrentEpoch != next {
+            if world.tech().tree_fields(tree).current_epoch != next {
                 return Err("the game did not research an epoch on the way".into());
             }
         }
@@ -133,7 +133,7 @@ impl PlayerChange<'_> {
     pub fn spend(self, amounts: [i32; 5], world: &mut World) -> bool {
         const FOOD: usize = 2;
         let Some(player) = world.player_by_handle(self.player) else { return false };
-        let stock = &player.saved.mResourceCaps;
+        let stock = &player.saved.resource_caps;
         if amounts.iter().enumerate().any(|(i, &amount)| stock.get(FOOD + i).is_none_or(|&has| has < amount)) {
             return false;
         }

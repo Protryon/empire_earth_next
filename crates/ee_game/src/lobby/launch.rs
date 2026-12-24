@@ -12,8 +12,8 @@
 //! (`Options::file_name`). The host picks the file in the staging room (`game_files`: the list, and a saved game's
 //! seats as the original's `EELobbySetupSavedGame` set them, so room slot `i` is the saved game's player `i`).
 //!
-//! port: a computer slot's AI and own difficulty go to its game player (`mEngine`, `mComputerDifficulty`), and the
-//! room's Lock Difficulty to the game's options (`mLockDifficulty`).
+//! port: a computer slot's AI and own difficulty go to its game player (`engine`, `computer_difficulty`), and the
+//! room's Lock Difficulty to the game's options (`lock_difficulty`).
 //!
 //! Not carried, as the game has nowhere to put them:
 //! - civilizations: a game player record (`EEGameOptionsPlayer`) has no civilization; the game's own civilization
@@ -296,7 +296,7 @@ pub(crate) mod session {
 
     /// The default network adapter for the session's sockets.
     fn default_adapter() {
-        gobj::with_settings_mut(|settings| settings.mNetworkAdapter = 0);
+        gobj::with_settings_mut(|settings| settings.network_adapter = 0);
     }
 
     /// Any network object deleted (a new one is made for the session).
@@ -309,10 +309,8 @@ pub(crate) mod session {
         }
     }
 
-    /// The lobby options written from the defaults, multiplayer, no cheats: `fill` runs under the write lock.
+    /// The lobby options written from the defaults, multiplayer, no cheats, then what `fill` adds.
     fn write_options(fill: impl FnOnce(), sim_world: &ee_sim::World) {
-        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
-        lock.write_lock();
         let defaults = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
         crate::gamecpp::options::assign(
             crate::gamecpp::records::user_interface().owner,
@@ -321,18 +319,17 @@ pub(crate) mod session {
             sim_world,
         );
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |options| {
-            options.mIsMultiplayer = true;
-            options.mCheatCodes = false;
+            options.is_multiplayer = true;
+            options.cheat_codes = false;
         });
         fill();
-        lock.write_unlock();
     }
 
     fn fill_options(o: &Options, sim_world: &ee_sim::World) {
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |options| {
-            options.mLoadType = o.load_type;
+            options.load_type = o.load_type;
             if let Some(size) = o.map_size {
-                options.mMapSize = size;
+                options.map_size = size;
             }
         });
         // a game file's name is the map type, else a random map generator's
@@ -345,22 +342,22 @@ pub(crate) mod session {
             }
         }
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |options| {
-            options.mResources = o.resources;
-            options.mEpochStart = o.epoch_start;
-            options.mEpochEnd = o.epoch_end;
-            options.mVariant = o.variant;
-            options.mDifficulty = o.difficulty;
+            options.resources = o.resources;
+            options.epoch_start = o.epoch_start;
+            options.epoch_end = o.epoch_end;
+            options.variant = o.variant;
+            options.difficulty = o.difficulty;
             if let Some(speed) = o.speed {
-                options.mGameSpeed = speed;
+                options.game_speed = speed;
             }
-            options.mUnitLimit = o.unit_limit;
-            options.mWondersForVictory = o.wonders;
-            options.mRevealMap = o.reveal_map;
-            options.mAllowCustomCivs = o.custom_civs;
-            options.mLockTeams = o.lock_teams;
-            options.mLockSpeed = o.lock_speed;
-            options.mVictory = o.victory;
-            options.mLockDifficulty = o.lock_difficulty;
+            options.unit_limit = o.unit_limit;
+            options.wonders_for_victory = o.wonders;
+            options.reveal_map = o.reveal_map;
+            options.allow_custom_civs = o.custom_civs;
+            options.lock_teams = o.lock_teams;
+            options.lock_speed = o.lock_speed;
+            options.victory = o.victory;
+            options.lock_difficulty = o.lock_difficulty;
         });
     }
 
@@ -373,50 +370,33 @@ pub(crate) mod session {
                 *fields = crate::app::game_options::player_default();
                 fields.set_kind(player.kind);
                 if player.kind != PlayerKind::Closed {
-                    fields.mIsReady = false;
-                    fields.mB36 = false;
+                    fields.is_ready = false;
+                    fields.b36 = false;
                     if let Some(color) = player.color {
-                        fields.mColor = color;
+                        fields.color = color;
                     }
                     if let Some(team) = player.team {
-                        fields.mTeam = team;
-                        fields.mStartingCitizens = citizens;
+                        fields.team = team;
+                        fields.starting_citizens = citizens;
                     }
                 }
                 if player.kind == PlayerKind::Computer {
-                    fields.mEngine = player.engine;
-                    fields.mComputerDifficulty = player.computer_difficulty;
+                    fields.engine = player.engine;
+                    fields.computer_difficulty = player.computer_difficulty;
                 }
-                fields.mSlot = index as u32;
-                fields.mIsLocal = player.is_local;
+                fields.slot = index as u32;
+                fields.is_local = player.is_local;
                 if file {
-                    fields.mLoadedType = player.kind as i32;
+                    fields.loaded_type = player.kind as i32;
                 }
             });
             crate::gamecpp::wstr::assign(gobj::opt_player_name(slot), player.name.as_bytes());
         }
     }
 
-    /// A connection request (`kMessageConnectionRequest`) from `name`; the request owns one message reference
-    /// until the network takes it.
-    struct Request(usize);
-
-    impl Request {
-        fn new(name: &str) -> Self {
-            Self(crate::gamecpp::server_direct::connection_request(false, name.as_bytes()))
-        }
-
-        fn into_message(mut self) -> usize {
-            std::mem::take(&mut self.0)
-        }
-    }
-
-    impl Drop for Request {
-        fn drop(&mut self) {
-            if self.0 != 0 {
-                crate::lle::nemsg::release(self.0);
-            }
-        }
+    /// A connection request (`kMessageConnectionRequest`) from `name`.
+    fn request(name: &str) -> crate::lle::nemsg::NetMessage {
+        crate::gamecpp::server_direct::connection_request(false, name.as_bytes())
     }
 
     /// The host's game: the server (over the relay, or listening on the LAN game ports), the options and players
@@ -435,8 +415,8 @@ pub(crate) mod session {
         set_player_name(&plan.name);
         default_adapter();
         delete_communications();
-        let network = ee_net::net::ffi_server::NetworkGame { announce: false, adapter: 0 };
-        crate::gamecpp::session_objs::server_new(b"TestGame", Some(network), 0, 0, world_cell);
+        let network = ee_net::net::ffi_server::NetworkGame { adapter: 0 };
+        crate::gamecpp::session_objs::server_new(Some(network), 0, 0, world_cell);
         write_options(
             || {
                 fill_options(&plan.options, sim_world);
@@ -452,7 +432,7 @@ pub(crate) mod session {
             delete_communications();
             return false;
         }
-        net.local_input(Request::new(&plan.name).into_message(), 0xff).ok();
+        net.local_input(request(&plan.name), 0xff).ok();
         if let Some(peers) = held {
             peers.admit();
         }
@@ -479,28 +459,24 @@ pub(crate) mod session {
         client.set_max_num_connection_trys(requests).ok();
         write_options(|| {}, sim_world);
         shell::set_join_load(JoinLoad::Connecting);
-        if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {
+        if client.connect(address.as_bytes()).is_err() {
             return false;
         }
-        let request = Request::new(&plan.name);
-        client.send_start_connect_message(request.0).ok();
+        let request = request(&plan.name);
+        client.send_start_connect_message(request.clone()).ok();
         let net = crate::gamecpp::net::global();
         if net.is_client() {
-            net.local_input(request.into_message(), 0xff).ok();
+            net.local_input(request, 0xff).ok();
         }
         true
     }
 
     /// The host's wait: every human player and observer connected (the server marks a seated player ready).
     pub(crate) fn all_connected(sim_world: &ee_sim::World) -> bool {
-        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
-        lock.read_lock();
-        let all = (0..super::GAME_PLAYERS as u32).all(|index| {
+        (0..super::GAME_PLAYERS as u32).all(|index| {
             let player = options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index));
-            !matches!(player.mType, 1 | 2) || player.mIsReady
-        });
-        lock.read_unlock();
-        all
+            !matches!(player.kind, 1 | 2) || player.is_ready
+        })
     }
 
     /// Discards the session (a failed launch).
@@ -511,8 +487,6 @@ pub(crate) mod session {
     /// The host's start (`EELobbyStartHostedGame`): the server closed to new players and loading, the humans
     /// counted, the start-loading message sent with a fresh random seed, the options kept as the last game's.
     pub(crate) fn start_hosted_game(sim_world: &ee_sim::World) {
-        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
-        lock.read_lock();
         let net = crate::gamecpp::net::global();
         if let Some(server) = &net.server {
             server.allow_new_players(false).ok();
@@ -521,7 +495,7 @@ pub(crate) mod session {
         crate::editor::es_direct::server_set_load_responses(false);
         let humans = (0..super::GAME_PLAYERS as u32)
             .filter(|&index| {
-                matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index)).mType, 1 | 2)
+                matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index)).kind, 1 | 2)
             })
             .count() as u8;
         net.sv_set(EeNetSvSet::Ping, 0);
@@ -536,6 +510,5 @@ pub(crate) mod session {
         let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
         crate::editor::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
-        lock.read_unlock();
     }
 }

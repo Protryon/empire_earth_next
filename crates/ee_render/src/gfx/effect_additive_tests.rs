@@ -87,6 +87,9 @@ impl Effect3DHost for Host {
         self.calls.push(format!("model {index}"));
         EeGfxModel::NULL
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn facts() -> EeGfxGraphicFacts {

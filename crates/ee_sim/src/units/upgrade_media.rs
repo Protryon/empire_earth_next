@@ -115,7 +115,7 @@ impl GroupCue {
                 // A command consumes its turn even for remote players or missing media.
                 let slot = world.sound_turns.next(selection);
                 let unit = world.units().get_by_handle(unit)?;
-                return world.upgrade(unit.unit.mStats)?.links.sound(slot);
+                return world.upgrade(unit.unit.stats)?.links.sound(slot);
             }
             Self::SavedSelection(unit) => {
                 if !world.executing_local_selection {
@@ -126,7 +126,7 @@ impl GroupCue {
             Self::ScenarioOrder(group) => (Some(*world.groups().get(group)?.units.first()?), false),
         };
         // Missing upgrades in saved groups and scenario orders do not consume a turn.
-        let stats = world.units().get_by_handle(unit)?.unit.mStats;
+        let stats = world.units().get_by_handle(unit)?.unit.stats;
         world.upgrade_sound(stats, selection, -1)
     }
 }
@@ -185,7 +185,7 @@ mod tests {
     fn group_cues_preserve_remote_and_missing_upgrade_turns() {
         use crate::world::{Group, Unit, UnitClassUpgrade};
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let group = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
         assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), None);
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(None));
@@ -194,7 +194,7 @@ mod tests {
         links.set_media(MediaLink::Sound(SoundSlot::AcknowledgeFirst, sound(101)));
         links.set_media(MediaLink::Sound(SoundSlot::AcknowledgeSecond, sound(102)));
         links.set_media(MediaLink::Sound(SoundSlot::SelectionFirst, sound(103)));
-        world.units_mut().get_mut(id).unwrap().unit.mStats = Some(upgrade);
+        world.units_mut().get_mut(id).unwrap().unit.stats = Some(upgrade);
         assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(sound(101)));
         let remote = LocalCue {
             source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Acknowledgement },

@@ -69,12 +69,39 @@ pub fn pump() {
 /// Run on the UI thread at the end of each pump: the lobby services' lines for the fixture's thread, which has no way
 /// to the services themselves. They are written while the lobby is hidden for its launched game too.
 #[cfg(not(test))]
-pub fn publish_services() {
+pub fn publish_services(sim_world: &ee_sim::World) {
     if !super::poll::is_on() {
         return;
     }
-    let lines = crate::iced_ui::lobbynet_line() + &crate::iced_ui::lannet_line();
+    let lines = crate::iced_ui::lobbynet_line() + &crate::iced_ui::lannet_line() + &seats(sim_world);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).services = lines;
+}
+
+/// The seats of the game's own network session, as this end has them: the host while it waits for its players, a client
+/// from its connection on. Empty without a session.
+#[cfg(not(test))]
+fn seats(sim_world: &ee_sim::World) -> String {
+    use crate::gamecpp::{global_objects as gobj, records, wstr};
+    let net = crate::gamecpp::net::global();
+    if !net.is_server() && !net.is_client() {
+        return String::new();
+    }
+    let options = records::lobby_options_ptr(&sim_world.shared);
+    let seats = (0..8).map(|index| {
+        let player = gobj::options_player(gobj::opt_slot(options, index));
+        (player.kind, player.is_ready, wstr::bytes(gobj::opt_slot_name(options, index)))
+    });
+    seats_line(net.is_server(), net.sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState), seats)
+}
+
+/// `seats server <0/1> state <n>`, then for each seat its kind, whether its player is connected, and the name.
+fn seats_line(server: bool, state: u32, seats: impl Iterator<Item = (u32, bool, Vec<u8>)>) -> String {
+    let mut line = format!("seats server {} state {state}", u8::from(server));
+    for (kind, ready, name) in seats {
+        let name = String::from_utf8_lossy(&name);
+        line.push_str(&format!(" {kind}:{}:{}", u8::from(ready), lobby_gui_text(name.encode_utf16())));
+    }
+    line + "\n"
 }
 
 /// The lobby services' lines of the last pump.
@@ -155,6 +182,12 @@ mod tests {
         assert_eq!(text("Join Game"), "Join_Game");
         assert_eq!(text("a|b\u{e9}"), "a_b_");
         assert_eq!(text(&"x".repeat(70)).len(), 60);
+    }
+
+    #[test]
+    fn the_seats_are_one_line() {
+        let seats = [(1, true, b"Ann B".to_vec()), (0, false, Vec::new())];
+        assert_eq!(seats_line(true, 0, seats.into_iter()), "seats server 1 state 0 1:1:Ann_B 0:0:-\n");
     }
 
     #[test]

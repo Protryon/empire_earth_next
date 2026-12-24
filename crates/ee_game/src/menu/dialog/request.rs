@@ -8,10 +8,9 @@ use crate::lobby::lobby_form::LobbyPlayer;
 use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::main_game_options::OptionsEvent;
 
-/// A pending save owns its initial reference. Messages and editor actions have
-/// distinct owners, each responsible for releasing its own payload.
+/// A save that waits for the player's answer.
 pub(crate) enum PendingSave {
-    Message(ee_net::net::server::OwnedMessage),
+    Message(crate::lle::nemsg::NetMessage),
     Action(crate::gamecpp::game_actions_cpp_host::GameAction),
 }
 
@@ -196,14 +195,9 @@ mod tests {
     fn overwrite_owns_each_save_until_rejected_or_delivered() {
         use crate::editor::editor_actions::{PaintRef, SePaintKind};
         use crate::gamecpp::game_actions_cpp_host::GameAction;
-        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
-        static MESSAGES: AtomicUsize = AtomicUsize::new(0);
         let message = || {
-            PendingSave::Message(ee_net::net::server::OwnedMessage::new(7, |p| {
-                assert_eq!(p, 7);
-                MESSAGES.fetch_add(1, SeqCst);
-            }))
+            let message = crate::lle::nemsg::make_fixed(0x39, &[]);
+            (message.watch(), PendingSave::Message(message))
         };
         let action = || {
             // held by the action, so it shows when the action is gone
@@ -213,26 +207,27 @@ mod tests {
         };
         let ask = |save| Request::new(Vec::new(), [Some(Answer::Save(save)), None]);
         let [yes, no] = [CTL_OK, CTL_NO].map(|button| Display::Question.reply(Some(button)));
-        drop(message());
         let (rejected, pending) = action();
-        assert_eq!(MESSAGES.load(SeqCst), 1);
         assert!(ask(pending).finish(no, || unreachable!()).is_none());
         assert_eq!(rejected.holders(), 1);
-        assert!(ask(message()).finish(Display::Question.reply(None), || unreachable!()).is_none());
-        assert_eq!(MESSAGES.load(SeqCst), 2);
+        let (held, pending) = message();
+        assert!(held());
+        assert!(ask(pending).finish(Display::Question.reply(None), || unreachable!()).is_none());
+        assert!(!held());
         let (dismissed, pending) = action();
         drop(ask(pending));
         assert_eq!(dismissed.holders(), 1);
-        let first = ask(message());
+        let (held, pending) = message();
+        let first = ask(pending);
         let (accepted, pending) = action();
         let second = ask(pending);
         let Some(Answer::Save(PendingSave::Message(m))) = first.finish(yes, || unreachable!()) else { panic!() };
         let Some(Answer::Save(PendingSave::Action(a))) = second.finish(yes, || unreachable!()) else { panic!() };
-        assert_eq!(a.mPaint.as_ref(), Some(&accepted));
-        assert_eq!(MESSAGES.load(SeqCst), 2);
+        assert_eq!(a.paint.as_ref(), Some(&accepted));
+        assert!(held());
         assert_eq!(accepted.holders(), 2);
         drop((m, a));
-        assert_eq!(MESSAGES.load(SeqCst), 3);
+        assert!(!held());
         assert_eq!(accepted.holders(), 1);
     }
 

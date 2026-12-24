@@ -264,7 +264,7 @@ impl<'a, 'data> Execution<'a, 'data> {
             None
         } else {
             let Some(sender) = command_sender(world, slot) else { return Ok(None) };
-            let id = usize::from(sender.rts.mPlayerID as u8);
+            let id = usize::from(sender.rts.player_id as u8);
             if id >= SEATS {
                 return Err(Error::InvalidPlayer { index, slot });
             }
@@ -473,7 +473,7 @@ impl OrderRoute {
                 }
             }
         };
-        Some((Some(player.handle()), player.objects.mActiveGroup))
+        Some((Some(player.handle()), player.objects.active_group))
     }
 }
 
@@ -511,7 +511,7 @@ fn apply_local(
             };
             let Supplement::Chat(text) = extra else { return false };
             let Some(manager) = world.scenario_mut().manager_mut(manager) else { return false };
-            manager.data.mLastChatText.assign_bytes(ee_base::ustring::until_nul(text));
+            manager.data.last_chat_text.assign_bytes(ee_base::ustring::until_nul(text));
         }
         _ => unreachable!(),
     }
@@ -532,7 +532,7 @@ fn apply_player(
                 return Ok(None);
             };
             let order = crate::netmsg::execute::tribute_order(&amounts, false);
-            PlayerOrder::Tribute { message: 0, from: Some(sender), to, amounts, order }
+            PlayerOrder::Tribute { from: Some(sender), to, amounts, order }
         }
         t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
         t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },

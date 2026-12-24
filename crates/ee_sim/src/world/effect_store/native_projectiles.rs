@@ -215,7 +215,7 @@ fn admission(
             let duration = world
                 .shared
                 .graphic_effects
-                .read(graphic, |row| row.fields.mDuration)
+                .read(graphic, |row| row.fields.duration)
                 .ok_or("missing native particle definition")?;
             binding.attachment = Some(Attachment::Particle { age, last_time, duration });
         }
@@ -258,7 +258,7 @@ fn admission(
     }
     let table = &world.shared.graphic_effects;
     let (detail, linked) = table
-        .read(graphic, |row| (row.fields.mDetailLevel as u32, row.linked_id(0)))
+        .read(graphic, |row| (row.fields.detail_level as u32, row.linked_id(0)))
         .ok_or("missing native effect definition")?;
     if !kind.is_area_icon() && detail > table.detail() {
         return Ok(None);

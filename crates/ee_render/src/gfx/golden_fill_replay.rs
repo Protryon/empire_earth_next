@@ -6,6 +6,7 @@
 //! debug label.
 #![allow(clippy::too_many_lines)]
 
+use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -41,7 +42,7 @@ pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 
 #[derive(Clone, Default)]
 struct KClass {
-    category: u32,
+    category: EEUnitCategory,
     tile: i32,
     family: u32,
     kind: u32,
@@ -183,7 +184,7 @@ fn parse() -> Golden {
         } else if head.starts_with('K') {
             let f = t[10].as_bytes();
             g.classes.push(KClass {
-                category: t[1].parse().unwrap(),
+                category: EEUnitCategory::from_id(t[1].parse().unwrap()).unwrap(),
                 tile: t[2].parse().unwrap(),
                 family: t[3].parse().unwrap(),
                 kind: t[4].parse().unwrap(),
@@ -372,42 +373,42 @@ fn build(g: &Golden, f: &KFrame) -> World {
     };
     for (i, k) in g.classes.iter().enumerate() {
         let mut c = FClass::new();
-        c.fields.mCategory = k.category;
-        c.fields.mTileSize = k.tile;
-        c.fields.mFamily = k.family;
-        c.fields.mUnitType = k.kind;
-        c.fields.mSelectionSize = k.selection;
-        c.fields.mScale = k.scale;
-        c.fields.mShadowScale = k.shadow;
-        c.fields.mL170 = k.l170;
-        c.fields.mIsTree = k.tree;
-        c.fields.mIsFlare = k.flare;
-        c.fields.mIsObstacle = k.obstacle;
-        c.fields.mFacesCamera = k.faces;
-        c.fields.mIsLandBuildingClass = k.land;
+        c.fields.category = k.category;
+        c.fields.tile_size = k.tile;
+        c.fields.family = k.family;
+        c.fields.unit_type = k.kind;
+        c.fields.selection_size = k.selection;
+        c.fields.scale = k.scale;
+        c.fields.shadow_scale = k.shadow;
+        c.fields.l170 = k.l170;
+        c.fields.is_tree = k.tree;
+        c.fields.is_flare = k.flare;
+        c.fields.is_obstacle = k.obstacle;
+        c.fields.faces_camera = k.faces;
+        c.fields.is_land_building_class = k.land;
         let h = w.sim_world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(i as u16), c);
         w.classes.push(h.raw_u64());
     }
     for k in &g.stats {
         let mut s = FStats::new(None);
-        s.fields.mScale = k.scale;
-        s.fields.mRange = k.range;
-        s.fields.mMaxHitPoints = k.max;
-        s.fields.mPower = k.power;
+        s.fields.scale = k.scale;
+        s.fields.range = k.range;
+        s.fields.max_hit_points = k.max;
+        s.fields.power = k.power;
         w.stats.push(w.sim_world.register_upgrade(s).raw_u64());
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = Box::new(ee_sim::world::Player::new());
-        p.rts.mPlayerID = i as u32;
-        p.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
-        p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
+        p.rts.player_id = i as u32;
+        p.objects.color = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
+        p.saved.enemies[..4].copy_from_slice(&k.enemies);
         let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
         w.players.push(h);
     }
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
-    map.rts.mSize = 64;
-    map.rts.mU19561C = 4;
+    map.rts.size = 64;
+    map.rts.u19561c = 4;
     map.reserve_tiles(64 * 64);
     map.reset_grid(64 * 64);
     for i in 0..64 * 64 {
@@ -423,48 +424,48 @@ fn build(g: &Golden, f: &KFrame) -> World {
     w.map = Some(w.sim_world.install_map(map));
     for k in &f.units {
         let mut u = Box::new(Unit::new(k.complex.is_some()));
-        u.rts.mUnitID = k.id;
-        u.rts.mTileX = k.tile.0;
-        u.rts.mTileY = k.tile.1;
-        u.rts.mIsEditorSelected = k.editor;
-        u.unit.mResourceType = k.resource.0;
-        u.unit.mResourceAmount = k.resource.1;
-        u.unit.mHitPoints = k.hp;
-        u.hidden_flags.store(k.hidden, std::sync::atomic::Ordering::Relaxed);
-        u.rts.mObjectKind.mValue = 1;
-        u.rts.mTile = w
+        u.rts.unit_id = k.id;
+        u.rts.tile_x = k.tile.0;
+        u.rts.tile_y = k.tile.1;
+        u.rts.is_editor_selected = k.editor;
+        u.unit.resource_type = k.resource.0;
+        u.unit.resource_amount = k.resource.1;
+        u.unit.hit_points = k.hp;
+        u.hidden_flags.set(ee_sim::units::hidden::HiddenFlags::from_bits(k.hidden));
+        u.rts.object_kind.value = 1;
+        u.rts.tile = w
             .sim_world
             .map()
             .and_then(|m| m.tile(k.tile.0 as i64, k.tile.1 as i64))
             .map(|_| ee_sim::ids::TilePos::new(k.tile.0 as u16, k.tile.1 as u16));
-        u.rts.mPlayer = ee_sim::ids::PlayerId::new(k.player as u8);
-        u.unit.mUnitClass = Some(ee_sim::ids::ClassId::new(k.class as u16));
-        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
+        u.rts.player = ee_sim::ids::PlayerId::new(k.player as u8);
+        u.unit.unit_class = Some(ee_sim::ids::ClassId::new(k.class as u16));
+        u.unit.stats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
         if let Some(c) = &k.complex {
-            u.rts.mObjectKind.mValue = 2;
+            u.rts.object_kind.value = 2;
             u.physical_model.location.m = c.transform;
-            u.complex.mIsTinted = c.tinted;
-            u.complex.mIsBuilt = c.built;
-            u.complex.mIsFoundation = c.foundation;
-            u.complex.mOpenFraction = c.open;
-            u.complex.mAnimationFraction = c.fraction;
-            u.complex.mPower = c.power;
-            u.complex.mCurrentResearch = c.research;
-            u.complex.mProductionTime = c.production;
-            u.complex.mNextFrame = c.next_frame;
-            u.complex.mAnimation = c.animation;
+            u.complex.is_tinted = c.tinted;
+            u.complex.is_built = c.built;
+            u.complex.is_foundation = c.foundation;
+            u.complex.open_fraction = c.open;
+            u.complex.animation_fraction = c.fraction;
+            u.complex.power = c.power;
+            u.complex.current_research = c.research;
+            u.complex.production_time = c.production;
+            u.complex.next_frame = c.next_frame;
+            u.complex.animation = c.animation;
             if c.goal >= 0 {
                 let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
-                u.complex.mActiveGoal = Some(goal);
+                u.complex.active_goal = Some(goal);
             }
             if c.command >= 0 {
-                u.complex.mCommand = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));
+                u.complex.command = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));
             }
         }
         w.by_id.insert(k.id, w.unit_ids.len());
         let (uid, handle) = w.sim_world.units_mut().insert(u, true);
         w.unit_ids.push(uid);
-        w.unit_handles.push(handle);
+        w.unit_handles.push(handle.raw_u64());
     }
     // the pointers between units: a complex unit is its own, its parts, its cargo
     let handles: Vec<usize> = w.unit_handles.iter().map(|&h| h as usize).collect();
@@ -476,10 +477,10 @@ fn build(g: &Golden, f: &KFrame) -> World {
             let next_id = if c.next >= 0 { Some(w.unit_ids[w.by_id[&(c.next as u32)]]) } else { None };
             let uid = w.unit_ids[i];
             let u = w.sim_world.units_mut().get_mut(uid).unwrap();
-            u.unit.mComplexUnit = Some(uid);
-            u.complex.mPreviousPart = prev_id;
-            u.complex.mNextPart = next_id;
-            u.complex.mCargo = cargo_ids;
+            u.unit.complex_unit = Some(uid);
+            u.complex.previous_part = prev_id;
+            u.complex.next_part = next_id;
+            u.complex.cargo = cargo_ids;
         }
     }
     for ((x, y), _, ids) in &f.tiles {
@@ -492,8 +493,8 @@ fn build(g: &Golden, f: &KFrame) -> World {
     let current = w.sim_world.player_mut(ee_sim::ids::PlayerId::new(f.current as u8).unwrap()).unwrap();
     let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
     let selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
-    current.objects.mViewedUnit = ee_sim::ids::UnitHandle::from_raw(viewed);
-    current.objects.mSelectedViewedUnit = ee_sim::ids::UnitHandle::from_raw(selected_viewed);
+    current.objects.viewed_unit = ee_sim::ids::UnitHandle::from_raw(viewed);
+    current.objects.selected_viewed_unit = ee_sim::ids::UnitHandle::from_raw(selected_viewed);
     w
 }
 
@@ -654,7 +655,7 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
     (h.scale, h.selection_size, h.shadow_scale, h.ff4, h.ground_z) = (f[0], f[1], f[2], f[3], f[4]);
     (h.opacity, h.health, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[6], f[7], f[8], f[9]);
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
-    h.category = n[0] as i32;
+    h.category = EEUnitCategory::from_id(n[0] as u32).unwrap();
     h.unit_class_index = n[1] as u32;
     h.l118 = n[2] as i32;
     h.command_type = n[3] as i32;
@@ -929,7 +930,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     assert_eq!(effect_views::market_unbuilt(sw, u), class.kind == 0x321 && !c.built && !c.foundation);
                 }
                 // the drawn facts of a unit on its tile
-                let raw_tile = sw.units().get(w.unit_ids[i]).unwrap().rts.mTile;
+                let raw_tile = sw.units().get(w.unit_ids[i]).unwrap().rts.tile;
                 let tile_handle = raw_tile.and_then(|pos| sw.map()?.tile_at_pos(pos)).and_then(|t| t.key());
                 let words =
                     sw.map().unwrap().tile(k.tile.0 as i64, k.tile.1 as i64).unwrap().visibility_word(0).unwrap_or(0);
@@ -947,7 +948,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     (
                         k.resource.0 == 2 && k.resource.1 > 0,
                         k.complex.is_some(),
-                        class.category as i32,
+                        class.category,
                         k.player as i32,
                         class.kind as i32,
                         class.tile as i32

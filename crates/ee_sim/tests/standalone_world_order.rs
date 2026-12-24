@@ -1,13 +1,11 @@
 //! Exercise the production order sections and the first-tick queue without
 //! publishing an RTS header or prepopulating the live unit registry.
-use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
+use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::app::{active::StepList, active_ffi};
-use ee_sim::ids::UnitHandle;
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
     placement,
-    player_save::SaveCtx,
     world_save::{OrderSection, SavedOrder},
 };
 use ee_sim::world::{
@@ -24,41 +22,41 @@ fn session(ids: [u32; 2]) -> WorldStore {
     let mut world = World::new();
     let slot = PlayerId::new(2).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 2;
-    player.rts.mUnitCount = 2;
+    player.rts.player_id = 2;
+    player.rts.unit_count = 2;
     let [(first, a), (last, b)] = ids.map(|id| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = id;
-        unit.rts.mPlayer = Some(slot);
-        unit.rts.mIsValid = true;
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = id;
+        unit.rts.player = Some(slot);
+        unit.rts.is_valid = true;
         unit.tile_node = Some(Default::default());
         let (key, handle) = world.units_mut().insert(unit, false);
         let bucket = &mut player.buckets[id as usize & 127];
-        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+        bucket.first = Some(handle);
         bucket.count = 1;
         (key, handle)
     });
-    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
-    world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(a);
-    player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(b);
+    world.units_mut().get_mut(first).unwrap().rts.next = Some(last);
+    world.units_mut().get_mut(last).unwrap().rts.previous = Some(first);
+    player.objects.first_unit = Some(a);
+    player.objects.last_unit = Some(b);
     world.set_player(slot, player);
-    placement::link_in(&mut world, UnitHandle::from_u64(a).unwrap(), Before::Head);
-    placement::link_in(&mut world, UnitHandle::from_u64(b).unwrap(), Before::Unit(UnitHandle::from_u64(a).unwrap()));
+    placement::link_in(&mut world, a, Before::Head);
+    placement::link_in(&mut world, b, Before::Unit(a));
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 1;
+    map.rts.size = 1;
     map.reserve_tiles(1);
     map.reset_grid(1);
     let (tile, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(0, 0, Some(tile));
     let tile = map.tile_by_grid_index_mut(0).unwrap();
-    tile.add_unit_raw(UnitHandle::from_u64(a).unwrap());
-    tile.add_unit_raw(UnitHandle::from_u64(b).unwrap());
+    tile.add_unit_raw(a);
+    tile.add_unit_raw(b);
     map.init_unit_regions(1, 1);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(a));
-    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(b));
+    regions.add(0, 0, Some(a));
+    regions.add(0, 0, Some(b));
     world.install_map(map);
     WorldStore::new(world)
 }
@@ -66,7 +64,7 @@ fn session(ids: [u32; 2]) -> WorldStore {
 fn encode(owner: &WorldStore, part: OrderSection) -> MemoryFile {
     let saved = owner.inspect(|world| part.capture(world));
     let mut file = MemoryFile::new(MemoryBuffer::new(256, true, 1));
-    assert_eq!(FileHandle::lend_memory(&mut file, |file| saved.write(&mut SaveCtx::of(file))), 0);
+    assert_eq!(saved.write(GameFile::of_memory(&mut file)), 0);
     file
 }
 
@@ -89,7 +87,7 @@ fn restore_order_sections_between_independent_worlds_without_duplicate_holders()
     for _ in 0..2 {
         for (part, file) in &mut files {
             file.state_mut().rewind();
-            let record = FileHandle::lend_memory(file, |file| part.read(&mut SaveCtx::of(file))).unwrap();
+            let record = part.read(GameFile::of_memory(file)).unwrap();
             target.update(|world| world.fixups.restore_world(record));
         }
         assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
@@ -123,7 +121,7 @@ fn unit_order_can_be_restored_from_the_saved_id_index_before_players_are_install
         }
     });
     file.state_mut().rewind();
-    let record = FileHandle::lend_memory(&mut file, |h| OrderSection::Units.read(&mut SaveCtx::of(h))).unwrap();
+    let record = OrderSection::Units.read(GameFile::of_memory(&mut file)).unwrap();
     target.update(|world| world.fixups.restore_world(record));
     assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
     assert_eq!(

@@ -3,11 +3,10 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_base::fs::FileHandle;
-
 use super::wstr;
 use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
+use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::world_stack;
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
@@ -29,7 +28,7 @@ pub(crate) fn player_name_of(player: P) -> P {
     super::global_objects::opt_player_name(player)
 }
 
-/// `to.mName = from.mName`.
+/// `to.name = from.name`.
 pub(crate) fn player_name_copy(to: P, from: P) {
     wstr::assign_from(player_name_of(to), player_name_of(from));
 }
@@ -39,7 +38,7 @@ pub(crate) fn player_name_copy(to: P, from: P) {
 /// The current session asks its host for a seat. The firewall flag, version, player name and checksum travel in
 /// wire order.
 #[cfg(not(test))]
-pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> P {
+pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> NetMessage {
     let build = super::session_objs::current_build_identity();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
@@ -55,7 +54,7 @@ pub(crate) fn new_connection_response(
     error: i64,
     first: i64,
     second: i64,
-) -> P {
+) -> NetMessage {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
@@ -65,7 +64,12 @@ pub(crate) fn new_connection_response(
 }
 
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
-pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: &[u8]) -> P {
+pub(crate) fn new_slot_info(
+    server: super::session_objs::SessionId,
+    player: u8,
+    slot: u8,
+    address: &[u8],
+) -> NetMessage {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
     let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
     let values =
@@ -80,7 +84,7 @@ pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8) -
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.
 pub(crate) fn local_address() -> Vec<u8> {
-    let adapter = super::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
+    let adapter = super::global_objects::with_settings(|p| p.network_adapter as u32);
     ee_net::net::protocol::current().map_or_else(Vec::new, |protocol| protocol.plugin().get_local_address(adapter))
 }
 
@@ -205,13 +209,6 @@ pub(crate) fn load_sound(name: &[u8]) {
 pub(crate) fn load_session_sound(out_of_synch: bool) {
     let name = sound_name(out_of_synch);
     load_sound(&name[..name.len() - 1]);
-}
-
-// ---- the files (FSFileSpec: its Rust record FileSpec at the object's address)
-
-/// `file->SetFile(name)`.
-pub(crate) fn file_set_file(file: FileHandle, name: &[u8]) {
-    file.with(|f| f.as_file_mut().as_spec_mut().file.assign_bytes(name));
 }
 
 #[cfg(test)]

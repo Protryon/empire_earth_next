@@ -1,17 +1,18 @@
 //! Live combat goal triggers and actions. Target resolution is lazy because a
 //! reach test, animation, or impact can run another goal before returning.
+use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::GeTransformation;
 
 pub(crate) const TAG_CBGS: u32 = u32::from_le_bytes(*b"CBGS");
 
 fn heal_location_condition(
-    event: u32,
+    event: EEUnitTriggerID,
     location: impl FnOnce() -> GeTransformation,
     set: impl FnOnce(&GeTransformation),
 ) -> bool {
     match event {
-        9014 => true, // facing not required
-        9015 => crate::units::location::face_yaw_with(0., location(), set),
+        EEUnitTriggerID::kTriggerUnitFacingNotRequired => true,
+        EEUnitTriggerID::kTriggerCompletedUnitFacing => crate::units::location::face_yaw_with(0., location(), set),
         _ => false,
     }
 }
@@ -42,7 +43,7 @@ pub(crate) mod game {
     pub(crate) struct GoalConditionCall {
         pub kind: CombatGoal,
         pub unit: Option<UnitHandle>,
-        pub event: u32,
+        pub event: EEUnitTriggerID,
         pub goal: Option<GoalId>,
         pub class: Option<crate::ids::UnitClassHandle>,
     }
@@ -59,7 +60,7 @@ pub(crate) mod game {
         kind: CombatGoal,
         unit: Option<UnitHandle>,
         class: Option<crate::ids::UnitClassHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         target: Option<UnitHandle>,
         ground: Option<[f32; 2]>,
         location: Option<GeTransformation>,
@@ -254,7 +255,7 @@ pub(crate) mod game {
             record.human = i32::from(
                 w.units()
                     .get_by_handle(unit)
-                    .and_then(|u| u.rts.mPlayer)
+                    .and_then(|u| u.rts.player)
                     .and_then(|id| crate::world::PlayerView::from_slot_in(w, id))
                     .is_some_and(|p| p.player().is_human()),
             );
@@ -325,9 +326,10 @@ pub(crate) mod game {
                         let p = state.ground().point();
                         [p.x, p.y]
                     });
-                    let location = (kind == CombatGoal::Heal && event == 9015).then(|| GeTransformation {
-                        m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
-                    });
+                    let location = (kind == CombatGoal::Heal && event == EEUnitTriggerID::kTriggerCompletedUnitFacing)
+                        .then(|| GeTransformation {
+                            m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
+                        });
                     let pending =
                         goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind, class });
                     (recording, (target, ground, location), pending)
@@ -385,7 +387,7 @@ pub(crate) mod game {
                 let u = step.key.and_then(|id| w.units().get(id));
                 let set = match source {
                     goals::ShotSource::Unit => crate::units::uc_anim::UnitGraphic::attack_set(w, u) as i32,
-                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.mIsFiringHigh) => {
+                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.is_firing_high) => {
                         goals::HIGH_FIRING_ANIMATION
                     }
                     goals::ShotSource::Ground { .. } => 0,
@@ -417,7 +419,7 @@ pub(crate) mod game {
             // releasing the unit. Animations may replace it before path release.
             let turn = turn.and_then(|(aim, animation)| (!aim.is_some_and(|a| a.faces(false))).then_some(animation));
             let frames = frames.map_or((0, 0), |(set, model)| {
-                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
+                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.sound1_frames[set as usize] as i32);
                 (set, sound)
             });
             let mut context = ActionContext { owner, unit, goal, turn, frames, path: None };

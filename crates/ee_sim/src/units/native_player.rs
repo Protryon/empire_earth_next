@@ -18,7 +18,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// This checks save layout compatibility, not equality of every gameplay stat.
 pub struct NativeCatalog {
     classes: BTreeMap<ClassId, bool>,
-    #[cfg(not(test))]
     pub(super) rows: ClassRows,
 }
 
@@ -44,11 +43,7 @@ impl NativeCatalog {
         if classes.is_empty() {
             return Err("empty object catalog");
         }
-        Ok(Self {
-            classes,
-            #[cfg(not(test))]
-            rows,
-        })
+        Ok(Self { classes, rows })
     }
 
     pub fn class_count(&self) -> usize {
@@ -66,7 +61,7 @@ pub struct NativeUpgrade {
 
 impl NativeUpgrade {
     pub(super) fn check_levels(&self, max_purchases: i32) -> Result<(), &'static str> {
-        // CanImprove permits buying at level == mMaxLevel. A saved record
+        // CanImprove permits buying at level == max_level. A saved record
         // includes the last purchase, e.g. Tower with max 1 and range level 2.
         if self.levels.iter().any(|&level| level < 1 || level - 1 > max_purchases.max(0)) {
             return Err("invalid native upgrade level");
@@ -293,11 +288,11 @@ impl NativeBuckets<'_> {
         if unit_load::unit_load(&mut file, &mut rts, &mut unit) != 0 {
             return Err("invalid saved unit body");
         }
-        let hit_fraction = f32::from_bits(unit.mHitPoints as u32);
+        let hit_fraction = f32::from_bits(unit.hit_points as u32);
         if !hit_fraction.is_finite() {
             return Err("nonfinite saved hit fraction");
         }
-        let id = SavedUnitId::new(rts.mUnitID);
+        let id = SavedUnitId::new(rts.unit_id);
         if id.sequence() % super::super::rts_player_save::BUCKETS != bucket - 1 || !self.remaining.remove(&id) {
             return Err("unit ID absent from saved bucket");
         }
@@ -308,11 +303,11 @@ impl NativeBuckets<'_> {
             class,
             complex,
             id,
-            tile: [rts.mTileX, rts.mTileY],
-            queued_for_delete: rts.mIsQueuedForDelete,
-            valid: rts.mIsValid,
-            resource_type: unit.mResourceType,
-            resource_amount: unit.mResourceAmount,
+            tile: [rts.tile_x, rts.tile_y],
+            queued_for_delete: rts.is_queued_for_delete,
+            valid: rts.is_valid,
+            resource_type: unit.resource_type,
+            resource_amount: unit.resource_amount,
             hit_fraction,
         }))
     }
@@ -327,8 +322,8 @@ mod tests {
     fn catalog() -> NativeCatalog {
         let mut table = 1u32.to_le_bytes().to_vec();
         let mut row = [0; EE_DATA_OBJECT_RECORD];
-        row[offset_of!(DbUnitClass, mIsEnabled)] = 1;
-        row[offset_of!(DbUnitClass, mUnitType)] = 5;
+        row[offset_of!(DbUnitClass, is_enabled)] = 1;
+        row[offset_of!(DbUnitClass, unit_type)] = 5;
         table.extend(row);
         assert!(NativeCatalog::decode(&table[..table.len() - 1]).is_err());
         NativeCatalog::decode(&table).unwrap()

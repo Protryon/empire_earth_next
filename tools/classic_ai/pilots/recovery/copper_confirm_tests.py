@@ -2,7 +2,9 @@
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_confirm as confirm
@@ -27,6 +29,41 @@ def games():
 
 
 class Confirm(unittest.TestCase):
+    def test_mirrored_matches_use_only_the_tested_script_and_receipt(self):
+        for name, module, notice in (("nearhand", "lib/groups.lua", None), ("fed", "civ.lua", "repair.supply"),
+                                     ("mining", "research.lua", "mining.request"),
+                                     ("paymine", "research.lua", "mining.request")):
+            run = SimpleNamespace(seat=2, seconds=9000)
+            with self.subTest(name=name), patch.object(confirm.panel.audit, "load", return_value=run) as load, \
+                    patch.object(confirm.panel, "score", return_value=([], [1])) as score:
+                with self.assertRaisesRegex(ValueError, "clock difference"):
+                    list(confirm.compare(Path("test"), 1665, 2, name))
+                self.assertEqual([(c.args[2], c.args[3], c.args[4]) for c in load.call_args_list],
+                                 [(arm, scripts, offset) for arm, scripts in (("home", ()), (name, (module,)))
+                                  for offset in confirm.OFFSETS])
+                score.assert_called_once_with([run]*8, "home", observation=notice)
+
+    def test_sensitivity_pairs_the_combined_metal_and_the_extended_result(self):
+        rows = list(games())
+        for row in rows:
+            row.update({k: 0 for k in confirm.influence.METRICS})
+            row.update(order_ms="", deposited_gold=40, deposited_iron=70)
+            if row["policy"] == "call" and row["seat"] == "1" and row["seed"] == "1241":
+                row.update(order_ms="220", deposited_gold=60, deposited_iron=65)
+                if row["offset"] == "1":
+                    row.update(result="win")
+            if row["policy"] == "home" and row["seat"] == "1" and row["seed"] == "1241" and row["offset"] == "1":
+                row.update(final_result="loss", final_ms="600", verified_ticks="2", verified_events="3")
+        groups = confirm.verify(rows, [1241, 1242], "call")
+        records = {r["metric"]: r for r in confirm.sensitivity(groups, "call", ["metal"])}
+        self.assertEqual(records["metal"]["acted_pairs"], 4)
+        self.assertEqual(records["metal"]["mean"], 3.75)
+        self.assertEqual(records["metal"]["median_map"], 3.75)
+        self.assertEqual(records["metal"]["median_pair"], 0)
+        self.assertEqual(records["metal"]["median_acted"], 15)
+        self.assertEqual(records["loss"]["weakest"], -0.25)
+        self.assertEqual(records["win"]["mean"], 1/16)
+
     def test_tower_and_other_building_losses_on_both_sides(self):
         row = dict(seed=4, policy="shade", seat=2, sample_ms=100, military_cost=60, lost_army=1,
                    enemy_military_cost=90, enemy_lost_army=1)
