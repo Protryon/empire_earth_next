@@ -1,7 +1,6 @@
 //! goal_reads.rs' tests: a worker's queued builds as line segments, and a selection that changes between two reads.
 
 use super::*;
-use ee_sim::ids::UnitHandle;
 
 fn set_position(t: &mut GeTransformation, x: f32, y: f32, z: f32) {
     (t.m[0][3], t.m[1][3], t.m[2][3]) = (x, y, z);
@@ -35,9 +34,7 @@ fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
     worker.push_owned_goal_queue(Box::default());
     worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
     let (key, handle) = world.units_mut().insert(worker, false);
-    let group = world
-        .groups_mut()
-        .alloc(ee_sim::world::Group { units: vec![UnitHandle::from_u64(handle).unwrap()], ..Default::default() });
+    let group = world.groups_mut().alloc(ee_sim::world::Group { units: vec![handle], ..Default::default() });
     let segment = |world: &World, index: u32| {
         let step = goal(
             group,
@@ -78,10 +75,7 @@ fn markers_resolve_the_current_selection_after_a_reorder() {
         unit.unit.mUnitClass = Some(key);
         world.units_mut().insert(unit, false).1
     });
-    let group = world.groups_mut().alloc(ee_sim::world::Group {
-        units: units.map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()).to_vec(),
-        ..Default::default()
-    });
+    let group = world.groups_mut().alloc(ee_sim::world::Group { units: units.to_vec(), ..Default::default() });
     assert_eq!(unit(group, 0, &world).unit_type, 1);
     world.groups_mut().get_mut(group).unwrap().units.swap(0, 1);
     assert_eq!(unit(group, 0, &world).unit_type, 2);

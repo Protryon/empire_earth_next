@@ -1,9 +1,9 @@
 //! The effects' sounds: which node an effect keeps while it plays (`effect_game.rs` plays them).
 
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::units::uu_ffi::compute_sound_in;
-use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effect_game::EffectGame;

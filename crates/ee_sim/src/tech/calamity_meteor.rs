@@ -138,11 +138,11 @@ mod tests {
                 template.links.mCreationEffect = Some(world.shared.graphic_effects.fixture(Default::default(), None));
             }
             let class = world.unit_classes_mut().insert(id, template);
-            let (parent, meteor) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
-            let (replacement, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (parent, meteor) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(parent);
-            let (part, handle) = world.units_mut().insert_unit(unit, false);
+            let (part, handle) = world.units_mut().insert(unit, false);
             let probe = Probe { store: WorldStore::new(world), part, parent, replacement, edits: Default::default() };
             use super::super::calamity_drop::{Launch, ProjectileOrder};
             let at = Ge3DPoint::new(0., 0., 0.);
@@ -193,7 +193,7 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
-        let (key, actor) = world.units_mut().insert_unit(unit, false);
+        let (key, actor) = world.units_mut().insert(unit, false);
         let probe = Probe { store: WorldStore::new(world), edits: Default::default() };
         let point = Ge3DPoint::new(12., 15., 0.);
         let start = Ge3DPoint::new(12., 22., 7.);
@@ -223,7 +223,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.complex.mFlightTime = 11;
-        let (key, _) = world.units_mut().insert_unit(unit, false);
+        let (key, _) = world.units_mut().insert(unit, false);
         let unit = set_speed(UnitStep::retained(&mut world, key), 1.).unwrap();
         assert_eq!(unit.complex.mVelocity, 12.);
         let mut group = crate::world::Group::default();

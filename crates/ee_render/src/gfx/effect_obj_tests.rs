@@ -418,7 +418,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
         unit.rts.mObjectKind.mValue = 2;
         w.units_mut().insert(unit, true)
     });
-    fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle), Some(id)));
+    fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle.raw_u64()), Some(id)));
     owner.update(|sim_world| {
         for (k, setup_hp, queue_hp) in [
             (EE_GFX_EFFECT_KIND_SHIELD, 37, 0),
@@ -1067,7 +1067,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         if queued {
             queue_push(token, 1, AnimatedTextureId::from_raw(0x100), e, sim_world);
         }
-        fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle), None));
+        fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle.raw_u64()), None));
         fx(e, |o| o.farm = Some(Box::new(farm)));
         let picked = sim_world.units().get(id).unwrap().physical_model.built.as_ref().unwrap().mesh.clone();
         e.release(sim_world);

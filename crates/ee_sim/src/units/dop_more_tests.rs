@@ -1,5 +1,4 @@
 use super::*;
-use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
 use std::panic::Location;
 use std::sync::Mutex;
@@ -53,7 +52,7 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
     world.unit_classes_mut().insert(kind, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(kind);
-    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    let (_, handle) = world.units_mut().insert(unit, false);
     world.doppelganger_mut(id).unwrap().base.mUnit = ImageLink::Live(handle);
     let model = GraphicObjectHandle::fixture(12);
     assert_eq!(PlaceModel { model: ImageLink::Live(model), last: 4 }.apply(&mut world, id), Some((true, 0, 0)));
@@ -152,22 +151,12 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     let dop_raw = did_a;
 
     // FinishFractions in world A marks only world A's unit as foundation.
-    (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        (RecordEdit::FinishFractions { legacy: true }).commit_in(
-            &owner_a,
-            UnitHandle::from_u64(uhandle_a).unwrap(),
-            sim_world,
-        )
-    });
+    (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a, sim_world));
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        (RecordEdit::FinishFractions { legacy: true }).commit_in(
-            &owner_b,
-            UnitHandle::from_u64(uhandle_b).unwrap(),
-            sim_world,
-        )
-    });
+    (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b, sim_world));
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
     // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
@@ -228,7 +217,7 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mUnitID = 0x0100_0001;
     let (key, unit) = world.units_mut().insert(source, true);
-    player.buckets[1].first = crate::ids::UnitHandle::from_u64(unit);
+    player.buckets[1].first = Some(unit);
     player.buckets[1].count = 1;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);

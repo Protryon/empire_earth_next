@@ -1883,9 +1883,8 @@ mod tests {
         container.complex.mActiveGoal = Some(active);
         container.complex.mGoalState = Some(current);
         let (_, handle) = w.units_mut().insert(container, false);
-        let leave = |world: &mut crate::World, current_kind| {
-            RemovePassenger { unit: U1, current_kind }.apply(world, UnitHandle::from_u64(handle).unwrap())
-        };
+        let leave =
+            |world: &mut crate::World, current_kind| RemovePassenger { unit: U1, current_kind }.apply(world, handle);
         assert!(matches!(leave(&mut w, Some(GOAL_LOAD_TRANSPORT)), GoalEffect::Done));
         assert!(contains_in(&w, current, U1));
         assert!(matches!(leave(&mut w, Some(GOAL_LOAD_GARRISON)), GoalEffect::Release(U1)));
@@ -1912,7 +1911,7 @@ mod tests {
             let unit = world.units_mut().get_mut(key).unwrap();
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mComplexUnit = Some(key);
-            world.unit_ids.register(saved, UnitHandle::from_u64(handle));
+            world.unit_ids.register(saved, Some(handle));
             (key, handle)
         };
         let (ship_id, ship) = register(1);
@@ -1928,8 +1927,8 @@ mod tests {
         let counts = keys.map(|id| world.units().holders(id).unwrap());
         assert_eq!(ManifestKey { goal, kind }.prepare_in(&mut world), 0);
         let load = state_in(&world, goal).unwrap();
-        assert_eq!(load.container, Held::of(UnitHandle::from_u64(ship)));
-        assert_eq!(load.units, UnitHandle::known([second, first]));
+        assert_eq!(load.container, Held::of(Some(ship)));
+        assert_eq!(load.units, [second, first]);
         assert!(load.unit_ids.is_empty());
         assert_eq!(keys.map(|id| world.units().holders(id).unwrap()), counts.map(|count| count + 1));
     }

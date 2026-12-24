@@ -343,7 +343,7 @@ mod tests {
         let id = world.register_doppelganger(DoppelgangerObj::default());
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mIsValid = true;
-        let (unit_id, handle) = world.units_mut().insert_unit(unit, false);
+        let (unit_id, handle) = world.units_mut().insert(unit, false);
         let [viewer, stranger] = [9, 8].map(PlayerHandle::fixture);
         let base = &mut world.doppelganger_mut(id).unwrap().base;
         base.mUnit = ImageLink::Live(handle);

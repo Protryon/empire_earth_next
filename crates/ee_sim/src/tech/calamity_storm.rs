@@ -209,7 +209,7 @@ mod tests {
         assert!(!needs_volcano(&step, &world));
         step.fields.mTimeAlive = 1010.;
         assert!(needs_volcano(&step, &world));
-        let (_, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         step.links.mTargetUnit = Some(target);
         assert!(!needs_volcano(&step, &world));
     }
@@ -225,11 +225,11 @@ mod tests {
             let mut world = crate::World::new();
             let class = ClassSnapshot::default();
             let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
-            let (key, old) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+            let (key, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
             if !last {
                 world.units_mut().add_holder(key).unwrap();
             }
-            let (new, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+            let (new, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
             step.links.mTargetUnit = Some(old);
             let mut release = Some(old);
             let pending = replace_target(&mut world, &mut step, &mut release, target);

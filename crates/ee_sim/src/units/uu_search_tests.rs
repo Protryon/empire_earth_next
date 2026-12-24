@@ -527,15 +527,14 @@ fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut area = EeCombatFindTargetIn { left: 1, top: 1, right: 2, bottom: 2 };
     // No old target is installed. An out-of-area candidate must not look it up.
-    assert!(NEAR_OLD.prepare(&world, UnitHandle::from_u64(handle), &area).is_none());
+    assert!(NEAR_OLD.prepare(&world, Some(handle), &area).is_none());
     area.right = 3;
-    let (entry, check) = MELEE.prepare(&world, UnitHandle::from_u64(handle), &area).unwrap();
+    let (entry, check) = MELEE.prepare(&world, Some(handle), &area).unwrap();
     assert_eq!(entry.id, 91);
     let ScreenCheck::Melee { unit, hp, range } = check else { panic!("expected melee") };
     assert_eq!((unit, hp, range), (UnitHandle::from_u64(UNIT), 14, 2.0));
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, UnitHandle::from_u64(handle), &area).unwrap()
-    else {
+    let (_, ScreenCheck::NearOld(check)) = NEAR_OLD.prepare(&world, Some(handle), &area).unwrap() else {
         panic!("expected near-old measurement")
     };
     assert!(!check.finish(None));

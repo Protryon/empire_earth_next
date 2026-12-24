@@ -874,11 +874,18 @@ fn format_game_clock(time: f32, speed: f32) -> String {
     }
 }
 
+/// The physics' timer: whether the simulation's ticks run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PhysicsTimer {
+    Start,
+    Stop,
+}
+
 /// The scheduler transports an integer and two words. Game physics only
 /// consumes the first word, and only for dialog and load/save requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WorkerMessage {
-    Start,
+    Timer(PhysicsTimer),
     Daylight(DaylightCommand),
     Dialog(usize),
     AutoSave,
@@ -889,7 +896,8 @@ enum WorkerMessage {
 impl WorkerMessage {
     fn decode(id: u32, payload: usize) -> Self {
         match id {
-            0x404 => Self::Start,
+            0x402 => Self::Timer(PhysicsTimer::Stop),
+            0x404 => Self::Timer(PhysicsTimer::Start),
             0x502 => Self::Daylight(DaylightCommand::Toggle),
             0x503 => Self::Daylight(DaylightCommand::Snap),
             0x508 => Self::Dialog(payload),
@@ -901,7 +909,8 @@ impl WorkerMessage {
 
     fn encode(self) -> (u32, usize) {
         match self {
-            Self::Start => (0x404, 0),
+            Self::Timer(PhysicsTimer::Stop) => (0x402, 0),
+            Self::Timer(PhysicsTimer::Start) => (0x404, 0),
             Self::Daylight(DaylightCommand::Toggle) => (0x502, 0),
             Self::Daylight(DaylightCommand::Snap) => (0x503, 0),
             Self::Dialog(key) => (0x508, key),
@@ -914,13 +923,18 @@ impl WorkerMessage {
 
 #[test]
 fn worker_messages_keep_only_their_own_payloads() {
-    for id in [0x401, 0x404, 0x502, 0x503, 0x508, 0x509, 0x50a, 0x50b, u32::MAX] {
+    for id in [0x401, 0x402, 0x404, 0x502, 0x503, 0x508, 0x509, 0x50a, 0x50b, u32::MAX] {
         let expected = if matches!(id, 0x508 | 0x50b) { usize::MAX } else { 0 };
         assert_eq!(WorkerMessage::decode(id, usize::MAX).encode(), (id, expected));
     }
 }
 
 impl Physics {
+    /// The timer changes when the worker reads the message: `timer_running` tells.
+    pub(crate) fn post_timer(&self, timer: PhysicsTimer) {
+        self.worker().post(WorkerMessage::Timer(timer));
+    }
+
     /// Toggles are evaluated in dispatch order against the clock at delivery time.
     pub(crate) fn post_daylight(&self, command: DaylightCommand) {
         self.worker().post(WorkerMessage::Daylight(command));
@@ -947,10 +961,11 @@ impl Physics {
     pub(crate) fn handle_message(&self, message: u32, parameter1: usize) {
         let p = self.worker();
         match WorkerMessage::decode(message, parameter1) {
-            WorkerMessage::Start => {
-                let now = time();
-                p.members.restart.submit(now);
-                rts_handle_message(p, 0x404);
+            WorkerMessage::Timer(timer) => {
+                if timer == PhysicsTimer::Start {
+                    p.members.restart.submit(time());
+                }
+                rts_handle_message(p, message);
             }
             WorkerMessage::Daylight(command) => apply_daylight(p, command),
             WorkerMessage::Dialog(key) => p.owner.command(|sim_world| {

@@ -1676,7 +1676,7 @@ mod tests {
             unit.rts.mTileY = y;
             unit.unit.mHitPoints = hp;
             unit.unit.mUnitClass = Some(class);
-            let (_, handle) = world.units_mut().insert_unit(unit, false);
+            let (_, handle) = world.units_mut().insert(unit, false);
             map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
             handle
         });
@@ -1729,7 +1729,7 @@ mod tests {
         let mut animal = || {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.complex.mGrazeTime = 51;
-            world.units_mut().insert_unit(unit, false)
+            world.units_mut().insert(unit, false)
         };
         let (id, old) = animal();
         let (a, first) = animal();
@@ -1765,7 +1765,7 @@ mod tests {
         let mut animal = |x: f32| {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.physical_model.location.m[0][3] = x;
-            w.units_mut().insert_unit(unit, false)
+            w.units_mut().insert(unit, false)
         };
         let (old_id, old) = animal(6.);
         let (_, leader) = animal(1.);
@@ -1826,13 +1826,13 @@ mod tests {
         let mut attacker = Box::new(crate::world::Unit::new(true));
         attacker.unit.mUnitClass = Some(key);
         attacker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (attacker, target) = w.units_mut().insert_unit(attacker, false);
+        let (attacker, target) = w.units_mut().insert(attacker, false);
         let mut animal = Box::new(crate::world::Unit::new(true));
         animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         animal.complex.mLastAttacker = Some(attacker);
         animal.rts.mTileX = 4;
         animal.rts.mTileY = 5;
-        let (_, unit) = w.units_mut().insert_unit(animal, false);
+        let (_, unit) = w.units_mut().insert(animal, false);
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
         let ids = &[7, 8];
         let (tiles, mut member) = GrazeTimers::Joined { unit, time: 456, ids }.apply_in(&mut w).unwrap();
@@ -1858,7 +1858,7 @@ mod tests {
             let mut animal = Box::new(crate::world::Unit::new(true));
             animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             animal.complex.mHerd = Some(first);
-            (world.units_mut().insert_unit(animal, false).1, first, second)
+            (world.units_mut().insert(animal, false).1, first, second)
         });
         owner.update(|sim_world| {
             AreaEdit::run_phase(
@@ -1905,7 +1905,7 @@ mod tests {
             goals: vec![Some(goal), None, Some(other)],
             ..Default::default()
         }));
-        let (id, unit) = w.units_mut().insert_unit(animal, false);
+        let (id, unit) = w.units_mut().insert(animal, false);
         assert_eq!(exit_state_in(&w, Some(unit)), ExitState::NeedsGoal);
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
         let mut walk = crate::cp::herd::ExitWalk::new(&[7, 7]);
@@ -1928,7 +1928,7 @@ mod tests {
         let mut mother = Box::new(crate::world::Unit::new(true));
         mother.rts.mTileX = 8;
         mother.rts.mTileY = 4;
-        let (id, parent) = w.units_mut().insert_unit(mother, false);
+        let (id, parent) = w.units_mut().insert(mother, false);
         assert!(Birth { parent, animal: 0 }.select_in(&w).is_none());
         let plan = Birth { parent, animal: 1 }.select_in(&w).unwrap();
         assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (Some(class), [8, 4], 0, 0.25));
@@ -1938,7 +1938,7 @@ mod tests {
         child.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         child.complex.mHolder = Some(id);
         child.complex.mGrowth = 1.0;
-        let (child, young) = w.units_mut().insert_unit(child, false);
+        let (child, young) = w.units_mut().insert(child, false);
         assert!(is_newborn_animal(w.units().get(child).unwrap()));
         w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mTargetSearchInterval = 37;
         let initialized =
@@ -1973,7 +1973,7 @@ mod tests {
         m[1][3] = center.y;
         m[2][3] = center.z;
         animal.complex.mGrazeTime = 37;
-        let (id, target) = w.units_mut().insert_unit(animal, false);
+        let (id, target) = w.units_mut().insert(animal, false);
         let holders = w.units().holders(id).unwrap();
         assert_eq!(JoinHerd { unit: target, herd: Some(HerdHandle::fixture(42)) }.apply_in(&mut w), (false, 37));
         assert_eq!(w.units().holders(id), Some(holders + 1));
@@ -2031,7 +2031,7 @@ mod tests {
             member.rts.mUnitID = id;
             member.unit.mHitPoints = fraction.to_bits() as i32;
             crate::units::unit_load::finish_hit_points(&mut member.unit, max);
-            let (key, handle) = world.units_mut().insert_unit(member, false);
+            let (key, handle) = world.units_mut().insert(member, false);
             world.unit_ids.register(id, handle);
             key
         });
@@ -2054,7 +2054,7 @@ mod tests {
         member.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         member.rts.mUnitID = 17;
         member.complex.mGrowth = 0.5;
-        let (key, handle) = world.units_mut().insert_unit(member, false);
+        let (key, handle) = world.units_mut().insert(member, false);
         world.unit_ids.register(17, handle);
         let mut player = Box::new(crate::world::Player::new());
         player.buckets[17].first = Some(handle);
@@ -2100,8 +2100,8 @@ mod tests {
     #[test]
     fn saved_member_selection_observes_shadowing_and_retains_empty_slots() {
         let mut w = crate::World::new();
-        let (_, prior) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        let (_, current) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (_, prior) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (_, current) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         assert_eq!(RestoredMember(42).select_in(&w), None);
         let generations = [(42, prior), (42, current)];
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
@@ -2141,8 +2141,8 @@ mod tests {
         mover.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         mover.rts.mUnitID = 41;
         mover.unit.mUnitClass = Some(cid);
-        let (id, handle) = w.units_mut().insert_unit(mover, false);
-        let (other, member) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, handle) = w.units_mut().insert(mover, false);
+        let (other, member) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(other);
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.mSize = 1;

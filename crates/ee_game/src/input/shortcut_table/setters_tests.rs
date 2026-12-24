@@ -8,6 +8,7 @@
 //! relinked over the forwarders prints the same file, and the same on two more seeds at ten times the size.
 
 use super::*;
+use ee_base::fs::Error;
 
 const GOLDEN: &str = include_str!("../golden_hotkey_setters.txt");
 
@@ -76,16 +77,16 @@ impl World {
     fn key(&mut self, k: usize) -> &mut Key {
         &mut self.keys[k]
     }
-    fn read(&mut self, out: &mut [u8]) -> i32 {
+    fn read(&mut self, out: &mut [u8]) -> Result<()> {
         let r = self.reads;
         self.reads += 1;
         if r == self.fail_at || self.at + out.len() > self.data.len() {
             self.out.push(format!("  read {} fails", out.len()));
-            return 9;
+            return Err(Error::Failed);
         }
         out.copy_from_slice(&self.data[self.at..self.at + out.len()]);
         self.at += out.len();
-        0
+        Ok(())
     }
 }
 
@@ -110,7 +111,7 @@ impl EventSlotHost for World {
 
 impl KeysHost for World {
     type Key = usize;
-    fn get_entity(&mut self, key: usize, ScanCode(code): ScanCode, member: usize) -> i32 {
+    fn get_entity(&mut self, key: usize, ScanCode(code): ScanCode, member: usize) -> Result<()> {
         self.out.push(format!("  entity {code}"));
         let id = (code & 0xff) as i32;
         let k = self.key(key);
@@ -119,11 +120,7 @@ impl KeysHost for World {
         } else {
             k.mods[member] = id;
         }
-        if code == 0x99 {
-            7
-        } else {
-            0
-        }
+        Error::check(if code == 0x99 { 7 } else { 0 })
     }
     fn modifier_state(&mut self, ScanCode(code): ScanCode) -> u32 {
         compute_modifier_state(code)
@@ -147,15 +144,12 @@ impl CreateHost for World {
     fn open(&mut self) {
         self.out.push("  open 1".into());
     }
-    fn read_count(&mut self, count: &mut u32) -> i32 {
+    fn read_count(&mut self) -> Result<u32> {
         let mut b = [0u8; 4];
-        let r = self.read(&mut b);
-        if r == 0 {
-            *count = u32::from_le_bytes(b);
-        }
-        r
+        self.read(&mut b)?;
+        Ok(u32::from_le_bytes(b))
     }
-    fn read_record(&mut self, record: &mut HotKeyRecord) -> i32 {
+    fn read_record(&mut self, record: &mut HotKeyRecord) -> Result<()> {
         self.read(record)
     }
     fn create(&mut self) -> usize {
@@ -238,7 +232,7 @@ fn replay(golden: &str) -> (usize, usize) {
                 }
                 w.keys.clear();
                 w.table.clear();
-                let result = create(&mut w);
+                let result = ee_base::fs::status_code(&create(&mut w));
                 w.out.push(format!("  result {result} table {}", w.table.len()));
                 for (n, k) in w.table.clone().iter().enumerate() {
                     let l = k.map_or_else(|| format!("  {n} null"), |k| w.keys[k].text(&n.to_string()));

@@ -793,13 +793,13 @@ mod tests {
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.mUnitID = 9;
         building.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        let (complex, handle) = w.units_mut().insert_unit(building, false);
+        let (complex, handle) = w.units_mut().insert(building, false);
         let mut part = Box::new(crate::world::Unit::new(true));
         part.unit.mComplexUnit = Some(complex);
         part.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         part.unit.mUnitClass = Some(cid);
         part.rts.mUnitID = 7;
-        let (key, member) = w.units_mut().insert_unit(part, false);
+        let (key, member) = w.units_mut().insert(part, false);
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(w.rally_member(7, 0x41), Some(false));
         w.unit_classes_mut().get_mut(cid).unwrap().fields.mCategory = 5;
@@ -828,7 +828,7 @@ mod tests {
         unit.unit.mUnitClass = Some(class);
         unit.rts.mUnitID = 7;
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(world.command_unit(7, None).unit_type, 42);
         assert_eq!(world.command_unit(EE_UNIT_ID_NONE, None).unit_type, -1);

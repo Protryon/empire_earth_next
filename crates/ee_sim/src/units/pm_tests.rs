@@ -520,7 +520,7 @@ fn live_motion_reads_the_owner() {
     unit.complex.mPushVelocityX = 3.;
     unit.complex.mPushVelocityY = -1.;
     unit.complex.mRoll = 0.25;
-    let (id, handle) = world.units_mut().insert_unit(unit, true);
+    let (id, handle) = world.units_mut().insert(unit, true);
     let tick = EeUnitsPmTick { tick_seconds: 0.025, collision_period: 2, ..Default::default() };
     let (input, push) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Current, &tick);
     assert_eq!(input.max_velocity, 2.);
@@ -565,7 +565,7 @@ fn motionless_steps_finish_in_place_unless_a_bob_or_contact_can_move_them() {
     unit.complex.mVelocity = 2.;
     unit.complex.mAngularVelocity.yaw = 1.;
     unit.complex.mOrientation.yaw = 0.2;
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     let mut step = UnitStep::new(&mut world, handle, false);
     let falling = StepInputs { action: 2, ..Default::default() };
     assert!(!falling.work(Kind::Building).finish_in(&mut step));
@@ -594,7 +594,7 @@ fn only_step_zero_captures_flight_contact_before_dispatch() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.physical_model.location.m[0][3] = 4.;
     u.complex.mFlightTime = 123;
-    let (id, handle) = world.units_mut().insert_unit(u, false);
+    let (id, handle) = world.units_mut().insert(u, false);
     let step = UnitStep::new(&mut world, handle, false);
     let StepStart::Movement(tick) = StepStart::prepare(step, Kind::Missile, 2) else { panic!("unexpected launch") };
     assert_eq!(tick.collision_period, 7);
@@ -679,7 +679,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     patient.physical_model.location.m[0][3] = 7.5;
     patient.physical_model.location.m[1][3] = 4.25;
     patient.physical_model.location.m[2][3] = 5.;
-    let (patient, target) = world.units_mut().insert_unit(patient, false);
+    let (patient, target) = world.units_mut().insert(patient, false);
     let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
     world
         .goals_mut()
@@ -687,7 +687,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.complex.mGoalState = Some(id);
     actor.complex.mVelocity = 2.25;
-    let (_, unit) = world.units_mut().insert_unit(actor, false);
+    let (_, unit) = world.units_mut().insert(actor, false);
     let query = UnitQueries { unit, class: None };
     let (goal, call) = MotionGoal::read(query.resolve(&world), MotionAim::Turn { with_tile: false, calamity: false });
     assert!(call.is_none());
@@ -704,7 +704,7 @@ fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     let mut occupant = Box::new(crate::world::Unit::new(false));
     occupant.rts.mTileX = 4;
     occupant.rts.mTileY = 9;
-    let (part, handle) = world.units_mut().insert_unit(occupant, false);
+    let (part, handle) = world.units_mut().insert(occupant, false);
     let plain = AttackTarget::read(&world, Some(handle));
     assert!(!plain.complex);
     assert_eq!((plain.point.x, plain.point.y), (4.5, 9.5));
@@ -718,7 +718,7 @@ fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     body.complex.mIsCollidable = 1;
     body.unit.mHitPoints = 5;
     body.unit.mUnitClass = Some(cid);
-    let (id, obj) = world.units_mut().insert_unit(body, false);
+    let (id, obj) = world.units_mut().insert(body, false);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(id);
     let target = AttackTarget::read(&world, Some(handle));
     assert!(target.complex && target.planet);
@@ -740,7 +740,7 @@ fn projectile_motion_reads_the_dispatch_unit_without_touching_contact_or_ground_
     unit.physical_model.location.m[2][3] = 1.5;
     unit.complex.mInitialContactLocation.z = 9.;
     unit.complex.mVelocity = 23.;
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 2);
     let StepStart::ProjectileMotion(input) = start else { panic!("expected motion") };
     assert_eq!(input.location[11], 1.5);
@@ -910,7 +910,7 @@ fn a_collapsing_building_draws_twice_and_sinks() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     world.set_standalone_rate(40, 1.);
-    let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().physical_model.location = at(7.5, 8.5, 0.2, 0.);
     let mut expected = ee_base::random::RandomStream::default();
     expected.set_seed(world.gameplay_seed());
@@ -938,7 +938,7 @@ fn collapse_observer_can_reset_the_second_draw_or_cancel_on_session_replacement(
     for replace in [false, true] {
         let mut world = crate::World::new();
         world.set_standalone_rate(40, 1.);
-        let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().physical_model.location = at(7.5, 8.5, 0.2, 0.);
         world.restore_gameplay_seed(1);
         world.observe_draws(move |_, world| {
@@ -988,7 +988,7 @@ fn collapse_freezes_the_tick_but_reads_each_successive_gate_part_after_the_previ
         let mut u = Box::new(crate::world::Unit::new(true));
         u.unit.mUnitClass = Some(key);
         u.physical_model.location = at(1.5, 1.5, 1., 0.);
-        world.units_mut().insert_unit(u, false)
+        world.units_mut().insert(u, false)
     });
     world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(middle);
     world.units_mut().get_mut(middle).unwrap().complex.mPreviousPart = Some(first);
@@ -1090,7 +1090,7 @@ fn an_idle_unit_without_contacts_rests_and_the_roll_levels() {
     unit.complex.mRoll = 0.3;
     unit.complex.mCollisionResolutionCount = 1.;
     unit.complex.mIsCollidable = 0;
-    let (key, handle) = world.units_mut().insert_unit(unit, false);
+    let (key, handle) = world.units_mut().insert(unit, false);
     assert!(ModelWork::Contacts.checks_contacts(Kind::Naval));
     assert!(!ModelWork::Contacts.checks_contacts(Kind::Airplane));
     assert!(!ModelWork::Fall.checks_contacts(Kind::Naval));
@@ -1278,8 +1278,8 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
     peer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     peer.complex.mIsCitizen = true;
     peer.complex.mGoalState = Some(goal);
-    let (peer_key, other) = world.units_mut().insert_unit(peer, false);
-    let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (peer_key, other) = world.units_mut().insert(peer, false);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mover = crate::units::unit_queries::UnitQueries { unit, class: None };
     let allowed = |world: &crate::World, source| PushInputs::read(mover.resolve(world), other, source).is_some();
     assert!(!allowed(&world, PushSource::Contact));
@@ -1313,7 +1313,7 @@ fn a_walk_skips_small_units_out_of_reach_until_the_next_contact() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mCollisionRadius = radius;
         unit.physical_model.location.m[0][3] = x;
-        world.units_mut().insert_unit(unit, true)
+        world.units_mut().insert(unit, true)
     };
     let (own, _) = add(5., 0.5);
     let [(_, small), (moved, far), (gone, removed), (_, large)] =
@@ -1350,8 +1350,8 @@ fn push_inputs_track_the_last_waypoint_and_directional_relations() {
     let mut other = Box::new(crate::world::Unit::new(true));
     other.rts.mPlayer = Some(theirs);
     other.complex.mVelocity = 2.;
-    let (key, peer) = world.units_mut().insert_unit(other, true);
-    let (actor, handle) = world.units_mut().insert_unit(Box::new(unit), true);
+    let (key, peer) = world.units_mut().insert(other, true);
+    let (actor, handle) = world.units_mut().insert(Box::new(unit), true);
     let mover = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let a = PushInputs::read(mover.resolve(&world), peer, PushSource::Contact).unwrap();
     assert!(!a.friendly);
@@ -1398,7 +1398,7 @@ fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
     let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mCurrentPhysicsAction = 3;
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     let (kind, input) = StepInputs::for_class(&world, Some(selected), handle).unwrap();
     assert_eq!(kind, Kind::Naval);
     assert_eq!(input.action, 3);
@@ -1412,7 +1412,7 @@ fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
 fn collapse_publishes_each_transform_but_only_the_head_schedules_the_gate_parts() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let mut insert = || world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (head, gate) = insert();
     let (middle, carrier) = insert();
     let (end, tail) = insert();
@@ -1439,7 +1439,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     carrier.complex.mVelocity = 2.125;
     carrier.physical_model.location.m[0][3] = 5.;
-    let (id, handle) = world.units_mut().insert_unit(carrier, true);
+    let (id, handle) = world.units_mut().insert(carrier, true);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.complex.mHomeBase = Some(id);
@@ -1449,7 +1449,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     let class = crate::ids::ClassId::new(4);
     plane.unit.mUnitClass = Some(class);
     let receiver = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    let (pid, object) = world.units_mut().insert_unit(plane, true);
+    let (pid, object) = world.units_mut().insert(plane, true);
     let base = AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: None }.resolve(&world));
     assert!(base.clearance);
     assert_eq!(base.location.y(), 17.);
@@ -1487,7 +1487,7 @@ fn docking_keeps_the_original_yaw_rate_but_reads_the_new_pose() {
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.complex.mAngularVelocity = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
     plane.physical_model.location.m[2][3] = 6.;
-    let (key, unit) = world.units_mut().insert_unit(plane, false);
+    let (key, unit) = world.units_mut().insert(plane, false);
     let route = AirRoute::read(UnitQueries { unit, class: None }.resolve(&world));
     let plane = world.units_mut().get_mut(key).unwrap();
     plane.complex.mAngularVelocity.yaw = 4.;
@@ -1513,7 +1513,7 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_
     u.unit.mStats = Some(w.register_upgrade(stats));
     u.unit.mUnitClass = Some(class);
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    let (id, obj) = w.units_mut().insert_unit(u, true);
+    let (id, obj) = w.units_mut().insert(u, true);
     for (z, animal, expected) in [(5., true, 3.), (-5., false, 2.), (-5., true, 1.), (20., false, 4.)] {
         w.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = z;
         let pose = UnitStep::new(&mut w, obj, false).carrier_pose(animal);
@@ -1542,7 +1542,7 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     world.install_map(map);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [0, 0]), StepTile::Current);
     assert_eq!(StepTile::read(&world, map, handle, [-1, 0]), StepTile::Missing);
@@ -1596,7 +1596,7 @@ fn collision_time_uses_post_animation_state_only_when_shuffle_started() {
     unit.complex.mCollisionResolutionCount = 2.25;
     unit.complex.mAnimationTime = 91;
     unit.complex.mIsAnimationPaused = true;
-    let (id, handle) = world.units_mut().insert_unit(unit, true);
+    let (id, handle) = world.units_mut().insert(unit, true);
     assert!(UnitStep::new(&mut world, handle, false).finish_push(false, 0.5, false).is_none());
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (true, 91, 2.75));
@@ -1644,7 +1644,7 @@ fn contact_push_reads_the_unit_after_collision_and_moves_once() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mPushVelocityX = 2.;
-    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    let (_, handle) = world.units_mut().insert(unit, false);
     let tick = EeUnitsPmTick::default();
     let push = crate::units::step::UnitStep::for_tick(&mut world, handle).push_motion(limit, &tick);
     assert_eq!(push.0.push_x, 2.);
@@ -1661,7 +1661,7 @@ fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll
     unit.complex.mRoll = 0.25;
     unit.complex.mCollisionResolutionCount = 3.;
     unit.complex.mIsCollidable = 1;
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     let action = UnitStep::new(&mut world, handle, false).contacts(Some(0.025), true);
     assert!(matches!(action, AfterMotion::Roll { before: 0.25, .. }));
     let mut host = World::new();
@@ -1742,14 +1742,14 @@ fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear()
     use super::cu_transition::Pause;
 
     let mut world = crate::World::new();
-    let (blocker, other) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    let (blocker, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let mut walker = Box::new(crate::world::Unit::new(true));
     walker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     walker.complex.mBlockingUnit = Some(blocker);
     walker.complex.mCollisionResolutionCount = 5.;
     walker.complex.mVelocity = 3.;
     walker.complex.mCollisionState = 2;
-    let (key, unit) = world.units_mut().insert_unit(walker, true);
+    let (key, unit) = world.units_mut().insert(walker, true);
     let mut blocked = BlockerChange { unit, reason: Blocked::GiveUp, phase: BlockerPhase::Begin };
     let Continue(Pause::Release(last)) = blocked.advance(&mut world) else { panic!("missing last release") };
     assert_eq!(last.unit, Some(other));
@@ -1775,11 +1775,11 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
     actor.complex.mCollisionRadius = 1.;
     actor.complex.mVelocity = 1.;
     actor.complex.mCollisionState = 2;
-    let (key, u) = world.units_mut().insert_unit(actor, true);
+    let (key, u) = world.units_mut().insert(actor, true);
     let mut peer = Box::new(crate::world::Unit::new(true));
     peer.physical_model.location = at(0.625, 0.5, 0., 0.);
     peer.complex.mCollisionRadius = 1.;
-    let (_, o) = world.units_mut().insert_unit(peer, true);
+    let (_, o) = world.units_mut().insert(peer, true);
     let pair = Contact { u, o, tick: EeUnitsPmTick { game_time: 40, ..Default::default() } };
     let inspect =
         |source| PushInputs::read(super::unit_queries::UnitQueries { unit: u, class: None }.resolve(&world), o, source);
@@ -2102,7 +2102,7 @@ fn routing_blocked_wait_survives_rest_only_while_moving_on_a_route() {
     unit.complex.mCurrentPhysicsAction = 0;
     unit.complex.mCollisionResolutionCount = 1200.;
     unit.complex.mIsCollidable = 1;
-    let (id, h) = w.units_mut().insert_unit(unit, false);
+    let (id, h) = w.units_mut().insert(unit, false);
     UnitStep::new(&mut w, h, false).after_motion(None);
     assert_eq!(w.units().get(id).unwrap().complex.mCollisionResolutionCount, 1200.);
     w.units_mut().get_mut(id).unwrap().waypoints = None;

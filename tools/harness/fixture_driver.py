@@ -625,20 +625,10 @@ def box_state(text):
     return out
 
 
-def focus_xvfb_game(x, dpy, pid):
-    """Supply the missing FocusIn on bare Xvfb before injecting native keys.
-
-    Without a window manager X11 can leave focus at PointerRoot even when the
-    pointer is inside the game. Winit discards keys until it receives FocusIn.
-    Leave explicit focus alone and identify the game by its own process ID.
-    """
+def xvfb_window(x, dpy, pid):
+    """The X11 window of the game with this process ID, on a display without a window manager."""
     import ctypes as ct
     ptr, win = ct.c_void_p, ct.c_ulong
-    x.XGetInputFocus.argtypes = [ptr, ptr, ptr]
-    focus = win()
-    x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
-    if focus.value != 1:  # PointerRoot
-        return
     x.XDefaultRootWindow.argtypes = [ptr]
     x.XDefaultRootWindow.restype = win
     x.XQueryTree.argtypes = [ptr, win, ptr, ptr, ptr, ptr]
@@ -646,7 +636,6 @@ def focus_xvfb_game(x, dpy, pid):
     x.XInternAtom.restype = win
     x.XGetWindowProperty.argtypes = [ptr, win, win, ct.c_long, ct.c_long, ct.c_int, win, ptr, ptr, ptr, ptr, ptr]
     x.XFree.argtypes = [ptr]
-    x.XSetInputFocus.argtypes = [ptr, win, ct.c_int, win]
     prop = x.XInternAtom(dpy, b'_NET_WM_PID', 1)
 
     def owned(wid):
@@ -672,10 +661,29 @@ def focus_xvfb_game(x, dpy, pid):
             x.XFree(children)
     if len(matches) != 1:
         raise RuntimeError(f'X11 focus: expected one X11 window for game pid {pid}, found {matches}')
-    x.XSetInputFocus(dpy, matches[0], 2, 0)  # RevertToParent, CurrentTime
+    return matches[0]
+
+
+def focus_xvfb_game(x, dpy, pid):
+    """Supply the missing FocusIn on bare Xvfb before injecting native keys.
+
+    Without a window manager X11 can leave focus at PointerRoot even when the
+    pointer is inside the game. Winit discards keys until it receives FocusIn.
+    Leave explicit focus alone and identify the game by its own process ID.
+    """
+    import ctypes as ct
+    ptr, win = ct.c_void_p, ct.c_ulong
+    x.XGetInputFocus.argtypes = [ptr, ptr, ptr]
+    focus = win()
     x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
-    if focus.value != matches[0]:
-        raise RuntimeError(f'X11 focus: game window did not get focus ({focus.value} != {matches[0]})')
+    if focus.value != 1:  # PointerRoot
+        return
+    window = xvfb_window(x, dpy, pid)
+    x.XSetInputFocus.argtypes = [ptr, win, ct.c_int, win]
+    x.XSetInputFocus(dpy, window, 2, 0)  # RevertToParent, CurrentTime
+    x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
+    if focus.value != window:
+        raise RuntimeError(f'X11 focus: game window did not get focus ({focus.value} != {window})')
 
 
 def focus_game(g):
@@ -857,6 +865,7 @@ def order_step(g, form, name, timeout=None):
     verdict."""
     if timeout is None:   # gather may first walk to a resource out of view (up to 60 s, "scouting"); a click with no
         timeout = 120 if name == 'gather' else 60   # message is retried once from a fresh view (note "retry", ~20 s)
+    focus_game(g)   # a window without the focus has its mouse suspended: the click would never reach the game
     seq = g.command(f'order {form} {ORDER_KINDS[name]}')
     end = time.monotonic() + timeout
     while g.verdict(seq) not in ('order-done', 'order-refused', 'order-busy', 'rejected') and time.monotonic() < end:

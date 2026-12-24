@@ -195,7 +195,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mCloaked = 1;
-        let (key, caster) = world.units_mut().insert_unit(unit, false);
+        let (key, caster) = world.units_mut().insert(unit, false);
         add_template(&mut world);
         let launch = Cloak::prepare(&world, Some(caster)).unwrap();
         let owner = Session(WorldStore::new(world), key, Default::default());
@@ -216,7 +216,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
             crate::units::pm::set_position(&mut unit.physical_model.location, at);
-            let (key, caster) = world.units_mut().insert_unit(unit, false);
+            let (key, caster) = world.units_mut().insert(unit, false);
             (key, caster, world.shared.areas.clone())
         });
         let install = || owner.update(|world| Cloak::prepare(world, Some(caster))?.install(owner, world));

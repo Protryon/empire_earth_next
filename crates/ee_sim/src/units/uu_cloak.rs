@@ -473,7 +473,7 @@ mod tests {
     #[test]
     fn planet_scan_skips_ineligible_members_and_follows_the_tile_list() {
         use crate::ids::ClassId;
-        use crate::ids::UnitHandle;
+
         use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
         let mut world = crate::World::new();
         let class = ClassId::new(1);
@@ -497,8 +497,8 @@ mod tests {
         update_land_continents(&mut world);
         assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
         world.units_mut().chain_first = Some(walk);
-        world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = UnitHandle::from_u64(a);
-        world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = UnitHandle::from_u64(b);
+        world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = Some(a);
+        world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = Some(b);
         update_land_continents(&mut world);
         assert_eq!(world.units().get(walk).unwrap().complex.mPlanetID, 8);
         assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);

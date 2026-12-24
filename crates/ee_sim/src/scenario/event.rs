@@ -641,7 +641,6 @@ pub trait EventEffects {
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
     fn class_media(&mut self, upgrade: StatsHandle, link: MediaLink, sim_world: &mut crate::World);
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World);
-    fn background(&mut self, sim_world: &mut crate::World);
     fn swap_graphic(
         &mut self,
         progress: AnimationProgress,
@@ -717,7 +716,6 @@ enum EventAction {
     Prerequisite(TreeTarget<i32>),
     Obsolete(TreeTarget<i32>),
     UnitModel(PlayerHandle, EventMedia),
-    RefreshBackground,
     Research(TreeTarget<TechNodeId>),
     Button { player: PlayerHandle, asset: ButtonHandle, target: Option<ClassMedia> },
     UnitSound(EventMedia, SoundObjectHandle),
@@ -764,7 +762,7 @@ impl EventStep {
                 None => Action::Return(0),
                 Some(player) => {
                     records.set_tree_media(player, e.mMediaIndex);
-                    Action::RefreshBackground
+                    Action::Return(0)
                 }
             },
             Handler::Button => {
@@ -1194,13 +1192,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 0
             }
             EventAction::UnitModel(player, media) => self.unit_model(player, media, sim_world),
-            EventAction::RefreshBackground => {
-                self.h.background(sim_world);
-                if p == self.h.current_player(sim_world) {
-                    self.h.background(sim_world);
-                }
-                0
-            }
             EventAction::Research(target) => self.h.research(target, sim_world) as i32,
             EventAction::Button { player, asset, target } => self.button(player, asset, target, sim_world),
             EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound, sim_world),

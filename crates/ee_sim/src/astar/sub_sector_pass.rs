@@ -95,7 +95,6 @@ impl GateCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
 
     fn g(hit_points: i64, side_part: bool, closed: bool, friendly: bool, locked: bool) -> Gate {
         Gate { hit_points, side_part, closed, friendly, locked }
@@ -134,7 +133,7 @@ mod tests {
         map.reset_grid(4);
         let (tile, _) = map.take_next_tile(0.0).unwrap();
         map.set_grid_slot(1, 1, Some(tile));
-        map.tile_by_array_index_mut(tile as usize).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+        map.tile_by_array_index_mut(tile as usize).unwrap().add_unit_raw(handle);
         world.install_map(map);
         let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
         world.areas_mut().sub_mut(sub).unwrap().tiles.set.create(&[TilePoint { x: 1, y: 1 }]);

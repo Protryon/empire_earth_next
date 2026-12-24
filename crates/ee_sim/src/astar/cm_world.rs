@@ -103,7 +103,7 @@ mod tests {
         let mut tree = Box::new(Unit::new(false));
         tree.rts.mTileX = 3;
         tree.rts.mTileY = 3;
-        let (_, unit) = world.units_mut().insert_unit(tree, false);
+        let (_, unit) = world.units_mut().insert(tree, false);
         world.restore_gameplay_seed(1);
         (world, forest, Some(unit))
     }
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(tree.tile, [x, y]);
         assert_eq!(world.gameplay_seed(), expected.seed);
 
-        let (id, created) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (id, created) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         // The first creation removed the forest tiles. Both subsequent
         // placements must exhaust all eleven attempts and use the origin.
@@ -180,7 +180,7 @@ mod tests {
         world.unit_classes_mut().insert(class, citizen);
         let mut worker = Box::new(Unit::new(true));
         worker.unit.mUnitClass = Some(class);
-        let (_, worker) = world.units_mut().insert_unit(worker, true);
+        let (_, worker) = world.units_mut().insert(worker, true);
         cm_io::set_forest_next_renewal_in(&mut world, forest, 1);
         assert!(Regrowth::begin(&mut world, unit, Some(worker)).is_none());
         assert_eq!(world.gameplay_seed(), 1);
@@ -204,7 +204,7 @@ mod tests {
         world.unit_classes_mut().insert(class, rock);
         let mut mine = Box::new(Unit::new(false));
         mine.unit.mUnitClass = Some(class);
-        let (_, unit) = world.units_mut().insert_unit(mine, false);
+        let (_, unit) = world.units_mut().insert(mine, false);
         let seed = world.gameplay_seed();
         assert!(Regrowth::begin(&mut world, Some(unit), None).is_none());
         assert_eq!(world.gameplay_seed(), seed);

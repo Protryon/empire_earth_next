@@ -559,7 +559,7 @@ mod tests {
         let removed = world.units_mut().remove(id).unwrap();
         let (next, next_handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         assert_ne!(next, id);
-        assert!(try_with_unit_in(UnitHandle::from_u64(handle), |_| (), &world).is_none());
+        assert!(try_with_unit_in(Some(handle), |_| (), &world).is_none());
         assert!(read_unit_in(UnitKey::Id(id), |_, _| Some(()), &world).is_none());
         assert_eq!(arena_unit_id(next_handle, &world), Some(next));
         drop(removed);

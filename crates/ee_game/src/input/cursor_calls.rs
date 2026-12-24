@@ -214,9 +214,8 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_sel_can_attack(self.read, unit, world)
     }
     fn unit_convert(&mut self, unit: u32, shielded: bool, world: &mut World) -> Conversion {
-        self.calls.cur_set_shielded(shielded);
-        let converts = self.calls.cur_convert(self.read, unit, world);
-        Conversion { converts, shielded: self.calls.cur_shielded() }
+        let (converts, answer) = self.calls.cur_convert(self.read, unit, world);
+        Conversion { converts, shielded: answer.unwrap_or(shielded) }
     }
 
     fn cargo_can_attack(&mut self, unit: u32, cargo: u32, world: &World) -> bool {
@@ -284,15 +283,13 @@ mod tests {
     #[test]
     fn gather_and_convert() {
         let mut fake = Fake::default();
-        fake.answer("cur_convert", &[1]).answer("cur_shielded", &[1]);
+        fake.answer("cur_convert", &[1, 0, 0, 1]);
         with_fake(&mut fake, |h, world| {
             h.can_gather(UnitKinds(8), world);
             assert_eq!(h.unit_convert(2, true, world), Conversion { converts: true, shielded: true });
+            assert_eq!(h.unit_convert(2, true, world), Conversion { converts: false, shielded: false });
         });
-        assert_eq!(
-            fake.calls(),
-            "cur_can_gather(cursor, 8)\ncur_set_shielded(true)\ncur_convert(cursor, 2)\ncur_shielded()"
-        );
+        assert_eq!(fake.calls(), "cur_can_gather(cursor, 8)\ncur_convert(cursor, 2)\ncur_convert(cursor, 2)");
     }
 
     #[test]

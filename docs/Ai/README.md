@@ -8,6 +8,7 @@ to its own [result tables](results/).
 
 * [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
+* [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
@@ -41,7 +42,14 @@ to its own [result tables](results/).
 
 ## Training and age upgrades
 
+* [Pay for Hand Axe during a Copper wood shortage](CLASSIC_HAND_AXE.md).
 * [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
+* [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
+* [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
+* [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
+* [Trace repeat farm orders through the worker's last job](CLASSIC_FIELD_DISPATCH.md).
+* [Measure what happens if new builders pause after a death](CLASSIC_FARM_PAUSE.md).
+* [Locate farm dispatches that followed earlier deaths](CLASSIC_PLOT_RISK.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
 * [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).
 * [Check the defense and Temple orders of a Copper town](CLASSIC_COPPER_TRAINING.md).
@@ -49,9 +57,14 @@ to its own [result tables](results/).
 * [Wait until the last soldier falls or cap the queue](CLASSIC_LAST_GUARD.md).
 * [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
 * [Retest early guards and Temple spending on 16 new maps](CLASSIC_NEW_GUARDS.md).
+* [Check the Temple limit on 16 more maps](CLASSIC_GOLD_FREQUENCY.md).
 * [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
 * [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
 * [Check the towns that bought substitute defenders and the farms they lost](CLASSIC_SUBSTITUTES.md).
+* [See what happened when a second building could train defenders](CLASSIC_TOWN_RETESTS.md).
+* [Recheck half-income training and attacks on workers near towers](CLASSIC_DEFENSE_RETESTS.md).
+* [Compare citizen losses with food production, jobs and actual recovery](CLASSIC_FOOD_LOSSES.md).
+* [Revisit earlier trials where one match could change the conclusion](CLASSIC_HISTORICAL_REVIEW.md).
 * [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 

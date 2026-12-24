@@ -435,7 +435,7 @@ fn death_reads_attached_graphics_after_the_last_area_release() {
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     cx.mAreaEffects.items.push(generated);
     cx.mConversionEffect.mValue = 11;
-    let mut death = Cleanup::Areas(UnitEffects::death(UnitHandle::from_u64(unit)));
+    let mut death = Cleanup::Areas(UnitEffects::death(Some(unit)));
     let mut advance = |world: &mut crate::World| death.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
     let CleanupCall::Area(EffectWork::Release(links)) = advance(&mut world) else { panic!("expected area release") };
     assert_eq!(links.items, [generated]);

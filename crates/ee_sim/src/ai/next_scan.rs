@@ -136,7 +136,7 @@ fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
     let mut current = Box::new(crate::world::Unit::new(true));
     current.rts.mUnitID = saved;
     let (live, handle) = world.units_mut().insert(current, false);
-    player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
+    player.buckets[7].first = Some(handle);
     player.buckets[7].count = 1;
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     assert!(roster_unit(&world, saved as i32).is_none());
@@ -170,11 +170,11 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
     world.goals_mut().get_mut(goal).unwrap().state =
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: crate::ids::UnitHandle::from_u64(prey),
+            target: Some(prey),
             ..Default::default()
         });
     let citizen = UnitView::from_world_handle(&world, citizen).unwrap();
-    assert_eq!(citizen_target(&world, &citizen).unwrap().handle(), prey);
+    assert_eq!(citizen_target(&world, &citizen).unwrap().key(), prey);
     assert!(citizen_target(&crate::World::new(), &citizen).is_none());
 }
 
@@ -198,13 +198,13 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     let (cargo, last) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
-    let mut cursor = Scan::Head(crate::ids::UnitHandle::from_u64(start));
-    assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().handle(), start);
+    let mut cursor = Scan::Head(Some(start));
+    assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().key(), start);
     let units = world.units_mut();
     units.get_mut(tree).unwrap().rts.mNext = None;
     units.get_mut(soldier).unwrap().rts.mNext = Some(cargo);
     let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
-    assert_eq!(visited, [second, last]);
+    assert_eq!(visited, [second.raw_u64(), last.raw_u64()]);
     assert!(matches!(cursor, Scan::Next(None)));
 }
 
@@ -222,7 +222,7 @@ impl crate::world::game_hooks::GameWorld for ScanOwner {
 }
 
 #[cfg(test)]
-fn scan_world() -> (ScanOwner, u64, u64) {
+fn scan_world() -> (ScanOwner, crate::ids::UnitHandle, crate::ids::UnitHandle) {
     let mut world = crate::World::new();
     let units = world.units_mut();
     let (tree, first) = units.insert(Box::new(crate::world::Unit::new(false)), false);
@@ -235,13 +235,13 @@ fn scan_world() -> (ScanOwner, u64, u64) {
 fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     let (local, tree, soldier) = scan_world();
     let mut tile = crate::world::map::Tile::default();
-    tile.add_unit_raw(crate::ids::UnitHandle::from_u64(tree).unwrap());
+    tile.add_unit_raw(tree);
     tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
-    tile.add_unit_raw(crate::ids::UnitHandle::from_u64(soldier).unwrap());
+    tile.add_unit_raw(soldier);
     let world = local.0.lock().unwrap();
     let handles: Vec<_> =
         crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.handle()).collect();
-    assert_eq!(handles, [soldier, tree]);
+    assert_eq!(handles, [soldier.raw_u64(), tree.raw_u64()]);
 }
 
 #[test]
@@ -250,20 +250,20 @@ fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
     let owner: &dyn crate::world::game_hooks::GameWorld = &local;
     let mut player = crate::world::Player::new();
     assert!(Scan::new(&PlayerView::from_player(&player)).exhausted());
-    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(tree);
+    player.objects.mFirstUnit = Some(tree);
     let view = PlayerView::from_player(&player);
     let mut first = Scan::new(&view);
     let mut second = Scan::new(&view);
     let pair = owner.inspect(|world| {
         (&mut first, &mut second).read_in(world, |_, (mut a, mut b)| {
             let _ = a.next();
-            (a.next().map(|u| u.handle()), b.next().map(|u| u.handle()))
+            (a.next().map(|u| u.key()), b.next().map(|u| u.key()))
         })
     });
     assert_eq!(pair, Some((Some(soldier), Some(tree))));
     assert!(first.exhausted());
     assert!(!second.exhausted());
-    let remaining = owner.inspect(|world| (&mut second).select_in(world).unwrap().next().map(|u| u.handle()));
+    let remaining = owner.inspect(|world| (&mut second).select_in(world).unwrap().next().map(|u| u.key()));
     assert_eq!(remaining, Some(soldier));
     assert!(second.exhausted());
 }
@@ -292,8 +292,7 @@ fn living_walk_skips_dead_and_missing_complex_links_without_losing_the_next_unit
     u.unit.mHitPoints = 1;
     u.unit.mComplexUnit = Some(target);
     let mut player = crate::world::Player::new();
-    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
-    let pairs: Vec<_> =
-        living(&world, PlayerView::from_player(&player)).map(|(u, c)| (u.handle(), c.handle())).collect();
+    player.objects.mFirstUnit = Some(head);
+    let pairs: Vec<_> = living(&world, PlayerView::from_player(&player)).map(|(u, c)| (u.key(), c.key())).collect();
     assert_eq!(pairs, [(handle, complex)]);
 }

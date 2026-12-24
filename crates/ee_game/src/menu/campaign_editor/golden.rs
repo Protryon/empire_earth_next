@@ -247,9 +247,9 @@ impl CampaignEditorHost for Driver {
     fn list_ok(&mut self) -> bool {
         self.list_ok
     }
-    fn changed(&mut self, control: u32, field: Field) -> bool {
+    fn changed(&mut self, control: Control, field: Field) -> bool {
         let original = self.field(field);
-        self.edits[&control][0] != original
+        self.edits[&control.number()][0] != original
     }
     fn field(&mut self, field: Field) -> Vec<u8> {
         if field == Field::Password {
@@ -373,81 +373,95 @@ impl CampaignEditorHost for Driver {
 
 /// The fakes' controls; the model beside them takes each of the changes too.
 impl EditorControls for Driver {
-    fn is_kind(&mut self, control: u32, kind: ControlKind) -> bool {
+    fn is_kind(&mut self, control: Control, kind: ControlKind) -> bool {
+        let control = control.number();
         self.types[kind as usize].contains(&control)
     }
-    fn list_selected(&mut self, control: u32) -> Option<u32> {
+    fn list_selected(&mut self, control: Control) -> Option<u32> {
+        let control = control.number();
         let l = self.list(control);
         (!l.data.is_empty() && l.has).then_some(l.sel)
     }
-    fn list_count(&mut self, control: u32) -> u32 {
+    fn list_count(&mut self, control: Control) -> u32 {
+        let control = control.number();
         self.list(control).data.len() as u32
     }
-    fn list_line(&mut self, control: u32, line: u32) -> Vec<u8> {
+    fn list_line(&mut self, control: Control, line: u32) -> Vec<u8> {
+        let control = control.number();
         self.list(control).data.get(line as usize).cloned().unwrap_or_default()
     }
-    fn list_append(&mut self, control: u32, lines: &[Vec<u8>]) {
+    fn list_append(&mut self, control: Control, lines: &[Vec<u8>]) {
         EditorControls::list_append(&mut self.shadow, control, lines);
+        let control = control.number();
         self.line(&cat(&[format!("appendarray {control}").as_bytes(), &quoted(lines, b" ")]));
         self.list(control).data.extend(lines.iter().cloned());
     }
-    fn list_select(&mut self, control: u32, line: u32, scroll: bool) {
+    fn list_select(&mut self, control: Control, line: u32, scroll: bool) {
         EditorControls::list_select(&mut self.shadow, control, line, scroll);
+        let control = control.number();
         self.says(format!("listselect {control} {line} 0 {}", scroll as u32));
         let l = self.list(control);
         let n = l.data.len() as u32;
         l.sel = if n > 0 && line >= n { n - 1 } else { line };
         l.has = true;
     }
-    fn list_clear_selection(&mut self, control: u32) {
+    fn list_clear_selection(&mut self, control: Control) {
         EditorControls::list_clear_selection(&mut self.shadow, control);
+        let control = control.number();
         self.says(format!("clearselection {control}"));
         self.list(control).has = false;
     }
-    fn list_clear(&mut self, control: u32) {
+    fn list_clear(&mut self, control: Control) {
         EditorControls::list_clear(&mut self.shadow, control);
+        let control = control.number();
         self.says(format!("deleteall {control}"));
         *self.list(control) = List::default();
     }
-    fn combo_selection(&mut self, _control: u32) -> Option<u32> {
+    fn combo_selection(&mut self, _control: Control) -> Option<u32> {
         (self.combo != u32::MAX).then_some(self.combo)
     }
-    fn combo_count(&mut self, _control: u32) -> u32 {
+    fn combo_count(&mut self, _control: Control) -> u32 {
         self.list(COMBO_LIST).data.len() as u32
     }
-    fn combo_line(&mut self, control: u32, line: u32) -> Vec<u8> {
+    fn combo_line(&mut self, control: Control, line: u32) -> Vec<u8> {
+        let control = control.number();
         assert_eq!(control, 44);
         self.list(COMBO_LIST).data.get(line as usize).cloned().unwrap_or_default()
     }
-    fn combo_select(&mut self, control: u32, line: u32) {
+    fn combo_select(&mut self, control: Control, line: u32) {
         EditorControls::combo_select(&mut self.shadow, control, line);
+        let control = control.number();
         self.says(format!("combosel {control} {line}"));
         self.combo = line;
     }
-    fn combo_equals(&mut self, _control: u32, line: u32, text: &[u8]) -> bool {
+    fn combo_equals(&mut self, _control: Control, line: u32, text: &[u8]) -> bool {
         let mut line = self.list(COMBO_LIST).data[line as usize].clone();
         let mut other = text.to_vec();
         utf8::map_in_place(&mut line, utf8::fold);
         utf8::map_in_place(&mut other, utf8::fold);
         line == other
     }
-    fn enable_group(&mut self, group: u32, enabled: bool) {
-        self.shadow.enable_group(group, enabled);
-        self.says(format!("group {group} {}", if enabled { "enable" } else { "disable" }));
+    fn enable_page(&mut self, page: Page, enabled: bool) {
+        self.shadow.enable_page(page, enabled);
+        self.says(format!("group {} {}", page as u32, if enabled { "enable" } else { "disable" }));
     }
-    fn first_line(&mut self, control: u32) -> Vec<u8> {
+    fn first_line(&mut self, control: Control) -> Vec<u8> {
+        let control = control.number();
         self.edits[&control][0].clone()
     }
-    fn all_text(&mut self, control: u32) -> Vec<u8> {
+    fn all_text(&mut self, control: Control) -> Vec<u8> {
+        let control = control.number();
         self.edits[&control].join(&b'|')
     }
-    fn set_edit_text(&mut self, control: u32, text: &[u8]) {
+    fn set_edit_text(&mut self, control: Control, text: &[u8]) {
         EditorControls::set_edit_text(&mut self.shadow, control, text);
+        let control = control.number();
         self.line(&cat(&[format!("edit {control} '").as_bytes(), text, b"'"]));
         self.edits.insert(control, vec![text.to_vec()]);
     }
-    fn set_label(&mut self, control: u32, text: &[u8]) {
+    fn set_label(&mut self, control: Control, text: &[u8]) {
         EditorControls::set_label(&mut self.shadow, control, text);
+        let control = control.number();
         self.line(&cat(&[format!("label {control} '").as_bytes(), text, b"' 1"]));
     }
 }
@@ -488,9 +502,9 @@ impl Driver {
             }
         }
         let combo = self.lists.get(&COMBO_LIST).map(|l| l.data.clone()).unwrap_or_default();
-        self.shadow.combo_fill(BACKGROUND_COMBO, combo);
+        self.shadow.combo_fill(Control::Background.number(), combo);
         if self.combo != u32::MAX {
-            self.shadow.combo_select(BACKGROUND_COMBO, self.combo);
+            self.shadow.combo_select(Control::Background.number(), self.combo);
         }
         for (&control, lines) in &self.edits {
             self.shadow.set_edit_text(control, &lines[0]);
@@ -511,7 +525,10 @@ impl Driver {
         }
         let combo = self.lists.get(&COMBO_LIST).map(|l| l.data.clone()).unwrap_or_default();
         let selected = (self.combo != u32::MAX).then_some(self.combo);
-        let model = (self.shadow.combo_lines(BACKGROUND_COMBO), self.shadow.combo_selection_checked(BACKGROUND_COMBO));
+        let model = (
+            self.shadow.combo_lines(Control::Background.number()),
+            self.shadow.combo_selection_checked(Control::Background.number()),
+        );
         assert_eq!(model, (combo, selected), "case {case} combo");
         for (&control, lines) in &self.edits {
             if lines.len() == 1 {

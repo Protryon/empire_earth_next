@@ -146,7 +146,7 @@ fn the_ground_goal_through_the_dispatch() {
                     GoalAction::Suits,
                     GOAL_ATTACK_GROUND,
                     goal,
-                    GoalArgs::Unit(UnitHandle::from_u64(unit)),
+                    GoalArgs::Unit(Some(unit)),
                     &mut h,
                     &mut q,
                     sim_world
@@ -156,11 +156,7 @@ fn the_ground_goal_through_the_dispatch() {
         );
         assert_eq!(
             h.capture,
-            Some((
-                UnitHandle::from_u64(unit),
-                None,
-                GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result, point: bits_of(p) }
-            ))
+            Some((Some(unit), None, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result, point: bits_of(p) }))
         );
     }
     // the clone: a new goal object of the kind with the base goal's flag, the same target

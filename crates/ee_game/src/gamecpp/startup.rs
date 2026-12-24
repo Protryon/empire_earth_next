@@ -217,10 +217,10 @@ pub(crate) fn pause_graphics() {
     crate::rts::graphics::wait_paused(true);
 }
 
-/// Stops the physics' timer (message 0x402) and waits for it.
+/// Stops the physics' timer and waits for it.
 fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     let physics = owner.physics();
-    super::msg_direct::physics_post(owner, 0x402);
+    physics.post_timer(crate::physics::PhysicsTimer::Stop);
     while physics.worker().rts.timer_running() {
         ee_base::plat_core::time::sleep(1);
     }
@@ -477,26 +477,20 @@ fn make_frame(graphics: &ee_render::renderer::system::Graphics, depth: bool) -> 
     graphics.access(|g| g.make_frame(size, depth))
 }
 
-/// The game's resolution: the listed mode of its size and depth made the current one (full screen), the window
-/// resized.
+/// The game's resolution: the mode of its size and depth made the current one (full screen), the window resized.
 fn set_video_mode(
     graphics: &ee_render::renderer::system::Graphics,
     [width, height]: [u32; 2],
     sim_world: &mut ee_sim::World,
 ) {
     let bits = super::records::with_settings(|s| s.mGameBitDepth as u32);
-    let matches = |mode: &VideoMode| (mode.size(), mode.bit_count) == ((width, height), bits);
+    let mode = VideoMode::new((width, height), bits);
     let display = graphics.settings();
-    if display.with_screen(|screen| matches(&screen.current_mode())) == Some(true) {
+    if display.with_screen(|screen| screen.mode) == Some(mode) {
         ee_base::error::debug_out(b"!::EESetVideoMode: Requested video mode is already active.\n");
         return;
     }
-    let selected = display
-        .with_screen(|screen| screen.modes.iter().position(matches).map(|index| (index, screen.modes[index])))
-        .flatten();
-    verify(selected.is_some(), 2477);
-    let Some((index, mode)) = selected else { return };
-    display.set_mode(index);
+    display.set_mode(mode);
     super::app_direct_ops::window_resize(width, height, sim_world);
     ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
 }
@@ -677,8 +671,7 @@ fn attach_window(graphics: &ee_render::renderer::system::Graphics) {
     graphics.access(|g| g.attach_window(window, full_screen));
 }
 
-/// EEInitializeDisplay: the fonts, the display opened, the depths and the resolution validated (800x600x16 as the
-/// fallback), the game window made.
+/// EEInitializeDisplay: the fonts, the display opened, the depths and the resolution chosen, the game window made.
 #[inline(never)]
 pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> bool {
     let graphics = owner.graphics();
@@ -702,48 +695,25 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
     // 80% of the display): the render scale fills the display's pixels. An explicit windowed size override
-    // (display.window_width / display.window_height > 0) pins both the game mode and the window's client area.
-    let pinned_window = super::global_objects::with_settings(crate::app::settings::pinned_window_size);
-    if let Some((pw, ph)) = pinned_window {
-        super::records::with_settings_mut(|s| {
-            s.mGameWindowWidth = pw;
-            s.mGameWindowHeight = ph;
-        });
-    } else {
-        super::app_direct_ops::game_size_from_preferences(sim_world);
-    }
-    let modes = ee_render::renderer::settings::video_modes(&ee_render::renderer::modes::display_info());
-    let (w, hgt, bits) =
-        super::records::with_settings(|s| (s.mGameWindowWidth, s.mGameWindowHeight, s.mGameBitDepth as u32));
-    if !modes.iter().any(|mode| (mode.size(), mode.bit_count) == ((w, hgt), bits)) {
-        super::records::with_settings_mut(|s| {
-            // gGameWindowWidth = 800, gGameWindowHeight = 600
-            s.mGameWindowWidth = 800;
-            s.mGameWindowHeight = 600;
-            // TEST ONLY: the test profile's fallback is 32-bit (the renderer runs on wgpu: tools/build.py RUST_FEATURES)
-            s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
-        });
-    }
+    // (display.window_width / display.window_height > 0) pins the window's client area, and the game's size where a mode has
+    // it.
+    let display = ee_render::renderer::modes::display_info();
+    super::records::with_settings_mut(|s| {
+        let windowed = !s.mFullScreen;
+        (s.mGameWindowWidth, s.mGameWindowHeight) = crate::app::settings::game_size(s, s.mUIScale, windowed, &display);
+    });
     super::preferences::save_g_prefs();
     let r = if !super::global_objects::with_settings(|p| p.mFullScreen) {
-        // windowed: either the pinned client size (display.window_width/height) or 80% of the display
-        let (ww, wh) = if let Some((pw, ph)) = pinned_window {
-            (pw, ph)
-        } else {
-            let (mut w, mut h) = (0i32, 0i32);
-            if super::app_direct_ops::display_logical_size(&mut w, &mut h) == 0 || w <= 0 {
-                (800u32, 600u32)
-            } else {
-                ((w * 4 / 5) as u32, (h * 4 / 5) as u32)
-            }
-        };
+        let size =
+            super::global_objects::with_settings(|s| crate::app::settings::window_client_size(s, display.logical));
+        let (ww, wh) = size.unwrap_or((800, 600));
         let r = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
         if r == KESE_OK {
             super::window_os_op(2);
         }
         r
     } else {
-        let (dw, dh) = ee_render::renderer::modes::desktop_size(&ee_render::renderer::modes::display_info());
+        let (dw, dh) = ee_render::renderer::modes::desktop_size(&display);
         super::app_direct_ops::create_game_window(0.0, 0.0, dw, dh, 0, sim_world)
     };
     verify(r == KESE_OK, 3523);

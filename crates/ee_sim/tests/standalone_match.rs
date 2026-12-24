@@ -25,9 +25,9 @@ fn install_unit(world: &mut World) -> UnitId {
     let (key, handle) = world.units_mut().insert(unit, false);
     let player = world.player_mut(human()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.objects.mFirstUnit = Some(handle);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.buckets[1].first = Some(handle);
     player.buckets[1].count = 1;
     key
 }
@@ -219,7 +219,7 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
     let seat = source.player_mut(human()).unwrap();
     seat.rts.mUnitCount = 2;
     seat.buckets[1].count = 2;
-    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    seat.objects.mLastUnit = Some(handle);
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut target = World::new();

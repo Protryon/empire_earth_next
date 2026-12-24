@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(scope.words, [0xffff_fffe]);
         scope_end_in(&world, Some(scope), false, sim_world);
         let (unit, id) = owner.update(|world| {
-            let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+            let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             (unit, world.units().get(key).unwrap().rts.mUnitID)
         });
         let next = owner

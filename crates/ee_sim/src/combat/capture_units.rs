@@ -422,15 +422,9 @@ mod tests {
             unit.rts.mUnitID = id;
             world.units_mut().insert(unit, false)
         });
-        assert_eq!(
-            gate_words(&world, [UnitHandle::from_u64(unit), UnitHandle::from_u64(other)], true),
-            [3, 42, 77, 1, 0, 0, 0]
-        );
+        assert_eq!(gate_words(&world, [Some(unit), Some(other)], true), [3, 42, 77, 1, 0, 0, 0]);
         world.units_mut().remove(target);
-        assert_eq!(
-            gate_words(&world, [UnitHandle::from_u64(unit), UnitHandle::from_u64(other)], false),
-            [3, 42, 0, 0, 0, 0, 0]
-        );
+        assert_eq!(gate_words(&world, [Some(unit), Some(other)], false), [3, 42, 0, 0, 0, 0, 0]);
     }
 
     #[test]
@@ -445,27 +439,20 @@ mod tests {
             world.units_mut().insert(unit, false).1
         });
         let [unit, target] = pair;
-        ignore_target(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target));
+        ignore_target(&mut world, Some(unit), Some(target));
         let mut hash = 0x811c_9dc5u32;
         for f in [1u32, 2, 1, 2, 1100, 30000] {
             for byte in f.to_le_bytes() {
                 hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
             }
         }
-        assert_eq!(
-            ignored_words(&world, pair.map(UnitHandle::from_u64), IgnoreChange::Remember),
-            [2, 1007, 1100, 0, 0, 1, hash]
-        );
-        assert!(is_target_ignored(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), false));
+        assert_eq!(ignored_words(&world, pair.map(Some), IgnoreChange::Remember), [2, 1007, 1100, 0, 0, 1, hash]);
+        assert!(is_target_ignored(&mut world, Some(unit), Some(target), false));
         world.units_mut().get_by_handle_mut(target).unwrap().rts.mTileX = 7;
-        let result = is_target_ignored(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target), true);
+        let result = is_target_ignored(&mut world, Some(unit), Some(target), true);
         assert!(!result);
         assert_eq!(
-            ignored_words(
-                &world,
-                pair.map(UnitHandle::from_u64),
-                IgnoreChange::Check { ignored: result, check_location: true }
-            ),
+            ignored_words(&world, pair.map(Some), IgnoreChange::Check { ignored: result, check_location: true }),
             [1, 1007, 1100, 0, 1, 0, 0x811c_9dc5]
         );
     }
@@ -487,14 +474,14 @@ mod tests {
         let goal = w.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         w.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                target: UnitHandle::from_u64(target),
+                target: Some(target),
                 ..Default::default()
             });
         w.units_mut().get_mut(owner).unwrap().complex.mIsFiringHigh = true;
         let u = w.units_mut().get_mut(source).unwrap();
         u.complex.mOwner = Some(owner);
         u.complex.mGoalState = Some(goal);
-        assert_eq!(impact_words(&w, Some(source), UnitHandle::from_u64(found)), [1, 11, 13, 1, 14, 1, 0]);
+        assert_eq!(impact_words(&w, Some(source), Some(found)), [1, 11, 13, 1, 14, 1, 0]);
     }
 
     #[test]

@@ -323,7 +323,7 @@ fn completion_runs_after_placement_and_before_grounding() {
     let mut u = Box::new(ee_sim::world::unit::Unit::new(true));
     u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.rts.mUnitID = 7;
-    let (id, unit) = world.units_mut().insert_unit(u, false);
+    let (id, unit) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let owner = WorldStore::new(world);
     let mut host = Placement { unit, player, placed: false };

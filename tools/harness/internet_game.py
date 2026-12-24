@@ -392,7 +392,8 @@ def run_game(a, server, out, stages, summary):
         try:
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
             if joiner_stage is not None:
-                fixture_driver.copy_game_logs(joiner_stage, out)
+                (out / 'joiner').mkdir(exist_ok=True)
+                fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
         except OSError as error:
             summary['game_log_error'] = str(error)
         summary['log'] = sum((g.log_lines for g in ends), [])

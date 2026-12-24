@@ -496,7 +496,7 @@ mod tests {
         let mut insert = |id| {
             let mut unit = Unit::new(true);
             unit.rts.mUnitID = id;
-            world.units_mut().insert_unit(Box::new(unit), false)
+            world.units_mut().insert(Box::new(unit), false)
         };
         let (key, old) = insert(0xff00_0012);
         let (_, new) = insert(5);
