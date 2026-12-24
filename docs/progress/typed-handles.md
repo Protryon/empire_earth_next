@@ -164,6 +164,24 @@ The tests that used the four forms are done, 51 files of `ee_sim`. Next come the
 - Afterwards compare the number literals, the asserts and the `#[test]` lines of every hunk with the version before. Only a 0 that became `None` may differ, or a suffix that went (`99u64`).
 - Compile twice: the whole workspace, and `cargo check -p ee_sim --all-targets --features ee_sim/test-rng`. In the workspace `ee_game` turns on `ee_sim`'s `test-world`, so a test under `cfg(not(feature = "test-world"))` is left out there without a word.
 
+#### Ready to run: slices C, D and E
+
+Branch `rust-unit-numbers-cde` holds the scripts, not the changed tests. Only tests change, no behaviour. They were tried on the names from before `ee_sim`'s rename (branch `rust-unit-forms-trial`), where the workspace compiled after each slice. With all three in, `ee_sim`'s whole tests (5,934 passed) and the workspace's clippy were clean, and the `#[test]` lines and asserts were as many as before.
+
+| Slice | What | Edits by hand, in its table | Files | `from_u64` and `from_raw`, before and after |
+| --- | --- | --- | --- | --- |
+| C | A plain number becomes `fixture(n)` | 7 | 79 | 1,556, 508 |
+| D | The helpers return a handle | 40 | 4 | 508, 384 |
+| E | `from_u64(x.as_handle())` becomes `x.key()` | 0 | 10 | 384, 361 |
+
+On the new names only the tables were checked: all 47 edits still fit. Nothing was compiled there. To land them, one slice and one commit each:
+
+1. `python3 -I tools/port/unit_numbers/unit_numbers_codemod.py WORKTREE C --rounds 10`. It ends with `DONE`, or lists the places it has no rule for in `build/numbers-left.txt`. It rewrites files between compiles, so leave the worktree alone meanwhile.
+2. `python3 -I tools/port/unit_numbers/hunk_check.py WORKTREE HEAD`, before the commit: read each hunk with other numbers.
+3. After E: clippy on the workspace and `ee_sim`'s whole tests. Then delete `tools/port/unit_numbers`.
+
+`uu_body_tests.rs` and `cls_condition_tests.rs` keep their constants as numbers, because their recorders use them so. After E, 361 places are left. Change them with their files.
+
 ### Patrols, the player's bookkeeping, hits, images and models
 
 - A route's points are `Vec<UnitHandle>`. A route that is still loading keeps its saved ids apart from its points.
