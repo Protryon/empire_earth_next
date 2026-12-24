@@ -147,7 +147,7 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
     assert!(scan.finished());
     let mut unit = super::effect::EffectUnit {
         hit_points: 1,
-        complex_handle: UnitHandle::from_u64(3),
+        complex_handle: Some(UnitHandle::fixture(3)),
         turns: true,
         has_goal: true,
         command: 0,
@@ -1128,7 +1128,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     owner.update(|sim_world| {
         scene.records(
             |records| {
-                let mut members = vec![crate::ids::UnitHandle::from_raw(42)];
+                let mut members = vec![Some(crate::ids::UnitHandle::fixture(42))];
                 records.garrison_members(Some(group), &mut members);
                 assert_eq!(members, [root_handle, None, root_handle]);
                 records.garrison_members(None, &mut members);

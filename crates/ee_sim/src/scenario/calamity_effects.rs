@@ -418,20 +418,20 @@ mod tests {
                 assert_eq!(x, 0);
                 UnitHandle::list(vec![91, 92])
             }),
-            UnitHandle::from_u64(91)
+            Some(UnitHandle::fixture(91))
         );
         scan.seen.insert(UnitHandle::fixture(91));
-        assert_eq!(scan.next(&mut tiles, |_, _| panic!("premature tile read")), UnitHandle::from_u64(92));
+        assert_eq!(scan.next(&mut tiles, |_, _| panic!("premature tile read")), Some(UnitHandle::fixture(92)));
         // The refused unit remains eligible when it appears again.
         assert_eq!(
             scan.next(&mut tiles, |x, _| {
                 assert_eq!(x, 1);
                 UnitHandle::list(vec![91, 92, 93])
             }),
-            UnitHandle::from_u64(92)
+            Some(UnitHandle::fixture(92))
         );
         scan.seen.insert(UnitHandle::fixture(92));
-        assert_eq!(scan.next(&mut tiles, |_, _| panic!("duplicate tile read")), UnitHandle::from_u64(93));
+        assert_eq!(scan.next(&mut tiles, |_, _| panic!("duplicate tile read")), Some(UnitHandle::fixture(93)));
         assert_eq!(scan.next(&mut tiles, |_, _| panic!("past last tile")), None);
     }
 

@@ -18,7 +18,7 @@ impl GoalQueries for EmptySelection {
         0
     }
     fn selection(&self, _: &ee_sim::World) -> MarkerSelection {
-        MarkerSelection::default()
+        MarkerSelection { player: ee_sim::ids::PlayerId::GAIA, group: None, facts: Default::default() }
     }
     fn unit(&self, _: GroupId, _: u32, _: &ee_sim::World) -> EeGfxGoalUnit {
         never()

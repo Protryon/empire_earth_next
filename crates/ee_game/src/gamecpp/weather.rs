@@ -152,7 +152,7 @@ fn publish_move(sim_world: &ee_sim::World, e: EffectRef<'_>, state: &StormState)
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
-pub fn ee_gamecpp_capture_storm_sweep(
+pub fn capture_storm_sweep(
     world: &dyn ee_sim::world::game_hooks::GameWorld,
     shared: &SharedWorld,
     sim_world: &mut ee_sim::World,
@@ -264,7 +264,7 @@ pub(super) fn load(
 
 /// Reconnect visuals when available. Only a broken link in the original
 /// archive invalidates the storm, never the local graphics setting.
-pub fn ee_gamecpp_env_repair(
+pub fn env_repair(
     world: &dyn ee_sim::world::game_hooks::GameWorld,
     m: EnvironmentHandle,
     sim_world: &mut ee_sim::World,
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
         assert_eq!(key, 17);
         world.update(|sim_world| restore_geometry(world, staged, 0, sim_world));
-        assert_eq!(world.update(|sim_world| ee_gamecpp_env_repair(world, staged, sim_world)), 0);
+        assert_eq!(world.update(|sim_world| env_repair(world, staged, sim_world)), 0);
         assert!(world.inspect(|w| w.storms.storm_handles(staged)).is_empty());
         assert!(world.inspect(|w| w.storms.in_snow([6, 9])));
         world.update(|sim_world| delete_manager(world, staged, sim_world));

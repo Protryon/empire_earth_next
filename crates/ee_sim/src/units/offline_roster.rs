@@ -28,7 +28,7 @@ use std::sync::Arc;
 const MAGIC: &[u8] = b"EERS\x01";
 const WITH_IDENTITY: &[u8] = b"EERS\x07";
 /// The server's slot in a saved seat.
-const SLOT_SERVER: u8 = NetSlot::HOST.raw();
+const SLOT_SERVER: u8 = NetSlot::Host.raw();
 
 const WITH_IMPROVEMENTS: &[u8] = b"EERS\x06";
 const WITH_NATIVE_SEATS: &[u8] = b"EERS\x05";

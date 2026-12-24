@@ -478,17 +478,17 @@ mod tests {
     fn empty_load_does_not_prepare_a_goal_and_a_missing_target_cannot_reuse_one() {
         let owner = super::super::world_views::TestOwner::new();
         let mut state = super::super::run_state::EeScenarioRunState::default();
-        state.lists().rejected.push(UnitHandle::from_raw(9));
+        state.lists().rejected.push(Some(UnitHandle::fixture(9)));
         let prepare = |state: &mut super::super::run_state::EeScenarioRunState| {
             owner
                 .scene()
                 .records(|records| LoadStep::goal(&records, state, LoadKind::Transport, 17), &crate::World::new())
         };
         assert!(matches!(prepare(&mut state), LoadStep::Empty));
-        state.lists().load.push(UnitHandle::from_raw(7));
+        state.lists().load.push(Some(UnitHandle::fixture(7)));
         assert!(matches!(prepare(&mut state), LoadStep::Goal { container: None, reuse: None }));
-        assert_eq!(state.lists().load, [UnitHandle::from_raw(7)]);
-        assert_eq!(state.lists().rejected, [UnitHandle::from_raw(9)]);
+        assert_eq!(state.lists().load, [Some(UnitHandle::fixture(7))]);
+        assert_eq!(state.lists().rejected, [Some(UnitHandle::fixture(9))]);
     }
 
     #[test]

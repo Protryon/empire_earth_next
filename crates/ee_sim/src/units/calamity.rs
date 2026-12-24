@@ -1191,13 +1191,13 @@ mod tests {
         assert!(w.log.is_empty());
         replace_unit(goal, Some(TARGET), Some(UnitHandle::fixture(0x4400)), &mut w, sim_world);
         assert_eq!(w.log, ["deref 2200", "ref 4400"]);
-        assert_eq!(fields(goal, sim_world), (0x43d, 3, 4, UnitHandle::from_u64(0x4400)));
+        assert_eq!(fields(goal, sim_world), (0x43d, 3, 4, Some(UnitHandle::fixture(0x4400))));
         let mut io = EeUnitsGoalIo::default();
         w.log.clear();
         body(GoalAction::Clone, goal, GoalArgs::Copy(true), &mut io, &mut w, sim_world);
         let copy = io.goal.unwrap();
         assert_eq!(w.log, ["new goal 11 true", "ref 3300", "ref 4400"]);
-        assert_eq!(fields(copy, sim_world), (0x43d, 3, 4, UnitHandle::from_u64(0x4400)));
+        assert_eq!(fields(copy, sim_world), (0x43d, 3, 4, Some(UnitHandle::fixture(0x4400))));
         assert_eq!(checksum(goal, &mut w, sim_world), 0x33 + 0x44 + 3 + 4 + 0x43d);
         dump(goal, &mut w, sim_world);
         assert_eq!(

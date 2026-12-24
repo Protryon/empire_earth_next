@@ -294,7 +294,7 @@ pub(super) fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::captur
     match data.get(1) {
         Some(0x20..=0x3a) => super::netrecord::build(data, recording),
         Some(0x41..=0xfd) => {
-            let message = crate::gamecpp::msg_objs::ee_gamecpp_msg_build(data)?;
+            let message = crate::gamecpp::msg_objs::msg_build(data)?;
             if let Some(recording) = recording {
                 crate::gamecpp::msg_capture::record_import(recording, &message, data, false);
             }
@@ -347,7 +347,7 @@ pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind
         };
         make_fixed(t as u8, &[sent])
     };
-    set_originating_slot(&mut response, Some(NetSlot::HOST));
+    set_originating_slot(&mut response, Some(NetSlot::Host));
     response
 }
 

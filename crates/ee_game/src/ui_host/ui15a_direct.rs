@@ -179,7 +179,7 @@ pub(crate) fn post_player_event() {
 
 /// The host leaves its own lobby: the player in the server's slot is removed.
 pub(crate) fn post_remove_host() {
-    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.slot = Some(NetSlot::HOST)));
+    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.slot = Some(NetSlot::Host)));
 }
 
 /// This client leaves the game, with a string resource as the reason.
@@ -293,7 +293,7 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
 pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(r::current_player_in(sim_world), sim_world).slot;
-    let (host, slot) = (Some(NetSlot::HOST), NetSlot::from_wire(slot));
+    let (host, slot) = (Some(NetSlot::Host), NetSlot::from_wire(slot));
     crate::gamecpp::world::move_to_slot(owner, host, slot, 1, &server_direct::local_address(), sim_world);
 }
 
@@ -383,7 +383,7 @@ pub(crate) fn sc_mg_entity_group(
     sim_world: &mut ee_sim::World,
 ) {
     crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
-        main_form_ffi::ee_screens_main_form_entity_group(call, group, sim_world);
+        main_form_ffi::main_form_entity_group(call, group, sim_world);
     });
 }
 
@@ -849,7 +849,7 @@ pub(crate) fn mf_wall_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
         crate::sim_world::WorldScope::outputs(sim_world),
         crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.wall = Some(wall),
-        |c| main_form_ffi::ee_screens_wall_update(c, x, y, sim_world),
+        |c| main_form_ffi::wall_update(c, x, y, sim_world),
     );
 }
 
@@ -861,7 +861,7 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
         crate::sim_world::WorldScope::outputs(sim_world),
         crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.gate = Some(gate),
-        |c| main_form_ffi::ee_screens_gate_update(c, x, y, sim_world),
+        |c| main_form_ffi::gate_update(c, x, y, sim_world),
     );
 }
 
@@ -1041,8 +1041,7 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: CalamityId, sim_world: &ee_sim::World) {
-    call.o.calamity =
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity);
+    call.o.calamity = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity);
 }
 
 /// Whether the point hits the map, and where.
@@ -1201,7 +1200,7 @@ pub(crate) fn mg_box_fill(group: PanelKey, unit: Option<UnitHandle>, sim_world: 
         unit,
         None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_fill(c, unit.is_some(), sim_world);
+            crate::hud::status_box_ffi::status_box_fill(c, unit.is_some(), sim_world);
         },
         sim_world,
     );
@@ -1222,7 +1221,7 @@ pub(crate) fn mg_box_refresh(group: PanelKey, unit: UnitHandle, sim_world: &ee_s
         Some(unit),
         None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_refresh(c, sim_world);
+            crate::hud::status_box_ffi::status_box_refresh(c, sim_world);
         },
         sim_world,
     );
@@ -1235,7 +1234,7 @@ pub(crate) fn mg_box_hide(group: PanelKey, sim_world: &ee_sim::World) {
         None,
         None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_hide_backgrounds(c);
+            crate::hud::status_box_ffi::status_box_hide_backgrounds(c);
         },
         sim_world,
     );
@@ -1249,7 +1248,7 @@ pub(crate) fn mg_box_queued(group: PanelKey, unit: UnitHandle, sim_world: &ee_si
         None,
         complex,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_update_queued(c, sim_world);
+            crate::hud::status_box_ffi::status_box_update_queued(c, sim_world);
         },
         sim_world,
     );
@@ -1478,7 +1477,7 @@ pub(crate) fn uim_show_information(
         crate::sim_world::WorldScope::outputs(sim_world),
         main,
         |fc| fc.message = Some(dialog.message),
-        |call| crate::hud::main_form_ffi::ee_screens_main_form_show_information(call, sim_world),
+        |call| crate::hud::main_form_ffi::main_form_show_information(call, sim_world),
     );
 }
 

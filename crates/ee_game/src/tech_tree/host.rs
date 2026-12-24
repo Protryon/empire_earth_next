@@ -63,7 +63,7 @@ pub(crate) fn load_database(
 }
 
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
-pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32, sim_world: &ee_sim::World) -> Vec<i32> {
+pub fn tech_node_ids(tree: P, all: bool, epoch: i32, sim_world: &ee_sim::World) -> Vec<i32> {
     let tree = ob::live_tree(tree);
     sim_world.tech().node_keys(tree, (!all).then_some(epoch)).collect()
 }
@@ -88,7 +88,7 @@ pub(crate) fn write_tech_cost(
     out.assign_bytes(&text);
 }
 
-/// [`ee_gamecpp_tech_node_ids`] of every epoch.
+/// [`tech_node_ids`] of every epoch.
 pub fn node_ids(tree: P, sim_world: &ee_sim::World) -> Vec<i32> {
-    ee_gamecpp_tech_node_ids(tree, true, 0, sim_world)
+    tech_node_ids(tree, true, 0, sim_world)
 }

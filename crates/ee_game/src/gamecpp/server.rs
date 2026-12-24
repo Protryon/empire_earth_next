@@ -51,7 +51,7 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
-pub fn ee_gamecpp_client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlayerFields) {
+pub fn client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlayerFields) {
     if player.slot == 0 && player.kind() == PlayerKind::Open {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
@@ -60,16 +60,10 @@ pub fn ee_gamecpp_client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlaye
     }
 }
 
-/// Physical locks and the temporary ping pause share the protocol's
+/// The tick lock, the World and the temporary ping pause share the protocol's
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
-    /// (None: the server is gone)
-    Tick {
-        _guard: Option<ee_net::net::server::TickGuard>,
-    },
-    Section {
-        _guard: session_objs::SectionGuard,
-    },
+    Tick { _guard: Option<ee_net::net::server::TickGuard> },
     World,
     Ping(net::Net),
 }
@@ -79,7 +73,7 @@ impl Drop for SessionGuard {
         match self {
             Self::World => super::world_write_lock(false),
             Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
-            Self::Tick { .. } | Self::Section { .. } => {}
+            Self::Tick { .. } => {}
         }
     }
 }
@@ -99,26 +93,20 @@ impl SessHost for session_objs::Frame {
     type Guard = SessionGuard;
 
     fn acquire(&mut self, lock: Lock) -> SessionGuard {
-        use session_objs::SessionLock;
-        let section = match lock {
+        match lock {
             Lock::CommunicationsTick => {
-                let tick = n(self).server.and_then(|server| server.lock_send_communications_tick());
-                return SessionGuard::Tick { _guard: tick };
+                SessionGuard::Tick { _guard: n(self).server.and_then(|server| server.lock_send_communications_tick()) }
             }
             Lock::WriteWorld => {
                 super::world_write_lock(true);
-                return SessionGuard::World;
+                SessionGuard::World
             }
             Lock::Ping => {
                 let transport = n(self);
                 transport.sv_set(EeNetSvSet::Ping, 0);
-                return SessionGuard::Ping(transport);
+                SessionGuard::Ping(transport)
             }
-            Lock::SlotSearch => SessionLock::Search,
-            Lock::Removal => SessionLock::Attempt,
-            Lock::FastSelection => SessionLock::Fast,
-        };
-        SessionGuard::Section { _guard: session_objs::session_lock(self.comms, section) }
+        }
     }
 
     fn multiplayer_game(&self) -> bool {
@@ -174,7 +162,7 @@ impl SessHost for session_objs::Frame {
         sim_world.world_record.game_screen_active
     }
     fn engine_choices(&self) -> u32 {
-        crate::cp_engine::ee_cp_engine_choice_count() as u32
+        crate::cp_engine::engine_choice_count() as u32
     }
     fn form_is_current(&self, form: i64) -> bool {
         sd::form_is_current(form)
@@ -225,12 +213,12 @@ impl SessHost for session_objs::Frame {
     fn send_player(&mut self, player: &LobbyPlayer, to: Option<NetSlot>, from_server: bool) {
         let mut info = super::mrecord::new_full_player(&player.fields, &player.name);
         if from_server {
-            nemsg::set_originating_slot(&mut info, Some(NetSlot::HOST));
+            nemsg::set_originating_slot(&mut info, Some(NetSlot::Host));
         }
         n(self).local_input(info, to).ok();
     }
     fn slot_update(&mut self, seat: LobbySeat, player: &EeAppOptionsPlayerFields, _: &mut ee_sim::World) {
-        ee_gamecpp_client_slot_update(seat, player);
+        client_slot_update(seat, player);
     }
 
     fn respond(&mut self, reply: ConnectionReply) {
@@ -264,7 +252,7 @@ impl SessHost for session_objs::Frame {
     }
     fn slot_info(&mut self, player: PlayerId, send_to: Option<NetSlot>) {
         let address = match send_to {
-            Some(NetSlot::HOST) => sd::local_address(),
+            Some(NetSlot::Host) => sd::local_address(),
             Some(client) => sd::client_address(self.comms, client).unwrap_or_default(),
             None => Vec::new(),
         };
@@ -319,13 +307,13 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn broadcast(&mut self, m: &mut NetMessage) {
-        nemsg::set_originating_slot(m, Some(NetSlot::HOST));
+        nemsg::set_originating_slot(m, Some(NetSlot::Host));
         if let Some(s) = n(self).server {
             s.broadcast_message(m).ok();
         }
     }
     fn send_all(&mut self, mut m: NetMessage) {
-        nemsg::set_originating_slot(&mut m, Some(NetSlot::HOST));
+        nemsg::set_originating_slot(&mut m, Some(NetSlot::Host));
         if let Some(s) = n(self).server {
             super::net::lag_status(s, m);
         }
@@ -447,6 +435,9 @@ impl SessHost for session_objs::Frame {
     fn erase_slot(&mut self, seat: LobbySeat) {
         session_objs::with_seats(self.comms, |seats| seats.erase(seat));
     }
+    fn take_seat(&mut self, slot: NetSlot) -> Option<LobbySeat> {
+        session_objs::with_seats(self.comms, |seats| seats.take(slot)).flatten()
+    }
     fn remove_in_progress(&mut self, slot: NetSlot, booted: bool, exiting: bool) {
         if let Some(s) = n(self).server {
             s.remove_player_from_game_in_progress(slot.raw(), booted, false, exiting).ok();
@@ -467,8 +458,8 @@ impl SessHost for session_objs::Frame {
         // the host removed: the server deleted, a client in its place
         net::global().sv_set(EeNetSvSet::Ping, 0);
         if let Some(s) = n(self).server {
-            s.unregister_slot(NetSlot::HOST.raw()).ok();
-            s.register_slot(NetSlot::HOST.raw()).ok();
+            s.unregister_slot(NetSlot::Host.raw()).ok();
+            s.register_slot(NetSlot::Host.raw()).ok();
         }
         if net::present() {
             super::comm_delete(false);

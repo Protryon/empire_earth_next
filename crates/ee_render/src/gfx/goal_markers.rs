@@ -634,7 +634,7 @@ mod tests {
             ["destroy 3", "destroy 4", "line 1 (1.0, 1.0, 0.5) (5.0, 6.0, 0.0)", "icon 2 (5.0, 6.0, 0.0)"]
         );
         // the other players have no lists
-        assert_eq!(m.goals.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(m.goals.keys().copied().collect::<Vec<_>>(), [ONE]);
         w.log.clear();
         m.clear(&mut w, sim_world);
         assert_eq!(w.log, ["destroy 1", "destroy 2"]);

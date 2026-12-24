@@ -21,6 +21,7 @@ pub mod lle_enums;
 pub mod math;
 /// Host name, IPv4 parsing/formatting, DNS resolution, reverse lookup, and local adapter enumeration.
 pub mod net_info;
+pub mod net_slot;
 /// The crate ee_panic before the restructure.
 pub mod panic;
 /// The crate ee_plat_core before the restructure.
