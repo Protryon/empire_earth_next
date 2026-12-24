@@ -123,7 +123,7 @@ pub(crate) trait LoadHost {
     fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool);
 
     /// Make the ghost at the mouse, turned as the Units tab's when `turned`.
-    fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool);
+    fn make_ghost(&mut self, player: PlayerHandle, unit_type: ClassId, turned: bool);
     fn reload_tech(&mut self, player: PlayerHandle, full: bool);
     fn flush_placements(&mut self);
     fn add_pending_units(&mut self, player: PlayerHandle);
@@ -151,7 +151,7 @@ pub struct TerrainMedia {
 #[derive(Default, Clone, Copy, Debug)]
 pub struct PlacementClass {
     pub name_id: u32,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub land_building: bool,
 }
 

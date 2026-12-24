@@ -2,15 +2,17 @@
 //! Editor simulation fills the same squares without querying a viewport.
 use super::obj_fields::{GhostEdit, GhostObj};
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Class {
     pub handle: Option<crate::ids::UnitClassHandle>,
-    pub kind: i64,
+    pub kind: ClassId,
     pub category: EEUnitCategory,
     pub size: i64,
     pub fixed: bool,
@@ -21,7 +23,7 @@ pub struct Class {
 
 impl Class {
     pub fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        role.is_of(self.set_roles, self.kind as i32, Some(self.category))
+        role.is_of(self.set_roles, self.kind, Some(self.category))
     }
 }
 
@@ -99,13 +101,13 @@ pub trait GhostRecords {
     fn add(&mut self, g: GhostId) {
         self.edit(GhostEdit::Publish(g), |_| ());
     }
-    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N];
-    fn class(&self, index: i64) -> Class {
-        self.classes([index])[0]
+    fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N];
+    fn class(&self, unit_type: ClassId) -> Class {
+        self.classes([unit_type])[0]
     }
     fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class;
     fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class;
-    fn farm_type(&self, player: Option<PlayerHandle>) -> i64;
+    fn farm_type(&self, player: Option<PlayerHandle>) -> ClassId;
     fn orient_wall(&mut self, g: GhostId, corner: i32);
     fn animate(&mut self, g: GhostId, index: i32);
     fn placement(&self, g: GhostId) -> Placement;
@@ -151,20 +153,6 @@ impl GhostObj {
         }
     }
 }
-/// the unit types with their own fills and previews
-const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
-#[cfg(test)]
-const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
-const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_AIRPORT_RUNWAY: i64 = ee_data::known::unit::B_AIRPORT_RUNWAY as i64;
-const UNIT_TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
-#[cfg(test)]
-const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
 /// .rdata 0x446dc0: the four facing yaws (docks, robotic farm pieces)
 const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2];
 /// the footprint's row length (`heights` is 12 x 12)
@@ -232,7 +220,7 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, p: Placement, space: bool, 
     let [left, bottom, right, top] = sq;
     let mut border = 0;
     let mut valid = true;
-    if space && p.class.kind == UNIT_TYPE_SPACE_DOCK {
+    if space && p.class.kind == known::unit::B_SPACE_DOCK {
         valid = h.space_site_open(p, sim_world);
         if valid {
             border = 2;
@@ -283,7 +271,7 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, p: Placement, space: bool, 
     // Facing emits a note even when a short border later vetoes the site.
     let yaw = if valid && space {
         let now = h.read_ghosts(|r| r.placement(g), sim_world);
-        if now.class.kind == UNIT_TYPE_SPACE_DOCK {
+        if now.class.kind == known::unit::B_SPACE_DOCK {
             h.space_yaw(now.tile, sim_world)
         } else {
             WALL_ROTATIONS[h.facing(now.tile, false, sim_world)]
@@ -381,11 +369,11 @@ pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, sim_world: &mut
     let p = h.read_ghosts(|r| r.placement(g), sim_world);
     match p.class.kind {
         _ if p.class.category == EEUnitCategory::kUnitCategoryMiningBuilding => update_footprint(h, g, sim_world),
-        UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD => rim(h, g, p, false, sim_world),
-        UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION => {
+        known::unit::B_DOCK | known::unit::B_NAVY_YARD => rim(h, g, p, false, sim_world),
+        known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION => {
             rim(h, g, p, true, sim_world)
         }
-        UNIT_TYPE_VOLCANO => plain(h, g, p, true, sim_world),
+        known::unit::VOLCANO => plain(h, g, p, true, sim_world),
         _ => plain(h, g, p, false, sim_world),
     }
 }
@@ -408,7 +396,8 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
             let (count, [Some(g)]) = r.parts(i) else { return None };
             r.edit(g, |o| o.tile(x, y));
             let initial = r.placement(g);
-            let half = (initial.class.kind == UNIT_TYPE_AIRPORT).then(|| (r.class(UNIT_TYPE_AIRPORT).size / 2) as i32);
+            let half = (initial.class.kind == known::unit::B_AIRPORT)
+                .then(|| (r.class(known::unit::B_AIRPORT).size / 2) as i32);
             Some((count, g, initial, half))
         },
         sim_world,
@@ -419,12 +408,12 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
         let c = h.edit_ghosts(
             |h| {
                 match initial.class.kind {
-                    UNIT_TYPE_AIRPORT => {
+                    known::unit::B_AIRPORT => {
                         if let Some(&angle) = WALL_ROTATIONS.get(direction) {
                             h.edit(g, |o| o.yaw(angle));
                         }
                     }
-                    UNIT_TYPE_AIRPORT_RUNWAY => {
+                    known::unit::B_AIRPORT_RUNWAY => {
                         let d = ((initial.class.size as u32).wrapping_mul(i as u32) as f32) as i32;
                         h.edit(g, |o| match direction {
                             0 => o.fields.tile_y = y.wrapping_add(d),
@@ -442,7 +431,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                 }
                 let p = h.placement(g);
                 let c = p.class;
-                if (c.size > 1 || h.land_building(c) || (c.kind != UNIT_TYPE_PATH_POINT && !c.complex)) && on_map {
+                if (c.size > 1 || h.land_building(c) || (c.kind != known::unit::PATHPOINT && !c.complex)) && on_map {
                     let [tx, ty] = p.tile;
                     let d = if c.size & 1 == 0 { 0. } else { 0.5 };
                     position[0] = tx as f32 + d;
@@ -468,7 +457,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
             sim_world,
         );
         if on_map {
-            if c.kind == UNIT_TYPE_AIRPORT_RUNWAY {
+            if c.kind == known::unit::B_AIRPORT_RUNWAY {
                 // Each prior part triggers its own placement callback in order.
                 for j in 0..i {
                     if h.edit_ghosts(
@@ -489,7 +478,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
             }
             h.edit_ghosts(
                 |r| {
-                    if c.kind == UNIT_TYPE_AIRPORT_RUNWAY && !r.placement(g).placeable {
+                    if c.kind == known::unit::B_AIRPORT_RUNWAY && !r.placement(g).placeable {
                         for k in 0..i {
                             if let Some(other) = r.at(k) {
                                 r.edit(other, |o| o.fields.can_place = false);
@@ -516,7 +505,7 @@ fn judge_ghost<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, i: usize, sim_world
     h.edit_ghosts(
         |r| {
             let Placement { class, tile: [x, y], .. } = r.placement(g);
-            if !placeable && class.kind == UNIT_TYPE_AIRPORT_RUNWAY {
+            if !placeable && class.kind == known::unit::B_AIRPORT_RUNWAY {
                 for k in 0..i {
                     if let Some(other) = r.at(k) {
                         r.edit(other, |o| o.fields.can_place = false);

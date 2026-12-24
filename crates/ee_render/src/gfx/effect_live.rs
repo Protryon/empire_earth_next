@@ -172,7 +172,7 @@ impl ParticleHost for LiveHost<'_> {
             game_over: tick.game_over,
             wind: tick.wind,
             position: at,
-            duration: f.duration as u32,
+            duration: f.duration,
             rise: f.param4,
             gravity: f.param8,
             wind_share: f.param9,

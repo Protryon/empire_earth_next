@@ -524,7 +524,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         let class = ClassId::new(1);
         let row = w.unit_classes_mut().get_mut(class).unwrap();
         row.fields.is_complex = 1;
-        row.fields.unit_type = 1;
+        row.fields.unit_type = ClassId::new(1);
         let upgrade = w.units().get(units[0].0).unwrap().unit.stats;
         w.upgrade_mut(upgrade).unwrap().links.unit_class = Some(class);
         w.player_mut(player).unwrap().objects.upgrades = vec![None, upgrade];

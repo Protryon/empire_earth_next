@@ -441,11 +441,11 @@ impl Victim {
             }
             AfterEffect::MindControl => {
                 let cx = complex?.key()?;
-                let change = UnitStep::for_tick(step.world, cx).disable(calamity::MIND_CONTROL);
+                let change = UnitStep::for_tick(step.world, cx).disable(Some(calamity::MIND_CONTROL));
                 return Some(FollowUp::Halt { cx, change });
             }
             #[cfg(not(test))]
-            AfterEffect::Enable(cx) => UnitStep::for_tick(step.world, cx).enable(0),
+            AfterEffect::Enable(cx) => UnitStep::for_tick(step.world, cx).enable(),
         }
         None
     }
@@ -629,7 +629,12 @@ mod live {
                             FollowUp::Halt { cx, change } => {
                                 let mut game = cu_body::game::Game::for_owner(owner);
                                 if let Some(airport) = change {
-                                    cu_misc::finish_disabled(&mut game, airport, calamity::MIND_CONTROL, sim_world);
+                                    cu_misc::finish_disabled(
+                                        &mut game,
+                                        airport,
+                                        Some(calamity::MIND_CONTROL),
+                                        sim_world,
+                                    );
                                 }
                                 cu_misc::halt(&mut game, Some(cx), sim_world);
                             }

@@ -9,6 +9,7 @@
 
 use crate::gfx::effects::EeGfxColor;
 use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// The render pools' sizes (units, map objects).
@@ -32,7 +33,7 @@ pub struct EeGfxUnitFacts {
     pub scale: f32,
     pub is_tree: bool,
     /// the unit class's type
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     /// the render pools' fill (units, map objects)
     pub unit_count: u32,
     pub object_count: u32,

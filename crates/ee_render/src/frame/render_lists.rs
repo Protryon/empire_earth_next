@@ -7,6 +7,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::gfx::effect_reads::Gobj;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 /// A map object of the frame (`EERenderShadow`).
@@ -60,7 +61,7 @@ pub struct RenderUnit {
     pub class_scale: f32,
     pub air: bool,
     pub category: EEUnitCategory,
-    pub unit_class_index: u32,
+    pub unit_class_index: ClassId,
     pub command: EEUnitActionID,
     pub animation: i32,
     pub grid_size: i32,
@@ -108,7 +109,7 @@ impl Default for RenderUnit {
             class_scale: 0.0,
             air: false,
             category: EEUnitCategory::default(),
-            unit_class_index: 0,
+            unit_class_index: ClassId::default(),
             command: EEUnitActionID::kActionInvalid,
             animation: 0,
             grid_size: 0,

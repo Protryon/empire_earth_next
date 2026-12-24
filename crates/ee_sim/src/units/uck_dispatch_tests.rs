@@ -1,16 +1,17 @@
 use super::*;
 use crate::ids::UnitHandle;
+use ee_data::known;
 
 #[test]
 fn projection_preserves_ship_height_and_uses_the_seabed_only_when_needed() {
     let mut p = [1., 2., -3.];
-    project_ground(EEUnitCategory::kUnitCategoryNaval, 0, 0., &mut p, |_, _| unreachable!());
+    project_ground(EEUnitCategory::kUnitCategoryNaval, ClassId::new(0), 0., &mut p, |_, _| unreachable!());
     assert_eq!(p[2], 0.);
-    project_ground(EEUnitCategory::kUnitCategorySpaceBuilding, 0, 9., &mut p, |_, _| unreachable!());
+    project_ground(EEUnitCategory::kUnitCategorySpaceBuilding, ClassId::new(0), 9., &mut p, |_, _| unreachable!());
     assert_eq!(p[2], 9.);
-    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, 0, 0., &mut p, |_, _| 10.);
+    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, ClassId::new(0), 0., &mut p, |_, _| 10.);
     assert_eq!(p[2], 10.);
-    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, 0, 0., &mut p, |_, _| 8.);
+    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, ClassId::new(0), 0., &mut p, |_, _| 8.);
     assert_eq!(p[2], 10.);
 }
 
@@ -263,7 +264,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
     let id = crate::ids::ClassId::new(2);
     let mut airport = crate::world::UnitClass::new();
     airport.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-    airport.fields.unit_type = ee_data::known::unit::B_AIRPORT as u32;
+    airport.fields.unit_type = known::unit::B_AIRPORT;
     airport.fields.tile_size = 3;
     let class = world.unit_classes_mut().insert(id, airport);
     let build = |world: &mut crate::World| {

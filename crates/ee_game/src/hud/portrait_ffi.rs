@@ -6,7 +6,7 @@ use crate::hud::{
 use crate::ui_host::{str_direct::PortraitHelp, tech_direct, ui15a_direct};
 use crate::ui_runtime::{uit_direct, uit_lobby, uit_sound};
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{ClassId, TechNodeId, TechnologyId, UnitHandle};
+use ee_sim::ids::{TechNodeId, TechnologyId, UnitHandle};
 
 struct HudPortrait<'a> {
     world: &'a ee_sim::World,
@@ -41,7 +41,7 @@ impl<'a> HudPortrait<'a> {
                 let stats = world.upgrade(unit.unit.stats?)?;
                 let base = world.class(stats.class_id()?)?;
                 let kind = world.class(unit.unit.unit_class?)?.fields.unit_type;
-                let improvement = owner.player().fields.queued.first_improvement(ClassId::from_record(kind as i32)?)?;
+                let improvement = owner.player().fields.queued.first_improvement(kind)?;
                 ee_sim::units::improve::class_improvement_name(&base.fields, improvement)
             },
             self.world,

@@ -8,6 +8,7 @@ use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
 use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
@@ -333,7 +334,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     store.fields_mut(node).is_obsolete = true;
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
-    row.fields.unit_type = 0x8b;
+    row.fields.unit_type = ClassId::new(0x8b);
     row.fields.technology = Some(TechnologyId::new(120));
     world.unit_classes_mut().insert(class, row);
     let mut unit = Box::new(Unit::new(true));
@@ -372,7 +373,8 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
 fn retirement_visibility_stops_at_first_viewer_in_roster_order() {
     let mut queries = Vec::new();
     let retired = CP_RETIRED_TYPES[0];
-    let units = [(7, retired), (3, 0), (6, retired), (2, retired)].map(|(unit, ty)| (UnitHandle::fixture(unit), ty));
+    let units = [(7, retired), (3, ClassId::new(0)), (6, retired), (2, retired)]
+        .map(|(unit, ty)| (UnitHandle::fixture(unit), ty));
     assert_eq!(
         unseen_retirements(&[PlayerHandle::fixture(9), PlayerHandle::fixture(4)], units.into_iter(), |unit, seat| {
             queries.push((unit.raw(), seat.raw()));

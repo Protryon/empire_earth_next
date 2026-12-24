@@ -12,6 +12,7 @@
 use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
 
@@ -77,7 +78,7 @@ pub trait CursorHost {
     fn target_max_hit_points(&mut self, world: &World) -> i32;
     /// The target's stats' attack > 0.
     fn target_attacks(&mut self, world: &World) -> bool;
-    fn target_type(&mut self, world: &World) -> i32;
+    fn target_type(&mut self, world: &World) -> ClassId;
     fn target_is_tower(&mut self, world: &World) -> bool;
     fn target_category(&mut self, world: &World) -> Option<EEUnitCategory>;
     /// The target is on the map and built (`tile_node`, `mComplexUnit->mIsBuilt`).
@@ -93,7 +94,7 @@ pub trait CursorHost {
     fn unit_built(&mut self, unit: u32, world: &World) -> bool;
     fn unit_on_map(&mut self, unit: u32, world: &World) -> bool;
     fn unit_cargo_count(&mut self, unit: u32, world: &World) -> u32;
-    fn unit_type(&mut self, unit: u32, world: &World) -> i32;
+    fn unit_type(&mut self, unit: u32, world: &World) -> ClassId;
     /// Its cargo is missiles, with which it attacks.
     fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool;

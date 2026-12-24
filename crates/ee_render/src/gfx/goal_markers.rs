@@ -9,6 +9,8 @@
 
 use crate::gfx::effect_reads::EffectScope;
 use crate::gfx::{effect_world, goal_reads};
+use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -85,8 +87,6 @@ impl MarkerType {
     }
 }
 
-/// The unit type `Rebuild` tells from the other buildings.
-const EE_GFX_MARKER_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 /// The goal kinds `Rebuild` tells apart; any other, or a goal that is gone, is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GoalKind {
@@ -134,7 +134,7 @@ pub struct EeGfxGoalPlayer {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGoalUnit {
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub air_traffic_type: i32,
     /// `tile != NULL`
     pub on_tile: bool,
@@ -280,7 +280,7 @@ fn unit_kind(u: &EeGfxGoalUnit) -> UnitKind {
     if u.category == EEUnitCategory::kUnitCategoryAirplane || u.category == EEUnitCategory::kUnitCategoryPlanetSpaceship
     {
         UnitKind::Aircraft
-    } else if u.unit_type == EE_GFX_MARKER_TYPE_AIRPORT {
+    } else if u.unit_type == known::unit::B_AIRPORT {
         UnitKind::Airport
     } else if (u.category == EEUnitCategory::kUnitCategoryNavalBuilding
         || u.category == EEUnitCategory::kUnitCategorySpaceBuilding)
@@ -681,7 +681,7 @@ mod tests {
         let queues =
             vec![vec![], vec![attack, garrison], vec![], vec![], vec![goal(GoalKind::Other, pt(3.0, 3.0, 0.0))]];
         w.units.push((
-            EeGfxGoalUnit { unit_type: EE_GFX_MARKER_TYPE_AIRPORT, held: true, queue_count: 5, ..Default::default() },
+            EeGfxGoalUnit { unit_type: known::unit::B_AIRPORT, held: true, queue_count: 5, ..Default::default() },
             queues,
         ));
         let mut m = EeGfxGoalMarkers::new();
@@ -706,12 +706,8 @@ mod tests {
     fn airports_share_matching_flags_but_keep_their_lines_and_distinct_aircraft_flags() {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
-        let airport = EeGfxGoalUnit {
-            unit_type: EE_GFX_MARKER_TYPE_AIRPORT,
-            on_tile: true,
-            queue_count: 3,
-            ..Default::default()
-        };
+        let airport =
+            EeGfxGoalUnit { unit_type: known::unit::B_AIRPORT, on_tile: true, queue_count: 3, ..Default::default() };
         let rally = goal(GoalKind::Location, pt(4.0, 4.0, 0.0));
         w.units = vec![(airport, vec![vec![], vec![rally], vec![rally]]); 2];
         w.player.unit_count = 2;

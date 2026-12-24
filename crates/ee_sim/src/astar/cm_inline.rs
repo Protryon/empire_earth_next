@@ -12,6 +12,8 @@ use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::game_ids::TerrainType;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 use crate::unit_ids::Domains;
 
@@ -806,7 +808,7 @@ mod tests {
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
                 cls.fields.domains = Domains::AIR;
-                cls.fields.unit_type = 0x2f6;
+                cls.fields.unit_type = ClassId::new(0x2f6);
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;

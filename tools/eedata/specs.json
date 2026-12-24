@@ -3226,7 +3226,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x94"
+     "comment": "+0x94 The class's number; 0 without one."
     }
    ],
    "defaults": {}

@@ -17,8 +17,8 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
     let mut world = crate::World::new();
     for unit_type in 0..4 {
         let mut class = UnitClass::new();
-        class.fields.unit_type = unit_type;
-        class.fields.technology = Some(TechnologyId::new(MAKES + unit_type as i32));
+        class.fields.unit_type = ClassId::new(unit_type as u16);
+        class.fields.technology = Some(TechnologyId::new(MAKES + unit_type));
         class.fields.scale = 1. + unit_type as f32;
         class.links.model = crate::ids::GraphicObjectHandle::from_raw(900 + unit_type as usize);
         world.unit_classes_mut().insert(ClassId::new(unit_type as u16), class);
@@ -156,7 +156,7 @@ fn what_improves_the_old_unit_improves_the_new_one() {
     let classes = |world: &crate::World, unit_type| -> Vec<_> {
         let e = EeScenarioEvEffect { unit_class: unit_type, unit_set: -1, ..Default::default() };
         let types = world.attribute_classes(player, &e).into_iter();
-        types.map(|c| world.unit_classes().by_handle(c).unwrap().fields.unit_type as i32).collect()
+        types.map(|c| i32::from(world.unit_classes().by_handle(c).unwrap().fields.unit_type.raw())).collect()
     };
     assert_eq!(classes(&world, SWORD), [SWORD]);
     world.player_by_handle_mut(player).unwrap().civilization.replaced_units.push(replaced());

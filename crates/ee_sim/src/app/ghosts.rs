@@ -4,6 +4,7 @@
 //! world's (`World::ghost`); the list holds their ids. The original's
 //! `mGhostUnitsLock` is gone: whoever walks or replaces the placement borrows the world for all of it.
 
+use crate::ids::ClassId;
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
@@ -89,10 +90,10 @@ impl Window<'_> {
     pub(crate) fn blocking_inputs(
         &self,
         [x, y]: [i32; 2],
-    ) -> Option<(Option<crate::ids::PlayerHandle>, Option<crate::ids::TileHandle>, i32)> {
+    ) -> Option<(Option<crate::ids::PlayerHandle>, Option<crate::ids::TileHandle>, ClassId)> {
         let p = self.placement().filter(|p| p.class.handle.is_some())?;
         let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())?.key());
-        Some((p.player, tile, p.class.kind as i32))
+        Some((p.player, tile, p.class.kind))
     }
     #[cfg(not(test))]
     pub(crate) fn volcano_blocked(&self, [x, y]: [i32; 2]) -> bool {
@@ -138,7 +139,7 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
     };
     let class = &class.fields;
     let Some(projection) =
-        Projection::for_class(class_kinds_of(class.category), i64::from(class.unit_type), class.cruise_altitude)
+        Projection::for_class(class_kinds_of(class.category), class.unit_type, class.cruise_altitude)
     else {
         return Some(unchanged);
     };
@@ -273,7 +274,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(1);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.unit_type = 1;
+        fields.fields.unit_type = ClassId::new(1);
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.unit.unit_class = Some(class);
@@ -298,8 +299,8 @@ mod tests {
         let slots = [id];
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(list.mining_site().1);
-        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, 1)));
-        assert_eq!(list.blocking_inputs([0, 1]), Some((None, None, 1)));
+        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, ClassId::new(1))));
+        assert_eq!(list.blocking_inputs([0, 1]), Some((None, None, ClassId::new(1))));
         let unit = handle;
         assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(unit));
         world.ghost_mut(id).unwrap().fields.unit_class = None;

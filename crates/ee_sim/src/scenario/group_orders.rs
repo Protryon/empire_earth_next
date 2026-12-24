@@ -7,6 +7,7 @@ use crate::unit_ids::Domains;
 use crate::unit_ids::{EEUnitActionID as Action, UnitKinds};
 use crate::units::group_obj;
 use crate::world::unit_fields::EeUnitsRtsUnitFields;
+use ee_data::known;
 
 /// A missing id inside the active range represents a stale member. Preserve
 /// its slot so an order can continue to later members.
@@ -183,7 +184,7 @@ impl TaskDestination {
         super::task::taskable(unit)
             && (matches!(self, Self::Area { .. })
                 || unit.on_tile
-                || (unit.container.is_some() && unit.container_type == ee_data::known::unit::B_AIRPORT))
+                || (unit.container.is_some() && unit.container_type == known::unit::B_AIRPORT))
     }
 }
 
@@ -229,7 +230,7 @@ impl TaskScan {
                 if let Some((id, part)) = next {
                     let complex = DetachTask.apply(world, part);
                     if let Some(key) = world.units().id_of_handle(complex) {
-                        crate::units::step::UnitStep::retained(world, key).enable(0);
+                        crate::units::step::UnitStep::retained(world, key).enable();
                     }
                     if matches!(self.destination, TaskDestination::Object(_)) {
                         TaskPermissions { installed: manager.is_some() }.apply(world, part);
@@ -327,7 +328,7 @@ pub trait GroupOrders {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         sim_world: &mut crate::World,
     );
     fn group_can_gather(&mut self, target: u32, sim_world: &crate::World) -> bool;
@@ -391,11 +392,11 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         _sim_world: &mut crate::World,
     ) {
         if let Some(kind) = spell {
-            self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.0)]);
+            self.record(Trace::CalNodes, &[i64::from(player), i64::from(kind.raw())]);
         }
         self.record(Trace::GroupNew, &[i64::from(player)]);
         for &id in units {
@@ -570,7 +571,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         player: u32,
         units: &[i64],
         service_idle_aircraft: bool,
-        spell: Option<super::calamity_effects::CalamityIndex>,
+        spell: Option<crate::ids::CalamityId>,
         sim_world: &mut crate::World,
     ) {
         let state = self.ctx.run_state_mut().expect("effect run");

@@ -13,7 +13,7 @@
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
-use crate::ids::{CenterHandle, KeyIssuer, UnitHandle};
+use crate::ids::{CenterHandle, ClassId, KeyIssuer, UnitHandle};
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;
@@ -432,6 +432,6 @@ pub fn lists_digest(l: &EeCpLists) -> [u32; 6] {
 /// A favourite types' history entry: (unit type, epoch).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpHistoryEntry {
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub epoch: i32,
 }
