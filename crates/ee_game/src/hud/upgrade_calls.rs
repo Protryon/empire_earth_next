@@ -27,6 +27,8 @@ mod tests {
         assert_eq!(f.calls(), "up_unit_type(UnitHandle(16))\nup_class_exists(7)");
         let mut f = Fake::default();
         f.answer("up_class_exists", &[1]).answer("up_node", &[tree_node.to_raw() as i64]);
+        assert_eq!(node(&mut f, unit, sim_world), None, "a class without a technology has no node either");
+        f.answer("up_class_exists", &[1]).answer("up_class_technology", &[55]);
         assert_eq!(node(&mut f, unit, sim_world), Some(tree_node));
         let mut f = Fake::default();
         f.answer("up_class_exists", &[1]).answer("up_class_technology", &[55]);

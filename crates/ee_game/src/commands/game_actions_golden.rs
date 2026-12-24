@@ -240,7 +240,9 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     r.message = numbered(h.value(t[1]) as usize);
     r.calamity_class = CalamityClassHandle::from_raw(h.value(t[2]) as usize);
     r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
-    r.technology = TechnologyId::from_record(n(4) as i32);
+    // The driver let the player build "no technology" (100000), which no tree has. The number stands for one here, so
+    // that these calls are still compared: the game's own actions hold none and do nothing.
+    r.technology = Some(TechnologyId::new(n(4) as i32));
     r.target_id = n(5) as i32;
     r.caster_id = n(6) as i32;
     r.x = n(7) as i32;
