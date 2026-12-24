@@ -8,7 +8,7 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::ro_media::RoMedia;
+use crate::gfx::ro_media::SceneMedia;
 use crate::model_cache::ModelCache;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts};
 use crate::renderer::model_store::ModelStore;
@@ -22,7 +22,7 @@ pub(crate) struct RasterTables<'a> {
     pub(crate) built: &'a mut BuiltModels,
     pub(crate) animated: TexturesHeld<'a, AnimatedTextures>,
     pub(crate) model_store: Option<&'a mut ModelStore>,
-    pub(crate) media: &'a mut RoMedia,
+    pub(crate) media: &'a mut SceneMedia,
     /// The loaded models (the session's model cache).
     pub(crate) models: &'a ModelCache,
 }
@@ -34,7 +34,7 @@ pub struct TestTables {
     models: ModelCache,
     pub(crate) built: BuiltModels,
     pub(crate) textures: crate::renderer::textures::TextureLibrary,
-    pub(crate) media: RoMedia,
+    pub(crate) media: SceneMedia,
 }
 
 #[cfg(test)]

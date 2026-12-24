@@ -159,7 +159,7 @@ impl FillScene {
             sea_level: env.sea_level,
             sway: scene.clocks.sway.clock,
             grid_phase: scene.clocks.grid_phase,
-            area_effect: scene.area_effect_texture(),
+            area_effect: scene.area_effect,
         }
     }
 }

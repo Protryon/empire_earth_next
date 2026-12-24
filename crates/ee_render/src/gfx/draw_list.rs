@@ -510,8 +510,8 @@ impl DrawList<'_> {
         }
     }
 
-    /// `f` on the render objects' media (the tables' own: the renderer's live, the log's in the tests).
-    pub(crate) fn media<R>(&self, f: impl FnOnce(&mut crate::gfx::ro_media::RoMedia) -> R) -> R {
+    /// `f` on the scene's media (the tables' own: the renderer's live, the log's in the tests).
+    pub(crate) fn media<R>(&self, f: impl FnOnce(&mut crate::gfx::ro_media::SceneMedia) -> R) -> R {
         self.tables(|t| f(t.media))
     }
 

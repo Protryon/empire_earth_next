@@ -27,7 +27,7 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
-use crate::gfx::ro_media::{self, RoMedia, AREA_RING_SEGMENTS};
+use crate::gfx::ro_media::{self, SceneMedia, AREA_RING_SEGMENTS};
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
@@ -35,8 +35,7 @@ use crate::gfx::units::{
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::AddressMode;
 use crate::renderer::system::System;
-use crate::renderer::texture_files::TextureRequest;
-use crate::renderer::textures::{AnimatedTextureId, TextureStage};
+use crate::renderer::textures::AnimatedTextureId;
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
     EeGfxColor { red, green, blue }
@@ -94,45 +93,30 @@ pub struct EeGfxUnitsScene<'a> {
     pub models: fn(&mut System, on: bool),
 }
 
-/// The media (0x5294e0..0x529504): the textures, then the models.
-const COMMAND0: usize = 0;
-const COMMAND1: usize = 1;
-const COMMAND2: usize = 2;
-const LINE_TEXTURE: usize = 3;
-const SELECTION_TEXTURE: usize = 4;
-const AREA_TEXTURE: usize = 5;
-fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
-    x.media(|m| m.units_textures[i] = t);
-}
 /// A command confirmation's picture in `media`.
-pub(crate) fn command_texture_in(media: &RoMedia, picture: CommandPicture) -> EeGfxTexture {
-    media.units_textures[COMMAND0 + picture as usize]
+pub(crate) fn command_texture_in(media: &SceneMedia, picture: CommandPicture) -> EeGfxTexture {
+    media.command_pictures[picture as usize]
 }
 
 fn vertex(set: u32) -> EeGfxMeshVertex {
     EeGfxMeshVertex { set, ..EeGfxMeshVertex::default() }
 }
 
-/// `LoadMedia` (0x516a97) but the rhombi and the line batch (the C++'s): the line texture, the command textures, the
-/// selection and area-effect textures, the area-effect ring and the three selection rings at `detail`.
+/// The units' media loaded: the command pictures, the rings' textures, the area effects' rings and the three selection
+/// rings at `detail`.
 pub fn load_media(x: &mut DrawList, detail: i32) {
     let load = EeGfxTextureLoad::effect(AddressMode::Wrap);
-    let dotted = EeGfxTextureLoad {
-        request: TextureRequest { has_alpha: false, mip_maps: false, ..load.request },
-        stage: TextureStage { mip_map_bias: 0.0, ..load.stage },
-    };
-    let texture = x.load_texture("textures\\DottedLine", &dotted);
-    set_texture(x, LINE_TEXTURE, texture);
-    let texture = x.load_texture("textures\\UnitCommandConfirmation", &load);
-    set_texture(x, COMMAND0, texture);
-    let texture = x.load_texture("textures\\PathCommandConfirmation", &load);
-    set_texture(x, COMMAND1, texture);
-    let texture = x.load_texture("textures\\ClickCommandConfirmation", &load);
-    set_texture(x, COMMAND2, texture);
+    for (picture, name) in [
+        (CommandPicture::Unit, "textures\\UnitCommandConfirmation"),
+        (CommandPicture::Path, "textures\\PathCommandConfirmation"),
+        (CommandPicture::Click, "textures\\ClickCommandConfirmation"),
+    ] {
+        let texture = x.load_texture(name, &load);
+        x.media(|m| m.command_pictures[picture as usize] = texture);
+    }
     let selection = x.load_texture("textures\\UnitSelection", &load);
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
-    set_texture(x, SELECTION_TEXTURE, selection);
-    set_texture(x, AREA_TEXTURE, area);
+    x.media(|m| (m.selection_texture, m.area_ring_texture) = (selection, area));
     let r = area_effect_ring();
     let triangles: Vec<_> = r.indices.chunks(3).map(|t| EeGfxMeshTriangle { set: 1, v: [t[0], t[1], t[2]] }).collect();
     for strength in 1..=AREA_RING_SEGMENTS {
@@ -179,11 +163,11 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     }
 }
 
-/// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch. (The textures are the renderer's, kept by it: the
-/// original's texture dereferences have nothing to drop.)
+/// The units' media released. (The renderer keeps the textures themselves.)
 pub fn release_media(x: &mut DrawList) {
     let models = x.media(|m| {
-        m.units_textures = Default::default();
+        m.command_pictures = Default::default();
+        (m.selection_texture, m.area_ring_texture) = Default::default();
         let area = std::mem::take(&mut m.area_rings);
         let selection = std::mem::take(&mut m.selection_rings);
         area.into_iter().chain(selection).flatten().collect::<Vec<_>>()
@@ -212,7 +196,7 @@ fn turned(yaw: f32, pitch: f32) -> GeTransformation {
 
 /// The selection ring of `size` (0 the small one) drawn at `t`, `scale` times its size.
 fn draw_ring(x: &mut DrawList, size: usize, t: &GeTransformation, scale: f32) {
-    let (ring, texture) = x.media(|m| (m.selection_rings[size], m.units_textures[SELECTION_TEXTURE]));
+    let (ring, texture) = x.media(|m| (m.selection_rings[size], m.selection_texture));
     x.placed(ring, texture, t, scale, 1.0);
 }
 
@@ -230,7 +214,7 @@ fn draw_selection_rings(x: &mut DrawList, lists: &FrameLists) {
 /// and the rest in the highlight colour, turned to the camera.
 fn draw_rings(x: &mut DrawList, lists: &FrameLists, camera_yaw: f32) {
     let mut t = turned(camera_yaw, 0.0);
-    let texture = x.media(|m| m.units_textures[AREA_TEXTURE]);
+    let texture = x.media(|m| m.area_ring_texture);
     for u in lists.units_in(Layer::Solid) {
         if u.area_effect_strength > 0 && u.selection_size > 0.0 {
             let p = position(&u.transformation);
