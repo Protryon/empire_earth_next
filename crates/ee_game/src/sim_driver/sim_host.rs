@@ -104,9 +104,8 @@ pub fn interface_idle() -> bool {
 /// what the loading posted to them. Before this, a late input of theirs would reach a tick that depends on the
 /// threads' timing.
 pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
-    use ee_net::net::{ffi_server::EeNetSvGet, server::STATE_RUNNING};
     let net = gc::net::global();
-    if net.sv_get(EeNetSvGet::GameState) != u32::from(STATE_RUNNING) {
+    if net.game_state() != ee_net::net::server::GameState::Running {
         return false;
     }
     let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
@@ -311,7 +310,7 @@ pub fn prepare_human(
 /// Tick: DrainInput executes it, ServeLoadSaveRequests saves), between two communications ticks.
 pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+    let tick = i64::from(crate::gamecpp::net::global().cts_processed());
     let time = i64::from(ee_base::time::current_time());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [

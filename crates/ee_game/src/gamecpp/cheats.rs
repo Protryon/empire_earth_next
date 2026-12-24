@@ -8,8 +8,7 @@ use ee_sim::app::cheats::{CheatHost, CheatOutput, CheatPlan, EeAppCheats};
 
 /// `gCommunications->GetIsMultiplayerSession()`.
 pub(crate) fn multiplayer_session() -> bool {
-    super::net::present()
-        && super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) != 0
+    super::net::present() && super::net::global().is_multiplayer()
 }
 
 /// A C string of the bytes up to the first NUL (what the C++'s `std::string(...).c_str()` passed on).

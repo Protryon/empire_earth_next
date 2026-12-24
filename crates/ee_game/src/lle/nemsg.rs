@@ -11,8 +11,7 @@ use super::netrecord::EngineMessage;
 use crate::gamecpp::mrecord::GameMessage;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi::MessageIo;
-use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::Seat;
+use ee_sim::ids::NetSlot;
 use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
@@ -125,8 +124,8 @@ impl MessageHeader {
     pub(crate) fn new(message_type: u8) -> Self {
         Self {
             message_type,
-            for_specific_slot: Seat::byte_of(None),
-            originating_slot: Seat::byte_of(None),
+            for_specific_slot: NetSlot::to_wire(None),
+            originating_slot: NetSlot::to_wire(None),
             reserved: 0,
         }
     }
@@ -145,14 +144,14 @@ pub fn message_type(m: &NetMessage) -> u8 {
     m.header().message_type
 }
 
-/// `GetForSpecificSlot()`.
-pub fn for_specific_slot(m: &NetMessage) -> u8 {
-    m.header().for_specific_slot
+/// The machine that runs the message, none when all do (`GetForSpecificSlot()`).
+pub fn for_specific_slot(m: &NetMessage) -> Option<NetSlot> {
+    NetSlot::from_wire(m.header().for_specific_slot)
 }
 
-/// `GetOriginatingSlot()`.
-pub fn originating_slot(m: &NetMessage) -> u8 {
-    m.header().originating_slot
+/// The machine that sent the message (`GetOriginatingSlot()`).
+pub fn originating_slot(m: &NetMessage) -> Option<NetSlot> {
+    NetSlot::from_wire(m.header().originating_slot)
 }
 
 fn kind(m: &NetMessage) -> u8 {
@@ -160,29 +159,20 @@ fn kind(m: &NetMessage) -> u8 {
 }
 
 /// `SetOriginatingSlot(slot)`.
-pub fn set_originating_slot(m: &mut NetMessage, slot: u8) {
-    m.header_mut().originating_slot = slot;
+pub fn set_originating_slot(m: &mut NetMessage, slot: Option<NetSlot>) {
+    m.header_mut().originating_slot = NetSlot::to_wire(slot);
 }
 
-/// Whom the message is from.
-pub(crate) fn sender(m: &NetMessage) -> Option<Seat> {
-    Seat::from_byte(originating_slot(m))
-}
-
-pub(crate) fn set_sender(m: &mut NetMessage, seat: Option<Seat>) {
-    set_originating_slot(m, Seat::byte_of(seat));
-}
-
-/// Whom the message is for: `None` for everybody.
-pub(crate) fn set_receiver(m: &mut NetMessage, seat: Option<Seat>) {
-    m.header_mut().for_specific_slot = Seat::byte_of(seat);
+/// `SetForSpecificSlot(slot)`: `None` for every machine.
+pub(crate) fn set_for_specific_slot(m: &mut NetMessage, slot: Option<NetSlot>) {
+    m.header_mut().for_specific_slot = NetSlot::to_wire(slot);
 }
 
 /// The message came over the connection of `client`: what it says itself of its sender and of who runs it is not read.
-pub(crate) fn set_from_client(m: &mut NetMessage, client: Seat) {
+pub(crate) fn set_from_client(m: &mut NetMessage, client: NetSlot) {
     let header = m.header_mut();
-    header.originating_slot = client.byte();
-    header.for_specific_slot = ee_sim::netmsg::session::client_destination(header.message_type);
+    header.originating_slot = client.raw();
+    header.for_specific_slot = NetSlot::to_wire(ee_sim::netmsg::session::client_destination(header.message_type));
 }
 
 /// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
@@ -343,11 +333,7 @@ pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind
     let sent = value(sent, 0) as u32;
     let mut response = if kind == NEMessageID::kNetMessageCommunicationsTick as u8 {
         let comms = crate::gamecpp::session_objs::handles(server);
-        let values = [
-            comms.get(EeNetCommsField::CtsProcessed),
-            sent,
-            comms.get(EeNetCommsField::AveragePhysicsUpdateTime) as u16 as u32,
-        ];
+        let values = [comms.cts_processed(), sent, comms.average_physics_update() as u16 as u32];
         make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, &values)
     } else {
         let t = if kind == NEMessageID::kNetMessageUnPauseGame as u8 {
@@ -357,7 +343,7 @@ pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind
         };
         make_fixed(t as u8, &[sent])
     };
-    set_sender(&mut response, Some(Seat::Host));
+    set_originating_slot(&mut response, Some(NetSlot::Host));
     response
 }
 
@@ -386,16 +372,17 @@ mod tests {
     fn a_client_s_message_names_neither_its_sender_nor_who_runs_it() {
         for (message_type, runs) in [(0x4d, 0xff), (0x7d, 0xff), (0x39, 0xff), (0x7e, 0xfe), (0x98, 0xfe), (0x9a, 0xfe)]
         {
-            for named in [0xfe, 0xff, 0, 1, 5].map(Seat::from_byte) {
+            for named in [0xfe, 0xff, 0, 1, 5].map(NetSlot::from_wire) {
                 // (the engine's own request to pause, and the game's messages)
                 let mut m = match message_type {
                     0x39 => (queue().io.make_fixed)(message_type, &[]),
                     _ => crate::gamecpp::mrecord::new_record(message_type, &[]),
                 };
-                set_sender(&mut m, named);
-                set_receiver(&mut m, named);
-                set_from_client(&mut m, Seat::Client(2));
-                assert_eq!((originating_slot(&m), for_specific_slot(&m)), (2, runs), "{message_type:#x}");
+                set_originating_slot(&mut m, named);
+                set_for_specific_slot(&mut m, named);
+                set_from_client(&mut m, NetSlot::Client(2));
+                let slots = [originating_slot(&m), for_specific_slot(&m)].map(NetSlot::to_wire);
+                assert_eq!(slots, [2, runs], "{message_type:#x}");
             }
         }
     }
@@ -433,8 +420,9 @@ mod tests {
         let mut first = make_fixed(0x39, &[]);
         let held = first.clone();
         assert!(held.is_same(&first));
-        set_originating_slot(&mut first, 3);
-        assert_eq!((originating_slot(&first), originating_slot(&held)), (3, 0xff));
+        let sender = NetSlot::from_wire(3);
+        set_originating_slot(&mut first, sender);
+        assert_eq!((originating_slot(&first), originating_slot(&held)), (sender, None));
         let still_held = held.watch();
         drop(held);
         assert!(!still_held());

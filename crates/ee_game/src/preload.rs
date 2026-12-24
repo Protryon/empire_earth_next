@@ -5,11 +5,11 @@ use crate::preload_queue::{
     PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
 };
 use crate::sim_world::ReleasedWorld;
+use ee_sim::ids::NetSlot;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
 
 use ee_base::ts::{Event, MessageThread};
 use ee_base::util::fp;
-use ee_net::net::Seat;
 
 #[derive(Clone, Copy)]
 struct Dispatch<'a> {
@@ -132,7 +132,7 @@ fn load_game(
         crate::gamecpp::server_direct::error_display(&error, Some(load_game_error_done), true);
     } else {
         let net = crate::gamecpp::net::global();
-        if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {
+        if !net.is_multiplayer() {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
         } else {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_WAITING_FOR_PLAYERS);
@@ -141,12 +141,12 @@ fn load_game(
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
-        // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
+        // kMessageStartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
         let slot = if net.is_client() {
             // (with a client that is gone the response has no session to go through anyway)
-            net.client.as_ref().map_or(0, |c| Seat::byte_of(c.my_send_to_slot()))
+            net.client.as_ref().map_or(0, |c| NetSlot::to_wire(c.my_send_to_slot()))
         } else {
-            Seat::Host.byte()
+            NetSlot::Host.raw()
         };
         let id = owner.command(|sim_world| {
             let player = crate::gamecpp::map::local(sim_world);

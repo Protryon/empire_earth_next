@@ -27,7 +27,7 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 use ee_sim::wide_text::WideText;
@@ -659,7 +659,7 @@ pub(crate) fn start_game(
     let environment = &session.environment;
     sim_world.create_influence_table();
     progress(17);
-    if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
+    if crate::gamecpp::net::global().human_players() > 1 {
         let mut i: u32 = 0;
         while (i as usize) < sim_world.staged_game.players.len() {
             if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize, sim_world), sim_world) {
@@ -676,7 +676,7 @@ pub(crate) fn start_game(
         local = sim_world.staged_game.fields.local_player as u32;
     }
     sim_world.world_record.current_player = local as i32;
-    crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
+    crate::gamecpp::net::global().set_player_number(local as u32);
     set_population_limit(owner, sim_world.staged_game.options.fields.unit_limit as u32, sim_world);
     progress(18);
     super::app_direct::continents_clear(owner, map(sim_world), sim_world);
@@ -1026,7 +1026,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
 /// when it is already paused.
 pub fn pause(pause: bool) -> i32 {
     let running = crate::gamecpp::net::global().is_server()
-        && i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)) > 0
+        && crate::gamecpp::net::global().cts_processed() > 0
         && !super::cheats::multiplayer_session();
     if !running {
         return 0;
@@ -1039,7 +1039,7 @@ pub fn pause(pause: bool) -> i32 {
         ui_post_pause_information(false);
         return 0;
     }
-    if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
+    if !net.is_paused() {
         if let Some(s) = net.server {
             crate::gamecpp::net::pause_game(s, true);
         }
@@ -1144,12 +1144,12 @@ pub fn set_time_of_day(time_of_day: f32, sim_world: &mut ee_sim::World) {
     sim_world.world_record.moon_direction = moon;
 }
 
-/// EEWorld::MovePlayerToSlot: the player to a new lobby slot and name, its old slot and name to the slot's previous
-/// holder; the local view switched to it when it takes the local slot.
+/// EEWorld::MovePlayerToSlot: the player to a new machine and name, its old ones to the player that had `slot`; the
+/// local view switched to it when it takes the local machine.
 pub fn move_to_slot(
     owner: &crate::sim_world::WorldCell,
-    slot: u8,
-    new_slot: u8,
+    slot: Option<NetSlot>,
+    new_slot: Option<NetSlot>,
     player_index: u8,
     name: &[u8],
     sim_world: &mut ee_sim::World,
@@ -1165,7 +1165,7 @@ pub fn move_to_slot(
     let old_name = super::records::with_player_mut(
         pl,
         |player| {
-            player.rts.slot = new_slot;
+            player.rts.slot = NetSlot::to_wire(new_slot);
             if !human {
                 return Vec::new();
             }
@@ -1202,11 +1202,11 @@ pub fn move_to_slot(
     }
 }
 
-/// Find the player occupying a lobby slot, skipping Gaia.
-pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+/// The player on a machine, or the first one without a machine. Gaia is left out.
+pub fn player_by_slot(slot: Option<NetSlot>, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     (1..num_players(sim_world))
         .map(|i| player(i, sim_world))
-        .find(|&p| super::records::player_rts(p, sim_world).slot == slot)
+        .find(|&p| NetSlot::from_wire(super::records::player_rts(p, sim_world).slot) == slot)
         .flatten()
 }
 

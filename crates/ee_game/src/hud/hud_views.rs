@@ -16,7 +16,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::resource::Resource;
-use ee_sim::ids::{GroupId, PlayerId, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{GroupId, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -177,13 +178,13 @@ pub(crate) fn computer_player(player: PlayerId, sim_world: &ee_sim::World) -> Op
 }
 
 /// The timer can still be nonzero after the final improvement leaves the queue.
-pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (Option<u32>, f32) {
+pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (Option<EEImprovementKind>, f32) {
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
             let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as u32);
             let (timer, items) = owner.player().fields.queued.map.get(&key)?;
-            Some((items.first().copied(), *timer))
+            Some((items.first().and_then(|&improvement| EEImprovementKind::from_id(improvement)), *timer))
         },
         sim_world,
     )
@@ -321,8 +322,9 @@ impl PanelUnit {
         self.complex_view(world).map_or(0, |unit| unit.build_queue_len() as u32)
     }
 
-    pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> i32 {
-        self.complex_view(world).and_then(|unit| unit.build_queue_technology(index)).unwrap_or(0) as i32
+    pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> Option<TechnologyId> {
+        let technology = self.complex_view(world)?.build_queue_technology(index)?;
+        TechnologyId::from_record(technology as i32)
     }
 }
 
@@ -383,9 +385,8 @@ pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> 
 }
 
 /// The technology the unit researches.
-pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<i32> {
-    let technology = UnitView::from_world_handle(world, handle)?.current_research() as i32;
-    (technology != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(technology)
+pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<TechnologyId> {
+    TechnologyId::from_record(UnitView::from_world_handle(world, handle)?.current_research() as i32)
 }
 
 /// The selected group's size; `None` without a group.

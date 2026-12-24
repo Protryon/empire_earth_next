@@ -16,7 +16,7 @@ use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_host::sgvw::EditorOp;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TechnologyId, UnitHandle};
 use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
@@ -225,7 +225,7 @@ impl UnitHost for Host<'_> {
             let player_id = player.map_or(-1, |player| player.index() as i32);
             let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
-            let technology = crate::tech_tree::objects::nd(node, world).id as i32;
+            let technology = TechnologyId::new(crate::tech_tree::objects::nd(node, world).id);
             match tool {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
@@ -277,11 +277,11 @@ impl UnitHost for Host<'_> {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
-            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.technology, world) {
+            if let Some(technology) = try_with_unit_class_in(unit, |c| TechnologyId::new(c.fields.technology), world) {
                 gate.set(|tool| tool.technology = Some(technology));
                 let player = owner_of(unit, world);
                 if player.is_some() {
-                    let node = get(player_tree(player, world), technology, world).expect("the tree's tech node");
+                    let node = get(player_tree(player, world), technology.raw(), world).expect("the tree's tech node");
                     let wall_type = unit_class(node, 0, world);
                     gate.set(|tool| tool.wall_type = wall_type);
                 }

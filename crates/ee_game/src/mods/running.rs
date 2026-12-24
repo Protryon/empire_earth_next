@@ -111,7 +111,6 @@ pub(super) fn unit_limits(range: std::ops::RangeInclusive<u32>, step: u32) -> Op
 /// to come, on every player's machine -> false when the game takes no input now (a game with other players is paused,
 /// or this one sent too many). The error says what is wrong with the command.
 pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, world: &World) -> Result<bool, String> {
-    use ee_net::net::ffi_comms::EeNetCommsField::{IsGamePaused, IsMultiplayerSession};
     if !super::active().scripts.as_ref().is_some_and(|scripts| scripts.has_command(owner, name)) {
         return Err(format!("the mod {owner} has no command \"{name}\""));
     }
@@ -120,7 +119,7 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
         return Err("no game is in play".to_string());
     }
     let net = crate::gamecpp::net::global();
-    if net.get(IsMultiplayerSession) != 0 && net.get(IsGamePaused) != 0 {
+    if net.is_multiplayer() && net.is_paused() {
         return Ok(false);
     }
     let mut message = mrecord::new_record(MOD_COMMAND, &[]);

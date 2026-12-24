@@ -20,7 +20,7 @@ use ee_net_tcp::plugin::ProtocolError;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server;
-use crate::net::Seat;
+use ee_base::net_slot::NetSlot;
 use parking_lot::ReentrantMutex;
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
@@ -70,7 +70,6 @@ const PAUSE_UNIQUE_ID: u32 = 0;
 
 pub use crate::net::comms::Comms;
 pub use crate::net::ffi_client::EeNetClMsgFlag as MsgFlag;
-pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 
 /// How far a client's connect to its server is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,9 +111,9 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn msg_flag(&self, m: &Self::Msg, f: MsgFlag) -> bool;
     /// `SetForSpecificSlot` (false) or `SetOriginatingSlot` (true)
     /// Whom the message is from.
-    fn msg_set_sender(&self, m: &mut Self::Msg, seat: Option<Seat>);
+    fn msg_set_sender(&self, m: &mut Self::Msg, slot: Option<NetSlot>);
     /// Whom the message is for: `None` for everybody.
-    fn msg_set_receiver(&self, m: &mut Self::Msg, seat: Option<Seat>);
+    fn msg_set_receiver(&self, m: &mut Self::Msg, slot: Option<NetSlot>);
     /// `GetSendToAllAndWaitMessageID(out)`
     fn msg_s2aw_id(&self, m: &Self::Msg) -> Option<u32>;
     /// An engine message scalar field, in record order.
@@ -142,7 +141,7 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn handle_stop_game(&self);
     fn handle_connection_timeout_warning(&self, remaining: u32);
     /// the virtual `ProcessLocalUserInput(message, player)` (this class's own unless the game overrides it)
-    fn process_local_user_input(&self, m: Self::Msg, receiver: Option<Seat>) -> Result<(), NetError>;
+    fn process_local_user_input(&self, m: Self::Msg, receiver: Option<NetSlot>) -> Result<(), NetError>;
     /// The game's client (LLE/UI round 2): `ProcessLocalUserInput` is the C++ base class's own, non-virtual since LLE
     /// round 13, so the client makes it itself ([`Client::process_user_input`]); the goldens' hosts answer it.
     fn native(&self) -> bool {
@@ -282,7 +281,7 @@ impl<H: ClientHost> Client<H> {
             events,
             current_communications_tick: AtomicU32::new(0),
             throttle: Mutex::default(),
-            my_send_to_slot: AtomicU8::new(Seat::byte_of(None)),
+            my_send_to_slot: AtomicU8::new(NetSlot::to_wire(None)),
         });
         c.host.event_set(&c.events.receive_can_go);
         c
@@ -317,11 +316,11 @@ impl<H: ClientHost> Client<H> {
     pub fn set_current_communications_tick(&self, tick: u32) {
         self.current_communications_tick.store(tick, SeqCst)
     }
-    pub fn my_send_to_slot(&self) -> Option<Seat> {
-        Seat::from_byte(self.my_send_to_slot.load(SeqCst))
+    pub fn my_send_to_slot(&self) -> Option<NetSlot> {
+        NetSlot::from_wire(self.my_send_to_slot.load(SeqCst))
     }
-    pub fn set_my_send_to_slot(&self, seat: Option<Seat>) {
-        self.my_send_to_slot.store(Seat::byte_of(seat), SeqCst)
+    pub fn set_my_send_to_slot(&self, slot: Option<NetSlot>) {
+        self.my_send_to_slot.store(NetSlot::to_wire(slot), SeqCst)
     }
     pub fn num_connection_trys(&self) -> u32 {
         lock(&self.connecting).tries
@@ -569,7 +568,7 @@ impl<H: ClientHost> Client<H> {
 
     /// `ProcessLocalUserInput(m, player)`: the game's client makes it itself (`H::native`), else the host answers.
     /// Its sender does not wait for one that is dropped.
-    fn local_user_input(&self, m: H::Msg, receiver: Option<Seat>) {
+    fn local_user_input(&self, m: H::Msg, receiver: Option<NetSlot>) {
         let _ = if self.host.native() {
             self.process_user_input(m, receiver, false)
         } else {
@@ -581,7 +580,12 @@ impl<H: ClientHost> Client<H> {
     /// At most 10 inputs a second that count towards the throttle; an accepted input is sent (or queued for the
     /// next tick's reply when guaranteed) unless a recording plays back or the game is paused (some messages go
     /// anyway) or the message is not available to send. A dropped input answers [`NetError::Dropped`].
-    pub fn process_user_input(&self, mut m: H::Msg, receiver: Option<Seat>, guaranteed: bool) -> Result<(), NetError> {
+    pub fn process_user_input(
+        &self,
+        mut m: H::Msg,
+        receiver: Option<NetSlot>,
+        guaranteed: bool,
+    ) -> Result<(), NetError> {
         let mut result = Err(NetError::Dropped);
         let time = self.host.time();
         let mut accepted = lock(&self.throttle).new_second(time);
@@ -595,8 +599,8 @@ impl<H: ClientHost> Client<H> {
             self.host.msg_set_receiver(&mut m, receiver);
             let send = (!self.host.is_playback_recording_session()
                 || self.host.msg_type(&m) == MSG_CLIENT_RECONNECTION_REQUEST)
-                && (self.comms.get(BaseField::IsGamePaused) == 0
-                    || self.comms.get(BaseField::IsMultiplayerSession) == 0
+                && (!self.comms.is_paused()
+                    || !self.comms.is_multiplayer()
                     || self.host.msg_flag(&m, MsgFlag::CanSendWhilePaused)
                     || self.host.msg_type(&m) == MSG_CLIENT_REQUEST_PAUSE
                     || self.host.msg_type(&m) == MSG_CLIENT_RECONNECTION_REQUEST
@@ -622,8 +626,8 @@ impl<H: ClientHost> Client<H> {
     }
 
     fn new_tick_response(&self, tick: u32) -> H::Msg {
-        let average = self.comms.get(BaseField::AveragePhysicsUpdateTime);
-        let processed = self.comms.get(BaseField::CtsProcessed);
+        let average = self.comms.average_physics_update();
+        let processed = self.comms.cts_processed();
         // the last tick processed, the servers' tick, the average physics tick time
         self.host.msg_new(MSG_COMMUNICATIONS_TICK_RESPONSE, &[processed, tick, average])
     }
@@ -651,10 +655,9 @@ impl<H: ClientHost> Client<H> {
     /// an old tick answered again (the kept answer when it was that tick's); nothing before the connection's reply.
     fn process_communications_tick_message(&self, m: &H::Msg) {
         let tick = self.host.msg_get(m, TICK_CT) as u32;
-        let last = self.comms.get(BaseField::LastTickReceived);
-        if last as i32 != -2 {
+        if let Some(next) = self.comms.next_tick() {
             let mut response;
-            if tick <= last && last as i32 != -1 {
+            if tick < next {
                 let kept = lock(&self.last_tick_response).clone();
                 response = kept
                     .filter(|kept| tick == self.host.msg_get(kept, TICK_RESPONSE_SERVERS_TICK) as u32)
@@ -662,7 +665,7 @@ impl<H: ClientHost> Client<H> {
                 self.host.msg_set_sender(&mut response, self.my_send_to_slot());
             } else {
                 self.current_communications_tick.fetch_add(1, SeqCst);
-                self.comms.set(BaseField::LastTickReceived, tick);
+                self.comms.set_next_tick(Some(tick.wrapping_add(1)));
                 self.host.handle_message(m);
                 response = self.new_tick_response(tick);
                 if !self.host.is_playback_recording_session() {
@@ -693,42 +696,42 @@ impl<H: ClientHost> Client<H> {
             }
             MSG_COMMUNICATIONS_TICK => self.process_communications_tick_message(&m),
             MSG_CLIENT_CONNECTION_REQUEST_RESPONSE => {
-                let seat = Seat::from_byte(self.host.msg_get(&m, CONNECTION_SEND_TO_SLOT) as u8);
-                if seat.is_some() {
-                    self.set_my_send_to_slot(seat);
+                let slot = NetSlot::from_wire(self.host.msg_get(&m, CONNECTION_SEND_TO_SLOT) as u8);
+                if slot.is_some() {
+                    self.set_my_send_to_slot(slot);
                 }
-                self.comms.set(BaseField::LastTickReceived, -2i32 as u32);
+                self.comms.set_next_tick(None);
                 self.host.event_set(&self.events.main_end_connect);
                 self.host.handle_message(&m);
                 if self.host.msg_get(&m, CONNECTION_ERROR) as i32 == CONNECTION_ACCEPTED {
                     let ct = self.host.msg_get(&m, CONNECTION_CT) as u32;
-                    self.comms.set(BaseField::LastTickReceived, ct.wrapping_sub(1));
+                    self.comms.set_next_tick(Some(ct));
                 }
             }
             MSG_WORLD_DATABASE_CHECKSUM => self.host.handle_message(&m),
             MSG_SERVER_IS_ALIVE => {}
             MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE => {
-                let seat = Seat::from_byte(self.host.msg_get(&m, RECONNECTION_SEND_TO_SLOT) as u8);
-                if seat.is_some() {
-                    self.set_my_send_to_slot(seat);
+                let slot = NetSlot::from_wire(self.host.msg_get(&m, RECONNECTION_SEND_TO_SLOT) as u8);
+                if slot.is_some() {
+                    self.set_my_send_to_slot(slot);
                 }
                 self.host.handle_message(&m);
                 let ct = self.host.msg_get(&m, RECONNECTION_CT) as u32;
-                self.comms.set(BaseField::LastTickReceived, ct.wrapping_sub(1));
+                self.comms.set_next_tick(Some(ct));
             }
             MSG_UNPAUSE_GAME => {
                 let id = self.host.msg_get(&m, PAUSE_UNIQUE_ID) as u32;
                 let mut r = self.host.msg_new(MSG_UNPAUSE_GAME_RESPONSE, &[id]);
                 self.host.msg_set_sender(&mut r, self.my_send_to_slot());
                 self.answer(r);
-                self.comms.set(BaseField::IsGamePaused, 0);
+                self.comms.set_paused(false);
             }
             MSG_PAUSE_GAME => {
                 let id = self.host.msg_get(&m, PAUSE_UNIQUE_ID) as u32;
                 let mut r = self.host.msg_new(MSG_PAUSE_GAME_RESPONSE, &[id]);
                 self.host.msg_set_sender(&mut r, self.my_send_to_slot());
                 self.answer(r);
-                self.comms.set(BaseField::IsGamePaused, 1);
+                self.comms.set_paused(true);
             }
             _ => self.host.handle_message(&m),
         }

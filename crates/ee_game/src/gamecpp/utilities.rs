@@ -15,9 +15,10 @@ use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_render::camera::GameCamera;
 
-use ee_net::net::server::{STATE_OPEN, STATE_PAUSED, STATE_RUNNING};
+use ee_net::net::server::GameState;
 use ee_sim::game_ids::EEGraphicEffectID;
-use ee_sim::ids::UnitHandleKey;
+use ee_sim::ids::{NetSlot, PlayerId, UnitHandleKey};
+use ee_sim::netmsg::session::Leaver;
 
 /// The renderer's name and the display's in the settings' lists: there is one of each.
 pub const RENDERER_NAME: &str = "Direct3D Hardware TnL";
@@ -311,8 +312,9 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.is_some_and(|client| client.is_connected()) {
             if super::session_objs::with_current_client(|t| t.is_server_lost) {
-                let me = sim_world.world_record.current_player;
-                super::session_objs::remove_player(me as u8, false, false, true, sim_world);
+                if let Some(me) = PlayerId::from_index(sim_world.world_record.current_player as usize) {
+                    super::session_objs::remove_player(Leaver::Player(me), false, false, true, sim_world);
+                }
             } else {
                 let val: u32 = 1;
                 let msg = crate::lle::nemsg::make_fixed(36, &[val]);
@@ -320,9 +322,9 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
             }
         }
     } else {
-        let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as u8;
-        if matches!(state, STATE_OPEN | STATE_RUNNING | STATE_PAUSED) {
-            super::post_action(super::app_direct::remove_player_action(0xfe, true));
+        let state = super::net::global().game_state();
+        if matches!(state, GameState::Open | GameState::Running | GameState::Paused) {
+            super::post_action(super::app_direct::remove_player_action(NetSlot::Host, true));
         }
     }
 }

@@ -296,7 +296,7 @@ pub struct EeScreensBuildWallFields {
     pub start: EeScreensPoint,
     pub end: EeScreensPoint,
     /// None until one is started.
-    pub technology: Option<i32>,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
     pub player: i32,
     pub editor: bool,
 }
@@ -312,7 +312,7 @@ pub struct EeScreensBuildGateFields {
     pub tile_x: i32,
     pub tile_y: i32,
     /// None until one is started.
-    pub technology: Option<i32>,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
     pub wall_type: i32,
     pub direction: i32,
     pub player: i32,

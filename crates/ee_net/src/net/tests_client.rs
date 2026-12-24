@@ -18,7 +18,7 @@ use crate::net::client::*;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::tests_held::{Held, Record};
-use crate::net::Seat;
+use ee_base::net_slot::NetSlot;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 const GOLDEN: &str = include_str!("golden_client.txt");
@@ -252,11 +252,11 @@ impl ClientHost for Replay {
     fn msg_flag(&self, m: &Held, f: MsgFlag) -> bool {
         self.num(format!("c17 {m} {}", f as u32)) != 0
     }
-    fn msg_set_sender(&self, m: &mut Held, seat: Option<Seat>) {
-        self.num(format!("c18 {m} 1 {}", Seat::byte_of(seat)));
+    fn msg_set_sender(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("c18 {m} 1 {}", NetSlot::to_wire(slot)));
     }
-    fn msg_set_receiver(&self, m: &mut Held, seat: Option<Seat>) {
-        self.num(format!("c18 {m} 0 {}", Seat::byte_of(seat)));
+    fn msg_set_receiver(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("c18 {m} 0 {}", NetSlot::to_wire(slot)));
     }
     fn msg_s2aw_id(&self, m: &Held) -> Option<u32> {
         // (the original passed a variable that held 0)
@@ -330,8 +330,8 @@ impl ClientHost for Replay {
     fn handle_connection_timeout_warning(&self, remaining: u32) {
         self.num(format!("c40 {remaining}"));
     }
-    fn process_local_user_input(&self, m: Held, receiver: Option<Seat>) -> Result<(), NetError> {
-        let want = format!("op c41 {m} {}", Seat::byte_of(receiver));
+    fn process_local_user_input(&self, m: Held, receiver: Option<NetSlot>) -> Result<(), NetError> {
+        let want = format!("op c41 {m} {}", NetSlot::to_wire(receiver));
         let line = self.pop();
         if line != want {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
@@ -382,7 +382,7 @@ fn replay(lines: Vec<String>) {
             let have = format!(
                 "{} {} {} c{}",
                 c.current_communications_tick(),
-                Seat::byte_of(c.my_send_to_slot()),
+                NetSlot::to_wire(c.my_send_to_slot()),
                 c.num_connection_trys(),
                 c.connection().unwrap_or(0)
             );
@@ -421,20 +421,20 @@ fn replay(lines: Vec<String>) {
             "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the last tick received, paused, multiplayer, the average, the CTs processed
-                let f = [
-                    BaseField::LastTickReceived,
-                    BaseField::IsGamePaused,
-                    BaseField::IsMultiplayerSession,
-                    BaseField::AveragePhysicsUpdateTime,
-                    BaseField::CtsProcessed,
-                ][w[1].parse::<usize>().unwrap()];
-                comms.set(f, w[2].parse::<i64>().unwrap() as u32);
+                let value = w[2].parse::<i64>().unwrap() as u32;
+                match w[1] {
+                    "0" => comms.set_next_tick((value as i32 != -2).then_some(value.wrapping_add(1))),
+                    "1" => comms.set_paused(value != 0),
+                    "2" => comms.set_multiplayer(value != 0),
+                    "3" => comms.set_average_physics_update(value),
+                    _ => comms.set_cts_processed(value),
+                }
             }
             "input" => {
                 let c = client.as_ref().unwrap();
                 let r = c.process_user_input(
                     host.0.record.message(w[1]),
-                    Seat::from_byte(w[3].parse().unwrap()),
+                    NetSlot::from_wire(w[3].parse().unwrap()),
                     w[2] == "1",
                 );
                 expect_ret(&host, crate::net::status_code(r).into());
@@ -457,7 +457,7 @@ fn replay(lines: Vec<String>) {
                 match w[1] {
                     "0" => c.set_current_communications_tick(v),
                     "2" => c.set_max_num_connection_trys(v),
-                    _ => c.set_my_send_to_slot(Seat::from_byte(v as u8)),
+                    _ => c.set_my_send_to_slot(NetSlot::from_wire(v as u8)),
                 }
                 expect_ret(&host, 0);
             }

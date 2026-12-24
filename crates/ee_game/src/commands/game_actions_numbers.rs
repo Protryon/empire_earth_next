@@ -4,12 +4,12 @@
 //!
 //! The arguments the game never read are not asked for: the log's reader leaves them out (`game_actions_golden.rs`).
 
-use core::num::NonZeroUsize;
-
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
-use ee_net::net::Seat;
-use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
+use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::{
+    CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle,
+    UnitHandle,
+};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
@@ -448,14 +448,14 @@ impl<T: Numbered> OrderHost for T {
 }
 
 impl<T: Numbered> CalamityHost for T {
-    fn can_produce(&mut self, technology: i32, _: &mut World) -> bool {
-        self.ask(TECH, 0, &[K_CAN_PRODUCE, technology.into()]) != 0
+    fn can_produce(&mut self, technology: TechnologyId, _: &mut World) -> bool {
+        self.ask(TECH, 0, &[K_CAN_PRODUCE, technology.raw().into()]) != 0
     }
-    fn tile_size(&mut self, technology: i32, _: &World) -> Option<i64> {
-        Some(self.ask(TECH, 0, &[K_TILE_SIZE, technology.into()]))
+    fn tile_size(&mut self, technology: TechnologyId, _: &World) -> Option<i64> {
+        Some(self.ask(TECH, 0, &[K_TILE_SIZE, technology.raw().into()]))
     }
-    fn technology_has_type(&mut self, technology: i32, unit_type: i64, _: &World) -> bool {
-        self.ask(TECH, 0, &[2, technology.into(), unit_type]) != 0
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, _: &World) -> bool {
+        self.ask(TECH, 0, &[2, technology.raw().into(), unit_type]) != 0
     }
     fn world_point(&mut self, screen: [f32; 2], _: &World) -> [f32; 3] {
         let (_, _, f) = self.call(CALAMITY, 0, &[A_WORLD_POINT], &screen);
@@ -463,9 +463,9 @@ impl<T: Numbered> CalamityHost for T {
         (self.pointed().world, self.pointed().moved) = (point, point);
         point
     }
-    fn default_target(&mut self, class: Option<NonZeroUsize>, _: &mut World) -> i32 {
+    fn default_target(&mut self, class: Option<CalamityClassHandle>, _: &mut World) -> i32 {
         let Pointed { tile: PointedTile { hit, at: [x, y], .. }, moved, .. } = *self.pointed();
-        let class = class.map_or(0, NonZeroUsize::get);
+        let class = CalamityClassHandle::opt_raw(class);
         let (id, _, f) = self.call(CALAMITY, class, &[1, x.into(), y.into(), hit.into()], &moved);
         self.pointed().moved = [f[0], f[1], f[2]];
         id as i32
@@ -473,13 +473,13 @@ impl<T: Numbered> CalamityHost for T {
     fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, _: &mut World) {
         self.call(CALAMITY, 0, &[2, UnitHandle::opt_raw(unit) as i64], &at);
     }
-    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, _: &World) -> i32 {
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, _: &World) -> i32 {
         let Pointed { world, moved, .. } = *self.pointed();
         assert_eq!(cast.point, world, "a cast is checked at the pointed place");
         let CastAt { caster, tile: [x, y], on_unit, target, .. } = *cast;
         let target = UnitHandle::opt_raw(target) as i64;
         let i = [3, caster.raw() as i64, x.into(), y.into(), on_unit.into(), target];
-        let (valid, _, f) = self.call(CALAMITY, class.map_or(0, NonZeroUsize::get), &i, &moved);
+        let (valid, _, f) = self.call(CALAMITY, CalamityClassHandle::opt_raw(class), &i, &moved);
         self.pointed().moved = [f[0], f[1], f[2]];
         valid as i32
     }
@@ -560,7 +560,7 @@ impl<T: Numbered> SessionHost for T {
     fn is_server(&mut self) -> bool {
         self.net(&[7]) != 0
     }
-    fn boot_player(&mut self, _: u8, _: bool, _: bool, _: &mut World) {
+    fn boot_player(&mut self, _: NetSlot, _: bool, _: bool, _: &mut World) {
         self.net(&[8]);
     }
     fn turns_processed(&mut self) -> bool {
@@ -619,7 +619,7 @@ impl<T: Numbered> SessionHost for T {
     fn migration_player(&mut self, index: usize, _: &World) -> MigrationPlayer {
         let (_, i, _) = self.call(NET, 0, &[32, index as i64], &[]);
         MigrationPlayer {
-            slot: MigrationSlot::of(i[0] as u8),
+            slot: MigrationSlot::of(NetSlot::from_wire(i[0] as u8)),
             behind_firewall: i[1] != 0,
             human: i[2] != 0,
             current: i[3] != 0,
@@ -631,8 +631,8 @@ impl<T: Numbered> SessionHost for T {
     fn clear_selections(&mut self, _: &mut World) {
         self.net(&[34]);
     }
-    fn set_player_seat(&mut self, index: usize, seat: Option<Seat>, _: &mut World) {
-        self.net(&[35, index as i64, Seat::byte_of(seat).into()]);
+    fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, _: &mut World) {
+        self.net(&[35, index as i64, NetSlot::to_wire(slot).into()]);
     }
     fn player_name(&mut self, index: usize, _: &World) -> Vec<u8> {
         self.net(&[36, index as i64, 0]);
@@ -708,10 +708,10 @@ impl<T: Numbered> EditorHost for T {
     fn unit_hold_id(&mut self, unit: UnitHandle, _: &World) -> u32 {
         self.of_unit(unit, 23) as u32
     }
-    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, _: &World) -> i32 {
-        self.ask(UNIT, unit.raw(), &[22, 0, improvement.into()]) as i32
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: EEImprovementKind, _: &World) -> i32 {
+        self.ask(UNIT, unit.raw(), &[22, 0, improvement as i64]) as i32
     }
-    fn improve(&mut self, unit: UnitHandle, _: i32, lower: bool, _: &mut World) {
+    fn improve(&mut self, unit: UnitHandle, _: EEImprovementKind, lower: bool, _: &mut World) {
         self.ask(EDITOR, unit.raw(), &[1, lower.into()]);
     }
     fn button_sound(&mut self, sound: EESoundID) {

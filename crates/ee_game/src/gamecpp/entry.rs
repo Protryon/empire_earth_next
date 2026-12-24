@@ -359,7 +359,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         }
         super::session_objs::with_current_server(|t| t.num_load_responses = 0);
         sim_world.staged_game.options.fields.load_type = 2;
-        super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
+        super::net::global().set_ping(false);
         super::session_objs::with_current_server(|t| t.load_state = 1);
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
             manager.set_in_editor(false, sim_world);

@@ -15,6 +15,7 @@
 //! as the C++'s were: each record is committed when it is complete.
 
 use ee_sim::app::capture::Recording;
+use ee_sim::ids::NetSlot;
 
 use ee_base::plat_core::utf8;
 use ee_sim::netmsg::capture::{
@@ -49,8 +50,8 @@ fn exported_bytes(r: &mut Record, m: &NetMessage) -> Vec<u8> {
 fn members(r: &mut Record, m: &NetMessage, extension: &[u8]) {
     let message_type = crate::lle::nemsg::message_type(m);
     r.u32(message_type as u32);
-    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
-    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
     if !crate::lle::nemsg::is_game(m) || ee_netmsg_class_of_type(message_type) == u32::MAX {
         r.u32(u32::MAX);
         return;
@@ -163,8 +164,8 @@ fn inputs(r: &mut Record, m: &NetMessage) {
 /// An engine message: its export, its slots, its wire members (strings, inputs, raw bytes).
 fn engine_message(r: &mut Record, m: &NetMessage) {
     exported(r, m);
-    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
-    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
+    r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
     let message_type = crate::lle::nemsg::message_type(m);
     for i in 0..ee_netmsg_ne_type(message_type).wire_fields {
         let field = ee_netmsg_ne_field(message_type, i);

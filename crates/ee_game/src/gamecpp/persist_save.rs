@@ -12,10 +12,10 @@ use ee_base::fs::{self, Error, GameFile};
 use ee_base::lle_enums::FileAccess;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
-use ee_net::net::Seat;
 use ee_sim::app::options::GameOptions;
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::game_ids::EEPersistentTag;
+use ee_sim::ids::NetSlot;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
 
@@ -916,10 +916,10 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
     }
     if super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {
-            super::records::with_player_mut(players[1], |p| p.rts.slot = Seat::byte_of(None), sim_world);
+            super::records::with_player_mut(players[1], |p| p.rts.slot = NetSlot::to_wire(None), sim_world);
         }
         if let Some(&local) = players.get(local as u32 as usize) {
-            super::records::with_player_mut(local, |p| p.rts.slot = Seat::Host.byte(), sim_world);
+            super::records::with_player_mut(local, |p| p.rts.slot = NetSlot::Host.raw(), sim_world);
         }
     }
 }

@@ -263,7 +263,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.server_allow_new_players(false);
         self.c.server_set_load_responses(false);
         self.c.server_set_load_state(true);
-        self.c.server_set_game_state(2);
+        self.c.server_set_loading();
         self.c.server_set_humans(1);
         self.c.server_set_multiplayer(false);
     }
