@@ -1,7 +1,10 @@
 //! The driver's unit tests: the options, the lobby's choices, the samples' counts and the report's text (the
 //! formats tools/sim.py and the harness read).
 
-use super::driver::{count_unit, is_building_category, realtime_factor, SampleUnit, StandingMessage};
+use super::driver::{
+    count_unit, is_building_category, realtime_factor, way_back, SampleUnit, StandingMessage, FORM_CAMPAIGN_SELECT,
+    FORM_MAIN, FORM_PLAY_CAMPAIGN, FORM_SINGLE,
+};
 use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
 use super::report::*;
@@ -19,6 +22,14 @@ fn speed_counts_only_the_simulated_interval() {
     assert_eq!(realtime_factor(7_140_000, 7_140_000, 1.0), 0.0);
     assert_eq!(realtime_factor(7_140_000, 0, 1.0), 0.0);
     assert_eq!(realtime_factor(0, 1_000, 0.0), 0.0);
+}
+
+#[test]
+fn the_screens_of_a_campaign_are_left_for_the_menu() {
+    use crate::menu::{menus::MenuCommand, scenario_screens::CampaignEvent};
+    assert_eq!(way_back(FORM_CAMPAIGN_SELECT), Some(CampaignEvent::Back.into()));
+    assert_eq!(way_back(FORM_PLAY_CAMPAIGN), Some(MenuCommand::LeaveCampaign.into()));
+    assert_eq!((way_back(FORM_SINGLE), way_back(FORM_MAIN)), (None, None));
 }
 
 #[test]
@@ -267,12 +278,32 @@ fn a_sample_counts_units() {
     let mut p = PlayerSample::default();
     let unit =
         |category, family, wall, tower, attack| SampleUnit { category, family, wall, tower, hit_points: 10, attack };
-    assert!(!count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryProjectile, 0, false, false, Some(1.0)), 50));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryLandCitizen, 0, false, false, None), 50));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryBuilding, 0x25, true, true, None), 100));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryGate, 0, true, false, None), 10));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryNaval, 0, false, false, Some(2.5)), 1));
-    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryHelicopter, 0, false, false, None), 1));
+    assert!(!count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryProjectile, Default::default(), false, false, Some(1.0)),
+        50
+    ));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryLandCitizen, Default::default(), false, false, None),
+        50
+    ));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryBuilding, ee_data::known::family::TOWERS, true, true, None),
+        100
+    ));
+    assert!(count_unit(&mut p, &unit(EEUnitCategory::kUnitCategoryGate, Default::default(), true, false, None), 10));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryNaval, Default::default(), false, false, Some(2.5)),
+        1
+    ));
+    assert!(count_unit(
+        &mut p,
+        &unit(EEUnitCategory::kUnitCategoryHelicopter, Default::default(), false, false, None),
+        1
+    ));
     assert_eq!((p.citizens, p.buildings, p.towers, p.walls), (1, 2, 1, 1));
     assert_eq!((p.army, p.naval, p.air, p.strength, p.value), (2, 1, 1, 25, 162));
     assert!(
@@ -310,7 +341,7 @@ fn the_report() {
         phases: &[("startup".into(), 0.5)],
         no_human_defeat_hits: 0,
         samples: &samples,
-        defeats: &[Defeat { player: 3, game_ms: 5, pt: 7 }],
+        defeats: &[Defeat { player: ee_sim::ids::PlayerId::new(3).unwrap(), game_ms: 5, pt: 7 }],
         epoch_ms: &[vec![], vec![0, 100], vec![]],
         exit_code: 0,
     });

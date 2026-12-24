@@ -1,6 +1,8 @@
 //! Placement footprints and cursor previews. Ghosts are checked simulation handles.
 //! Editor simulation fills the same squares without querying a viewport.
 use super::obj_fields::{GhostEdit, GhostObj};
+use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -19,7 +21,7 @@ pub struct Class {
 
 impl Class {
     pub fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        role.is_of(self.set_roles, self.kind as i32, self.category as u32)
+        role.is_of(self.set_roles, self.kind as i32, Some(self.category))
     }
 }
 
@@ -102,7 +104,7 @@ pub trait GhostRecords {
         self.classes([index])[0]
     }
     fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class;
-    fn wall_class(&self, player: Option<PlayerHandle>, tech: i64) -> Class;
+    fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class;
     fn farm_type(&self, player: Option<PlayerHandle>) -> i64;
     fn orient_wall(&mut self, g: GhostId, corner: i32);
     fn animate(&mut self, g: GhostId, index: i32);
@@ -111,7 +113,7 @@ pub trait GhostRecords {
         self.at(index).is_some_and(|g| self.placement(g).placeable)
     }
     fn edit(&mut self, g: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj));
-    fn terrain(&self, x: i64, y: i64) -> Option<i32>;
+    fn terrain(&self, x: i64, y: i64) -> Option<TerrainType>;
     fn terrain_height(&self, x: i32, y: i32) -> f32;
     fn mesh_height(&self, x: f32, y: f32) -> f32;
     fn unblocked(&mut self, g: GhostId, x: i32, y: i32) -> bool;
@@ -163,21 +165,23 @@ const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 #[cfg(test)]
 const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
-/// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace`
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SHALLOW_WATER: i32 = 10;
-const TERRAIN_SPACE: i32 = 12;
 /// .rdata 0x446dc0: the four facing yaws (docks, robotic farm pieces)
 const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2];
 /// the footprint's row length (`heights` is 12 x 12)
 const ROW: i64 = 12;
 
 /// One sample of the terrain. Missing tiles and water are at sea level.
-fn sample<H: GhostRecords + ?Sized>(h: &mut H, g: GhostId, index: i64, [x, y]: [i64; 2], space: bool) -> Option<i32> {
+fn sample<H: GhostRecords + ?Sized>(
+    h: &mut H,
+    g: GhostId,
+    index: i64,
+    [x, y]: [i64; 2],
+    space: bool,
+) -> Option<TerrainType> {
     let terrain = h.terrain(x, y);
     let z = match terrain {
-        None | Some(TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER) => 0.,
-        Some(TERRAIN_SPACE) if space => 0.,
+        None | Some(TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER) => 0.,
+        Some(TerrainType::SPACE) if space => 0.,
         _ => h.terrain_height(x as i32, y as i32),
     };
     h.edit(g, |o| o.height(index, z));
@@ -247,7 +251,13 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, p: Placement, space: bool, 
                         let terrain = sample(r, g, (x - left) * ROW + y - bottom, [x, y], space);
                         if x == left || x == right || y == bottom || y == top {
                             if terrain.is_some_and(|v| {
-                                !matches!(v, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | 9 | TERRAIN_SPACE)
+                                !matches!(
+                                    v,
+                                    TerrainType::DEEP_WATER
+                                        | TerrainType::SHALLOW_WATER
+                                        | TerrainType::CLIFF
+                                        | TerrainType::SPACE
+                                )
                             }) {
                                 border += 1;
                             }
@@ -554,7 +564,7 @@ fn place_gate(h: &mut impl GhostRecords, tile: [i32; 2], direction: &mut i64) {
         let [fx, fy] = at.map(|v| v as f32 + 0.5);
         let [wx, wy] = if part == 2 { tile } else { at };
         let z = match h.terrain(wx.into(), wy.into()) {
-            None | Some(TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER) => 0.,
+            None | Some(TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER) => 0.,
             _ => h.mesh_height(fx, fy),
         };
         h.edit(g, |o| o.position([fx, fy, z]));

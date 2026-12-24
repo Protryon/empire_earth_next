@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
 
 /// a zeroed row (every field of the generated record is an integer, float or byte array)
@@ -63,8 +64,7 @@ fn the_rows_numbers_convert_as_the_original() {
     assert_eq!(f.f19c, 4.5);
     assert_eq!(f.l170, 0.25);
     assert_eq!(f.l208, -2);
-    // an unsigned long from an int32: sign-extended
-    assert_eq!(f.family, u32::MAX);
+    assert_eq!(f.family, crate::ids::FamilyId::new(-1));
     assert_eq!(f.domains, Domains::LAND);
     // wood, stone, gold, iron, hunt, forage, farm
     assert_eq!(f.gather_times, [4, 0, 0, 0, 0, 6, 7]);
@@ -89,9 +89,11 @@ fn the_terrain_table_copies_land_into_snow() {
     r.can_cross_forest = 1;
     r.can_move_in_space = 2;
     let f = fill(&r, &input());
-    assert!(f.terrain_types[0] && f.terrain_types[TERRAIN_SNOW] && f.terrain_types[14] && f.can_cross_forest);
+    assert!(
+        f.terrain_types[0] && f.terrain_types[TerrainType::SNOW.index()] && f.terrain_types[14] && f.can_cross_forest
+    );
     // a byte other than 0/1 is true
-    assert!(f.terrain_types[TERRAIN_SPACE]);
+    assert!(f.terrain_types[TerrainType::SPACE.index()]);
     assert_eq!(f.terrain_types.iter().filter(|b| **b).count(), 4);
 }
 

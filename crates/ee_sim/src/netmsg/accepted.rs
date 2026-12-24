@@ -2,7 +2,8 @@
 //! resolve the same wire positions against the roster at the point of execution.
 use super::{t, PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
-use crate::ids::{GroupId, PlayerHandle, PlayerId, UnitHandle};
+use crate::game_ids::{EEImprovementKind, ResourceType};
+use crate::ids::{ClassId, GroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::{
@@ -62,7 +63,7 @@ enum Order {
     ShiftMode(bool),
     Visibility,
     Report { first: i32, second: i32 },
-    Stock { index: usize, amount: u32, resource: i32, add: u8 },
+    Stock { index: usize, amount: u32, resource: ResourceType, add: u8 },
     Attack { slot: usize, defend: bool },
 }
 
@@ -81,7 +82,7 @@ impl AcceptedCommand {
             t::ADD_REMOVE_RESOURCES => Order::Stock {
                 index: record.i32(2) as usize,
                 amount: record.u32(1),
-                resource: record.i32(3),
+                resource: ResourceType::new(record.i32(3)),
                 add: record.u8(4),
             },
             t::ATTACK_PLAYERS => Order::Attack { slot: record.i32(1) as usize, defend: record.bool(2) },
@@ -137,7 +138,7 @@ impl AcceptedCommand {
                 } else {
                     world
                         .player_by_handle(player)
-                        .and_then(|p| p.saved.resource_caps.get(resource as usize))
+                        .and_then(|p| p.saved.resource_caps.get(resource.index()))
                         .copied()
                         .map_or(0, i64::from)
                 };
@@ -167,12 +168,12 @@ impl AcceptedCommand {
 }
 
 /// What `player`'s tribute form holds of `resource`; None for a number that names no resource of the store.
-fn tribute_held(player: &mut Player, resource: i32) -> Option<&mut u32> {
-    player.fields.tribute_held.get_mut(usize::try_from(resource).ok()?.checked_sub(2)?)
+fn tribute_held(player: &mut Player, resource: ResourceType) -> Option<&mut u32> {
+    player.fields.tribute_held.get_mut(usize::try_from(resource.stock_index()).ok()?)
 }
 
 /// The part of a tribute of `amount` that `from`'s form holds. It leaves the form with its fee.
-pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: i32, amount: u32) -> u32 {
+pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: ResourceType, amount: u32) -> u32 {
     let Some(player) = world.player_by_handle_mut(from) else { return 0 };
     let fee = player.fields.tribute_fee;
     let Some(held) = tribute_held(player, resource) else { return 0 };
@@ -190,7 +191,7 @@ impl Sender {
     /// EEMRemoveImprovement (0x4c45b8). The clicked unit determines the type.
     /// Every matching live complex member cancels one entry on the sender,
     /// regardless of which player owns the clicked unit.
-    fn cancel_selected(self, world: &mut World, target: u32, index: i32) {
+    fn cancel_selected(self, world: &mut World, target: u32, kind: EEImprovementKind) {
         use super::{Simulation, View};
         let clicked = linked_unit(world, target);
         let mut view = View(world);
@@ -198,7 +199,11 @@ impl Sender {
             return;
         }
         let unit_type = view.unit_type(clicked);
-        let order = crate::units::player::ImprovementOrder { unit_type, index };
+        let Some(order) = ClassId::from_record(unit_type as i32)
+            .map(|unit_type| crate::units::player::ImprovementOrder { unit_type, kind })
+        else {
+            return;
+        };
         for i in 0..view.group_count(self.group) {
             let mut view = View(world);
             let member = view.group_unit(self.group, i);
@@ -221,7 +226,11 @@ enum LocalOrder {
     Collision(CollisionCommand),
     Exchange(Exchange),
     Formation(FormationOrder),
-    RemoveImprovement { target: u32, index: i32 },
+    /// Without a kind the record's number names no improvement, and nothing can be queued for it.
+    RemoveImprovement {
+        target: u32,
+        kind: Option<EEImprovementKind>,
+    },
     Selection(SelectionEdit),
 }
 
@@ -231,10 +240,14 @@ impl LocalOrder {
             t::TOGGLE_COLLISION_DETECTION => {
                 Self::Collision(CollisionCommand { unit: record.i32(1), mode: record.i32(2) })
             }
-            t::EXCHANGE_RESOURCES => {
-                Self::Exchange(Exchange { sell: record.u8(1), resource: record.i32(2), bulk: record.bool(3) })
+            t::EXCHANGE_RESOURCES => Self::Exchange(Exchange {
+                sell: record.u8(1),
+                resource: ResourceType::new(record.i32(2)),
+                bulk: record.bool(3),
+            }),
+            t::REMOVE_IMPROVEMENT => {
+                Self::RemoveImprovement { target: record.u32(1), kind: EEImprovementKind::from_id(record.u32(2)) }
             }
-            t::REMOVE_IMPROVEMENT => Self::RemoveImprovement { target: record.u32(1), index: record.i32(2) },
             t::CHANGE_FORMATION => {
                 Self::Formation(FormationOrder::Network { kind: record.i32(1), b5c: record.bool(2) })
             }
@@ -252,8 +265,10 @@ impl LocalOrder {
                     order.apply_in(world, player);
                 }
             }
-            Self::RemoveImprovement { target, index } => {
-                sender.cancel_selected(world, target, index);
+            Self::RemoveImprovement { target, kind } => {
+                if let Some(kind) = kind {
+                    sender.cancel_selected(world, target, kind);
+                }
             }
             Self::Selection(edit) => edit.apply_in(world, group),
         }

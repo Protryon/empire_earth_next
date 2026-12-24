@@ -180,7 +180,6 @@ impl EePhysicsObject {
         });
         if !replacement {
             if Arc::ptr_eq(&self.shared, &sim_world.shared) && Arc::ptr_eq(&self.shared, &self.owner.shared()) {
-                let _guard = gc::WorldReadGuard::acquire();
                 ee_sim::World::retire_clock(sim_world);
             } else {
                 // A detached physics object must not clear another world's pending load.
@@ -465,6 +464,10 @@ struct SaveFile<'w> {
 }
 
 impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
+    }
+
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
@@ -546,8 +549,6 @@ impl Physics {
     /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
     pub(crate) fn init(&self, sim_world: &mut ee_sim::World) {
         let p = self.worker();
-        // Keep Init's existing frame guard until the rate is committed.
-        let _guard = gc::WorldReadGuard::acquire();
         let start = time() as i32;
         let previous = time() as i32;
         if !p.works() || !p.reset_clock(sim_world, start, previous) {
@@ -601,9 +602,7 @@ fn auto_save() {
 fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: &mut ee_sim::World) {
     loop {
         match check.advance(sim_world) {
-            VictoryEvent::Departed { slot, player } => {
-                gc::world::publish_departure(frame.owner, slot, player, sim_world)
-            }
+            VictoryEvent::Departed { id, player } => gc::world::publish_departure(frame.owner, id, player, sim_world),
             VictoryEvent::Announcement { message, .. } => {
                 let (won, name) = message.announcement();
                 frame.owner.announce_result(won, name);
@@ -1247,9 +1246,9 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                 let tick = i64::from(crate::gamecpp::net::global().cts_processed());
                 let slot = frame.current_slot(sim_world);
                 if gc::net::global().is_client() {
-                    // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
+                    // new NEMRecord(MSG_WORLD_DATABASE_CHECKSUM_RESPONSE, {tick, checksum})
                     let mut response = nemsg::make_fixed(
-                        ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
+                        ee_net::msgid::MSG_WORLD_DATABASE_CHECKSUM_RESPONSE,
                         &[tick as u32, checksum as u32],
                     );
                     nemsg::set_originating_slot(&mut response, slot);
@@ -1378,7 +1377,7 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
     if !with_report(&mut |report| report.due(time())) {
         return;
     }
-    let player = frame.view(sim_world).current_player_handle().unwrap_or(0) as usize;
+    let player = frame.view(sim_world).current_player_key();
     let values = gc::world_stats::player_last(frame.owner, player, [0x14, 0x15], sim_world);
     if !with_report(&mut |report| report.changed(values)) {
         return;
@@ -1511,16 +1510,18 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
 }
 
 impl Physics {
-    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left. Each
-    /// tick takes the World for itself.
+    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left. This thread holds the
+    /// gate until the last of them is over, so the physics thread stands still meanwhile: a tick of its own in the
+    /// middle of one of these would leave a World that no other machine has. Each step takes the World for itself, as
+    /// in every tick.
     pub(crate) fn run_owed_ticks(&self, _: &mut crate::sim_world::ReleasedWorld<'_>) {
         let p = self.worker();
         if !p.works() {
             return;
         }
-        let scope = WorldScope::session(p.owner);
-        let frame = PhysicsFrame::for_scope(&scope);
-        while Arc::ptr_eq(&p.shared, &frame.owner.shared()) {
+        let scope = WorldScope::write_session(p.owner);
+        while Arc::ptr_eq(&p.shared, &p.owner.shared()) {
+            let frame = PhysicsFrame::for_scope(&scope);
             if p.ticks_to_process() == 0 {
                 frame.owner.update(std::panic::Location::caller(), |sim_world| drain_input(p, frame, sim_world));
                 if p.ticks_to_process() == 0 {
@@ -1528,6 +1529,7 @@ impl Physics {
                 }
             }
             tick(p, frame);
+            crate::rts::physics::tick_done(p);
         }
     }
 
@@ -1727,6 +1729,28 @@ mod tests {
         assert!(!first.changed([7, 8]));
         assert!(first.changed([7, 9]));
         assert!(!second.changed([7, 8]));
+    }
+
+    /// The UI thread plays the owed ticks before it changes the host, while the physics thread still runs.
+    #[test]
+    fn the_owed_ticks_wait_for_the_physics_threads_own_tick() {
+        use crate::sim_world::{ready_on_this_thread, ReleasedWorld, WorldCell};
+        let _ready = ready_on_this_thread();
+        let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
+        // a session that has ended meanwhile: it has no ticks left to play, but it learns so only under the gate
+        let worker = Arc::new(EePhysicsObject { owner, ..Default::default() });
+        with_requests(&worker, |requests| requests.taking = true);
+        let tick = WorldScope::write_session(owner);
+        let (said, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ready = ready_on_this_thread();
+            Physics::from_worker(worker).run_owed_ticks(&mut ReleasedWorld::new(owner));
+            said.send(()).unwrap();
+        });
+        let early = heard.recv_timeout(std::time::Duration::from_millis(200));
+        assert!(early.is_err(), "the owed ticks ran in the middle of a tick");
+        drop(tick);
+        heard.recv_timeout(std::time::Duration::from_secs(20)).expect("the owed ticks still wait");
     }
 
     #[test]

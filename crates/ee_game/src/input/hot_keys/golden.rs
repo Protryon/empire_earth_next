@@ -9,6 +9,7 @@
 //! prints the same file, and the same on seeds 2-4 at 25,000 cases.
 
 use super::*;
+use ee_sim::ids::FamilyId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_hot_keys.txt");
@@ -22,7 +23,7 @@ struct Unit {
     id: u32,
     unit_type: i32,
     category: EEUnitCategory,
-    family: u32,
+    family: FamilyId,
     ammo: u32,
     command: i64,
     velocity: u32,
@@ -31,8 +32,7 @@ struct Unit {
     tile_x: i64,
     disabled: bool,
     previous: i64,
-    goal: bool,
-    goal_kind: u32,
+    goal: Option<EEUnitGoalKind>,
     container: i64,
     at: [u32; 3],
     selected: bool,
@@ -138,7 +138,7 @@ impl HotKeyHost for World {
                 r.c_contained = c.container >= 0;
                 r.c_disabled = c.disabled;
                 r.c_has_previous_part = c.previous >= 0;
-                r.c_goal_kind = c.goal.then_some(c.goal_kind);
+                r.c_goal_kind = c.goal.map(Some);
                 r.c_family = c.family;
                 r.c_ammo = c.ammo;
                 r.c_type = c.unit_type;
@@ -168,7 +168,7 @@ fn read_unit(text: &str) -> Unit {
         id: n(v[4], "id") as u32,
         unit_type: n(v[5], "ty") as i32,
         category: EEUnitCategory::from_id(n(v[6], "ca") as u32).unwrap(),
-        family: n(v[7], "fa") as u32,
+        family: FamilyId::new(n(v[7], "fa") as i32),
         ammo: n(v[8], "am") as u32,
         command: n(v[9], "cmd"),
         velocity: hex(v[10].strip_prefix('v').unwrap()),
@@ -177,8 +177,7 @@ fn read_unit(text: &str) -> Unit {
         tile_x: n(v[13], "tx"),
         disabled: n(v[14], "di") != 0,
         previous: n(v[15], "pp"),
-        goal: n(v[16], "g") != 0,
-        goal_kind: n(v[17], "gk") as u32,
+        goal: (n(v[16], "g") != 0).then(|| EEUnitGoalKind::from_id(n(v[17], "gk") as u32).unwrap()),
         container: n(v[18], "in"),
         at: [hex(v[20]), hex(v[21]), hex(v[22])],
         selected: n(v[23], "sel") != 0,

@@ -12,7 +12,7 @@ use core::sync::atomic::Ordering;
 use ee_sim::app::options_fields::LobbyOption;
 
 use ee_base::ustring::until_nul;
-use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle};
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
@@ -226,10 +226,9 @@ pub(crate) fn guaranteed_local(message: NetMessage) {
 }
 
 /// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.name))` of the lobby
-/// options' slot `index`.
-pub fn send_full_player(index: u32, sim_world: &ee_sim::World) {
-    let Some(slot) = sim_world.lobby_options.players.get(index as usize) else { return };
-    guaranteed_local(crate::gamecpp::session_objs::new_player_info(slot));
+/// options' slot of the seat.
+pub fn send_full_player(seat: LobbySeat, sim_world: &ee_sim::World) {
+    guaranteed_local(crate::gamecpp::session_objs::new_player_info(sim_world.lobby_options.seat(seat)));
 }
 
 /// All the lobby options and the map type, sent to this machine's own game as a guaranteed input.
@@ -313,10 +312,8 @@ pub fn tp_le_map_type(text: EeScreensShimText, sim_world: &mut ee_sim::World) {
 }
 
 /// `gWorld.GetLobbyOptions().players[slot].name = EEShimText(name)`.
-pub fn lobby_player_set_name(slot: u32, name: EeScreensShimText, sim_world: &mut ee_sim::World) {
-    if let Some(slot) = sim_world.lobby_options.players.get_mut(slot as usize) {
-        slot.name.assign_bytes(name.bytes());
-    }
+pub fn lobby_player_set_name(seat: LobbySeat, name: EeScreensShimText, sim_world: &mut ee_sim::World) {
+    sim_world.lobby_options.seat_mut(seat).name.assign_bytes(name.bytes());
 }
 
 /// `gGamePreferences.settings.last_quick_save = EEShimText(name)`.
@@ -678,11 +675,11 @@ pub fn pgs_campaign_set_description(text: EeScreensShimText) {
 
 // ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
 
-/// The world's player of an index.
-pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+/// The world's player of a number.
+pub fn gt_player(player: PlayerId, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
     // world's players (whose names, civilizations and colours the view wants) are installed
-    (index < 17).then(|| records::player_in(sim_world, index as usize)).flatten()
+    records::player_in(sim_world, player.index())
 }
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
@@ -702,8 +699,8 @@ pub fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut, sim_w
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
-pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    records::player_in(sim_world, index as usize).is_some_and(|player| {
+pub fn player_is_human(player: PlayerId, sim_world: &ee_sim::World) -> bool {
+    records::player_in(sim_world, player.index()).is_some_and(|player| {
         crate::ui_runtime::ui_objects::ui().is_some_and(|_ui| records::player_is_human(player, sim_world))
     })
 }
@@ -887,19 +884,16 @@ pub fn gv_client_playback() -> bool {
     crate::gamecpp::session_objs::with_current_client(|t| t.is_migrating)
 }
 
-/// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause))`.
+/// `gCommunications->ProcessLocalUserInput(new NEMRecord(MSG_CLIENT_REQUEST_PAUSE))`.
 pub fn rc_go_request_pause() {
-    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
+    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_REQUEST_PAUSE, &[]);
     net::global().local_input(message, None).ok();
 }
 
-/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}))`.
+/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(MSG_CLIENT_DISCONNECTION_NOTIFICATION, {false}))`.
 pub fn rc_le_disconnect() {
     let values = [0u32];
-    let message = crate::lle::nemsg::make_fixed(
-        ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8,
-        &values,
-    );
+    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &values);
     guaranteed_local(message);
 }
 

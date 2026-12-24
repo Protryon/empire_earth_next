@@ -20,16 +20,12 @@ use std::sync::Mutex;
 use ee_net_tcp::plugin::ProtocolError;
 use parking_lot::ReentrantMutex;
 
+use crate::msgid::{MSG_COMMUNICATIONS_TICK, MSG_PAUSE_GAME, MSG_SERVER_IS_ALIVE, MSG_UNPAUSE_GAME};
 use crate::net::handles::NetError;
 use crate::net::qhost::Message;
 use ee_base::net_slot::NetSlot;
 
 const RING: usize = 50;
-
-pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
-pub const MSG_PAUSE_GAME: u8 = 0x33;
-pub const MSG_UNPAUSE_GAME: u8 = 0x35;
-pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;
 
 /// The manager's calls out, in the original's terms.
 pub trait Host {

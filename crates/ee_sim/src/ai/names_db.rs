@@ -65,6 +65,7 @@ pub fn tech_by_name(session: &super::Session, name: &[u8]) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     #[test]
     fn names_survive_map_reset_but_are_local_to_a_world() {
@@ -84,9 +85,9 @@ mod tests {
     fn reads_only_filled_slots_in_the_requested_world() {
         let mut w = crate::World::new();
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.technology = -3;
+        class.fields.technology = Some(TechnologyId::new(-3));
         w.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
-        assert_eq!(class_at(&w, 2).unwrap().technology(), -3);
+        assert_eq!(class_at(&w, 2).unwrap().technology(), Some(TechnologyId::new(-3)));
         for i in [-1, 1, 3] {
             assert!(class_at(&w, i).is_none());
         }

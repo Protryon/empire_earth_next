@@ -2,13 +2,14 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 
 #[derive(Default)]
 struct Host {
@@ -32,8 +33,8 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
@@ -42,16 +43,7 @@ impl Effect3DHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -68,9 +60,6 @@ impl Effect3DHost for Host {
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         self.space == Some((x, y))
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -78,7 +67,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
-    x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
+    x.drawn(false, |l| effect3d(op, r, &facts(), h, l))
 }
 
 /// What the simulation keeps of a crack: all but the queue's model.

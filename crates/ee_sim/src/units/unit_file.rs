@@ -77,6 +77,10 @@ pub(super) fn load_unit(
 }
 
 impl SaveIo for Context<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
@@ -92,6 +96,10 @@ struct SaveRecords<'w> {
 }
 
 impl SaveIo for SaveRecords<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
@@ -117,7 +125,7 @@ impl QueueWriter for SaveRecords<'_> {
     }
     fn prepare_entry(&self, goal: Option<crate::ids::GoalId>) -> (u8, Self::Entry) {
         let (kind, _, call) = GoalRecord::in_world(self.world, goal).prepare(goal, super::rust_goal::GoalAction::Save);
-        (kind, call)
+        (kind.map_or(0, |kind| kind as u8), call)
     }
 }
 

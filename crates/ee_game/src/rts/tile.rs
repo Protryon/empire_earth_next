@@ -37,7 +37,7 @@ use crate::gamecpp::global_objects::{edit_tile, with_tile};
 #[cfg(not(test))]
 impl TileCpp for ee_base::seam::Live {
     fn terrain_type(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> i32 {
-        with_tile(tile, |t| t.terrain_type() as i32, sim_world)
+        with_tile(tile, |t| t.terrain_type().raw(), sim_world)
     }
     fn visibility_word(&mut self, tile: TileHandle, index: usize, sim_world: &ee_sim::World) -> u32 {
         with_tile(tile, |t| t.visibility_words()[index], sim_world)

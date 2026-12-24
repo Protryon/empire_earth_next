@@ -130,7 +130,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
         return String::new();
     }
     let text = (|| {
-        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.handle();
+        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.key().raw_u64();
         let handles = active_group(fixture_owner, sim_world)?;
         let mut group = Vec::new();
         let mut kinds = String::new();
@@ -311,7 +311,7 @@ fn drag(
             });
             host::sleep_ms(50);
         }
-        let end = ee_render::gfx::select::drag_end(
+        let end = ee_render::view::select::drag_end(
             Ge2DPoint { x: x1, y: y1 },
             &worker.command(|sim_world| view_rect(worker, sim_world)),
         );
@@ -412,7 +412,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
             });
             host::sleep_ms(30);
         }
-        end = ee_render::gfx::select::drag_end(
+        end = ee_render::view::select::drag_end(
             Ge2DPoint { x: x1, y: y1 },
             &worker.command(|sim_world| view_rect(worker, sim_world)),
         );

@@ -214,6 +214,7 @@ pub fn delete_tree(world: &mut crate::World, tree: TechTreeId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     #[test]
     fn deleting_a_tree_retires_its_nodes_and_epochs() {
@@ -221,7 +222,7 @@ mod tests {
         let store = world.tech_mut();
         let tree = store.new_tree();
         let epoch = store.prepare_epoch(tree, 0);
-        let nodes = [1, 2].map(|index| {
+        let nodes = [1, 2].map(TechnologyId::new).map(|index| {
             let node = store.prepare_node(epoch);
             store.lists_mut(epoch).unwrap().nodes.insert(index, node);
             node
@@ -240,7 +241,7 @@ mod tests {
         for index in 0..2 {
             let epoch = store.prepare_epoch(master, index);
             let node = store.prepare_node(epoch);
-            let id = 1000 + index as i32;
+            let id = TechnologyId::new(1000 + index as i32);
             store.node_data_mut(node).unwrap().fields.id = id;
             store.lists_mut(epoch).unwrap().nodes.insert(id, node);
         }
@@ -252,7 +253,7 @@ mod tests {
         for (index, old) in original.into_iter().enumerate() {
             assert!(world.tech().node(old).is_none());
             let node = world.tech().epoch_nodes(epochs[index])[0];
-            assert_eq!(world.tech().node_data(node).unwrap().fields.id, 1000 + index as i32);
+            assert_eq!(world.tech().node_data(node).unwrap().fields.id, TechnologyId::new(1000 + index as i32));
         }
     }
 
@@ -263,7 +264,7 @@ mod tests {
         let tree = store.global_tree();
         let epoch = store.prepare_epoch(tree, 0);
         let indexed = store.prepare_node(epoch);
-        store.lists_mut(epoch).unwrap().nodes.insert(1000, indexed);
+        store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(1000), indexed);
         let rejected = store.prepare_node(epoch);
         assert_eq!(store.data_count(), 3);
         world.discard_database_node(rejected);
@@ -295,11 +296,11 @@ mod tests {
         s.fields_mut(original).current_sol = 9;
         let id = s.new_node(false);
         let data = s.new_data();
-        s.data_mut(data).unwrap().fields.id = 1000;
+        s.data_mut(data).unwrap().fields.id = TechnologyId::new(1000);
         s.data_mut(data).unwrap().classes.costs.push((17, [3; 7]));
         s.fields_mut(id).data = Some(data);
         s.fields_mut(id).is_researched = true;
-        s.lists_mut(original).unwrap().nodes.insert(1000, id);
+        s.lists_mut(original).unwrap().nodes.insert(TechnologyId::new(1000), id);
 
         let player = s.create_player_tree();
         assert_eq!(s.tree_fields(player).epoch_name_id, IDS_PREHISTORIC_AGE as i32);
@@ -310,7 +311,7 @@ mod tests {
         assert_eq!(s.fields(dst).current_sol, 9);
         assert_eq!(s.tree_fields(player).current_epoch, 1);
         assert_eq!(s.tree_fields(player).player_index, 5);
-        let copy = s.lists(dst).unwrap().nodes[&1000];
+        let copy = s.lists(dst).unwrap().nodes[&TechnologyId::new(1000)];
         assert_ne!(copy, id);
         assert_eq!(s.fields(copy).tree, Some(player));
         assert_eq!(s.fields(copy).data, Some(data));
@@ -321,11 +322,11 @@ mod tests {
         let pending = s.begin_copy(player).unwrap();
         assert_eq!(pending.old, [copy]);
         assert!(s.tree_fields(player).is_loaded);
-        assert_eq!(s.lists(dst).unwrap().nodes[&1000], copy);
+        assert_eq!(s.lists(dst).unwrap().nodes[&TechnologyId::new(1000)], copy);
         s.retire_node(copy);
         assert!(pending.resume(&mut s, player).is_none());
         assert!(!s.tree_fields(player).is_loaded);
-        let replacement = s.lists(dst).unwrap().nodes[&1000];
+        let replacement = s.lists(dst).unwrap().nodes[&TechnologyId::new(1000)];
         assert_ne!(replacement, copy);
         assert!(s.fields(replacement).is_researched);
         assert!(s.node(copy).is_none());

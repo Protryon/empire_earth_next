@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 5] = [
+const HEADERS: [&str; 6] = [
+    "crates/ee_data/src/unit_category.rs",
     "crates/ee_sim/src/unit_ids.rs",
     "crates/ee_sim/src/game_ids.rs",
     "crates/ee_sim/src/tech_consts.rs",
@@ -68,8 +69,6 @@ fn render_object_rs_constants() {
 #[test]
 fn effect_host_rs_constants() {
     check(&[
-        ("kTerrainDeepWater", 1),
-        ("kTerrainShallowWater", 10),
         ("kUnitCategoryGate", 0x19),
         ("kUnitTypeWallSpace", 0x2fe),
         ("kUnitTypeGateSpace", 0x2ff),
@@ -81,7 +80,6 @@ fn effect_host_rs_constants() {
         ("kGoalAttackUnit", 2),
         ("kGoalUnloadTransport", 8),
         ("kGoalLoadGarrison", 12),
-        ("kTechEpochAtomicWW2", 10),
     ]);
 }
 
@@ -92,13 +90,7 @@ fn minimap_map_and_tile_rs_constants() {
         ("kUnitCategoryResource", 1),
         ("kUnitTypeResForageBush", 0x37),
         ("kUnitTypeAirport", 0x42),
-        ("kResourceStone", 4),
-        ("kResourceGold", 5),
-        ("kResourceIron", 6),
         ("kUnitTypeCameraObject", 0x167),
-        ("kTerrainDeepWater", 1),
-        ("kTerrainShallowWater", 10),
-        ("kTerrainSpace", 12),
     ]);
 }
 
@@ -163,7 +155,7 @@ fn server_rs_strings() {
 /// Once EEPlayer.cpp's static_assert "ee_game tech_tree load.rs".
 #[test]
 fn tech_tree_load_rs_constants() {
-    check(&[("kTechEpochPrehistoric", 0), ("kTechNone", 100000), ("IDS_PREHISTORIC_AGE", 30145)]);
+    check(&[("IDS_PREHISTORIC_AGE", 30145)]);
 }
 
 /// Once Empire Earth.cpp's static_asserts for calamity.rs, startup.rs, and EEPlayer.cpp's EeCpBehavior check.
@@ -178,7 +170,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kUnitTypeCapitol", 0x29),
         ("kUnitCategoryGate", 0x19),
         ("kGoalCastCalamity", 11),
-        ("kTechConscriptionSpell", 1920),
         ("kEffect2DLightning", 0x8),
         ("kEffect3DDisease", 0x23),
         ("kEffect3DTracerBeam", 0x40),
@@ -192,5 +183,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("IDS_ERROR_CANT_RUN_16EA", 5866),
         ("kSoundHotKeyAlarm", 0x3c2),
     ]);
+    assert_eq!(ee_data::known::tech::CONSCRIPTION_SPELL.raw(), 1920);
     assert_eq!(core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(), 56);
 }

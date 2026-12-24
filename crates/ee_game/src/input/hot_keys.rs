@@ -2,7 +2,8 @@
 //! HUD idle buttons preserve Shift from the click.
 
 use ee_data::known;
-use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
+use ee_sim::ids::FamilyId;
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitGoalKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
@@ -127,8 +128,9 @@ pub struct EeScreensHotKeyUnit {
     /// The complex unit's class has the role `airplane`.
     pub c_airplane: bool,
     pub c_hit_points: i32,
-    pub c_goal_kind: Option<u32>,
-    pub c_family: u32,
+    /// `None` without a goal, `Some(None)` for one that is gone
+    pub c_goal_kind: Option<Option<EEUnitGoalKind>>,
+    pub c_family: FamilyId,
     pub c_ammo: u32,
     pub c_type: i32,
     pub c_max_hit_points: i32,
@@ -275,19 +277,17 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
         && (u.c_on_tile || u.c_contained)
         && !u.c_disabled
         && !u.c_has_previous_part
-        && u.c_goal_kind.is_none_or(|goal| goal == EEUnitGoalKind::kGoalLocation as u32);
+        && u.c_goal_kind.is_none_or(|goal| goal == Some(EEUnitGoalKind::kGoalLocation));
     if !free {
         return false;
     }
     let ammo = u.c_ammo;
-    let is = |family: EEUnitFamily| u.c_family == family as u32;
+    let is = |family| u.c_family == family;
     let kind_matches = match kind {
-        Aircraft::Bomber => is(EEUnitFamily::kUnitFamilyBomber) && ammo == 0x1f,
-        Aircraft::AtomicBomber => is(EEUnitFamily::kUnitFamilyAtomicBomber) && ammo == 0x1f,
-        Aircraft::Fighter => is(EEUnitFamily::kUnitFamilyAircraft) && ammo == 0xc,
-        Aircraft::OtherFighter => {
-            is(EEUnitFamily::kUnitFamilyAircraft) && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29)
-        }
+        Aircraft::Bomber => is(known::family::BOMBER) && ammo == 0x1f,
+        Aircraft::AtomicBomber => is(known::family::ATOMIC_BOMBER) && ammo == 0x1f,
+        Aircraft::Fighter => is(known::family::AIRCRAFT) && ammo == 0xc,
+        Aircraft::OtherFighter => is(known::family::AIRCRAFT) && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29),
         Aircraft::Space => u.c_type == known::unit::SP15_SPACE_FIGHTER,
         Aircraft::Planetary => u.c_type == known::unit::A_FIGHTER15_PLANETARY_FIGHTER,
     };

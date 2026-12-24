@@ -4,6 +4,7 @@
 
 use crate::combat::decide::*;
 use crate::combat::*;
+use crate::unit_ids::EEUnitGoalKind;
 use std::collections::BTreeMap;
 
 /// The tags (the little-endian u32 of the four letters) and their formulas' names.
@@ -167,6 +168,17 @@ macro_rules! plain_case {
 }
 
 /// A class's category by its number; none (no class) and a number of no category are `u32::MAX`.
+impl Plain for crate::ids::FamilyId {
+    const WIRE_SIZE: usize = i32::WIRE_SIZE;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        Self::new(i32::read_le(r))
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.raw().write_le(out);
+    }
+}
+
 impl Plain for Option<crate::unit_ids::EEUnitCategory> {
     const WIRE_SIZE: usize = 4;
 
@@ -175,6 +187,31 @@ impl Plain for Option<crate::unit_ids::EEUnitCategory> {
     }
     fn write_le(&self, out: &mut Vec<u8>) {
         self.map_or(u32::MAX, |category| category as u32).write_le(out);
+    }
+}
+
+/// The kind of a unit's goal by its number, -1 for none.
+impl Plain for Option<crate::unit_ids::EEUnitGoalKind> {
+    const WIRE_SIZE: usize = 4;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        EEUnitGoalKind::from_id(u32::read_le(r))
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        self.map_or(-1, |kind| kind as i32).write_le(out);
+    }
+}
+
+impl Plain for crate::combat::impact::HeldGoal {
+    const WIRE_SIZE: usize = 8;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        let (held, kind) = (i32::read_le(r), u32::read_le(r));
+        Self(crate::unit_ids::EEUnitGoalKind::from_id(kind).filter(|_| held != 0))
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        i32::from(self.0.is_some()).write_le(out);
+        self.0.map_or(0, |kind| kind as i32).write_le(out);
     }
 }
 
@@ -405,8 +442,7 @@ impl_plain!(crate::combat::impact::EeCombatImpactIn {
     position,
     tile_present,
     tile_height,
-    has_goal,
-    goal_kind,
+    goal,
     goal_location,
     target_building,
     target_tile,

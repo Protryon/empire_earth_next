@@ -99,6 +99,24 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 22. A unit's triggers are `EEUnitTriggerID` from the script's names to the goal's answer: `script::Trigger::conditions`, `Condition::event`, `GoalArgs::Event` and `EeCombatConditionIn::event`. The 168 constants `TRIGGER_*` that repeated the enum's numbers are gone (456 uses). The set is closed, because the numbers come only from `TRIGGER_NAMES`: a name that is not there reads as `kTriggerInvalid`, the 0 it was. The number itself is written only in the unit notes, the script's hash and the combat capture. A scenario's triggers are another thing and still numbers.
 
+23. A unit's command is `EEUnitActionID` from the script's names to the goals, the notes and the saves (882 uses in 90 places). The set is closed: `from_id` reads a number, and one that names no action is refused by a checkpoint and read as no command by the older stream, as `kActionInvalid` was before.
+
+24. A tile's terrain is `TerrainType`, a small type over `i32` and not an enum, because a mod's table can bring a number without a name here. 56 constants `TERRAIN_*` are gone. No tile is `None`; only the saved runs still write -1 for a hole. `game_ids::tests::terrain_types` pins the numbers.
+
+25. What a unit gathers, carries or is made of is `ResourceType`, also a small type: a unit in an old save can hold any number, and the tests keep 0xffff_fff0 and `u32::MAX` alive. `STOCKED` lists the five that a player has a stock of; it replaces the loops over 2..7. `saved` and `from_saved` are the only way to the unsigned number in saves, checkpoints and captures. `game_ids::tests::values` pins the numbers.
+
+26. A technology is `TechnologyId` everywhere in the simulation: the nodes and their prerequisites, the lists of a tree, a class's technology, the orders in a production queue, the goals, the hosts of the captures. It was an `i32` with 100000 for "none" in most places and -1 or 0 in others. "None" is an `Option` now, and 100000 is only read and written by `from_record` and `to_record` (tables, saves, captures, Lua). The enum `EETechTreeTechID` (48 uses) and the nine constants that named the same rows again are gone; `known::tech` has the names, as `TechnologyId`. A number that a mod or an old save brings stays valid. The rows of the db tables and of the rules documents keep plain numbers, because `specgen.py` makes them.
+
+    Two defaults changed with it. A producer or a class that nothing filled in researched the first epoch (0) and researches nothing now; this only happens in tests, since every table row and every save writes the field. And a granted unit whose class has no technology is done at once, where the walk looked for a node 100000 that is never there.
+
+27. A storm's kind is `StormKind`. `None` is a storm that was loaded with a number of no kind: it stays in the list, but no route starts from it, as before. The constants `STORM_*`, the enum `EEStormType` and the names that `type_name` gave to kinds that never existed are gone.
+
+28. `EEUnitCategory` lives in `ee_data::unit_category`, and `ee_sim::unit_ids` exports it as before. So the rules documents (`only_category`, `except_category`, the three lists of the elevation rule) and the roles (`Role::is_of`, `Role::is_given`, `Roles::given`) can hold a category too, with `None` for "no category". They had numbers, -1 and 26 constants of their own. The schema has the types `unit_category` and `unit_category_list` for it. The dump of the rules, which `cppgate` compares with the Python side, still writes the numbers.
+
+29. The path finder's recordings name what a record is about: `EntryPoint` (PMRQ) and `Splice` (PMSP) instead of 19 constants and two bare numbers.
+
+30. A unit's family is `FamilyId`, the row in dbfamily. It takes any number, because a mod may add rows. The rows that the rules name are `known::family`, and the data check compares them with the table. `EEUnitFamily` and about 45 constants `FAMILY_*` are gone. Two places still hold a family as a number on purpose: the sets of units and families that the data links (`app/unit_sets.rs`), and a scenario object's filter, which numbers the families in its own way.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

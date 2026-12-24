@@ -51,16 +51,16 @@ fn build_flags_are_local_to_each_load_and_absent_before_0xf8() {
         ..Default::default()
     };
     let entry = |tech, flag| EeUnitsProductionEntry { technology: tech, flag };
-    assert_eq!(build_queue(&mut f, 0xf8), (0, vec![entry(44, -1)]));
-    assert_eq!(f.nested.as_mut().unwrap().unit().complex.build_queue, [entry(33, 7)]);
+    assert_eq!(build_queue(&mut f, 0xf8), (0, vec![entry(TechnologyId::new(44), -1)]));
+    assert_eq!(f.nested.as_mut().unwrap().unit().complex.build_queue, [entry(TechnologyId::new(33), 7)]);
     assert_eq!(f.reads, ['i', 'i', 'u']);
     f.data = [2, 10, 11].into();
-    assert_eq!(build_queue(&mut f, 0xf7), (0, vec![entry(10, 0), entry(11, 0)]));
+    assert_eq!(build_queue(&mut f, 0xf7), (0, vec![entry(TechnologyId::new(10), 0), entry(TechnologyId::new(11), 0)]));
     f.nested = None;
     f.data = [3, 10].into();
     assert_eq!(build_queue(&mut f, 0xf8), (1, vec![]));
     f.data = [2, 42, 3, 5].into();
-    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![entry(42, 3)]));
+    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![entry(TechnologyId::new(42), 3)]));
 }
 
 #[test]
@@ -86,6 +86,8 @@ fn the_held_units_set_even_a_failed_read_and_leave_on_the_next() {
     let ids = &f.unit().pending_load_refs().unwrap().held_units;
     assert_eq!(ids.len(), 3);
     assert_eq!(&ids[..2], &[7, 7]);
+    f.data = [-1, 7].into();
+    assert_eq!(held_units(&mut f, &mut value, sim_world), (1, true));
     f.data = [1].into();
     assert_eq!(held_units(&mut f, &mut value, sim_world), (1, false));
     assert_eq!(f.unit().pending_load_refs().unwrap().held_units, [7]);
@@ -99,6 +101,9 @@ fn the_unit_variables_go_to_their_slots() {
     let mut state = 0;
     assert_eq!(unit_variables(&mut f, &mut state, sim_world), 0);
     assert_eq!(state, 31);
+    assert_eq!(f.unit().complex.unit_variables, [30, 31, 9]);
+    f.data = [4, 1, 2, 3, 4].into();
+    assert_eq!(unit_variables(&mut f, &mut state, sim_world), 1);
     assert_eq!(f.unit().complex.unit_variables, [30, 31, 9]);
 }
 
@@ -200,7 +205,7 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
                             x.garrison_count,
                             x.power
                         ),
-                        (-5, 6, -2, 321, 4, 11)
+                        (-5, 6, Some(TechnologyId::new(-2)), 321, 4, 11)
                     );
                     let target = &x.ignored_targets[0];
                     assert_eq!(

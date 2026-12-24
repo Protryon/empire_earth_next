@@ -6,6 +6,9 @@
 //! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
+use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
+use crate::ids::TechnologyId;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -62,12 +65,12 @@ pub struct EeCpUnitInfo {
     pub unit_type: i32,
     pub tile_size: i32,
     pub category: EEUnitCategory,
-    pub family: i32,
-    pub technology: i32,
+    pub family: FamilyId,
+    pub technology: Option<TechnologyId>,
     /// `hit_points`, `resource_amount`, `resource_type`
     pub hit_points: i32,
     pub resource_amount: i32,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     /// `complex_unit` and, when there is one, its `tile_x`, `tile_y`, `hit_points`, `is_built`, `facing`,
     /// `previous_part`, `next_part`
     pub complex: Option<UnitHandle>,
@@ -388,7 +391,7 @@ pub trait PlaceHost {
     fn layout(&mut self) -> Layout;
     fn building(&mut self, class: i32) -> Building;
     fn has_role(&mut self, role: Role, class: i32) -> bool {
-        role.is_given(class, 0)
+        role.is_given(class, None)
     }
     /// Own wonders, in player-list order.
     fn wonders(&mut self) -> Vec<UnitHandle>;

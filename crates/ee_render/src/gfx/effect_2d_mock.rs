@@ -12,7 +12,6 @@ use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{EeGfxParticleTick, OpResult, Stop};
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::EeGfxModel;
 
 #[derive(Default)]
 pub struct Host {
@@ -39,8 +38,8 @@ impl Effect2DHost for Host {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: crate::gfx::effect_draw::EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         panic!("not these kinds'")
@@ -50,9 +49,6 @@ impl Effect2DHost for Host {
     }
     fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
-    }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
     }
     fn selection_size(&mut self) -> f32 {
         0.0
@@ -104,8 +100,5 @@ impl Effect2DHost for Host {
     }
     fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
         self.tick
-    }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
     }
 }

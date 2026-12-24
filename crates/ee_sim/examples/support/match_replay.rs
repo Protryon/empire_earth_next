@@ -511,7 +511,7 @@ impl MatchRun {
                 Some(*id)
             }
             END => {
-                assert_eq!(shown, [&Notice(SeatOut(1)), &Notice(LocalPlayerOut)]);
+                assert_eq!(shown, [&Notice(SeatOut(PlayerId::new(1).unwrap())), &Notice(LocalPlayerOut)]);
                 None
             }
             _ => {

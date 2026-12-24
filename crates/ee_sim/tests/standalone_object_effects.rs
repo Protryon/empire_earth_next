@@ -1,9 +1,15 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
+use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
+use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::CalamityClassHandle;
+use ee_sim::ids::FamilyId;
+use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::EEUnitActionID;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{PlayerId, SavedUnitId, ScenarioElementId, UnitId},
@@ -627,8 +633,7 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
         let tree = world.tech_mut().new_tree();
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let player = world.player_mut(slot).unwrap();
         player.objects.technologies = Some(tree);
@@ -817,7 +822,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
     s.owner.inspect(|world| {
         for id in [s.key, carrier] {
             let goal = world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("load order");
-            assert_eq!(world.goals().get(goal).unwrap().kind, ee_sim::units::boarding::GOAL_LOAD_TRANSPORT);
+            assert_eq!(world.goals().get(goal).unwrap().kind, EEUnitGoalKind::kGoalLoadTransport);
         }
     });
 }
@@ -1098,7 +1103,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
     use ee_sim::{
         ids::{ClassId, TilePos},
         scenario::lists::ScenarioElementKind::Areas,
-        unit_ids::{EEUnitCategory::*, EEUnitFamily::*},
+        unit_ids::EEUnitCategory::*,
     };
     let slot = PlayerId::new(1).unwrap();
     for (id, category, owner) in
@@ -1112,7 +1117,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
             let upgrade = world.player(slot).unwrap().objects.upgrades[id as usize];
             world.upgrade_mut(upgrade).unwrap().fields.range = 6.;
             if owner == 0 {
-                world.class_mut(ClassId::new(id)).unwrap().fields.family = kUnitFamilyAnimal as u32;
+                world.class_mut(ClassId::new(id)).unwrap().fields.family = known::family::ANIMAL;
             } else if owner == 1 {
                 // Seat 1 is ready, but the shuffle could also choose seat 2.
                 let mut other = Box::new(Player::new());
@@ -1183,7 +1188,9 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
         world::{UnitClass, UnitClassUpgrade},
     };
     let slot = PlayerId::new(0).unwrap();
-    for (id, resource, amount) in [(38, 4, 300_000), (50, 5, 300_000), (55, 2, 2500)] {
+    for (id, resource, amount) in
+        [(38, ResourceType::STONE, 300_000), (50, ResourceType::GOLD, 300_000), (55, ResourceType::FOOD, 2500)]
+    {
         let mut s = Session::new();
         let effect = s.schedule(EeScenarioEffectFields { kind: 1, object_action: 0, ..Default::default() });
         let class_id = ClassId::new(id);
@@ -1194,11 +1201,11 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             let c = &mut class.fields;
             c.unit_type = u32::from(id);
             c.category = kUnitCategoryResource;
-            c.family = 1;
+            c.family = FamilyId::new(1);
             c.blocks_tile = true;
             c.is_deletable = true;
             c.tile_size = 1;
-            c.technology = 100_000;
+            c.technology = None;
             c.hit_points = 1;
             c.resource_type = resource;
             c.resource_amount = amount;
@@ -1219,8 +1226,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             nature.objects.technologies = Some(tree);
             let epoch = world.tech_mut().prepare_epoch(tree, 0);
             let citizen = world.tech_mut().prepare_node(epoch);
-            world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-                ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+            world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
             world.tech_mut().index_database_node(epoch, 0, citizen);
             world.set_player(slot, nature);
             world.initialize_player_groups(slot);
@@ -1267,7 +1273,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             assert_eq!(unit.unit.complex_unit, None);
             assert_eq!(unit.rts.tile, Some(TilePos::new(3, 4)));
             assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.key().unwrap()));
-            assert_eq!(unit.unit.resource_type, resource as u32);
+            assert_eq!(unit.unit.resource_type, resource);
             assert_eq!(unit.unit.resource_amount, if id == 38 { 2000 } else { amount });
             assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().units.items, [saved]);
         });
@@ -1611,13 +1617,13 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         _ => 0,
     };
     let terrain = if ship || id == 36 {
-        ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize
+        TerrainType::DEEP_WATER
     } else if space {
-        ee_sim::game_ids::EETerrainType::kTerrainSpace as usize
+        TerrainType::SPACE
     } else if structure {
-        3
+        TerrainType::new(3)
     } else {
-        0
+        TerrainType::LAND
     };
     let domain = if space {
         Domains::SPACE
@@ -1639,19 +1645,18 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         c.is_complex = 1;
         c.is_deletable = true;
         if marker {
-            c.family = ee_sim::unit_ids::EEUnitFamily::kUnitFamilyAmbient as u32;
+            c.family = known::family::AMBIENT;
             c.is_decoration = matches!(id, 476 | 477);
             c.blocks_tile = id == 237;
         } else if structure {
-            use ee_sim::unit_ids::EEUnitFamily::*;
             c.is_tower = id == 462;
-            c.family = if c.is_tower { kUnitFamilyTowers } else { kUnitFamilyBuilding } as u32;
+            c.family = if c.is_tower { known::family::TOWERS } else { known::family::BUILDING };
             c.domains = if c.is_tower { Domains::LAND } else { Domains::NONE };
             c.is_land_building_class = true;
             c.blocks_tile = true;
             c.is_collidable = true;
             c.is_vital = vital;
-            c.technology = tech;
+            c.technology = TechnologyId::from_record(tech);
             if id == 245 {
                 c.wonder_bonus = 6;
                 c.wonder_unit_set = 54;
@@ -1660,7 +1665,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             for x in left..left + span {
                 for y in top..top + span {
                     let tile = map.tile_mut(i64::from(x), i64::from(y)).unwrap();
-                    tile.set_terrain_type(terrain as i32);
+                    tile.set_terrain_type(terrain);
                     if id == 36 {
                         tile.set_height(-2.);
                         map.terrain.set_is_water(x as u32, y as u32, true);
@@ -1679,7 +1684,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             c.cruise_altitude = if space && !fighter { 0.4 } else { 2. };
             if space {
                 let map = world.map_mut().unwrap();
-                map.tile_mut(3, 4).unwrap().set_terrain_type(terrain as i32);
+                map.tile_mut(3, 4).unwrap().set_terrain_type(terrain);
                 map.terrain.set_is_space(3, 4, true);
             }
             if plane || fighter {
@@ -1696,7 +1701,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             };
             let map = world.map_mut().unwrap();
             let tile = map.tile_mut(3, 4).unwrap();
-            tile.set_terrain_type(terrain as i32);
+            tile.set_terrain_type(terrain);
             tile.set_height(-2.);
             map.terrain.set_is_water(3, 4, true);
             for y in 4..=5 {
@@ -1715,7 +1720,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             756 => 30,
             _ => 0,
         };
-        c.terrain_types[terrain] = true;
+        c.terrain_types[terrain.index()] = true;
         c.builds_on_elevation = !structure || matches!(id, 36 | 462 | 830);
         c.hit_points = hp;
         world.unit_classes_mut().insert(class_id, class);
@@ -1760,7 +1765,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             stats.fields.flight_time = 125;
         }
         if ship || air || space || structure {
-            stats.fields.terrain_mask = 1 << terrain;
+            stats.fields.terrain_mask = terrain.bit() as _;
         }
         stats.fields.scale = 1.;
         let upgrade = world.register_upgrade(stats);
@@ -1774,8 +1779,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         world.player_mut(slot).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         world.player_mut(slot).unwrap().rts.next_unique_id = 5;
     });
@@ -1798,7 +1802,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             let epoch = world.tech().tree_fields(tree).epochs()[0];
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-            fields.id = tech;
+            fields.id = TechnologyId::new(tech);
             fields.kind = if id == 245 { 4 } else { 1 };
             world.tech_mut().index_database_node(epoch, 0, node);
         });
@@ -1913,7 +1917,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             assert_eq!(world.atcs().get(atc).unwrap().used_cargo, 3);
         }
         if space {
-            assert_eq!(world.map().unwrap().tile(3, 4).unwrap().terrain_type(), terrain as i32);
+            assert_eq!(world.map().unwrap().tile(3, 4).unwrap().terrain_type(), terrain);
         }
         if ship {
             let pose = &unit.physical_model.location.m;
@@ -2017,11 +2021,10 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         player.objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         if building {
-            let tech = world.class(class).unwrap().fields.technology;
+            let tech = world.class(class).unwrap().fields.technology.unwrap();
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             fields.id = tech;
@@ -2031,7 +2034,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.max_hit_points = 100;
         if ship {
-            stats.fields.terrain_mask = 1 << ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize;
+            stats.fields.terrain_mask = TerrainType::DEEP_WATER.bit() as _;
         }
         stats.fields.scale = 1.;
         player.objects.upgrades.resize(class.index() + 1, None);
@@ -2952,7 +2955,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             for x in 0..8 {
                 for y in 0..8 {
                     let tile = map.tile_mut(x.into(), y.into()).unwrap();
-                    tile.set_terrain_type(ee_sim::game_ids::EETerrainType::kTerrainDeepWater as i32);
+                    tile.set_terrain_type(TerrainType::DEEP_WATER);
                     tile.set_height(-2.);
                     if map.terrain.is_valid_tile(x, y) {
                         map.terrain.set_is_water(x, y, true);

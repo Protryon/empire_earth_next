@@ -6,7 +6,7 @@
 //! player's granaries.
 use super::accepted::{linked_unit, seat, sender};
 use super::{t, Record};
-use crate::ids::{NetSlot, PlayerHandle};
+use crate::ids::{NetSlot, PlayerHandle, PlayerId};
 use crate::world::Player;
 use crate::World;
 
@@ -33,20 +33,21 @@ impl Claim {
     }
 }
 
-/// Whether the sender in `slot` may give this order, and the map has the place that a new unit is put on. The world alone decides, so every machine answers alike.
+/// Whether the sender in `slot` may give this order, and the map has the place that a new unit is put on. The world
+/// alone decides, so every machine answers alike.
 pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
-    let own_seat = |index: i32| {
+    let own_seat = |player: Option<PlayerId>| {
         let Some(sender) = sender(world, slot) else { return Claim::Late };
-        Claim::of(usize::try_from(index).ok().and_then(|index| seat(world, index)) == Some(sender.handle()))
+        Claim::of(player.and_then(|player| seat(world, player.index())) == Some(sender.handle()))
     };
     let own_unit = |id: u32| match (sender(world, slot), owner(world, id)) {
         (Some(sender), Some(owner)) => Claim::of(sender.handle() == owner),
         _ => Claim::Late,
     };
     match record.message_type {
-        t::BUILD_WALL => own_seat(record.i32(4)),
+        t::BUILD_WALL => own_seat(record.player(4)),
         t::BUILD_GATE => own_seat(record.gate_order().player),
-        t::CIV_UPGRADES_REQUESTED => own_seat(record.u8(1).into()),
+        t::CIV_UPGRADES_REQUESTED => own_seat(PlayerId::new(record.u8(1))),
         t::IMPROVE_UNIT => own_unit(record.u32(1)),
         t::SET_RALLY_GOAL => own_unit(record.u32(3)),
         t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),
@@ -262,7 +263,7 @@ mod tests {
     fn the_machine_that_took_the_game_over_plants_for_every_player() {
         let mut world = table();
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 0xff;
-        assert!(Migration { seat: 2, slot: SLOT_SERVER }.begin(&mut world).is_none());
+        assert!(Migration { seat: PlayerId::new(2).unwrap(), slot: SLOT_SERVER }.begin(&mut world).is_none());
         for granary in [OWN, FRIENDS, ENEMYS] {
             assert!(plants(&world, SLOT_SERVER, granary), "{granary:#x}");
             assert!(!plants(&world, SLOT, granary), "{granary:#x}: nobody has that slot now");

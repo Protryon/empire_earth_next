@@ -1,22 +1,20 @@
 //! Exercise storm state transitions against a simulation world without renderer callbacks.
 
-use crate::app::storm::{self, StormState, STORM_BLIZZARD, STORM_RAIN, STORM_SNOW};
+use crate::app::storm::{self, StormKind, StormState};
+use crate::astar::kinds::TileKind;
 use crate::world::game_hooks::{GameSession, TestOwner};
 use crate::world::{view_tests::FakeWorld, WorldView};
 
 #[test]
 fn names_and_the_constructor() {
-    assert_eq!(storm::type_name(STORM_SNOW).to_bytes(), b"Snow");
-    assert_eq!(storm::type_name(8).to_bytes(), b"PlaceHolder4");
-    assert_eq!(storm::type_name(9).to_bytes(), b"Type Not defined");
-    let s = storm::new_fields(STORM_BLIZZARD);
+    let s = storm::new_fields(StormKind::Blizzard);
     assert!(s.is_severe && s.state == 1 && s.end_time == 0xffff_ffff && s.step == 0.02);
-    assert!(!storm::new_fields(STORM_RAIN).is_severe);
+    assert!(!storm::new_fields(StormKind::Rain).is_severe);
 }
 
 #[test]
 fn the_fades_step_toward_the_target() {
-    let mut s = storm::new_fields(STORM_RAIN);
+    let mut s = storm::new_fields(StormKind::Rain);
     storm::set_target_intensity(&mut s, 5.0);
     assert_eq!(s.target_intensity, 2.0);
     storm::set_target_intensity(&mut s, -1.0);
@@ -61,7 +59,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     let mut expected = ee_base::random::URandom::new(6000);
     let handle = request::new(owner, 1, 0, [1, 0], [10, 0], &[true; 17]);
     let mut s = StormState {
-        fields: storm::new_fields(STORM_RAIN),
+        fields: storm::new_fields(StormKind::Rain),
         request: Some(handle),
         center: [1, 0],
         tiles: [[0, 0], [2, 0], [1, 2]].repeat(15),
@@ -112,7 +110,8 @@ fn the_step_routes_moves_lingers_and_ends() {
     assert!(!tick(&mut s, 20).moved);
     assert!(s.is_over());
     assert!(tick(&mut s, 20).output.end_effect);
-    let mut snow = StormState { fields: storm::new_fields(STORM_SNOW), tiles: vec![[0, 0]; 100], ..Default::default() };
+    let mut snow =
+        StormState { fields: storm::new_fields(StormKind::Snow), tiles: vec![[0, 0]; 100], ..Default::default() };
     snow.fields.state = 3;
     tick(&mut snow, 5);
     let stay = expected.generate_range(15000., 45000.);
@@ -132,18 +131,18 @@ fn the_step_routes_moves_lingers_and_ends() {
 #[test]
 fn the_route_costs() {
     // land: +2, a hill 1; cliffs 1; forest +20; edge +500; walls +5; others +100 (snow)
-    assert_eq!(storm::snow_cost(false, false, 1, &mut || false), 3);
-    assert_eq!(storm::snow_cost(true, true, 1, &mut || true), 1);
-    assert_eq!(storm::snow_cost(true, false, 3, &mut || false), 1);
-    assert_eq!(storm::snow_cost(true, false, 4, &mut || false), 34);
-    assert_eq!(storm::snow_cost(true, true, 6, &mut || false), 510);
-    assert_eq!(storm::snow_cost(false, true, 0xe, &mut || false), 6);
-    assert_eq!(storm::snow_cost(false, true, 2, &mut || true), 101);
+    assert_eq!(storm::snow_cost(false, false, Some(TileKind::Land), &mut || false), 3);
+    assert_eq!(storm::snow_cost(true, true, Some(TileKind::Land), &mut || true), 1);
+    assert_eq!(storm::snow_cost(true, false, Some(TileKind::Cliff), &mut || false), 1);
+    assert_eq!(storm::snow_cost(true, false, Some(TileKind::Forest), &mut || false), 34);
+    assert_eq!(storm::snow_cost(true, true, Some(TileKind::MapEdge), &mut || false), 510);
+    assert_eq!(storm::snow_cost(false, true, Some(TileKind::Gate), &mut || false), 6);
+    assert_eq!(storm::snow_cost(false, true, Some(TileKind::Water), &mut || true), 101);
     // rain: water, shallows, cliffs +20; edge, space +500; shores 1; others +100
-    assert_eq!(storm::rain_cost(true, true, 2,), 30);
-    assert_eq!(storm::rain_cost(true, false, 0xf), 514);
-    assert_eq!(storm::rain_cost(true, false, 10), 1);
-    assert_eq!(storm::rain_cost(false, false, 1), 101);
+    assert_eq!(storm::rain_cost(true, true, Some(TileKind::Water),), 30);
+    assert_eq!(storm::rain_cost(true, false, Some(TileKind::Space)), 514);
+    assert_eq!(storm::rain_cost(true, false, Some(TileKind::Shore)), 1);
+    assert_eq!(storm::rain_cost(false, false, Some(TileKind::Land)), 101);
 }
 
 #[test]

@@ -3,8 +3,10 @@
 //! These records are the only copy of a unit's state. Every reader, the views (view.rs) and the unit store
 //! (ee_sim::units::store) included, goes to them.
 
+use crate::ids::TechnologyId;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
+use crate::game_ids::ResourceType;
 use crate::ids::{
     ActionHandle, BehaviorId, ClassId, GoalId, GroupId, HerdHandle, PatrolGroupId, PlayerId, SoundInstanceHandle,
     StatsHandle, TilePos, UnitId,
@@ -52,7 +54,7 @@ pub struct EeUnitsObjectKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     /// > 0: alive (a load holds the saved fraction's float bits here until `FinishLoad`)
     pub hit_points: i32,
     /// what a resource has left (saved)
@@ -64,6 +66,9 @@ pub struct EeUnitsUnitFields {
     /// +0x34 (provisional name)
     pub stats: Option<StatsHandle>,
 }
+
+/// How many numbers a scenario can keep in each unit.
+pub const UNIT_VARIABLES: usize = 3;
 
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), pointer members, collision tile, effect handles, points, orientations,
 /// color, patrol group, and owned arrays.
@@ -89,7 +94,7 @@ pub struct EeUnitsComplexUnitFields {
     pub calamity_flags: u32,
     /// unsigned: AIStep compares it with the game time unsigned
     pub next_trigger_time: u32,
-    pub current_research: i32,
+    pub current_research: Option<TechnologyId>,
     pub animation: u32,
     pub current_physics_action: u32,
     pub current_physics_order: u32,
@@ -260,6 +265,7 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x0b4
     pub held_units: Vec<Option<UnitId>>,
     /// +0x0cc the script's unit variables (3 when made)
+    /// [`UNIT_VARIABLES`] of them
     pub unit_variables: Vec<i32>,
     /// +0x194 the tiles the path is bounded to
     pub bounded_path_tiles: Vec<EeUnitsTilePoint>,
@@ -339,7 +345,7 @@ pub struct EeUnitsEffectHandle {
 /// (layout.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsProductionEntry {
-    pub technology: i32,
+    pub technology: TechnologyId,
     pub flag: i32,
 }
 

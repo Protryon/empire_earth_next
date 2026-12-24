@@ -56,7 +56,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
-mod player_archive;
+pub mod player_archive;
 pub mod player_hosts;
 mod record;
 pub mod records;
@@ -121,7 +121,6 @@ pub mod world_stats;
 pub mod fx_world;
 pub mod map_more;
 pub(crate) mod pictures;
-pub mod ro_lists;
 pub mod ro_misc;
 pub(crate) mod texture_layers;
 //
@@ -201,6 +200,7 @@ pub mod rast;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+use ee_sim::unit_ids::EEUnitGoalKind;
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
@@ -411,81 +411,14 @@ pub(crate) fn set_game_window(
     std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
 }
 
-/// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum EffectQueue {
-    /// Pass 2: with the ground shadows.
-    Ground,
-    /// Pass 3: EEE3DGoal's 2D text overlay (R3.7 in-world 2D), with the unit labels.
-    Labels,
-    /// Pass 4: with the terrain.
-    Terrain,
-    /// Pass 5: with the units.
-    Units,
-    /// Pass 6: with the water.
-    Water,
-}
-
-impl EffectQueue {
-    /// `queues_draw`'s pass number.
-    fn pass(self) -> u32 {
-        match self {
-            Self::Ground => 2,
-            Self::Labels => 3,
-            Self::Terrain => 4,
-            Self::Units => 5,
-            Self::Water => 6,
-        }
-    }
-}
-
-/// Draws the effects of `queue` (`queues_draw`) in the graphics system the caller holds. The 3D queues are drawn in
-/// the effects' scene block; the labels' queue is 2D and is not.
-pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, queue: EffectQueue) {
-    let record = queue != EffectQueue::Labels;
-    if record {
-        g.begin_block(ee_render::renderer::RecordTarget::Effects);
-    }
-    ee_render::gfx::effect_obj::queues_draw(g, queue.pass());
-    if record {
-        g.end_block(ee_render::renderer::RecordTarget::Effects);
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for reading.
-pub(crate) fn world_read_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    if lock {
-        crate::sim_world::read_lock();
-    } else {
-        crate::sim_world::read_unlock();
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for writing.
-pub(crate) fn world_write_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    // Paired legacy calls can run inside a command that already owns the
-    // writer. Only the outer owner may release it. A read guard alone still
-    // cannot be upgraded to a writer.
-    thread_local! {
-        static NESTED_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-    if lock {
-        if crate::sim_world::held_depths().1 != 0 {
-            NESTED_WRITES.with(|depth| depth.set(depth.get() + 1));
-        } else {
-            crate::sim_world::write_lock();
-        }
-    } else if NESTED_WRITES.with(|depth| depth.get() != 0) {
-        NESTED_WRITES.with(|depth| depth.set(depth.get() - 1));
-    } else {
-        crate::sim_world::write_unlock();
-    }
+/// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.
+pub(crate) fn effect_queues_draw_in(
+    g: &mut ee_render::renderer::system::System,
+    queue: ee_render::gfx::effect_draw::EffectQueue,
+) {
+    g.begin_block(ee_render::renderer::RecordTarget::Effects);
+    ee_render::gfx::effect_obj::queues_draw(g, queue);
+    g.end_block(ee_render::renderer::RecordTarget::Effects);
 }
 
 /// RAII shared read guard on [`crate::sim_world::WorldCell`]: acquires a read lock only when the
@@ -548,18 +481,18 @@ pub(crate) fn with_goal_queue<R>(
     ee_sim::units::goals::with_queue_in(sim_world, cx, index, read).expect("live unit goal queue")
 }
 
-pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at_in(sim_world, goal)
+pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> Option<EEUnitGoalKind> {
+    sim_world.goals().kind(goal)
 }
 
 /// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`.
 pub(crate) fn goal_cast(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     goal: Option<ee_sim::ids::GoalId>,
-    kind: u8,
+    kind: EEUnitGoalKind,
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
-    goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
+    goal.filter(|&goal| goal_kind(goal, sim_world) == Some(kind))
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.

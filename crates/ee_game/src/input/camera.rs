@@ -59,7 +59,7 @@ impl CameraMode {
     pub fn from_number(mode: i32) -> Self {
         match mode {
             2 => Self::Turned,
-            ee_render::gfx::camera::MODE_FREE => Self::Free,
+            ee_render::view::camera_math::MODE_FREE => Self::Free,
             _ => Self::Zoomed,
         }
     }

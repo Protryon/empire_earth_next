@@ -3,6 +3,7 @@ use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalFile;
 
@@ -491,16 +492,17 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     });
     records.publish_clock();
     crate::world::game_hooks::GameSession::publish(&mut records, published);
-    let (healer, target) = (0x7_1100u64, 0x7_1200u64);
+    let [healer, target, replacement] =
+        [0x7_1100, 0x7_1200, 0x7_1201].map(|n| Some(crate::ids::UnitHandle::fixture(n)));
     records.combat_records.put_unit(EeCombatStoredUnit {
-        object: crate::ids::UnitHandle::from_u64(healer),
+        object: healer,
         player: Some(crate::ids::PlayerHandle::fixture(0x9)),
         command: crate::unit_ids::EEUnitActionID::kActionHealUnit,
         stats: Some(crate::ids::StatsHandle::fixture(0x7_1300)),
         ..Default::default()
     });
     records.combat_records.put_unit(EeCombatStoredUnit {
-        object: crate::ids::UnitHandle::from_u64(target),
+        object: target,
         player: Some(crate::ids::PlayerHandle::fixture(0x9)),
         hit_points: 150,
         stats: Some(crate::ids::StatsHandle::fixture(0x7_1400)),
@@ -514,15 +516,10 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     };
     let goal = w.new_goal();
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        put(
-            w.session.as_ref(),
-            goal,
-            EeCombatHealGoal { target: crate::ids::UnitHandle::from_u64(target), elapsed: 700, ..Default::default() },
-            sim_world,
-        )
+        put(w.session.as_ref(), goal, EeCombatHealGoal { target, elapsed: 700, ..Default::default() }, sim_world)
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| work(&mut w, goal, crate::ids::UnitHandle::from_u64(healer), sim_world));
+        .update(|sim_world| work(&mut w, goal, healer, sim_world));
     // 700 + 400 past a second: 100 left, the target healed to its maximum
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -530,90 +527,47 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
             .elapsed,
         100
     );
-    assert_eq!(w.unit(crate::ids::UnitHandle::from_u64(target)).hp, 170);
-    assert_eq!(
-        w.capture,
-        Some((
-            w.log.len(),
-            crate::ids::UnitHandle::from_u64(healer),
-            crate::ids::UnitHandle::from_u64(target),
-            GoalCapture::HealWork { elapsed: 100 }
-        ))
-    );
+    assert_eq!(w.unit(target).hp, 170);
+    assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 100 })));
     // A health callback can switch patients. Capture the newly bound
     // target and clock, never the record that requested the heal.
-    let replacement = target + 1;
-    w.retarget_on_heal = Some((goal, crate::ids::UnitHandle::from_u64(replacement)));
+    w.retarget_on_heal = Some((goal, replacement));
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        put(
-            w.session.as_ref(),
-            goal,
-            EeCombatHealGoal { target: crate::ids::UnitHandle::from_u64(target), elapsed: 700, ..Default::default() },
-            sim_world,
-        )
+        put(w.session.as_ref(), goal, EeCombatHealGoal { target, elapsed: 700, ..Default::default() }, sim_world)
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| work(&mut w, goal, crate::ids::UnitHandle::from_u64(healer), sim_world));
-    assert_eq!(
-        w.capture,
-        Some((
-            w.log.len(),
-            crate::ids::UnitHandle::from_u64(healer),
-            crate::ids::UnitHandle::from_u64(replacement),
-            GoalCapture::HealWork { elapsed: 0 }
-        ))
-    );
+        .update(|sim_world| work(&mut w, goal, healer, sim_world));
+    assert_eq!(w.capture, Some((w.log.len(), healer, replacement, GoalCapture::HealWork { elapsed: 0 })));
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        put(
-            w.session.as_ref(),
-            goal,
-            EeCombatHealGoal { target: crate::ids::UnitHandle::from_u64(target), elapsed: 100, ..Default::default() },
-            sim_world,
-        )
+        put(w.session.as_ref(), goal, EeCombatHealGoal { target, elapsed: 100, ..Default::default() }, sim_world)
     });
     // not yet a second: the clock only
-    w.unit(crate::ids::UnitHandle::from_u64(target)).hp = 0;
+    w.unit(target).hp = 0;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| work(&mut w, goal, crate::ids::UnitHandle::from_u64(healer), sim_world));
+        .update(|sim_world| work(&mut w, goal, healer, sim_world));
     assert_eq!(
         (
             (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| heal_of_for(w.session.as_ref(), goal, sim_world))
                 .elapsed,
-            w.unit(crate::ids::UnitHandle::from_u64(target)).hp
+            w.unit(target).hp
         ),
         (500, 0)
     );
-    assert_eq!(
-        w.capture,
-        Some((
-            w.log.len(),
-            crate::ids::UnitHandle::from_u64(healer),
-            crate::ids::UnitHandle::from_u64(target),
-            GoalCapture::HealWork { elapsed: 500 }
-        ))
-    );
+    assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));
     // in a cinematic: nothing, the capture still made
     header.fields.in_cinematic = true;
     let published = crate::world::WorldView::fixture(&header).fixture_records();
     w.session().update(|w| crate::world::game_hooks::GameSession::publish(w, published));
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| work(&mut w, goal, crate::ids::UnitHandle::from_u64(healer), sim_world));
+        .update(|sim_world| work(&mut w, goal, healer, sim_world));
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| heal_of_for(w.session.as_ref(), goal, sim_world))
             .elapsed,
         500
     );
-    assert_eq!(
-        w.capture,
-        Some((
-            w.log.len(),
-            crate::ids::UnitHandle::from_u64(healer),
-            crate::ids::UnitHandle::from_u64(target),
-            GoalCapture::HealWork { elapsed: 500 }
-        ))
-    );
+    assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| crate::combat::goal_objects::goal_drop(w.session.as_ref(), goal, sim_world));
 }
@@ -627,7 +581,7 @@ fn run(
     sim_world: &mut crate::World,
 ) -> (i64, String) {
     let mut text = String::new();
-    let r = body(op, GOAL_HEAL_UNIT, goal, args, point, w, &mut |t: &str| text.push_str(t), sim_world);
+    let r = body(op, EEUnitGoalKind::kGoalHealUnit, goal, args, point, w, &mut |t: &str| text.push_str(t), sim_world);
     (r, text)
 }
 
@@ -788,16 +742,27 @@ fn the_heal_goal_through_the_dispatch() {
     );
     assert_eq!(
         w.capture,
-        Some((w.log.len(), second, first, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result: true, point: [0; 3] }))
+        Some((
+            w.log.len(),
+            second,
+            first,
+            GoalCapture::Suits { kind: EEUnitGoalKind::kGoalHealUnit, result: true, point: [0; 3] }
+        ))
     );
     // the clone: a new goal of the kind for the same target at its position now
     w.place(first, [1.0, 2.0, 3.0]);
     let copy = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        super::super::goal_dispatch::clone_goal(w.session.as_ref(), GOAL_HEAL_UNIT, goal, true, sim_world)
+        super::super::goal_dispatch::clone_goal(
+            w.session.as_ref(),
+            EEUnitGoalKind::kGoalHealUnit,
+            goal,
+            true,
+            sim_world,
+        )
     });
     w.session().inspect(|world| {
         let record = world.goals().get(copy).unwrap();
-        assert_eq!((record.kind, record.b1c), (GOAL_HEAL_UNIT, true));
+        assert_eq!((record.kind, record.b1c), (EEUnitGoalKind::kGoalHealUnit, true));
     });
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| heal_of_for(

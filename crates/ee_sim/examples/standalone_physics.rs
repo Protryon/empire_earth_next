@@ -90,14 +90,14 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
             }
             Event::SeatOut(id) => {
                 emit(3);
-                emit(*id);
+                emit(id.raw().into());
             }
             Event::LocalPlayerOut => emit(4),
             Event::Preload(post) => {
                 emit(5);
                 emit(0x40a);
                 emit(post.player as u32);
-                emit(post.technology as u32);
+                emit(post.technology.raw() as u32);
             }
             Event::SavedGroup(index) => {
                 emit(6);

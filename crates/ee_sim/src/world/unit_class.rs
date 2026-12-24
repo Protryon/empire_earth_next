@@ -6,6 +6,8 @@
 //! `Vec<Option<Box<UnitClass>>>` indexed by [`ClassId`], and live until shutdown
 //! (`ReleaseUnitClasses`).
 
+use crate::ids::FamilyId;
+use crate::ids::TechnologyId;
 use std::mem::offset_of;
 
 use ee_base::ustring::{until_nul, ByteText};
@@ -31,7 +33,7 @@ pub struct UnitClass {
     /// Typed table id (`ClassId(unit_type)`).
     pub id: ClassId,
     /// Owned list of research technology ids.
-    research_technologies: Vec<i32>,
+    research_technologies: Vec<TechnologyId>,
     /// Owned AI script name text.
     ai_script_name_text: String,
     /// The class name as the table holds it: lists sort by these bytes and the map scripts find classes by them.
@@ -115,17 +117,17 @@ impl UnitClass {
     }
 
     /// Research technology ids for this class.
-    pub fn research_technologies(&self) -> &[i32] {
+    pub fn research_technologies(&self) -> &[TechnologyId] {
         &self.research_technologies
     }
 
     /// Resizes `research_technologies`.
     pub fn resize_research(&mut self, new_len: usize) {
-        self.research_technologies.resize(new_len, 0);
+        self.research_technologies.resize(new_len, TechnologyId::default());
     }
 
     /// Sets `research_technologies[index] = tech`.
-    pub fn set_research(&mut self, index: usize, tech: i32) {
+    pub fn set_research(&mut self, index: usize, tech: TechnologyId) {
         if let Some(slot) = self.research_technologies.get_mut(index) {
             *slot = tech;
         }
@@ -174,8 +176,8 @@ impl Drop for UnitClassTable {
 
 impl UnitClassTable {
     /// The multiplier for an attack against a unit family, or zero outside the database.
-    pub fn damage_factor(&self, family: i32, ammo: i32) -> f32 {
-        self.damage.factor(family, ammo)
+    pub fn damage_factor(&self, family: FamilyId, ammo: i32) -> f32 {
+        self.damage.factor(family.raw(), ammo)
     }
 
     /// Creates an empty unit-class table.
@@ -409,9 +411,9 @@ mod tests {
         assert_eq!(table.id_of_handle(h), Some(ClassId::new(3)));
 
         table.get_mut(ClassId::new(3)).unwrap().resize_research(2);
-        table.get_mut(ClassId::new(3)).unwrap().set_research(0, 101);
-        table.get_mut(ClassId::new(3)).unwrap().set_research(1, 202);
-        assert_eq!(table.get(ClassId::new(3)).unwrap().research_technologies(), &[101, 202]);
+        table.get_mut(ClassId::new(3)).unwrap().set_research(0, TechnologyId::new(101));
+        table.get_mut(ClassId::new(3)).unwrap().set_research(1, TechnologyId::new(202));
+        assert_eq!(table.get(ClassId::new(3)).unwrap().research_technologies(), [101, 202].map(TechnologyId::new));
 
         table.set_slot(ClassId::new(3), None);
         assert!(table.get(ClassId::new(3)).is_none());

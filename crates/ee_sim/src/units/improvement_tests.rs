@@ -1,13 +1,14 @@
 //! The improvement record's bodies over a mock `ChangeLevel` and file.
 
 use super::*;
+use crate::game_ids::EEImprovementKind::*;
 use std::collections::VecDeque;
 
 /// ChangeLevel raises the level and the points (one point a level); the file is a list of words.
 struct Mock {
     levels: [i32; 16],
     total: i32,
-    calls: Vec<(u32, i64)>,
+    calls: Vec<(EEImprovementKind, i32)>,
     file: VecDeque<i32>,
     written: Vec<i32>,
     fail_at: Option<usize>,
@@ -43,10 +44,10 @@ impl LevelHost for Mock {
     fn set_total(&mut self, v: i32) {
         self.total = v;
     }
-    fn change_level(&mut self, index: u32, delta: i64) {
-        self.calls.push((index, delta));
-        self.levels[index as usize] += delta as i32;
-        self.total += delta as i32;
+    fn change_level(&mut self, kind: EEImprovementKind, delta: i32) {
+        self.calls.push((kind, delta));
+        self.levels[kind as usize] += delta;
+        self.total += delta;
     }
 }
 impl ImprovementHost for Mock {
@@ -87,7 +88,7 @@ fn reapply_recounts_the_points_from_the_raised_levels() {
     m.levels[11] = 2;
     m.total = 99;
     reapply(&mut m);
-    assert_eq!(m.calls, vec![(3, 3), (11, 1)]);
+    assert_eq!(m.calls, vec![(kImprovementGunArmor, 3), (kImprovementRange, 1)]);
     assert_eq!((m.levels[3], m.levels[11], m.total), (4, 2, 4));
 }
 
@@ -97,7 +98,7 @@ fn copy_levels_raises_the_target_one_level_at_a_time() {
     source.levels[2] = 3;
     let mut target = Mock::new();
     copy_levels_to(&mut target, &source.levels);
-    assert_eq!(target.calls, vec![(2, 1), (2, 1)]);
+    assert_eq!(target.calls, vec![(kImprovementArrowArmor, 1), (kImprovementArrowArmor, 1)]);
     assert_eq!(target.levels[2], 3);
 }
 
@@ -113,7 +114,7 @@ fn a_save_round_trips_the_levels_and_points() {
     reset(&mut n.levels, &mut n.total);
     // the current version: the levels and the points (read and cleared), then each raised level applied again
     assert_eq!(upgrade_load(&mut n, 0, 0x110), 0);
-    assert_eq!(n.calls, vec![(5, 2)]);
+    assert_eq!(n.calls, vec![(kImprovementMissileArmor, 2)]);
     assert_eq!((n.levels[5], n.total), (3, 2));
 }
 
@@ -121,13 +122,13 @@ fn a_save_round_trips_the_levels_and_points() {
 fn old_saves_read_the_old_words_and_drop_leadership() {
     let mut m = Mock::new();
     let mut words: Vec<i32> = vec![1; 16];
-    words[LEADERSHIP] = 5;
+    words[kImprovementLeadership as usize] = 5;
     words[1] = 2;
     m.file = words.iter().copied().chain(std::iter::repeat_n(9, 16)).collect();
     // 0x17 < minor <= 0x6a: the levels, then the 16 old words (that read's status); leadership back to 1
     assert_eq!(load(&mut m, 0, 0x50), 0);
-    assert_eq!(m.calls, vec![(1, 1)]);
-    assert_eq!(m.levels[LEADERSHIP], 1);
+    assert_eq!(m.calls, vec![(kImprovementAttack, 1)]);
+    assert_eq!(m.levels[kImprovementLeadership as usize], 1);
     assert!(m.file.is_empty());
     // up to 0xa0: the levels only, no points read
     let mut m = Mock::new();
@@ -140,7 +141,7 @@ fn old_saves_read_the_old_words_and_drop_leadership() {
     m.fail_at = Some(1);
     m.levels[4] = 3;
     assert_eq!(load(&mut m, 0, 0x110), 7);
-    assert_eq!(m.calls, vec![(4, 2)]);
+    assert_eq!(m.calls, vec![(kImprovementLaserArmor, 2)]);
     // a failed name read stops the upgrade's load
     let mut m = Mock::new();
     m.name = 3;

@@ -1,6 +1,7 @@
 //! Small standalone terrain and weather for the offline match replay.
 //! The match owns the clock, random stream and effect ID sequence.
 use ee_sim::app::storm::{StormKind, StormSchedule, StormState};
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::ids::{EnvironmentHandle, PlayerId};
 use ee_sim::units::tick_driver::{offline, WeatherManager};
 use ee_sim::world::{game_hooks::WorldStore, Map};
@@ -29,12 +30,12 @@ pub(super) fn install_terrain(owner: &WorldStore) -> std::sync::Arc<ee_sim::asta
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::astar::continent_grid::TilePoint;
     fn node(x: i32, neighbors: &[u16]) -> StormSector<'_> {
-        StormSector { center: [x, 6], location: [x, 6], kind: 1, neighbors }
+        StormSector { center: [x, 6], location: [x, 6], kind: TileKind::Land, neighbors }
     }
     let terrain = StormTerrain {
         continents: &[
-            StormContinent { category: 1, tiles: &[TilePoint { x: 10, y: 6 }] },
-            StormContinent { category: 2, tiles: &[TilePoint { x: 2, y: 6 }] },
+            StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 10, y: 6 }] },
+            StormContinent { category: ContinentCategory::Water, tiles: &[TilePoint { x: 2, y: 6 }] },
         ],
         sectors: &[node(2, &[2]), node(6, &[1, 3]), node(10, &[2])],
         grid: &(0..144).map(|i| 1 + i / 48).collect::<Vec<_>>(),

@@ -33,6 +33,8 @@ enum Tok {
     F(u32),
     B(bool),
     Obj(&'static str, i64),
+    /// a part whose loader refuses what it read
+    Refused,
 }
 
 /// A player's C++ side over a token file: saves append, loads consume (a read past the end fails with 5 and keeps
@@ -70,6 +72,7 @@ impl Mock {
                 assert_eq!((n, i), (name, index), "the part's record");
                 0
             }
+            Some(Tok::Refused) => 1,
             Some(t) => panic!("{name} {index}: read {t:?}"),
             None => 5,
         }
@@ -585,9 +588,9 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
     assert_eq!(r, 5);
     assert_eq!(got.scenario_variables, [100, 101, 102, 7, 7, 7, 7, 7, 7, 7]);
     assert_eq!(got.pop_limit, 11);
-    // the upgrades' count and version, the goal counter, the tech flag, the saved groups, the population, the
-    // end-of-game count, and era 4's free-unit counter: the reads the original makes whatever came before
-    assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
+    // the upgrades' count and version, the goal counter, the tech flag, the saved groups, the population and the
+    // end-of-game count: the reads the original makes whatever came before
+    assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1);
     assert!(h.log.iter().any(|e| e.0 == Trace::StorePlayerTable));
 }
 
@@ -627,14 +630,21 @@ fn off_map_records_are_made_as_they_are_read() {
 }
 
 #[test]
-fn a_failed_id_read_goes_on_to_the_next_queued_entry() {
+fn the_first_failed_queue_entry_ends_the_load() {
     let sim_world = &mut crate::World::new();
     let (file, _) = saved(0, 280, &sample(), sim_world);
     let q = file.iter().position(|x| *x == Tok::Obj("civ file", 0)).unwrap();
-    // the count says 2: the file ends after it; both entries try their id (then era 4's free-unit counter)
+    // the count says 2: the file ends after it
     let (r, _, h) = loaded(0, 280, &file[..q + 2], EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 5);
-    assert_eq!(h.reads_tried - (q + 2), 3);
+    assert_eq!(h.reads_tried - (q + 2), 1);
+    // the first entry's list is refused; the second entry after it is good
+    let list = file.iter().position(|x| matches!(x, Tok::Obj("queued list", _))).unwrap();
+    let mut refused = file.clone();
+    refused[list] = Tok::Refused;
+    let (r, _, h) = loaded(0, 280, &refused, EeUnitsPlayerSaved::default(), sim_world);
+    assert_eq!(r, 1);
+    assert_eq!(h.input.len(), file.len() - (list + 1), "nothing is read after it");
 }
 
 #[test]
@@ -658,6 +668,18 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     assert_eq!(got.tributes, [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009]);
     // the free-unit counter's word on (0xe8 reads none)
     assert_eq!(h.input.len(), 13);
+}
+
+#[test]
+fn more_air_traffic_than_a_player_has_is_an_error() {
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
+    let count = file.iter().position(|x| *x == Tok::Obj("air", 0)).unwrap() - 1;
+    assert_eq!(file[count], Tok::U(4));
+    file[count] = Tok::U(5);
+    let (r, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
+    assert_ne!(r, 0);
+    assert_eq!(h.input.front(), Some(&Tok::Obj("air", 0)));
 }
 
 /// File words and calls made during a unit transfer.
@@ -828,28 +850,28 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
 fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    world.player_by_handle_mut(player).unwrap().fields.queued.entry(7).0 = 1.0;
+    world.player_by_handle_mut(player).unwrap().fields.queued.entry(crate::ids::ClassId::new(7)).0 = 1.0;
     let mut queued = None;
     let status = record_section(&mut world, player, &mut queued, QueueCommit::Detached, |_, saved, queue| {
         saved.population_count = 23;
-        assert_eq!(queue.entry(7).0, 1.0);
-        queue.entry(7).0 = 2.0;
+        assert_eq!(queue.entry(crate::ids::ClassId::new(7)).0, 1.0);
+        queue.entry(crate::ids::ClassId::new(7)).0 = 2.0;
         5
     });
     assert_eq!(status, 5);
     let pl = world.player_by_handle_mut(player).unwrap();
     assert_eq!(pl.saved.population_count, 23);
-    assert_eq!(pl.fields.queued.entry(7).0, 1.0);
+    assert_eq!(pl.fields.queued.entry(crate::ids::ClassId::new(7)).0, 1.0);
     pl.saved.population_count = 51;
-    pl.fields.queued.entry(7).0 = 3.0;
+    pl.fields.queued.entry(crate::ids::ClassId::new(7)).0 = 3.0;
     record_section(&mut world, player, &mut queued, QueueCommit::Publish, |_, saved, queue| {
         assert_eq!(saved.population_count, 51);
-        assert_eq!(queue.entry(7).0, 2.0);
+        assert_eq!(queue.entry(crate::ids::ClassId::new(7)).0, 2.0);
         saved.population_count = 63;
     });
     let pl = world.player_by_handle_mut(player).unwrap();
     assert_eq!(pl.saved.population_count, 63);
-    assert_eq!(pl.fields.queued.entry(7).0, 2.0);
+    assert_eq!(pl.fields.queued.entry(crate::ids::ClassId::new(7)).0, 2.0);
 }
 
 #[test]

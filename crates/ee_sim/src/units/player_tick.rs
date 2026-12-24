@@ -16,7 +16,8 @@
 //! `(epoch / step) * factor * amount` in `float`, truncated as `cvttss2si`), its `long` sums wrapping, no random
 //! draw.
 
-use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, HerdHandle, PlayerHandle, UnitHandle};
+use crate::units::player::ImprovementOrder;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use std::ops::Bound::{Excluded, Unbounded};
 
@@ -49,16 +50,16 @@ pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
 /// Timer requests. Advancement can finish under the current borrow unless
 /// earlier outputs must be delivered.
 enum TimerAction {
-    Apply { key: u32, improvement: u32 },
-    Advance(u32),
+    Apply(ImprovementOrder),
+    Advance(ClassId),
     Refresh { notice: crate::world::ui_posts::IconRefresh, unit: crate::ids::UnitId, heal: i32 },
 }
 
 enum Resume {
     Start,
-    Applied(u32),
-    Flushed(u32),
-    Advanced { key: u32, remove: bool },
+    Applied(ClassId),
+    Flushed(ClassId),
+    Advanced { key: ClassId, remove: bool },
     Refreshed { unit: crate::ids::UnitId, heal: i32 },
 }
 
@@ -70,14 +71,12 @@ impl TimerAction {
         sim_world: &mut crate::World,
     ) -> Resume {
         match self {
-            Self::Apply { key, improvement } => {
+            Self::Apply(order) => {
                 #[cfg(not(test))]
                 if let Some(refs) = super::player::refs_of(owner, Some(player)) {
-                    refs.apply_improvement(key as i32, improvement as i32, false, sim_world);
+                    refs.apply_improvement(order, false, sim_world);
                 }
-                #[cfg(test)]
-                let _ = improvement;
-                Resume::Applied(key)
+                Resume::Applied(order.unit_type)
             }
             Self::Advance(key) => Resume::Flushed(key),
             Self::Refresh { notice, unit, heal } => {
@@ -130,8 +129,8 @@ impl PlayerTick {
             if *timer > 0.0 {
                 continue;
             }
-            if let Some(&improvement) = list.first() {
-                return Some(TimerAction::Apply { key, improvement });
+            if let Some(&kind) = list.first() {
+                return Some(TimerAction::Apply(ImprovementOrder { unit_type: key, kind }));
             }
             *timer = 0.0;
             return Some(TimerAction::Advance(key));

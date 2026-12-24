@@ -82,7 +82,7 @@ pub(crate) struct WindowSearch {
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::pm_capture::bounded;
+    use crate::astar::pm_capture::{bounded, EntryPoint};
     use crate::ids::MapHandle;
     fn put(record: &mut crate::app::capture_record::Record, words: &[u32]) {
         for &word in words {
@@ -122,7 +122,7 @@ mod game {
         let WindowSearch { unit, from, to, window: b, kind, revs, modifier, visited } = search;
         let (input, result) = bounded(
             owner,
-            3,
+            EntryPoint::FindPath,
             unit,
             [from, to],
             select_map,
@@ -184,7 +184,7 @@ mod game {
     ) -> (bool, Vec<EePathPoint>) {
         bounded(
             owner,
-            4,
+            EntryPoint::FindBoundedPath,
             unit,
             [from, to],
             |_| (map, ()),

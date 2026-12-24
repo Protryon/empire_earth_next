@@ -144,7 +144,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
     o.is_multiplayer = true;
     o.is_scenario_game = true;
     o.lock_difficulty = true;
-    let mut players = vec![EeAppOptionsPlayerFields::open(); EE_APP_OPTIONS_SLOTS as usize];
+    let mut players = vec![EeAppOptionsPlayerFields::open(); ee_sim::ids::LobbySeat::COUNT];
     for (i, p) in players.iter_mut().enumerate() {
         p.kind = (i % 4) as _;
         p.ping = i as f32 * 1.5;
@@ -158,7 +158,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
         p.engine = (i % 6) as _;
     }
     let f = File {
-        names: (0..EE_APP_OPTIONS_SLOTS).map(|i| format!("slot {i}")).collect(),
+        names: (0..ee_sim::ids::LobbySeat::COUNT).map(|i| format!("slot {i}")).collect(),
         strings: ["Roman".into(), "a conqueror".into(), "map x".into()],
         ..Default::default()
     };

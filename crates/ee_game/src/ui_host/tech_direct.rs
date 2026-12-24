@@ -6,25 +6,20 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use ee_sim::ids::{PlayerHandle, TechNodeId, TechnologyId};
+use ee_sim::ids::{PlayerHandle, TechNodeId, TechTreeId, TechnologyId};
 
 use crate::tech_tree::objects::{get, player_tree, tree_data};
 
 use crate::gamecpp::map::local as current_player;
 
-/// The node `id` of `tree`'s data (`tree->Get(id)->mData`, a copy).
-fn data(tree: usize, id: i64, sim_world: &ee_sim::World) -> ee_sim::tech::nodes::EeTechNodeDataFields {
-    tree_data(tree, id as i32, sim_world)
-}
-
 /// `tree->Get(technology)->mData->mID`.
-pub(crate) fn sh_tree_data_id(t: usize, technology: i64, sim_world: &ee_sim::World) -> i64 {
-    data(t, technology, sim_world).id as i64
+pub(crate) fn sh_tree_data_id(tree: TechTreeId, technology: TechnologyId, sim_world: &ee_sim::World) -> TechnologyId {
+    tree_data(tree, technology, sim_world).id
 }
 
 /// `gWorld.GetCurrentPlayer()->mTechnologies != NULL`.
 pub(crate) fn mf_has_techs(sim_world: &ee_sim::World) -> bool {
-    player_tree(current_player(sim_world), sim_world) != 0
+    player_tree(current_player(sim_world), sim_world).is_some()
 }
 
 /// `player->GetTechTree()->Get(technology)`.
@@ -33,10 +28,10 @@ pub(crate) fn mg_player_node(
     technology: TechnologyId,
     sim_world: &ee_sim::World,
 ) -> Option<TechNodeId> {
-    get(player_tree(player, sim_world), technology.raw(), sim_world)
+    get(player_tree(player, sim_world), technology, sim_world)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(technology)` (the upgrade button's and the portrait's).
 pub(crate) fn up_node(technology: TechnologyId, sim_world: &ee_sim::World) -> Option<TechNodeId> {
-    get(player_tree(current_player(sim_world), sim_world), technology.raw(), sim_world)
+    get(player_tree(current_player(sim_world), sim_world), technology, sim_world)
 }

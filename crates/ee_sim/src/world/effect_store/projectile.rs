@@ -106,7 +106,7 @@ mod tests {
         unit.rts.object_kind.value = 2;
         let (id, _) = world.units_mut().insert(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
-        let unit = UnitView::from_world_id(&world, id).unwrap().handle();
+        let unit = UnitView::from_world_id(&world, id).unwrap().key();
         let at = Ge3DPoint::new(1., 4., 9.);
         let table = &world.shared.graphic_effects;
         let row = |continuous| {
@@ -133,8 +133,8 @@ mod tests {
             place: EffectPlace::UnitToPoint { unit: crate::ids::UnitHandle::from_u64(unit), at, goal_index: 0 },
         };
         assert!(Projectile::from_request(&world, request(1, 0)).is_none());
-        let mut timed = Projectile::from_request(&world, request(1, unit)).unwrap();
-        let mut continuous = Projectile::from_request(&world, request(2, unit)).unwrap();
+        let mut timed = Projectile::from_request(&world, request(1, unit.raw_u64())).unwrap();
+        let mut continuous = Projectile::from_request(&world, request(2, unit.raw_u64())).unwrap();
         let linked = table.id(3).unwrap();
         assert_eq!(timed.advance(5.).2, None);
         let (frame, hit, child) = timed.advance(6.);

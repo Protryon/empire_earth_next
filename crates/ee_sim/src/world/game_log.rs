@@ -2,6 +2,7 @@
 //! lines to the game's queue. The game opens the file, writes it and decides when to
 //! sample, so neither a counter nor a line can wait for the file.
 
+use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use std::io::Write;
@@ -221,10 +222,10 @@ impl GameLog {
         self.totals[player].take()
     }
 
-    pub(crate) fn income(&self, player: &crate::world::Player, resource: i32, amount: i32) {
+    pub(crate) fn income(&self, player: &crate::world::Player, resource: ResourceType, amount: i32) {
         if amount > 0 && self.is_open() {
             if let Some(value) =
-                self.totals.get(player.raw_id() as usize).and_then(|row| row.income.get(resource as usize))
+                self.totals.get(player.raw_id() as usize).and_then(|row| row.income.get(resource.index()))
             {
                 value.fetch_add(i64::from(amount), Ordering::SeqCst);
             }
@@ -383,10 +384,10 @@ mod tests {
         log.start();
         assert!(!crate::World::new().shared.log.is_open());
         log.write("start\n".into());
-        ai.income(&one, 2, 8);
-        ai.income(&one, 2, -4);
-        ai.income(&one, -1, 5);
-        ai.income(&two, 6, 1);
+        ai.income(&one, ResourceType::FOOD, 8);
+        ai.income(&one, ResourceType::FOOD, -4);
+        ai.income(&one, ResourceType::new(-1), 5);
+        ai.income(&two, ResourceType::IRON, 1);
         assert_eq!(log.take(1).income, [0, 0, 8, 0, 0, 0, 0]);
         assert_eq!(log.take(1), Sample::default());
         assert_eq!(log.take(2).income[6], 1);

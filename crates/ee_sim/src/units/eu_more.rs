@@ -1,6 +1,7 @@
 //! EEUnit construction and lifetime. Only record-only work happens inside
 //! the same world borrow. Callbacks and RNG draws remain in simulation order.
 
+use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::{
     kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
@@ -104,7 +105,7 @@ fn reset_unit(u: &mut crate::world::Unit) {
     u.unit.unit_class = None;
     u.unit.complex_unit = None;
     u.unit.resource_amount = 0;
-    u.unit.resource_type = record::CU_VIEW_RESOURCE_NONE;
+    u.unit.resource_type = ResourceType::NONE;
     u.unit.hit_points = 0;
     u.hidden_flags.set(Default::default());
     u.unit.stats = None;
@@ -281,7 +282,7 @@ fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
 pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<UnitHandle>) {
     let other = rec::unit_in(w, other).filter(|x| x.rts.object_kind.value >= EE_OBJECT_UNIT);
     let (points, kind, amount) =
-        other.map_or((0, 0, 0), |u| (u.unit.hit_points, u.unit.resource_type, u.unit.resource_amount));
+        other.map_or((0, ResourceType::NONE, 0), |u| (u.unit.hit_points, u.unit.resource_type, u.unit.resource_amount));
     let source_max = other.and_then(|u| player_upgrades::max_hit_points_in(w, u.key()?)).unwrap_or_default();
     let target_max = player_upgrades::max_hit_points_in(w, unit).unwrap_or_default();
     if let Some(dst) = rec::unit_mut_in(w, unit) {
@@ -316,7 +317,7 @@ fn init_start(
     if linked {
         let u = rec::unit_mut_in(w, unit).expect("live unit");
         u.unit.resource_amount = 0;
-        u.unit.resource_type = record::CU_VIEW_RESOURCE_NONE;
+        u.unit.resource_type = ResourceType::NONE;
         u.unit.hit_points = 0;
     }
 }

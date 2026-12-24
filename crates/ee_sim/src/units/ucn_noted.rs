@@ -8,6 +8,7 @@ use super::{
     ucb_gate::GatePart,
     unit_queries::UnitQueries,
 };
+use crate::game_ids::ResourceType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;
@@ -642,7 +643,7 @@ pub(super) fn away_from_goal(
 pub(super) struct ResourceSearch<'a> {
     pub unit: UnitHandle,
     pub resource: Option<UnitHandle>,
-    pub kind: u32,
+    pub kind: ResourceType,
     pub taken: &'a [UnitHandle],
     pub farms: bool,
 }
@@ -743,7 +744,7 @@ impl<'a> ResourceCursor<'a> {
                         .u(world, Some(center))
                         .u(world, wanted)
                         .i(i64::from(range))
-                        .i(i64::from(kind));
+                        .i(i64::from(kind.saved()));
                     n.ul(world, taken).i(i64::from(farms));
                 }
                 let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken, farms };

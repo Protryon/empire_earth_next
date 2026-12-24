@@ -2,8 +2,7 @@
 //! standalone reader's sections (`ee_sim::units::world_save`), the path finder's storages, the computer players'
 //! blocks, a headless match and a civilization file.
 //!
-//! The readers driven through the live game's file and world (`units::player_save`, `cp::save`, `astar::pm`) are not
-//! here: they need a loaded world.
+//! A player's record needs a world: `players.rs`.
 
 use ee_base::codec::compression;
 use ee_base::fs::{Archive, Chunk, FatEntry, MemoryBuffer};

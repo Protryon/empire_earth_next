@@ -5,6 +5,7 @@
 //! record (its members by wire index, ee_netmsg records.rs) and the units through the world views; it changes
 //! nothing. Names come from the player's own database. Only the completed line goes to the game.
 
+use crate::ids::TechnologyId;
 use std::collections::BTreeMap;
 
 use crate::netmsg::records::record_member;
@@ -52,11 +53,11 @@ pub trait OrderWorld {
     /// the class name of unit type `t` (`EECPNextClassName`)
     fn class_name(&mut self, t: i64) -> String;
     /// the technology's name (`EECPNextTechName`)
-    fn tech_name(&mut self, tech: i64) -> String;
+    fn tech_name(&mut self, tech: TechnologyId) -> String;
     /// unit `id`'s class type, owner id (0 none) and tile, when `gWorld.GetUnit(id)` has a unit with a class
     fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)>;
     /// the player's technology `tech`: Some(its class) when it makes a unit
-    fn makes_unit(&mut self, tech: i64) -> Option<i64>;
+    fn makes_unit(&mut self, tech: TechnologyId) -> Option<i64>;
     /// the group's units: (class type, id) for each, None where the unit or its class is missing
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>>;
 }
@@ -111,8 +112,8 @@ fn target(line: &mut String, w: &mut dyn OrderWorld, id: i32) {
     }
 }
 
-fn tech(line: &mut String, w: &mut dyn OrderWorld, tech: i32, verb: &mut &'static str) {
-    if let Some(class) = w.makes_unit(i64::from(tech)) {
+fn tech(line: &mut String, w: &mut dyn OrderWorld, tech: TechnologyId, verb: &mut &'static str) {
+    if let Some(class) = w.makes_unit(tech) {
         if *verb == "research" {
             *verb = "train";
         }
@@ -120,7 +121,7 @@ fn tech(line: &mut String, w: &mut dyn OrderWorld, tech: i32, verb: &mut &'stati
         line.push_str(&w.class_name(class));
     } else {
         line.push_str(" tech=");
-        line.push_str(&w.tech_name(i64::from(tech)));
+        line.push_str(&w.tech_name(tech));
     }
 }
 
@@ -185,7 +186,7 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
         }
         MSG_BUILD_UNIT => {
             verb = "build";
-            tech(&mut rest, w, m.i32(2), &mut verb);
+            tech(&mut rest, w, TechnologyId::new(m.i32(2)), &mut verb);
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
         }
@@ -230,7 +231,7 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
             verb = "research";
             group = false;
             target(&mut rest, w, m.i32(1));
-            tech(&mut rest, w, m.i32(2), &mut verb);
+            tech(&mut rest, w, TechnologyId::new(m.i32(2)), &mut verb);
             if m.bool(3) {
                 rest.push_str(" times=5");
             }
@@ -263,7 +264,7 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
         }
         MSG_BUILD_WALL => {
             verb = "wall";
-            tech(&mut rest, w, m.i32(3), &mut verb);
+            tech(&mut rest, w, TechnologyId::new(m.i32(3)), &mut verb);
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
             let (x, y) = m.point(2);
@@ -271,7 +272,7 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
         }
         MSG_BUILD_GATE => {
             verb = "gate";
-            tech(&mut rest, w, m.i32(2), &mut verb);
+            tech(&mut rest, w, TechnologyId::new(m.i32(2)), &mut verb);
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
         }
@@ -357,8 +358,8 @@ impl OrderWorld for Game<'_> {
     fn class_name(&mut self, t: i64) -> String {
         log_name(&crate::ai::names_db::class_name(self.player.player().ai_session(), t))
     }
-    fn tech_name(&mut self, tech: i64) -> String {
-        log_name(&crate::ai::names_db::tech_name(self.player.player().ai_session(), tech))
+    fn tech_name(&mut self, tech: TechnologyId) -> String {
+        log_name(&crate::ai::names_db::tech_name(self.player.player().ai_session(), tech.raw().into()))
     }
     fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)> {
         let (key, _) =
@@ -368,7 +369,7 @@ impl OrderWorld for Game<'_> {
         let (x, y) = u.tile_xy();
         Some((c.unit_type() as i64, u.player_in(self.world).map_or(0, |p| u64::from(p.id())), x, y))
     }
-    fn makes_unit(&mut self, tech: i64) -> Option<i64> {
+    fn makes_unit(&mut self, tech: TechnologyId) -> Option<i64> {
         let data = self.player.tech_tree_in(self.world)?.node(tech)?.data()?;
         data.makes_unit.then_some(i64::from(data.unit_class))
     }

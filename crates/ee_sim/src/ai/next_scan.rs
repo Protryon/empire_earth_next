@@ -1,6 +1,7 @@
 //! Live unit-list traversal for the computer player.
 use super::CpHandle;
 use crate::cp::Selection;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::world::{PlayerView, UnitView};
 use crate::World;
 
@@ -147,12 +148,10 @@ fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
 /// Citizens can hunt by attacking an animal directly or gathering it.
 /// Only follow the live target in this World's current goal record.
 pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>) -> Option<UnitView<'w>> {
-    use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
-    use crate::units::gather::GOAL_GATHER;
     let goal = world.goals().get(citizen.complex_fields().active_goal?)?;
     let target = match (goal.kind, &goal.state) {
-        (GOAL_GATHER, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_id()),
-        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => a.target,
+        (EEUnitGoalKind::kGoalGather, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_id()),
+        (EEUnitGoalKind::kGoalAttackUnit, crate::world::GoalKind::AttackUnit(a)) => a.target,
         _ => return None,
     };
     UnitView::from_world_handle(world, target)
@@ -160,13 +159,12 @@ pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>
 
 #[test]
 fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
-    use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
     let (id, citizen) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (_, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.active_goal = Some(goal);
     world.goals_mut().get_mut(goal).unwrap().state =
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
@@ -203,8 +201,8 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let units = world.units_mut();
     units.get_mut(tree).unwrap().rts.next = None;
     units.get_mut(soldier).unwrap().rts.next = Some(cargo);
-    let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
-    assert_eq!(visited, [second.raw_u64(), last.raw_u64()]);
+    let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.key()).collect();
+    assert_eq!(visited, [second, last]);
     assert!(matches!(cursor, Scan::Next(None)));
 }
 
@@ -240,8 +238,8 @@ fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     tile.add_unit_raw(soldier);
     let world = local.0.lock().unwrap();
     let handles: Vec<_> =
-        crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.handle()).collect();
-    assert_eq!(handles, [soldier.raw_u64(), tree.raw_u64()]);
+        crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.key()).collect();
+    assert_eq!(handles, [soldier, tree]);
 }
 
 #[test]

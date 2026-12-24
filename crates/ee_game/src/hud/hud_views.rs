@@ -13,7 +13,7 @@
 
 use crate::hud::resource::Resource;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{GroupId, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -89,11 +89,11 @@ impl<'t> HudWorld<'t> {
     fn player(&self, index: usize) -> Option<PlayerView<'t>> {
         PlayerView::from_world_handle(self.world, *self.rts.players.get(index)?)
     }
-    fn player_handle(&self, index: usize) -> Option<u64> {
-        self.rts.players.get(index)?.map(ee_sim::ids::PlayerHandle::raw_u64)
+    fn player_key(&self, index: usize) -> Option<PlayerHandle> {
+        *self.rts.players.get(index)?
     }
-    fn current_player_handle(&self) -> Option<u64> {
-        self.player_handle(self.current_player_index().try_into().ok()?)
+    fn current_player_key(&self) -> Option<PlayerHandle> {
+        self.player_key(self.current_player_index().try_into().ok()?)
     }
     fn current_player(&self) -> Option<PlayerView<'t>> {
         usize::try_from(self.current_player_index()).ok().and_then(|i| self.player(i))
@@ -132,16 +132,16 @@ pub(crate) fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) ->
 
 /// `gWorld.GetCurrentPlayer()`.
 fn current(world: &ee_sim::World) -> Option<PlayerView<'_>> {
-    PlayerView::from_world_handle(world, ScreenWorld::new(world).hud()?.current_player_handle()?)
+    PlayerView::from_world_handle(world, ScreenWorld::new(world).hud()?.current_player_key()?)
 }
 
-fn current_handle(world: &ee_sim::World) -> u64 {
-    ScreenWorld::new(world).hud().and_then(|v| v.current_player_handle()).unwrap_or(0)
+fn current_handle(world: &ee_sim::World) -> Option<PlayerHandle> {
+    ScreenWorld::new(world).hud()?.current_player_key()
 }
 
 /// Resolve the saved player-local ID and its arena generation in one read.
 pub(crate) fn local_unit(id: u32, world: &ee_sim::World) -> Option<(UnitHandle, ee_sim::ids::UnitId)> {
-    let player = ee_sim::ids::PlayerHandle::from_u64(current_handle(world))?;
+    let player = current_handle(world)?;
     let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.key()?;
     Some((handle, world.units().id_of_handle(handle)?))
 }
@@ -168,8 +168,8 @@ pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<Gro
     current(sim_world)?.hot_key_group_id(index as usize)
 }
 
-pub(crate) fn computer_player(player: PlayerId, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
-    let handle = ScreenWorld::new(sim_world).hud()?.player_handle(player.index())?;
+pub(crate) fn computer_player(player: PlayerId, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    let handle = ScreenWorld::new(sim_world).hud()?.player_key(player.index())?;
     PlayerView::from_world_handle(sim_world, handle)?.computer_player_key()
 }
 
@@ -178,9 +178,9 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
-            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as u32);
-            let (timer, items) = owner.player().fields.queued.map.get(&key)?;
-            Some((items.first().and_then(|&improvement| EEImprovementKind::from_id(improvement)), *timer))
+            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as i32);
+            let (timer, items) = owner.player().fields.queued.map.get(&ClassId::from_record(key)?)?;
+            Some((items.first().copied(), *timer))
         },
         sim_world,
     )
@@ -195,7 +195,7 @@ fn with_group<R>(world: &ee_sim::World, read: impl FnOnce(&GroupView<'_>) -> R) 
 
 /// The unit's `player == gWorld.GetCurrentPlayer()`.
 fn is_local(u: &UnitView<'_>, world: &ee_sim::World) -> bool {
-    u.player().map_or(0, |p| p.handle()) == current_handle(world)
+    u.player().map(|p| p.key()) == current_handle(world)
 }
 
 /// The unit's class's `category` (None without a class).
@@ -257,7 +257,7 @@ impl PanelUnit {
         crate::gamecpp::records::read_unit_in(
             crate::gamecpp::records::UnitKey::of(self.0),
             |world, u| {
-                let owner = u.rts.player.map_or(0, |id| world.player_handle(id));
+                let owner = u.rts.player.and_then(|id| world.player_key(id));
                 let class = u.unit.unit_class.and_then(|id| world.class(id));
                 Some(UnitTraits {
                     complex: world.units().key_of_opt(u.unit.complex_unit).is_some(),
@@ -319,8 +319,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> Option<TechnologyId> {
-        let technology = self.complex_view(world)?.build_queue_technology(index)?;
-        TechnologyId::from_record(technology as i32)
+        self.complex_view(world)?.build_queue_technology(index)
     }
 }
 
@@ -362,11 +361,10 @@ impl IconUnit {
     }
 
     /// Read the button and health in one visit to the unit and its stats.
-    pub(crate) fn icon(self, world: &ee_sim::World) -> (i64, f32) {
+    pub(crate) fn icon(self, world: &ee_sim::World) -> (Option<ButtonHandle>, f32) {
         let Some(unit) = self.view(world) else { return UNKNOWN_ICON };
-        let (button, max) = unit.stats().map_or((0, 0), |stats| {
-            (stats.links().button.map_or(0, |button| button.raw() as i64), stats.max_hit_points() as i32)
-        });
+        let (button, max) =
+            unit.stats().map_or((None, 0), |stats| (stats.links().button, stats.max_hit_points() as i32));
         (button, unit.hit_points() as i32 as f32 / max as f32)
     }
 }
@@ -382,7 +380,7 @@ pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> 
 
 /// The technology the unit researches.
 pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<TechnologyId> {
-    TechnologyId::from_record(UnitView::from_world_handle(world, handle)?.current_research() as i32)
+    UnitView::from_world_handle(world, handle)?.current_research()
 }
 
 /// The selected group's size; `None` without a group.
@@ -419,8 +417,8 @@ impl<'a> Targets<'a, '_> {
     pub(crate) fn picked_id(&self) -> i32 {
         self.picked().map_or(0, |u| u.id() as i32)
     }
-    pub(crate) fn picked_family(&self) -> i64 {
-        self.picked().and_then(|u| u.class()).map_or(0, |c| i64::from(c.family() as u32))
+    pub(crate) fn picked_family(&self) -> FamilyId {
+        self.picked().and_then(|u| u.class()).map(|c| c.family()).unwrap_or_default()
     }
     pub(crate) fn picked_is_wall(&self) -> bool {
         self.picked().and_then(|u| u.class()).is_some_and(|c| c.wall())
@@ -442,7 +440,7 @@ impl<'a> Targets<'a, '_> {
     }
     /// The first selected and the picked complex unit have the same player, or neither has one.
     pub(crate) fn picked_same_player(&self) -> bool {
-        let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
+        let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map(|p| p.key());
         player(self.first().and_then(|u| u.complex_unit())) == player(self.picked_complex())
     }
     pub(crate) fn first_alive(&self) -> bool {
@@ -465,7 +463,7 @@ pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
         let Some(player) = current(sim_world) else { return false };
         {
             let world = sim_world;
-            PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
+            PlayerGroups::in_world(world, player.key()).is_some_and(|groups| {
                 groups
                     .selected_units()
                     .filter_map(|u| category(&u))
@@ -550,8 +548,8 @@ pub(crate) fn hot_key_units(
                     r.c_contained = c.container_id().is_some();
                     r.c_disabled = c.complex_fields().is_disabled;
                     r.c_has_previous_part = c.previous_part_key().is_some();
-                    r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
-                    r.c_family = cc.map_or(0, |k| k.family() as u32);
+                    r.c_goal_kind = c.goal().map(|(kind, _)| kind);
+                    r.c_family = cc.map(|k| k.family()).unwrap_or_default();
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
                     r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
                     r.c_max_hit_points = c
@@ -581,10 +579,8 @@ pub(crate) fn diplomacy_player(
     sim_world: &ee_sim::World,
 ) -> Option<EeScreensDiplomacyPlayer> {
     {
-        let p = PlayerView::from_world_handle(
-            sim_world,
-            ScreenWorld::new(sim_world).hud()?.player_handle(player.index())?,
-        )?;
+        let p =
+            PlayerView::from_world_handle(sim_world, ScreenWorld::new(sim_world).hud()?.player_key(player.index())?)?;
         let saved = &p.player().saved;
         let caps: [i32; 7] = saved.resource_caps;
         let enemies: [u32; 17] = saved.enemies;
@@ -669,13 +665,13 @@ pub(crate) fn world_state(sim_world: &ee_sim::World) -> WorldState {
 
 /// `read` of the current player, `None` without one.
 pub(crate) fn of_current_player<R>(sim_world: &ee_sim::World, read: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
-    let handle = ScreenWorld::new(sim_world).hud()?.current_player_handle()?;
+    let handle = ScreenWorld::new(sim_world).hud()?.current_player_key()?;
     PlayerView::from_world_handle(sim_world, handle).map(read)
 }
 
 /// An airport is among the player's selected units.
 pub(crate) fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
-    PlayerGroups::in_world(sim_world, player.handle())
+    PlayerGroups::in_world(sim_world, player.key())
         .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
 }
 
@@ -686,7 +682,7 @@ pub(crate) fn player_count(sim_world: &ee_sim::World) -> u32 {
 pub(crate) fn player_exists(player: PlayerId, sim_world: &ee_sim::World) -> bool {
     ScreenWorld::new(sim_world)
         .hud()
-        .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(player.index())?))
+        .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_key(player.index())?))
         .is_some()
 }
 
@@ -758,9 +754,9 @@ pub(crate) fn status_box_view(
                 v.class_flight_time = c.flight_time;
                 v.class_garrison = c.garrison_capacity;
                 if fill && (v.class_transport > 0 || v.class_garrison > 0) {
-                    let me = published.and_then(|w| PlayerView::from_world_handle(world, w.current_player_handle()?));
+                    let me = published.and_then(|w| PlayerView::from_world_handle(world, w.current_player_key()?));
                     let owner = u.rts.player.and_then(|id| PlayerView::from_slot_in(world, id));
-                    v.friendly = owner.map_or(0, |p| p.handle()) == me.map_or(0, |p| p.handle())
+                    v.friendly = owner.map(|p| p.key()) == me.map(|p| p.key())
                         || match (owner, me) {
                             (Some(o), Some(m)) => o.enemy(m.id() as usize) == 0,
                             _ => false,

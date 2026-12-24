@@ -91,7 +91,7 @@ impl Triggers for Answers {
     }
 }
 fn rec(kind: CombatGoal, event: Trigger) -> EeCombatConditionIn {
-    EeCombatConditionIn { kind: kind as i32, event, goal_kind: -1, ..Default::default() }
+    EeCombatConditionIn { kind: kind as i32, event, goal_kind: None, ..Default::default() }
 }
 
 fn target(mut r: EeCombatConditionIn) -> EeCombatConditionIn {
@@ -277,7 +277,7 @@ fn the_attack_goals_plain_triggers() {
         at(
             sim_world,
             Trigger::kTriggerEnemyIsBuilding,
-            EeCombatConditionIn { target_family: EEUnitFamily::kUnitFamilyBuilding as u32, ..base }
+            EeCombatConditionIn { target_family: ee_data::known::family::BUILDING, ..base }
         ),
         1
     );
@@ -457,7 +457,7 @@ fn the_shots_other_triggers() {
             Trigger::kTriggerResourcesRottedAway,
             Trigger::kTriggerUnitRottedAway,
         ] {
-            let attacking = EeCombatConditionIn { goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..base };
+            let attacking = EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..base };
             let (out, asked, _) = at(event, attacking, &[]);
             assert_eq!((out.result, asked.len()), (1, 0));
             assert_eq!(at(event, base, &[(Read::Base, 5)]).0.result, 1, "the base test's long as a flag");
@@ -467,7 +467,7 @@ fn the_shots_other_triggers() {
         assert_eq!(at(Trigger::kTriggerProjectileHitWater, base, &[]).1, vec![Read::WaterImpact]);
         assert_eq!(at(Trigger::kTriggerNewTargetSelected, base, &[]).0.result, 1);
         // a target no longer valid: dead, or put into a container; only under an attack-unit goal
-        let goal = target(EeCombatConditionIn { goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..base });
+        let goal = target(EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..base });
         assert_eq!(at(Trigger::kTriggerUnitTargetNoLongerValid, goal, &[]).0.result, 0);
         assert_eq!(
             at(Trigger::kTriggerUnitTargetNoLongerValid, EeCombatConditionIn { target_hp: 0, ..goal }, &[]).0.result,
@@ -479,7 +479,7 @@ fn the_shots_other_triggers() {
                 .result,
             1
         );
-        let other = EeCombatConditionIn { goal_kind: 3, target_hp: 0, ..goal };
+        let other = EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackGround), target_hp: 0, ..goal };
         assert_eq!(at(Trigger::kTriggerUnitTargetNoLongerValid, other, &[]).0.result, 0);
         // the base class's long, returned as it is
         let (out, asked, _) =
@@ -625,7 +625,7 @@ fn plan(
 fn path_end_resets_only_the_fields_owned_by_the_current_action() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, true, 9);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, true, 9);
     world.goals_mut().get_mut(goal).unwrap().path_attempts = 3;
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.current_physics_action = 2;

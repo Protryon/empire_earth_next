@@ -27,12 +27,13 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
-use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, TechnologyId, UnitHandle};
 #[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
+use ee_data::known;
 #[cfg(not(test))]
 use ee_data::mod_events::SimEvent;
 
@@ -49,7 +50,7 @@ pub struct EeUnitsPlayerUnit {
     /// the class (`unit_class`): `unit_type`, `technology`, `GetPopulationCost()`, `category`, `ai_kind`,
     /// `wonder_bonus`, `wonder_unit_set`
     pub unit_type: u32,
-    pub technology: i32,
+    pub technology: Option<TechnologyId>,
     pub population: i32,
     pub category: Option<EEUnitCategory>,
     pub ai_kind: AiKind,
@@ -74,7 +75,7 @@ pub struct EeUnitsPlayerUnit {
     /// the complex unit's container (`container`, not followed: a unit being loaded holds its saved id there),
     /// `current_research`, `GetBuildQueueSize()`
     pub container: Option<UnitHandle>,
-    pub current_research: i32,
+    pub current_research: Option<TechnologyId>,
     pub build_queue: i32,
 }
 
@@ -268,11 +269,6 @@ const TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 pub(super) const TYPE_TOWN_CENTER: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
 pub(super) const TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
 const TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
-/// `kTechSettlement`, `kTechTownCenter`, `kTechCapitol`, `kTechNone`
-const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
-const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
-const TECH_CAPITOL: i64 = ee_data::known::tech::B_CAPITOL as i64;
-const TECH_NONE: i32 = 100_000;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
 pub(super) const POWER_EXPLORATION: i32 = 0x2c;
 pub(super) const POWER_SLAVERY: i32 = 0x27;
@@ -1069,12 +1065,14 @@ impl HeroCounts {
         };
         let tree = owner.objects.technologies;
         let store = w.tech();
-        let makes_hero = |tech: i32| {
+        let makes_hero = |tech: TechnologyId| {
             let Some(node) = tree.and_then(|id| store.tree_get(id, tech)).and_then(|id| store.node_data(id)) else {
                 return false;
             };
-            let class = node.fields.unit_class as i64;
-            class > 0 && super::player_upgrades::ClassAt(class as usize).read(w, Some(player)).is_some_and(|c| c.hero)
+            ClassId::from_record(node.fields.unit_class)
+                .filter(|&class| class != ClassId::new(0))
+                .and_then(|class| super::player_upgrades::ClassAt(class).read(w, Some(player)))
+                .is_some_and(|c| c.hero)
         };
         for source in crate::world::PlayerView::from_player(owner).units_in(w) {
             let Some(unit) = source.complex_unit_in(w) else {
@@ -1084,9 +1082,9 @@ impl HeroCounts {
                 continue;
             }
             let fields = unit.complex_fields();
-            let current = fields.current_research as i32;
-            let orders = std::iter::once(current)
-                .filter(|&id| id != TECH_NONE)
+            let orders = fields
+                .current_research
+                .into_iter()
                 .chain(fields.build_queue.iter().rev().map(|entry| entry.technology));
             counts.add(
                 source.class_in(w).map_or(0, |c| c.unit_type() as u32),
@@ -1170,7 +1168,7 @@ impl super::player::PlayerQuery for NextProducer {
     }
 }
 
-pub(super) struct ImprovedUnits(pub u32);
+pub(super) struct ImprovedUnits(pub ClassId);
 impl super::player::PlayerQuery for ImprovedUnits {
     type Output = Vec<(UnitHandle, EeUnitsPlayerUnit)>;
     fn read(self, w: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
@@ -1178,7 +1176,7 @@ impl super::player::PlayerQuery for ImprovedUnits {
         crate::world::PlayerView::from_player(p)
             .units_in(w)
             .map(|u| (u.key(), crate::units::player_views::unit_info(w, u.key())))
-            .filter(|(_, info)| info.unit_type == self.0)
+            .filter(|(_, info)| info.unit_type == u32::from(self.0.raw()))
             .collect()
     }
 }
@@ -1212,27 +1210,28 @@ impl CapitolChange {
         }
     }
 
-    fn permissions(self, obsolete: bool, mut allow: impl FnMut(i64, bool)) {
+    fn permissions(self, obsolete: bool, mut allow: impl FnMut(TechnologyId, bool)) {
         match self {
             Self::Placed => {
                 if !obsolete {
-                    allow(TECH_SETTLEMENT, true);
+                    allow(known::tech::B_SETTLEMENT, true);
                 }
-                allow(TECH_TOWN_CENTER, obsolete);
-                allow(TECH_CAPITOL, false);
+                allow(known::tech::B_TOWN_CENTER, obsolete);
+                allow(known::tech::B_CAPITOL, false);
             }
             Self::Taken => {
-                allow(TECH_CAPITOL, true);
-                allow(if obsolete { TECH_TOWN_CENTER } else { TECH_SETTLEMENT }, false);
+                allow(known::tech::B_CAPITOL, true);
+                allow(if obsolete { known::tech::B_TOWN_CENTER } else { known::tech::B_SETTLEMENT }, false);
             }
         }
     }
 
     fn apply_permissions(self, world: &mut crate::World, player: Option<PlayerHandle>) {
         let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.technologies) else { return };
-        let obsolete = world.tech().tree_get(tree, TECH_SETTLEMENT as i32).is_some_and(|n| world.tech().is_obsolete(n));
+        let obsolete =
+            world.tech().tree_get(tree, known::tech::B_SETTLEMENT).is_some_and(|n| world.tech().is_obsolete(n));
         self.permissions(obsolete, |id, allowed| {
-            if let Some(node) = world.tech().tree_get(tree, id as i32) {
+            if let Some(node) = world.tech().tree_get(tree, id) {
                 world.tech_mut().fields_mut(node).is_allowed = allowed;
             }
         });
@@ -1668,7 +1667,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     return;
                 }
                 self.h.refresh_group();
-                let obsolete = self.h.obsolete(TECH_SETTLEMENT);
+                let obsolete = self.h.obsolete(known::tech::B_SETTLEMENT);
                 change.permissions(obsolete, |id, allowed| self.h.allow(id, allowed));
             }
             #[cfg(not(test))]
@@ -1884,7 +1883,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(test)]
         let work = {
             let tech = self.unit(c).technology;
-            let node = self.h.node(tech);
+            let node = tech.and_then(|tech| self.h.node(tech));
             if self.is_wonder_node(node) {
                 self.h.changes().register_wonder(owner, c);
             }
@@ -1986,14 +1985,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// the player's units of unit type `unit_type`, in list order (taken before the walk's calls: none of them adds
     /// or removes a unit)
     #[cfg(test)]
-    fn units_of(&mut self, unit_type: u32) -> Vec<(UnitHandle, EeUnitsPlayerUnit)> {
+    fn units_of(&mut self, unit_type: ClassId) -> Vec<(UnitHandle, EeUnitsPlayerUnit)> {
         self.h.improved_units(unit_type)
     }
     #[cfg(test)]
     fn complex_sight(
         &mut self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        unit_type: u32,
+        unit_type: ClassId,
         on: bool,
         sim_world: &mut crate::World,
     ) {
@@ -2003,41 +2002,38 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
     }
-    /// `EEPlayer::ApplyImprovement`: unit type `unit_type`'s upgrade one level up (`lower`: down) in `improvement`,
+    /// `EEPlayer::ApplyImprovement`: the order's unit type one level up (`lower`: down) in the order's improvement,
     /// its units rescaled to the new values: 8 the flight time (a class that flies) or the power, 9 the built units'
     /// hit points (rounded up), 11 the sight (off before the change, on after).
     pub fn apply_improvement(
         &mut self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        unit_type: i32,
-        improvement: i32,
+        order: super::player::ImprovementOrder,
         lower: bool,
         sim_world: &mut crate::World,
     ) {
         match &self.backing {
-            super::player::PlayerBacking::World(player) => {
-                self.apply_level(session, *player, (unit_type, improvement), lower, sim_world)
-            }
+            super::player::PlayerBacking::World(player) => self.apply_level(session, *player, order, lower, sim_world),
             #[cfg(not(test))]
             super::player::PlayerBacking::_Marker(_) => unreachable!(),
             #[cfg(test)]
             super::player::PlayerBacking::Test { .. } => {
-                let ty = unit_type as u32;
-                if improvement == 11 {
-                    if self.h.upgrade_values(unit_type).is_none() {
+                let ty = order.unit_type;
+                let raises_sight = order.kind == crate::game_ids::EEImprovementKind::kImprovementRange;
+                if raises_sight {
+                    if self.h.upgrade_values(ty).is_none() {
                         return;
                     }
                     self.complex_sight(session, ty, false, sim_world);
                 }
-                if let Some((old, hit_points)) = self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 })
-                {
+                if let Some((old, hit_points)) = self.h.change_level(order, if lower { -1 } else { 1 }) {
                     for (x, _) in self.units_of(ty) {
                         if let Some(value) = self.unit(x).rescaled_health(old, hit_points) {
                             self.h.changes().hit_points(x, value);
                         }
                     }
                 }
-                if improvement == 11 {
+                if raises_sight {
                     self.complex_sight(session, ty, true, sim_world);
                 }
             }

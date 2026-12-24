@@ -4,7 +4,8 @@
 use super::{NativeCatalog, NativeResearch, NativeRoster, NativeTechnologies, StagedPlayer};
 use crate::{
     cp::{file::SaveFile, herd::EeHerdFields},
-    ids::{PlayerId, SavedUnitId},
+    game_ids::EEImprovementKind,
+    ids::{ClassId, PlayerId, SavedUnitId},
     units::{
         atc::EeUnitsAtc,
         atc_save,
@@ -59,6 +60,20 @@ fn list(file: &mut NativeFields<'_>) -> Result<Vec<u32>, &'static str> {
 
 fn ids(file: &mut NativeFields<'_>) -> Result<Vec<SavedUnitId>, &'static str> {
     Ok(list(file)?.into_iter().map(SavedUnitId::new).collect())
+}
+
+fn improvements(file: &mut NativeFields<'_>) -> Result<EeUnitsQueued, &'static str> {
+    let mut queued = EeUnitsQueued::default();
+    for _ in 0..file.number()? {
+        let class = u16::try_from(file.number()?).map_err(|_| "invalid improvement class")?;
+        let timer = f32::from_bits(file.number()?);
+        let kinds: Option<_> = list(file)?.into_iter().map(EEImprovementKind::from_id).collect();
+        let kinds = kinds.ok_or("invalid improvement queue")?;
+        if queued.map.insert(ClassId::new(class), (timer, kinds)).is_some() {
+            return Err("duplicate queued improvement");
+        }
+    }
+    Ok(queued)
 }
 
 fn group(file: &mut NativeFields<'_>, known: &BTreeSet<SavedUnitId>) -> Result<NativeGroup, &'static str> {
@@ -185,14 +200,7 @@ impl NativePlayerState {
             *hotkey = group(&mut file, &members)?;
         }
         let civilization_file = file.text()?.to_vec();
-        let mut queued = EeUnitsQueued::default();
-        for _ in 0..file.number()? {
-            let id = file.number()?;
-            let timer = f32::from_bits(file.number()?);
-            if queued.map.insert(id, (timer, list(&mut file)?)).is_some() {
-                return Err("duplicate queued improvement");
-            }
-        }
+        let queued = improvements(&mut file)?;
         let sites = ids(&mut file)?;
         let mut herds = Vec::new();
         for _ in 0..file.number()? {
@@ -271,7 +279,7 @@ mod tests {
     #[test]
     fn civilization_install_keeps_pending_order_and_rejects_missing_inputs_before_writing() {
         use crate::{
-            ids::ClassId,
+            game_ids::EEImprovementKind::*,
             tech::civ::make_upgrade,
             world::{Player, UnitClassUpgrade},
         };
@@ -292,7 +300,9 @@ mod tests {
                 .push(CivAttribute { level: level as i32, ..Default::default() });
         }
         let mut queued = EeUnitsQueued::default();
-        queued.map.insert(0, (1.25, vec![9, 1, 9]));
+        queued
+            .map
+            .insert(ClassId::new(0), (1.25, vec![kImprovementHitPoints, kImprovementAttack, kImprovementHitPoints]));
         assert!(install_civilization(&mut world, id, &civ, &queued).is_err());
         world.tech_mut().civ_mut().add_category(&Default::default());
         install_civilization(&mut world, id, &civ, &queued).unwrap();
@@ -301,9 +311,11 @@ mod tests {
         assert_eq!(player.fields.queued, queued);
         let mut changed = civ.clone();
         changed.available_points = 5;
-        for (class, time, index) in [(1, 1., 1), (0, f32::NAN, 9), (0, -1., 9), (0, 1., 13), (0, 1., 16)] {
+        for (class, time, kind) in
+            [(1, 1., kImprovementAttack), (0, f32::NAN, kImprovementHitPoints), (0, -1., kImprovementHitPoints)]
+        {
             let mut invalid = queued.clone();
-            invalid.map.insert(class, (time, vec![index]));
+            invalid.map.insert(ClassId::new(class), (time, vec![kind]));
             assert!(install_civilization(&mut world, id, &changed, &invalid).is_err());
         }
         changed.deferred_upgrades.push(make_upgrade(0, 21));
@@ -311,6 +323,21 @@ mod tests {
         let player = world.player(id).unwrap();
         assert_eq!(player.civilization, civ);
         assert_eq!(player.fields.queued, queued);
+    }
+
+    #[test]
+    fn improvements_reject_numbers_that_name_no_class_or_kind() {
+        let read = |class: u32, kind: u32| {
+            let words = [1, class, 1.25f32.to_bits(), 1, kind];
+            let bytes: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+            improvements(&mut NativeFields(&bytes))
+        };
+        let queued = read(7, 9).unwrap();
+        assert_eq!(queued.map[&ClassId::new(7)], (1.25, vec![EEImprovementKind::kImprovementHitPoints]));
+        assert_eq!(read(0x1_0000, 9), Err("invalid improvement class"));
+        for kind in [13, 16, u32::MAX] {
+            assert_eq!(read(7, kind), Err("invalid improvement queue"));
+        }
     }
 
     #[test]

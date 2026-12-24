@@ -246,7 +246,7 @@
     },
     {
      "cpp": "mElevationAttackers",
-     "type": "int_list",
+     "type": "unit_category_list",
      "default": [
       "kUnitCategoryLand",
       "kUnitCategoryLandCitizen"
@@ -256,7 +256,7 @@
     },
     {
      "cpp": "mElevationLaunchers",
-     "type": "int_list",
+     "type": "unit_category_list",
      "default": [
       "kUnitCategoryProjectile",
       "kUnitCategoryBomb",
@@ -268,7 +268,7 @@
     },
     {
      "cpp": "mElevationTargets",
-     "type": "int_list",
+     "type": "unit_category_list",
      "default": [
       "kUnitCategoryLand",
       "kUnitCategoryBuilding",
@@ -701,15 +701,13 @@
     },
     {
      "cpp": "mOnlyCategory",
-     "type": "int",
-     "default": -1,
+     "type": "unit_category",
      "dump": "only_category",
      "doc": "apply only to classes of this unit category ..."
     },
     {
      "cpp": "mExceptCategory",
-     "type": "int",
-     "default": -1,
+     "type": "unit_category",
      "dump": "except_category",
      "doc": "... or to every class but this one"
     },
@@ -1694,18 +1692,18 @@
     "mEffects": [
      {
       "mAction": "kPowerResearchIfResearched",
-      "mIfTech": "kTechSimpleBowmanResearch",
-      "mTech": "kTechSimpleBowmanFlamingResearch"
+      "mIfTech": "tech.SIMPLE_BOWMAN_RESEARCH",
+      "mTech": "tech.SIMPLE_BOWMAN_FLAMING_RESEARCH"
      },
      {
       "mAction": "kPowerResearchIfResearched",
-      "mIfTech": "kTechCompositeBowUpgrade",
-      "mTech": "kTechCompositeBowFlamingUpgrade"
+      "mIfTech": "tech.COMPOSITE_BOW_UPGRADE",
+      "mTech": "tech.COMPOSITE_BOW_FLAMING_UPGRADE"
      },
      {
       "mAction": "kPowerResearchIfResearched",
-      "mIfTech": "kTechLongBowUpgrade",
-      "mTech": "kTechLongBowFlamingUpgrade"
+      "mIfTech": "tech.LONG_BOW_UPGRADE",
+      "mTech": "tech.LONG_BOW_FLAMING_UPGRADE"
      }
     ]
    },
@@ -1740,18 +1738,18 @@
     "mEffects": [
      {
       "mAction": "kPowerResearchIfResearched",
-      "mIfTech": "kTechShortSwordUpgrade",
-      "mTech": "kTechShortSwordUpgradeCrusaders"
+      "mIfTech": "tech.SHORTSWORD_UPGRADE",
+      "mTech": "tech.SHORTSWORD_UPGRADE_CRUSADERS"
      },
      {
       "mAction": "kPowerResearchIfResearched",
-      "mIfTech": "kTechLongSwordUpgrade",
-      "mTech": "kTechLongSwordUpgradeCrusaders"
+      "mIfTech": "tech.LONGSWORD_UPGRADE",
+      "mTech": "tech.LONGSWORD_UPGRADE_CRUSADERS"
      },
      {
       "mAction": "kPowerResearchIfResearched",
-      "mIfTech": "kTechKnightUpgrade",
-      "mTech": "kTechKnightUpgradeCrusaders"
+      "mIfTech": "tech.KNIGHT_UPGRADE",
+      "mTech": "tech.KNIGHT_UPGRADE_CRUSADERS"
      }
     ]
    },
@@ -1814,11 +1812,11 @@
     "mEffects": [
      {
       "mAction": "kPowerDisallowTech",
-      "mTech": "kTechSettlement"
+      "mTech": "tech.B_SETTLEMENT"
      },
      {
       "mAction": "kPowerAllowTech",
-      "mTech": "kTechTownCenter"
+      "mTech": "tech.B_TOWN_CENTER"
      }
     ]
    }
@@ -1880,13 +1878,13 @@
    }
   ]
  },
- "epoch_constants": [
-  "kTechEpochBronze",
-  "kTechEpochIndustrial",
-  "kTechEpochAtomicModern",
-  "kTechEpochNano",
-  "kTechEpochSpace"
- ],
+ "epoch_constants": {
+  "kTechEpochBronze": 3,
+  "kTechEpochIndustrial": 8,
+  "kTechEpochAtomicModern": 11,
+  "kTechEpochNano": 13,
+  "kTechEpochSpace": 14
+ },
  "documents": [
   "combat",
   "gameoptions",

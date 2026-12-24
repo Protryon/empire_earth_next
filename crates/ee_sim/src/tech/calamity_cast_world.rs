@@ -153,7 +153,7 @@ impl CastQueries for Cast<'_> {
                         Op::TileVisible => self.sees_all || tile.visibility(self.player_id) > 0,
                         Op::TileBlocked => tile.height() < 0.0,
                         Op::TerrainType => {
-                            out.value = tile.terrain_type();
+                            out.value = tile.terrain_type().raw();
                             true
                         }
                         _ => true,

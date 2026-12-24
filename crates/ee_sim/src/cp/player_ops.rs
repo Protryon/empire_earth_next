@@ -11,8 +11,14 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
+use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
+use ee_data::known;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -240,8 +246,8 @@ pub(super) fn damage_steps(category: Option<EEUnitCategory>, attacker: i32) -> D
 pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
     let bonus = if extra { player.computer().expect("computer player").fields.extra_resources as i32 } else { 0 };
     let caps = &mut player.saved.resource_caps;
-    for resource in [RESOURCE_GOLD, RESOURCE_IRON] {
-        caps[resource] = caps[resource].wrapping_add(bonus);
+    for resource in [ResourceType::GOLD, ResourceType::IRON] {
+        caps[resource.index()] = caps[resource.index()].wrapping_add(bonus);
     }
     player.computer_mut().expect("computer player").fields.is_started = true;
 }
@@ -325,7 +331,7 @@ impl CivilizationMap {
         let epoch = player
             .objects
             .technologies
-            .map_or(super::events::CP_TECH_NONE, |id| world.tech().tree_fields(id).current_epoch);
+            .map_or(TechnologyId::to_record(None), |id| world.tech().tree_fields(id).current_epoch);
         let (waterless, space) = map
             .map(|view| {
                 let map = view.as_map();
@@ -502,7 +508,8 @@ pub(super) fn next_idle_passenger(
 /// generation. A callback may have replaced the unit at this handle.
 pub(super) fn empty_load_goal(world: &crate::World, unit: UnitHandle, original: Option<crate::ids::UnitId>) -> bool {
     crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| {
-        u.goal_in(world).is_some_and(|g| g.0 == GOAL_LOAD_TRANSPORT) && (u.unit_id() != original || u.cargo_len() == 0)
+        u.goal_in(world).is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalLoadTransport))
+            && (u.unit_id() != original || u.cargo_len() == 0)
     })
 }
 
@@ -556,15 +563,7 @@ pub(crate) mod plce {
 }
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
-pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub(crate) const TERRAIN_CLIFF: i64 = 9;
-pub(crate) const TECH_NONE: i32 = 100000;
-pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
-pub(crate) const GOAL_UNLOAD_TRANSPORT: u8 = 8;
-pub(crate) const RESOURCE_FOOD: i32 = 2;
-pub(crate) const RESOURCE_GOLD: usize = 5;
-pub(crate) const RESOURCE_IRON: usize = 6;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
@@ -588,7 +587,7 @@ pub(crate) struct FavoriteClass {
     pub ammo_type: i32,
     pub medic: bool,
     pub transport: bool,
-    pub family: u32,
+    pub family: FamilyId,
     pub flies_over: bool,
     pub unit_type: u32,
 }
@@ -641,7 +640,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || c.medic
                 || k == AiKind::SPECIAL
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
         Domain::Sea | Domain::Space => {
             k == AiKind::HERO
@@ -651,7 +650,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || c.priest
                 || k == AiKind::SPECIAL
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
         Domain::Land => {
             k == AiKind::HERO
@@ -664,7 +663,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
                 || k == AiKind::ANTI_AIR
                 || k == AiKind::ARTILLERY
                 || c.transport
-                || c.family == FAMILY_MINES
+                || c.family == known::family::MINES
         }
     };
     if excluded {
@@ -733,7 +732,7 @@ pub(crate) fn stranded(
     version: (u32, u32),
     tile_x: i32,
     complex: bool,
-    terrain: Option<i64>,
+    terrain: Option<TerrainType>,
     unit_type: u32,
     domains: Domains,
     projectile: bool,
@@ -742,7 +741,7 @@ pub(crate) fn stranded(
     !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
         && tile_x != -10000
         && complex
-        && terrain == Some(TERRAIN_CLIFF)
+        && terrain == Some(TerrainType::CLIFF)
         && unit_type != PL_TYPE_PATH_POINT
         && !domains.has(Domains::AIR | Domains::SEA)
         && !projectile
@@ -773,17 +772,16 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_data::known;
 
     #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
         let mut player = crate::world::Player::new_computer();
         player.computer_mut().unwrap().fields.extra_resources = 5;
-        player.saved.resource_caps[RESOURCE_GOLD] = i32::MAX;
+        player.saved.resource_caps[ResourceType::GOLD.index()] = i32::MAX;
         start_player(&mut player, true);
         assert!(player.computer().unwrap().fields.is_started);
-        assert_eq!(player.saved.resource_caps[RESOURCE_GOLD], i32::MIN + 4);
-        assert_eq!(player.saved.resource_caps[RESOURCE_IRON], 5);
+        assert_eq!(player.saved.resource_caps[ResourceType::GOLD.index()], i32::MIN + 4);
+        assert_eq!(player.saved.resource_caps[ResourceType::IRON.index()], 5);
         assert_eq!(Tick::Begin.resume(&mut player, 7), Tick::Skip);
     }
 
@@ -1207,20 +1205,20 @@ mod tests {
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
         let old = (0, 282);
-        assert!(stranded(old, 3, true, Some(9), 1, Domains::NONE, false, || {
+        assert!(stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || {
             asked = true;
             false
         }));
         assert!(asked);
-        assert!(!stranded(old, -10000, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(9), 1, Domains::SEA, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(2), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, -10000, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::SEA, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::ROCK), 1, Domains::NONE, false, || unreachable!()));
     }
 
     /// A volcano that broke out on a cliff was killed by the load of its game.
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
-        assert!(!stranded((0, 283), 3, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded((0, 283), 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
     }
 
     #[test]

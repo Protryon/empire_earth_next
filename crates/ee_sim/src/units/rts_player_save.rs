@@ -507,6 +507,7 @@ fn save_player(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Step {
         ReadBool,
@@ -726,7 +727,7 @@ mod tests {
                         assert_eq!(plan, UnitPlan::ComplexStandIn);
                         u.rts.unit_id = 45;
                         u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                        u.complex.current_research = 12;
+                        u.complex.current_research = Some(TechnologyId::new(12));
                     } else {
                         assert!(matches!(plan, UnitPlan::Class(_)));
                     }
@@ -751,7 +752,7 @@ mod tests {
                     let record = world.units().get_by_handle(unit).unwrap();
                     assert_eq!(record.rts.unit_id, 45);
                     // The classless reset must precede this callback even on a short read.
-                    assert_eq!(record.complex.current_research, 100000);
+                    assert_eq!(record.complex.current_research, None);
                 }
             };
             self.log.push(Repair);

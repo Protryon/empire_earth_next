@@ -9,9 +9,8 @@ use crate::ui_runtime::window_events::{handle_event, WindowState};
 /// What changed in the lobby, on its form.
 pub(crate) fn update_lobby(update: LobbyUpdate, sim_world: &mut ee_sim::World) {
     use crate::lobby::lobby_form_ffi as lobby;
-    let _world = crate::gamecpp::WorldReadGuard::acquire();
     match update {
-        LobbyUpdate::Player { slot, field } => lobby::lobby_update_player(slot, field, sim_world),
+        LobbyUpdate::Player { seat, field } => lobby::lobby_update_player(seat, field, sim_world),
         LobbyUpdate::Options => lobby::lobby_update_game_options(sim_world),
         LobbyUpdate::Form => lobby::lobby_update_form(sim_world),
         LobbyUpdate::Client(session, notice) => crate::gamecpp::session_objs::client_notice(session, notice, sim_world),

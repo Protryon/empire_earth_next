@@ -103,6 +103,10 @@ pub struct GeColor {
     pub blue: f32,
 }
 
+impl GeColor {
+    pub const WHITE: GeColor = GeColor { red: 1.0, green: 1.0, blue: 1.0 };
+}
+
 /// `U2DPoint<float>` (x, y), declared as such in a records header.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

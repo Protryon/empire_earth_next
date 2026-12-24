@@ -1,8 +1,10 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
@@ -52,7 +54,7 @@ pub struct Mock {
     pub animation_random: ee_base::random::LcgRandom,
     pub animation_state: u32,
     pub animation_paused: bool,
-    pub terrain: i32,
+    pub terrain: TerrainType,
     pub animations: Vec<(u64, u32)>,
 
     pub trail: i32,
@@ -111,7 +113,7 @@ pub struct Mock {
     pub queue_reads: Vec<(u64, usize)>,
     pub first_goal: Option<GoalId>,
     pub goal_location: Option<[f32; 3]>,
-    pub goal_kind: u8,
+    pub goal_kind: Option<EEUnitGoalKind>,
     pub goal_handle: Option<GoalId>,
     pub goal_queries: Vec<Option<GoalId>>,
     pub linked_unit: u64,
@@ -266,8 +268,8 @@ impl Mock {
         self.goal_handle = goal;
         self
     }
-    pub fn with_goal_kind(mut self, kind: u8) -> Self {
-        self.goal_kind = kind;
+    pub fn with_goal_kind(mut self, kind: EEUnitGoalKind) -> Self {
+        self.goal_kind = Some(kind);
         self
     }
     pub fn with_complex(mut self, unit: Option<UnitHandle>) -> Self {
@@ -623,7 +625,7 @@ impl UcHost for Mock {
     }
 
     fn regenerate_power(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) {
-        self.building.power = Some((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)));
+        self.building.power = Some((class, unit));
     }
     fn advance_rot(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.ticks.push(TickCall::Rot(unit));
@@ -958,7 +960,7 @@ impl UcHost for Mock {
         self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
         self.goal_handle
     }
-    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         self.goal_queries.push(goal);
         self.goal_kind
     }

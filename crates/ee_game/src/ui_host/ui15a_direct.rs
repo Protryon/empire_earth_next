@@ -17,7 +17,7 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{CalamityId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityId, LobbySeat, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -225,7 +225,7 @@ pub(crate) fn preview_wall_rust(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
         &corners,
-        i64::from(technology.raw()),
+        technology,
         world_player,
         0.0,
         sim_world,
@@ -293,7 +293,7 @@ pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::Wor
     loaded
 }
 
-/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
+/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(MSG_CLIENT_CONNECTION_REQUEST, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let m = server_direct::connection_request(false, shim_bytes(name));
     es_direct::send_local(m);
@@ -302,7 +302,7 @@ pub(crate) fn send_connection_request(name: EeScreensShimText) {
 /// `NEProtocol::SendSingle(EEShimString(host), port, payload.ptr, payload.len)`, on protocol 0. (A datagram: whether
 /// it went is not reported.)
 pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) {
-    if let Some(protocol) = ee_net::net::protocol::current() {
+    if let Some(protocol) = crate::ui_runtime::ui_objects::network() {
         let _ = protocol.plugin().send_single(until_nul(host.bytes()), port as u16, payload.bytes());
     }
 }
@@ -312,7 +312,7 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(r::current_player_in(sim_world), sim_world).slot;
     let (host, slot) = (Some(NetSlot::Host), NetSlot::from_wire(slot));
-    crate::gamecpp::world::move_to_slot(owner, host, slot, 1, &server_direct::local_address(), sim_world);
+    crate::gamecpp::world::move_to_slot(owner, host, slot, 1, &server_direct::local_address(owner), sim_world);
 }
 
 /// The unit shown in the command panel.
@@ -463,7 +463,7 @@ pub(crate) fn move_technology(
     crate::gamecpp::editor_actions_host::sea_new(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
 }
 
-pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
+pub(crate) fn sh_tree_mark_player(tree: ee_sim::ids::TechTreeId, sim_world: &ee_sim::World) {
     // SetPlayer records the owner's ID in the tree, including on reset and copy.
     let pid = crate::tech_tree::objects::with_tree(tree, |t| t.player_index, sim_world);
     let Some(player) = usize::try_from(pid).ok().and_then(ee_sim::ids::PlayerId::from_index) else { return };
@@ -538,7 +538,7 @@ pub(crate) fn improvement_name(
         },
         sim_world,
     )?;
-    ee_sim::units::improve::class_improvement_name(&fields, attr as i32)
+    ee_sim::units::improve::class_improvement_name(&fields, attr)
 }
 
 pub(crate) fn improvement_gain(
@@ -559,7 +559,7 @@ pub(crate) fn improvement_gain(
                 &up.fields,
                 up.levels(),
                 level,
-                attr as i32,
+                attr,
             ))
         },
         sim_world,
@@ -888,7 +888,7 @@ pub(crate) fn mf_info_has_button(call: &FormCallHead, sim_world: &ee_sim::World)
 
 /// Recheck the player's upgrade after any intervening UI action.
 pub(crate) fn mf_info_portrait_id(call: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    dialog_portrait(call, sim_world).map_or(-1, |button| crate::ui_runtime::uit_direct::mg_object_id(button.raw()))
+    dialog_portrait(call, sim_world).map_or(-1, |button| crate::ui_runtime::uit_direct::mg_object_id(Some(button)))
 }
 
 pub(crate) fn mf_info_load_sound(call: &FormCallHead) -> Option<SampleId> {
@@ -966,7 +966,7 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
         let player = ee_sim::world::WorldView::from_world(world)
             .and_then(|view| view.current_player())
             .expect("live current player")
-            .handle();
+            .key();
         i64::from(ee_sim::cp::player_game::production_limit(world, player))
     }
 }
@@ -1069,7 +1069,9 @@ pub(crate) fn md_point_xy(
 pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let pl = r::current_player_in(sim_world);
     let player = r::player_rts(pl, sim_world);
-    player.sees_all || crate::gamecpp::map::tile_visibility(call.o.tile, player.player_id as usize, sim_world) > 1
+    player.sees_all
+        || PlayerId::from_index(player.player_id as usize)
+            .is_some_and(|id| crate::gamecpp::map::tile_visibility(call.o.tile, id, sim_world) > 1)
 }
 
 /// Whether the unit converts the picked one, and whether that is in its range when it was asked.
@@ -1368,8 +1370,9 @@ pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKe
     use crate::gamecpp::db_text;
     use crate::ui_runtime::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     use ee_base::fs::GameFile;
+    let mut text = db_text::DbText::new();
     database::load(
-        db_text::find_in_data_path,
+        |name, sim_world| text.find_in_data_path(name, sim_world),
         |table, file, sim_world| match table {
             database::Table::Hud => {
                 match database::hud_layout(GameFile::of_memory(file), EE_SCREENS_UMC_FORM_MAIN_GAME) {
@@ -1399,13 +1402,8 @@ pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
 }
 
 /// `gWorld.GetLobbyOptions().players[slot] = EEGameOptionsPlayer()`.
-pub(crate) fn lobby_player_reset(slot: u32, sim_world: &mut ee_sim::World) {
-    if let Some(slot) = sim_world.lobby_options.players.get_mut(slot as usize) {
-        *slot = ee_sim::app::options::GameOptionsPlayer {
-            fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields::open(),
-            ..Default::default()
-        };
-    }
+pub(crate) fn lobby_player_reset(seat: LobbySeat, sim_world: &mut ee_sim::World) {
+    *sim_world.lobby_options.seat_mut(seat) = Default::default();
 }
 
 /// Only the HUD and editor have world records.
@@ -1589,7 +1587,7 @@ pub(crate) fn stats_server_of(report: EeScreensShimText) -> Option<crate::menu::
 
 /// The network adapters' names; none without a protocol.
 pub(crate) fn tt_adapters(out: EeScreensShimOut) {
-    let Some(protocol) = ee_net::net::protocol::current() else { return };
+    let Some(protocol) = crate::ui_runtime::ui_objects::network() else { return };
     let mut names = Vec::new();
     for adapter in protocol.plugin().enumerate_network_adapters() {
         crate::campaign::list_push(&mut names, &adapter);
@@ -1616,8 +1614,6 @@ pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::Wor
 
 /// The technologies the unit's class researches.
 pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<TechnologyId>, sim_world: &ee_sim::World) {
-    let technologies = |class: &ee_sim::world::UnitClass| {
-        class.research_technologies().iter().copied().map(TechnologyId::new).collect()
-    };
+    let technologies = |class: &ee_sim::world::UnitClass| class.research_technologies().to_vec();
     *out = r::try_with_unit_class(unit, technologies, sim_world).unwrap_or_default();
 }

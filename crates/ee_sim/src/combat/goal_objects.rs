@@ -1,7 +1,9 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
+use crate::ids::FamilyId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
-use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitTriggerID};
+use crate::unit_ids::EEUnitGoalKind;
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitTriggerID};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalContext, GoalHost as UnitGoalHost, OpHost};
@@ -40,8 +42,8 @@ impl Attacker {
 /// separate until the final little-endian capture record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GoalCapture {
-    Destination { kind: u8, grouped: bool, point: [u32; 3], tile: [i32; 2] },
-    Suits { kind: u8, result: bool, point: [u32; 3] },
+    Destination { kind: EEUnitGoalKind, grouped: bool, point: [u32; 3], tile: [i32; 2] },
+    Suits { kind: EEUnitGoalKind, result: bool, point: [u32; 3] },
     HealWork { elapsed: u32 },
 }
 
@@ -51,10 +53,10 @@ impl GoalCapture {
 
         let words = match self {
             Self::Destination { kind, grouped, point: [x, y, z], tile: [tx, ty] } => {
-                [1, u32::from(kind), unit, target, u32::from(grouped), x, y, z, tx as u32, ty as u32]
+                [1, kind as u32, unit, target, u32::from(grouped), x, y, z, tx as u32, ty as u32]
             }
             Self::Suits { kind, result, point: [x, y, z] } => {
-                [2, u32::from(kind), unit, target, u32::from(result), x, y, z, 0, 0]
+                [2, kind as u32, unit, target, u32::from(result), x, y, z, 0, 0]
             }
             Self::HealWork { elapsed } => {
                 let words = [super::cg_query::ShotRecord::HealWork as u32, unit, target, hp as u32, elapsed];
@@ -75,8 +77,8 @@ pub enum AttackActivity {
 }
 
 impl AttackActivity {
-    pub(crate) fn counts(self, family: u32) -> bool {
-        self == Self::Restore { live: false } || family != EEUnitFamily::kUnitFamilyAnimal as u32
+    pub(crate) fn counts(self, family: FamilyId) -> bool {
+        self == Self::Restore { live: false } || family != ee_data::known::family::ANIMAL
     }
 
     pub(crate) fn apply(self, world: &mut crate::World, actor: Option<UnitHandle>, target: Option<UnitHandle>) {
@@ -85,7 +87,8 @@ impl AttackActivity {
             .units()
             .get_by_handle(target)
             .and_then(|u| world.class(u.unit.unit_class?))
-            .map_or(0, |c| c.fields.family);
+            .map(|c| c.fields.family)
+            .unwrap_or_default();
         if !self.counts(family) {
             return;
         }
@@ -434,7 +437,7 @@ impl GoalRecord<'_> {
         ammo < 0
             || victim.and_then(|u| u.class_in(w)).is_some_and(|class| {
                 let fields = &class.unit_class().fields;
-                !fields.is_flare && w.unit_classes().damage_factor(fields.family as i32, ammo) > 0.
+                !fields.is_flare && w.unit_classes().damage_factor(fields.family, ammo) > 0.
             })
     }
 
@@ -594,12 +597,7 @@ impl GoalMutation for GroundReservation {
         let capture = GoalRecord::in_world(world, goal).observe(
             unit,
             None,
-            GoalCapture::Destination {
-                kind: super::goal_dispatch::GOAL_ATTACK_GROUND,
-                grouped,
-                point: out,
-                tile: [0, 0],
-            },
+            GoalCapture::Destination { kind: EEUnitGoalKind::kGoalAttackGround, grouped, point: out, tile: [0, 0] },
         );
         (out, capture)
     }

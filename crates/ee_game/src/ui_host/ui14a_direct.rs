@@ -7,6 +7,7 @@
 
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityId, ClassId, PlayerHandle, PlayerId, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle, UnitHandleKey,
     UnitId,
@@ -15,6 +16,7 @@ use ee_sim::ids::{
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
 use ee_sim::message_ids::EEMessageID as M;
+use ee_sim::units::player::ImprovementOrder;
 use ee_sim::units::uc_is;
 
 use crate::editor::es_direct;
@@ -247,35 +249,34 @@ pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
 
-pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) {
-    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(player.raw().into())]);
+pub(crate) fn uh_send_place(unit_type: ClassId, x: f32, y: f32, player: PlayerId) {
+    send(M::kMessageHackANewUnit, &[V::integer(unit_type.raw().into()), point(x, y), V::integer(player.raw().into())]);
 }
-pub(crate) fn uh_send_load(unit_type: i32) {
-    send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
+pub(crate) fn uh_send_load(unit_type: ClassId) {
+    send(M::kMessageLoadUnitData, &[V::integer(unit_type.raw().into()), V::integer(1)]);
 }
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
-/// `unit->mUnitClass->GetUnitType()` (a `long`).
-pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    class_read(unit, |class| class.unit_type, sim_world) as i32 as i64
+/// The unit's type.
+pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<ClassId> {
+    ClassId::from_record(class_read(unit, |class| class.unit_type, sim_world) as i32)
 }
 /// The class of a unit type in the table.
-fn class_at(unit_type: i64, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    r::with_class_at_in(sim_world, unit_type as i32 as usize, |class| class.handle())
+fn class_at(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
+    r::with_class_at_in(sim_world, unit_type.index(), |class| class.handle())
 }
-pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn up_class_exists(unit_type: ClassId, sim_world: &ee_sim::World) -> bool {
     class_at(unit_type, sim_world).is_some()
 }
 /// `gUnitClassTable[unit_type]->GetTechnology()`, or the current player's technology of the unit that this one
 /// replaces.
-pub(crate) fn up_class_technology(unit_type: i64, sim_world: &ee_sim::World) -> Option<TechnologyId> {
+pub(crate) fn up_class_technology(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<TechnologyId> {
     let player = sim_world.player_by_handle(crate::gamecpp::map::local(sim_world));
-    let technology = crate::gamecpp::records::with_class(
+    crate::gamecpp::records::with_class(
         class_at(unit_type, sim_world),
         |rec| sim_world.technology_of(player, rec),
         sim_world,
-    );
-    TechnologyId::from_record(technology)
+    )
 }
 
 // ---- the status box's (EEUIFMGStatusBox.cpp)
@@ -380,8 +381,8 @@ pub(crate) fn ib_class_air_base(unit: UnitHandle, sim_world: &ee_sim::World) -> 
 pub(crate) fn ib_class_paratrooper_bomber(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     class_read(unit, |class| class.is_paratrooper_bomber, sim_world)
 }
-pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    class_read(unit, |class| class.family, sim_world) as i64
+pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> FamilyId {
+    class_read(unit, |class| class.family, sim_world)
 }
 
 // ---- the mini map's and the events' sends
@@ -484,18 +485,18 @@ pub(crate) fn sb_count_queued(
     sim_world: &ee_sim::World,
 ) -> i64 {
     let player = r::owner_of(unit_of(call.o.complex, sim_world), sim_world);
-    i64::from(player_economy(player, |e| e.queued(unit_type.raw().into(), improvement as i32), sim_world))
+    i64::from(player_economy(player, |e| e.queued(ImprovementOrder { unit_type, kind: improvement }), sim_world))
 }
 
 // ---- the button objects (`EEButtonObject`: a view of gamecpp db_media.rs `EeGameButton`)
 
-/// `EEButtonObject::Get(index)` (NULL past the table).
-fn button_at(index: u32) -> usize {
-    crate::gamecpp::database::data().button_handle(index as usize)
+/// `EEButtonObject::Get(index)`.
+fn button_at(index: u32) -> Option<ee_sim::ids::ButtonHandle> {
+    ee_sim::ids::ButtonHandle::from_index(&crate::gamecpp::database::data(), i32::try_from(index).ok()?)
 }
 use crate::ui_runtime::uit_direct::button_fields;
 pub(crate) fn mg_button_exists(index: u32) -> bool {
-    button_at(index) != 0
+    button_at(index).is_some()
 }
 /// The button's place on the panel (0 without the button).
 pub(crate) fn mg_button_position(index: u32) -> i64 {
@@ -512,8 +513,8 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
     let object = match target {
         CommandTarget::Command(command) => button_at(command.button()),
         CommandTarget::Research(research) => {
-            let node = tt::get(current_tree(sim_world), research.technology.raw(), sim_world)?;
-            tt::button(node, sim_world) as usize
+            let node = tt::get(current_tree(sim_world), research.technology, sim_world)?;
+            tt::button(node, sim_world)
         }
     };
     button_fields(object).map(|button| button.id)
@@ -774,8 +775,15 @@ fn class_read<R>(
 ) -> R {
     r::try_with_unit_class_in(unit, |class| read(&class.fields), sim_world).expect("live unit class")
 }
-fn upgrade_owner(unit: UnitHandle, sim_world: &ee_sim::World) -> (Option<PlayerHandle>, u32) {
-    (r::owner_of(unit, sim_world), class_read(unit, |class| class.unit_type, sim_world))
+/// The unit's owner and the order for one more level of its type's improvement.
+fn improvement_order(
+    unit: UnitHandle,
+    kind: EEImprovementKind,
+    sim_world: &ee_sim::World,
+) -> (Option<PlayerHandle>, ImprovementOrder) {
+    let unit_type = up_unit_type(unit, sim_world).expect("a unit's type is a row of the table");
+    let order = ImprovementOrder { unit_type, kind };
+    (r::owner_of(unit, sim_world), order)
 }
 pub(crate) fn can_buy_improvement(
     unit: UnitHandle,
@@ -783,16 +791,16 @@ pub(crate) fn can_buy_improvement(
     reason: &mut ByteText,
     sim_world: &ee_sim::World,
 ) -> bool {
-    let (player, ty) = upgrade_owner(unit, sim_world);
-    player_economy(player, |e| e.can_buy(ty, attribute as i32, Some(reason), sim_world), sim_world)
+    let (player, order) = improvement_order(unit, attribute, sim_world);
+    player_economy(player, |e| e.can_buy(order, Some(reason), sim_world), sim_world)
 }
 pub(crate) fn improvement_maxed(unit: UnitHandle, attribute: EEImprovementKind, sim_world: &ee_sim::World) -> bool {
-    let (player, ty) = upgrade_owner(unit, sim_world);
-    player_economy(player, |e| e.maxed(ty, attribute as i32, sim_world), sim_world)
+    let (player, order) = improvement_order(unit, attribute, sim_world);
+    player_economy(player, |e| e.maxed(order, sim_world), sim_world)
 }
 pub(crate) fn improvement_level(unit: UnitHandle, attribute: EEImprovementKind, sim_world: &ee_sim::World) -> i32 {
-    let (player, ty) = upgrade_owner(unit, sim_world);
-    player_economy(player, |e| e.level(ty, attribute as i32), sim_world) as i32
+    let (player, order) = improvement_order(unit, attribute, sim_world);
+    player_economy(player, |e| e.level(order), sim_world) as i32
 }
 
 // ---- the command buttons' production and calamity reads
@@ -805,7 +813,7 @@ fn can_produce(
     sim_world: &mut ee_sim::World,
 ) -> bool {
     let Some(player) = r::current_player_in(sim_world) else { return false };
-    ee_sim::units::player_kind::can_produce(owner, player, (technology.raw(), class, count), true, 3, reason, sim_world)
+    ee_sim::units::player_kind::can_produce(owner, player, (Some(technology), class, count), true, 3, reason, sim_world)
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -857,7 +865,8 @@ pub(crate) fn mf_calamity_target_kind(
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = r::current_player_in(sim_world);
-    i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource as i32, buy))
+    let resource = ee_sim::game_ids::ResourceType::STOCKED[resource.index()];
+    i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource, buy))
 }
 
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)
@@ -865,7 +874,7 @@ pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: boo
 use crate::tech_tree::objects as tt;
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()`.
-fn current_tree(sim_world: &ee_sim::World) -> usize {
+fn current_tree(sim_world: &ee_sim::World) -> Option<ee_sim::ids::TechTreeId> {
     tt::player_tree(r::current_player_in(sim_world), sim_world)
 }
 pub(crate) fn mg_node_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
@@ -878,7 +887,7 @@ pub(crate) fn current_node(
 ) -> Option<ee_sim::ids::TechNodeId> {
     (|world: &ee_sim::World| {
         let player = ee_sim::world::WorldView::from_world(world)?.current_player_in(world)?;
-        world.tech().tree_get(player.player().objects.technologies?, technology.raw())
+        world.tech().tree_get(player.player().objects.technologies?, technology)
     })(sim_world)
 }
 pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: TechnologyId, sim_world: &ee_sim::World) {
@@ -889,8 +898,12 @@ pub(crate) fn sbt_node_contains(node: TechNodeId, unit: i64, sim_world: &ee_sim:
     sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit as i32)
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
-fn tree_node(tree: usize, technology: i64, sim_world: &ee_sim::World) -> ee_sim::ids::TechNodeId {
-    tt::get(tree, technology as i32, sim_world).expect("the tree's tech node")
+fn tree_node(
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> ee_sim::ids::TechNodeId {
+    tt::get(tree, technology, sim_world).expect("the tree's tech node")
 }
 /// `mBuildGate.mWallType = the node's first unit class`.
 pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead, sim_world: &ee_sim::World) {
@@ -900,14 +913,18 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead, sim_world: &ee_sim
         gate.set(|g| g.wall_type = wall_type);
     }
 }
-pub(crate) fn sh_tree_depends(tree: usize, technology: i64, on: i64, sim_world: &ee_sim::World) -> i64 {
-    let tree = tt::live_tree(tree);
-    i64::from(tt::tree_depends(tree, (technology as i32, on as i32), sim_world))
+pub(crate) fn sh_tree_depends(
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
+    on: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> bool {
+    tt::tree_depends(tree, (technology, on), sim_world)
 }
 pub(crate) fn sh_tree_set_obsoleted(
     owner: &crate::sim_world::WorldCell,
-    tree: usize,
-    technology: i64,
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
     obsoleted: bool,
     sim_world: &mut ee_sim::World,
 ) {
@@ -919,11 +936,19 @@ pub(crate) fn sh_tree_set_obsoleted(
     );
 }
 /// `tree->Get(technology)->mEpoch <= tree->mCurrentEpoch`.
-pub(crate) fn sh_tree_epoch_reached(tree: usize, technology: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn sh_tree_epoch_reached(
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> bool {
     tt::nf(tree_node(tree, technology, sim_world), sim_world).epoch as i64 <= tt::current_epoch(tree, sim_world)
 }
-pub(crate) fn sh_tree_obsoleted(tree: usize, technology: i64, sim_world: &ee_sim::World) -> i64 {
-    tt::nf(tree_node(tree, technology, sim_world), sim_world).scen_editor_obsoleted as i64
+pub(crate) fn sh_tree_obsoleted(
+    tree: ee_sim::ids::TechTreeId,
+    technology: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> bool {
+    tt::nf(tree_node(tree, technology, sim_world), sim_world).scen_editor_obsoleted
 }
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::World) {
     let id = (|world: &ee_sim::World| {
@@ -999,7 +1024,7 @@ pub(crate) fn mg_queue_key(unit: UnitHandle, index: u32, sim_world: &ee_sim::Wor
         sim_world,
     );
     let class = r::class_of(target, sim_world);
-    TechnologyId::from_record(crate::gamecpp::records::with_class(class, |rec| rec.fields.technology, sim_world))
+    crate::gamecpp::records::with_class(class, |rec| rec.fields.technology, sim_world)
 }
 pub(crate) fn mg_remove_cloak(unit: UnitHandle, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {

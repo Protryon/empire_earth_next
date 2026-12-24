@@ -9,8 +9,10 @@
 //! Determinism: the game only looks entries up by id. The walks (`clear_player`, the checksums, the checks) are in
 //! key order and what they return does not depend on it.
 
+use crate::ids::FamilyId;
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::world::unit::{Unit, Units};
@@ -38,7 +40,7 @@ pub struct EeUnitRecord {
     /// `EEComplexUnit::mIsBuilt`
     pub built: bool,
     /// `EEComplexUnit::mGoalState->mKind`, -1 for none
-    pub goal_kind: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
     /// `EEUnit::mHitPoints`
     pub hit_points: i64,
     /// `RTSUnit::mTileX`, `tile_y`
@@ -61,15 +63,14 @@ pub struct EeUnitRecord {
     /// `mCommand ? mCommand->mType : 0` (an `unsigned long`)
     pub command: EEUnitActionID,
     /// the class's `family` (an `unsigned long`; 0: no class)
-    pub family: i64,
+    pub family: FamilyId,
     /// the class's `set_roles`
     pub set_roles: Option<ee_data::unit_roles::Roles>,
 }
 
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
-        let category = self.category.map_or(u32::MAX, |c| c as u32);
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, category)
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, self.category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
@@ -83,7 +84,7 @@ impl EeUnitRecord {
             tile_x: unit.rts.tile_x.into(),
             tile_y: unit.rts.tile_y.into(),
             unit_type: -1,
-            goal_kind: -1,
+            goal_kind: None,
             ..Self::default()
         };
         if kind >= EE_OBJECT_UNIT {
@@ -98,7 +99,7 @@ impl EeUnitRecord {
                 r.domains = c.domains;
                 r.land_building = c.is_land_building_class;
                 r.can_attack_ground = c.can_attack_ground;
-                r.family = c.family.into();
+                r.family = c.family;
                 r.set_roles = c.set_roles;
             }
         }
@@ -108,7 +109,7 @@ impl EeUnitRecord {
             r.commandable = p.is_commandable;
             r.formation_slot = p.formation_slot.into();
             if let Some(goal) = p.goal_state {
-                r.goal_kind = world.goals().kind_id(goal).0.into();
+                r.goal_kind = world.goals().kind(goal);
             }
             r.command = crate::units::script::command_kind(world, p.command);
         }
@@ -362,12 +363,12 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     class.fields.domains = r.domains;
     class.fields.is_land_building_class = r.land_building;
     class.fields.can_attack_ground = r.can_attack_ground;
-    class.fields.family = r.family as _;
+    class.fields.family = r.family;
     let id = crate::ids::ClassId::new(world.unit_classes().len() as u16);
     world.unit_classes_mut().insert(id, class);
     let command =
         (r.command != EEUnitActionID::kActionInvalid).then(|| crate::units::script::fixture_command(world, r.command));
-    let goal = (r.goal_kind > 0).then(|| crate::units::goal_obj::goal_new_in(world, r.goal_kind as u8, false, 0));
+    let goal = r.goal_kind.map(|kind| crate::units::goal_obj::goal_new_in(world, kind, false, 0));
     let u = world.units_mut().get_mut(unit).unwrap();
     u.rts.unit_id = r.id;
     u.rts.object_kind.value = r.object_kind;
@@ -463,7 +464,7 @@ mod tests {
             built: true,
             commandable: true,
             complex: true,
-            goal_kind: 6,
+            goal_kind: Some(EEUnitGoalKind::kGoalGather),
             hit_points: 40,
             tile_x: 3,
             tile_y: 4,
@@ -474,7 +475,7 @@ mod tests {
             formation_slot: 8,
             resource_amount: 12,
             command: EEUnitActionID::kActionIdle,
-            family: 7,
+            family: FamilyId::new(7),
             ..complex(7)
         };
         let object = stage(&mut w, staged);
@@ -488,7 +489,7 @@ mod tests {
         let plain = w.unit_record(7).unwrap();
         assert_eq!(
             (plain.built, plain.goal_kind, plain.command, plain.unit_type),
-            (false, -1, EEUnitActionID::kActionInvalid, 42)
+            (false, None, EEUnitActionID::kActionInvalid, 42)
         );
         w.units_mut().get_mut(unit).unwrap().rts.object_kind.value = EE_OBJECT_UNIT - 1;
         let object = w.unit_record(7).unwrap();

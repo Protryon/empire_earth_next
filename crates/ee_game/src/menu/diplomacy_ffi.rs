@@ -72,7 +72,7 @@ impl DiplomacyHost for Form {
         // SAFETY: a player of the world (the fill found it)
         let r = crate::hud::hud_views::diplomacy_player(
             player,
-            || crate::editor::es_direct::player_is_human(player.raw().into(), sim_world),
+            || crate::editor::es_direct::player_is_human(player, sim_world),
             sim_world,
         );
         if let Some(g) = begun {
@@ -81,10 +81,10 @@ impl DiplomacyHost for Form {
         r
     }
     fn player_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8> {
-        game_view::player_name(&mut Ffi, player.raw().into(), world)
+        game_view::player_name(&mut Ffi, player, world)
     }
     fn civilization_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8> {
-        game_view::civilization_name(&mut Ffi, player.raw().into(), world)
+        game_view::civilization_name(&mut Ffi, player, world)
     }
     fn set_label(&mut self, control: Control, text: &[u8]) {
         with_model(|m| m.set_label(control.number(), text));

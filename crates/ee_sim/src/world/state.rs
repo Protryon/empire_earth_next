@@ -48,6 +48,7 @@ use crate::ids::{
 };
 use crate::scenario::store::ScenarioStore;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
@@ -747,11 +748,6 @@ impl World {
         }
     }
 
-    /// Returns the transitional `u64` handle for player slot `id` (`0` if neither owned nor staged).
-    pub fn player_handle(&self, id: PlayerId) -> u64 {
-        PlayerHandle::opt_u64(self.player_key(id))
-    }
-
     /// The handle of the player in slot `id`, or of the one staged for it.
     pub fn player_key(&self, id: PlayerId) -> Option<PlayerHandle> {
         let idx = id.index();
@@ -845,7 +841,7 @@ impl World {
             .ok()
             .and_then(|id| self.class(ClassId::new(id)))
             .map_or(EEUnitCategory::default(), |c| c.fields.category);
-        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category as u32)
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, Some(category))
     }
 
     /// Looks up a unit class by [`ClassId`].
@@ -986,8 +982,8 @@ impl World {
     }
 
     /// Returns the kind tag of a live goal, if present.
-    pub fn goal_kind(&self, id: GoalId) -> Option<u8> {
-        self.goals.get(id).map(|goal| goal.kind)
+    pub fn goal_kind(&self, id: GoalId) -> Option<EEUnitGoalKind> {
+        self.goals.kind(id)
     }
 
     /// Returns the monotonic `sGoalCounter` value.
@@ -1389,8 +1385,8 @@ mod tests {
     #[test]
     fn world_owns_goals_groups_and_patrol_groups() {
         let mut w = World::new();
-        let gid = w.goals_mut().alloc(4, true, 123);
-        assert_eq!(w.goal_kind(gid), Some(4));
+        let gid = w.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, true, 123);
+        assert_eq!(w.goal_kind(gid), Some(crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair));
         assert_eq!(w.goal_counter(), 1);
 
         let group_id = w.groups_mut().alloc(crate::world::Group {

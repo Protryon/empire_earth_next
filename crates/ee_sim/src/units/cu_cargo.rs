@@ -9,16 +9,18 @@
 
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
+use crate::ids::TechnologyId;
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use crate::units::cu_body::{CuHost, ProductionNotice};
+#[cfg(test)]
+use crate::units::cu_records::production_entry;
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
+use crate::world::unit_fields::EeUnitsProductionEntry;
 use ee_data::mod_events::SimEvent;
 
-/// `kTechNone`, the unit types, categories and actions the bodies test
-const TECH_NONE: i64 = 100000;
 const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 #[cfg(test)]
@@ -291,7 +293,7 @@ struct QueueTail {
 }
 
 enum Tail {
-    Technology(i64),
+    Technology(TechnologyId),
     Empty(Option<ProductionNotice>),
 }
 
@@ -299,7 +301,7 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
     type Value = Tail;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Tail {
         match crate::units::rec::unit_in(world, unit).and_then(|u| u.complex.build_queue.last()) {
-            Some(entry) => Tail::Technology(i64::from(entry.technology)),
+            Some(entry) => Tail::Technology(entry.technology),
             None => Tail::Empty((self.changed && !world.shared.shutting_down()).then(ProductionNotice::new)),
         }
     }
@@ -315,7 +317,7 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
                     .then(ProductionNotice::new),
             )
         } else {
-            Tail::Technology(Query::BackTech.recorded(peer, read))
+            Tail::Technology(TechnologyId::new(long(Query::BackTech.recorded(peer, read))))
         }
     }
 }
@@ -346,7 +348,7 @@ impl Jit {
         match (QueueTail { changed: self.changed }).resolve(step.world, step.handle) {
             Tail::Empty(notice) => ControlFlow::Break(notice),
             Tail::Technology(id) => {
-                let node = queued_node(step.world, step.handle, id as i32);
+                let node = queued_node(step.world, step.handle, id);
                 if node.is_some() {
                     self.changed |= Refund::Jit.release_in(&mut step, node);
                 }
@@ -407,30 +409,34 @@ impl UnitStep<'_> {
         Some(current)
     }
 
-    fn cancel_order(&mut self, technology: i64) -> Option<TechNodeId> {
-        let node = queued_node(self.world, self.handle, technology as i32);
+    fn cancel_order(&mut self, technology: TechnologyId) -> Option<TechNodeId> {
+        let node = queued_node(self.world, self.handle, technology);
         Refund::Cancel.release_in(self, node);
         node
     }
 
-    fn production_orders(&mut self) -> Option<&mut Vec<crate::world::unit_fields::EeUnitsProductionEntry>> {
+    fn production_orders(&mut self) -> Option<&mut Vec<EeUnitsProductionEntry>> {
         Some(&mut self.world.units_mut().get_mut(self.key?)?.complex.build_queue)
     }
 
     /// The refund can replace the queue. Remove just this entry before
     /// returning to the host and resolve the next one after the callback.
-    fn take_order(&mut self) -> Option<(i64, i64)> {
+    fn take_order(&mut self) -> Option<TechnologyId> {
         let queue = self.production_orders()?;
         if queue.is_empty() {
             return None;
         }
-        let order = queue.remove(0);
-        Some((i64::from(order.technology), i64::from(order.flag)))
+        Some(queue.remove(0).technology)
     }
 
     /// Drain the unchanged prefix and its first match. The host must
     /// refund that one match before inspecting the remaining queue.
-    fn remove_until(&mut self, technology: i32, keep_next: bool, kept: &mut Vec<(i64, i64)>) -> Option<i64> {
+    fn remove_until(
+        &mut self,
+        technology: TechnologyId,
+        keep_next: bool,
+        kept: &mut Vec<EeUnitsProductionEntry>,
+    ) -> Option<TechnologyId> {
         let queue = self.production_orders()?;
         let count = if keep_next {
             queue
@@ -440,27 +446,27 @@ impl UnitStep<'_> {
         } else {
             queue.len()
         };
-        kept.extend(queue.drain(..count).map(|entry| (i64::from(entry.technology), i64::from(entry.flag))));
+        kept.extend(queue.drain(..count));
         if queue.is_empty() {
             return None;
         }
-        Some(i64::from(queue.remove(0).technology))
+        Some(queue.remove(0).technology)
     }
 
-    fn restore_orders(&mut self, kept: Vec<(i64, i64)>) {
+    fn restore_orders(&mut self, kept: Vec<EeUnitsProductionEntry>) {
         let Some(queue) = self.production_orders() else { return };
-        queue.clear();
-        queue.extend(kept.into_iter().map(|(id, flag)| super::cu_records::production_entry(id, flag)));
+        *queue = kept;
     }
 
-    pub(super) fn replace_orders(mut self, technology: i32, new: i32) {
+    pub(super) fn replace_orders(mut self, technology: TechnologyId, new: Option<TechnologyId>) {
         let Some(queue) = self.production_orders() else { return };
         for i in (0..queue.len()).rev() {
             if queue[i].technology == technology {
-                if i64::from(new) == TECH_NONE {
-                    queue.remove(i);
-                } else {
-                    queue[i].technology = new;
+                match new {
+                    Some(new) => queue[i].technology = new,
+                    None => {
+                        queue.remove(i);
+                    }
                 }
             }
         }
@@ -472,7 +478,7 @@ impl UnitStep<'_> {
 enum Cancellation {
     Queued,
     Current,
-    Matching { technology: i32, all: bool, refunded: bool, kept: Vec<(i64, i64)> },
+    Matching { technology: TechnologyId, all: bool, refunded: bool, kept: Vec<EeUnitsProductionEntry> },
 }
 
 #[derive(Debug, PartialEq)]
@@ -483,42 +489,45 @@ enum RefundTarget {
 
 trait CancellationQueue {
     fn cancel_front(&mut self) -> Option<Option<TechNodeId>>;
-    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>)
-        -> Option<Option<TechNodeId>>;
-    fn restore(&mut self, kept: Vec<(i64, i64)>);
-    fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>>;
+    fn cancel_match(
+        &mut self,
+        technology: TechnologyId,
+        search: bool,
+        kept: &mut Vec<EeUnitsProductionEntry>,
+    ) -> Option<Option<TechNodeId>>;
+    fn restore(&mut self, kept: Vec<EeUnitsProductionEntry>);
+    fn cancel_current(&mut self, matching: Option<TechnologyId>) -> Option<Option<TechNodeId>>;
 }
 
 impl CancellationQueue for UnitStep<'_> {
     fn cancel_front(&mut self) -> Option<Option<TechNodeId>> {
-        let (technology, _) = self.take_order()?;
+        let technology = self.take_order()?;
         Some(self.cancel_order(technology))
     }
 
     fn cancel_match(
         &mut self,
-        technology: i32,
+        technology: TechnologyId,
         search: bool,
-        kept: &mut Vec<(i64, i64)>,
+        kept: &mut Vec<EeUnitsProductionEntry>,
     ) -> Option<Option<TechNodeId>> {
         let order = self.remove_until(technology, search, kept)?;
         Some(self.cancel_order(order))
     }
 
-    fn restore(&mut self, kept: Vec<(i64, i64)>) {
+    fn restore(&mut self, kept: Vec<EeUnitsProductionEntry>) {
         self.restore_orders(kept);
     }
 
-    fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>> {
+    fn cancel_current(&mut self, matching: Option<TechnologyId>) -> Option<Option<TechNodeId>> {
         if matching.is_some() {
             let class = super::rec::unit_and_class_in(self.world, self.handle)?.1?;
             if !super::cls_dispatch::is_land_building(class.fields.category) {
                 return None;
             }
         }
-        let current = Query::Research.get(self.world, self.handle);
-        if current == TECH_NONE || matching.is_some_and(|tech| !super::uu_reads::is_same_research(current as i32, tech))
-        {
+        let current = TechnologyId::from_record(long(Query::Research.get(self.world, self.handle)))?;
+        if matching.is_some_and(|tech| !super::uu_reads::is_same_research(current, tech)) {
             return None;
         }
         let node =
@@ -536,7 +545,7 @@ impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, Option<UnitHandle>) {
         if h.read_record(*unit, Query::QueueSize, sim_world) == 0 {
             return None;
         }
-        let tech = h.read_record(*unit, Query::Technology(0), sim_world);
+        let tech = TechnologyId::new(long(h.read_record(*unit, Query::Technology(0), sim_world)));
         h.write_record(*unit, Change::Field(Field::RemoveProduction(0)), sim_world);
         let node = h.research_node(*unit, tech, sim_world);
         Refund::Cancel.release(*h, *unit, node, sim_world);
@@ -545,49 +554,42 @@ impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, Option<UnitHandle>) {
 
     fn cancel_match(
         &mut self,
-        technology: i32,
+        technology: TechnologyId,
         search: bool,
-        kept: &mut Vec<(i64, i64)>,
+        kept: &mut Vec<EeUnitsProductionEntry>,
     ) -> Option<Option<TechNodeId>> {
         let sim_world = &mut crate::World::new();
         let (h, unit) = self;
         while h.read_record(*unit, Query::QueueSize, sim_world) != 0 {
-            let entry = (
-                h.read_record(*unit, Query::Technology(0), sim_world),
-                h.read_record(*unit, Query::FrontFlag, sim_world),
-            );
+            let front = TechnologyId::new(long(h.read_record(*unit, Query::Technology(0), sim_world)));
+            let entry = production_entry(front, h.read_record(*unit, Query::FrontFlag, sim_world));
             h.write_record(*unit, Change::Field(Field::RemoveProduction(0)), sim_world);
-            if search && super::uu_reads::is_same_research(entry.0 as i32, technology) {
-                let node = h.research_node(*unit, entry.0, sim_world);
+            if search && super::uu_reads::is_same_research(entry.technology, technology) {
+                let node = h.research_node(*unit, entry.technology, sim_world);
                 Refund::Cancel.release(*h, *unit, node, sim_world);
-                return Some(h.research_node(*unit, entry.0, sim_world));
+                return Some(h.research_node(*unit, entry.technology, sim_world));
             }
             kept.push(entry);
         }
         None
     }
 
-    fn restore(&mut self, kept: Vec<(i64, i64)>) {
+    fn restore(&mut self, kept: Vec<EeUnitsProductionEntry>) {
         let sim_world = &mut crate::World::new();
         self.0.write_record(self.1, Change::Field(Field::ClearQueue), sim_world);
-        for (technology, flag) in kept {
-            self.0.write_record(
-                self.1,
-                Change::Field(Field::AppendProduction(super::cu_records::production_entry(technology, flag))),
-                sim_world,
-            );
+        for entry in kept {
+            self.0.write_record(self.1, Change::Field(Field::AppendProduction(entry)), sim_world);
         }
     }
 
-    fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>> {
+    fn cancel_current(&mut self, matching: Option<TechnologyId>) -> Option<Option<TechNodeId>> {
         let sim_world = &mut crate::World::new();
         let (h, unit) = self;
         if matching.is_some() && !h.is_land_building(*unit, sim_world) {
             return None;
         }
-        let current = h.read_record(*unit, Query::Research, sim_world);
-        if current == TECH_NONE || matching.is_some_and(|tech| !super::uu_reads::is_same_research(current as i32, tech))
-        {
+        let current = TechnologyId::from_record(long(h.read_record(*unit, Query::Research, sim_world)))?;
+        if matching.is_some_and(|tech| !super::uu_reads::is_same_research(current, tech)) {
             return None;
         }
         let node = h.current_node(*unit, sim_world);
@@ -631,7 +633,7 @@ impl Cancellation {
                 Some(RefundTarget::Queued(node)) => h.refund_technology(unit, node, 1.0, sim_world),
                 Some(RefundTarget::Current(node)) => {
                     h.refund_technology(unit, node, 1.0, sim_world);
-                    h.play_effect(unit, TECH_NONE, sim_world);
+                    h.play_effect(unit, None, sim_world);
                     h.write_record(unit, Change::Field(Field::ProductionTime(0)), sim_world);
                     break;
                 }
@@ -645,7 +647,7 @@ impl Cancellation {
 /// after settlement, when observers can inspect the updated queue.
 #[cfg(not(test))]
 enum ProductionQueue {
-    Enqueue { technology: i64, front: bool, capture: bool },
+    Enqueue { technology: TechnologyId, front: bool, capture: bool },
     Jit(Jit),
     Cancel(Cancellation),
 }
@@ -666,7 +668,7 @@ struct QueueTrace {
 #[cfg(not(test))]
 impl ProductionQueue {
     /// None when it cannot be bought; else what the panels are told, if anything.
-    fn buy(mut step: UnitStep<'_>, technology: i64, front: bool) -> Option<Option<ProductionNotice>> {
+    fn buy(mut step: UnitStep<'_>, technology: TechnologyId, front: bool) -> Option<Option<ProductionNotice>> {
         let unit = step.handle;
         use super::cu_records::RecordQuery;
         use super::player::PlayerQuery;
@@ -703,7 +705,11 @@ impl ProductionQueue {
     }
 
     /// `told`: the technologies that the mods hear of, once the queue and the payments are settled.
-    fn settle(&mut self, step: UnitStep<'_>, told: &mut Vec<(SimEvent, i32)>) -> (Outcome, Option<QueueTrace>) {
+    fn settle(
+        &mut self,
+        step: UnitStep<'_>,
+        told: &mut Vec<(SimEvent, TechnologyId)>,
+    ) -> (Outcome, Option<QueueTrace>) {
         use std::ops::ControlFlow::{Break, Continue};
         let mut trace = None;
         let unit = step.handle;
@@ -715,7 +721,7 @@ impl ProductionQueue {
                     if *capture && step.capture {
                         let prefix = super::cu_more::research_prefix(
                             step.world.shared.recording.clone(),
-                            long(*technology),
+                            *technology,
                             *front,
                             |query| query.get(step.world, unit),
                         );
@@ -723,7 +729,7 @@ impl ProductionQueue {
                     }
                     let bought = Self::buy(step, *technology, *front);
                     if bought.is_some() {
-                        told.push((SimEvent::ResearchQueued, long(*technology)));
+                        told.push((SimEvent::ResearchQueued, *technology));
                     }
                     break Outcome::Done(bought.flatten());
                 }
@@ -783,18 +789,24 @@ impl ProductionQueue {
             record.commit();
         }
         for (event, technology) in told {
-            sim_world.announce_unit(event, producer, &[ee_data::mod_events::ScriptValue::Whole(technology.into())]);
+            sim_world.announce_unit(
+                event,
+                producer,
+                &[ee_data::mod_events::ScriptValue::Whole(technology.raw().into())],
+            );
         }
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn queue_order(h: &mut impl CuHost, unit: u32, technology: i32, front: bool, sim_world: &mut crate::World) {
-    ProductionQueue::Enqueue { technology: i64::from(technology), front, capture: true }.run(
-        h,
-        super::step::StepUnit::Live(unit),
-        sim_world,
-    );
+pub(super) fn queue_order(
+    h: &mut impl CuHost,
+    unit: u32,
+    technology: TechnologyId,
+    front: bool,
+    sim_world: &mut crate::World,
+) {
+    ProductionQueue::Enqueue { technology, front, capture: true }.run(h, super::step::StepUnit::Live(unit), sim_world);
 }
 
 pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -808,28 +820,23 @@ pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
 pub fn remove_research<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i64,
+    technology: TechnologyId,
     remove_all: i64,
     sim_world: &mut crate::World,
 ) {
-    Cancellation::Matching {
-        technology: technology as i32,
-        all: remove_all as u8 != 0,
-        refunded: false,
-        kept: Vec::new(),
-    }
-    .run(h, unit, sim_world);
+    Cancellation::Matching { technology, all: remove_all as u8 != 0, refunded: false, kept: Vec::new() }
+        .run(h, unit, sim_world);
 }
 
 impl UnitStep<'_> {
-    pub(super) fn finish_replacement(mut self, technology: i32, new: i32) {
-        if i64::from(new) == TECH_NONE {
-            self.change(Change::Field(Field::ProductionTime(0)));
-        } else {
+    pub(super) fn finish_replacement(mut self, technology: TechnologyId, new: Option<TechnologyId>) {
+        if let Some(new) = new {
             let node = queued_node(self.world, self.handle, new);
             if node.is_some() {
                 HeroSlot::Reserve.apply_node(&mut self, node);
             }
+        } else {
+            self.change(Change::Field(Field::ProductionTime(0)));
         }
         self.replace_orders(technology, new);
     }
@@ -840,28 +847,27 @@ impl UnitStep<'_> {
 pub fn replace_research<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i64,
-    new: i64,
+    technology: TechnologyId,
+    new: Option<TechnologyId>,
     sim_world: &mut crate::World,
 ) {
-    let (technology, new) = (long(technology), long(new));
     #[cfg(not(test))]
     if let Some(unit) = unit {
         super::tech_cases::ResearchChange::Replace { technology, new }.run(h.world_owner(), unit, sim_world);
     }
     #[cfg(test)]
     {
-        let replace_current = long(h.read_record(unit, Query::Research, sim_world)) == technology;
+        let current = TechnologyId::from_record(long(h.read_record(unit, Query::Research, sim_world)));
+        let replace_current = current == Some(technology);
         if replace_current {
-            h.play_effect(unit, i64::from(new), sim_world);
-            if i64::from(new) == TECH_NONE {
-                h.write_record(unit, Change::Field(Field::ProductionTime(0)), sim_world);
-            }
-            if i64::from(new) != TECH_NONE {
-                let node = h.research_node(unit, i64::from(new), sim_world);
+            h.play_effect(unit, new, sim_world);
+            if let Some(new) = new {
+                let node = h.research_node(unit, new, sim_world);
                 if node.is_some() {
                     HeroSlot::Reserve.apply(h, unit, node, sim_world);
                 }
+            } else {
+                h.write_record(unit, Change::Field(Field::ProductionTime(0)), sim_world);
             }
         }
         let size = h.read_record(unit, Query::QueueSize, sim_world);
@@ -870,8 +876,8 @@ pub fn replace_research<H: CuHost + ?Sized>(
         }
         let mut i = size - 1;
         while i >= 0 {
-            if long(h.read_record(unit, Query::Technology(i as usize), sim_world)) == technology {
-                if i64::from(new) != TECH_NONE {
+            if long(h.read_record(unit, Query::Technology(i as usize), sim_world)) == technology.raw() {
+                if let Some(new) = new {
                     h.write_record(unit, Change::Field(Field::QueueTechnology(i as usize, new)), sim_world);
                 } else {
                     h.write_record(unit, Change::Field(Field::RemoveProduction(i as usize)), sim_world);
@@ -887,7 +893,7 @@ pub fn replace_research<H: CuHost + ?Sized>(
 pub fn queue_research<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i64,
+    technology: TechnologyId,
     front: bool,
     sim_world: &mut crate::World,
 ) {
@@ -2643,7 +2649,7 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let id = crate::units::rec::unit_in(world, unit)?.complex.goal_state?;
         let goal = world.goals().get(id)?;
-        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8 {
+        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair {
             return None;
         }
         Some(match &goal.state {

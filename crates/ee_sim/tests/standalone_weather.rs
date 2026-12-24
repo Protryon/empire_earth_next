@@ -2,7 +2,8 @@
 use ee_base::fs::MemoryBuffer;
 use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
-use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState};
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::ids::{EnvironmentHandle, PathRequestId};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -69,7 +70,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
     let mut schedule =
         StormSchedule { interval: 100, max_storms: 0, wind: 1.25e-6, target: 1.4e-6, rate: 1e-8, ..Default::default() };
     let mut snow = StormState {
-        fields: new_fields(STORM_SNOW),
+        fields: new_fields(StormKind::Snow),
         route: StormRoute { start: [4, 4], goal: [8, 4] },
         path: vec![[8, 4], [5, 4]],
         center: [4, 4],
@@ -138,7 +139,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
     let (mut x, mut y) = (0, 0);
     assert_eq!(load_footprint(&mut geometry, &mut tiles, &mut x, &mut y), Ok(()));
     assert_eq!([x, y], [4, 4]);
-    let mut previous = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let mut previous = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     previous.area.set(StormRect::at([9, 9]));
     loaded.store.update(|world| {
         let storms = &mut world.storms;
@@ -200,11 +201,11 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
 fn reverse_sweep_releases_snow_before_the_rain_probe_and_wind_draw() {
     let session = Session::new();
     reseed(&session.store, 1);
-    let mut rain = StormState { fields: new_fields(STORM_RAIN), ..Default::default() };
+    let mut rain = StormState { fields: new_fields(StormKind::Rain), ..Default::default() };
     rain.fields.state = 7;
     rain.fields.next_move_time = 1000;
     rain.fields.end_time = 50;
-    let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let mut snow = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     snow.fields.state = 5;
     snow.area.set(StormRect::at([2, 2]));
     session.store.update(|world| {
@@ -245,7 +246,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 
     let session = Session::new();
-    let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let mut snow = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     snow.fields.state = 7;
     snow.fields.next_move_time = 1000;
     snow.area.set(StormRect::at([2, 2]));
@@ -330,7 +331,7 @@ fn disabling_weather_retires_only_installed_storms_and_blocks_scheduling() {
     scene.store.update(|world| {
         world.storms.install_manager(weather_key(1));
         for (manager, handle) in [(weather_key(1), 11), (weather_key(1), 12), (weather_key(2), 21)] {
-            let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+            let mut snow = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
             snow.area.set(StormRect::at([2, 3]));
             world.storms.add_state(manager, handle, snow);
         }
@@ -409,7 +410,6 @@ fn run_search(kind: StormKind, staged: bool) -> SearchRun {
         assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
         owner.inspect(|world| world.storms.storm_state(weather_key(1), handle as usize)).unwrap()
     } else {
-        let kind = kind as i32;
         let climate = kind.into();
         let route = owner.update(|sim_world| {
             StormRoute::choose_standalone(owner, climate, PlayerId::new(1).unwrap(), &terrain, sim_world)
@@ -455,8 +455,8 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     let source = Session::new();
     install_terrain(&source.store);
     let route = StormRoute { start: [2, 6], goal: [10, 6] };
-    let mut storm = StormState { fields: new_fields(STORM_RAIN), route, ..Default::default() };
-    let visited = source.store.update(|sim_world| route.footprint(&source.store, STORM_RAIN.into(), sim_world));
+    let mut storm = StormState { fields: new_fields(StormKind::Rain), route, ..Default::default() };
+    let visited = source.store.update(|sim_world| route.footprint(&source.store, StormKind::Rain.into(), sim_world));
     source.store.update(|sim_world| storm.begin(&source.store, visited.tiles, sim_world));
     let mut geometry = MemoryBuffer::new(128, true, 1);
     assert_eq!(save_footprint(&mut geometry, &storm.tiles, storm.center), Ok(()));
@@ -675,7 +675,7 @@ mod offline_weather {
                 if tick <= 5 {
                     assert_eq!(
                         a.changes.iter().map(|p| p.state.fields.kind).collect::<Vec<_>>(),
-                        [STORM_SNOW, STORM_RAIN]
+                        [StormKind::Snow, StormKind::Rain].map(Some)
                     );
                     assert!(a.changes.iter().all(|p| p.moved == (tick == 5)));
                 }
@@ -712,7 +712,7 @@ mod offline_weather {
 
 fn next_effect(store: &WorldStore) -> u32 {
     store.update(|sim_world| {
-        StormRoute { start: [2, 6], goal: [10, 6] }.footprint(store, STORM_RAIN.into(), sim_world).handle
+        StormRoute { start: [2, 6], goal: [10, 6] }.footprint(store, StormKind::Rain.into(), sim_world).handle
     })
 }
 
@@ -725,7 +725,7 @@ fn weather_only_restore_preserves_retired_effects_and_never_rewinds_the_session(
     };
     let source = session();
     source.store.update(|world| world.storms.install_manager(weather_key(1)));
-    let snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let snow = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     let effect = next_effect(&source.store);
     source.store.update(|world| world.storms.add_state(weather_key(1), effect as usize, snow));
     assert_eq!(next_effect(&source.store), 2); // No longer in the active list.
@@ -778,7 +778,7 @@ fn full_turn_restores_weather_and_projectile_effect_numbers_only_once() {
     install_terrain(&live.store);
     live.store.update(World::start_offline_projectiles);
     live.store.update(|world| world.storms.install_manager(weather_key(1)));
-    let snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let snow = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     let effect = next_effect(&live.store);
     live.store.update(|world| world.storms.add_state(weather_key(1), effect as usize, snow));
     assert_eq!(next_effect(&live.store), 2);
@@ -846,7 +846,7 @@ fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
     origin.store.update(|world| world.storms.install_manager(weather_key(5)));
     let schedule = StormSchedule { max_storms: 7, next_step: 182, interval: 90, ..Default::default() };
     let mut state = StormState {
-        fields: new_fields(STORM_RAIN),
+        fields: new_fields(StormKind::Rain),
         route: StormRoute { start: [2, 6], goal: [10, 6] },
         path: vec![[10, 6], [8, 6], [6, 6], [2, 6]],
         center: [2, 6],
@@ -892,7 +892,7 @@ fn native_weather_binds_effect_footprints_by_id_before_starting_paths() {
     let mut native = MemoryBuffer::new(256, true, 1);
     let storms = [13, 52].map(|effect| {
         let mut state = StormState {
-            fields: new_fields(STORM_SNOW),
+            fields: new_fields(StormKind::Snow),
             route: StormRoute { start: [2, 6], goal: [10, 6] },
             ..Default::default()
         };
@@ -947,7 +947,7 @@ fn invalid_checkpoint_never_installs_partial_storms() {
     install_terrain(&origin.store);
     install_terrain(&target.store);
     origin.store.update(|world| world.storms.install_manager(weather_key(7)));
-    let state = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let state = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     origin.store.update(|world| world.storms.add_state(weather_key(7), 11, state.clone()));
     let schedule = StormSchedule::default();
     let bytes = schedule.checkpoint(&origin.store, weather_key(7)).unwrap();
@@ -995,8 +995,8 @@ fn invalid_route_descriptors_leave_the_session_available_for_installation() {
     let session = Session::new();
     for (grid, neighbors) in [(&[1; 143][..], &[][..]), (&[1; 144][..], &[2][..]), (&[0; 144][..], &[][..])] {
         let setup = StormTerrain {
-            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 6 }] }],
-            sectors: &[StormSector { center: [2, 6], location: [2, 6], kind: 1, neighbors }],
+            continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 2, y: 6 }] }],
+            sectors: &[StormSector { center: [2, 6], location: [2, 6], kind: TileKind::Land, neighbors }],
             grid,
         };
         assert!(session.store.update(|world| setup.install(world)).is_err());
@@ -1024,7 +1024,7 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     let live = extended_route(false);
     live.store.update(|world| world.storms.install_manager(weather_key(1)));
     let mut schedule = StormSchedule::default();
-    for (effect, kind) in [(33, STORM_RAIN), (22, STORM_SNOW)] {
+    for (effect, kind) in [(33, StormKind::Rain), (22, StormKind::Snow)] {
         let mut state = StormState {
             fields: new_fields(kind),
             route: StormRoute { start: [0, 0], goal: [11, 11] },
@@ -1141,7 +1141,7 @@ fn mixed_graph_checkpoint_preserves_owners_completed_results_and_rotation() {
     live.store.update(|world| world.storms.install_manager(weather_key(7)));
     let long = independent_graph(&live.store, (11, 11));
     let mut rain = StormState {
-        fields: new_fields(STORM_RAIN),
+        fields: new_fields(StormKind::Rain),
         route: StormRoute { start: [0, 0], goal: [11, 11] },
         ..Default::default()
     };
@@ -1215,7 +1215,7 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     live.update(|world| world.storms.install_manager(weather_key(1)));
     // Keep both storms above the 45-tile dissipation threshold so each
     // follows the long route across several 15-second movement deadlines.
-    for kind in [STORM_RAIN, STORM_SNOW] {
+    for kind in [StormKind::Rain, StormKind::Snow] {
         let route = StormRoute { start: [0, 0], goal: [11, 11] };
         let handle = live.update(|sim_world| route.footprint(live.as_ref(), kind.into(), sim_world).handle);
         let mut state = StormState { fields: new_fields(kind), route, ..Default::default() };

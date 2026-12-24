@@ -7,10 +7,13 @@
 
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
+use ee_data::known;
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
@@ -18,9 +21,6 @@ use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
 mod checkpoint;
-
-/// `kUnitFamilyShip`
-const FAMILY_SHIP: i64 = 9;
 /// a tile off the map
 const TILE_NONE: i32 = -10000;
 /// a group of this size or more searches no ring and keeps looking for unexplored areas
@@ -76,7 +76,7 @@ impl Explore {
             _ => Self::default(),
         };
         let ship =
-            !search.no_unexplored && unit.class_in(world).expect("a unit's class").family() as i64 == FAMILY_SHIP;
+            !search.no_unexplored && unit.class_in(world).expect("a unit's class").family() == known::family::SHIP;
         let player = ship.then(|| unit.player_in(world).map_or(0, |p| p.id() as i32));
         Some((search, player))
     }
@@ -244,7 +244,7 @@ pub(super) fn screened(world: &crate::World, unit: UnitHandle, (x, y): (i32, i32
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().map(|s| &s.upgrade().fields),
-                    12,
+                    TerrainType::SPACE,
                 )
             }));
     let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
@@ -612,7 +612,7 @@ pub fn body(
             detach_for(host.world_owner(), goal, sim_world);
         }
         (GoalAction::Clone, _) => {
-            let copy = host.new_goal(GOAL_EXPLORE, args.copy(), sim_world);
+            let copy = host.new_goal(EEUnitGoalKind::kGoalExplore, args.copy(), sim_world);
             put_for(host.world_owner(), copy, Explore::default(), sim_world);
             io.goal = Some(copy);
         }
@@ -657,6 +657,7 @@ pub fn body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
     use crate::units::rust_goal::*;
 
     #[test]
@@ -729,7 +730,7 @@ mod tests {
     fn partial_search_resets_attempts_but_only_a_completed_search_claims_the_tile() {
         let mut world = crate::World::new();
         let group = world.groups_mut().alloc(Default::default());
-        let goal = world.goals_mut().alloc(GOAL_EXPLORE, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalExplore, false, 0);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.active_group = Some(group);
         let (id, handle) = world.units_mut().insert(unit, true);
@@ -771,7 +772,7 @@ mod tests {
         other_area: Vec<(i32, i32)>,
         continent: Option<(i32, i32)>,
         draws: Vec<i32>,
-        family: i64,
+        family: FamilyId,
         lighthouse: bool,
         command: EEUnitActionID,
         file: Vec<i64>,
@@ -819,7 +820,7 @@ mod tests {
         fn set_physics_action(&mut self, _u: UnitHandle, _a: i64) {}
         fn set_animation(&mut self, _u: UnitHandle, _a: i64, _sim_world: &mut crate::World) {}
         fn drop_path(&mut self, _u: UnitHandle) {}
-        fn new_goal(&mut self, _k: u8, _a: bool, _sim_world: &mut crate::World) -> GoalId {
+        fn new_goal(&mut self, _k: EEUnitGoalKind, _a: bool, _sim_world: &mut crate::World) -> GoalId {
             GoalId::fixture(0xe0_0f00)
         }
         fn file_open(&mut self) -> bool {
@@ -939,7 +940,7 @@ mod tests {
                 return None;
             }
             let mut search = self.search_state(goal, sim_world);
-            if !search.no_unexplored && self.family == FAMILY_SHIP {
+            if !search.no_unexplored && self.family == known::family::SHIP {
                 search.lighthouse(self.lighthouse);
             }
             Some(search)
@@ -1189,7 +1190,7 @@ mod tests {
         let goal = GoalId::fixture(0xe0_0004);
         create(goal, sim_world);
         let mut w = human();
-        w.family = FAMILY_SHIP;
+        w.family = known::family::SHIP;
         w.lighthouse = true;
         step(goal, UnitHandle::fixture(0x900), &mut w, sim_world);
         assert_eq!(w.log[0], "continent");

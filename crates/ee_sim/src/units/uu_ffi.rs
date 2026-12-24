@@ -3,6 +3,8 @@
 
 #![cfg(not(test))]
 
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use ee_base::math::types::Ge2DPoint;
@@ -410,7 +412,7 @@ fn standing_tile(
     let occupancy = tile
         .map(|tile| {
             let units = tile.units_in(world).map(|u| u.map(|u| u.key())).collect();
-            uu::TileOccupancy { terrain: tile.terrain_type() as i32, units }
+            uu::TileOccupancy { terrain: tile.terrain_type(), units }
         })
         .unwrap_or_default();
     (occupancy, noted_player(world, player))
@@ -1019,7 +1021,7 @@ pub fn build_wall(
 
 pub enum WallSource {
     Class { class: Option<UnitClassHandle>, player: crate::ids::PlayerHandle },
-    Technology { technology: i32, player: crate::ids::PlayerHandle },
+    Technology { technology: TechnologyId, player: crate::ids::PlayerHandle },
 }
 
 impl From<(Option<UnitClassHandle>, crate::ids::PlayerHandle)> for WallSource {
@@ -1060,7 +1062,7 @@ pub fn plan_wall_in(
                     let class = match source {
                         WallSource::Class { class, .. } => class,
                         WallSource::Technology { technology, .. } => {
-                            super::tech_cases::wall_class_in(world, Some(player), i64::from(technology))
+                            super::tech_cases::wall_class_in(world, Some(player), technology)
                         }
                     };
                     let wall = uu_world::WallClass::read(&mut super::uu_cases::View(world), class);
@@ -1091,7 +1093,8 @@ pub fn plan_wall_in(
                         Some(WallAction::CheckCost(class)) => {
                             let class = super::rec::ClassRef::from(class).resolve(world);
                             let owner = world.player_by_handle(player);
-                            let tech = class.map_or(0, |class| world.technology_of(owner, class));
+                            let tech = class
+                                .map_or(Some(TechnologyId::of_epoch(0)), |class| world.technology_of(owner, class));
                             let allowed = super::player_kind::can_produce_in(
                                 world,
                                 player,
@@ -1283,7 +1286,7 @@ fn deposit_trace(
     carrier: Option<UnitHandle>,
     credit: uu_world::DepositCredit,
     player: Option<PlayerHandle>,
-    res_type: u32,
+    resource: ResourceType,
 ) -> Option<(crate::ai::CpHandle, String)> {
     let pl = world.player_by_handle(player)?;
     if !pl.is_computer()
@@ -1307,7 +1310,7 @@ fn deposit_trace(
         "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
         b_id,
         b_cls,
-        res_type,
+        resource.saved(),
         carried,
         amount,
         f64::from(bonus),
@@ -1347,7 +1350,7 @@ pub fn deposit_load_in(
                     let mut deposit = uu_world::deposit_load(&mut View(world), unit, container, load, world);
                     let n = Note::begin(world, 84);
                     n.i(recorded_id(&load));
-                    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
+                    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type().saved()));
                     note = Some(n.pause());
                     if let Some(target) = deposit.effect.take() {
                         return Some(Pause::Bonus(target, deposit));

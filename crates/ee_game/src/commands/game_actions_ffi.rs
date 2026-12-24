@@ -7,7 +7,9 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
 };
@@ -125,7 +127,7 @@ fn with_technology<R>(
     read: impl FnOnce(&ee_sim::tech::store::TechNodeData) -> R,
 ) -> Option<R> {
     let tree = current_player(world)?.player().objects.technologies.expect("a live tech tree");
-    let node = world.tech().tree_get(tree, technology.raw()).expect("the tree's tech node");
+    let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
@@ -247,7 +249,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         selected_group(world)
-            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::astar::kinds::TileKind::Forest as usize] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
@@ -270,7 +272,7 @@ impl OrderHost for CommandContext<'_> {
         map::unit_by_id(id as u32, world)
     }
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(unit_view(unit, world)?.player()?.handle())
+        Some(unit_view(unit, world)?.player()?.key())
     }
     fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
         unit_view(unit, world).and_then(|unit| unit.player()?.player_id()).unwrap_or(PlayerId::GAIA)
@@ -294,7 +296,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.stats()).map_or(0, |stats| stats.max_hit_points())
     }
     fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.resource_type() as u32 != 0)
+        unit_view(unit, world).is_some_and(|unit| unit.resource_type() != ResourceType::NONE)
     }
     fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
@@ -364,8 +366,8 @@ impl OrderHost for CommandContext<'_> {
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
         class_view(unit, world).map(|class| class.category())
     }
-    fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
+    fn family(&mut self, unit: UnitHandle, world: &World) -> FamilyId {
+        class_view(unit, world).map(|class| class.family()).unwrap_or_default()
     }
     fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.is_animal())
@@ -450,7 +452,7 @@ impl CalamityHost for CommandContext<'_> {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (technology.raw(), 0x20, 1);
+        let order = (Some(technology), 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
     fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {
@@ -636,7 +638,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
     }
     fn start_migrated_server(&mut self, state: ClientState) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
@@ -645,8 +647,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
             let player = self.world.world_record.current_player as u8;
             server.set_send_to_slot_for_player(player, NetSlot::Host).ok();
         }
-        if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
+        if let Some(player) = current_player(self.world).map(|player| player.key()) {
+            records::with_player_mut(player, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
         }
         session_objs::with_current_server(|server| {
             server.fast_selection_id = state.selection;
@@ -703,7 +705,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn start_server(&mut self) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
     }
@@ -746,7 +748,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn migration_player(&mut self, index: usize, world: &World) -> MigrationPlayer {
         let player = WorldView::from_world(world).and_then(|world| world.player(index));
-        game_actions_host::migration_player(player, current_player(world).map(|player| player.handle()))
+        game_actions_host::migration_player(player, current_player(world).map(|player| player.key()))
     }
     fn loading_saved_game(&mut self, world: &World) -> bool {
         WorldView::from_world(world).is_some_and(|world| world.loading_saved_game())
@@ -768,9 +770,9 @@ impl SessionHost for CommandContext<'_> {
         session_objs::reset_client_fast_selection();
     }
     fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, world: &mut World) {
-        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
+        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.key());
         if let Some(player) = player {
-            records::with_player_mut(player as usize, |player| player.rts.slot = NetSlot::to_wire(slot), world);
+            records::with_player_mut(player, |player| player.rts.slot = NetSlot::to_wire(slot), world);
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {
@@ -804,7 +806,7 @@ impl SessionHost for CommandContext<'_> {
         }
         let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
-        let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
+        let kind = ee_net::msgid::MSG_CLIENT_RECONNECTION_REQUEST;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, None).ok();
     }
@@ -890,7 +892,11 @@ impl EditorHost for CommandContext<'_> {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
-            refs.apply_improvement(unit_type as i32, improvement as i32, lower, world);
+            refs.apply_improvement(
+                ee_sim::units::player::ImprovementOrder { unit_type, kind: improvement },
+                lower,
+                world,
+            );
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);

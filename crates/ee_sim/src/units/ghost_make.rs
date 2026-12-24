@@ -2,6 +2,7 @@
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
@@ -118,7 +119,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
     h: &mut H,
     tiles: &[[i32; 2]],
     corners: &[i32],
-    technology: i64,
+    technology: TechnologyId,
     player: Option<PlayerHandle>,
     rotation: f32,
     sim_world: &mut crate::World,

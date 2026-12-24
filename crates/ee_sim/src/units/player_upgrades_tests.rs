@@ -78,7 +78,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     u.rts.player = Some(id);
     u.unit.unit_class = Some(normal);
     u.complex.launcher_class = Some(launcher);
-    assert_eq!(crate::world::UnitView::from_world_handle(&w, handle).unwrap().handle(), handle.raw_u64());
+    assert_eq!(crate::world::UnitView::from_world_handle(&w, handle).unwrap().key(), handle);
     assert_eq!(class_upgrade_in(&w, handle, None), Some(OLD_UPGRADE));
     let shot = launcher_in(&w, handle).unwrap();
     assert_eq!(shot.unit_type, 1);
@@ -96,23 +96,24 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     let mut w = crate::World::new();
     let id = ClassId::new(2);
     let mut class = UnitClass::new();
-    class.fields.technology = 1025;
+    class.fields.technology = Some(TechnologyId::new(1025));
     class.fields.weight = 2;
     class.fields.unit_type = 0x313;
     class.fields.ai_kind = crate::unit_ids::AiKind::HERO;
     let handle = w.unit_classes_mut().insert(id, class);
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
     let p = w.register_unplaced_player(player(Some(up)));
-    for missing in [1, 3, usize::MAX] {
+    for missing in [1, 3, u16::MAX].map(ClassId::new) {
         assert!(ClassAt(missing).read(&w, Some(p)).is_none());
-        assert!(Quote(missing as u32, 3).read(&w, Some(p)).is_none());
+        let order = ImprovementOrder { unit_type: missing, kind: EEImprovementKind::kImprovementGunArmor };
+        assert!(Quote(order).read(&w, Some(p)).is_none());
     }
-    let c = ClassAt(2).read(&w, Some(p)).unwrap();
+    let c = ClassAt(id).read(&w, Some(p)).unwrap();
     assert_eq!(
         c,
         Class {
             handle: Some(handle),
-            tech: 1025,
+            tech: Some(TechnologyId::new(1025)),
             weight: 2,
             population: 2,
             teleporter: true,
@@ -143,9 +144,11 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     upgrade.fields.max_hit_points = 18;
     let up = w.register_upgrade(upgrade);
     let p = w.register_unplaced_player(player(Some(up)));
-    assert_eq!(UpgradeStats(2).read(&w, Some(p)), Some([11, 13, 15, 18]));
-    assert_eq!(UpgradeLevel(2, 1).read(&w, Some(p)), Some(3));
-    let (address, q) = Quote(2, 1).read(&w, Some(p)).unwrap();
+    let attack = EEImprovementKind::kImprovementAttack;
+    let order = ImprovementOrder { unit_type: ClassId::new(2), kind: attack };
+    assert_eq!(UpgradeStats(order.unit_type).read(&w, Some(p)), Some([11, 13, 15, 18]));
+    assert_eq!(UpgradeLevel(order).read(&w, Some(p)), Some(3));
+    let (address, q) = Quote(order).read(&w, Some(p)).unwrap();
     assert_eq!(address, None);
     let mut table = ee_data::tables::upgrade_default();
     table.max_level = 5;
@@ -153,7 +156,7 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     table.factors[1].scale = 1.5;
     table.factors[12] = table.factors[1];
     assert_eq!(
-        q.priced(1, Some(&table), 20),
+        q.priced(attack, Some(&table), 20),
         Improvement {
             can_upgrade: true,
             cost: 2,
@@ -165,13 +168,31 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
             factor: 1.5
         }
     );
-    let repair = q.priced(12, Some(&table), 20);
+    let repair = q.priced(EEImprovementKind::kImprovementRepair, Some(&table), 20);
     assert_eq!((repair.step, repair.factor), (0., 1.5));
-    let missing = q.priced(1, None, 20);
+    let missing = q.priced(attack, None, 20);
     assert_eq!((missing.step, missing.factor, missing.max_level), (0., 0., 0));
     w.player_by_handle_mut(p).unwrap().objects.upgrades.clear();
-    assert_eq!(Quote(2, 1).read(&w, Some(p)), None);
-    assert_eq!(UpgradeLevel(2, 1).read(&w, Some(p)), None);
+    assert_eq!(Quote(order).read(&w, Some(p)), None);
+    assert_eq!(UpgradeLevel(order).read(&w, Some(p)), None);
+}
+
+/// The cheat that researches everything and the HUD ask for the offer: a class that no technology makes has none.
+#[test]
+fn a_class_without_a_technology_offers_no_improvement() {
+    let mut w = crate::World::new();
+    let id = ClassId::new(2);
+    let mut class = UnitClass::new();
+    class.fields.attack = 7;
+    class.fields.technology = Some(TechnologyId::new(1025));
+    w.unit_classes_mut().insert(id, class);
+    let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
+    let p = w.register_unplaced_player(player(Some(up)));
+    let order = ImprovementOrder { unit_type: id, kind: EEImprovementKind::kImprovementAttack };
+    let offer = order.read(&w, Some(p)).expect("an offer for a class with a technology");
+    assert_eq!(offer.tech, TechnologyId::new(1025));
+    w.unit_classes_mut().get_mut(id).unwrap().fields.technology = None;
+    assert!(order.read(&w, Some(p)).is_none());
 }
 
 #[test]
@@ -180,7 +201,7 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     let pid = PlayerId::new(1).unwrap();
     world.set_player(pid, player(None));
     let mut source = UnitClass::new();
-    source.fields.technology = 1025;
+    source.fields.technology = Some(TechnologyId::new(1025));
     let source_id = ClassId::new(3);
     let class = world.unit_classes_mut().insert(source_id, source);
     let made = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
@@ -198,7 +219,7 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
         Some(Production { producer_class: class, producer: Some(handle), product_class: Some(made) })
     );
     assert_eq!(source.resolve(&world).production(4), None);
-    assert_eq!(node, Some((None, 1025)));
+    assert_eq!(node, Some((None, Some(TechnologyId::new(1025)))));
 }
 
 #[test]
@@ -209,11 +230,11 @@ fn research_skips_holes_but_visits_classes_without_an_upgrade() {
     let second = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
     assert_eq!(
         next_research_class(&world, Some(owner), 0),
-        Some(ResearchClass { index: 2, class: first, upgrade: NEW_UPGRADE })
+        Some(ResearchClass { id: ClassId::new(2), class: first, upgrade: NEW_UPGRADE })
     );
     assert_eq!(
         next_research_class(&world, Some(owner), 3),
-        Some(ResearchClass { index: 4, class: second, upgrade: None })
+        Some(ResearchClass { id: ClassId::new(4), class: second, upgrade: None })
     );
     assert_eq!(next_research_class(&world, Some(owner), 5), None);
 }

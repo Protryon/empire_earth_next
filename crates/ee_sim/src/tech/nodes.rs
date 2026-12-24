@@ -18,6 +18,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
@@ -40,14 +41,12 @@ pub struct EeTechNodeDataFields {
     /// an [`EETechKind`]'s number ([`Self::kind`])
     pub kind: i32,
     /// an epoch's: its position; a node's: from 1000
-    pub id: i32,
+    pub id: TechnologyId,
     pub researched_event: i32,
     pub obsolete_event: i32,
     pub build_time: i32,
-    pub prerequisite1: i32,
-    pub prerequisite2: i32,
-    pub prerequisite3: i32,
-    pub prerequisite4: i32,
+    /// 0 for none: the first epoch, which every player has.
+    pub prerequisites: [TechnologyId; 4],
     /// the `gUnitClassTable` index of what it builds
     pub unit_class: i32,
     pub required_statistic_value: i32,
@@ -105,11 +104,11 @@ pub struct EeTechNodeFields {
 /// `mSavedSOLs`), applied by `ApplySavedState`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeTechTreeSaved {
-    pub researched: Vec<i32>,
-    pub obsolete: Vec<i32>,
-    pub editor_obsoleted: Vec<i32>,
+    pub researched: Vec<TechnologyId>,
+    pub obsolete: Vec<TechnologyId>,
+    pub editor_obsoleted: Vec<TechnologyId>,
     /// each epoch's `{id, current_sol}` as read
-    pub sols: Vec<(i32, i32)>,
+    pub sols: Vec<(TechnologyId, i32)>,
 }
 
 /// `EETechTree`'s plain members.
@@ -228,7 +227,7 @@ pub trait TreeRecords {
     fn node_data(&self, n: TechNodeId, sim_world: &crate::World) -> EeTechNodeDataFields {
         self.read_store(|s, _| s.node_data(n).expect("a loaded tech node's data").fields, sim_world)
     }
-    fn node_id(&self, n: TechNodeId, sim_world: &crate::World) -> i32 {
+    fn node_id(&self, n: TechNodeId, sim_world: &crate::World) -> TechnologyId {
         self.node_data(n, sim_world).id
     }
     fn tree_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R, sim_world: &crate::World) -> R {
@@ -246,7 +245,7 @@ pub trait TreeRecords {
         self.tree_fields(|t| t.epoch(index.into()).expect("an epoch on the list"), sim_world)
     }
     #[cfg(test)]
-    fn node(&mut self, id: i32, sim_world: &crate::World) -> Option<TechNodeId> {
+    fn node(&mut self, id: TechnologyId, sim_world: &crate::World) -> Option<TechNodeId> {
         let tree = self.tree().0;
         self.read_store(|s, _| s.tree_get(tree, id), sim_world)
     }
@@ -264,7 +263,7 @@ pub struct EpochWalk {
 /// publish the refresh while the edit still owns the tree generation.
 pub enum NodeNotice {
     None,
-    Event { event: i32, id: i32, unit: Option<crate::ids::UnitId> },
+    Event { event: i32, id: TechnologyId, unit: Option<crate::ids::UnitId> },
     Refresh(TechRefresh),
     EpochStatistic(EpochProgress),
 }
@@ -280,17 +279,17 @@ pub trait TechHost: TreeRecords {
     fn research_epoch(
         &mut self,
         e: TechNodeId,
-        id: i32,
+        id: TechnologyId,
         unit: Option<crate::ids::UnitId>,
         sim_world: &mut crate::World,
     ) -> ResearchResult;
-    fn set_prerequisite(&mut self, n: TechNodeId, id: i32, sim_world: &mut crate::World);
+    fn set_prerequisite(&mut self, n: TechNodeId, id: TechnologyId, sim_world: &mut crate::World);
     /// What the player's civilization looks like in the epoch it has reached (`traits`).
     fn show_epoch(&mut self, _epoch: i32, _sim_world: &mut crate::World) {}
     fn add_sol(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn update_availability(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn walk_begin(&mut self);
-    fn walk_step(&mut self, id: i32, action: i32);
+    fn walk_step(&mut self, id: TechnologyId, action: i32);
     #[allow(clippy::too_many_arguments)]
     fn walk(
         &mut self,
@@ -315,7 +314,7 @@ pub trait TechHost: TreeRecords {
     fn refresh(&mut self, change: TechRefresh, sim_world: &mut crate::World);
     /// Refresh the interface, notify the player, then count down the
     /// technology's live delay after any reentrant notifications.
-    fn finish_research(&mut self, id: i32, node: Option<TechNodeId>, sim_world: &mut crate::World);
+    fn finish_research(&mut self, id: TechnologyId, node: Option<TechNodeId>, sim_world: &mut crate::World);
     fn progress(&mut self, change: EpochProgress, sim_world: &mut crate::World) -> bool {
         let tree = self.tree();
         self.commit_node(
@@ -380,12 +379,12 @@ fn view(s: &store::TechStore, n: TechNodeId) -> EeTechNode {
     let f = s.fields(n);
     let d = &s.node_data(n).expect("a loaded tech node's data").fields;
     EeTechNode {
-        id: d.id as i32,
+        id: d.id,
         kind: d.kind(),
         epoch: f.epoch as i32,
         obsolete_epoch: f.obsolete_epoch as i32,
         research_delay: f.research_delay as i32,
-        prerequisites: [d.prerequisite1 as i32, d.prerequisite2 as i32, d.prerequisite3 as i32, d.prerequisite4 as i32],
+        prerequisites: d.prerequisites,
         prerequisite_flags: f.prerequisite_flags,
         researched: f.is_researched,
         obsolete: f.is_obsolete,
@@ -415,11 +414,11 @@ fn available_view(s: &store::TechStore, t: Tree, node: EeTechNode, count: i32) -
 impl crate::World {
     /// Those of a technology's prerequisites that its player has researched.
     #[cfg(not(test))]
-    pub(crate) fn researched_prerequisites(&self, tree: TechTreeId, node: TechNodeId) -> Vec<i32> {
+    pub(crate) fn researched_prerequisites(&self, tree: TechTreeId, node: TechNodeId) -> Vec<TechnologyId> {
         let store = self.tech();
-        let listed = store.node_data(node).map_or([0; 4], |d| prerequisites(&d.fields));
-        let researched = |id: &i32| store.tree_get(tree, *id).is_some_and(|n| store.fields(n).is_researched);
-        listed.into_iter().filter(|&id| id != 0 && researched(&id)).collect()
+        let listed = store.node_data(node).map_or_else(Default::default, |d| d.fields.prerequisites);
+        let researched = |id: &TechnologyId| store.tree_get(tree, *id).is_some_and(|n| store.fields(n).is_researched);
+        listed.into_iter().filter(|&id| id != TechnologyId::of_epoch(0)).filter(researched).collect()
     }
 
     /// Whether a player can research the technology now, by the rules or because a mod lifted its age.
@@ -452,7 +451,7 @@ impl crate::World {
         {
             return false;
         }
-        let args = [tree.player_index, node.id].map(|n| ScriptValue::Whole(n.into()));
+        let args = [tree.player_index, node.id.raw()].map(|n| ScriptValue::Whole(n.into()));
         !self.inquire_yes(SimEvent::AgeGate, &args, true)
     }
 }
@@ -468,14 +467,19 @@ pub(super) fn obsolete_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i
 }
 
 /// `EETechTreeNode::SetPrerequisite`'s body.
-pub fn node_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id: i32, sim_world: &mut crate::World) {
+pub fn node_set_prerequisite<H: TechHost + ?Sized>(
+    h: &mut H,
+    n: TechNodeId,
+    id: TechnologyId,
+    sim_world: &mut crate::World,
+) {
     apply_prerequisite(h, n, id, None, sim_world);
 }
 
 pub(super) fn apply_prerequisite<H: TechHost + ?Sized>(
     h: &mut H,
     n: TechNodeId,
-    id: i32,
+    id: TechnologyId,
     trace: Option<&mut cap::NodeTrace>,
     sim_world: &mut crate::World,
 ) {
@@ -556,7 +560,7 @@ pub fn node_research<H: TechHost + ?Sized>(
 }
 
 impl store::TechStore {
-    fn node_ids(&self, tree: TechTreeId) -> Vec<i32> {
+    fn node_ids(&self, tree: TechTreeId) -> Vec<TechnologyId> {
         self.tree_fields(tree)
             .epochs()
             .iter()
@@ -573,14 +577,14 @@ impl store::TechStore {
             return;
         }
         self.fields_mut(start).scen_editor_obsoleted = value;
-        if !recurse || self.node_data(start).expect("loaded technology").fields.id == 0 {
+        if !recurse || self.node_data(start).expect("loaded technology").fields.id == TechnologyId::of_epoch(0) {
             return;
         }
         let ids = self.node_ids(tree);
         let mut pending = vec![start];
         while let Some(node) = pending.pop() {
             let own = self.node_data(node).expect("loaded technology").fields;
-            if own.id == 0 {
+            if own.id == TechnologyId::of_epoch(0) {
                 continue;
             }
             for &id in &ids {
@@ -591,11 +595,8 @@ impl store::TechStore {
                     continue;
                 }
                 let theirs = &self.node_data(other).expect("loaded technology").fields;
-                let related = if value {
-                    prerequisites(theirs).contains(&own.id)
-                } else {
-                    prerequisites(&own).contains(&theirs.id)
-                };
+                let related =
+                    if value { theirs.prerequisites.contains(&own.id) } else { own.prerequisites.contains(&theirs.id) };
                 if related && theirs.id != own.id {
                     self.fields_mut(other).scen_editor_obsoleted = value;
                     pending.push(other);
@@ -603,10 +604,6 @@ impl store::TechStore {
             }
         }
     }
-}
-
-fn prerequisites(d: &EeTechNodeDataFields) -> [i32; 4] {
-    [d.prerequisite1 as i32, d.prerequisite2 as i32, d.prerequisite3 as i32, d.prerequisite4 as i32]
 }
 
 /// `EETechTreeNode::SetScenEditorObsoleted`: obsoleting recurses into the nodes that list this one as a
@@ -652,18 +649,18 @@ struct Prerequisites<'a> {
 }
 
 impl tree::PrerequisiteView for Prerequisites<'_> {
-    fn prerequisites(&self, id: i32) -> Option<[i32; 4]> {
+    fn prerequisites(&self, id: TechnologyId) -> Option<[TechnologyId; 4]> {
         let n = self.store.tree_get(self.tree, id)?;
-        Some(prerequisites(&self.store.node_data(n).expect("loaded prerequisite").fields))
+        Some(self.store.node_data(n).expect("loaded prerequisite").fields.prerequisites)
     }
 }
 
 impl store::TechStore {
     /// Evaluate the entire prerequisite chain against one borrowed catalog.
-    pub fn node_depends_on(&self, tree: TechTreeId, node: TechNodeId, id: i32) -> bool {
+    pub fn node_depends_on(&self, tree: TechTreeId, node: TechNodeId, id: TechnologyId) -> bool {
         let d = &self.node_data(node).expect("loaded node").fields;
         let view = Prerequisites { store: self, tree };
-        tree::depends_on(&view, d.id, &prerequisites(d), id)
+        tree::depends_on(&view, d.id, &d.prerequisites, id)
     }
 }
 
@@ -742,7 +739,7 @@ pub fn epoch_update_availability<H: TechHost + ?Sized>(
 impl store::TechStore {
     /// The epoch walk compares the ID in the data record, which can
     /// differ from the lookup key. Preserve first match in map order.
-    fn epoch_member(&self, epoch: TechNodeId, id: i32) -> Option<TechNodeId> {
+    fn epoch_member(&self, epoch: TechNodeId, id: TechnologyId) -> Option<TechNodeId> {
         self.lists(epoch)?
             .nodes
             .values()
@@ -750,7 +747,7 @@ impl store::TechStore {
             .find(|&n| self.node_data(n).expect("loaded technology").fields.id == id)
     }
 
-    fn epoch_for(&self, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
+    fn epoch_for(&self, tree: TechTreeId, id: TechnologyId) -> Option<TechNodeId> {
         self.tree_fields(tree).epoch(self.epoch_of(id).into())
     }
 }
@@ -760,7 +757,7 @@ pub fn epoch_make_obsolete<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
     e: TechNodeId,
-    id: i32,
+    id: TechnologyId,
     sim_world: &mut crate::World,
 ) {
     enum Change {
@@ -796,7 +793,7 @@ pub fn epoch_make_obsolete<H: TechHost + ?Sized>(
         }
         Change::Nothing => 3,
     };
-    h.walk(4, true, Some(e), id, 0, action, sim_world);
+    h.walk(4, true, Some(e), id.raw(), 0, action, sim_world);
 }
 
 enum EpochPass {
@@ -866,7 +863,7 @@ impl EpochPass {
                     let nodes = remaining.get_or_insert_with(|| {
                         epoch = match self {
                             Self::Obsolete(t) => s.tree_fields(t.0).current_epoch,
-                            Self::Unlock(_) => s.node_data(e).expect("loaded epoch").fields.id,
+                            Self::Unlock(_) => s.node_data(e).expect("loaded epoch").fields.id.raw(),
                             Self::ResearchAll { .. } | Self::ResearchKind { .. } => 0,
                         };
                         s.epoch_nodes(e).into_iter()
@@ -890,7 +887,7 @@ impl EpochPass {
             match action {
                 MemberAction::Obsolete => node_set_obsolete(h, n, true, sim_world),
                 MemberAction::MakeAvailable => node_make_available(h, n, sim_world),
-                MemberAction::SetPrerequisite => h.set_prerequisite(n, epoch, sim_world),
+                MemberAction::SetPrerequisite => h.set_prerequisite(n, TechnologyId::of_epoch(epoch), sim_world),
                 MemberAction::Research => {
                     h.research_node(n, None, sim_world);
                 }
@@ -951,7 +948,7 @@ pub fn epoch_research_all<H: TechHost + ?Sized>(
     epoch_research_self(h, e, sim_world);
     EpochPass::ResearchAll { all_nodes }.run(h, e, sim_world);
     let epoch_id = h.node_id(e, sim_world);
-    h.walk(1, true, Some(e), epoch_id, i32::from(all_nodes), 0, sim_world);
+    h.walk(1, true, Some(e), epoch_id.raw(), i32::from(all_nodes), 0, sim_world);
 }
 
 /// `EETechTreeEpoch::ResearchKind`: the epoch's nodes of one kind (only those researched with it when asked).
@@ -973,7 +970,7 @@ pub fn epoch_research<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
     e: TechNodeId,
-    id: i32,
+    id: TechnologyId,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
 ) -> ResearchResult {
@@ -982,12 +979,12 @@ pub fn epoch_research<H: TechHost + ?Sized>(
 
 pub(super) enum ResearchTarget {
     Node,
-    Epoch(i32),
+    Epoch(TechnologyId),
     Virtual,
 }
 
 impl ResearchTarget {
-    pub(super) fn epoch_id(self, store: &store::TechStore, n: TechNodeId) -> Option<i32> {
+    pub(super) fn epoch_id(self, store: &store::TechStore, n: TechNodeId) -> Option<TechnologyId> {
         match self {
             Self::Node => None,
             Self::Epoch(id) => Some(id),
@@ -1013,8 +1010,8 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
     enum Research {
         Member(TechNodeId),
         Result(ResearchResult),
-        Node(i32),
-        Epoch(i32, Vec<TechNodeId>),
+        Node(TechnologyId),
+        Epoch(TechnologyId, Vec<TechNodeId>),
     }
     let lifted = sim_world.age_lifted(target_node);
     let research = h.commit_node(
@@ -1070,10 +1067,10 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
         },
         sim_world,
     );
-    h.update_tree(|f| f.current_epoch = id, sim_world);
+    h.update_tree(|f| f.current_epoch = id.raw(), sim_world);
     tree_obsolete_outdated(h, t, sim_world);
     h.finish_research(id, None, sim_world);
-    h.show_epoch(id, sim_world);
+    h.show_epoch(id.raw(), sim_world);
     ResearchResult::Researched
 }
 
@@ -1091,7 +1088,7 @@ pub fn tree_obsolete_outdated<H: TechHost + ?Sized>(h: &mut H, t: Tree, sim_worl
 }
 
 /// `EETechTree::MakeObsolete`: in the id's epoch.
-pub fn tree_make_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, sim_world: &mut crate::World) {
+pub fn tree_make_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: TechnologyId, sim_world: &mut crate::World) {
     if let Some(e) = h.read_store(|s, _| s.epoch_for(t.0, id), sim_world) {
         epoch_make_obsolete(h, t, e, id, sim_world);
     }
@@ -1100,8 +1097,8 @@ pub fn tree_make_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, sim
 /// `EETechTree::SetPrerequisite`: the id's node in its epoch gets the prerequisite.
 pub fn tree_set_prerequisite<H: TechHost + ?Sized>(
     h: &mut H,
-    id: i32,
-    prerequisite: i32,
+    id: TechnologyId,
+    prerequisite: TechnologyId,
     sim_world: &mut crate::World,
 ) {
     let tree = h.tree();
@@ -1115,7 +1112,7 @@ pub fn tree_set_prerequisite<H: TechHost + ?Sized>(
 pub fn tree_research<H: TechHost + ?Sized>(
     h: &mut H,
     _t: Tree,
-    id: i32,
+    id: TechnologyId,
     unit: Option<crate::ids::UnitId>,
     sim_world: &mut crate::World,
 ) {
@@ -1124,7 +1121,7 @@ pub fn tree_research<H: TechHost + ?Sized>(
 
 pub(super) fn research_with_trace<H: TechHost + ?Sized>(
     h: &mut H,
-    id: i32,
+    id: TechnologyId,
     unit: Option<crate::ids::UnitId>,
     trace_tree: Option<Tree>,
     sim_world: &mut crate::World,
@@ -1198,7 +1195,7 @@ pub fn tree_research_to_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i
                 h.commit_node(
                     |s| {
                         let epoch_id = s.node_data(e).expect("loaded epoch").fields.id;
-                        ((), NodeNotice::Refresh(TechRefresh::Title(epoch_id)))
+                        ((), NodeNotice::Refresh(TechRefresh::Title(epoch_id.raw())))
                     },
                     sim_world,
                 );
@@ -1274,7 +1271,12 @@ pub fn tree_reset_epoch_range<H: TechHost + ?Sized>(
 }
 
 /// `EETechTree::SetNodeAvailable`: only without a research delay.
-pub fn tree_set_node_available<H: TechHost + ?Sized>(h: &mut H, id: i32, value: bool, sim_world: &mut crate::World) {
+pub fn tree_set_node_available<H: TechHost + ?Sized>(
+    h: &mut H,
+    id: TechnologyId,
+    value: bool,
+    sim_world: &mut crate::World,
+) {
     h.walk_begin();
     let tree = h.tree();
     let (n, action) = h.write_store(
@@ -1290,7 +1292,7 @@ pub fn tree_set_node_available<H: TechHost + ?Sized>(h: &mut H, id: i32, value: 
         },
         sim_world,
     );
-    h.walk(9, true, n, id, i32::from(value), action, sim_world);
+    h.walk(9, true, n, id.raw(), i32::from(value), action, sim_world);
 }
 
 /// Keep verification out of the store borrow. Every unresolved id still
@@ -1314,13 +1316,13 @@ impl store::TechStore {
     /// Visit node records in epoch/map order, then the epochs themselves.
     /// The file uses the IDs recorded on the nodes, not their map keys.
     /// The ids of a tree's technologies, then of its epochs.
-    pub(crate) fn tree_ids(&self, tree: TechTreeId) -> impl Iterator<Item = i32> + '_ {
+    pub(crate) fn tree_ids(&self, tree: TechTreeId) -> impl Iterator<Item = TechnologyId> + '_ {
         let epochs = self.tree_fields(tree).epochs();
         let nodes = epochs.iter().filter_map(move |&e| self.lists(e)).flat_map(|l| l.nodes.values());
         nodes.chain(epochs).map(move |&record| self.node_data(record).expect("loaded technology").fields.id)
     }
 
-    fn id_state(&self, tree: TechTreeId, id: i32) -> Option<(bool, bool, bool)> {
+    fn id_state(&self, tree: TechTreeId, id: TechnologyId) -> Option<(bool, bool, bool)> {
         let n = self.tree_get(tree, id)?;
         let fields = self.fields(n);
         Some((fields.is_researched, obsolete_in(self, Tree(tree), n, self.epochs.count), fields.scen_editor_obsoleted))
@@ -1341,6 +1343,9 @@ impl store::TechStore {
         TreeChecksum { sum: tree::checksum_entries(entries), missing }
     }
 }
+
+/// `kTechFirstNodeID`: the first id of a technology.
+const FIRST_TECHNOLOGY: i32 = 1000;
 
 /// `EETechTree::Load` from a saved game: the research lists for `ApplySavedState`, the epochs, each epoch's counter
 /// (14 epochs before 0.0xea); every epoch up to the current one researched. The read status.
@@ -1378,19 +1383,24 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
         return result;
     }
     if num_epochs > slots {
-        h.verify_failed(926, sim_world);
+        return ee_base::fs::Error::Failed.code();
     }
     result = h.read_long(&mut num_ids, sim_world);
     if result != OK {
         return result;
     }
     for _ in 0..num_ids.max(0) {
-        if h.read_long(&mut id, sim_world) != OK
-            || h.read_bool(&mut researched, sim_world) != OK
-            || h.read_bool(&mut obsolete, sim_world) != OK
-        {
-            continue;
+        result = h.read_long(&mut id, sim_world);
+        if result == OK {
+            result = h.read_bool(&mut researched, sim_world);
         }
+        if result == OK {
+            result = h.read_bool(&mut obsolete, sim_world);
+        }
+        if result != OK {
+            return result;
+        }
+        let id = TechnologyId::new(id);
         if researched || obsolete {
             tree_saved(
                 h,
@@ -1434,6 +1444,10 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
             h.update_tree(|f| f.end_epoch = end, sim_world);
         }
     }
+    // Every epoch up to the current one is listed below. It is an epoch's id, and those lie before the technologies'.
+    if result == OK && current >= FIRST_TECHNOLOGY {
+        return ee_base::fs::Error::Failed.code();
+    }
 
     // The counter section runs even after a failed range read. Its own
     // reads never replace the range result. Commit each counter before
@@ -1457,7 +1471,7 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
                 let fields = s.tree_fields_mut(tree);
                 let saved = fields.saved.get_or_insert_with(Box::default);
                 for e in (0..=fields.current_epoch).rev() {
-                    saved.researched.insert(0, e);
+                    saved.researched.insert(0, TechnologyId::of_epoch(e));
                 }
                 None
             },
@@ -1509,7 +1523,7 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree, sim_wor
                     // flags for the selected ID, even if they changed since filtering.
                     let (researched, obsolete, editor) =
                         h.read_store(|s, _| s.id_state(t.0, id), sim_world).unwrap_or_default();
-                    result = h.write_long(id, sim_world);
+                    result = h.write_long(id.raw(), sim_world);
                     if result != OK {
                         continue;
                     }
@@ -1773,6 +1787,10 @@ pub struct EeTechTreeRecord {
 const _: () = assert!(std::mem::size_of::<EeTechTreeRecord>() == 268);
 
 impl EeTechTreeRecord {
+    fn prerequisites(&self) -> [TechnologyId; 4] {
+        [self.prerequisite1, self.prerequisite2, self.prerequisite3, self.prerequisite4].map(TechnologyId::new)
+    }
+
     /// Decode a little-endian database record without copying padding or
     /// constructing an invalid Rust boolean from a noncanonical flag.
     pub fn from_db_bytes(bytes: &[u8; std::mem::size_of::<Self>()]) -> Self {
@@ -1894,14 +1912,11 @@ pub fn fill_data(d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord) {
     d.costs[3] = r.cost3 as i32;
     d.costs[2] = r.cost2 as i32;
     d.costs[6] = r.cost6 as i32;
-    d.id = r.id as i32;
+    d.id = TechnologyId::new(r.id);
     d.researched_event = r.researched_event as i32;
     d.obsolete_event = r.obsolete_event as i32;
     d.build_time = r.build_time as i32;
-    d.prerequisite1 = r.prerequisite1 as i32;
-    d.prerequisite2 = r.prerequisite2 as i32;
-    d.prerequisite3 = r.prerequisite3 as i32;
-    d.prerequisite4 = r.prerequisite4 as i32;
+    d.prerequisites = r.prerequisites();
     d.unit_class = r.unit_class as i32;
     d.makes_unit = r.makes_unit != 0;
     d.default_unit_class = r.default_unit_class as i32;
@@ -1926,8 +1941,7 @@ pub fn fill_node(n: &mut EeTechNodeFields, r: &EeTechTreeRecord) {
     if r.obsoleted_by_default != 0 {
         n.scen_editor_obsoleted = true;
     }
-    n.prerequisite_flags =
-        tree::initial_prerequisite_flags(&[r.prerequisite1, r.prerequisite2, r.prerequisite3, r.prerequisite4]);
+    n.prerequisite_flags = tree::initial_prerequisite_flags(&r.prerequisites());
     n.research_delay = 0;
 }
 
@@ -1964,31 +1978,25 @@ const MEDIA_KINDS: [EETechEffectKind; 7] = [
 ];
 
 /// One unit type's entry: per media kind the techs whose research event changes it, the technology that upgrades it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitClassInfo {
-    pub techs: [Vec<i32>; 7],
-    pub technology: i32,
-}
-
-impl Default for UnitClassInfo {
-    fn default() -> Self {
-        UnitClassInfo { techs: Default::default(), technology: tree::TECH_NONE }
-    }
+    pub techs: [Vec<TechnologyId>; 7],
+    pub technology: Option<TechnologyId>,
 }
 
 type UnitClassTable = std::collections::BTreeMap<i32, UnitClassInfo>;
 
 /// Preserve event order while gathering changes outside the World borrow.
 enum ClassEffect {
-    Upgrade { unit_type: i32, technology: i32 },
-    Media { unit_type: i32, kind: usize, technology: i32 },
+    Upgrade { unit_type: i32, technology: TechnologyId },
+    Media { unit_type: i32, kind: usize, technology: TechnologyId },
 }
 
 fn apply_class_effects(table: &mut UnitClassTable, effects: Vec<ClassEffect>) {
     for effect in effects {
         match effect {
             ClassEffect::Upgrade { unit_type, technology } => {
-                table.entry(unit_type).or_default().technology = technology
+                table.entry(unit_type).or_default().technology = Some(technology)
             }
             ClassEffect::Media { unit_type, kind, technology } => {
                 table.entry(unit_type).or_default().techs[kind].push(technology);
@@ -2014,7 +2022,7 @@ fn class_effects(
     for epoch in 0..store.epochs.count {
         let nodes = store.tree_fields(tree).epoch(epoch.into()).and_then(|e| store.lists(e));
         let ids = nodes.into_iter().flat_map(|l| l.nodes.values()).map(|&node| data(node).id);
-        for id in ids.chain(std::iter::once(epoch)) {
+        for id in ids.chain(std::iter::once(TechnologyId::of_epoch(epoch))) {
             let Some(n) = store.tree_get(tree, id) else { continue };
             let event = data(n).researched_event;
             if event <= 0 {
@@ -2027,7 +2035,8 @@ fn class_effects(
                     continue;
                 };
                 if effect.kind() == Some(EETechEffectKind::kTechEffectObsolete) {
-                    let built = store.tree_get(tree, effect.technology).map(|t| data(t).unit_class as i32);
+                    let built =
+                        store.tree_get(tree, TechnologyId::new(effect.technology)).map(|t| data(t).unit_class as i32);
                     if let Some(unit_type) = built.and_then(class_type) {
                         changes.push(ClassEffect::Upgrade { unit_type, technology: id });
                     }
@@ -2053,7 +2062,12 @@ pub(crate) fn build_class_info(world: &mut crate::World) {
 }
 
 /// Later effects of the same media kind and unit type, after the first matching event.
-fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: EETechEffectKind) -> Option<&[i32]> {
+fn later_effects(
+    table: &UnitClassTable,
+    id: TechnologyId,
+    unit_type: i32,
+    kind: EETechEffectKind,
+) -> Option<&[TechnologyId]> {
     let k = MEDIA_KINDS.iter().position(|m| *m == kind)?;
     let list = &table.get(&unit_type)?.techs[k];
     let at = list.iter().position(|x| *x == id)?;
@@ -2067,7 +2081,7 @@ pub fn active_tree(world: &crate::World, player: impl crate::ids::PlayerKey) -> 
     world.player(slot)?.objects.technologies
 }
 
-pub(crate) struct PlayerTechnology(pub i32);
+pub(crate) struct PlayerTechnology(pub TechnologyId);
 impl crate::units::player::PlayerQuery for PlayerTechnology {
     type Output = Option<TechNodeId>;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
@@ -2077,7 +2091,7 @@ impl crate::units::player::PlayerQuery for PlayerTechnology {
 
 /// Scenario prerequisites require research unless the node produces a unit.
 /// Only the availability calculation sees the research flag cleared.
-pub(crate) struct ScenarioPrerequisite(pub i32);
+pub(crate) struct ScenarioPrerequisite(pub TechnologyId);
 
 impl crate::units::player::PlayerQuery for ScenarioPrerequisite {
     type Output = bool;
@@ -2095,7 +2109,7 @@ impl crate::units::player::PlayerQuery for ScenarioPrerequisite {
 }
 
 pub(crate) struct LatestEffect {
-    pub id: i32,
+    pub id: TechnologyId,
     pub unit_type: i32,
     /// `None`: an effect whose number names no kind.
     pub kind: Option<EETechEffectKind>,
@@ -2140,7 +2154,12 @@ impl<'a> TreeMutation<'a> {
         Self { world, id }
     }
 
-    fn event(self, event: i32, id: i32, unit: Option<crate::ids::UnitId>) -> crate::scenario::event::PendingEvent {
+    fn event(
+        self,
+        event: i32,
+        id: TechnologyId,
+        unit: Option<crate::ids::UnitId>,
+    ) -> crate::scenario::event::PendingEvent {
         crate::scenario::event::PendingEvent::prepare(self.world, self.id, event, id, unit)
     }
 
@@ -2151,7 +2170,7 @@ impl<'a> TreeMutation<'a> {
     /// Computer players must receive the epoch callback before the stat
     /// changes. Other players can finish the update in this borrow.
     #[cfg(not(test))]
-    fn research_recipient(&mut self, id: i32) -> Option<crate::cp::player_game::EpochReached> {
+    fn research_recipient(&mut self, id: TechnologyId) -> Option<crate::cp::player_game::EpochReached> {
         let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id)?;
         if let Some(event) = crate::cp::player_game::EpochReached::begin(self.world, player, id) {
             return Some(event);
@@ -2228,13 +2247,13 @@ impl TechHost for TreeWalk<'_> {
     fn research_epoch(
         &mut self,
         e: TechNodeId,
-        id: i32,
+        id: TechnologyId,
         unit: Option<crate::ids::UnitId>,
         sim_world: &mut crate::World,
     ) -> ResearchResult {
         cap::research_epoch(self, self.t, e, id, unit, sim_world)
     }
-    fn set_prerequisite(&mut self, n: TechNodeId, id: i32, sim_world: &mut crate::World) {
+    fn set_prerequisite(&mut self, n: TechNodeId, id: TechnologyId, sim_world: &mut crate::World) {
         cap::set_prerequisite(self, self.t, n, id, sim_world)
     }
     fn add_sol(&mut self, e: TechNodeId, sim_world: &mut crate::World) {
@@ -2248,7 +2267,7 @@ impl TechHost for TreeWalk<'_> {
             self.walks.begin();
         }
     }
-    fn walk_step(&mut self, id: i32, action: i32) {
+    fn walk_step(&mut self, id: TechnologyId, action: i32) {
         self.walks.step(id, action);
     }
     fn walk(
@@ -2276,8 +2295,8 @@ impl TechHost for TreeWalk<'_> {
                 // Compare published handles, including the two null slots before publication.
                 let local = (0..slots).contains(&epoch)
                     && crate::world::WorldView::from_world(world).is_none_or(|view| {
-                        view.player(fields.player_index as usize).map(|p| p.handle())
-                            == view.current_player().map(|p| p.handle())
+                        view.player(fields.player_index as usize).map(|p| p.key())
+                            == view.current_player().map(|p| p.key())
                     });
                 EpochWalk { _suppression: suppression, slots, local }
             },
@@ -2339,7 +2358,7 @@ impl TechHost for TreeWalk<'_> {
     fn refresh(&mut self, change: TechRefresh, sim_world: &mut crate::World) {
         self.commit_node(|_| ((), NodeNotice::Refresh(change)), sim_world);
     }
-    fn finish_research(&mut self, id: i32, node: Option<TechNodeId>, sim_world: &mut crate::World) {
+    fn finish_research(&mut self, id: TechnologyId, node: Option<TechNodeId>, sim_world: &mut crate::World) {
         enum Pause {
             Outputs,
             #[cfg(not(test))]
@@ -2392,7 +2411,7 @@ impl TechHost for TreeWalk<'_> {
         #[cfg(not(test))]
         if sim_world.hears(SimEvent::ResearchCompleted) {
             if let Some(player) = crate::tech::tree_objects::attached_player_in(sim_world, self.t.0) {
-                let args = [sim_world.script_player(player), ScriptValue::Whole(id.into())];
+                let args = [sim_world.script_player(player), ScriptValue::Whole(id.raw().into())];
                 sim_world.announce(SimEvent::ResearchCompleted, &args);
             }
         }
@@ -2549,7 +2568,7 @@ impl TreeWalk<'_> {
     pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: EETechKind, sim_world: &mut crate::World) {
         epoch_research_kind(&mut self, epoch, kind, true, sim_world);
     }
-    pub fn research(mut self, id: i32, researcher: Option<crate::ids::UnitId>, sim_world: &mut crate::World) {
+    pub fn research(mut self, id: TechnologyId, researcher: Option<crate::ids::UnitId>, sim_world: &mut crate::World) {
         let t = self.t;
         cap::research(&mut self, t, id, researcher, sim_world);
     }
@@ -2576,14 +2595,14 @@ impl TreeWalk<'_> {
         tree_apply_saved_state(&mut self, t, apply_obsoleted, apply_research, sim_world);
     }
     #[cfg(not(test))]
-    pub(crate) fn set_node_available(mut self, id: i32, on: bool, sim_world: &mut crate::World) {
+    pub(crate) fn set_node_available(mut self, id: TechnologyId, on: bool, sim_world: &mut crate::World) {
         tree_set_node_available(&mut self, id, on, sim_world);
     }
-    pub(crate) fn make_obsolete(mut self, id: i32, sim_world: &mut crate::World) {
+    pub(crate) fn make_obsolete(mut self, id: TechnologyId, sim_world: &mut crate::World) {
         let t = self.t;
         tree_make_obsolete(&mut self, t, id, sim_world);
     }
-    pub(crate) fn require(mut self, id: i32, prerequisite: i32, sim_world: &mut crate::World) {
+    pub(crate) fn require(mut self, id: TechnologyId, prerequisite: TechnologyId, sim_world: &mut crate::World) {
         tree_set_prerequisite(&mut self, id, prerequisite, sim_world);
     }
 }

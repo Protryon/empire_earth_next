@@ -11,16 +11,6 @@ use crate::tech::nodes::EeTechTreeFields;
 use crate::tech::store;
 use crate::units::{player::PlayerQuery, player_units::Roster};
 
-/// The handle of a node passed through an integer host argument ([`TechNodeId::to_raw`]; 0 for none).
-pub fn handle(n: Option<TechNodeId>) -> i64 {
-    n.map_or(0, |n| n.to_raw() as i64)
-}
-
-/// The node an integer host argument names ([`handle`]; None for 0).
-pub fn from_handle(h: i64) -> Option<TechNodeId> {
-    TechNodeId::from_raw(h as u64)
-}
-
 impl store::TechStore {
     pub fn delete_data(&mut self, node: TechNodeId) {
         if let Some(data) = self.fields_mut(node).data.take() {
@@ -46,11 +36,6 @@ impl EeTechTreeFields {
     pub fn take_epochs(&mut self) -> Vec<TechNodeId> {
         self.epochs.take().map_or_else(Vec::new, |v| *v)
     }
-}
-
-/// A tree's integer handle (the tree bodies' and the walks' argument: its id's `to_raw`; 0 for none).
-pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
-    tree.map_or(0, |t| t.to_raw() as usize)
 }
 
 /// Staged live trees carry an explicit player. A standalone tree can
@@ -126,6 +111,7 @@ pub use lifecycle::{copy_database, delete_tree};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     use crate::tech::nodes::BoundTree;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
@@ -200,7 +186,7 @@ mod tests {
         s.epochs.count = 1;
         let tree = s.new_tree();
         let epoch = s.prepare_epoch(tree, 0);
-        s.node_data_mut(epoch).unwrap().fields.id = 0;
+        s.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
         let f = s.fields_mut(epoch);
         f.is_available = true;
         f.is_obsolete = false;
@@ -244,12 +230,12 @@ mod tests {
         let e = s.prepare_epoch(tree, 0);
         let n = s.prepare_node(e);
         assert!(!s.node(n).unwrap().is_epoch() && s.node(e).unwrap().is_epoch());
-        s.node_data_mut(e).unwrap().fields.id = 3;
-        s.lists_mut(e).unwrap().nodes.insert(2, n);
+        s.node_data_mut(e).unwrap().fields.id = TechnologyId::new(3);
+        s.lists_mut(e).unwrap().nodes.insert(TechnologyId::new(2), n);
         s.tree_fields_mut(tree).epochs_mut().extend([e, e, e]);
-        assert_eq!(s.tree_get(tree, 3), Some(e));
-        assert_eq!(s.tree_get(tree, 2), Some(n));
-        assert_eq!(s.tree_get(tree, 1), None);
+        assert_eq!(s.tree_get(tree, TechnologyId::new(3)), Some(e));
+        assert_eq!(s.tree_get(tree, TechnologyId::new(2)), Some(n));
+        assert_eq!(s.tree_get(tree, TechnologyId::new(1)), None);
     }
 
     #[test]
@@ -335,9 +321,9 @@ mod tests {
                 let s = world.tech();
                 let player = world.player_by_handle(player).unwrap();
                 assert_eq!(player.objects.technologies, Some(tree));
-                assert_eq!(s.epoch_of(1074), 1);
+                assert_eq!(s.epoch_of(TechnologyId::new(1074)), 1);
                 assert_eq!(s.tree_fields(tree).current_epoch, epoch);
-                assert_eq!(s.tree_get(tree, 1074), Some(node));
+                assert_eq!(s.tree_get(tree, TechnologyId::new(1074)), Some(node));
                 let fields = &s.node_data(node).unwrap().fields;
                 assert_eq!(fields.costs[2], cost);
                 assert_eq!(fields.build_time, cost + 10);

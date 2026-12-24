@@ -5,6 +5,7 @@ use crate::input::camera::CameraEvent;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::Fake;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{CalamityId, TechnologyId};
 
 const AT: [f32; 2] = [1.0, 2.0];
@@ -103,7 +104,7 @@ fn the_mouse_modes_reads() {
     assert_eq!(check, ConversionCheck { converts: false, in_range: false });
     let mut f = Fake::default();
     f.answer("md_damage", &[2]);
-    assert_eq!(run(&mut f, |h, world| h.damage_factor(1, 2, world)), 2.0);
+    assert_eq!(run(&mut f, |h, world| h.damage_factor(FamilyId::new(1), 2, world)), 2.0);
     assert_eq!(f.calls(), "md_damage(form, 1, 2)");
 }
 

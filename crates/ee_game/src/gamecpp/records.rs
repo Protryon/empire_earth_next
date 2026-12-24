@@ -346,12 +346,16 @@ pub(crate) fn owner_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Opti
 
 /// Preserve staged player handles while reading the class of the same unit.
 #[cfg(not(test))]
-pub(crate) fn owner_and_type(u: UnitHandle, sim_world: &ee_sim::World) -> Option<(Option<PlayerHandle>, u32)> {
+pub(crate) fn owner_and_type(
+    u: UnitHandle,
+    sim_world: &ee_sim::World,
+) -> Option<(Option<PlayerHandle>, ee_sim::ids::ClassId)> {
     read_unit_in(
         UnitKey::of(u),
         |world, unit| {
             let owner = unit.rts.player.and_then(|id| world.player_key(id));
-            Some((owner, world.class(unit.unit.unit_class?)?.fields.unit_type))
+            let unit_type = world.class(unit.unit.unit_class?)?.fields.unit_type;
+            Some((owner, ee_sim::ids::ClassId::from_record(unit_type as i32)?))
         },
         sim_world,
     )
@@ -511,7 +515,8 @@ mod tests {
     fn players_are_borrowed_from_the_world_one_writer_at_a_time() {
         let cell = crate::sim_world::WorldCell::isolated();
         let caller = std::panic::Location::caller();
-        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new()))).raw();
+        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new())));
+        let unknown = cell.update(caller, |w| w.name_player(&mut Player::new()));
         cell.update(caller, |sim_world| {
             with_player_mut(
                 pl,
@@ -528,7 +533,7 @@ mod tests {
             assert_eq!(player_rts(pl, sim_world).player_id, 3);
             // no player: None, not a dangling record
             assert_eq!(try_with_player(None, |p| p.rts.player_id, sim_world), None);
-            assert_eq!(try_with_player_mut(pl + 8, |p| p.rts.player_id, sim_world), None);
+            assert_eq!(try_with_player_mut(unknown, |p| p.rts.player_id, sim_world), None);
             // a second borrow nested inside a writer (e.g. a callback) panics instead of aliasing the `&mut Player`
         });
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -798,12 +803,10 @@ pub mod dop {
         pub air: bool,
         pub scale: f32,
         pub shadow: f32,
-        pub ff4: f32,
         pub collision: f32,
         pub tile_size: i32,
         pub category: EEUnitCategory,
         pub kind: u32,
-        pub family: u32,
     }
 
     /// Owned image fields and the owner's current upgrade. Re-read the
@@ -855,12 +858,10 @@ pub mod dop {
                     air: f.domains.has(ee_sim::unit_ids::Domains::AIR),
                     scale: f.scale,
                     shadow: f.shadow_scale,
-                    ff4: f.l170,
                     collision: f.inner_collision_sphere,
                     tile_size: f.tile_size,
                     category: f.category,
                     kind: f.unit_type,
-                    family: f.family,
                 }
             }),
             live_foundation,

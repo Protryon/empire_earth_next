@@ -21,6 +21,14 @@ use std::time::Duration;
 
 use ee_net_tcp::plugin::ProtocolError;
 
+use crate::msgid::{
+    MSG_ADD_PLAYER_RESPONSE, MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_DISCONNECTION_NOTIFICATION,
+    MSG_CLIENT_RECONNECTION_REQUEST, MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE, MSG_COMMUNICATIONS_TICK,
+    MSG_COMMUNICATIONS_TICK_RESPONSE, MSG_PAUSE_GAME, MSG_PAUSE_GAME_RESPONSE, MSG_PLAYER_CONNECTION_CHECK,
+    MSG_PLAYER_CONNECTION_CHECK_RESPONSE, MSG_REMOVE_PLAYER, MSG_SERVER_IS_ALIVE, MSG_START_GAME_RESPONSE,
+    MSG_STOP_GAME, MSG_STOP_GAME_RESPONSE, MSG_UNPAUSE_GAME, MSG_UNPAUSE_GAME_RESPONSE,
+    MSG_WORLD_DATABASE_CHECKSUM_RESPONSE,
+};
 use crate::net::handles::NetError;
 use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr};
 use crate::net::qhost::*;
@@ -32,7 +40,22 @@ use parking_lot::ReentrantMutex;
 pub type TickGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, Ticking>;
 
 pub use crate::net::comms::Comms;
-pub use crate::net::ffi_server::{EeNetSvEvent as SvEvent, EeNetSvMsgFlag as MsgFlag};
+
+/// What a message's type says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsgFlag {
+    CanSendWhilePaused,
+    IsAvailableToSend,
+}
+
+/// What the game tells the server's threads ([`Server::set_event`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvEvent {
+    StartGame,
+    StopGame,
+    ResumeMigratedGame,
+    ForceNextCt,
+}
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 4;
@@ -81,28 +104,6 @@ const FIRST_CHECKSUM: u32 = 40;
 /// The send interval of a server that sends no ticks
 const NO_TICKS: u32 = u32::MAX;
 
-// message types (msgid.rs)
-pub const MSG_ADD_PLAYER_RESPONSE: u8 = 0x21;
-pub const MSG_CLIENT_CONNECTION_REQUEST: u8 = 0x22;
-pub const MSG_CLIENT_DISCONNECTION_NOTIFICATION: u8 = 0x24;
-pub const MSG_COMMUNICATIONS_TICK_RESPONSE: u8 = 0x27;
-pub const MSG_PLAYER_CONNECTION_CHECK_RESPONSE: u8 = 0x2a;
-pub const MSG_START_GAME_RESPONSE: u8 = 0x2e;
-pub const MSG_STOP_GAME_RESPONSE: u8 = 0x30;
-pub const MSG_WORLD_DATABASE_CHECKSUM_RESPONSE: u8 = 0x32;
-pub const MSG_PAUSE_GAME: u8 = 0x33;
-pub const MSG_PAUSE_GAME_RESPONSE: u8 = 0x34;
-pub const MSG_UNPAUSE_GAME: u8 = 0x35;
-pub const MSG_UNPAUSE_GAME_RESPONSE: u8 = 0x36;
-pub const MSG_CLIENT_RECONNECTION_REQUEST: u8 = 0x37;
-// the messages the server makes
-pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
-pub const MSG_PLAYER_CONNECTION_CHECK: u8 = 0x29;
-pub const MSG_REMOVE_PLAYER: u8 = 0x2b;
-pub const MSG_STOP_GAME: u8 = 0x2f;
-pub const MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE: u8 = 0x38;
-pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;
-
 // the members the server reads (NEMRecord's numbering: ee_netmsg engine.rs's wire order)
 /// the tick response's last tick processed, its average physics tick time and its players' inputs (their count)
 const TICK_RESPONSE_LAST_CT: u32 = 0;
@@ -116,6 +117,9 @@ const CHECKSUM_RESPONSE_CHECKSUM: u32 = 1;
 pub(super) const PACKET_SIZE: usize = 0x200;
 /// A tick's packet: its inputs stop before their export reaches it (with 0x1c bytes of header)
 const TICK_PACKET: u32 = 0x240;
+
+/// How often a removed client is told so.
+const REMOVAL_COPIES: u32 = 3;
 
 /// The server's calls out besides the queues' (`QHost`): the engine, the protocol and its server, the messages, the
 /// message manager's calls that reach the game, and the game's `EEServer`.
@@ -437,7 +441,7 @@ impl<E> Events<E> {
     }
 }
 
-/// The constructor's arguments
+/// What a new server begins with.
 #[derive(Clone, Copy, Debug)]
 pub struct ServerArgs {
     pub max_players: u8,
@@ -1081,11 +1085,6 @@ impl<H: ServerHost> Server<H> {
                     player = player.wrapping_add(1);
                     continue;
                 }
-                if was_booted {
-                    self.unregister_slot(slot);
-                    let n = self.comms.human_players();
-                    self.comms.set_human_players(n.wrapping_sub(1));
-                }
                 found = true;
                 break;
             }
@@ -1095,7 +1094,25 @@ impl<H: ServerHost> Server<H> {
         }
         let values = [player as u32, is_oos as u32, game_is_exiting as u32, was_booted as u32];
         let m = self.host.msg_new(MSG_REMOVE_PLAYER, &values);
+        if was_booted && slot != NetSlot::Host {
+            self.tell_removed(slot, &m);
+            self.unregister_slot(slot);
+            let n = self.comms.human_players();
+            self.comms.set_human_players(n.wrapping_sub(1));
+        }
         self.process_local_user_input(m, None);
+    }
+
+    /// A removed client gets no further tick, and the others hear of its removal in one. Without a word of its own it
+    /// would take the host for lost and make itself the host of a game of its own.
+    fn tell_removed(&self, slot: NetSlot, m: &H::Msg) {
+        if !self.mm().is_registered(slot) {
+            return;
+        }
+        // nothing sends a datagram to this client again if it is lost
+        for _ in 0..REMOVAL_COPIES {
+            self.host.manager().msg_send_to(slot, m).ok();
+        }
     }
 
     /// SendCommunicationsTick: the next tick to every client with the inputs queued since the last (a keep-alive

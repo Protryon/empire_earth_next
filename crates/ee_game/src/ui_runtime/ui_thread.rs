@@ -14,21 +14,15 @@ use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::ids::LobbySeat;
 use ee_sim::World;
-
-/// The locks a message is handled under.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UiLock {
-    WorldRead = 1,
-    WorldWrite = 2,
-}
 
 /// What changed in the lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LobbyUpdate {
-    /// A slot's one value, or (`None`) its whole row.
+    /// A seat's one value, or (`None`) its whole row.
     Player {
-        slot: i32,
+        seat: LobbySeat,
         field: Option<SlotField>,
     },
     Options,
@@ -39,10 +33,8 @@ pub(crate) enum LobbyUpdate {
 
 /// What the message switch asks of the UI thread's object, its forms and the game.
 pub(crate) trait MessageHost {
-    // ---- the locks and the graphics thread
+    // ---- the graphics thread
 
-    fn lock(&mut self, lock: UiLock);
-    fn unlock(&mut self, lock: UiLock);
     /// Pause the graphics thread for a message.
     fn pause_graphics(&mut self);
     fn resume_graphics(&mut self);
@@ -162,21 +154,10 @@ fn pause_graphics_thread(h: &mut impl MessageHost) -> bool {
     true
 }
 
-/// `run` under the locks, taken in their order and released in the other.
-fn locked<H: MessageHost>(h: &mut H, locks: &[UiLock], run: impl FnOnce(&mut H)) {
-    for &lock in locks {
-        h.lock(lock);
-    }
-    run(h);
-    for &lock in locks.iter().rev() {
-        h.unlock(lock);
-    }
-}
-
-/// Paused graphics and the world's read lock around `run`.
-fn paused_ui_read<H: MessageHost>(h: &mut H, run: impl FnOnce(&mut H)) {
+/// Paused graphics around `run`.
+fn paused<H: MessageHost>(h: &mut H, run: impl FnOnce(&mut H)) {
     h.pause_graphics();
-    locked(h, &[UiLock::WorldRead], run);
+    run(h);
     h.resume_graphics();
 }
 
@@ -205,19 +186,15 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             } else {
                 h.push_screen(ScreenId::Splash, world);
             }
-            locked(h, &[UiLock::WorldWrite], |h| h.activate_game_screen(world));
+            h.activate_game_screen(world);
             h.post_load();
             h.resume_graphics();
         }
         UiSignal::LoadFromEditor => h.load_from_editor(world),
         UiSignal::ShowEpochName => h.show_epoch_name(world),
-        UiSignal::Event(event) => {
-            h.pause_graphics();
-            locked(h, &[UiLock::WorldRead], |h| h.process_event(&event, world));
-            h.resume_graphics();
-        }
-        UiSignal::OpenForm(form) => paused_ui_read(h, |h| h.swap_form(form, world)),
-        UiSignal::PushForm(form) => paused_ui_read(h, |h| h.push_form(form, world)),
+        UiSignal::Event(event) => paused(h, |h| h.process_event(&event, world)),
+        UiSignal::OpenForm(form) => paused(h, |h| h.swap_form(form, world)),
+        UiSignal::PushForm(form) => paused(h, |h| h.push_form(form, world)),
         // The graphics thread is paused already, and stays so until every player has loaded.
         UiSignal::ShowMainScreen { game } => h.show_main_screen(game, world),
         UiSignal::HudMode { mode, cursor_locked } => {
@@ -226,18 +203,18 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             }
         }
         UiSignal::HudBackgrounds(show) => h.show_backgrounds(show, world),
-        UiSignal::EditorSelectionGone => locked(h, &[UiLock::WorldWrite], |h| h.clear_editor_selection(world)),
+        UiSignal::EditorSelectionGone => h.clear_editor_selection(world),
         UiSignal::SelectionRecalled => {
             if has_main(h) {
                 h.show_selection(world);
             }
         }
         UiSignal::DockShortcut(dock) => h.bind_dock(dock),
-        UiSignal::CloseForm(form) => paused_ui_read(h, |h| match form {
+        UiSignal::CloseForm(form) => paused(h, |h| match form {
             None => h.pop(world),
             Some(form) => h.pop_to(form, world),
         }),
-        UiSignal::ScreenRequest => paused_ui_read(h, |h| h.run_screen_request(world)),
+        UiSignal::ScreenRequest => paused(h, |h| h.run_screen_request(world)),
         UiSignal::QuickLoad => {
             if pause_graphics_thread(h) {
                 h.quick_load(world);
@@ -256,11 +233,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
                 h.refresh_group();
             }
         }
-        UiSignal::Answer(answer) => {
-            h.pause_graphics();
-            locked(h, &[UiLock::WorldRead], |h| h.run_answer(answer, world));
-            h.resume_graphics();
-        }
+        UiSignal::Answer(answer) => paused(h, |h| h.run_answer(answer, world)),
         UiSignal::Chat(line) => {
             if has_main(h) {
                 h.show_chat(&line);
@@ -278,7 +251,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         UiSignal::DisplayChanged => {
             h.pause_graphics();
             h.resize_to_game(world);
-            locked(h, &[UiLock::WorldRead], |h| h.pop(world));
+            h.pop(world);
             h.resume_graphics();
         }
         UiSignal::LoadErrorDismissed => {
@@ -289,7 +262,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::IconBar => {
             if has_main(h) {
-                locked(h, &[UiLock::WorldRead], |h| h.update_icon_bar(world));
+                h.update_icon_bar(world);
             }
         }
         UiSignal::ChangeRasterizer => {
@@ -316,7 +289,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
                 return;
             }
             h.pause_graphics();
-            locked(h, &[UiLock::WorldWrite], |h| h.select_editor_tab(tab, page, world));
+            h.select_editor_tab(tab, page, world);
             h.resume_graphics();
         }
         // the main game form's FnE123D (an empty body) when it is the current form
@@ -325,11 +298,9 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             if !has_main(h) {
                 return;
             }
-            locked(h, &[UiLock::WorldRead], |h| {
-                if h.main_form_visible() {
-                    h.refresh_saved_group(group.wrapping_add(SAVED_GROUP_FIRST) as u32, world);
-                }
-            });
+            if h.main_form_visible() {
+                h.refresh_saved_group(group.wrapping_add(SAVED_GROUP_FIRST) as u32, world);
+            }
         }
         UiSignal::Lobby(update) => h.update_lobby(update, world),
         // The lag, the percentage and the queue's end: each did the next one's work too.

@@ -8,19 +8,17 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::unit_queries::UnitQueries;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_LOAD_TRANSPORT: i64 = 7;
-const GOAL_EXPLORE: i64 = 10;
-const TECH_NONE: i64 = 100000;
 const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -33,12 +31,10 @@ const STEP_KIND_HEAL_SEARCH: u32 = 3;
 const STEP_KIND_ROTTING: u32 = 5;
 const STEP_KIND_RESOURCES_ROTTING: u32 = 6;
 /// The caller holds the unit and its goals in the same read. A stale goal
-/// has kind zero, so the caller stops the unit as it would for a null goal.
-pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index: usize) -> u8 {
-    let Some(&goal) = unit.owned_goal_queue(0).and_then(|q| q.goals.get(index)) else {
-        return 0;
-    };
-    crate::units::goal_obj::goal_kind_at_in(world, goal)
+/// has no kind, so the caller stops the unit as it would without a goal.
+pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index: usize) -> Option<EEUnitGoalKind> {
+    let goal = unit.owned_goal_queue(0)?.goals.get(index)?;
+    crate::units::goal_obj::goal_kind_at_in(world, *goal)
 }
 
 impl crate::units::step::UnitStep<'_> {
@@ -68,7 +64,7 @@ struct RemovalMedia {
 
 trait CitizenHost: UcHost {
     #[cfg(test)]
-    fn research(&mut self, unit: Option<UnitHandle>, technology: i64);
+    fn research(&mut self, unit: Option<UnitHandle>, technology: TechnologyId);
     fn removal_media(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World)
         -> Option<([f32; 3], RemovalMedia)>;
     fn thunder_sound(
@@ -86,9 +82,9 @@ trait CitizenHost: UcHost {
     fn work(&mut self, goal: GoalId, unit: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 
-fn idle_for_goal(kind: u8) -> bool {
-    let kind = i64::from(kind);
-    kind == 0 || (kind > GOAL_ATTACK_UNIT && kind != GOAL_LOAD_TRANSPORT && kind != GOAL_EXPLORE)
+fn idle_for_goal(kind: Option<EEUnitGoalKind>) -> bool {
+    use EEUnitGoalKind::*;
+    !matches!(kind, Some(kGoalLocation | kGoalAttackUnit | kGoalLoadTransport | kGoalExplore))
 }
 
 fn thunder_due(id: u32, every: u32) -> bool {
@@ -98,16 +94,12 @@ fn thunder_due(id: u32, every: u32) -> bool {
 fn finish_citizen<H: CitizenHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: Option<i64>,
+    technology: Option<TechnologyId>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     if let Some(unit) = unit {
-        super::tech_cases::ResearchChange::FinishProduction { technology: technology.map(|id| id as i32) }.run(
-            h.action_owner(),
-            unit,
-            sim_world,
-        );
+        super::tech_cases::ResearchChange::FinishProduction { technology }.run(h.action_owner(), unit, sim_world);
     }
     #[cfg(test)]
     {
@@ -124,7 +116,7 @@ fn finish_citizen<H: CitizenHost + ?Sized>(
 fn play_unit_effect<H: CitizenHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i64,
+    technology: TechnologyId,
     stop: bool,
     sim_world: &mut crate::World,
 ) {
@@ -172,19 +164,19 @@ enum CitizenStage {
     Start,
     AfterWork(i32),
     AfterPalette(PulseTint),
-    ExplicitEffect(i64),
+    ExplicitEffect(TechnologyId),
 }
 
 enum CitizenAction {
     Work { goal: GoalId, step: i32 },
     Sample(PulseSample),
-    Research(i64),
-    Effect { technology: i64, stop: Option<bool> },
+    Research(TechnologyId),
+    Effect { technology: TechnologyId, stop: Option<bool> },
     Done,
 }
 
 impl CitizenAction {
-    fn effect(world: &mut crate::World, unit: UnitRef, technology: i64) -> Self {
+    fn effect(world: &mut crate::World, unit: UnitRef, technology: TechnologyId) -> Self {
         let stop = crate::units::step::UnitStep::for_tick(world, unit).prepare_research();
         Self::Effect { technology, stop }
     }
@@ -256,12 +248,10 @@ fn research_due(production_time: i32, frame: i32, instant: bool) -> bool {
 
 /// The expired timer is cleared even when the node is missing or produces
 /// a unit. Effects and research callbacks run after this edit returns.
-fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bool)> {
+fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(TechnologyId, bool)> {
     let source = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
     let fields = &source.unit()?.complex;
-    if i64::from(fields.current_research) == TECH_NONE {
-        return None;
-    }
+    fields.current_research?;
     let frame = world.simulation_clock().map_or(0, |p| p.tick_time_ms);
     if !research_due(fields.production_time, frame, source.owner().is_some_and(|p| p.fields.instant_build)) {
         return None;
@@ -499,13 +489,13 @@ impl ConversionEffects {
         let world = source.world;
         let priest = source.unit()?;
         let goal = world.goals().get(priest.complex.goal_state?)?;
-        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+        if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
         let owner = source.view()?.player_in(world)?;
         let other = crate::world::UnitView::from_world_handle(world, attack.target)?.player_in(world)?;
-        (owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
+        (owner.key() != other.key() && owner.enemy(other.id() as usize) != 0)
             .then(|| (attack.target, Self::read(world, Some(priest))))
     }
 }
@@ -1192,7 +1182,7 @@ pub mod game {
                     let tc = u.as_ref().and_then(|v| v.class_in(world));
                     if let (Some(source), Some(dest)) = (&pc, &tc) {
                         i.damage = conversion_damage(source.unit_class().fields.ammo_type, |ammo| {
-                            world.unit_classes().damage_factor(dest.family() as i32, ammo)
+                            world.unit_classes().damage_factor(dest.family(), ammo)
                         });
                     }
 
@@ -1215,9 +1205,7 @@ pub mod game {
                     i.building_priest = i32::from(category == Some(EEUnitCategory::kUnitCategoryBuildingPriest));
                     let (owner, victim) = (p.player_in(world), u.player_in(world));
                     i.adaptation = i32::from(owner.as_ref().is_some_and(|p| has_adaptation(world, p.player())));
-                    i.same_player = i32::from(
-                        owner.as_ref().map_or(0, |x| x.handle()) == victim.as_ref().map_or(0, |x| x.handle()),
-                    );
+                    i.same_player = i32::from(owner.as_ref().map(|x| x.key()) == victim.as_ref().map(|x| x.key()));
                     if let (Some(owner), Some(other)) = (&owner, &victim) {
                         i.enemy = i32::from(owner.enemy(other.id() as usize) != 0);
                     }
@@ -1263,15 +1251,10 @@ pub mod game {
     pub fn play_effect(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
-        technology: i32,
+        technology: TechnologyId,
         sim_world: &mut crate::World,
     ) {
-        update_citizen(
-            &mut Game::for_owner(owner),
-            unit.into(),
-            CitizenStage::ExplicitEffect(i64::from(technology)),
-            sim_world,
-        );
+        update_citizen(&mut Game::for_owner(owner), unit.into(), CitizenStage::ExplicitEffect(technology), sim_world);
     }
 
     pub(crate) fn citizen(

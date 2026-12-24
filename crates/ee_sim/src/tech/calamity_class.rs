@@ -23,7 +23,8 @@
 
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
-use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
+use crate::game_ids::TerrainType;
+use crate::ids::CalamityClassHandle;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
@@ -256,8 +257,8 @@ pub struct ClassSnapshot {
     pub area_time2: i32,
     /// Initial values only. A running helper owns its discrete update count.
     pub functor: Option<ContagionFunctor>,
-    /// Opaque compatibility identity. Standalone classes can have a functor without a game allocation.
-    pub functor_handle: Option<ContagionFunctorHandle>,
+    /// The class whose contagions these are, when it has some.
+    pub functor_handle: Option<CalamityClassHandle>,
     pub unit_class: i32,
     pub radii: [f32; 2],
     pub radius: f32,
@@ -310,7 +311,7 @@ impl ClassSnapshot {
             blocked_by_immunity: fields.is_blocked_by_immunity,
             ..Default::default()
         };
-        cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
+        cast_fields(fields, &mut cast, TerrainType::SPACE);
         let functor = fields
             .class_enum
             .and_then(functor_kind)
@@ -329,7 +330,7 @@ impl ClassSnapshot {
             area_delay: fields.effect1_duration,
             area_time2: fields.effect2_time,
             functor,
-            functor_handle: ContagionFunctorHandle::from_raw(fields.functor),
+            functor_handle: fields.functor,
             unit_class: fields.unit_class_index,
             radii: [fields.minimum_radius, fields.maximum_radius],
             radius: fields.radius,
@@ -475,7 +476,8 @@ pub struct EeCalamityClassFields {
     /// the record's sounds +0xd4, +0xd8
     pub sound: Option<crate::ids::SoundObjectHandle>,
     pub secondary_sound: Option<crate::ids::SoundObjectHandle>,
-    pub functor: usize,
+    /// The class itself when it has contagions: they find their numbers under it.
+    pub functor: Option<CalamityClassHandle>,
 }
 
 impl Default for EeCalamityClassFields {
@@ -543,7 +545,7 @@ impl Default for EeCalamityClassFields {
             graphic_effect4: None,
             sound: None,
             secondary_sound: None,
-            functor: 0,
+            functor: None,
         }
     }
 }
@@ -1016,11 +1018,11 @@ pub fn targets_by_functor(class_enum: Calamity) -> bool {
 
 /// The location class's own fields of its `IsValidLocation` question (`EeCalamityCast`): the radius in tiles, the
 /// hurricane's water flag and map area, the meteor storm's space terrain (`space_terrain`, the C++'s
-/// `kTerrainSpace`); and the unit class it places (the hurricane's and the volcano's, else 0).
+/// `TerrainType::SPACE`); and the unit class it places (the hurricane's and the volcano's, else 0).
 pub fn cast_fields(
     fields: &EeCalamityClassFields,
     cast: &mut crate::tech::calamity_cast::EeCalamityCast,
-    space_terrain: i32,
+    space_terrain: TerrainType,
 ) -> i32 {
     match fields.class_enum {
         Some(

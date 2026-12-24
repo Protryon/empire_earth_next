@@ -71,7 +71,7 @@ pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
 
 pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
     if matches!(action, lan_lobby::Action::ExitLobby) {
-        super::live::request_log_out();
+        super::live::request_leave(super::protocol::Leaving::Lobby);
     } else if super::lan_protocol_live::active() {
         super::lan_protocol_live::dispatch(action);
     } else {

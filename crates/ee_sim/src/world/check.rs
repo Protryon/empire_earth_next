@@ -51,13 +51,13 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.word(u32::from(u.kind()));
     let tile = u.tile_in(world);
     f.flag(tile.is_some());
-    f.word(tile.map_or(0, |t| t.terrain_type() as u32));
+    f.word(tile.map_or(0, |t| t.terrain_type().raw() as u32));
     let owner = u.player_in(world);
     f.word(owner.map_or(NONE, |p| p.id()));
     if !u.is_unit() {
         return;
     }
-    f.word(u.resource_type() as u32);
+    f.word(u.resource_type().saved());
     f.word(u.hit_points() as u32);
     f.word(u.resource_amount() as u32);
     f.word(u32::from(u.hidden_flags().bits()));
@@ -66,7 +66,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
         Some(c) => {
             f.word(c.category() as u32);
             f.word(c.unit_type() as u32);
-            f.word(c.family() as u32);
+            f.word(c.family().raw().cast_unsigned());
             f.float(c.range());
         }
         None => f.word(NONE),
@@ -107,13 +107,13 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     let g = u.goal_in(world);
     match g {
         Some((kind, id)) => {
-            f.word(u32::from(kind));
+            f.word(kind.map_or(0, |kind| kind as u32));
             f.word(id);
         }
         None => f.word(NONE),
     }
     let ag = u.active_goal_in(world);
-    f.word(ag.map_or(NONE, |(kind, _)| u32::from(kind)));
+    f.word(ag.map_or(NONE, |(kind, _)| kind.map_or(0, |kind| kind as u32)));
     let cargo = u.cargo_len();
     f.word(cargo as u32);
     for i in 0..cargo {
@@ -175,7 +175,7 @@ fn map(f: &mut Fold, world: &crate::World, m: &MapView) -> u32 {
             };
             tiles += 1;
             f.word(1);
-            f.word(t.terrain_type() as u32);
+            f.word(t.terrain_type().raw() as u32);
             f.float(t.height());
             f.word(i32::from(t.ai_value()) as u32);
             if t.has_visibility() {

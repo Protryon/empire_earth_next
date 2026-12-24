@@ -3,6 +3,7 @@
 //! Every simulation family has its own strongly typed id newtype:
 //! - [`ClassId`]: a unit type, the fixed unit-class table index (`u16`), no generation.
 //! - [`TechnologyId`]: a technology by its `id` in the data.
+//! - [`FamilyId`]: a family of unit types by its row in the data.
 //! - [`CalamityId`]: a calamity by its row in the data.
 //! - [`PlayerId`]: fixed player slot (`0..17`), no generation.
 //! - [`LobbySeat`]: a line of the lobby (`0..16`); [`NetSlot`]: a machine of a network game.
@@ -15,7 +16,7 @@
 //! pointers.
 
 pub use ee_base::net_slot::NetSlot;
-pub use ee_data::ids::{CalamityId, ClassId, TechnologyId};
+pub use ee_data::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;
@@ -126,9 +127,27 @@ impl LobbySeat {
         self.0
     }
 
+    /// The seat of a player of the game: player 1 has the first. Gaia has none.
+    pub const fn of_player(player: PlayerId) -> Option<Self> {
+        match player.raw() {
+            0 => None,
+            number => Some(Self(number - 1)),
+        }
+    }
+
+    /// The player who sits here in a game whose players are the seats' in their order.
+    pub const fn player(self) -> PlayerId {
+        PlayerId(self.0 + 1)
+    }
+
     /// Every seat, the host's first.
     pub fn all() -> impl Iterator<Item = Self> {
         (0..Self::COUNT as u8).map(Self)
+    }
+
+    /// A list with a value for each seat.
+    pub fn by_seat<T>(mut of: impl FnMut(Self) -> T) -> [T; Self::COUNT] {
+        core::array::from_fn(|index| of(Self(index as u8)))
     }
 }
 
@@ -166,6 +185,16 @@ impl SavedUnitId {
     /// Builds a `SavedUnitId` from its owning player slot and 24-bit per-player sequence number.
     pub const fn from_parts(player: PlayerId, sequence: u32) -> Self {
         Self(((player.raw() as u32) << 24) | (sequence & 0x00FF_FFFF))
+    }
+
+    /// Reads a record's number, where all ones (-1) names no unit. A unit with any other number need not exist: it may
+    /// have died before the record is read.
+    pub const fn from_record(number: i32) -> Option<Self> {
+        if number == -1 {
+            None
+        } else {
+            Some(Self(number as u32))
+        }
     }
 
     /// Returns the raw `u32` value.
@@ -452,8 +481,6 @@ define_opaque_handle! {
     ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle = AreaEffect;
-    /// A template's sound media.
-    AreaMediaHandle;
     /// A calamity cast while it is staged or active.
     CastHandle = Cast;
     /// A row of the calamity classes: the world's class record, or the row's number plus one in a session without them.
@@ -464,8 +491,6 @@ define_opaque_handle! {
     EnvironmentHandle = Environment;
     /// The manager of the effects drawn for a game: the world's, or the one of a game being made or loaded.
     EffectManagerHandle = EffectManager;
-    /// The contagion functor of a calamity class.
-    ContagionFunctorHandle;
     /// A unit set: its index in the table plus one.
     UnitSetHandle;
     /// A computer player's resource centre.
@@ -481,7 +506,7 @@ define_opaque_handle! {
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
     /// A row of the sound table.
-    SoundObjectHandle;
+    SoundObjectHandle = Sound;
     /// A row of the graphic table. The key of an earlier table names no new row.
     GraphicObjectHandle = Graphic;
     /// A row of the button table.
@@ -497,8 +522,7 @@ impl UnitHandle {
     }
 }
 
-/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code of the game crate not
-/// yet converted passes on. `ee_sim` itself passes handles only.
+/// What a player lookup takes: a handle, or a handle that may be missing.
 pub trait PlayerKey: Copy {
     fn key(self) -> Option<PlayerHandle>;
 }
@@ -514,20 +538,6 @@ impl PlayerKey for Option<PlayerHandle> {
     #[inline]
     fn key(self) -> Option<PlayerHandle> {
         self
-    }
-}
-
-impl PlayerKey for u64 {
-    #[inline]
-    fn key(self) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(self)
-    }
-}
-
-impl PlayerKey for usize {
-    #[inline]
-    fn key(self) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self)
     }
 }
 

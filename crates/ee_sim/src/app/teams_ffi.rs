@@ -2,7 +2,7 @@
 //! only store since game core round 16), with stances read from its player slots.
 
 use super::teams::{self, Teams};
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerId, UnitHandle};
 use std::sync::Arc;
 
 /// The team count (`mTeams.size()`).
@@ -171,9 +171,11 @@ pub fn break_alliance_in(world: &mut crate::World, pair: (u32, u32)) {
 }
 
 /// `EEWorld::RemovePlayerFromTeams`.
-pub fn remove_player_in(world: &mut crate::World, player: u32) {
+pub fn remove_player_in(world: &mut crate::World, player: PlayerId) {
     let s = Stances::from_world(world);
-    teams::remove_player(Arc::make_mut(&mut world.teams), player, &|p| s.present(p), &|x, y| s.enemy(x, y));
+    teams::remove_player(Arc::make_mut(&mut world.teams), player.raw().into(), &|p| s.present(p), &|x, y| {
+        s.enemy(x, y)
+    });
 }
 
 /// Regroup the active players using their current stances.
@@ -323,7 +325,7 @@ mod tests {
         world.player_mut(one).unwrap().saved.enemies[2] = 0;
         ally_in(&mut world, (1, 2));
         assert_eq!(*world.teams, expected);
-        remove_player_in(&mut world, 3);
+        remove_player_in(&mut world, PlayerId::new(3).unwrap());
         assert_eq!(*world.teams, [vec![1, 2]]);
         let stances = Stances::from_world(&world);
         assert!(!stances.present(0) && !stances.present(17) && !stances.present(400));

@@ -79,7 +79,11 @@ pub(crate) struct LlmInbox {
 
 impl LlmInbox {
     #[cfg(not(test))]
-    pub(crate) fn dispatch(&self, request: ee_sim::ai::llm::LlmRequest) {
+    pub(crate) fn dispatch(
+        &self,
+        network: Option<&ee_net::net::protocol::Protocol>,
+        request: ee_sim::ai::llm::LlmRequest,
+    ) {
         let post = ee_net::llm::LlmPostRequest {
             url: request.url,
             api_key: request.api_key,
@@ -90,7 +94,8 @@ impl LlmInbox {
         // Keep the receiver even on immediate failure. Dropping the sender
         // delivers the same next-turn cancellation as an aborted network task.
         *self.pending.lock().unwrap() = Some((request.id, receive));
-        ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
+        let Some(network) = network else { return };
+        ee_net::llm::dispatch(network.runtime(), post, move |answer| {
             let _ = send.send(answer);
         });
     }

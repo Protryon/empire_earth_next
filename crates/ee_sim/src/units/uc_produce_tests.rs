@@ -1,37 +1,44 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 use std::collections::BTreeMap;
+
+/// A unit that no table holds.
+const fn u(number: usize) -> Option<UnitHandle> {
+    Some(UnitHandle::fixture(number))
+}
 
 #[derive(Default)]
 struct Mock {
     orders: Vec<Option<GoalId>>,
     reads: usize,
-    buildings: Vec<(u64, u64)>,
+    buildings: Vec<(Option<UnitHandle>, Option<UnitHandle>)>,
     current: Option<GoalId>,
-    starts: Vec<(u64, EEUnitActionID)>,
-    gather: Vec<(u64, u64, Option<GoalId>)>,
-    edits: Vec<(u64, UnitEdit)>,
-    garrison: Vec<(Option<GoalId>, u64)>,
-    stopped_effects: Vec<u64>,
-    handed: Vec<(u64, Option<GoalId>)>,
-    changed: Vec<u64>,
+    starts: Vec<(Option<UnitHandle>, EEUnitActionID)>,
+    gather: Vec<(Option<UnitHandle>, Option<UnitHandle>, Option<GoalId>)>,
+    edits: Vec<(Option<UnitHandle>, UnitEdit)>,
+    garrison: Vec<(Option<GoalId>, Option<UnitHandle>)>,
+    stopped_effects: Vec<Option<UnitHandle>>,
+    handed: Vec<(Option<UnitHandle>, Option<GoalId>)>,
+    changed: Vec<Option<UnitHandle>>,
     limit: i32,
     population: i32,
     aircraft: bool,
-    loaded: Vec<(u64, u64)>,
+    loaded: Vec<(Option<UnitHandle>, Option<UnitHandle>)>,
     free_checks: usize,
-    lines: Vec<(u64, [i32; 2])>,
+    lines: Vec<(Option<UnitHandle>, [i32; 2])>,
     moved: Vec<(Option<GoalId>, [f32; 3])>,
     attack_after_move: bool,
     coords: [i32; 2],
     queued: Option<GoalId>,
-    targets: BTreeMap<Option<GoalId>, u64>,
-    goal_kinds: BTreeMap<Option<GoalId>, u8>,
-    created: Vec<(u64, u64)>,
-    aligned: Vec<u64>,
-    cloaked: Vec<u64>,
-    sounds: Vec<(u64, u64)>,
+    targets: BTreeMap<Option<GoalId>, Option<UnitHandle>>,
+    goal_kinds: BTreeMap<Option<GoalId>, EEUnitGoalKind>,
+    created: Vec<(Option<UnitHandle>, u64)>,
+    aligned: Vec<Option<UnitHandle>>,
+    cloaked: Vec<Option<UnitHandle>>,
+    sounds: Vec<(Option<UnitHandle>, Option<UnitHandle>)>,
     finds: Vec<FindPlacement>,
     classes: BTreeMap<u64, crate::units::uc_create::ClassProfile>,
     docks: Vec<bool>,
@@ -52,11 +59,11 @@ impl Mock {
         self.queued = tagged(tag);
         self
     }
-    fn with_target(mut self, tag: u32, target: u64) -> Self {
-        self.targets.insert(tagged(tag), target);
+    fn with_target(mut self, tag: u32, target: usize) -> Self {
+        self.targets.insert(tagged(tag), u(target));
         self
     }
-    fn with_goal_kind(mut self, tag: u32, kind: u8) -> Self {
+    fn with_goal_kind(mut self, tag: u32, kind: EEUnitGoalKind) -> Self {
         self.goal_kinds.insert(tagged(tag), kind);
         self
     }
@@ -75,7 +82,7 @@ impl Mock {
 
 impl crate::units::uc_body::UnitActionHost for Mock {
     fn attack_unit_target(&mut self, goal: Option<GoalId>) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self.targets.get(&goal).copied().unwrap_or_default())
+        self.targets.get(&goal).copied().flatten()
     }
 }
 impl Production for Mock {
@@ -102,7 +109,7 @@ impl Production for Mock {
         if self.aircraft {
             assert_eq!([m[0][3], m[1][3]], [-10000., -10000.])
         }
-        self.created.push((UnitHandle::opt_u64(unit), UnitClassHandle::opt_u64(class)));
+        self.created.push((unit, UnitClassHandle::opt_u64(class)));
         Some(UnitHandle::fixture(9))
     }
     fn finish_placement(
@@ -113,9 +120,9 @@ impl Production for Mock {
         sim_world: &mut crate::World,
     ) {
         if self.class_profile(product.class, sim_world).domains.has(Domains::SEA) {
-            self.aligned.push(UnitHandle::opt_u64(product.unit));
+            self.aligned.push(product.unit);
         }
-        self.cloaked.push(UnitHandle::opt_u64(product.unit));
+        self.cloaked.push(product.unit);
     }
     fn production_site(
         &mut self,
@@ -136,7 +143,7 @@ impl Production for Mock {
         created: Option<UnitHandle>,
         _sim_world: &mut crate::World,
     ) {
-        self.sounds.push((UnitHandle::opt_u64(producer), UnitHandle::opt_u64(created)))
+        self.sounds.push((producer, created))
     }
 
     fn inherit_build_target(
@@ -145,7 +152,7 @@ impl Production for Mock {
         target: Option<UnitHandle>,
         _sim_world: &mut crate::World,
     ) {
-        self.buildings.push((UnitHandle::opt_u64(created), UnitHandle::opt_u64(target)));
+        self.buildings.push((created, target));
         self.orders.push(tagged(72));
     }
     fn next_order(
@@ -166,8 +173,8 @@ impl Production for Mock {
         *index += 1;
         if self.goal_suits(goal, created, sim_world) {
             match self.goal_type(goal, sim_world) {
-                GOAL_BUILD_REPAIR => Inheritance::Build(Some(UnitHandle::fixture(41))),
-                GOAL_LOAD_GARRISON => Inheritance::Board(goal),
+                Some(EEUnitGoalKind::kGoalBuildRepair) => Inheritance::Build(Some(UnitHandle::fixture(41))),
+                Some(EEUnitGoalKind::kGoalLoadGarrison) => Inheritance::Board(goal),
                 _ => Inheritance::Copy(goal),
             }
         } else {
@@ -182,12 +189,15 @@ impl Production for Mock {
         sim_world: &mut crate::World,
     ) -> Option<GoalId> {
         let goal = self.clone_goal(queued, sim_world);
-        if matches!(self.goal_type(goal, sim_world), crate::units::load::GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON) {
-            self.garrison.push((goal, UnitHandle::opt_u64(created)));
+        if matches!(
+            self.goal_type(goal, sim_world),
+            Some(EEUnitGoalKind::kGoalLoadTransport) | Some(EEUnitGoalKind::kGoalLoadGarrison)
+        ) {
+            self.garrison.push((goal, created));
         }
         if board {
             assert_eq!(queued, tagged(71));
-            self.garrison.push((tagged(42), UnitHandle::opt_u64(created)));
+            self.garrison.push((tagged(42), created));
         }
         goal
     }
@@ -201,9 +211,7 @@ impl Production for Mock {
         let seed = match step {
             OrderStep::Inspect(point) => Some(point),
             OrderStep::Place { producer, to, adjusted } => {
-                if let Some(find) =
-                    self.order_placement(UnitHandle::opt_u64(producer), UnitHandle::opt_u64(created), to, sim_world)
-                {
+                if let Some(find) = self.order_placement(producer, created, to, sim_world) {
                     if self.find_placement(&find, adjusted, sim_world) {
                         self.set_goal_location(goal, [adjusted[0][3], adjusted[1][3], adjusted[2][3]]);
                     }
@@ -212,13 +220,13 @@ impl Production for Mock {
             }
         };
         match (self.goal_type(goal, sim_world), seed) {
-            (GOAL_LOCATION, Some(mut point)) => {
+            (Some(EEUnitGoalKind::kGoalLocation), Some(mut point)) => {
                 self.read_goal_location(goal, &mut point, sim_world);
                 Adjustment::Place(point)
             }
-            (GOAL_ATTACK_UNIT, _) => {
+            (Some(EEUnitGoalKind::kGoalAttackUnit), _) => {
                 let target = self.attack_unit_target(goal);
-                self.gather.push((UnitHandle::opt_u64(created), UnitHandle::opt_u64(target), goal));
+                self.gather.push((created, target, goal));
                 Adjustment::Gather(GoalId::fixture(82))
             }
             _ => Adjustment::Keep,
@@ -237,12 +245,13 @@ impl Production for Mock {
             return None;
         }
         if !self.aircraft {
-            let queue =
-                if product.family == FAMILY_HELICOPTER && self.unit_type_id(unit, sim_world) != UNIT_TYPE_NAVY_YARD {
-                    2
-                } else {
-                    1
-                };
+            let queue = if product.family == known::family::HELICOPTER
+                && self.unit_type_id(unit, sim_world) != UNIT_TYPE_NAVY_YARD
+            {
+                2
+            } else {
+                1
+            };
             return Some(ProductionRoute::Place {
                 queue,
                 rings: 5,
@@ -267,7 +276,7 @@ impl Production for Mock {
             .then_some(ProductionRoute::Aboard)
     }
     fn load_aircraft(&mut self, unit: Option<UnitHandle>, created: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.loaded.push((UnitHandle::opt_u64(unit), UnitHandle::opt_u64(created)))
+        self.loaded.push((unit, created))
     }
     fn create_carrier_aircraft(&mut self, created: Option<UnitHandle>, sim_world: &mut crate::World) {
         assert!(!self.paratrooper_bomber(created, sim_world))
@@ -276,24 +285,19 @@ impl Production for Mock {
 impl Mock {
     fn order_placement(
         &mut self,
-        producer: u64,
-        created: u64,
+        producer: Option<UnitHandle>,
+        created: Option<UnitHandle>,
         to: [i32; 2],
         sim_world: &crate::World,
     ) -> Option<FindPlacement> {
         self.lines.push((created, to));
         let at = order_tile(vec![(1, 0), (3, 0), (4, 0)], |[x, y]| self.standable.contains(&(x, y)))?;
-        Some(FindPlacement::for_order(
-            UnitHandle::from_u64(created),
-            self.physical_position(UnitHandle::from_u64(producer), sim_world),
-            0.25,
-            at,
-        ))
+        Some(FindPlacement::for_order(created, self.physical_position(producer, sim_world), 0.25, at))
     }
     fn set_goal_location(&mut self, goal: Option<GoalId>, at: [f32; 3]) {
         self.moved.push((goal, at));
         if self.attack_after_move {
-            self.goal_kinds.insert(goal, GOAL_ATTACK_UNIT);
+            self.goal_kinds.insert(goal, EEUnitGoalKind::kGoalAttackUnit);
         }
     }
 }
@@ -312,7 +316,7 @@ impl UcHost for Mock {
         self.current
     }
     fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, _sim_world: &mut crate::World) {
-        self.starts.push((UnitHandle::opt_u64(unit), action))
+        self.starts.push((unit, action))
     }
     fn edit_unit(
         &mut self,
@@ -321,10 +325,10 @@ impl UcHost for Mock {
         _sim_world: &mut crate::World,
     ) {
         let unit = unit.into().handle;
-        self.edits.push((UnitHandle::opt_u64(unit), edit))
+        self.edits.push((unit, edit))
     }
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.stopped_effects.push(UnitHandle::opt_u64(unit))
+        self.stopped_effects.push(unit)
     }
     fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
         0
@@ -345,10 +349,10 @@ impl UcHost for Mock {
         tagged(81)
     }
     fn queue_goal(&mut self, unit: Option<UnitHandle>, goal: Option<GoalId>, _sim_world: &mut crate::World) {
-        self.handed.push((UnitHandle::opt_u64(unit), goal))
+        self.handed.push((unit, goal))
     }
     fn unit_action_changed(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.changed.push(UnitHandle::opt_u64(unit))
+        self.changed.push(unit)
     }
 
     fn new_location(&mut self, at: [f32; 3], _sim_world: &mut crate::World) -> GoalId {
@@ -368,8 +372,8 @@ impl UcHost for Mock {
     fn read_goal_location(&mut self, _goal: Option<GoalId>, point: &mut [f32; 3], _sim_world: &mut crate::World) {
         *point = [5.5, 6.5, 0.0];
     }
-    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
-        self.goal_kinds.get(&goal).copied().unwrap_or_default()
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
+        self.goal_kinds.get(&goal).copied()
     }
     fn class_profile(
         &mut self,
@@ -420,10 +424,10 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
         true,
         sim_world
     ));
-    assert_eq!(h.loaded, [(1, 9)]);
+    assert_eq!(h.loaded, [(u(1), u(9))]);
     assert_eq!(h.free_checks, 1);
     assert_eq!(h.reads, 0, "a loaded unit takes no goals");
-    assert_eq!(h.stopped_effects, [1]);
+    assert_eq!(h.stopped_effects, [u(1)]);
     // full: nothing
     let mut h = base().aircraft(40, 2, 5);
     assert!(!produce_unit(
@@ -460,7 +464,7 @@ fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
         false,
         sim_world
     ));
-    assert_eq!(h.loaded, [(1, 9)]);
+    assert_eq!(h.loaded, [(u(1), u(9))]);
     h.population = 9;
     assert!(!produce_unit(
         &mut h,
@@ -497,9 +501,9 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
         sim_world
     ));
     assert_eq!(h.docks, [true]);
-    assert_eq!(h.aligned, [9]);
-    assert_eq!(h.cloaked, [9]);
-    assert_eq!(h.sounds, [(1, 9)]);
+    assert_eq!(h.aligned, [u(9)]);
+    assert_eq!(h.cloaked, [u(9)]);
+    assert_eq!(h.sounds, [(u(1), u(9))]);
     let mut h = base().with_coords(12, 0).tile_size(100, 2);
     assert!(produce_unit(
         &mut h,
@@ -531,7 +535,10 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
 fn the_queued_goals_are_handed_on() {
     let sim_world = &mut crate::World::new();
     // two queued goals: a build target (kept as such) and a location moved onto standable ground
-    let mut h = base().with_first_goal(70).with_goal_kind(71, 4).with_goal_kind(80, 1);
+    let mut h = base()
+        .with_first_goal(70)
+        .with_goal_kind(71, EEUnitGoalKind::kGoalBuildRepair)
+        .with_goal_kind(80, EEUnitGoalKind::kGoalLocation);
     h.orders.push(tagged(71));
     h.current = tagged(1);
     h.standable.extend([(1, 0), (3, 0)]);
@@ -543,22 +550,22 @@ fn the_queued_goals_are_handed_on() {
         false,
         sim_world
     ));
-    assert_eq!(h.buildings, [(9, 41)]);
+    assert_eq!(h.buildings, [(u(9), u(41))]);
     assert_eq!(h.reads, 3);
-    assert_eq!(h.lines, [(9, [5, 6])]);
+    assert_eq!(h.lines, [(u(9), [5, 6])]);
     let moved = h.finds.last().unwrap();
     assert_eq!((moved.unit, moved.rings, moved.flags), (Some(UnitHandle::fixture(9)), 2, [true, true, true, false]));
     assert_eq!(h.moved, [(tagged(80), [7., 0., 0.])]);
     assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
-    assert_eq!(h.handed, [(9, tagged(80))]);
-    assert_eq!(h.changed, [9]);
-    assert_eq!(h.starts, [(9, EEUnitActionID::kActionIdle)]);
+    assert_eq!(h.handed, [(u(9), tagged(80))]);
+    assert_eq!(h.changed, [u(9)]);
+    assert_eq!(h.starts, [(u(9), EEUnitActionID::kActionIdle)]);
 }
 
 #[test]
 fn placement_can_change_the_order_before_the_attack_check() {
     let sim_world = &mut crate::World::new();
-    let mut h = base().with_first_goal(70).with_goal_kind(80, GOAL_LOCATION).with_target(80, 50);
+    let mut h = base().with_first_goal(70).with_goal_kind(80, EEUnitGoalKind::kGoalLocation).with_target(80, 50);
     h.orders.push(tagged(72));
     h.attack_after_move = true;
     h.standable.extend([(1, 0), (3, 0)]);
@@ -571,15 +578,15 @@ fn placement_can_change_the_order_before_the_attack_check() {
         sim_world
     ));
     assert_eq!(h.moved, [(tagged(80), [7., 0., 0.])]);
-    assert_eq!(h.gather, [(9, 50, tagged(80))]);
-    assert_eq!(h.handed, [(9, tagged(82))]);
-    assert_eq!(h.edits, [(9, UnitEdit::GatherBehavior)]);
+    assert_eq!(h.gather, [(u(9), u(50), tagged(80))]);
+    assert_eq!(h.handed, [(u(9), tagged(82))]);
+    assert_eq!(h.edits, [(u(9), UnitEdit::GatherBehavior)]);
 }
 
 #[test]
 fn a_citizens_attack_becomes_gathering() {
     let sim_world = &mut crate::World::new();
-    let mut h = base().with_first_goal(70).with_goal_kind(81, 2).with_target(81, 50);
+    let mut h = base().with_first_goal(70).with_goal_kind(81, EEUnitGoalKind::kGoalAttackUnit).with_target(81, 50);
     h.orders.push(tagged(71));
     assert!(produce_unit(
         &mut h,
@@ -589,9 +596,9 @@ fn a_citizens_attack_becomes_gathering() {
         false,
         sim_world
     ));
-    assert_eq!(h.gather, [(9, 50, tagged(81))]);
-    assert_eq!(h.handed, [(9, tagged(82))]);
-    assert_eq!(h.edits, [(9, UnitEdit::GatherBehavior)]);
+    assert_eq!(h.gather, [(u(9), u(50), tagged(81))]);
+    assert_eq!(h.handed, [(u(9), tagged(82))]);
+    assert_eq!(h.edits, [(u(9), UnitEdit::GatherBehavior)]);
 }
 
 #[test]
@@ -641,15 +648,16 @@ fn suitable_order_uses_the_current_class_and_goal_generation() {
     let mut unit = Box::new(Unit::new(true));
     unit.unit.unit_class = Some(class);
     let (id, created) = world.units_mut().insert(unit, true);
-    let queued = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-    world
-        .goals_mut()
-        .set_kind_state(queued, GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_GARRISON).into()));
+    let queued = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+    world.goals_mut().set_kind_state(
+        queued,
+        GoalKind::Load(crate::units::load::Load::empty(EEUnitGoalKind::kGoalLoadGarrison).into()),
+    );
     assert_eq!(Inheritance::suitable(&world, Some(queued), Some(created)), Inheritance::Board(Some(queued)));
     world.units_mut().get_mut(id).unwrap().unit.unit_class = None;
     assert_eq!(Inheritance::suitable(&world, Some(queued), Some(created)), Inheritance::Skip);
     world.goals_mut().remove(queued);
-    let build = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+    let build = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
     assert_eq!(Inheritance::suitable(&world, Some(queued), Some(created)), Inheritance::Copy(Some(queued)));
     assert_eq!(Inheritance::suitable(&world, Some(build), Some(created)), Inheritance::Build(None));
 }
@@ -657,8 +665,10 @@ fn suitable_order_uses_the_current_class_and_goal_generation() {
 #[test]
 fn garrison_notifies_the_cloned_goal_and_the_active_load() {
     let sim_world = &mut crate::World::new();
-    let mut h =
-        base().with_first_goal(71).with_goal_kind(71, GOAL_LOAD_GARRISON).with_goal_kind(81, GOAL_LOAD_GARRISON);
+    let mut h = base()
+        .with_first_goal(71)
+        .with_goal_kind(71, EEUnitGoalKind::kGoalLoadGarrison)
+        .with_goal_kind(81, EEUnitGoalKind::kGoalLoadGarrison);
     h.orders.push(tagged(71));
     assert!(produce_unit(
         &mut h,
@@ -668,8 +678,8 @@ fn garrison_notifies_the_cloned_goal_and_the_active_load() {
         false,
         sim_world
     ));
-    assert_eq!(h.garrison, [(tagged(81), 9), (tagged(42), 9)]);
-    assert_eq!(h.handed, [(9, tagged(81))]);
+    assert_eq!(h.garrison, [(tagged(81), u(9)), (tagged(42), u(9))]);
+    assert_eq!(h.handed, [(u(9), tagged(81))]);
     assert!(h.starts.is_empty());
 }
 
@@ -677,9 +687,12 @@ fn garrison_notifies_the_cloned_goal_and_the_active_load() {
 fn a_skipped_garrison_resumes_the_live_queue_before_starting_the_product() {
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
-    let first = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-    world.goals_mut().set_kind_state(first, GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_GARRISON).into()));
-    let second = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let first = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+    world.goals_mut().set_kind_state(
+        first,
+        GoalKind::Load(crate::units::load::Load::empty(EEUnitGoalKind::kGoalLoadGarrison).into()),
+    );
+    let second = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     let mut source = Box::new(Unit::new(true));
     source.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
         goals: vec![Some(first), Some(second)],
@@ -791,7 +804,7 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
     }
     let (id, unit) = world.units_mut().insert(producer, true);
     let mut product = UnitClass::new();
-    product.fields.family = FAMILY_HELICOPTER as u32;
+    product.fields.family = known::family::HELICOPTER;
     let made = world.unit_classes_mut().insert(ClassId::new(1), product);
     let read = |world: &crate::World| {
         ProductionRoute::read(world, UnitQueries { unit: Some(unit), class: None }, Some(made), (0, i32::MAX), |_| {
@@ -841,7 +854,7 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     u.unit.complex_unit = Some(id);
     u.complex.container = Some(container);
     u.physical_model.location.m[0][3] = 2.;
-    let order = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let order = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     let first = order;
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::None);
     world.goals_mut().get_mut(order).unwrap().state =
@@ -855,7 +868,7 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     u.complex.container = None;
     u.rts.tile_y = 7;
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::Attack([2., 0., 0.]));
-    let location = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let location = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     assert_eq!(
         Orientation::read(&world, Some(class), Some(location)),
         Orientation::Goal { first: location, face: false }

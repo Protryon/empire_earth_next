@@ -6,6 +6,7 @@
 //! are [`map_load`] and [`map_save`] over the save stream and the active map's tile, terrain and mesh
 //! operations.
 
+use crate::game_ids::TerrainType;
 use crate::units::save_prim::SaveIo;
 
 /// A map transfer holds its own terrain selection. A mesh load or save
@@ -21,9 +22,9 @@ pub trait MapIo: SaveIo {
     fn choose_default(&mut self, base_loaded: bool, _sim_world: &mut crate::World);
     fn valid_tile(&self, at: [i32; 2], _sim_world: &crate::World) -> bool;
     /// Select the tile's texture table for load_selected_terrain and return its type.
-    fn select_terrain(&mut self, at: [i32; 2], _sim_world: &crate::World) -> Option<i32>;
+    fn select_terrain(&mut self, at: [i32; 2], _sim_world: &crate::World) -> Option<TerrainType>;
     fn space_tile(&self, at: [i32; 2], _sim_world: &crate::World) -> bool;
-    fn set_terrain_type(&mut self, at: [i32; 2], terrain_type: i32, _sim_world: &mut crate::World);
+    fn set_terrain_type(&mut self, at: [i32; 2], terrain_type: TerrainType, _sim_world: &mut crate::World);
     fn load_selected_terrain(&mut self);
     fn apply_default(&mut self, at: [i32; 2], _sim_world: &mut crate::World);
     fn valid_cliff(&self, id: u32) -> bool;
@@ -32,10 +33,6 @@ pub trait MapIo: SaveIo {
 }
 
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-
-/// `kTerrainCliff`, `kTerrainSpace` (ee/EEMap.h)
-const TERRAIN_CLIFF: i32 = crate::game_ids::EETerrainType::kTerrainCliff as i32;
-const TERRAIN_SPACE: i32 = crate::game_ids::EETerrainType::kTerrainSpace as i32;
 
 const OK: i32 = 0;
 
@@ -46,6 +43,29 @@ pub struct GridHeader {
     pub width: i32,
     pub height: i32,
     pub players: u32,
+}
+
+impl GridHeader {
+    /// A grid that is no wider than this takes little memory, whatever the file says.
+    const SMALL: u64 = 1024;
+
+    /// The least number of tiles: the diamond's rows hold a few more.
+    fn tiles(self) -> u64 {
+        2 * u64::from(self.width.unsigned_abs()) * u64::from(self.height.unsigned_abs())
+    }
+
+    /// Whether a file with this many bytes left can hold the map. A tile has had its height, a word for every two
+    /// players and the number of its images in every version that can be loaded; those up to 0.46 have two words more.
+    /// A long narrow map has few tiles in a large grid, which is therefore compared with the file as well.
+    fn fits(self, bytes: usize) -> bool {
+        let tile = 8 + 4 * u128::from(self.players.div_ceil(2));
+        let size = u64::from(self.width.unsigned_abs()) + u64::from(self.height.unsigned_abs());
+        let bytes = bytes as u128;
+        self.width > 0
+            && self.height > 0
+            && u128::from(self.tiles()) * tile <= bytes
+            && (size <= Self::SMALL || u128::from(size).pow(2) <= bytes)
+    }
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -152,6 +172,9 @@ fn rts_load(h: &mut impl MapIo, sim_world: &mut crate::World) -> i32 {
     if result != OK {
         return result;
     }
+    if h.remaining_bytes().is_some_and(|bytes| !grid.fits(bytes)) {
+        return ee_base::fs::Error::EndOfFile.code();
+    }
     h.create_map(grid, sim_world);
     let records = h.records(sim_world);
     let (size, height) = (records.size, records.grid.height);
@@ -216,8 +239,8 @@ pub fn map_load(h: &mut impl MapIo, major: u32, minor: u32, sim_world: &mut crat
                 continue;
             }
             match h.select_terrain(at, sim_world) {
-                Some(kind) if kind != TERRAIN_CLIFF => {
-                    let kind = if !old && h.space_tile(at, sim_world) { TERRAIN_SPACE } else { kind };
+                Some(kind) if kind != TerrainType::CLIFF => {
+                    let kind = if !old && h.space_tile(at, sim_world) { TerrainType::SPACE } else { kind };
                     h.set_terrain_type(at, kind, sim_world);
                     h.load_selected_terrain();
                 }
@@ -269,7 +292,7 @@ mod tests {
         LoadMesh,
         SaveMesh,
         Choose(bool),
-        Assign(i32, i32, i32),
+        Assign(i32, i32, TerrainType),
         Media,
         Default(i32, i32),
         Finished,
@@ -281,7 +304,7 @@ mod tests {
         fail_read: Option<usize>,
         reads: usize,
         tiles: BTreeMap<(i32, i32), bool>,
-        terrain: BTreeMap<(i32, i32), i32>,
+        terrain: BTreeMap<(i32, i32), TerrainType>,
         space: Vec<(i32, i32)>,
         fail_tile: Option<(i32, i32)>,
         log: Vec<Event>,
@@ -351,13 +374,13 @@ mod tests {
         fn valid_tile(&self, [x, y]: [i32; 2], _sim_world: &crate::World) -> bool {
             self.tiles.get(&(x, y)) == Some(&true)
         }
-        fn select_terrain(&mut self, [x, y]: [i32; 2], _sim_world: &crate::World) -> Option<i32> {
+        fn select_terrain(&mut self, [x, y]: [i32; 2], _sim_world: &crate::World) -> Option<TerrainType> {
             self.terrain.get(&(x, y)).copied()
         }
         fn space_tile(&self, [x, y]: [i32; 2], _sim_world: &crate::World) -> bool {
             self.space.contains(&(x, y))
         }
-        fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32, _sim_world: &mut crate::World) {
+        fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: TerrainType, _sim_world: &mut crate::World) {
             self.log.push(Event::Assign(x, y, terrain_type));
         }
         fn load_selected_terrain(&mut self) {
@@ -427,6 +450,39 @@ mod tests {
     }
 
     #[test]
+    fn a_map_must_fit_into_its_file() {
+        let grid = |width, height, players| GridHeader { width, height, players };
+        // each tile with room for four players
+        assert!(grid(2, 2, 4).fits(8 * 16));
+        assert!(!grid(2, 2, 4).fits(8 * 16 - 1));
+        for bad in [
+            grid(i32::MAX, i32::MAX, 4),
+            grid(i32::MAX, 1, 4),
+            grid(1, 1 << 20, 4),
+            grid(2, 2, u32::MAX),
+            grid(0, 4, 4),
+            grid(-2, 4, 4),
+        ] {
+            assert!(!bad.fits(1 << 30), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_intact_map_of_any_shape_fits() {
+        for (width, height) in
+            [(1, 1), (1, 2), (2, 1), (1, 600), (600, 1), (3, 2), (42, 42), (150, 50), (20, 200), (220, 220)]
+        {
+            let size = width + height;
+            let rows = diamond_rows(size, height).into_iter();
+            let tiles: i32 =
+                rows.map(|(left, right)| (0..size).filter(|&x| x >= left && x < right + 1).count() as i32).sum();
+            let grid = GridHeader { width, height, players: 0 };
+            assert!(grid.tiles() <= tiles as u64, "{width} x {height}: {tiles}");
+            assert!(grid.fits(tiles as usize * 8), "{width} x {height}");
+        }
+    }
+
+    #[test]
     fn the_diamond() {
         // a 3 x 2 map: size 5, rows from the height
         assert_eq!(diamond_rows(5, 2), vec![(1, 2), (0, 3), (0, 4), (1, 4), (2, 3)]);
@@ -455,8 +511,8 @@ mod tests {
         // the file without the tiles' own words (the tile loads read nothing here)
         let words: Vec<i64> = [&h.words[..3], &h.words[20..]].concat();
         let mut l = Map { words, cliff_valid: true, ..Default::default() };
-        l.terrain.insert((1, 0), 4);
-        l.terrain.insert((2, 1), TERRAIN_CLIFF);
+        l.terrain.insert((1, 0), TerrainType::MUD);
+        l.terrain.insert((2, 1), TerrainType::CLIFF);
         l.space.push((1, 0));
         assert_eq!(map_load(&mut l, 0, 0x110, sim_world), 0);
         assert_eq!(l.tiles, tiles);
@@ -469,7 +525,7 @@ mod tests {
         );
         // the valid tiles by column: (1, 0) space; (2, 1) a cliff: the default; the others no table: the default
         assert!(l.log.starts_with(&[Event::Created, Event::LoadMesh, Event::Choose(true)]));
-        assert!(l.log.windows(2).any(|w| w == [Event::Assign(1, 0, TERRAIN_SPACE), Event::Media]));
+        assert!(l.log.windows(2).any(|w| w == [Event::Assign(1, 0, TerrainType::SPACE), Event::Media]));
         assert_eq!(l.log.iter().filter(|e| matches!(e, Event::Default(..))).count(), 16);
         assert!(l.log.contains(&Event::Default(2, 1)));
         assert_eq!(l.log.last(), Some(&Event::Finished));
@@ -486,10 +542,10 @@ mod tests {
         };
         // a 1 x 1 map: size 2, the diamond's tiles (0,0),(1,0)? rows (0, 1), (0, 1)
         h.space.push((0, 0));
-        h.terrain.insert((0, 0), 4);
+        h.terrain.insert((0, 0), TerrainType::MUD);
         assert_eq!(map_load(&mut h, 0, 0xcb, sim_world), 0);
         assert_eq!((h.fields.u195650, h.fields.map_characteristics, h.fields.u19565c), (9, 0x22, 77));
-        assert!(h.log.contains(&Event::Assign(0, 0, 4)));
+        assert!(h.log.contains(&Event::Assign(0, 0, TerrainType::MUD)));
         // later: an unusable cliff terrain becomes the first; the cliff read's result is the load's
         let mut h = Map { words: vec![1, 1, 2, 9, 0x22, 40], ..Default::default() };
         assert_eq!(map_load(&mut h, 0, 0xcc, sim_world), 0);

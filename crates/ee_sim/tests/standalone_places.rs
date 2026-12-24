@@ -1,4 +1,6 @@
 //! Orders with a place outside the map. The map is a diamond in a square grid, so much of the grid is outside too.
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::netmsg::batch::TickHeader;
@@ -60,7 +62,8 @@ fn world() -> Rc<WorldStore> {
         for (class, _) in CLASSES {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-            (data.id, data.makes_unit, data.unit_class) = (i32::from(class) + 100, true, class.into());
+            (data.id, data.makes_unit, data.unit_class) =
+                (TechnologyId::new(i32::from(class) + 100), true, class.into());
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);
@@ -80,7 +83,7 @@ fn world() -> Rc<WorldStore> {
             if map.terrain.is_valid_tile(x as u32, y as u32) {
                 let (index, _) = map.take_next_tile(0.0).unwrap();
                 map.set_grid_slot(x as _, y as _, Some(index));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
             }
         }
     }
@@ -205,4 +208,30 @@ fn an_order_with_a_place_outside_the_map_stops_no_game() {
         }
     }
     assert!(stopped.is_empty(), "{}:\n{}", stopped.len(), stopped.join("\n"));
+}
+
+/// Players 0 to 2 are there. A new unit for one of them comes into the game, and one for another player does not. A
+/// unit of the world's own classes is Gaia's, whoever the order names.
+#[test]
+fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let mut wrong = Vec::new();
+    for (class, category) in CLASSES {
+        for (player, there) in [(0, true), (1, true), (2, true), (3, false), (9, false), (u8::MAX, false)] {
+            let made = std::panic::catch_unwind(|| {
+                let world = world();
+                let units = world.inspect(|world| world.units().len());
+                let select = Order::new(M::kMessageSelectTheseUnits).0;
+                let unit = Order::new(M::kMessageHackANewUnit).long(1, class.into()).point(2, [32.5, 32.5]);
+                let header = TickHeader { inputs: 2, ticks: 0, speed_divisor: 1 };
+                Cursor::default().play(&world, rules, header, &mut [select, unit.byte(3, player).0]).unwrap();
+                world.inspect(|world| world.units().len()) - units
+            });
+            let comes = there || category == Category::kUnitCategoryAmbient;
+            if made.as_ref().ok() != Some(&usize::from(comes)) {
+                wrong.push(format!("{category:?} for player {player}: {made:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }

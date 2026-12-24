@@ -1,6 +1,7 @@
 //! Resolve player attributes from the retained scenario view. Compound
 //! writes share one edit. Resource recursion gets its own capture per item.
 
+use crate::game_ids::ResourceType;
 use crate::scenario::kinds::{AmountMode, PlayerValue};
 use crate::world::player_fields::EeUnitsPlayerSaved;
 
@@ -17,7 +18,7 @@ pub(super) enum Change {
     Difficulty(u32),
     Variable(usize, u32),
     Tribute { index: usize, series: i32, delta: i32, value: u32 },
-    AddTribute { received: bool, resource: i32, amount: i32 },
+    AddTribute { received: bool, resource: ResourceType, amount: i32 },
     StatisticAdd(i32, i32),
     StatisticSet(i32, i32),
     MiningLimit(i32),
@@ -68,7 +69,7 @@ impl SetAttribute {
             PlayerValue::Random => return Plan::RandomResource,
             PlayerValue::AllResources => return Plan::AllResources,
             PlayerValue::Resource(resource) => {
-                let index = resource as usize;
+                let index = resource.index();
                 Resource(index, level(player.saved.resource_caps[index]))
             }
             PlayerValue::PopulationLimit => {
@@ -92,7 +93,7 @@ impl SetAttribute {
                 let received = matches!(value, PlayerValue::Received(_));
                 if exact {
                     // The five resources, from food on, sent and then received.
-                    let index = usize::from(received) * 5 + resource as usize - 2;
+                    let index = usize::from(received) * 5 + resource.stock_index() as usize;
                     Tribute {
                         index,
                         series: 0x11 + i32::from(received),
@@ -100,7 +101,7 @@ impl SetAttribute {
                         value: amount as u32,
                     }
                 } else {
-                    AddTribute { received, resource: resource as i32, amount }
+                    AddTribute { received, resource, amount }
                 }
             }
             PlayerValue::Statistic(series) => {
@@ -223,9 +224,9 @@ mod tests {
                 }
                 Change::AddTribute { received, resource, amount } => {
                     let direction = i32::from(received);
-                    let index = (direction * 5 + resource - 2) as usize;
+                    let index = (direction * 5 + resource.stock_index()) as usize;
                     self.saved.tributes[index] = self.saved.tributes[index].wrapping_add(amount as u32);
-                    write!(self.log, " AddTribute({direction},{resource},{amount})").unwrap();
+                    write!(self.log, " AddTribute({direction},{},{amount})", resource.raw()).unwrap();
                 }
                 Change::StatisticAdd(b, c) => write!(self.log, " StatAdd({b},{c})").unwrap(),
                 Change::StatisticSet(b, c) => write!(self.log, " StatSet({b},{c})").unwrap(),

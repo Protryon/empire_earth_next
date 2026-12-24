@@ -11,7 +11,10 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::game_ids::TerrainType;
+use crate::ids::{
+    ClassId, PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle,
+};
 use std::os::raw::c_uchar;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -198,7 +201,7 @@ pub struct EventMedia {
 /// upgrade slot together. Release the world before loading a model or sound.
 pub(super) struct MediaTarget<'a> {
     pub effect: &'a EeScenarioEvEffect,
-    pub id: i32,
+    pub id: TechnologyId,
 }
 
 impl crate::units::player::PlayerQuery for MediaTarget<'_> {
@@ -249,7 +252,7 @@ impl EventMedia {
 /// A repeatable technology's event can select the source class from the supplied
 /// unit instead of the event row. Membership must use that same source.
 pub struct ConversionSource {
-    pub technology: i32,
+    pub technology: TechnologyId,
     pub unit: Option<UnitHandle>,
     pub set: u32,
 }
@@ -287,14 +290,15 @@ pub(super) fn prepare_conversion(
     if mode.delay_new_class {
         if let Some((_, tech)) = target {
             let tree = world.player_by_handle(player).and_then(|p| p.objects.technologies);
-            if let Some(node) = tree.and_then(|tree| world.tech().tree_get(tree, tech)) {
+            if let Some(node) = tree.zip(tech).and_then(|(tree, tech)| world.tech().tree_get(tree, tech)) {
                 let delay = &mut world.tech_mut().fields_mut(node).research_delay;
                 *delay = delay.wrapping_add(1);
             }
         }
     }
     if mode.move_queued {
-        if let Some(player) = world.player_by_handle_mut(player) {
+        let classes = ClassId::from_record(from as i32).zip(ClassId::from_record(to as i32));
+        if let Some((player, (from, to))) = world.player_by_handle_mut(player).zip(classes) {
             player.fields.queued.move_improvements(from, to);
         }
     }
@@ -346,18 +350,18 @@ pub trait EventRoster {
         published: Option<Option<PlayerHandle>>,
     ) -> Option<Option<PlayerHandle>>;
     fn button_asset(&self, index: u32) -> Option<ButtonHandle>;
-    fn tree_node(&self, player: PlayerHandle, technology: i32) -> Option<TechNodeId>;
+    fn tree_node(&self, player: PlayerHandle, technology: TechnologyId) -> Option<TechNodeId>;
     /// The button that a trait of the player's civilization gives a technology, at an event of technology `id`.
-    fn trait_button(&self, _player: PlayerHandle, _node: TechNodeId, _id: i32) -> Option<i32> {
+    fn trait_button(&self, _player: PlayerHandle, _node: TechNodeId, _id: TechnologyId) -> Option<i32> {
         None
     }
     /// The unit type that the player has in the place of this one.
     fn replacement(&self, _player: Option<PlayerHandle>, _unit_type: i32) -> Option<i32> {
         None
     }
-    fn research_target(&self, player: PlayerHandle, technology: i32) -> Option<TreeTarget<TechNodeId>>;
-    fn active_target(&self, player: PlayerHandle, technology: i32) -> Option<TreeTarget<i32>>;
-    fn media_target(&self, player: PlayerHandle, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia>;
+    fn research_target(&self, player: PlayerHandle, technology: TechnologyId) -> Option<TreeTarget<TechNodeId>>;
+    fn active_target(&self, player: PlayerHandle, technology: TechnologyId) -> Option<TreeTarget<TechnologyId>>;
+    fn media_target(&self, player: PlayerHandle, effect: &EeScenarioEvEffect, id: TechnologyId) -> Option<EventMedia>;
     fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>);
     fn unit_number(&self, unit: UnitHandle) -> u32;
     fn unit_state(&self, unit: UnitHandle) -> EventUnit;
@@ -384,7 +388,7 @@ impl EventRoster for crate::World {
         if self.native_restore {
             return None;
         }
-        ButtonHandle::from_raw(self.data.button_handle(index as usize))
+        ButtonHandle::from_index(&self.data, i32::try_from(index).ok()?)
     }
     fn attribute_classes(&self, player: PlayerHandle, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         // An absent explicit class still has a null entry unless a set replaces it.
@@ -430,10 +434,10 @@ impl EventRoster for crate::World {
         let player = player.or_else(|| view.and_then(|w| w.player_key(index as usize)));
         EventContext { player, loading: view.map_or(self.native_restore, |w| w.loading_saved_game()) }
     }
-    fn tree_node(&self, player: PlayerHandle, technology: i32) -> Option<TechNodeId> {
+    fn tree_node(&self, player: PlayerHandle, technology: TechnologyId) -> Option<TechNodeId> {
         PlayerTechnology(technology).read(self, Some(player))
     }
-    fn trait_button(&self, player: PlayerHandle, node: TechNodeId, id: i32) -> Option<i32> {
+    fn trait_button(&self, player: PlayerHandle, node: TechNodeId, id: TechnologyId) -> Option<i32> {
         if self.data.civilizations.traits.is_empty() {
             return None;
         }
@@ -443,14 +447,14 @@ impl EventRoster for crate::World {
     fn replacement(&self, player: Option<PlayerHandle>, unit_type: i32) -> Option<i32> {
         self.replaced_units(player).iter().find(|r| r.old == unit_type).map(|r| r.new)
     }
-    fn research_target(&self, player: PlayerHandle, technology: i32) -> Option<TreeTarget<TechNodeId>> {
+    fn research_target(&self, player: PlayerHandle, technology: TechnologyId) -> Option<TreeTarget<TechNodeId>> {
         let target = self.tree_node(player, technology)?;
         Some(TreeTarget { tree: BoundTree::of_node(self, target)?, technology: target })
     }
-    fn active_target(&self, player: PlayerHandle, technology: i32) -> Option<TreeTarget<i32>> {
+    fn active_target(&self, player: PlayerHandle, technology: TechnologyId) -> Option<TreeTarget<TechnologyId>> {
         Some(TreeTarget { tree: ActiveTree.read(self, Some(player))?, technology })
     }
-    fn media_target(&self, player: PlayerHandle, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
+    fn media_target(&self, player: PlayerHandle, effect: &EeScenarioEvEffect, id: TechnologyId) -> Option<EventMedia> {
         // Model choices determine attack frames and animation durations during
         // native continuation. Sound and button lookups have separate guards.
         MediaTarget { effect, id }.read(self, Some(player))
@@ -648,13 +652,13 @@ pub trait EventEffects {
         model: GraphicObjectHandle,
         sim_world: &mut crate::World,
     );
-    fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World);
-    fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32, sim_world: &mut crate::World);
+    fn obsolete(&mut self, target: TreeTarget<TechnologyId>, sim_world: &mut crate::World);
+    fn prerequisite(&mut self, target: TreeTarget<TechnologyId>, id: TechnologyId, sim_world: &mut crate::World);
     fn replace_queued(
         &mut self,
         player: PlayerHandle,
         class: Option<UnitClassHandle>,
-        technology: i32,
+        technology: Option<TechnologyId>,
         sim_world: &mut crate::World,
     );
     fn replace_unit(
@@ -713,8 +717,8 @@ enum AttributeTargets {
 enum EventAction {
     Return(i32),
     Attribute(AttributeTargets),
-    Prerequisite(TreeTarget<i32>),
-    Obsolete(TreeTarget<i32>),
+    Prerequisite(TreeTarget<TechnologyId>),
+    Obsolete(TreeTarget<TechnologyId>),
     UnitModel(PlayerHandle, EventMedia),
     Research(TreeTarget<TechNodeId>),
     Button { player: PlayerHandle, asset: ButtonHandle, target: Option<ClassMedia> },
@@ -729,7 +733,12 @@ struct PreparedStep {
 }
 
 impl EventStep {
-    fn prepare(self, records: &mut (impl EventRoster + EventEdits), context: EventContext, id: i32) -> PreparedStep {
+    fn prepare(
+        self,
+        records: &mut (impl EventRoster + EventEdits),
+        context: EventContext,
+        id: TechnologyId,
+    ) -> PreparedStep {
         use EeTechEffectHandler as Handler;
         use EventAction as Action;
         let e = self.effect.unwrap_or_default();
@@ -750,13 +759,19 @@ impl EventStep {
                 },
             }),
             Handler::Prerequisite => player.map_or(Action::Return(9), |player| {
-                records.active_target(player, e.technology).map_or(Action::Return(0), Action::Prerequisite)
+                records
+                    .active_target(player, TechnologyId::new(e.technology))
+                    .map_or(Action::Return(0), Action::Prerequisite)
             }),
             Handler::Obsolete => player.map_or(Action::Return(9), |player| {
-                records.active_target(player, e.technology).map_or(Action::Return(0), Action::Obsolete)
+                records
+                    .active_target(player, TechnologyId::new(e.technology))
+                    .map_or(Action::Return(0), Action::Obsolete)
             }),
             Handler::Research => player.map_or(Action::Return(9), |player| {
-                records.research_target(player, e.technology).map_or(Action::Return(0), Action::Research)
+                records
+                    .research_target(player, TechnologyId::new(e.technology))
+                    .map_or(Action::Return(0), Action::Research)
             }),
             Handler::TechTreeMedia => match player {
                 None => Action::Return(0),
@@ -766,7 +781,7 @@ impl EventStep {
                 }
             },
             Handler::Button => {
-                let node = player.and_then(|p| Some((p, records.tree_node(p, e.technology)?)));
+                let node = player.and_then(|p| Some((p, records.tree_node(p, TechnologyId::new(e.technology))?)));
                 let index =
                     node.and_then(|(player, node)| records.trait_button(player, node, id)).unwrap_or(e.button) as u32;
                 match (node, records.button_asset(index)) {
@@ -803,7 +818,7 @@ impl EventStep {
 #[derive(Clone, Copy)]
 struct EventKey {
     event: i32,
-    id: i32,
+    id: TechnologyId,
 }
 
 struct ConversionPlan {
@@ -811,7 +826,7 @@ struct ConversionPlan {
     from: u32,
     in_set: bool,
     conversion: effects::EeTechConversion,
-    queued: Option<(Option<UnitClassHandle>, i32)>,
+    queued: Option<(Option<UnitClassHandle>, Option<TechnologyId>)>,
 }
 
 /// One event operation on borrowed tables. Only owned results and capture
@@ -832,7 +847,7 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         e: &EeScenarioEvEffect,
         actor: &EventActor,
         published: Option<Option<PlayerHandle>>,
-        id: i32,
+        id: TechnologyId,
     ) -> Option<ConversionPlan> {
         let records = self.0;
         let p = records.conversion_owner(actor.player_index, actor.player, published)?;
@@ -845,8 +860,11 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         let (from, in_set) = source.unwrap_or((e.unit_class as u32, false));
         let conversion = effects::conversion(unit.is_some(), in_set, true, id);
         // Without a player there are no levels to copy, but the units still convert.
-        let queued = (!conversion.single)
-            .then(|| p.map_or((None, 0), |player| records.convert_levels(ClassTarget { player, unit_type: from }, to)));
+        let queued = (!conversion.single).then(|| {
+            p.map_or((None, Some(TechnologyId::of_epoch(0))), |player| {
+                records.convert_levels(ClassTarget { player, unit_type: from }, to)
+            })
+        });
 
         Some(ConversionPlan { player: p, from, in_set, conversion, queued })
     }
@@ -950,7 +968,7 @@ pub trait EventEdits {
     ) -> (EeUnitsUnitClassFields, Option<StatsHandle>);
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32);
     fn player_fields(&mut self, player: PlayerHandle) -> Option<&mut EeUnitsPlayerFields>;
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, i32);
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, Option<TechnologyId>);
     fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(UnitHandle, EventUnit)>;
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields>;
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle>;
@@ -983,8 +1001,8 @@ impl EventEdits for crate::World {
         self.scenario_sound(sound);
     }
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia> {
-        let new = self.data.button_handle(index as usize);
-        self.tech_mut().fields_mut(node).button = ButtonHandle::from_raw(new);
+        let button = i32::try_from(index).ok().and_then(|index| ButtonHandle::from_index(&self.data, index));
+        self.tech_mut().fields_mut(node).button = button;
         let id = self.tech().node_data(node).expect("live node data").fields.unit_class as u32;
         self.unit_classes().at(id as usize).map(|class| ClassMedia::read(self, player, class.into()))
     }
@@ -1030,8 +1048,8 @@ impl EventEdits for crate::World {
     /// Snapshot the source levels before touching the destination. Both slots may
     /// reference the same upgrade, and either class may be missing from an old save.
     /// The caller replaces queued technology only after releasing the world borrow.
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, i32) {
-        let Some(player) = self.player_by_handle(source.player) else { return (None, 0) };
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
+        let Some(player) = self.player_by_handle(source.player) else { return (None, Some(TechnologyId::of_epoch(0))) };
         let slot = |i: u32| player.objects.upgrades.get(i as usize).copied().unwrap_or_default();
         let target = slot(to);
         let origin = slot(source.unit_type);
@@ -1045,7 +1063,8 @@ impl EventEdits for crate::World {
         }
         let class = |handle| self.upgrade(handle)?.class_id().and_then(|id| self.class(id));
         let player = self.player_by_handle(source.player);
-        let technology = class(target).map_or(0, |class| self.technology_of(player, class));
+        let technology =
+            class(target).map_or(Some(TechnologyId::of_epoch(0)), |class| self.technology_of(player, class));
         (class(origin).map(crate::world::UnitClass::as_handle), technology)
     }
 
@@ -1152,7 +1171,13 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::RunEffect`: the EVRN record around the run.
-    fn run_effect(&mut self, slot: PreparedStep, id: i32, actor: &EventActor, sim_world: &mut crate::World) -> i32 {
+    fn run_effect(
+        &mut self,
+        slot: PreparedStep,
+        id: TechnologyId,
+        actor: &EventActor,
+        sim_world: &mut crate::World,
+    ) -> i32 {
         if !self.h.capturing() {
             return self.run_uncaptured(slot, id, actor, sim_world);
         }
@@ -1162,7 +1187,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         r.i32(e.map_or(-1, |e| e.kind));
         r.i32(e.map_or(-1, |e| e.attribute));
         r.i32(actor.player_index);
-        r.i32(id);
+        r.i32(id.raw());
         r.i32(actor.unit_number);
         r.u32((if slot.context.loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
         let result = self.run_uncaptured(slot, id, actor, sim_world);
@@ -1171,7 +1196,13 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         result
     }
 
-    fn run_uncaptured(&mut self, slot: PreparedStep, id: i32, actor: &EventActor, sim_world: &mut crate::World) -> i32 {
+    fn run_uncaptured(
+        &mut self,
+        slot: PreparedStep,
+        id: TechnologyId,
+        actor: &EventActor,
+        sim_world: &mut crate::World,
+    ) -> i32 {
         let e = slot.step.effect.unwrap_or_default();
         let k = slot.step.key as i32;
         let p = slot.context.player;
@@ -1269,7 +1300,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         &mut self,
         k: i32,
         e: &EeScenarioEvEffect,
-        id: i32,
+        id: TechnologyId,
         actor: &EventActor,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -1299,7 +1330,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         &mut self,
         k: i32,
         e: &EeScenarioEvEffect,
-        id: i32,
+        id: TechnologyId,
         actor: &EventActor,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -1358,7 +1389,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let flags = (if unit.is_some() { 1 } else { 0 })
             | (if in_set { 2 } else { 0 })
             | (if result == 3 { 4 } else { 0 })
-            | (if id == 0x413 || id == 0x138d { 8 } else { 0 });
+            | (if effects::is_conscription(id) { 8 } else { 0 });
         self.h.unit_walk(WalkRecord::Conversion { effect: k, from, flags, to });
         result
     }
@@ -1618,15 +1649,16 @@ fn apply_class(
             }
         }
         Terrain => {
-            if effects::terrain_type_valid(e.terrain_type) {
+            let terrain = TerrainType::new(e.terrain_type);
+            if effects::terrain_type_valid(terrain) {
                 if let Some(u) = records.fields(upgrade) {
-                    u.terrain_mask = effects::terrain_mask(u.terrain_mask, e.terrain_type, e.value != 0.);
+                    u.terrain_mask = effects::terrain_mask(u.terrain_mask, terrain, e.value != 0.);
                 }
                 // The set may alias the direct target. Its stricter comparison runs last.
                 for unit_type in records.unit_types_in_set(e.unit_set as u32) {
                     let slot = records.class_upgrade(ClassTarget { player, unit_type });
                     if let Some(u) = records.fields(slot) {
-                        u.terrain_mask = effects::terrain_mask(u.terrain_mask, e.terrain_type, e.value == 1.);
+                        u.terrain_mask = effects::terrain_mask(u.terrain_mask, terrain, e.value == 1.);
                     }
                 }
             }
@@ -1763,7 +1795,7 @@ pub fn trigger<H: EvHost + ?Sized>(
     h: &mut H,
     event: i32,
     index: i32,
-    id: i32,
+    id: TechnologyId,
     player: Option<PlayerHandle>,
     unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
@@ -2086,7 +2118,7 @@ impl PendingEvent {
         world: &mut crate::World,
         tree: crate::ids::TechTreeId,
         event: i32,
-        id: i32,
+        id: TechnologyId,
         unit: Option<crate::ids::UnitId>,
     ) -> Self {
         let key = EventKey { event, id };
@@ -2145,7 +2177,7 @@ pub(crate) fn run_trait_effect(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
     effect: EeScenarioEvEffect,
-    id: i32,
+    id: TechnologyId,
     sim_world: &mut crate::World,
 ) -> i32 {
     trait_host(owner, sim_world, |ev, world| {

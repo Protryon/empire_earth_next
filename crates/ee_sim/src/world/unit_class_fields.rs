@@ -4,6 +4,9 @@
 //! `mIsMediaLoaded`, `mB329` and `mS32A` are gone. The constructor's copies from the database row are
 //! ee_sim::units::unit_class_fields' `fill`.
 
+use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
+use crate::ids::TechnologyId;
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
@@ -61,15 +64,15 @@ pub struct EeUnitsUnitClassFields {
     pub unit_type: u32,
     pub combat_reaction: i32,
     pub weapon: i32,
-    pub family: u32,
+    pub family: FamilyId,
     pub ammo_type: i32,
     pub ai_kind: AiKind,
     pub counter_kind1: AiKind,
     pub counter_kind2: AiKind,
     pub counter_kind3: AiKind,
     pub kind_flags: UnitKinds,
-    pub technology: i32,
-    pub garrison_technology: i32,
+    pub technology: Option<TechnologyId>,
+    pub garrison_technology: TechnologyId,
     pub water_kind: i32,
     /// the base armour per weapon kind
     pub armor: [i32; 6],
@@ -91,7 +94,7 @@ pub struct EeUnitsUnitClassFields {
     pub hit_points: i32,
     pub name_string_id: i32,
     pub target_search_interval: i32,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
     pub healing_points: i32,
@@ -207,7 +210,7 @@ impl EeUnitsUnitClassFields {
         self.animal_id != NO_ANIMAL
     }
     pub fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
     }
 }
 

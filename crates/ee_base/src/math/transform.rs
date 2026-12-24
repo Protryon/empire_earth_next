@@ -1,7 +1,7 @@
 //! `GETransformation` (`GETransformation.cpp`, the transformation block of `GE3DPoint.cpp`), `GEOrientation::Normalize`
 //! and `GEQuaternion` (`GEQuaternion.cpp`). `Apply(point)` and `Apply(vector)` keep the original's summation order.
 
-use crate::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeQuaternion, GeTransformation, GeVector};
+use crate::math::types::{Ge3DPoint, GeOrientation, GeQuaternion, GeTransformation, GeVector};
 use crate::math::um::{sqrt, um_arccos, um_arctan2, um_sin, um_sin_cos, HALF_PI, PI, TWO_PI};
 
 /// The orientation `SetOrientation*` variants (the order the three rotations are applied in).
@@ -56,6 +56,26 @@ impl GeTransformation {
         self.m[2][3]
     }
 
+    /// Where it moves the origin to.
+    #[inline]
+    pub fn position(&self) -> Ge3DPoint {
+        Ge3DPoint { x: self.x(), y: self.y(), z: self.z() }
+    }
+
+    /// Moves the origin to `p` instead, turned and scaled as before.
+    #[inline]
+    pub fn place(&mut self, p: &Ge3DPoint) {
+        (self.m[0][3], self.m[1][3], self.m[2][3]) = (p.x, p.y, p.z);
+    }
+
+    /// The move to `p` alone.
+    #[inline]
+    pub fn at(p: &Ge3DPoint) -> GeTransformation {
+        let mut t = GeTransformation::IDENTITY;
+        t.place(p);
+        t
+    }
+
     /// The header's `Apply(point, out)`.
     #[inline]
     pub fn apply_point(&self, p: Ge3DPoint) -> Ge3DPoint {
@@ -94,16 +114,6 @@ impl GeTransformation {
         out
     }
 
-    /// `Apply(line, out)`.
-    pub fn apply_line(&self, line: &Ge3DLine) -> Ge3DLine {
-        Ge3DLine { start: self.apply_point(line.start), direction: self.apply_vector(line.direction) }
-    }
-
-    /// `Apply(plane, out)`.
-    pub fn apply_plane(&self, plane: &Ge3DPlane) -> Ge3DPlane {
-        Ge3DPlane { point: self.apply_point(plane.point), normal: self.apply_vector(plane.normal) }
-    }
-
     /// `GetYaw`.
     pub fn yaw(&self) -> f32 {
         um_arctan2(self.m[1][0], self.m[0][0])
@@ -131,14 +141,6 @@ impl GeTransformation {
                 + (p.y - self.y()) * (p.y - self.y())
                 + (p.z - self.z()) * (p.z - self.z()),
         )
-    }
-
-    /// `DistanceSquaredTo(point)`.
-    pub fn distance_squared_to_point(&self, p: Ge3DPoint) -> f32 {
-        let dz = p.z - self.z();
-        let dy = p.y - self.y();
-        let dx = p.x - self.x();
-        dx * dx + dy * dy + dz * dz
     }
 
     /// `DistanceSquaredTo(transformation)`.
@@ -342,29 +344,6 @@ impl GeTransformation {
         out.m[2][3] = position.z;
         out
     }
-
-    /// `MakeInverse(this)` when the output aliases `this`: transposes element by element through its own stores, then
-    /// rotates the negated position.
-    pub fn make_inverse_aliased(&mut self) {
-        let negative = Ge3DPoint::new(-self.m[0][3], -self.m[1][3], -self.m[2][3]);
-        self.m[0][1] = self.m[1][0];
-        self.m[0][2] = self.m[2][0];
-        self.m[0][3] = 0.0;
-        self.m[1][0] = self.m[0][1];
-        self.m[1][2] = self.m[2][1];
-        self.m[1][3] = 0.0;
-        self.m[2][0] = self.m[0][2];
-        self.m[2][1] = self.m[1][2];
-        self.m[2][3] = 0.0;
-        self.m[3][0] = 0.0;
-        self.m[3][1] = 0.0;
-        self.m[3][2] = 0.0;
-        self.m[3][3] = 1.0;
-        let position = self.apply_point(negative);
-        self.m[0][3] = position.x;
-        self.m[1][3] = position.y;
-        self.m[2][3] = position.z;
-    }
 }
 
 impl GeOrientation {
@@ -533,17 +512,6 @@ mod tests {
         let inv = a.inverse();
         let p = inv.apply_point(a.apply_point(Ge3DPoint::new(1.0, 2.0, 3.0)));
         assert!(close(p.x, 1.0) && close(p.y, 2.0) && close(p.z, 3.0), "{p:?}");
-    }
-
-    #[test]
-    fn inverse_in_place_transposes_through_its_own_stores() {
-        let mut a = GeTransformation::IDENTITY;
-        a.m[0][1] = 2.0;
-        a.m[1][0] = 3.0;
-        a.make_inverse_aliased();
-        // [0][1] <- [1][0] = 3, then [1][0] <- [0][1], which is now 3
-        assert_eq!(a.m[0][1], 3.0);
-        assert_eq!(a.m[1][0], 3.0);
     }
 
     #[test]

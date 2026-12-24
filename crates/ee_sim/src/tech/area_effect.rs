@@ -13,7 +13,7 @@
 // the records keep the C++ member names; c_long is 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{AreaEffectHandle, AreaMediaHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, GraphicObjectHandle, UnitHandle};
 use crate::tech::ftol;
 use crate::tech_consts::EEAreaEffectKind;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -269,7 +269,7 @@ impl EeAreaEffectList {
 /// Database indices stay stable across missing templates.
 pub type EeAreaEffectTemplateList = Vec<Option<crate::world::heads::AreaTemplate>>;
 
-/// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
+/// A template's graphic effects (referenced) and graphic (`EEMedia::Get`; not referenced): were C++ members.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectTemplateLinks {
     /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
@@ -277,7 +277,7 @@ pub struct EeAreaEffectTemplateLinks {
     /// +0x18
     pub graphic_effect18: Option<GraphicEffectId>,
     /// +0x1c
-    pub media: Option<AreaMediaHandle>,
+    pub media: Option<GraphicObjectHandle>,
 }
 
 /// The host calls. "Target" is the unit the slot was given (the covered, cloaked unit), "owner" the

@@ -4,7 +4,7 @@
 //! The box's geometry is `ee_gfx`'s `select.rs`. The lines and the click and lasso actions are outside the record,
 //! reached through the host. The scenario editor's subclass reads the record.
 
-use ee_render::gfx::select;
+use ee_render::view::select;
 
 use crate::hud::hud_ctl::{
     EeScreensPoint, EeScreensRect, HudHost, HudOps, Rec, EE_SCREENS_HC_ADD_DIRTY, EE_SCREENS_HC_CAPTURE_KEYBOARD,

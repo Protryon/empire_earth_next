@@ -110,8 +110,19 @@ struct Live {
     remembered: Option<String>,
     /// The session number, bumped by every sign-in and sign-out.
     session: u64,
+    /// A leave or dissolve of the current game that is not answered yet.
+    leaving: Option<Leaving>,
     /// LAN mode's part (`None`: the Internet service).
     lan: Option<LanPart>,
+}
+
+/// The player gave the seat up and waits for the lobby's answer. What a reload says about the game meanwhile no longer
+/// counts: the lobby may have forgotten the player already.
+struct Leaving {
+    /// The session the leave belongs to: with the session's end it is over too.
+    session: u64,
+    /// A reload's answer was passed over: ask again if the leave is refused.
+    missed: bool,
 }
 
 /// LAN mode: the setup and the hosted game's pocket lobby and announcement.
@@ -459,6 +470,7 @@ impl LobbyService {
             keep: false,
             remembered: None,
             session: 0,
+            leaving: None,
             lan: None,
         };
         live.spawn(ActionKind::ServerInfo, None, |client| async move { client.server_info().await.map(Outcome::Info) });
@@ -505,6 +517,7 @@ impl LobbyService {
             keep: false,
             remembered: None,
             session: 0,
+            leaving: None,
             lan: Some(LanPart::new(setup, runtime.clone())),
         };
         Self {
@@ -694,18 +707,24 @@ impl LobbyService {
     }
 
     /// The actions on the current game.
-    fn act_in_game(live: &Live, action: LobbyAction, game: Id) {
+    fn act_in_game(live: &mut Live, action: LobbyAction, game: Id) {
         let kind = action.kind();
         let staged = |staging: Staging| Outcome::Staging(Box::new(staging));
         match action {
-            LobbyAction::LeaveGame => live.run(kind, |client| async move {
-                client.leave_game(&game).await?;
-                Ok(Outcome::LeftGame(game))
-            }),
-            LobbyAction::Dissolve => live.run(kind, |client| async move {
-                client.dissolve_game(&game).await?;
-                Ok(Outcome::LeftGame(game))
-            }),
+            LobbyAction::LeaveGame => {
+                live.leaving = Some(Leaving { session: live.session, missed: false });
+                live.run(kind, |client| async move {
+                    client.leave_game(&game).await?;
+                    Ok(Outcome::LeftGame(game))
+                });
+            }
+            LobbyAction::Dissolve => {
+                live.leaving = Some(Leaving { session: live.session, missed: false });
+                live.run(kind, |client| async move {
+                    client.dissolve_game(&game).await?;
+                    Ok(Outcome::LeftGame(game))
+                });
+            }
             LobbyAction::Kick { user, ban } => live.run(kind, |client| async move {
                 client.kick_player(&game, &user, ban).await.map(|()| Outcome::Nothing)
             }),
@@ -854,10 +873,34 @@ impl LobbyService {
         self.state.set_connection(Connection::SignedOut);
     }
 
-    fn apply_result(&mut self, done: Done) {
+    fn apply_result(&mut self, mut done: Done) {
         let Some(live) = &mut self.live else { return };
         if done.session.is_some_and(|session| session != live.session) {
             return;
+        }
+        match done.action {
+            ActionKind::LeaveGame | ActionKind::Dissolve => {
+                let missed = live.leaving.take().is_some_and(|leaving| leaving.missed);
+                if missed && done.result.is_err() {
+                    // still in the game: what was passed over is asked for again
+                    let (room, game) = (self.state.room_id().cloned(), self.state.game_id().cloned());
+                    live.load_lists(ActionKind::Resync, false, room, game);
+                }
+            }
+            ActionKind::Resync | ActionKind::Refresh => {
+                let session = live.session;
+                if let Some(leaving) = live.leaving.as_mut().filter(|leaving| leaving.session == session) {
+                    if live.lan.is_some() {
+                        // a pocket lobby's reload is about the game alone, and it knows no player who left
+                        leaving.missed = true;
+                        return;
+                    }
+                    if let Ok(Outcome::Lists(lists)) = &mut done.result {
+                        leaving.missed |= lists.staging.take().is_some();
+                    }
+                }
+            }
+            _ => {}
         }
         let outcome = match done.result {
             Ok(outcome) => outcome,
@@ -901,7 +944,7 @@ impl LobbyService {
             Outcome::Lan { member, events, staging } => {
                 live.events = Some(events);
                 self.state.set_connection(Connection::InLan { member });
-                self.state.set_staging(*staging);
+                self.state.enter_game(*staging);
             }
             Outcome::Lists(lists) => self.apply_lists(*lists),
             Outcome::Room { room, members } => self.state.enter_room(room, members),
@@ -1063,3 +1106,7 @@ impl LobbyService {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "service_tests.rs"]
+mod tests;

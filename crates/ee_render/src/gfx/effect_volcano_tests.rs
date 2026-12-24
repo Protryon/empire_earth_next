@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -10,7 +11,7 @@ use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::mesh::EE_GFX_MESH_POINT;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -37,8 +38,8 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
@@ -47,16 +48,7 @@ impl Effect3DHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -89,9 +81,6 @@ impl Effect3DHost for Host {
         self.calls.push(format!("texture {index}"));
         EeGfxTexture::NONE
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -108,7 +97,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
-    x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
+    x.drawn(false, |l| effect3d(op, r, &facts(), h, l))
 }
 
 fn made() -> EeGfxEffectRecord {
@@ -184,7 +173,7 @@ fn the_queue_stores_the_mesh_once_its_texture_can_be_read_and_again_after_a_repa
     for _ in 0..2 {
         assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), Ok(()));
     }
-    assert_eq!(h.calls, ["texture 0", "queue 2", "queue 2"]);
+    assert_eq!(h.calls, ["texture 0", "queue Terrain", "queue Terrain"]);
     let first = own!(r, Volcano).model;
     assert_eq!(x.made, [first]);
     assert_eq!(x.model(first).name, "volcano model");
@@ -210,7 +199,7 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     // no jitter yet (time 0 <= time 2): z between the terrain's 2 and the cone's 10
     assert_eq!(points(&r, &x)[5], Ge3DPoint { x: 5.0, y: 21.0, z: 6.0 });
     assert_eq!(&x.calls[x.calls.len() - 2..], ["bounds", "normals"]);
-    assert_eq!(h.calls.last().map(String::as_str), Some("queue 2"));
+    assert_eq!(h.calls.last().map(String::as_str), Some("queue Terrain"));
     // past time 2: jittered around the terrain point without changing the saved center or timer
     own_mut!(r, Volcano).time = 301;
     x.calls.clear();
@@ -230,20 +219,10 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     assert!(x.calls.is_empty());
     let mut x = LogRaster::default();
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass4, &mut r, &mut h, &mut x), Ok(()));
+    drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     assert_eq!(
         x.calls,
-        [
-            "alpharef 0.25",
-            "depth 0 1",
-            "zbuffer 3",
-            "blend 4 5",
-            "shading 1",
-            "lighting Terrain",
-            "draw 1",
-            "depth 0 1",
-            "zbuffer 3"
-        ]
+        ["depth 0 1", "alpharef 0.25", "zbuffer 3", "blend 4 5", "shading 1", "lighting Terrain", "draw 1"]
     );
 }
 

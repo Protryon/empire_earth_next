@@ -14,7 +14,6 @@ use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lock {
     CommunicationsTick,
-    WriteWorld,
     Ping,
 }
 
@@ -102,6 +101,7 @@ const NE_DISCONNECTION: u8 = 0x24;
 const NE_COMMUNICATIONS_TICK: u8 = 0x26;
 const NE_CONNECTION_CHECK: u8 = 0x29;
 const NE_CONNECTION_CHECK_RESPONSE: u8 = 0x2a;
+const NE_REMOVE_PLAYER: u8 = 0x2b;
 const NE_START_GAME: u8 = 0x2d;
 const NE_RECONNECTION_REQUEST: u8 = 0x37;
 const NE_RECONNECTION_RESPONSE: u8 = 0x38;
@@ -1066,7 +1066,6 @@ pub fn client_start_game<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &m
 /// The player slot info (the player, its send-to slot, its firewall flag, its address) applied to the world's player
 fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     let r = s.record(m);
-    let world_write = s.h.acquire(Lock::WriteWorld);
     let player = PlayerId::new(r.u8(1));
     if let Some(p) = player.and_then(|player| s.h.player(player, sim_world)) {
         s.h.set_slot(p, NetSlot::from_wire(r.u8(2)), sim_world);
@@ -1075,7 +1074,6 @@ fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &m
             s.h.set_firewall(p, r.bool(3), sim_world);
         }
     }
-    drop(world_write);
 }
 
 /// `EEServer::HandleLobbyInput`, `EEClient::HandleLobbyInput`: player info (the server also refreshes WON's game
@@ -1348,6 +1346,15 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
             s.h.current_ct();
         }
         NE_COMMUNICATIONS_TICK => communications_tick(s, m, sim_world),
+        // the host's word to the player it removed, who gets no further tick; the others' removals come in one
+        NE_REMOVE_PLAYER => {
+            let [player, oos, exiting] = [0, 1, 2].map(|i| s.h.value(m, i) as u8);
+            if let Some(leaver @ Leaver::Player(player)) = Leaver::from_wire(player) {
+                if u32::from(player.raw()) == s.h.player_number() {
+                    client_remove(s, leaver, oos != 0, exiting != 0, sim_world);
+                }
+            }
+        }
         NE_CONNECTION_RESPONSE => {
             let error = i64::from(s.h.value(m, 0) as i32);
             if error == CONNECTION_ACCEPTED {
@@ -1385,9 +1392,10 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
 
 /// `EEClient::HandleConnectionTimeoutWarning`: the host was silent for another ten seconds. A game without other
 /// machines has its host in this process, and that says nothing until the game ticks, however long its player reads
-/// the introduction: no countdown there.
+/// the introduction: no countdown there. Nor for a player who has left or was removed: the host has nothing more to
+/// say to it.
 pub fn connection_silent<H: SessHost + ?Sized>(s: &mut Session<H>, remaining: u32, sim_world: &crate::World) {
-    if s.multiplayer(sim_world) {
+    if s.multiplayer(sim_world) && !s.h.client(|t| t.has_left_game) {
         s.h.timeout_warning(remaining);
     }
 }
@@ -1467,6 +1475,8 @@ mod tests {
         message_type: u8,
         /// The message is an order of the game, not one of the engine's.
         is_game: bool,
+        player_number: u32,
+        shown: Vec<i64>,
         values: [usize; 5],
         version_match: bool,
         multiplayer: bool,
@@ -1534,7 +1544,7 @@ mod tests {
             self.playing
         }
         fn player_number(&self) -> u32 {
-            0
+            self.player_number
         }
         fn my_send_to_slot(&self) -> Option<NetSlot> {
             Some(net(0))
@@ -1735,7 +1745,9 @@ mod tests {
         fn post_boot(&mut self, _: i32, _sim_world: &mut crate::World) {}
         fn post_migration(&mut self, _sim_world: &mut crate::World) {}
         fn post_pause(&mut self) {}
-        fn display(&mut self, _: i64, _: bool, _: bool) {}
+        fn display(&mut self, text: i64, _: bool, _: bool) {
+            self.shown.push(text);
+        }
         fn chat_player(&mut self, _: i64, _: Option<PlayerHandle>, _sim_world: &crate::World) {}
         fn chat_text(&mut self, _: i64) {}
         fn timeout_warning(&mut self, remaining: u32) {
@@ -1774,6 +1786,8 @@ mod tests {
             destination: Some(net(0)),
             message_type: 0,
             is_game: false,
+            player_number: 0,
+            shown: Vec::new(),
             values: [0; 5],
             version_match: false,
             multiplayer: false,
@@ -1844,6 +1858,25 @@ mod tests {
         h.multiplayer = true;
         silence(&mut h);
         assert_eq!(h.warnings, [65_000, 55_000, 45_000]);
+        h.client.has_left_game = true;
+        silence(&mut h);
+        assert_eq!(h.warnings.len(), 3, "a player who was removed waits for no host");
+    }
+
+    /// The host sends the removal to the removed player by itself: it gets no further tick to read it in.
+    #[test]
+    fn a_player_out_of_sync_is_told_and_waits_for_the_host_no_longer() {
+        let mut h = script();
+        (h.multiplayer, h.player_number, h.message_type) = (true, 3, NE_REMOVE_PLAYER);
+        h.values = [2, 1, 0, 1, 0];
+        client_message(&mut Session::new(&mut h, false), &9, &mut crate::World::new());
+        assert!(h.shown.is_empty() && !h.client.was_booted, "another player's removal comes in a tick");
+        h.values[0] = 3;
+        for _ in 0..3 {
+            client_message(&mut Session::new(&mut h, false), &9, &mut crate::World::new());
+        }
+        assert_eq!(h.shown, [IDS_YOU_ARE_OUT_OF_SYNCH], "told once, however many copies come");
+        assert!(h.client.was_booted && h.client.has_left_game && h.client.ignore_connection_timeout);
     }
 
     #[test]

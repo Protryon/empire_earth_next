@@ -3,6 +3,8 @@
 //! maximum) of a picked class for one chosen owner each; otherwise each of its units is copied once for the first
 //! existing unit's player. The input list and player buckets are borrowed only up to placement.
 
+#[cfg(not(test))]
+use crate::game_ids::ResourceType;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -13,6 +15,8 @@ use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 use crate::tech_tree_ids::EETechKind;
 #[cfg(not(test))]
 use crate::unit_ids::Domains;
+#[cfg(not(test))]
+use ee_data::known;
 
 #[derive(Clone, Copy)]
 pub(super) struct Source {
@@ -199,26 +203,24 @@ fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSour
 /// Trees would additionally need forest membership maintenance.
 #[cfg(not(test))]
 fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: &EeScenarioObjectFields) -> bool {
-    use crate::game_ids::EEResourceType::{kResourceFood, kResourceGold, kResourceStone};
-    const RESOURCE_FAMILY: u32 = 1;
     const STONE_MINE: u32 = ee_data::known::unit::RES_STONE_MINE as u32;
     const GOLD_MINE: u32 = ee_data::known::unit::RES_GOLD_MINE as u32;
     let c = &class.fields;
     let kind = match c.unit_type {
-        STONE_MINE => kResourceStone,
-        GOLD_MINE => kResourceGold,
-        id if id == crate::unit_ids::EEUnitTypeID::kUnitTypeResForageBush as u32 => kResourceFood,
+        STONE_MINE => ResourceType::STONE,
+        GOLD_MINE => ResourceType::GOLD,
+        id if id == crate::unit_ids::EEUnitTypeID::kUnitTypeResForageBush as u32 => ResourceType::FOOD,
         _ => return false,
     };
     if f.owner != 0
         || c.is_complex != 0
         || c.domains != Domains::NONE
         || c.tile_size != 1
-        || c.family != RESOURCE_FAMILY
+        || c.family != known::family::RESOURCE
         || c.is_tree
         || c.is_wall
         || !c.blocks_tile
-        || c.resource_type != kind as i32
+        || c.resource_type != kind
         || c.resource_amount <= 0
         || !crate::astar::cm_unit::supports_blocking_buildings(world)
     {
@@ -226,7 +228,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
     }
     if f.has_attribute_check != 0
         && !(c.unit_type == STONE_MINE
-            && UnitAttribute::from_number(f.attribute) == Some(UnitAttribute::Resource(kResourceStone))
+            && UnitAttribute::from_number(f.attribute) == Some(UnitAttribute::Resource(ResourceType::STONE))
             && exact_amount(f))
     {
         return false;
@@ -295,7 +297,7 @@ pub(super) fn installed_creation(
     continents: Option<&crate::astar::cm::EeAStarCmRecord>,
     sim_world: &crate::World,
 ) -> bool {
-    use crate::unit_ids::{EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient};
+    use crate::unit_ids::EEUnitCategory as Category;
 
     let f = &object.fields;
     if f.parent != 0 || !crate::units::rec::standalone_orders(world) {
@@ -338,7 +340,7 @@ pub(super) fn installed_creation(
     // Flags and flares are stationary ambient buildings. They go through
     // the building initializer, while the land classes use base placement.
     let marker = c.category == Category::kUnitCategoryBuilding
-        && c.family == kUnitFamilyAmbient as u32
+        && c.family == known::family::AMBIENT
         && c.domains == Domains::NONE;
     let land = c.domains == Domains::LAND
         && [
@@ -404,7 +406,7 @@ pub(super) fn installed_creation(
     let owner = (f.owner as i32).into();
     let slot = match owner {
         PlayerSelector::Seat(slot) => slot,
-        PlayerSelector::Nature if land && c.family == crate::unit_ids::EEUnitFamily::kUnitFamilyAnimal as u32 => 0,
+        PlayerSelector::Nature if land && c.family == known::family::ANIMAL => 0,
         PlayerSelector::ByController { human: true, random: true } if marker && c.tile_size == 1 => {
             // A controller shuffle occurs once per spawn. Every eligible
             // player must be able to receive the entire possible count.
@@ -451,10 +453,7 @@ fn installed_building(
     class: &crate::world::UnitClass,
     area: &super::elements::EESMArea,
 ) -> bool {
-    use crate::unit_ids::{
-        EEUnitFamily::{kUnitFamilyBuilding, kUnitFamilyTowers},
-        EEUnitTypeID::*,
-    };
+    use crate::unit_ids::EEUnitTypeID::*;
     const TEMPLE_OF_ZEUS: u32 = ee_data::known::unit::W_TEMPLE_OF_ZEUS as u32;
     const IWO_JIMA_HILLTOP: u32 = ee_data::known::unit::IWO_JIMA_HILLTOP as u32;
     let c = &class.fields;
@@ -485,9 +484,9 @@ fn installed_building(
     } else {
         return false;
     };
-    let family = if tower { kUnitFamilyTowers } else { kUnitFamilyBuilding };
+    let family = if tower { known::family::TOWERS } else { known::family::BUILDING };
     if c.tile_size != size
-        || c.family != family as u32
+        || c.family != family
         || c.is_tower != tower
         || c.domains != if tower { Domains::LAND } else { Domains::NONE }
         || !c.is_land_building_class
@@ -498,14 +497,14 @@ fn installed_building(
         return false;
     }
     if hill {
-        if c.technology != 100_000 {
+        if c.technology.is_some() {
             return false;
         }
     } else {
         let node = player
             .objects
             .technologies
-            .and_then(|tree| world.tech().tree_get(tree, c.technology))
+            .and_then(|tree| world.tech().tree_get(tree, c.technology?))
             .and_then(|node| world.tech().node_data(node));
         if node.is_none_or(|data| {
             data.fields.kind() != Some(if wonder { EETechKind::kTechKindWonder } else { EETechKind::kTechKindUnit })
@@ -569,7 +568,7 @@ pub(crate) fn installed_roster(
     }
     // Registering a pending unit checks capitol permissions even when
     // the unit itself is not a citizen.
-    let citizen = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    let citizen = known::tech::CITIZEN;
     if player
         .objects
         .technologies
@@ -623,10 +622,7 @@ pub(crate) fn installed_path_points(world: &crate::World, seat: crate::ids::Play
 /// physics flush. Check every selected unit before detaching any groups.
 #[cfg(not(test))]
 pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
-    use crate::unit_ids::{
-        EEUnitCategory as Category,
-        EEUnitFamily::{kUnitFamilyAmbient, kUnitFamilyBuilding},
-    };
+    use crate::unit_ids::EEUnitCategory as Category;
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
@@ -670,7 +666,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // Campaign flares are stationary decorations with the building
         // initializer. They can share a tile while the old ID awaits flush.
         let flare = c.category == Category::kUnitCategoryBuilding
-            && c.family == kUnitFamilyAmbient as u32
+            && c.family == known::family::AMBIENT
             && c.domains == Domains::NONE
             && c.is_decoration
             && !c.blocks_tile;
@@ -692,7 +688,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // source is removed. Air bases and production in flight need more
         // than an empty replacement queue and a matching class.
         let building = c.category == Category::kUnitCategoryBuilding
-            && c.family == kUnitFamilyBuilding as u32
+            && c.family == known::family::BUILDING
             && c.domains == Domains::NONE
             && c.tile_size == 2
             && c.is_land_building_class
@@ -710,7 +706,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             // building nodes on both sides, never a wall or a wonder.
             && [from, player].iter().all(|owner| {
                 owner.objects.technologies
-                    .and_then(|tree| world.tech().tree_get(tree, c.technology))
+                    .and_then(|tree| world.tech().tree_get(tree, c.technology?))
                     .and_then(|node| world.tech().node_data(node))
                     .is_some_and(|node| node.fields.kind() == Some(EETechKind::kTechKindUnit))
             });

@@ -14,8 +14,11 @@
 // (`!(a > b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -50,13 +53,6 @@ pub enum WallPlacement<'a> {
 /// The values the bodies test (the C++ enums').
 pub mod k2 {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-    pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
-    pub const UU_RESOURCE_FOOD: u32 = 2;
-    pub const UU_RESOURCE_WOOD: u32 = 3;
-    pub const UU_RESOURCE_STONE: u32 = 4;
-    pub const UU_RESOURCE_GOLD: u32 = 5;
-    pub const UU_RESOURCE_IRON: u32 = 6;
 }
 use k2::*;
 
@@ -340,9 +336,9 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
                 let v = reader.record(Some(unit));
                 let actor = super::unit_queries::UnitQueries { unit: Some(unit), class: v.0.class_obj };
                 let include = match filter {
-                    1 => !reader.moves_on(actor, 1),
-                    2 => reader.moves_on(actor, 1),
-                    3 => reader.moves_on(actor, 0xc),
+                    1 => !reader.moves_on(actor, TerrainType::DEEP_WATER),
+                    2 => reader.moves_on(actor, TerrainType::DEEP_WATER),
+                    3 => reader.moves_on(actor, TerrainType::SPACE),
                     _ => true,
                 };
                 if include {
@@ -817,7 +813,7 @@ impl SiteClearance {
                 continue;
             }
             let cc = UuView(c).class();
-            if (cc.family() != UU_FAMILY_ANIMAL || c.stats_attack != 0.0) && !self.force {
+            if (cc.family() != known::family::ANIMAL || c.stats_attack != 0.0) && !self.force {
                 if o.player != self.player
                     && (o.player.is_none() || self.player.is_none() || reader.hostile(self.player, o.player_id))
                 {
@@ -867,8 +863,7 @@ impl WallCrew {
         _sim_world: &crate::World,
     ) -> Option<UnitHandle> {
         let unit = reader.group_unit(self.group, index);
-        let kind = reader.goal(unit);
-        if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
+        if reader.goal(unit).is_some_and(|kind| kind != Some(EEUnitGoalKind::kGoalBuildRepair)) {
             restart.insert(reader.id(unit), unit);
         }
         reader.record_assignment(unit, piece);
@@ -1588,11 +1583,11 @@ impl DepositCredit {
         world: &mut crate::World,
         container: Option<UnitHandle>,
         carrier: Option<UnitHandle>,
-    ) -> (Option<PlayerHandle>, u32) {
+    ) -> (Option<PlayerHandle>, ResourceType) {
         let player = super::player_units::Roster::OwnerOf(container).resolve_key(world);
-        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.resource_type);
+        let resource = world.units().get_by_handle(carrier).map_or(ResourceType::NONE, |u| u.unit.resource_type);
         if let Some(player) = player {
-            super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
+            super::player_kind::add_resource_in(world, player, resource, self.amount);
         }
         (player, resource)
     }
@@ -1636,17 +1631,17 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         let room = second.wrapping_sub(low) as u32;
         (low, if rest < room { rest } else { room })
     };
-    let (last, target) = if kind == UU_RESOURCE_GOLD
-        || kind == UU_RESOURCE_IRON
-        || kind == UU_RESOURCE_STONE
-        || kind == UU_RESOURCE_FOOD
+    let (last, target) = if kind == ResourceType::GOLD
+        || kind == ResourceType::IRON
+        || kind == ResourceType::STONE
+        || kind == ResourceType::FOOD
     {
         let (last, target) = h.last_resource(unit);
         (last, Some(target))
     } else {
         (None, None)
     };
-    if (kind == UU_RESOURCE_GOLD || kind == UU_RESOURCE_IRON || kind == UU_RESOURCE_STONE)
+    if (kind == ResourceType::GOLD || kind == ResourceType::IRON || kind == ResourceType::STONE)
         && last.is_some()
         && h.distance_squared_to_unit(container, last) <= 20.0
     {
@@ -1659,7 +1654,7 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
             + town_center.garrison_bonus() * (second as i32) as f32
             + settlement.garrison_bonus() * first as f32;
         near = true;
-    } else if kind == UU_RESOURCE_FOOD
+    } else if kind == ResourceType::FOOD
         && last.is_some()
         && h.record(last).class().unit_type() == UU_TYPE_FARM
         && {
@@ -1681,11 +1676,11 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         None
     };
     let series = match kind {
-        UU_RESOURCE_FOOD => 7,
-        UU_RESOURCE_WOOD => 8,
-        UU_RESOURCE_STONE => 10,
-        UU_RESOURCE_GOLD => 9,
-        UU_RESOURCE_IRON => 0xb,
+        ResourceType::FOOD => 7,
+        ResourceType::WOOD => 8,
+        ResourceType::STONE => 10,
+        ResourceType::GOLD => 9,
+        ResourceType::IRON => 0xb,
         _ => 0,
     };
     Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect }

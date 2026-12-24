@@ -14,8 +14,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SCHEMA = HERE / 'rules_schema.json'
 RUST_OUT = ROOT / 'crates' / 'ee_data' / 'src' / 'generated' / 'rules_gen.rs'
-HEADERS = [('crates/ee_sim/src/unit_ids.rs', 'kUnitCategory'), ('crates/ee_sim/src/unit_ids.rs', 'kUnitType'),
-           ('crates/ee_base/src/string_ids.rs', 'IDS_'), ('crates/ee_sim/src/tech_tree_ids.rs', 'kTech'),
+HEADERS = [('crates/ee_data/src/unit_category.rs', 'kUnitCategory'), ('crates/ee_sim/src/unit_ids.rs', 'kUnitType'),
+           ('crates/ee_base/src/string_ids.rs', 'IDS_'),
            ('crates/ee_sim/src/tech_consts.rs', 'kCivPower')]
 
 
@@ -24,13 +24,15 @@ def load():
 
 
 def _symbols(schema):
-    """{symbol: int}: the constants the schema's defaults name, from the C++ headers and the schema's enums."""
-    out, known, kind = {}, {}, None
+    """{symbol: int}: what the schema's defaults may name: constants of the code, the schema's enums and the rows of
+    known.rs, as 'tech.B_TOWN_CENTER'."""
+    known, kind = {}, None
     for line in (ROOT / 'crates/ee_data/src/known.rs').read_text(encoding='utf-8').splitlines():
-        if m := re.fullmatch(r'    (\w+):', line):
+        if m := re.fullmatch(r'    (\w+): .*;', line):
             kind = m[1]
         elif m := re.fullmatch(r'    (\w+) = (\d+), "\w+";', line):
             known[kind, m[1]] = int(m[2])
+    out = {f'{kind}.{name}': number for (kind, name), number in known.items()}
     for header, prefix in HEADERS:
         text = (ROOT / header).read_text(encoding='latin-1')
         out.update({n: int(v, 0) for n, v in re.findall(r'\b(' + prefix + r'\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)', text)})
@@ -56,7 +58,7 @@ class Gen:
         if isinstance(v, (int, float)):
             return v
         total, sign = 0, 1
-        for tok in re.findall(r'[+-]|[A-Za-z_0-9]+', v):
+        for tok in re.findall(r'[+-]|[A-Za-z_0-9.]+', v):
             if tok == '+':
                 sign = 1
             elif tok == '-':
@@ -87,7 +89,8 @@ def _rdoc(lines, indent):
 def rust_type(f, gen):
     t = f['type']
     m = {'int': 'i32', 'float': 'f32', 'bool': 'bool', 'number': 'RuleNumber', 'string': 'Vec<u8>',
-         'int_list': 'Vec<i32>', 'float_list': 'Vec<f32>', 'string_list': 'Vec<Vec<u8>>'}
+         'unit_category': 'Option<EEUnitCategory>', 'unit_category_list': 'Vec<EEUnitCategory>', 'int_list': 'Vec<i32>',
+         'float_list': 'Vec<f32>', 'string_list': 'Vec<Vec<u8>>'}
     if t in m:
         return m[t]
     if t == 'float_array':
@@ -111,6 +114,10 @@ def rust_value(v, ty, gen):
         if 'world' in v:
             return f'RuleNumber::world({v["world"][0]}, {v["world"][1]})'
         return f'RuleNumber::constant({_lit(v["const"])}_f32)'
+    if ty == 'unit_category':
+        return f'Some(EEUnitCategory::{v})'
+    if ty == 'unit_category_list':
+        return 'vec![' + ', '.join(f'EEUnitCategory::{x}' for x in v) + ']'
     if ty == 'int_list':
         return 'vec![' + ', '.join(str(gen.value(x)) for x in v) + ']'
     if ty == 'float_list':
@@ -157,6 +164,10 @@ def rust_dump(f, gen, v):
         return f'j.number(b"{k}", &{v});'
     if t == 'string':
         return f'j.string(b"{k}", &{v});'
+    if t == 'unit_category':
+        return f'j.int(b"{k}", {v}.map_or(-1, |category| category as i32));'
+    if t == 'unit_category_list':
+        return f'j.list(b"{k}", &{v}.iter().map(|&category| category as i32).collect::<Vec<_>>());'
     if t == 'int_list':
         return f'j.list(b"{k}", &{v});'
     if t == 'string_list':
@@ -175,6 +186,7 @@ def generate_rust(gen):
          '#![allow(clippy::all)]',
          '',
          'use crate::rules::{Json, RuleNumber};',
+         'use crate::unit_category::EEUnitCategory;',
          '']
     for name, e in gen.s['enums'].items():
         o.append(f'pub const {name.upper()}_NAMES: &[&str] = &[' + ', '.join(f'"{n}"' for n in e['names']) + '];')
@@ -186,8 +198,8 @@ def generate_rust(gen):
                 o.append(f'pub const {sym}: i32 = {(1 << i) if e.get("bits") else i};')
             if 'cpp_count' in e and not e.get('bits'):
                 o.append(f'pub const {gen.snake(e["cpp_count"]).upper()}: usize = {len(e["cpp_values"])};')
-    for sym in gen.s['epoch_constants']:
-        o.append(f'pub const {gen.snake(sym).upper()}: i32 = {gen.sym[sym]};')
+    for sym, epoch in gen.s['epoch_constants'].items():
+        o.append(f'pub const {gen.snake(sym).upper()}: i32 = {epoch};')
     o.append('')
     for st in gen.s['structs']:
         o += _rdoc('\n'.join(filter(None, (st.get('doc'), st.get('section') and f'({st["section"]})'))), '')

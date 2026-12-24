@@ -16,7 +16,7 @@ use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_host::sgvw::EditorOp;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TechnologyId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::tech_tree_ids::EETechKind;
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
@@ -93,14 +93,13 @@ impl<'a> Host<'a> {
         use crate::tech_tree::objects::{get, player_tree};
         let player = player_in(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
-        let technology =
-            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.technology);
+        let technology = class.and_then(|c| c.fields.technology);
         Choice {
             player: player
                 .map(|player| crate::gamecpp::player_id(player, world))
                 .and_then(|id| PlayerId::from_index(id as usize)),
             class,
-            node: get(player_tree(player, world), technology, world),
+            node: technology.and_then(|id| get(player_tree(player, world), id, world)),
         }
     }
 
@@ -224,7 +223,7 @@ impl UnitHost for Host<'_> {
             let Choice { player, class, node } = self.choice(player, line, world);
             let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
-            let technology = TechnologyId::new(crate::tech_tree::objects::nd(node, world).id);
+            let technology = crate::tech_tree::objects::nd(node, world).id;
             match tool {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
@@ -276,11 +275,11 @@ impl UnitHost for Host<'_> {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
-            if let Some(technology) = try_with_unit_class_in(unit, |c| TechnologyId::new(c.fields.technology), world) {
+            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.technology, world).flatten() {
                 gate.set(|tool| tool.technology = Some(technology));
                 let player = owner_of(unit, world);
                 if player.is_some() {
-                    let node = get(player_tree(player, world), technology.raw(), world).expect("the tree's tech node");
+                    let node = get(player_tree(player, world), technology, world).expect("the tree's tech node");
                     let wall_type = unit_class(node, 0, world);
                     gate.set(|tool| tool.wall_type = wall_type);
                 }
@@ -489,7 +488,7 @@ impl UnitHost for Host<'_> {
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
                 UnitSort::Epoch => class.fields.epoch as i32,
-                UnitSort::Family => class.fields.family as i32,
+                UnitSort::Family => class.fields.family.raw(),
             });
             let name = record.map_or(0, |class| i64::from(class.fields.name_string_id));
             let name = crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec();

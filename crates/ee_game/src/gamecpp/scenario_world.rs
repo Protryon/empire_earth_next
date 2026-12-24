@@ -3,7 +3,7 @@ pub(crate) fn present_notice(notice: ee_sim::world::outputs::ScenarioNotice, sim
     use ee_sim::world::outputs::ScenarioNotice;
     match notice {
         ScenarioNotice::RedrawMinimap => super::minimap::minimap_redraw(sim_world),
-        ScenarioNotice::SeatOut(slot) => super::world::mark_options_out(slot, sim_world),
+        ScenarioNotice::SeatOut(id) => super::world::mark_options_out(id, sim_world),
         ScenarioNotice::LocalPlayerOut => super::world::local_player_out(sim_world),
         // the introduction is made on its first use
         ScenarioNotice::PrepareBriefing => {}

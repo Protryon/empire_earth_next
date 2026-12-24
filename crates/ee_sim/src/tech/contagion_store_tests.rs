@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{CastHandle, ContagionFunctorHandle, UnitHandle};
+use crate::ids::{CalamityClassHandle, CastHandle, UnitHandle};
 use crate::tech::contagion_save::ContagionNumber;
 use crate::world::game_hooks::WorldStore;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -32,8 +32,8 @@ fn the_near_area_floors_each_side() {
     assert_eq!(near_area(0.5, 0.5, 1.0), (-1, -1, 1, 1));
 }
 
-fn functor(tag: usize) -> Option<ContagionFunctorHandle> {
-    Some(ContagionFunctorHandle::fixture(tag))
+fn functor(tag: usize) -> Option<CalamityClassHandle> {
+    Some(CalamityClassHandle::fixture(tag))
 }
 
 fn cast(tag: usize) -> Option<CastHandle> {
@@ -90,7 +90,7 @@ fn number(owner: &dyn GameWorld, unit: UnitHandle) -> u32 {
 impl<W: ContagionRuntime> ContagionSession<'_, W> {
     pub(in crate::tech) fn infect(
         &mut self,
-        _functor: Option<ContagionFunctorHandle>,
+        _functor: Option<CalamityClassHandle>,
         unit: UnitHandle,
         _calamity: Option<CastHandle>,
         sim_world: &mut crate::World,
@@ -111,7 +111,7 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
     }
     pub(super) fn apply(
         &mut self,
-        _functor: Option<ContagionFunctorHandle>,
+        _functor: Option<CalamityClassHandle>,
         unit: UnitHandle,
         _calamity: Option<CastHandle>,
         elapsed: f32,
@@ -122,7 +122,7 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
     }
     pub(super) fn functor_update(
         &mut self,
-        _functor: Option<ContagionFunctorHandle>,
+        _functor: Option<CalamityClassHandle>,
         _calamity: Option<CastHandle>,
         elapsed: f32,
         _: &mut crate::World,
@@ -134,7 +134,7 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
 impl ContagionRuntime for Log {
     fn functor(
         &self,
-        _: Option<ContagionFunctorHandle>,
+        _: Option<CalamityClassHandle>,
         _: &crate::World,
     ) -> crate::tech::contagion_functor::ContagionFunctor {
         Default::default()

@@ -59,6 +59,8 @@ impl Placement {
 mod live {
     use super::*;
     use crate::app::ghosts;
+    use crate::game_ids::TerrainType;
+    use crate::ids::TechnologyId;
     use crate::units::{
         host_fwd,
         obj_fields::{self, GhostObj},
@@ -139,7 +141,7 @@ mod live {
         fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {
             Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::ClassKinds::GATE))
         }
-        fn wall_class(&self, player: Option<PlayerHandle>, tech: i64) -> Class {
+        fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
         }
         fn farm_type(&self, player: Option<PlayerHandle>) -> i64 {
@@ -160,7 +162,7 @@ mod live {
         fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
             g.into().apply(self, edit);
         }
-        fn terrain(&self, x: i64, y: i64) -> Option<i32> {
+        fn terrain(&self, x: i64, y: i64) -> Option<TerrainType> {
             self.map()?.tile(x, y).map(|t| t.terrain_type())
         }
         fn terrain_height(&self, x: i32, y: i32) -> f32 {

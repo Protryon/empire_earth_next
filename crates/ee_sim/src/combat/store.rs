@@ -5,8 +5,10 @@
 
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
+use crate::ids::FamilyId;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 
 /// Fields used by combat queries and goal evaluation.
@@ -38,7 +40,7 @@ pub struct EeCombatStoredUnit {
     pub domains: Domains,
     pub land_building: u8,
     /// `mGoalState->mKind`, -1 for none
-    pub goal_kind: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
     pub tile_x: i32,
     pub tile_y: i32,
     pub hit_points: i32,
@@ -60,7 +62,7 @@ pub struct EeCombatStoredUnit {
     /// `cloaked` (the cloak's timer, an `unsigned long`)
     pub cloak_timer: u32,
     /// the class's `family`, `cloak_radius` (0: no class)
-    pub family: u32,
+    pub family: FamilyId,
     pub cloak_radius: i32,
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i32,
@@ -70,9 +72,8 @@ pub struct EeCombatStoredUnit {
 
 impl EeCombatStoredUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        self.unit_type
-            .zip(self.category)
-            .is_some_and(|(unit_type, category)| role.is_of(self.set_roles, unit_type as i32, category as u32))
+        self.category.is_some()
+            && self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type as i32, self.category))
     }
 }
 
@@ -131,7 +132,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         player: u.rts.player.and_then(|pid| w.player_key(pid)),
         id: u.rts.unit_id,
         object_kind,
-        goal_kind: -1,
+        goal_kind: None,
         unit_type: None,
         tile_x: u.rts.tile_x,
         tile_y: u.rts.tile_y,
@@ -165,10 +166,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         out.cloaked = u8::from(u.complex.is_cloaked);
         out.herd = u8::from(u.complex.herd.is_some());
         out.container = u8::from(u.complex.container.is_some());
-        out.goal_kind = match u.complex.goal_state {
-            None => -1,
-            Some(gid) => i32::from(w.goals().get(gid).map_or(0, |g| g.kind)),
-        };
+        out.goal_kind = w.goals().kind(u.complex.goal_state);
         out.command = crate::units::script::command_kind(w, u.complex.command);
         let m = u.physical_model.location.m;
         out.location = [m[0][3].to_bits(), m[1][3].to_bits(), m[2][3].to_bits()];

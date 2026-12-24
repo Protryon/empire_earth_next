@@ -8,6 +8,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::TechnologyId;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use crate::units::save_prim::SaveIo;
@@ -178,7 +179,7 @@ pub(super) fn unit_save<H: Writer>(
         return r;
     }
     let mut w = W { host };
-    let r = w.ulong(get!(unit, resource_type) as i64);
+    let r = w.ulong(get!(unit, resource_type).saved() as i64);
     if r != 0 {
         return r;
     }
@@ -360,7 +361,7 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
                 w.ulong(frame),
                 w.long(get!(cx, flight_time) as i64),
                 w.long(get!(cx, rotting_away_time) as i64),
-                w.long(get!(cx, current_research) as i64),
+                w.long(i64::from(TechnologyId::to_record(get!(cx, current_research)))),
                 w.long(get!(cx, last_hit_points) as i64),
                 w.long(get!(cx, garrison_count) as i64),
                 w.long(get!(cx, power) as i64),
@@ -431,7 +432,7 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
         w.float(get!(cx, velocity)),
         w.float(get!(cx, f220)),
         w.float(get!(cx, f21c)),
-        w.long(get!(cx, current_research) as i64),
+        w.long(i64::from(TechnologyId::to_record(get!(cx, current_research)))),
         w.ulong(get!(cx, animation) as i64),
         w.ulong(get!(cx, current_physics_action) as i64),
         w.ulong(get!(cx, current_physics_order) as i64),

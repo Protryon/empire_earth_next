@@ -1,6 +1,5 @@
 //! Player file driver. Only a contiguous section of player records borrows
 //! the world. RTS units, technology lifecycle, patrols and herds can all call back into it.
-use crate::sim_world::WorldCell;
 use ee_sim::cp::player_game::ComputerArchive;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::tech::tree_objects as tree;
@@ -10,22 +9,23 @@ use ee_sim::units::{
     player_save::{self, ArchiveRecords, EeUnitsPlayerSaved, PlayerArchive, PlayerFile, QueueCommit, SaveFile},
     player_save_members as members,
 };
+use ee_sim::world::game_hooks::GameWorld;
 
 struct Driver<'a> {
-    owner: &'a WorldCell,
+    owner: &'a dyn GameWorld,
     player: PlayerHandle,
     archive: PlayerFile<'a>,
 }
 
 impl<'a> Driver<'a> {
-    fn new(owner: &'a WorldCell, player: PlayerHandle, file: SaveFile<'a>) -> Self {
+    fn new(owner: &'a dyn GameWorld, player: PlayerHandle, file: SaveFile<'a>) -> Self {
         Self { owner, player, archive: PlayerFile::new(player, file) }
     }
 }
 
 /// ReplacePlayer transfers the base records only, even for a computer player.
 pub(super) fn save_base(
-    owner: &WorldCell,
+    owner: &dyn GameWorld,
     player: PlayerHandle,
     file: SaveFile<'_>,
     sim_world: &mut ee_sim::World,
@@ -35,7 +35,7 @@ pub(super) fn save_base(
 }
 
 pub(super) fn load_base(
-    owner: &WorldCell,
+    owner: &dyn GameWorld,
     player: PlayerHandle,
     file: SaveFile<'_>,
     sim_world: &mut ee_sim::World,
@@ -46,8 +46,8 @@ pub(super) fn load_base(
 
 /// Resolve the controller before the base transfer, and append its block even
 /// on a partial transfer so the computer loader sees the original status.
-pub(super) fn save_player(
-    owner: &WorldCell,
+pub fn save_player(
+    owner: &dyn GameWorld,
     player: PlayerHandle,
     mut file: SaveFile<'_>,
     sim_world: &mut ee_sim::World,
@@ -57,8 +57,8 @@ pub(super) fn save_player(
     computer.map_or(status, |block| block.save(file, status, sim_world))
 }
 
-pub(super) fn load_player(
-    owner: &WorldCell,
+pub fn load_player(
+    owner: &dyn GameWorld,
     player: PlayerHandle,
     mut file: SaveFile<'_>,
     sim_world: &mut ee_sim::World,
@@ -137,11 +137,11 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
     let sim_world = &mut ee_sim::World::new();
     use ee_sim::units::player_save::PlayerRecords;
 
-    let owner = WorldCell::isolated();
+    let owner = crate::sim_world::WorldCell::isolated();
     let player = {
         let world = &mut *sim_world;
         let mut record = Box::new(ee_sim::world::Player::new());
-        record.fields.queued.entry(4).0 = 7.0;
+        record.fields.queued.entry(ee_sim::ids::ClassId::new(4)).0 = 7.0;
         world.register_unplaced_player(record)
     };
     let mut memory = super::persistent::MemFile::new(1, 1);
@@ -162,7 +162,7 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
         let record = world.player_by_handle_mut(player).unwrap();
         assert_eq!(record.saved.population_count, 23);
         record.saved.population_count = 51;
-        record.fields.queued.entry(4).0 = 8.0;
+        record.fields.queued.entry(ee_sim::ids::ClassId::new(4)).0 = 8.0;
     });
     driver.record_phase(
         QueueCommit::Publish,
@@ -174,6 +174,9 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
     );
     ({
         let world = &mut *sim_world;
-        assert_eq!(world.player_by_handle_mut(player).unwrap().fields.queued.entry(4).0, 7.0);
+        assert_eq!(
+            world.player_by_handle_mut(player).unwrap().fields.queued.entry(ee_sim::ids::ClassId::new(4)).0,
+            7.0
+        );
     });
 }

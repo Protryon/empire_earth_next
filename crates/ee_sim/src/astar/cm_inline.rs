@@ -10,6 +10,8 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::{AreaType, ContinentCategory};
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 use crate::unit_ids::Domains;
 
@@ -170,7 +172,7 @@ impl ContinentChoice {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().map(|s| &s.upgrade().fields),
-                    12,
+                    TerrainType::SPACE,
                 )
             });
         let ground = (!domains.has(Domains::AIR) || blocked)
@@ -182,7 +184,7 @@ impl ContinentChoice {
             let area = manager.continent_at_in(world, TilePoint { x: x as i32, y: y as i32 });
             return area.map(|area| Self::Ground(ContinentSample::read(world, area)));
         }
-        let candidates = super::cm_query::matching_continents_in(world, manager, super::cm_query::CATEGORY_NONE);
+        let candidates = super::cm_query::matching_continents_in(world, manager, None);
         Some(Self::Air(candidates))
     }
 
@@ -289,9 +291,9 @@ impl AreaRead {
             Self::Choose(region) => {
                 let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
                 let (candidates, mut query) = match region {
-                    TerrainRegion::MapEdge => continents(cm.random_continent_in(world, 5)),
-                    TerrainRegion::Cliff => continents(cm.random_continent_in(world, 3)),
-                    TerrainRegion::Hill => cm.random_area_in(world, 7, 0),
+                    TerrainRegion::MapEdge => continents(cm.random_continent_in(world, ContinentCategory::MapEdge)),
+                    TerrainRegion::Cliff => continents(cm.random_continent_in(world, ContinentCategory::Cliff)),
+                    TerrainRegion::Hill => cm.random_area_in(world, AreaType::Hill, 0),
                 };
                 if candidates.is_empty() {
                     // No draw or observer can intervene before recording the miss.
@@ -694,7 +696,7 @@ mod tests {
         let town = (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| objects::new_town_storage(&owner, None, sim_world));
         let herd = (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| objects::new_herd(&owner, 9, sim_world));
+            .update(|sim_world| objects::new_herd(&owner, AreaType::Herd, sim_world));
         for h in [AreaRef::Town(town), AreaRef::Herd(herd)] {
             RegionOwner(&owner).0.update(|w| {
                 objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[TilePoint { x: 6, y: 11 }])).unwrap();
@@ -783,7 +785,7 @@ mod tests {
         let make_continent = |id: u16, tile: TilePoint| {
             let mut obj = Box::<crate::astar::objects::EeAStarContinentObj>::default();
             obj.rec.id = id;
-            obj.rec.category = 1;
+            obj.rec.category = Some(ContinentCategory::Land);
             obj.base.tiles.set.create(&[tile]);
             obj
         };

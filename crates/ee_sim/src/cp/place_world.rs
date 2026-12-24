@@ -9,7 +9,9 @@ use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::{cm_queries, objects};
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::tech_consts::EEAreaEffectKind;
@@ -42,8 +44,13 @@ pub(super) fn citizen_connected(
 
 /// Read the largest water or space body, its adjacency flags and the
 /// neighbouring shore in one pass. The caller appends to its existing sites.
-pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: Tile, kind: i32) -> SiteShore {
-    let kind_id = cm.largest_continent_in(world, kind) as u16;
+pub(super) fn site_shore_in(
+    world: &crate::World,
+    cm: &EeAStarCmRecord,
+    [x, y]: Tile,
+    category: ContinentCategory,
+) -> SiteShore {
+    let kind_id = cm.largest_continent_in(world, Some(category)) as u16;
     let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
     let land = cm.continent_at_in(world, TilePoint { x, y });
     if land.is_none() {
@@ -227,7 +234,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
         id: u.id(),
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
-        resource_type: u.resource_type() as i32,
+        resource_type: u.resource_type(),
         valid: u8::from(u.valid()),
         has_tile: u8::from(u.tile_in(w).is_some()),
         has_tile_node: u8::from(u.has_tile_node()),
@@ -240,7 +247,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
         i.unit_type = fields.unit_type as i32;
         i.tile_size = fields.tile_size;
         i.category = fields.category;
-        i.family = fields.family as i32;
+        i.family = fields.family;
         i.technology = fields.technology;
         i.land_building = u8::from(fields.is_land_building_class);
         i.wall = u8::from(fields.is_wall);
@@ -332,9 +339,8 @@ impl<'w> Terrain<'w> {
         Self { world, classes: world.unit_classes(), map: world.map() }
     }
 
-    pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
-        let terrain = tile_in(self.map?, tile)?.terrain_type();
-        (terrain >= 0).then_some(terrain)
+    pub fn terrain(&self, tile: [i32; 2]) -> Option<TerrainType> {
+        Some(tile_in(self.map?, tile)?.terrain_type()).filter(|t| t.raw() >= 0)
     }
 
     pub(super) fn shore_tiles(self, continent: Option<AreaHandle>) -> Vec<Tile> {
@@ -407,7 +413,7 @@ mod game {
     impl<'w> Terrain<'w> {
         pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
             let class = super::SiteClass(index).select_in(self.world);
-            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t as usize])
+            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t.index()])
         }
     }
 
@@ -431,6 +437,7 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     #[test]
     fn incomplete_placement_world_has_no_roster_or_path_regions() {
@@ -480,22 +487,22 @@ mod tests {
             vec![None, Some(AreaHandle::fixture(11)), Some(AreaHandle::fixture(22))];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
-        land.rec.category = 1;
+        land.rec.category = Some(ContinentCategory::Land);
         w.areas_mut().insert_continent_for_test(AreaHandle::fixture(11), land);
         let mut sea = Box::<objects::EeAStarContinentObj>::default();
         sea.rec.id = 2;
-        sea.rec.category = 2;
+        sea.rec.category = Some(ContinentCategory::Water);
         for y in 0..2 {
             sea.rec.lists_mut().add_shore_tile(crate::astar::hull::EeHullPoint { x: 1, y });
         }
         w.areas_mut().insert_continent_for_test(AreaHandle::fixture(22), sea);
-        assert_eq!(site_shore_in(&w, &cm, [-1, 0], 2), SiteShore::MissingTown);
-        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Disconnected);
+        assert_eq!(site_shore_in(&w, &cm, [-1, 0], ContinentCategory::Water), SiteShore::MissingTown);
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], ContinentCategory::Water), SiteShore::Disconnected);
         cm.flags_width = 3;
         let mut flags = Box::new([false; 9]);
         flags[7] = true;
         cm.tile_flags = Some(flags);
-        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Adjacent(vec![[1, 1], [1, 0]]));
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], ContinentCategory::Water), SiteShore::Adjacent(vec![[1, 1], [1, 0]]));
     }
 
     #[test]
@@ -653,7 +660,7 @@ mod tests {
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
         class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as u32;
-        class.fields.technology = 703;
+        class.fields.technology = Some(TechnologyId::new(703));
         w.unit_classes_mut().insert(cid, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -666,7 +673,7 @@ mod tests {
             crate::world::UnitView::from_world_handle(&w, handle).map(|u| unit_info_in(&w, u)).unwrap_or_default()
         };
         let found = info(h);
-        assert_eq!((found.tile[0], found.technology, found.drop_site), (9, 703, 1));
+        assert_eq!((found.tile[0], found.technology, found.drop_site), (9, Some(TechnologyId::new(703)), 1));
         assert_eq!((found.complex, found.complex_hit_points), (Some(h), 100));
         assert_eq!(info(UnitHandle::fixture(usize::MAX)), Default::default());
     }
@@ -757,11 +764,11 @@ mod tests {
         map.reserve_tiles(1);
         map.reset_grid(1);
         map.set_grid_slot(0, 0, Some(0));
-        map.tile_mut(0, 0).unwrap().set_terrain_type(7);
+        map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::new(7));
         w.install_map(map);
         let map = w.map().unwrap();
         let tile = tile_in(map, [0, 0]).unwrap();
-        assert_eq!(tile.terrain_type(), 7);
+        assert_eq!(tile.terrain_type(), TerrainType::new(7));
         assert!(tile.units().is_empty());
         assert!(tile_in(map, [-1, 0]).is_none());
     }

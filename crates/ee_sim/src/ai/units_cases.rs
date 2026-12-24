@@ -4,7 +4,9 @@
 
 use super::more;
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::game_ids::EEImprovementKind;
+use crate::ids::{ClassId, PlayerHandle};
+use crate::units::player::ImprovementOrder;
 
 use crate::ai::units_command::{CommandSlot, CommandStep, RestoreSlot};
 use crate::netmsg::{
@@ -13,27 +15,57 @@ use crate::netmsg::{
 };
 use std::ops::ControlFlow::{self, Break, Continue};
 
-/// Price the next improvement against the same class, queue and player balance.
+/// One of the 16 places a class's improvements are numbered by, as a script names it.
+#[derive(Clone, Copy)]
+pub(super) enum ImprovementPlace {
+    Kind(EEImprovementKind),
+    /// Place 13 has no improvement, but the scripts go through all 16. `data/ai/classic_lua/army.lua` keeps every
+    /// place with a price, shuffles them and orders from that list, so a missing price here changes its game.
+    Unused,
+}
+
+impl ImprovementPlace {
+    const UNUSED: u32 = 13;
+
+    pub(super) fn from_number(number: u32) -> Option<Self> {
+        EEImprovementKind::from_id(number).map(Self::Kind).or((number == Self::UNUSED).then_some(Self::Unused))
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Self::Kind(kind) => kind as usize,
+            Self::Unused => Self::UNUSED as usize,
+        }
+    }
+}
+
+/// Price the next improvement against the same class, queue and player balance. Nothing can be queued for the
+/// unused place, so its level is the upgrade's own.
 pub(super) fn improve_cost(
     world: &crate::World,
     handle: PlayerHandle,
-    order: crate::units::player::ImprovementOrder,
+    unit_type: ClassId,
+    place: ImprovementPlace,
 ) -> Option<more::EeAiUnitsImproveCost> {
-    let ty = order.unit_type as usize;
+    let ty = unit_type.index();
     let player = world.player_by_handle(handle)?;
     let class = ClassView::from_class(world.unit_classes().at(ty)?);
     let tech = world.tech();
-    let node = tech.tree_get(player.objects.technologies?, world.technology_of(Some(player), class.unit_class()))?;
+    let node = tech.tree_get(player.objects.technologies?, world.technology_of(Some(player), class.unit_class())?)?;
     let costs = tech.node_data(node)?.fields.costs;
     if !world.tech_available(node) || tech.is_obsolete(node) {
         return None;
     }
     let upgrade = class.links().improvements?.fields(&world.data)?;
     let slot = player.objects.upgrades.get(ty).copied().flatten();
-    let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.cost_scale);
+    let bought = world.upgrade(slot);
+    let scale = bought.map_or(0.0, |u| u.fields.cost_scale);
     let modifier = player.computer().map(|cp| cp.fields.cost_scale());
-    let cost_factor = upgrade.factors[order.index as usize].scale;
-    let level = order.level_in(world, Some(handle));
+    let cost_factor = upgrade.factors[place.index()].scale;
+    let level = match place {
+        ImprovementPlace::Kind(kind) => ImprovementOrder { unit_type, kind }.level_in(world, Some(handle)),
+        ImprovementPlace::Unused => bought.map_or(-1, |u| u.levels()[place.index()]),
+    };
     let factor = cost_factor * level as f32;
     let cost = std::array::from_fn(|i| {
         let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);

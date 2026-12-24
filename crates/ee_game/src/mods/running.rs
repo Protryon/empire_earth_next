@@ -13,7 +13,7 @@ use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent};
 use ee_mods::editor::Editor;
 use ee_mods::{Change, Game, GameKind, Part, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerId, TechnologyId};
 use ee_sim::mods::PlayerChange;
 use ee_sim::tech::traits::ReplacedUnit;
 use ee_sim::world::Player;
@@ -249,8 +249,8 @@ fn id(player: PlayerNumber) -> Option<PlayerId> {
 
 /// The player whose game this machine shows.
 fn watching(world: &World) -> Option<&ee_sim::world::Player> {
-    let player = ee_sim::world::WorldView::from_world(world)?.current_player_handle()?;
-    world.player_by_handle(ee_sim::ids::PlayerHandle::from_u64(player)?)
+    let player = ee_sim::world::WorldView::from_world(world)?.current_player_key()?;
+    world.player_by_handle(player)
 }
 
 impl Game for Seen<'_> {
@@ -289,7 +289,7 @@ impl Game for Seen<'_> {
 
     fn technology(&self, player: PlayerNumber, technology: i32) -> Option<TechnologyFacts> {
         self.player(player, |world, p| {
-            let (_, node) = world.technology_node(p.handle(), technology)?;
+            let (_, node) = world.technology_node(p.handle(), TechnologyId::new(technology))?;
             let fields = world.tech().fields(node);
             let (researched, shown) = (fields.is_researched, !fields.scen_editor_obsoleted);
             Some(TechnologyFacts { researched, shown, available: world.tech_available(node) })
@@ -316,8 +316,10 @@ impl Game for Seen<'_> {
         let player = id(player).and_then(|id| world.player_key(id)).ok_or("the game has no such player")?;
         let player = PlayerChange { owner: *owner, player };
         match change {
-            Change::ShowTechnology { technology, shown } => player.show_technology(technology, shown, world)?,
-            Change::Research(technology) => player.research(technology, world)?,
+            Change::ShowTechnology { technology, shown } => {
+                player.show_technology(TechnologyId::new(technology), shown, world)?
+            }
+            Change::Research(technology) => player.research(TechnologyId::new(technology), world)?,
             Change::Spend(amounts) => return Ok(player.spend(amounts, world)),
             Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit { old: from, new: to }, world)?,
             Change::TextureLayer { name, choice } => player.choose_layer(name, choice, world),
