@@ -91,8 +91,10 @@ impl FramePass {
         }
     }
 
-    pub fn set_scissor_rect(&mut self, x: u32, y: u32, w: u32, h: u32) {
-        if self.scissor.replace([x, y, w, h]) != Some([x, y, w, h]) {
+    /// `rect`: left, top, width and height.
+    pub fn set_scissor_rect(&mut self, rect: [u32; 4]) {
+        if self.scissor.replace(rect) != Some(rect) {
+            let [x, y, w, h] = rect;
             self.pass.set_scissor_rect(x, y, w, h);
         }
     }
@@ -315,7 +317,7 @@ impl FrameTargets<'_> {
             let open = recording.open.as_mut().expect("begun");
             let (width, height) = self.physical;
             open.pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
-            open.pass.set_scissor_rect(0, 0, width, height);
+            open.pass.set_scissor_rect([0, 0, width, height]);
             draw(open);
         }
         if commands.immediate {

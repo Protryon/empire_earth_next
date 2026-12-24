@@ -110,8 +110,7 @@ impl ScenePass {
             ],
         });
         frame.draw(|pass| {
-            let [x, y, width, height] = to;
-            pass.set_scissor_rect(x, y, width, height);
+            pass.set_scissor_rect(to);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
