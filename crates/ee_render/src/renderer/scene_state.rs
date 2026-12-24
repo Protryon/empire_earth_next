@@ -1,9 +1,6 @@
-//! The 3D scene's draw state (R4 step 5, part 2): what the original kept per screen in `GERasterizer`'s screen
-//! records and sent through the DX7 rasterizer's state filters to the device, for the passes that draw the 3D world
-//! now (models, effects, shadows, terrain, water). The setters the 3D draws call (a draw list's, the lighting
-//! set-ups, the render objects' scenes, the command units' arrow) write it; the recorders read it into each draw's
-//! [`ModelState`]. Each field holds the last value set, as GE's record did. DX7's filters and GE's records serve the
-//! old UI's 2D draws only (iced Phase 3 deletes them).
+//! The states a draw of the 3D scene is made in (what the original kept per screen in `GERasterizer`'s records and sent
+//! to the device), as a value: a pass makes its own ([`crate::renderer::scene_pass`]), a draw changes a copy, and the
+//! recorders read it into the draw's [`ModelState`]. And what the scene keeps from frame to frame ([`SceneView`]).
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{GeRectangle, GeTransformation};
@@ -47,16 +44,73 @@ pub enum ShadingSource {
     Vertex,
 }
 
-/// The 3D scene's render states (the switches' names are GE's).
+/// What the 3D scene keeps between its frames: the frame's camera and view, the water's ripple and clocks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneView {
+    /// the frame's camera, set at the frame's start
+    pub camera: SceneCamera,
+    /// the view rectangle of the viewport last set by a 3D scene (`SetViewport`)
+    pub rectangle: GeRectangle,
+    /// the water's ripple (`SetWaterRippleEffect`) and its clock (`TransformToCamera`'s `sWaterTime`)
+    pub ripple: Ripple,
+    water_time: f32,
+    /// the terrains' water animation clock (`sWaterLastTime`), shared by every map's terrain
+    pub terrain_water: crate::renderer::terrain_state::WaterClock,
+}
+
+impl SceneView {
+    /// `TransformToCamera(mesh, ...)`'s water clock: advanced by `scale` times the ripple's rate when a tile row is
+    /// visible, unless only the water moves (`water_only`) and the ripple or the water is nil. The ripple and the
+    /// clock after.
+    pub fn transform_to_camera(
+        &mut self,
+        visible_rows: usize,
+        water_percentage: f32,
+        scale: f32,
+        water_only: bool,
+    ) -> (Ripple, f32) {
+        let ripple = self.ripple;
+        if visible_rows != 0 && !((ripple.time_rate == 0.0 || water_percentage == 0.0) && water_only) {
+            self.water_time += scale * ripple.time_rate;
+        }
+        (ripple, self.water_time)
+    }
+
+    /// The water clock back at 0 (a new map).
+    pub fn restart_water_time(&mut self) {
+        self.water_time = 0.0;
+    }
+
+    /// TEST ONLY (the renderer's reference scenes: `ee_game` fixture/scene.rs's freeze): the terrains' water
+    /// animation restarted: the next step runs from time 0 and frame 0, so its frame is the frozen clock's own (its
+    /// whole periods since 0), whatever maps and frames ran before.
+    pub fn restart_terrain_water(&mut self) {
+        self.terrain_water = crate::renderer::terrain_state::WaterClock::Restarted;
+    }
+}
+
+/// The scene's ambient light: its colour as set, its intensity, and their product (`GetComputedAmbientColor`), which
+/// starts white.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneAmbient {
+    color: [f32; 3],
+    intensity: f32,
+    computed: [f32; 3],
+}
+
+impl Default for SceneAmbient {
+    fn default() -> SceneAmbient {
+        SceneAmbient { color: [1.0; 3], intensity: 0.0, computed: [1.0; 3] }
+    }
+}
+
+/// The render states of a draw in the 3D scene (the switches' names are GE's).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneState {
     pub lighting: bool,
     /// the scene's one light
     pub light: SceneLight,
-    /// the ambient colour as set, its intensity, and their product (`GetComputedAmbientColor`)
-    ambient_color: [f32; 3],
-    ambient_intensity: f32,
-    computed_ambient: [f32; 3],
+    pub ambient: SceneAmbient,
     /// the linear fog is on
     pub fog_on: bool,
     pub fog: FogAttributes,
@@ -71,28 +125,18 @@ pub struct SceneState {
     pub culling: CullMode,
     pub specular: bool,
     pub color_keying: bool,
-    /// the viewport last set by a 3D scene (`SetViewport`): its view rectangle and depth range (near, far)
-    pub view_rectangle: GeRectangle,
+    /// the viewport's depth range (near, far)
     pub depth_range: (f32, f32),
-    /// the water's ripple (`SetWaterRippleEffect`) and its clock (`TransformToCamera`'s `sWaterTime`)
-    pub ripple: Ripple,
-    water_time: f32,
-    /// the terrains' water animation clock (`sWaterLastTime`), shared by every map's terrain
-    pub terrain_water: crate::renderer::terrain_state::WaterClock,
-    /// the frame's camera, set at the frame's start
-    pub camera: SceneCamera,
 }
 
 impl Default for SceneState {
     /// GE's record as made (`GERScreenState`, `GERasterizer`): white fog over 0..1, a white ambient colour of
-    /// intensity 0 whose computed colour starts white, an empty view rectangle over the depth range 0..1, every switch off.
+    /// intensity 0 whose computed colour starts white, the depth range 0..1, every switch off.
     fn default() -> SceneState {
         SceneState {
             lighting: false,
             light: SceneLight::default(),
-            ambient_color: [1.0; 3],
-            ambient_intensity: 0.0,
-            computed_ambient: [1.0; 3],
+            ambient: SceneAmbient::default(),
             fog_on: false,
             fog: FogAttributes { kind: 0, color: [1.0; 3], start: 0.0, end: 1.0, scale: 1.0 },
             blending: (BlendFactor::Zero, BlendFactor::Zero),
@@ -105,12 +149,7 @@ impl Default for SceneState {
             culling: CullMode::None,
             specular: false,
             color_keying: false,
-            view_rectangle: GeRectangle::default(),
             depth_range: (0.0, 1.0),
-            ripple: Ripple::default(),
-            water_time: 0.0,
-            terrain_water: Default::default(),
-            camera: SceneCamera::default(),
         }
     }
 }
@@ -118,34 +157,34 @@ impl Default for SceneState {
 impl SceneState {
     /// `SetAmbientColor`: the computed colour is the colour times the intensity.
     pub fn set_ambient_color(&mut self, color: [f32; 3]) {
-        self.ambient_color = color;
+        self.ambient.color = color;
         self.compute_ambient();
     }
 
     /// `SetAmbientIntensity`.
     pub fn set_ambient_intensity(&mut self, intensity: f32) {
-        self.ambient_intensity = intensity;
+        self.ambient.intensity = intensity;
         self.compute_ambient();
     }
 
     fn compute_ambient(&mut self) {
-        let i = self.ambient_intensity;
-        self.computed_ambient = self.ambient_color.map(|c| c * i);
+        let i = self.ambient.intensity;
+        self.ambient.computed = self.ambient.color.map(|c| c * i);
     }
 
     /// `GetAmbientColor` (the colour as set).
     pub fn ambient_color(&self) -> [f32; 3] {
-        self.ambient_color
+        self.ambient.color
     }
 
     /// `GetAmbientIntensity`.
     pub fn ambient_intensity(&self) -> f32 {
-        self.ambient_intensity
+        self.ambient.intensity
     }
 
     /// `GetComputedAmbientColor`.
     pub fn computed_ambient(&self) -> [f32; 3] {
-        self.computed_ambient
+        self.ambient.computed
     }
 
     /// The lighting set-up `kind` from `inputs`.
@@ -165,12 +204,6 @@ impl SceneState {
         });
     }
 
-    /// `SetViewport`: the viewport's view rectangle and depth range.
-    pub fn set_viewport(&mut self, view_rectangle: GeRectangle, near: f32, far: f32) {
-        self.view_rectangle = view_rectangle;
-        self.depth_range = (near, far);
-    }
-
     /// `SetFogColor`.
     pub fn set_fog_color(&mut self, color: [f32; 3]) {
         self.fog.color = color;
@@ -188,7 +221,7 @@ impl SceneState {
     pub fn model_state(&self) -> ModelState {
         let lighting = self.lighting.then(|| {
             let byte = |v: f32| crate::renderer::vertex_color::unit_to_byte(v).clamp(0, 255) as f32 / 255.0;
-            Lighting { ambient: self.computed_ambient.map(byte), lights: self.light.model_lights() }
+            Lighting { ambient: self.ambient.computed.map(byte), lights: self.light.model_lights() }
         });
         let fog = self.fog_on.then(|| Fog {
             start: self.fog.start,
@@ -223,38 +256,9 @@ impl SceneState {
     /// row.
     pub fn terrain_lights(&self, visible_rows: usize) -> Option<TerrainLights> {
         (visible_rows != 0).then(|| TerrainLights {
-            ambient: self.computed_ambient,
+            ambient: self.ambient.computed,
             lights: self.light.shining().into_iter().collect(),
         })
-    }
-
-    /// `TransformToCamera(mesh, ...)`'s water clock: advanced by `scale` times the ripple's rate when a tile row is
-    /// visible, unless only the water moves (`water_only`) and the ripple or the water is nil. The ripple and the
-    /// clock after.
-    pub fn transform_to_camera(
-        &mut self,
-        visible_rows: usize,
-        water_percentage: f32,
-        scale: f32,
-        water_only: bool,
-    ) -> (Ripple, f32) {
-        let ripple = self.ripple;
-        if visible_rows != 0 && !((ripple.time_rate == 0.0 || water_percentage == 0.0) && water_only) {
-            self.water_time += scale * ripple.time_rate;
-        }
-        (ripple, self.water_time)
-    }
-
-    /// The water clock back at 0 (a new map).
-    pub fn restart_water_time(&mut self) {
-        self.water_time = 0.0;
-    }
-
-    /// TEST ONLY (the renderer's reference scenes: `ee_game` fixture/scene.rs's freeze): the terrains' water
-    /// animation restarted: the next step runs from time 0 and frame 0, so its frame is the frozen clock's own (its
-    /// whole periods since 0), whatever maps and frames ran before.
-    pub fn restart_terrain_water(&mut self) {
-        self.terrain_water = crate::renderer::terrain_state::WaterClock::Restarted;
     }
 }
 

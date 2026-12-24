@@ -717,7 +717,7 @@ pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics)
         x.model_bounds(model);
         model
     };
-    graphics.access(|g| g.drawn(false, build))
+    graphics.access(|g| g.drawn(build))
 }
 /// The time an improvement takes: its first one of the unit's type, or a later one.
 pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world: &ee_sim::World) -> i32 {

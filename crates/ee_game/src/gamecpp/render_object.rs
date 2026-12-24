@@ -20,7 +20,6 @@ use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
 use ee_render::gfx::game_scene::{GameScene, SceneEnvironment};
-use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::render_lists::{ListGhost, ListLine, ListUnit, ObjectSlot, UnitSlot};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks};
@@ -270,10 +269,9 @@ pub fn restart_frame_clocks(system: &mut ee_render::renderer::system::System, no
     scene.clocks.grid_phase = 0.0;
     // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
     scene.clocks.sway = capture::SwayClock { clock: 0, last: now };
-    super::rast::scene_in(system, |s| {
-        s.restart_terrain_water();
-        s.restart_water_time();
-    });
+    let view = system.renderer().scene_view_mut();
+    view.restart_terrain_water();
+    view.restart_water_time();
 }
 
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
@@ -381,11 +379,7 @@ pub fn frame_clocks_and_camera(
     }
     if (changed || step.fade_changed) && camera.following() {
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
-        let lights = {
-            let r = g.renderer();
-            r.apply_lighting(EeGfxLighting::Terrain);
-            super::rast::light_terrain(r, rows)
-        };
+        let lights = g.renderer().gather_terrain_lights(rows);
         super::ro_views::te_terrain_lights(g, lights);
     }
     let hidden = super::global_objects::with_settings(|p| p.mL5BC);
@@ -420,11 +414,7 @@ pub fn terrain_setup(
         render.update_visible_terrain(terrain_in(sim_world), &viewport, orthographic());
         drop(render);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
-        let lights = {
-            let r = g.renderer();
-            r.apply_lighting(EeGfxLighting::Terrain);
-            super::rast::light_terrain(r, rows)
-        };
+        let lights = g.renderer().gather_terrain_lights(rows);
         super::ro_views::te_terrain_lights(g, lights);
     }
     if !camera.following() || elapsed >= 100 {

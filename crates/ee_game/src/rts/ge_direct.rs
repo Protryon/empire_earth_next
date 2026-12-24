@@ -11,10 +11,6 @@ pub fn begin_scene(g: &mut ee_render::renderer::system::System) -> bool {
 pub fn show_frame(g: &mut ee_render::renderer::system::System) {
     g.show();
 }
-/// The alpha reference 0 before the render objects' scenes: the 3D scene's.
-pub fn reset_alpha_reference(g: &mut ee_render::renderer::system::System) {
-    crate::gamecpp::rast::scene_in(g, |s| s.alpha_ref = 0.0);
-}
 
 // ---- the mouse
 

@@ -1,21 +1,16 @@
 //! The ground shadows' render object (`src/Empire Earth/Graphics Thread/EEROGroundShadows.cpp`, vtable 0x4413f0):
 //! the shared "StaticShadow" quad (`CreateShadowModel`, 0x511df8, made and released through a draw list) and the
-//! scene pass (`RenderScene`, 0x51207f): white lighting and the scene fog, alpha blending with the z buffer tested
-//! only, no culling; the placed objects' shadows (`DrawShadows`, 0x5121c8) and the units' (`DrawUnitShadows`,
-//! 0x5122bb) when ground shadows are on, then the effects' ground pass (queue 0, the C++'s), and the alpha reference
-//! put back. The C++ hands the frame's render lists (`EERenderLists::mShadows2`, `mUnits2`) over as arrays.
+//! shadows' draws in the ground's pass (`RenderScene`, 0x51207f): the placed objects' (`DrawShadows`, 0x5121c8) and
+//! the units' (`DrawUnitShadows`, 0x5122bb), from the frame's render lists (`EERenderLists::mShadows2`, `mUnits2`).
 //!
 //! Drawn only (the renderer's thread).
 
-use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::EeGfxTexCoord;
-use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::ro_media;
@@ -65,19 +60,12 @@ pub struct EeGfxUnitShadow {
     pub opacity: f32,
 }
 
-/// The frame's lists and the host's answers for one `RenderScene`.
-pub struct EeGfxShadowScene<'a, C> {
-    pub shadows: &'a [EeGfxShadow],
-    pub units: &'a [EeGfxUnitShadow],
-    /// `gDrawGroundShadows`
-    pub draw_shadows: bool,
+/// What the shadows need to know of the map.
+pub struct EeGfxShadowGround<'a> {
     /// `gRenderSnapshot.mIsSpaceMap`
     pub space_map: bool,
     /// the terrain mesh's water info of a tile, none off the mesh (`GetIsValidTile`, `GetWaterInfo`)
     pub tile_water: &'a dyn Fn(u32, u32) -> Option<u8>,
-    /// the effects of render queue 0, batched per texture (`BeginEffectBatches`, `DrawPass2`, `FlushEffectBatches`,
-    /// `EndEffectBatches`)
-    pub draw_effects: &'a dyn Fn(&mut C),
 }
 
 /// `CreateShadowModel` (0x511df8): a unit square in the ground plane, white, opaque, two triangles.
@@ -108,38 +96,15 @@ pub fn release_shadow_model(x: &mut DrawList) {
     }
 }
 
-/// `RenderScene` (0x51207f) over the shared quad `quad`: its states and shadows as a draw list, replayed before the
-/// effects' draw; the alpha reference restored after it (`drawn` as `ro_units::render_scene`'s).
-/// `cx` is what the draws are made in (the game's held graphics system), handed to `drawn` and the effects' draw.
-pub fn render_scene<C>(
-    cx: &mut C,
-    quad: Option<BuiltModelId>,
-    shadows: &[EeGfxShadow],
-    units: &[EeGfxUnitShadow],
-    s: &EeGfxShadowScene<'_, C>,
-    mut drawn: impl FnMut(&mut C, bool, &mut dyn FnMut(&mut DrawList)),
-) {
-    let mut alpha_ref = 0.0;
-    drawn(cx, true, &mut |l| {
-        l.lighting(EeGfxLighting::White);
-        l.lighting(EeGfxLighting::SceneFog);
-        alpha_ref = l.get_alpha_ref();
-        l.set_alpha_ref(0.0);
-        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        l.set_zbuffer(ZBufferMode::TestOnly);
-        l.set_shading_source(ShadingSource::Material);
-        l.set_culling(CullMode::None);
-        if s.draw_shadows {
-            draw_shadows(l, quad, shadows);
-            draw_unit_shadows(l, quad, units, |p| over_space(s, p));
-        }
-    });
-    (s.draw_effects)(cx);
-    drawn(cx, true, &mut |l| l.set_alpha_ref(alpha_ref));
+/// `RenderScene` (0x51207f)'s shadows: the placed objects', then the units'. The shared quad is made with the media.
+pub fn draw(x: &mut DrawList, shadows: &[EeGfxShadow], units: &[EeGfxUnitShadow], ground: &EeGfxShadowGround<'_>) {
+    let quad = x.media(|m| m.shadow_model);
+    draw_shadows(x, quad, shadows);
+    draw_unit_shadows(x, quad, units, |p| over_space(ground, p));
 }
 
 /// `DrawShadows` (0x5121c8): each shadow with a positive scale as the quad just above its location.
-pub fn draw_shadows(x: &mut DrawList, quad: Option<BuiltModelId>, shadows: &[EeGfxShadow]) {
+fn draw_shadows(x: &mut DrawList, quad: Option<BuiltModelId>, shadows: &[EeGfxShadow]) {
     let mut t = GeTransformation::IDENTITY;
     for s in shadows {
         if s.scale > 0.0 {
@@ -153,7 +118,7 @@ pub fn draw_shadows(x: &mut DrawList, quad: Option<BuiltModelId>, shadows: &[EeG
 
 /// `DrawUnitShadows` (0x5122bb): each unit's shadow (its own model or the quad) on the ground under it, turned to its
 /// heading and shrunk by its height (none from 10 up); not for submerged units or units over space (`over_space`).
-pub fn draw_unit_shadows(
+fn draw_unit_shadows(
     x: &mut DrawList,
     quad: Option<BuiltModelId>,
     units: &[EeGfxUnitShadow],
@@ -196,16 +161,11 @@ pub fn draw_unit_shadows(
 }
 
 /// `GetIsOverSpace` (0x51246b): on a space map, a space tile (water info 0x80) or off the mesh.
-fn over_space<C>(s: &EeGfxShadowScene<'_, C>, p: &Ge3DPoint) -> bool {
+fn over_space(s: &EeGfxShadowGround<'_>, p: &Ge3DPoint) -> bool {
     if !s.space_map {
         return false;
     }
     (s.tile_water)(um::floor_unsigned(p.x), um::floor_unsigned(p.y)).is_none_or(|water| water == 0x80)
-}
-
-/// The renderer's shared quad (0x529098: none before `create_shadow_model`).
-pub fn shadow_model(g: &mut crate::renderer::system::System) -> Option<BuiltModelId> {
-    g.renderer().raster_tables().media.shadow_model
 }
 
 #[cfg(test)]

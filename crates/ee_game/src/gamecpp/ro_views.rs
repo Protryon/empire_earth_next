@@ -6,21 +6,18 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh).
 
-use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use ee_render::renderer::scene_state::ShadingSource;
-
 use ee_base::math::types::GeRectangle;
-use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::render_lists::RenderLists;
-use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
-use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
+use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia};
+use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowGround, EeGfxUnitShadow};
+use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::scene_state::SceneCamera;
 use ee_render::renderer::terrain_state::TerrainRender;
 #[cfg(not(test))]
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
-use super::rast::{frame_viewport, scene_in};
+use super::rast::frame_viewport;
 use super::ro_lists::Layer;
 use ee_render::renderer::system::System;
 
@@ -83,27 +80,12 @@ pub fn ui_scene_starting(g: &mut System, s: &Snapshot, camera: &ee_render::camer
 // ---- EEROWater
 
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
-/// scene's fog; drawn by the wgpu renderer), then the effects' water pass (queue 6); the alpha
-/// reference restored.
+/// scene's fog; drawn by the wgpu renderer), then the effects' water pass (queue 6).
 pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world::WorldCell) {
-    let alpha_ref = scene_in(g, |s| {
-        let alpha_ref = s.alpha_ref;
-        s.alpha_ref = 0.0;
-        s.blending = (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        s.z_buffer = ZBufferMode::TestOnly;
-        s.z_compare = CompareFunction::LessEqual;
-        s.shading = ShadingSource::Vertex;
-        s.culling = CullMode::None;
-        alpha_ref
-    });
-    let r = g.renderer();
-    r.apply_lighting(EeGfxLighting::Off);
-    r.apply_lighting(EeGfxLighting::SceneFog);
     if let Some(map) = s.map {
         draw_water(g, &owner.terrain_views.read(map));
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Water);
-    scene_in(g, |s| s.alpha_ref = alpha_ref);
 }
 
 /// Draws the water through the wgpu terrain pass, from the frame's terrain.
@@ -150,12 +132,6 @@ fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> Option<u8> {
     row.get(x.wrapping_sub(*start) as usize).copied()
 }
 
-fn gs_effects(g: &mut System) {
-    // flush recorded ground shadows before the effects' ground queue (queue 2)
-    g.end_block(ee_render::renderer::RecordTarget::Shadows);
-    super::effect_queues_draw_in(g, super::EffectQueue::Ground);
-}
-
 /// The frame's static shadows (`mShadows2`) and unit shadows (`mUnits2`, not the submerged units nor those without a
 /// shadow scale), in their order.
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
@@ -196,33 +172,24 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
 
 /// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on), then the
 /// effects' ground pass, by ee_gfx shadows.rs over the frame's lists.
-/// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
     owner: &crate::sim_world::WorldCell,
     s: &Snapshot,
     graphics: &ee_sim::geom::graphic_store::GraphicTable,
-    quad: Option<ee_render::renderer::built_models::BuiltModelId>,
 ) {
-    let mut shadows = Vec::new();
-    let mut units = Vec::new();
-    let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
-    if draw {
-        gs_lists(&owner.frame_lists.lock().view(Some(graphics)), &mut shadows, &mut units);
-    }
-    let scene = EeGfxShadowScene {
-        shadows: &shadows,
-        units: &units,
-        draw_shadows: draw,
-        space_map: s.space_map,
-        tile_water: &|x, y| gs_tile_water(s, x, y),
-        draw_effects: &gs_effects,
-    };
     g.begin_block(ee_render::renderer::RecordTarget::Shadows);
-    ee_render::gfx::shadows::render_scene(g, quad, scene.shadows, scene.units, &scene, |g, draws, f| g.drawn(draws, f));
+    if super::global_objects::with_settings(|p| p.mDisplayShadows) {
+        let (mut shadows, mut units) = (Vec::new(), Vec::new());
+        gs_lists(&owner.frame_lists.lock().view(Some(graphics)), &mut shadows, &mut units);
+        let ground = EeGfxShadowGround { space_map: s.space_map, tile_water: &|x, y| gs_tile_water(s, x, y) };
+        let scene = g.renderer().pass_state(ScenePass::Ground);
+        g.drawn_in(scene, |l| ee_render::gfx::shadows::draw(l, &shadows, &units, &ground));
+    }
+    // the shadows are drawn, then the effects' ground queue (queue 2)
     g.end_block(ee_render::renderer::RecordTarget::Shadows);
+    super::effect_queues_draw_in(g, super::EffectQueue::Ground);
 }
-
 // ---- EEROTerrain
 
 fn te_media() -> EeGfxTerrainMedia {
@@ -260,7 +227,7 @@ pub fn terrain_frame_starting(
     };
     #[cfg(not(test))]
     te_sky_meshes(g, &frame);
-    let out = g.drawn(false, |l| ro_terrain::frame(l, &frame));
+    let out = g.drawn(|l| ro_terrain::frame(l, &frame));
     let current = published.current();
     s.grid_runs = {
         // the terrain frame's fog and clouds, before its lighting pass
@@ -589,19 +556,11 @@ pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) -> ro_terra
 #[cfg(not(test))]
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
-fn te_draw(g: &mut System) {
-    g.run_pass(ee_render::renderer::Pass::Terrain);
-}
-
-fn te_effects(g: &mut System) {
-    super::effect_queues_draw_in(g, super::EffectQueue::Terrain);
-}
-
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
-/// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
+/// effects, from the frame's snapshot; the sky is the wgpu sky pass's.
 pub fn terrain_render_scene(g: &mut System) {
-    let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
-    ro_terrain::render_scene(g, &scene, |g, draws, f| g.drawn(draws, f));
+    g.run_pass(ee_render::renderer::Pass::Terrain);
+    super::effect_queues_draw_in(g, super::EffectQueue::Terrain);
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)
@@ -609,7 +568,7 @@ pub fn terrain_render_scene(g: &mut System) {
 /// The render phase's view of the world: plain data taken under the world's lock at the start of every frame (the
 /// world-wide part by `take_render_snapshot` in EEGraphics::FrameStarting, the terrain's in EEROTerrain's
 /// FrameStarting) and read after the lock is released, while the physics tick runs. The graphics thread owns it
-/// (`GraphicsWorker::frame`); the frame's camera is the renderer's (`SceneState::camera`).
+/// (`GraphicsWorker::frame`); the frame's camera is the renderer's (`SceneView::camera`).
 #[derive(Default)]
 pub struct Snapshot {
     /// `EEWorld::mInCinematic`: no rings, bars or labels
@@ -643,7 +602,7 @@ fn orthographic() -> bool {
 pub fn take_render_snapshot(g: &mut System, s: &mut Snapshot, sim_world: &ee_sim::World) {
     let rts = &sim_world.rts_record;
     let camera = SceneCamera { transformation: rts.mTransformation, yaw: rts.mCameraYaw, pitch: rts.mCameraPitch };
-    scene_in(g, |scene| scene.camera = camera);
+    g.renderer().scene_view_mut().camera = camera;
     let fields = &sim_world.world_record;
     let map = rts.mMap;
     s.in_cinematic = fields.mInCinematic;

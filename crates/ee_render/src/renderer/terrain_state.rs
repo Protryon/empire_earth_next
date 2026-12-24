@@ -84,7 +84,7 @@ impl TerrainTextureSet {
 const EMPTY_SET: GeTextureSetView<'static> = GeTextureSetView { textures: &[], width: 0, height: 0, coverage: 0 };
 
 /// `sWaterLastTime`: the last water step's time, shared by every map's terrain as the original's file static (the
-/// scene keeps it: [`crate::renderer::scene_state::SceneState::terrain_water`]).
+/// scene keeps it: [`crate::renderer::scene_state::SceneView::terrain_water`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaterClock {
     /// The last step's time (0 at the start).

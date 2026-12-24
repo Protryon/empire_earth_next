@@ -1,36 +1,13 @@
 //! The 3D scene's draw state, the game's viewport and the maps' drawing resources, as the render objects and the
 //! camera reach them.
 
-use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
-use ee_render::renderer::Renderer;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{HandleKey, MapHandle};
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {
     super::records::with_settings(|s| s.mScreenID) as u32
-}
-
-// ---- the 3D scene's draw state (the renderer's: R4 step 5 part 2)
-
-/// The 3D scene's draw state, to read or set: the render states, ambient, fog, viewport and water clock the 3D draws
-/// set (the lighting set-ups, the render objects' scenes, the command units' arrow) and the renderer's recorders read.
-pub(crate) fn scene<R>(graphics: &ee_render::renderer::system::Graphics, f: impl FnOnce(&mut SceneState) -> R) -> R {
-    graphics.access(|g| scene_in(g, f))
-}
-
-/// [`scene`] for a caller that holds the graphics system.
-pub(crate) fn scene_in<R>(g: &mut ee_render::renderer::system::System, f: impl FnOnce(&mut SceneState) -> R) -> R {
-    f(g.renderer().scene_state_mut())
-}
-
-/// `Light(mesh)`: the lights the visible terrain's `visible_rows` tile rows are lit with (None with none).
-pub(crate) fn light_terrain(
-    r: &mut Renderer,
-    visible_rows: usize,
-) -> Option<ee_render::renderer::terrain::TerrainLights> {
-    r.gather_terrain_lights(visible_rows)
 }
 
 /// `TransformToCamera(mesh, viewport, scale, water_only, orthographic)`: the water's ripple and its clock.
@@ -41,7 +18,7 @@ pub(crate) fn transform_to_camera(
     water_only: bool,
 ) -> (ee_render::renderer::terrain::Ripple, f32) {
     let (rows, water) = (render.visible_rows().len(), render.visible_water_percentage());
-    scene_in(g, |s| s.transform_to_camera(rows, water, scale, water_only))
+    g.renderer().scene_view_mut().transform_to_camera(rows, water, scale, water_only)
 }
 
 // ---- the viewports (GEViewport's inline members over its Rust record)

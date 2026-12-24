@@ -102,8 +102,7 @@ pub fn pass(
             owner.command(|sim_world| render_object::fill_render_lists(g, owner, session, sim_world));
         }
         (GroundShadows, RenderScene) => {
-            let quad = ee_render::gfx::shadows::shadow_model(g);
-            ro_views::ground_shadows_render_scene(g, owner, frame, session.graphics.active(), quad);
+            ro_views::ground_shadows_render_scene(g, owner, frame, session.graphics.active());
         }
         (Units, FrameStarting) => {
             owner.command(|sim_world| render_object::fill_render_lists(g, owner, session, sim_world))
@@ -112,11 +111,10 @@ pub fn pass(
         (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, owner, frame, session),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
-            // water clock. Keep the scene borrow separate from the terrain update.
-            let mut clock = crate::gamecpp::rast::scene_in(g, |s| s.terrain_water);
+            // water clock.
+            let clock = &mut g.renderer().scene_view_mut().terrain_water;
             let now = ee_base::time::current_time();
-            owner.terrain_views.write(frame.map).update_water_animation(&mut clock, now);
-            crate::gamecpp::rast::scene_in(g, |s| s.terrain_water = clock);
+            owner.terrain_views.write(frame.map).update_water_animation(clock, now);
         }
         (Water, RenderScene) => ro_views::water_render_scene(g, frame, owner),
         (UserInterface, FrameStarting) => owner.inspect(std::panic::Location::caller(), |sim_world| {

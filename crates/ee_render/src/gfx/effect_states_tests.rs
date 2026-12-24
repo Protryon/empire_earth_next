@@ -109,6 +109,7 @@ fn queued(kind: EffectKind) -> QueuedEffect {
 fn draws(effect: &QueuedEffect, op: EeGfxEffect3DOp, scene: SceneState) -> Vec<ModelState> {
     let reads = SceneReads {
         state: scene,
+        camera: Default::default(),
         camera_inverse: GeTransformation::IDENTITY,
         standing_plane: EeGfxModel::NULL,
         lighting: EeGfxLightingInputs { light_fade: 1.0, unit_lighting: true, ..Default::default() },

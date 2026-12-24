@@ -7,8 +7,9 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use crate::renderer::scene_state::{SceneState, ShadingSource};
+use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
+use crate::renderer::scene_pass::ScenePass;
+use crate::renderer::scene_state::SceneState;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
@@ -352,11 +353,6 @@ fn draw_ring(x: &mut DrawList, size: usize, t: &GeTransformation, scale: f32) {
 
 /// `DrawSelectionRings` (0x514526): the small ring under each selected aircraft.
 fn draw_selection_rings(x: &mut DrawList, l: &Lists) {
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_culling(CullMode::None);
-    x.lighting(EeGfxLighting::White);
-    x.set_alpha_ref(0.0);
     for &i in l.selected_units {
         let u = &l.units[i as usize];
         if !(u.selection_size > 0.0) || !u.air {
@@ -369,9 +365,6 @@ fn draw_selection_rings(x: &mut DrawList, l: &Lists) {
 /// `DrawRings` (0x51461b): each ringed unit's area-effect ring, one segment in the ring colour per strength point
 /// and the rest in the highlight colour, turned to the camera.
 fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_culling(CullMode::None);
-    x.lighting(EeGfxLighting::White);
     let mut t = turned(camera_yaw, 0.0);
     let texture = x.media(|m| m.units_textures[AREA_TEXTURE]);
     for &i in l.units0 {
@@ -391,10 +384,6 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
 /// `DrawSelection` (0x515488): the ring (small, medium or large) under each selected ground unit, then with the
 /// collision spheres on each unit's inner sphere.
 fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_culling(CullMode::None);
-    x.lighting(EeGfxLighting::White);
-    x.set_alpha_ref(0.0);
     for &i in l.selected_units {
         let u = &l.units[i as usize];
         if !(u.selection_size > 0.0) || u.air {
@@ -420,9 +409,6 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
 
 /// `DrawObjectSelection` (0x515b63): the ring at each selected object with a ring size.
 fn draw_object_selection(x: &mut DrawList, l: &Lists) {
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_culling(CullMode::None);
-    x.lighting(EeGfxLighting::White);
     let mut t = GeTransformation::IDENTITY;
     for &i in l.selected_objects {
         let o = &l.objects[i as usize];
@@ -568,7 +554,7 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     u.opacity = 1.0;
     if u.scale != 0.0 {
         let mut state = x.scene_lit(&[EeGfxLighting::Unit]);
-        (state.shading, state.culling) = (ShadingSource::Material, CullMode::Cw);
+        state.culling = CullMode::Cw;
         if !g.can_place {
             fog_band(&mut state, s, &u, c(1.0, 0.0, 0.0), 0.6);
         }
@@ -577,10 +563,6 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     if !g.land_building {
         return;
     }
-    x.set_shading_source(ShadingSource::Vertex);
-    x.depth_range(0.0, 0.0);
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_zcompare(CompareFunction::Less);
     let (start, end) = (s.grid_phase, s.grid_phase + 3.0);
     let mut lines = [EeGfxPlacementLine::default(); PLACEMENT_LINES];
     let vp = s.viewport();
@@ -596,9 +578,6 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     for chunk in batch.chunks(LINE_BATCH) {
         x.screen_lines(chunk, start, end);
     }
-    x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_zcompare(CompareFunction::LessEqual);
 }
 
 /// A bar rhombus's four vertex colours: `color` but the border colour at `border` (the fill's top right, its back's
@@ -658,10 +637,8 @@ fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, 
     }
 }
 
-/// `DrawObjectBars` (0x5157b6): a selected object's health bar above it, the blending put back.
+/// `DrawObjectBars` (0x5157b6): a selected object's health bar above it.
 fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, o: &EeGfxRenderObject) {
-    let (source, destination) = x.get_blending();
-    x.set_blending(BlendFactor::One, BlendFactor::Zero);
     let world = object_bar_point(o.location, o.bar, o.model_scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
     let r = object_bar(screen, o.health, sizes);
@@ -674,14 +651,10 @@ fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes
         }
         _ => x.bar(r.rects[0], lost),
     }
-    x.set_blending(source, destination);
 }
 
 /// `DrawBars` (0x516500): the bars sized from the window, of every selected unit and object and the pointed-at ones.
 fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
-    x.set_blending(BlendFactor::One, BlendFactor::Zero);
-    x.set_culling(CullMode::None);
-    x.lighting(EeGfxLighting::White);
     let sizes = bar_sizes(s.window_width, s.window_height);
     for &i in l.selected_units {
         draw_unit_bars(x, s, &sizes, &l.units[i as usize]);
@@ -698,69 +671,45 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
 }
 
 /// `RenderScene` (0x518203): the selections and rings (not in cinematics), the object and unit models, the buildings
-/// being placed, the air rings and the bars, then the effects' pass 5; the alpha reference put back.
+/// being placed, the air rings and the bars, then the effects' pass 5.
 ///
-/// All of it in the graphics system the caller holds (`system`): its draws are lists made, recorded and replayed in
-/// turn by `drawn` ([`System::drawn`] in the game: `drawn(system, draws, record)` makes a list, with reads
-/// taken then when `draws`, records into it, replays it), around the hosts' calls.
+/// All of it in the graphics system the caller holds (`system`): the draws of each pass are a list made and replayed by
+/// `drawn` ([`System::drawn_in`] in the pass's states in the game), around the hosts' calls.
 pub fn render_scene(
     s: &EeGfxUnitsScene<'_>,
     system: &mut System,
-    mut drawn: impl FnMut(&mut System, bool, &mut dyn FnMut(&mut DrawList)),
+    mut drawn: impl FnMut(&mut System, ScenePass, &mut dyn FnMut(&mut DrawList)),
 ) {
     let l = s.lists();
-    let mut alpha_ref = 0.0;
-    // the states, the selection and the rings: before the models' recording starts
-    drawn(system, true, &mut |d| {
-        alpha_ref = d.get_alpha_ref();
-        d.lighting(EeGfxLighting::SceneFog);
-        if !s.cinematic {
-            d.depth_range(0.0, 0.0);
-            d.set_zbuffer(ZBufferMode::TestOnly);
-            d.set_zcompare(CompareFunction::Less);
-            d.set_shading_source(ShadingSource::Vertex);
+    // before the models' recording starts
+    if !s.cinematic {
+        drawn(system, ScenePass::Rings, &mut |d| {
             draw_object_selection(d, &l);
             draw_selection(d, &l, s.collision_spheres);
             draw_rings(d, &l, s.camera_yaw);
-            d.depth_range(0.0, 1.0);
-            d.set_zbuffer(ZBufferMode::TestAndWrite);
-            d.set_zcompare(CompareFunction::LessEqual);
-        }
-        d.set_shading_source(ShadingSource::Material);
-        d.lighting(EeGfxLighting::SceneFog);
-    });
+        });
+    }
     // the models, recorded into the models' pass
     (s.models)(system, true);
-    drawn(system, true, &mut |d| {
-        let culling = d.scene().culling;
-        draw_object_models(d, &l, l.objects0, s.camera_yaw, culling);
+    drawn(system, ScenePass::Models, &mut |d| {
+        draw_object_models(d, &l, l.objects0, s.camera_yaw, CullMode::None);
         draw_unit_models(d, s, &l, l.units0);
         draw_unit_models(d, s, &l, l.units1);
         draw_object_models(d, &l, l.objects1, s.camera_yaw, CullMode::Cw);
     });
     (s.models)(system, false);
-    // the ghosts, the selection rings and the bars, then the effects
-    drawn(system, true, &mut |d| {
-        d.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        d.set_zbuffer(ZBufferMode::TestAndWrite);
+    drawn(system, ScenePass::Models, &mut |d| {
         for g in l.ghosts {
             draw_placement(d, s, g);
         }
-        if !s.cinematic {
-            d.set_shading_source(ShadingSource::Vertex);
-            draw_selection_rings(d, &l);
-            d.depth_range(0.0, 0.0);
-            d.set_zbuffer(ZBufferMode::TestOnly);
-            d.set_zcompare(CompareFunction::Less);
-            draw_bars(d, s, &l);
-            d.depth_range(0.0, 1.0);
-            d.set_zbuffer(ZBufferMode::TestAndWrite);
-            d.set_zcompare(CompareFunction::LessEqual);
-        }
-        d.set_culling(CullMode::None);
     });
+    if !s.cinematic {
+        drawn(system, ScenePass::AirRings, &mut |d| {
+            draw_selection_rings(d, &l);
+            draw_bars(d, s, &l);
+        });
+    }
     (s.draw_effects)(system);
-    drawn(system, true, &mut |d| d.set_alpha_ref(alpha_ref));
 }
 
 /// `DrawLabels` (0x516692): the units' labels (a command's name starting with a blank at the unit, the debug label

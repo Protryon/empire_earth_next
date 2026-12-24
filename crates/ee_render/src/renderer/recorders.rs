@@ -102,11 +102,10 @@ impl System {
         }
     }
 
-    /// `viewport` set for the 3D scene (its view rectangle and depth range) and, its rectangle, for the frame's clears.
+    /// `viewport`'s rectangle set as the 3D scene's view, for the frame's clears too.
     pub fn set_scene_viewport(&mut self, viewport: &GeViewport) {
         self.set_view(viewport.view_rectangle);
-        let (near, far) = (viewport.near_depth, viewport.far_depth);
-        self.renderer().scene_state_mut().set_viewport(viewport.view_rectangle, near, far);
+        self.renderer().scene_view_mut().rectangle = viewport.view_rectangle;
     }
 
     // ---- the blocks
@@ -351,7 +350,7 @@ impl System {
 
     /// A text over the scene (the 3D goal's): Tahoma 10, clipped to the scene's view.
     pub fn record_scene_text(&mut self, text: &[u8], at: (f32, f32), color: EeGfxColor) {
-        let view = self.renderer().scene_state().view_rectangle;
+        let view = self.renderer().scene_view().rectangle;
         self.record_label(text, at, color, LabelFont::Tahoma10, &[view]);
     }
 

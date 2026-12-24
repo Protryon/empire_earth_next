@@ -369,7 +369,6 @@ ee_base::seam! {
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
     fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
     fn show_frame(system: &mut FrameSystem) = crate::rts::ge_direct::show_frame;
-    fn reset_alpha_reference(system: &mut FrameSystem) = crate::rts::ge_direct::reset_alpha_reference;
 }
 
 /// The graphics thread's queue and floating-point control, a trait for the tests.
@@ -651,20 +650,15 @@ pub fn render<C: GraphicsCpp>(
     true
 }
 
-/// The render objects' pass `which`, each object's slot in order (a byte naming no object is skipped); RenderScene
-/// first resets the alpha test reference. Without a map (a load that failed, or has not made it yet) only the user
+/// The render objects' pass `which`, each object's slot in order (a byte naming no object is skipped). Without a map (a load that failed, or has not made it yet) only the user
 /// interface is drawn: the others are parts of the map's scene, and stay in the list until a menu replaces them.
-fn objects_pass<C: GraphicsCpp>(
+fn objects_pass(
     system: &mut FrameSystem,
-    c: &mut C,
     objects: &[u8],
     has_map: bool,
     which: RenderPass,
     mut visit: impl FnMut(&mut FrameSystem, RenderObject, RenderPass),
 ) {
-    if which == RenderPass::RenderScene {
-        c.reset_alpha_reference(system);
-    }
     for object in objects.iter().filter_map(|&kind| RenderObject::from_u8(kind)) {
         if has_map || object == RenderObject::UserInterface {
             visit(system, object, which);
@@ -817,7 +811,7 @@ pub fn render_direct(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: 
 pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker, which: RenderPass) {
     let GraphicsWorker { session, mRenderObjects: objects, frame, .. } = worker;
     let (owner, session) = session.as_ref().expect("graphics session");
-    objects_pass(system, &mut Ffi, objects, frame.map.is_some(), which, |g, kind, pass| {
+    objects_pass(system, objects, frame.map.is_some(), which, |g, kind, pass| {
         crate::rts::render_objects::pass(g, frame, owner, session, kind, pass)
     })
 }
@@ -1161,14 +1155,13 @@ mod tests {
 
     #[test]
     fn the_object_passes_call_each_object_in_order() {
-        let (mut f, mut c) = (worker(), Fake::default());
+        let mut f = worker();
         // (200 names no object)
         f.mRenderObjects = vec![4, 200, 5];
         let mut passes = Vec::new();
-        objects_pass(&mut FrameSystem, &mut c, &f.mRenderObjects, true, RenderPass::RenderScene, |_, kind, pass| {
+        objects_pass(&mut FrameSystem, &f.mRenderObjects, true, RenderPass::RenderScene, |_, kind, pass| {
             passes.push((kind, pass))
         });
-        assert_eq!(c.calls(), "reset_alpha_reference(FrameSystem)");
         assert_eq!(
             passes,
             [(RenderObject::Water, RenderPass::RenderScene), (RenderObject::UserInterface, RenderPass::RenderScene)]
@@ -1183,10 +1176,9 @@ mod tests {
             [RenderPass::FrameStarting, RenderPass::SceneStarting, RenderPass::RenderScene, RenderPass::FrameDone]
         {
             let mut f = worker();
-            let mut c = Fake::default();
             f.mRenderObjects = RenderObject::ALL.map(|object| object as u8).to_vec();
             let mut drawn = Vec::new();
-            objects_pass(&mut FrameSystem, &mut c, &f.mRenderObjects, false, pass, |_, kind, _| drawn.push(kind));
+            objects_pass(&mut FrameSystem, &f.mRenderObjects, false, pass, |_, kind, _| drawn.push(kind));
             assert_eq!(drawn, [RenderObject::UserInterface]);
         }
     }

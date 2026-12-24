@@ -168,17 +168,6 @@ pub struct EeGfxLabel<'a> {
     pub bottom: f32,
 }
 
-/// The rasterizer's fog (`GERFogAttributes`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxFogAttributes {
-    pub kind: u32,
-    pub color: EeGfxColor,
-    pub start: f32,
-    pub end: f32,
-    /// `mScale` (the linear fade a unit of distance)
-    pub scale: f32,
-}
-
 /// One screen line of a batch (`screen_lines`): its colour and ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxScreenLine {
@@ -205,9 +194,8 @@ pub struct LogRaster {
     pub made: Vec<EeGfxModel>,
     /// the log's raster tables (the built models, the animated textures), which its draw lists share
     pub tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>,
-    /// what `get_alpha_testing`, `get_fog_attributes` answer
+    /// whether the scene has an alpha test
     pub alpha_testing: bool,
-    pub fog_attributes: EeGfxFogAttributes,
 }
 
 #[cfg(test)]
@@ -242,7 +230,6 @@ impl LogRaster {
     /// change answers the list's tracked value, which a pin would show).
     pub fn scene_reads(&self) -> SceneReads {
         let mut state = crate::renderer::scene_state::SceneState::default();
-        state.camera = crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 };
         state.fog_on = self.fog;
         state.set_ambient_color([self.ambient.red, self.ambient.green, self.ambient.blue]);
         state.culling = self.culling;
@@ -251,16 +238,9 @@ impl LogRaster {
         state.blending = (BlendFactor::InvDestAlpha, BlendFactor::DestColor);
         state.z_buffer = ZBufferMode::Disabled;
         state.z_compare = CompareFunction::Never;
-        let f = self.fog_attributes;
-        state.fog = crate::renderer::scene_state::FogAttributes {
-            kind: f.kind,
-            color: [f.color.red, f.color.green, f.color.blue],
-            start: f.start,
-            end: f.end,
-            scale: f.scale,
-        };
         SceneReads {
             state,
+            camera: crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 },
             camera_inverse: GeTransformation::IDENTITY,
             standing_plane: EeGfxModel::NULL,
             lighting: EeGfxLightingInputs::default(),

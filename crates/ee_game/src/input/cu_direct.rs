@@ -9,6 +9,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_render::camera::{FrameViewport, GameCamera};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_render::renderer::model_store::ModelDrawState;
+use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::system::System;
 use ee_render::renderer::textures::AnimatedTextureId;
 
@@ -94,7 +95,7 @@ impl Arrow {
 
     /// The arrow drawn facing `angle` at `at`, over the world.
     pub fn draw(&self, g: &mut System, angle: f32, at: Ge3DPoint) {
-        let state = command_units_ops::arrow_state(g.renderer().scene_state());
+        let state = command_units_ops::arrow_state(g.renderer().pass_state(ScenePass::Water));
         let mut transform = GeTransformation::IDENTITY;
         transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
         (transform.m[0][3], transform.m[1][3], transform.m[2][3]) = (at.x, at.y, at.z);

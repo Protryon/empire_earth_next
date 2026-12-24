@@ -40,6 +40,7 @@ pub mod posed_models;
 pub mod present;
 pub mod quad;
 pub mod recorders;
+pub mod scene_pass;
 pub mod scene_state;
 pub mod settings;
 pub mod shadows;
@@ -112,9 +113,8 @@ pub struct Renderer {
     points: terrain::PointCache,
     /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
     terrain_lights: terrain::TerrainLights,
-    /// the scene's light slots (`AddLight`, `UpdateLight`, `RemoveAllLights`)
-    /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
-    scene_state: scene_state::SceneState,
+    /// the 3D scene's camera and view, and the water's ripple and clocks
+    scene_view: scene_state::SceneView,
     /// what the player's settings ask of the frame's 3D scene
     scene_settings: recorders::SceneSettings,
     /// what the 3D scene keeps between frames
@@ -578,23 +578,28 @@ impl Renderer {
         &mut self.game_scene
     }
 
-    /// The 3D scene's draw state.
-    pub fn scene_state(&self) -> &scene_state::SceneState {
-        &self.scene_state
+    /// The 3D scene's camera and view, and the water's ripple and clocks.
+    pub fn scene_view(&self) -> &scene_state::SceneView {
+        &self.scene_view
     }
 
-    /// The 3D scene's draw state, to set.
-    pub fn scene_state_mut(&mut self) -> &mut scene_state::SceneState {
-        &mut self.scene_state
+    /// [`Renderer::scene_view`], to set.
+    pub fn scene_view_mut(&mut self) -> &mut scene_state::SceneView {
+        &mut self.scene_view
     }
 
     pub fn effect_batches_mut(&mut self) -> &mut crate::gfx::effect_batch::Batches {
         &mut self.effect_batches
     }
 
-    /// The terrain's lights from the scene's draw state (`Light(mesh)`), none with no visible tile row.
+    /// The lights of the frame's terrain (`SetTerrainLighting`, then `Light(mesh)`), none with no visible tile row.
     pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
-        self.scene_state.terrain_lights(visible_rows)
+        let mut state = scene_state::SceneState::default();
+        state.set_lighting(
+            crate::gfx::lighting::EeGfxLighting::Terrain,
+            &crate::gfx::lighting::EeGfxLightingInputs::of(self),
+        );
+        state.terrain_lights(visible_rows)
     }
 
     /// The chunks of the map's points under `view` to upload this frame (new or changed since uploaded).

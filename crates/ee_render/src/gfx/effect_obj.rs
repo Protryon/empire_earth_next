@@ -42,6 +42,8 @@ use crate::gfx::effect_world::{self, Silhouette};
 use crate::gfx::gobj_media::GraphicMedia;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::EffectPlane;
+use crate::renderer::scene_pass::ScenePass;
+use crate::renderer::scene_state::SceneState;
 use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::fs::{Error, FileIo, Result};
@@ -1874,7 +1876,7 @@ fn call_in(
 /// read a model.
 fn drawn_by<T>(system: Option<&mut System>, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
     match system {
-        Some(g) => g.drawn(false, f),
+        Some(g) => g.drawn(f),
         None => f(&mut DrawList::unread(Resources::Live)),
     }
 }
@@ -2284,10 +2286,17 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
     EeGfxTexture::loaded(texture)
 }
 
-fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffect3DOp, game: &dyn EffectGame) {
+/// `queued`'s draws of the pass `op`, made from the pass's states `scene`.
+fn draw_queued_effect(
+    system: &mut System,
+    queued: &QueuedEffect,
+    op: EeGfxEffect3DOp,
+    scene: &SceneState,
+    game: &dyn EffectGame,
+) {
     let mut record = queued.record.clone();
     let mut host = DrawQueuedHost { queued, game, ground_cursor: 0 };
-    system.drawn_apart(op.draws(), |l| {
+    system.drawn_in(scene.clone(), |l| {
         if queued.is_2d {
             let _ = effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
         } else {
@@ -2300,16 +2309,18 @@ fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffec
 /// graphics system the caller holds (nothing here locks it).
 /// Draws purely from Pass 0's immutable [`QueuedEffect`] snapshots without touching `World` or live tick-mutated
 /// effect records (the queued effects' references keep their media until [`LiveEffects::clear_queues`]).
-/// Every effect starts from the states that the pass has set, whatever is drawn before it.
+/// Every effect starts from its pass's states ([`ScenePass`]), whatever is drawn before it.
 pub fn queues_draw(system: &mut System, pass: u32) {
     let index = (pass - 2) as usize;
-    let op = match pass {
-        2 => EeGfxEffect3DOp::DrawPass2,
-        3 => EeGfxEffect3DOp::DrawPass3,
-        4 => EeGfxEffect3DOp::DrawPass4,
-        5 => EeGfxEffect3DOp::DrawPass5,
-        _ => EeGfxEffect3DOp::DrawPass6,
+    let (op, scene) = match pass {
+        2 => (EeGfxEffect3DOp::DrawPass2, ScenePass::Ground),
+        // the texts over the units: they are 2D and read none of its states
+        3 => (EeGfxEffect3DOp::DrawPass3, ScenePass::Water),
+        4 => (EeGfxEffect3DOp::DrawPass4, ScenePass::TerrainEffects),
+        5 => (EeGfxEffect3DOp::DrawPass5, ScenePass::UnitEffects),
+        _ => (EeGfxEffect3DOp::DrawPass6, ScenePass::Water),
     };
+    let scene = system.renderer().pass_state(scene);
     let effects = system.renderer().media().effects.clone();
     let entries: Vec<(Option<AnimatedTextureId>, Vec<Arc<QueuedEffect>>)> =
         effects.queues.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
@@ -2317,10 +2328,10 @@ pub fn queues_draw(system: &mut System, pass: u32) {
     for (texture, queued_effects) in entries {
         if pass != 3 {
             let texture = resolve_texture(texture);
-            system.renderer().effect_batches_mut().begin(texture);
+            system.renderer().effect_batches_mut().begin(texture, scene.clone());
         }
         for queued in &queued_effects {
-            draw_queued_effect(system, queued, op, game);
+            draw_queued_effect(system, queued, op, &scene, game);
         }
         if pass != 3 {
             crate::gfx::effect_batch::BatchRecorder::new(system).flush_all();

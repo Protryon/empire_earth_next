@@ -257,7 +257,6 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_others_in_the_scenes_fog() {
     let mut scene = None;
     let draws = posed(|d| {
         d.set_fog(true);
-        d.set_fog_range(10.0, 20.0);
         let before = d.scene().clone();
         draw_unit_models(d, &s, &l, l.units0);
         assert_eq!(*d.scene(), before, "the units leave the scene's states as they are");
@@ -311,13 +310,22 @@ fn the_scene_skips_the_rings_and_bars_in_cinematics() {
     let mut s = f.scene();
     s.cinematic = true;
     s.draw_effects = &effects;
-    let mut x = LogRaster { alpha_ref: 0.75, ..LogRaster::default() };
-    // in a held system, which nothing in the scene may lock again
-    crate::renderer::system::Graphics::new(Default::default())
-        .access(|g| render_scene(&s, g, |_, draws, f| x.drawn(draws, f)));
-    assert!(!x.calls.iter().any(|c| c.starts_with("depth")));
-    assert_eq!(x.calls.last().unwrap(), "alpharef 0.75");
+    let mut x = LogRaster::default();
+    let mut passes = |s: &EeGfxUnitsScene<'_>| {
+        let mut passes = Vec::new();
+        // in a held system, which nothing in the scene may lock again
+        crate::renderer::system::Graphics::new(Default::default()).access(|g| {
+            render_scene(s, g, |_, pass, f| {
+                passes.push(pass);
+                x.drawn(true, f)
+            })
+        });
+        passes
+    };
+    assert_eq!(passes(&s), [ScenePass::Models, ScenePass::Models]);
     assert_eq!(*log.borrow(), ["effects"]);
+    s.cinematic = false;
+    assert_eq!(passes(&s), [ScenePass::Rings, ScenePass::Models, ScenePass::Models, ScenePass::AirRings]);
 }
 
 #[test]
@@ -364,10 +372,6 @@ fn a_placement_outlines_land_buildings_in_batches() {
         0
     });
     assert!(x.calls.iter().any(|c| c.starts_with("lines ") && c.ends_with(" 0.5 3.5")));
-    assert_eq!(x.calls.last().unwrap(), "zcompare 2");
-    let mut list = LogRaster { fog: true, ..LogRaster::default() }.list(true);
-    draw_placement(&mut list, &s, &g);
-    assert!(list.scene().fog_on, "what is drawn after it stays in the fog");
     g.land_building = false;
     g.unit.scale = 0.0;
     let mut x = LogRaster::default();

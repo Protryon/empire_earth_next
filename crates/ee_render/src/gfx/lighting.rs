@@ -125,12 +125,6 @@ impl EeGfxLightingInputs {
 }
 
 impl Renderer {
-    /// The lighting set-up `kind`, from the frame's inputs, made in the 3D scene's draw state.
-    pub fn apply_lighting(&mut self, kind: EeGfxLighting) {
-        let inputs = EeGfxLightingInputs::of(self);
-        self.scene_state_mut().set_lighting(kind, &inputs);
-    }
-
     /// The scene's fog (`SceneFog`'s changes): (start, end, colour), None when it is off (the orthographic view).
     pub fn scene_fog(&self) -> Option<(f32, f32, [f32; 3])> {
         let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);

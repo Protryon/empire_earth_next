@@ -189,8 +189,11 @@ pub fn draw_lists(system: &mut System, f: &RenderLists<'_>, s: EeGfxUnitsScene<'
         ..s
     };
     if labels {
-        system.drawn(false, |l| draw_labels(l, &s));
+        system.drawn(|l| draw_labels(l, &s));
     } else {
-        render_scene(&s, system, |g, draws, f| g.drawn(draws, f));
+        render_scene(&s, system, |g, pass, f| {
+            let scene = g.renderer().pass_state(pass);
+            g.drawn_in(scene, f)
+        });
     }
 }

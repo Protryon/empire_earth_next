@@ -7,10 +7,9 @@ use ee_render::renderer::models::ModelState;
 use ee_render::renderer::scene_state::SceneState;
 use ee_sim::geom::viewport::GeViewport;
 
-/// What the facing arrow is drawn in: the scene's states, in front of the world (at depth 0..0, tested but not
+/// What the facing arrow is drawn in: its pass's states, in front of the world (at depth 0..0, tested but not
 /// written) and unlit.
-pub(crate) fn arrow_state(scene: &SceneState) -> ModelState {
-    let mut scene = scene.clone();
+pub(crate) fn arrow_state(mut scene: SceneState) -> ModelState {
     scene.lighting = false;
     (scene.z_buffer, scene.z_compare) = (ZBufferMode::TestOnly, CompareFunction::Less);
     scene.depth_range = (0.0, 0.0);
@@ -51,7 +50,7 @@ mod tests {
         let mut scene = SceneState::default();
         (scene.fog_on, scene.z_buffer) = (true, ZBufferMode::WriteOnly);
         (scene.lighting, scene.z_compare, scene.depth_range) = (true, CompareFunction::Always, (0.25, 0.75));
-        let state = arrow_state(&scene);
+        let state = arrow_state(scene.clone());
         assert_eq!(state.lighting, None);
         assert_eq!(state.depth, Depth { test: Some(CompareFunction::Less), write: false, range: (0.0, 0.0) });
         assert_eq!(

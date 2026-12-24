@@ -1,20 +1,16 @@
 //! The terrain's render object (`src/Empire Earth/Graphics Thread/EEROTerrain.cpp`, vtable 0x441b7c): its media
 //! (`CreateSkyModel` 0x512e7f with `CreateStarModels` 0x5126ce and `CreateCloudModel` 0x512bc4; `ReleaseSkyModels`
 //! 0x5138d2: the sky's and the area effects' textures), the frame's fog and cloud offset (`FrameStarting` 0x512638's
-//! `UpdateSkyColors` 0x513ebd and `UpdateCloudLayer` 0x51396f), the new renderer's sky meshes and the scene pass
-//! (`RenderScene`, 0x5131a4): the terrain and the effects' terrain pass. The sky, the highlights, the grid and the
-//! lines are the wgpu sky and terrain passes' (R4 deleted the classic sky models and their draws).
+//! `UpdateSkyColors` 0x513ebd and `UpdateCloudLayer` 0x51396f) and the sky's meshes. The sky, the terrain, its
+//! highlights, grid and lines are drawn by the renderer's sky and terrain passes.
 //!
 //! Drawn only (the renderer's thread).
 
-use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use crate::renderer::models::StageOp;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{EeGfxTexture, EeGfxTextureLoad};
 use crate::gfx::ro_media;
 use crate::gfx::terrain::{cloud_layer, sky_frame};
@@ -209,71 +205,6 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
         }
     }
     out
-}
-
-/// The terrain mesh's draws (the game's, over the frame's snapshot).
-pub struct EeGfxTerrainScene<'a, C> {
-    /// the terrain (`Draw(mesh, screen, gOrthographicView)`: the terrain pass, with its highlights, grid and lines)
-    pub draw_terrain: &'a dyn Fn(&mut C),
-    /// the effects of render queue 2, batched per texture (`DrawPass4`)
-    pub draw_effects: &'a dyn Fn(&mut C),
-}
-
-/// `RenderScene` (0x5131a4): the states the original set around its draws, the terrain and the ground effects (the
-/// sky is the wgpu sky pass's: `renderer::sky`).
-///
-/// Its states are three draw lists, each replayed before the draw that follows it (`drawn` as
-/// `ro_units::render_scene`'s).
-/// `cx` is what the draws are made in (the game's held graphics system), handed to `drawn` and the scene's draws.
-pub fn render_scene<C>(
-    cx: &mut C,
-    s: &EeGfxTerrainScene<'_, C>,
-    mut drawn: impl FnMut(&mut C, bool, &mut dyn FnMut(&mut DrawList)),
-) {
-    let (mut alpha_ref, mut alpha_testing) = (0.0, false);
-    drawn(cx, true, &mut |l| {
-        alpha_ref = l.get_alpha_ref();
-        alpha_testing = l.get_alpha_testing();
-        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        l.set_zbuffer(ZBufferMode::TestAndWrite);
-        l.set_zcompare(CompareFunction::LessEqual);
-        l.set_alpha_testing(false);
-        l.set_shading_source(ShadingSource::Vertex);
-        l.set_culling(CullMode::None);
-        l.lighting(EeGfxLighting::Off);
-        l.lighting(EeGfxLighting::SceneFog);
-        l.set_fog(false);
-        l.set_blending(BlendFactor::One, BlendFactor::Zero);
-        l.set_zbuffer(ZBufferMode::TestOnly);
-        l.lighting(EeGfxLighting::White);
-        l.depth_range(1.0, 1.0);
-        l.depth_range(0.0, 1.0);
-        l.set_culling(CullMode::Ccw);
-        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        l.set_zbuffer(ZBufferMode::TestAndWrite);
-        l.set_zcompare(CompareFunction::LessEqual);
-        l.set_alpha_testing(false);
-        l.set_shading_source(ShadingSource::Vertex);
-        l.set_culling(CullMode::None);
-        l.lighting(EeGfxLighting::Off);
-        l.lighting(EeGfxLighting::SceneFog);
-    });
-    (s.draw_terrain)(cx);
-    drawn(cx, true, &mut |l| {
-        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        l.set_zbuffer(ZBufferMode::Disabled);
-        l.depth_range(0.0, 0.0);
-        l.set_blending(BlendFactor::One, BlendFactor::Zero);
-        l.set_zbuffer(ZBufferMode::TestOnly);
-        l.set_zcompare(CompareFunction::Less);
-        l.set_zcompare(CompareFunction::LessEqual);
-    });
-    (s.draw_effects)(cx);
-    drawn(cx, true, &mut |l| {
-        l.depth_range(0.0, 1.0);
-        l.set_alpha_testing(alpha_testing);
-        l.set_alpha_ref(alpha_ref);
-    });
 }
 
 // ---- the new renderer's sky (docs/progress/renderer-simplification-plan.md R3.1)
@@ -491,21 +422,6 @@ mod tests {
         };
         assert_eq!(space.fog, c(0.0, 0.0, 0.0));
         assert_eq!(space.cloud_offset, 1.25);
-    }
-
-    #[test]
-    fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
-        let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: true, ..LogRaster::default() };
-        let log = std::cell::RefCell::new(Vec::new());
-        let host = |_: &mut LogRaster| log.borrow_mut().push("host");
-        render_scene(&mut x, &EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |x, draws, f| {
-            x.drawn(draws, f)
-        });
-        assert_eq!(x.calls.iter().filter(|c| c.starts_with("sky") || c.starts_with("rear")).count(), 0);
-        assert!(x.calls.contains(&"lighting SceneFog".to_string()));
-        assert_eq!(x.calls[x.calls.len() - 2], "alphatest 1");
-        assert_eq!(x.calls[x.calls.len() - 1], "alpharef 0.25");
-        assert_eq!(*log.borrow(), ["host", "host"]);
     }
 
     fn points(mesh: &SkyMesh) -> Vec<Ge3DPoint> {

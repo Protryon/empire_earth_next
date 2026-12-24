@@ -2,14 +2,15 @@
 //!
 //! An effect kind no longer calls the rasterizer: it pushes its model operations and draws, and its sprites, ground
 //! quads and strips into a [`DrawList`], in the order it made them. What it reads while drawing (the camera, the
-//! scene's states as its own changes left them, the fog factor at a point) the list answers from a [`SceneReads`] taken
+//! pass's states as its own changes left them, the fog factor at a point) the list answers from a [`SceneReads`] taken
 //! before the draw, so recording touches nothing outside the list. The list is then consumed in one go, in its order:
 //! [`DrawList::replay`] hands each item to the renderer's recorders (the models', the effect batches' and the 2D over
 //! the world's) or, in the tests, `DrawList::log_lines` prints each as the
 //! kinds' pins read it.
 //!
-//! The list has the scene's states ([`SceneState`]) as the draw found them, and its changes are made in its own copy. A
-//! draw takes the states with it, so what it is drawn in is settled when it is recorded.
+//! The list starts from the states of its pass ([`crate::renderer::scene_pass`]), and its changes are made in its own
+//! copy ([`SceneState`]), which ends with it: no other list sees them. A draw takes the states with it, so what it is
+//! drawn in is settled when it is recorded.
 //!
 //! Drawn only (the renderer's thread).
 
@@ -21,8 +22,8 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{
-    EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont,
-    EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
+    EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont, EE_GFX_SPRITE_BLENDED,
+    EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 #[cfg(test)]
 use crate::gfx::raster_direct;
@@ -31,7 +32,7 @@ use crate::renderer::built_models::{BuiltModelId, EffectPlane, ModelCounts};
 use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::models::ModelState;
 use crate::renderer::posed_models::{Pose, PosedModel};
-use crate::renderer::scene_state::{FogAttributes, SceneState, ShadingSource};
+use crate::renderer::scene_state::{FogAttributes, SceneCamera, SceneState, ShadingSource};
 use crate::renderer::system::System;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
 use crate::renderer::Renderer;
@@ -61,8 +62,10 @@ pub enum ScreenAnswer {
 /// What a draw reads, taken before it.
 #[derive(Clone, Debug)]
 pub struct SceneReads {
-    /// the 3D scene's draw state (the renderer's)
+    /// the states of the draw's pass
     pub state: SceneState,
+    /// the frame's camera
+    pub camera: SceneCamera,
     /// the main viewport's camera inverse
     pub camera_inverse: GeTransformation,
     /// the standing plane model (`GameScene::effect_plane`)
@@ -311,12 +314,13 @@ pub enum DrawItem {
 }
 
 impl SceneReads {
-    /// What a draw list answers, taken now.
-    fn of(renderer: &Renderer) -> SceneReads {
+    /// What a draw list answers in the frame now, for a draw from `state`.
+    fn of(renderer: &Renderer, state: SceneState) -> SceneReads {
         let media = renderer.media();
         let viewport = media.camera.frame.snapshot();
         SceneReads {
-            state: renderer.scene_state().clone(),
+            state,
+            camera: renderer.scene_view().camera,
             camera_inverse: viewport.camera_inverse,
             standing_plane: EeGfxModel::built(media.built_counts.effect_plane(EffectPlane::Standing)),
             lighting: EeGfxLightingInputs::of(renderer),
@@ -330,27 +334,22 @@ impl SceneReads {
 }
 
 impl System {
-    /// `f`'s list built, read and replayed in this system; `draws`: with a draw's reads, and the scene's states are then
-    /// as the list left them.
-    pub fn drawn<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-        let (result, state) = self.replayed(draws, f);
-        if let Some(state) = state {
-            *self.renderer().scene_state_mut() = state;
-        }
-        result
+    /// `f`'s list built and replayed in this system: models and textures made, nothing read from the scene.
+    pub fn drawn<T>(&mut self, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+        self.replayed(None, f)
     }
 
-    /// [`System::drawn`] that leaves the scene's states as they are: the next draw finds what this one found.
-    pub fn drawn_apart<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-        self.replayed(draws, f).0
+    /// `f`'s draws from the states `scene`, made and replayed in this system. The list changes its own copy of them.
+    pub fn drawn_in<T>(&mut self, scene: SceneState, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+        let reads = SceneReads::of(self.renderer(), scene);
+        self.replayed(Some(reads), f)
     }
 
-    /// `f`'s result and the states as its list left them, the list replayed.
-    fn replayed<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> (T, Option<SceneState>) {
-        let reads = draws.then(|| SceneReads::of(self.renderer()));
+    fn replayed<T>(&mut self, reads: Option<SceneReads>, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
         let mut list = DrawList::held(Resources::Live, reads, self);
         let result = f(&mut list);
-        (result, list.replay_held())
+        list.replay_held();
+        result
     }
 }
 
@@ -392,12 +391,10 @@ impl<'s> DrawList<'s> {
         DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
-    /// The list replayed in the borrow used for its reads and builds; the states as it left them, when it has any.
-    fn replay_held(mut self) -> Option<SceneState> {
+    /// The list replayed in the borrow used for its reads and builds.
+    fn replay_held(mut self) {
         let Some(Held(system)) = self.held.take() else { unreachable!("held list") };
-        let state = self.reads.take().map(|reads| reads.state);
         self.replay(system.into_inner());
-        state
     }
 }
 
@@ -611,9 +608,6 @@ impl DrawList<'_> {
         self.state().shading = source;
         self.note(|| format!("shading {}", source as u32));
     }
-    pub fn get_alpha_testing(&mut self) -> bool {
-        self.reads().state.alpha_testing
-    }
     pub fn set_alpha_testing(&mut self, on: bool) {
         self.state().alpha_testing = on;
         self.note(|| format!("alphatest {}", on as u32));
@@ -625,18 +619,6 @@ impl DrawList<'_> {
         self.state().culling = mode;
         self.note(|| format!("culling {}", mode as u32));
     }
-    pub fn get_fog_attributes(&mut self) -> EeGfxFogAttributes {
-        let f = self.reads().state.fog;
-        let [red, green, blue] = f.color;
-        EeGfxFogAttributes {
-            kind: f.kind,
-            color: EeGfxColor { red, green, blue },
-            start: f.start,
-            end: f.end,
-            scale: f.scale,
-        }
-    }
-
     /// One of the capture's lighting set-ups: its changes of the scene's states made on the list's answers too.
     pub fn lighting(&mut self, kind: EeGfxLighting) {
         let reads = self.reads.as_mut().expect("a light set outside a draw");
@@ -668,22 +650,6 @@ impl DrawList<'_> {
 
     // ---- the units' scene
 
-    /// The fog's attributes set back as one value (`SetFogType`, `SetFogColor`, `SetFogRange`, in that order).
-    pub fn set_fog_attributes(&mut self, fog: &EeGfxFogAttributes) {
-        let kind = fog.kind;
-        self.state().fog.kind = kind;
-        self.note(|| format!("fog type {kind}"));
-        self.set_fog_color(fog.color);
-        self.set_fog_range(fog.start, fog.end);
-    }
-    pub fn set_fog_color(&mut self, color: EeGfxColor) {
-        self.state().set_fog_color([color.red, color.green, color.blue]);
-        self.note(|| format!("fog color {} {} {}", color.red, color.green, color.blue));
-    }
-    pub fn set_fog_range(&mut self, start: f32, end: f32) {
-        self.state().set_fog_range(start, end);
-        self.note(|| format!("fog range {start} {end}"));
-    }
     /// A bar's rhombus in `rect` with these corner colours.
     pub fn bar(&mut self, rect: GeRectangle, colors: [EeGfxColor; 4]) {
         self.push(DrawItem::Bar { rect, colors });
@@ -734,16 +700,16 @@ impl DrawList<'_> {
     // ---- the camera
 
     pub fn camera(&mut self) -> GeTransformation {
-        self.reads().state.camera.transformation
+        self.reads().camera.transformation
     }
     pub fn camera_inverse(&mut self) -> GeTransformation {
         self.reads().camera_inverse
     }
     pub fn camera_yaw(&mut self) -> f32 {
-        self.reads().state.camera.yaw
+        self.reads().camera.yaw
     }
     pub fn camera_pitch(&mut self) -> f32 {
-        self.reads().state.camera.pitch
+        self.reads().camera.pitch
     }
     pub fn standing_plane(&mut self) -> EeGfxModel {
         self.reads().standing_plane

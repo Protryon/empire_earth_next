@@ -121,43 +121,36 @@ fn held<R>(f: impl FnOnce(&mut System) -> R) -> R {
 #[test]
 fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
     held(|system| {
-        let camera = crate::renderer::scene_state::SceneCamera { yaw: 0.5, pitch: -0.25, ..Default::default() };
-        let scene = system.renderer().scene_state_mut();
-        (scene.culling, scene.camera) = (CullMode::Ccw, camera);
-        let (culling, model, count, turned) = system.drawn(true, |l| {
+        system.renderer().scene_view_mut().camera = SceneCamera { yaw: 0.5, pitch: -0.25, ..Default::default() };
+        let scene = SceneState { culling: CullMode::Ccw, ..SceneState::default() };
+        let (culling, model, count, turned) = system.drawn_in(scene, |l| {
             let model = l.create_model(ModelCounts { polygons: 2, vertices: 4 }, "held", 1);
             l.set_alpha_ref(0.5);
-            l.set_fog(true);
             (l.get_culling(), model, l.vertex_count(model), (l.camera_yaw(), l.camera_pitch()))
         });
-        assert_eq!(culling, CullMode::Ccw, "the reads are the held renderer's scene state");
-        assert_eq!(turned, (0.5, -0.25), "and so is the camera");
+        assert_eq!(culling, CullMode::Ccw, "the reads are the pass's states");
+        assert_eq!(turned, (0.5, -0.25), "and the frame's camera");
         assert!(matches!(model, EeGfxModel::Built(_)));
         assert_eq!(count, 4);
-        let scene = system.renderer().scene_state_mut();
-        assert_eq!((scene.alpha_ref, scene.fog_on), (0.5, true), "replayed into the held renderer");
     });
 }
 
 #[test]
-fn replay_keeps_typed_states_and_their_device_values() {
+fn a_draw_takes_the_states_the_list_has_changed() {
     use crate::renderer::models::Blend;
 
-    held(|system| {
-        system.drawn(true, |list| {
-            list.set_culling(CullMode::Cw);
-            list.set_blending(BlendFactor::InvDestAlpha, BlendFactor::DestColor);
-            list.set_zbuffer(ZBufferMode::TestAndWrite);
-            list.set_zcompare(CompareFunction::LessEqual);
-            assert_eq!(list.get_culling(), CullMode::Cw);
-            assert_eq!(list.get_zcompare(), CompareFunction::LessEqual);
-        });
-        let state = system.renderer().scene_state().model_state();
-        assert_eq!(state.culling, CullMode::Cw);
-        assert_eq!(state.blend, Blend::Other(BlendFactor::InvDestAlpha, BlendFactor::DestColor));
-        assert_eq!(state.depth.test, Some(CompareFunction::LessEqual));
-        assert!(state.depth.write);
-    });
+    let mut list = LogRaster::default().list(true);
+    list.set_culling(CullMode::Cw);
+    list.set_blending(BlendFactor::InvDestAlpha, BlendFactor::DestColor);
+    list.set_zbuffer(ZBufferMode::TestAndWrite);
+    list.set_zcompare(CompareFunction::LessEqual);
+    assert_eq!((list.get_culling(), list.get_zcompare()), (CullMode::Cw, CompareFunction::LessEqual));
+    list.model_draw(EeGfxModel::NULL, 1.0);
+    let Some(DrawItem::Draw { state, .. }) = list.items().last() else { panic!("{:?}", list.items()) };
+    assert_eq!(state.culling, CullMode::Cw);
+    assert_eq!(state.blend, Blend::Other(BlendFactor::InvDestAlpha, BlendFactor::DestColor));
+    assert_eq!(state.depth.test, Some(CompareFunction::LessEqual));
+    assert!(state.depth.write);
 }
 
 /// One white pixel for a picture named "dot".
@@ -180,7 +173,7 @@ impl TextureSource for Dot {
 fn a_frame_s_textures_are_loaded_into_the_held_library() {
     let textures = Arc::new(TextureLibrary::new(Box::new(Dot)));
     Graphics::new(GameMedia { textures: textures.clone(), ..GameMedia::default() }).access(|system| {
-        let (dot, missing) = system.drawn(false, |list| {
+        let (dot, missing) = system.drawn(|list| {
             let load = EeGfxTextureLoad::default();
             (list.load_texture("dot", &load), list.load_texture("dash", &load))
         });
@@ -197,11 +190,12 @@ fn frame_media_is_read_from_the_held_renderer() {
     held(|system| {
         let (cloud, star) = ro_terrain::sky_textures(system);
         assert!(cloud.is_none() && star.is_none());
-        let quad = system.drawn(false, shadows::create_shadow_model);
+        let quad = system.drawn(shadows::create_shadow_model);
         assert!(matches!(quad, EeGfxModel::Built(_)));
-        assert_eq!(ro_media::model(shadows::shadow_model(system)), quad);
-        system.drawn(false, shadows::release_shadow_model);
-        assert_eq!(shadows::shadow_model(system), None);
+        let kept = |system: &mut System| system.renderer().raster_tables().media.shadow_model;
+        assert_eq!(ro_media::model(kept(system)), quad);
+        system.drawn(shadows::release_shadow_model);
+        assert_eq!(kept(system), None);
     });
 }
 

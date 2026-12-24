@@ -98,7 +98,7 @@ fn the_terrain_lights_need_a_visible_row() {
 #[test]
 fn the_water_clock_runs_with_a_visible_row_and_a_ripple() {
     let mut s =
-        SceneState { ripple: Ripple { time_rate: 2.0, water_height: 1.0, terrain_height: 3.0 }, ..Default::default() };
+        SceneView { ripple: Ripple { time_rate: 2.0, water_height: 1.0, terrain_height: 3.0 }, ..Default::default() };
     assert_eq!(s.transform_to_camera(0, 50.0, 0.5, false).1, 0.0, "no visible row");
     assert_eq!(s.transform_to_camera(4, 50.0, 0.5, false).1, 1.0);
     assert_eq!(s.transform_to_camera(4, 0.0, 0.5, true).1, 1.0, "water only, no water");
