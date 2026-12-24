@@ -9,6 +9,7 @@
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
@@ -18,11 +19,6 @@ use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::world::goal::GoalKind;
 use ee_data::known;
 
-/// `kActionReacquireGoal`, `kActionCalamityPreCast`, `kActionCastCalamity`, `kActionFaceEnemyUnit`
-const ACTION_REACQUIRE_GOAL: i64 = 5001;
-const ACTION_CALAMITY_PRE_CAST: i64 = 2030;
-const ACTION_CAST_CALAMITY: i64 = 2017;
-const ACTION_FACE_ENEMY_UNIT: i64 = 2012;
 /// the unit set whose classes add their weapon range to the calamity's (0x91); the calamity that uses the weapon
 /// range alone (0x17); the two calamities cast at the caster (0x77c, 0x1b6c)
 const SET_RANGE_PLUS_WEAPON: i64 = 0x91;
@@ -312,13 +308,17 @@ pub enum CastStep {
 }
 
 impl Cast {
-    pub(super) fn next_step(self, command: i64, class: impl FnOnce(i32) -> Option<CastClass>) -> Option<CastStep> {
+    pub(super) fn next_step(
+        self,
+        command: EEUnitActionID,
+        class: impl FnOnce(i32) -> Option<CastClass>,
+    ) -> Option<CastStep> {
         match command {
-            ACTION_CALAMITY_PRE_CAST => {
+            EEUnitActionID::kActionCalamityPreCast => {
                 Some(CastStep::Place { index: class(self.technology)?.volcano_unit?, at: [self.x, self.y] })
             }
-            ACTION_CAST_CALAMITY => Some(CastStep::Cast(self)),
-            ACTION_FACE_ENEMY_UNIT => Some(CastStep::Face),
+            EEUnitActionID::kActionCastCalamity => Some(CastStep::Cast(self)),
+            EEUnitActionID::kActionFaceEnemyUnit => Some(CastStep::Face),
             _ => None,
         }
     }
@@ -638,7 +638,7 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::StartAction, _) => return ACTION_REACQUIRE_GOAL,
+        (GoalAction::StartAction, _) => return EEUnitActionID::kActionReacquireGoal as i64,
         (GoalAction::SetOwner, unit) => set_owner(goal, unit, host, sim_world),
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
@@ -777,7 +777,7 @@ mod tests {
     struct World {
         log: Vec<String>,
         text: String,
-        command: i64,
+        command: EEUnitActionID,
         file: Vec<i64>,
         reads: Vec<i64>,
         /// the class handle the technology resolves to (0: none), its calamity, GetCalamity()
@@ -816,12 +816,12 @@ mod tests {
         fn unit_valid(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> bool {
             true
         }
-        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i64 {
+        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
             self.command
         }
         fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {}
-        fn start_action(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start {u:x} {a}"));
+        fn start_action(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start {u:x} {a:?}"));
         }
         fn unit_position(&mut self, u: UnitHandle, _sim_world: &crate::World) -> [f32; 3] {
             self.positions.get(&u).copied().unwrap_or_default()
@@ -1041,7 +1041,7 @@ mod tests {
         create(goal, Some(SOURCE), None, 30, 40, 0x43d, &mut w, sim_world);
         assert_eq!(w.log, ["ref 1100"]);
         w.log.clear();
-        w.command = ACTION_CALAMITY_PRE_CAST;
+        w.command = EEUnitActionID::kActionCalamityPreCast;
         step(goal, SOURCE, &mut w, sim_world);
         assert_eq!(w.log, ["class 1085", "place 19 1100 30 40"]);
         w.log.clear();
@@ -1049,7 +1049,7 @@ mod tests {
         step(goal, SOURCE, &mut w, sim_world);
         assert_eq!(w.log, ["class 1085"]);
         w.log.clear();
-        w.command = ACTION_CAST_CALAMITY;
+        w.command = EEUnitActionID::kActionCastCalamity;
         step(goal, SOURCE, &mut w, sim_world);
         assert_eq!(
             w.log,
@@ -1078,7 +1078,7 @@ mod tests {
         step(goal, SOURCE, &mut w, sim_world);
         assert_eq!(w.log, ["physics 1100 1", "animation 1100 b", "physics 1100 6", "drop path 1100", "class 1085"]);
         w.log.clear();
-        w.command = ACTION_FACE_ENEMY_UNIT;
+        w.command = EEUnitActionID::kActionFaceEnemyUnit;
         step(goal, SOURCE, &mut w, sim_world);
         assert_eq!(w.log, ["physics 1100 1", "animation 1100 d", "drop path 1100"]);
         destroy(goal, &mut w, sim_world);

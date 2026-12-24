@@ -8,9 +8,9 @@ pub use super::cu_misc::remove_cloak_effect;
 use crate::astar::cm_query::PathRegion;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
 
 const TERRAIN_SPACE: i64 = 12;
-const ACTION_UNIT_ROTTING: i64 = 6002;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
@@ -64,7 +64,7 @@ impl Appearance {
         if translucent && !(state.cloakable && state.cloaked) {
             return state;
         }
-        if i64::from(u.command_type()) == ACTION_UNIT_ROTTING {
+        if u.command_type() == EEUnitActionID::kActionUnitRotting {
             let time = u.unit_fields().unit_class.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.rotting_time);
             state.rot = Some(if time == 0 {
                 0.0

@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -25,7 +26,7 @@ struct Unit {
     class: Box<EeUnitsUnitClassFields>,
     player: u64,
     location: [f32; 3],
-    command: i32,
+    command: EEUnitActionID,
     goal: i32,
 }
 
@@ -89,7 +90,7 @@ impl World {
             class: Box::new(class),
             player,
             location: [x as f32 + 0.5, y as f32 + 0.5, 0.0],
-            command: UU_ACTION_IDLE,
+            command: EEUnitActionID::kActionIdle,
             goal: -1,
         });
         let obj = UnitHandle::from_u64(id * 0x100).unwrap();
@@ -780,7 +781,7 @@ fn the_units_on_a_site_step_aside_unless_busy_or_hostile() {
     let class_unit = w.add(0, 0, 0x60, 1, |c| c.tile_size = 2);
     let idle = w.add(3, 3, 1, 1, |_| {});
     let busy = w.add(4, 3, 1, 1, |_| {});
-    w.units[h_of(busy)].command = 1;
+    w.units[h_of(busy)].command = EEUnitActionID::kActionPrepareToMove;
     let enemy = w.add(3, 4, 1, 2, |_| {});
     let flier = w.add(4, 4, 1, 1, |c| c.can_fly = true);
     w.units[h_of(flier)].location[2] = 3.0;
@@ -805,7 +806,7 @@ fn movement_resumes_with_live_commands_but_the_original_tile_roster() {
     let waiting = w.add(3, 3, 1, 1, |_| {});
     let mut site = SiteClearance::new(&mut w, None, (class_of(class), Some(PlayerHandle::fixture(1)), [4, 4]), false);
     assert_eq!(site.next_move(&mut w).unwrap().complex, Some(first));
-    w.units[h_of(waiting)].command = 1;
+    w.units[h_of(waiting)].command = EEUnitActionID::kActionPrepareToMove;
     w.add(3, 3, 1, 1, |_| {});
     let later = w.add(3, 4, 1, 1, |_| {});
     assert_eq!(site.next_move(&mut w).unwrap().complex, Some(later));

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
@@ -15,7 +16,7 @@ struct Mock {
     site_edits: usize,
     notifications: BTreeMap<u64, u64>,
     site_reads: std::cell::Cell<usize>,
-    actions: Vec<(u64, i64)>,
+    actions: Vec<(u64, EEUnitActionID)>,
     changed: Vec<(u64, u64)>,
     assigned: Vec<(u64, u64, Option<Option<PlayerHandle>>)>,
     attack_goal: Option<GoalId>,
@@ -269,7 +270,7 @@ impl UbHost for Mock {
             hp: self.health(unit).current,
         }
     }
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, _sim_world: &mut crate::World) {
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, _sim_world: &mut crate::World) {
         self.actions.push((UnitHandle::opt_u64(unit), action));
     }
     fn action_changed(
@@ -280,7 +281,7 @@ impl UbHost for Mock {
     ) {
         self.changed.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)));
     }
-    fn restart_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
+    fn restart_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
         self.start_action(unit, action, sim_world);
         let class = self.unit_class(unit);
         self.action_changed(class.handle, unit, sim_world);
@@ -961,7 +962,7 @@ fn a_linked_target_hands_the_attack_to_its_next_live_piece() {
     find_new_target_near_old(&mut h, UnitHandle::from_u64(UNIT), Some(UnitHandle::fixture(60)), sim_world);
     assert_eq!(h.ignored, [(UNIT, 60)]);
     assert_eq!(h.replacements, [(GoalId::tagged(70), [60, 61])]);
-    assert_eq!(h.actions, [(UNIT, ACTION_CHECK_RANGE)]);
+    assert_eq!(h.actions, [(UNIT, EEUnitActionID::kActionCheckRange)]);
     assert_eq!(h.reset, [UNIT]);
     assert!(h.searches.is_empty());
 }
@@ -1398,7 +1399,10 @@ fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
     h.vitals.get_mut(&60).unwrap().current = 8;
     work_farm(&mut h, 60, UNIT as u32, sim_world);
     assert_eq!(h.assigned, [(UNIT, 60, Some(Some(PLAYER))), (UNIT, 60, None)]);
-    assert_eq!(h.actions, [(UNIT, ACTION_MOVE_TO_REPAIR_SITE), (UNIT, ACTION_MOVE_TO_RESOURCE)]);
+    assert_eq!(
+        h.actions,
+        [(UNIT, EEUnitActionID::kActionMoveToRepairSite), (UNIT, EEUnitActionID::kActionMoveToResource)]
+    );
     assert_eq!(h.site_reads.get(), 2);
     assert_eq!(h.changed.len(), 2);
 }

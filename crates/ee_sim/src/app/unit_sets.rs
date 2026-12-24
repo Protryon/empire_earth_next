@@ -232,7 +232,7 @@ fn class_count_in(_w: &crate::World) -> u32 {
 }
 
 /// The size of a dbunitset record.
-pub fn ee_unit_sets_record_size() -> usize {
+pub fn unit_sets_record_size() -> usize {
     std::mem::size_of::<DbUnitSet>()
 }
 
@@ -584,7 +584,7 @@ mod tests {
         assert_eq!(unit_types_in(&w, 1).len(), 0);
         assert_eq!(unit_types_in(&w, 7).len(), 0);
         assert!(!contains_in(&w, 1, 12), "an unused slot holds nothing");
-        assert_eq!(ee_unit_sets_record_size(), 184);
+        assert_eq!(unit_sets_record_size(), 184);
         replace_records(&[]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 0);
     }

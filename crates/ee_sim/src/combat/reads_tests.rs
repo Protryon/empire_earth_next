@@ -462,11 +462,15 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.combat_records.put_unit(EeCombatStoredUnit {
         object: Some(first),
-        command: EEUnitActionID::kActionClosed as u32,
+        command: crate::unit_ids::EEUnitActionID::kActionClosed,
         ..Default::default()
     });
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
-    world.combat_records.put_unit(EeCombatStoredUnit { object: Some(first), command: 0, ..Default::default() });
+    world.combat_records.put_unit(EeCombatStoredUnit {
+        object: Some(first),
+        command: crate::unit_ids::EEUnitActionID::kActionInvalid,
+        ..Default::default()
+    });
     assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.units_mut().get_mut(next).unwrap().complex.next_part = None;
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
@@ -708,7 +712,7 @@ fn plain_reads_come_from_the_unit_store() {
         land_building: 1,
         unit_type: Some(0x2dc),
         category: Some(EEUnitCategory::kUnitCategoryGate),
-        command: 15001,
+        command: crate::unit_ids::EEUnitActionID::kActionClosed,
         built: 1,
         ..Default::default()
     });
@@ -729,7 +733,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(u32::from(h.land_building(Some(UnitHandle::fixture(61)))), 1);
         assert_eq!(h.unit_type(Some(UnitHandle::fixture(61))), 0x2dc);
         assert_eq!(h.category(Some(UnitHandle::fixture(61))), Some(EEUnitCategory::kUnitCategoryGate));
-        assert_eq!(h.command_type(Some(UnitHandle::fixture(61))), 15001);
+        assert_eq!(h.command_type(Some(UnitHandle::fixture(61))), crate::unit_ids::EEUnitActionID::kActionClosed);
         assert_eq!(u32::from(h.built(Some(UnitHandle::fixture(61)))), 1);
         assert_eq!(
             h.unit_player(Some(UnitHandle::fixture(61)), sim_world),

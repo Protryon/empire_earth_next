@@ -1,12 +1,13 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::VecDeque;
 #[derive(Default)]
 struct Mock {
     turns: Vec<(u64, i32, i32)>,
     links: Vec<(u64, u64)>,
-    actions: Vec<(u64, u32)>,
+    actions: Vec<(u64, EEUnitActionID)>,
     health: Option<(u64, f32)>,
     replaced: Vec<(u64, i64, u64)>,
     parts: [u64; 5],
@@ -131,7 +132,7 @@ impl GateHost for Mock {
     fn link_parts(&mut self, a: Option<UnitHandle>, b: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.links.push((UnitHandle::opt_u64(a), UnitHandle::opt_u64(b)))
     }
-    fn start(&mut self, p: Option<UnitHandle>, a: u32, _sim_world: &mut crate::World) {
+    fn start(&mut self, p: Option<UnitHandle>, a: EEUnitActionID, _sim_world: &mut crate::World) {
         self.actions.push((UnitHandle::opt_u64(p), a))
     }
     fn replacement(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> (Option<UnitClassHandle>, i32) {
@@ -152,7 +153,7 @@ impl GateHost for Mock {
         (old != 0 && UnitHandle::from_u64(old) != gate.unit).then_some((UnitHandle::from_u64(old), 1))
     }
     fn start_door(&mut self, piece: Option<UnitHandle>, _: Option<UnitHandle>, sim_world: &mut crate::World) {
-        self.start(piece, 15002, sim_world)
+        self.start(piece, EEUnitActionID::kActionOpening, sim_world)
     }
     fn tile(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> [i32; 2] {
         self.at
@@ -255,7 +256,13 @@ fn a_gate_is_built_from_the_five_walls() {
     assert_eq!(h.links, [(24, 20), (20, 23), (23, 21), (21, 22)]);
     assert_eq!(
         h.actions,
-        [(24, ACTION_IDLE), (20, ACTION_IDLE), (23, ACTION_CLOSED), (21, ACTION_CLOSED), (22, ACTION_CLOSED)]
+        [
+            (24, EEUnitActionID::kActionIdle),
+            (20, EEUnitActionID::kActionIdle),
+            (23, EEUnitActionID::kActionClosed),
+            (21, EEUnitActionID::kActionClosed),
+            (22, EEUnitActionID::kActionClosed)
+        ]
     );
     assert_eq!(h.health, Some((22, 0.5)));
     assert_eq!(h.posts, [(24, 20.), (20, 20.)]);
@@ -287,7 +294,15 @@ fn a_replaced_gate_piece_takes_its_four_pieces_along() {
     );
     assert_eq!(h.queried, [0, 1, 3, 4]);
     assert_eq!(h.links, [(34, 30), (30, 33), (33, 31), (31, 32)]);
-    assert_eq!(h.actions, [(34, ACTION_IDLE), (30, ACTION_IDLE), (33, 15002), (31, 15002)]);
+    assert_eq!(
+        h.actions,
+        [
+            (34, EEUnitActionID::kActionIdle),
+            (30, EEUnitActionID::kActionIdle),
+            (33, EEUnitActionID::kActionOpening),
+            (31, EEUnitActionID::kActionOpening)
+        ]
+    );
 }
 #[test]
 fn a_missing_gate_piece_is_skipped() {
@@ -302,7 +317,10 @@ fn a_missing_gate_piece_is_skipped() {
     );
     assert_eq!(h.replaced, [(10, 1, 6), (11, 1, 6), (14, 1, 6)]);
     assert_eq!(h.links, [(34, 30), (31, 32)]);
-    assert_eq!(h.actions, [(34, ACTION_IDLE), (30, ACTION_IDLE), (31, 15002)]);
+    assert_eq!(
+        h.actions,
+        [(34, EEUnitActionID::kActionIdle), (30, EEUnitActionID::kActionIdle), (31, EEUnitActionID::kActionOpening)]
+    );
 }
 #[test]
 fn a_broken_chain_does_not_take_the_gate_or_a_piece_twice() {

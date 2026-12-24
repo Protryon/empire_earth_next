@@ -13,15 +13,13 @@
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
-
-/// `kActionFindUnexploredArea` (ee/EEUnitAction.h)
-pub const EE_ACTION_FIND_UNEXPLORED_AREA: i32 = 11002;
 
 /// `EEActiveGroup::IsInFormationSlot` over a record.
 pub fn in_formation_slot(unit: &EeUnitRecord, slot: i64) -> bool {
@@ -64,18 +62,13 @@ pub fn explore(host: &mut impl Host, player: Option<PlayerHandle>, selection: Gr
             group,
             GroupGoal::Create(EeGoalSpec::Explore { b1c: false }),
             false,
-            EE_ACTION_FIND_UNEXPLORED_AREA,
+            EEUnitActionID::kActionFindUnexploredArea,
             GroupStart::Replace,
             sim_world,
         );
         host.acknowledge_group(player, group, sim_world);
     }
 }
-
-/// `kActionAttackLocation` (ee/EEUnitAction.h)
-pub const EE_ACTION_ATTACK_LOCATION: i32 = 2002;
-/// `kActionMoveToNextPatrolPoint`
-pub const EE_ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 
 /// The dry command recorder compares the store's filter with live unit fields.
 /// It always keeps the store's answer, in selection order, including duplicates.
@@ -259,7 +252,7 @@ pub fn attack_ground(
             group,
             GroupGoal::Create(spec),
             false,
-            EE_ACTION_ATTACK_LOCATION,
+            EEUnitActionID::kActionAttackLocation,
             GroupStart::Replace,
             sim_world,
         );
@@ -309,7 +302,7 @@ pub fn patrol(
             group,
             GroupGoal::Prepared(goal),
             false,
-            EE_ACTION_MOVE_TO_NEXT_PATROL_POINT,
+            EEUnitActionID::kActionMoveToNextPatrolPoint,
             GroupStart::Replace,
             sim_world,
         );
@@ -317,9 +310,6 @@ pub fn patrol(
         host.acknowledge_group(player, group, sim_world);
     }
 }
-
-/// `kActionGatherResource` (ee/EEUnitAction.h)
-pub const EE_ACTION_GATHER_RESOURCE: i32 = 4004;
 
 /// `gWorld.GetUnit(id)` over the store: the unit when its record is in the list of the player whose index is the
 /// id's top byte (`RTSWorld::GetUnit` -> `RTSPlayer::GetUnit`).
@@ -355,7 +345,14 @@ pub fn gather(
         return;
     }
     let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
-    host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_GATHER_RESOURCE, GroupStart::Replace, sim_world);
+    host.group_order(
+        group,
+        GroupGoal::Create(spec),
+        queued,
+        EEUnitActionID::kActionGatherResource,
+        GroupStart::Replace,
+        sim_world,
+    );
     host.send_group_command(group, target_id, player, CommandMarker::Target, 0, sim_world);
     host.acknowledge_group(player, group, sim_world);
 }
@@ -470,17 +467,13 @@ pub fn add_patrol_point(
             group,
             GroupGoal::Prepared(goal),
             false,
-            EE_ACTION_MOVE_TO_NEXT_PATROL_POINT,
+            EEUnitActionID::kActionMoveToNextPatrolPoint,
             GroupStart::Replace,
             sim_world,
         );
         host.acknowledge_group(player, group, sim_world);
     }
 }
-
-/// `kActionAttackEnemyUnit`, `kActionHealUnit` (ee/EEUnitAction.h)
-pub const EE_ACTION_ATTACK_ENEMY_UNIT: i32 = 2001;
-pub const EE_ACTION_HEAL_UNIT: i32 = 16001;
 
 /// `EEMAttackUnit::Execute`: with a selection and a living target (`gWorld.GetUnit`, hit points above 0), for each
 /// formation slot 1..5 a new active group filled from the selection (sorted, sort 1) takes the queued flag; one that
@@ -516,7 +509,7 @@ pub fn attack_unit(
             group,
             GroupGoal::Attack { selection, target: target_id, convert },
             queued,
-            EE_ACTION_ATTACK_ENEMY_UNIT,
+            EEUnitActionID::kActionAttackEnemyUnit,
             GroupStart::Replace,
             sim_world,
         );
@@ -550,13 +543,17 @@ pub fn heal_unit(
             continue;
         };
         let spec = EeGoalSpec::Heal { target: complex, b1c: true };
-        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_HEAL_UNIT, GroupStart::Replace, sim_world);
+        host.group_order(
+            group,
+            GroupGoal::Create(spec),
+            false,
+            EEUnitActionID::kActionHealUnit,
+            GroupStart::Replace,
+            sim_world,
+        );
         host.acknowledge_group(player, group, sim_world);
     }
 }
-
-/// `kActionPrepareToMove` (ee/EEUnitAction.h)
-pub const EE_ACTION_PREPARE_TO_MOVE: i32 = 8000;
 
 /// EEMPathTo's options
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -603,7 +600,7 @@ pub fn path_to(
             group,
             GroupGoal::Prepared(goal),
             o.queued,
-            EE_ACTION_PREPARE_TO_MOVE,
+            EEUnitActionID::kActionPrepareToMove,
             GroupStart::ResetPaths,
             sim_world,
         );
@@ -612,9 +609,6 @@ pub fn path_to(
     }
     Some((x, y))
 }
-
-/// `kActionDropoffResource` (ee/EEUnitAction.h)
-pub const EE_ACTION_DROPOFF_RESOURCE: i32 = 4011;
 
 /// `EEMDropoffResource::Execute`: with a selection and a drop-off that is a complex unit
 /// (`EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`), one active group of the whole selection (slot 0, unsorted) goes
@@ -645,7 +639,14 @@ pub fn dropoff_resource(
         return;
     }
     let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: dropoff_id, b1c: true };
-    host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_DROPOFF_RESOURCE, GroupStart::Replace, sim_world);
+    host.group_order(
+        group,
+        GroupGoal::Create(spec),
+        false,
+        EEUnitActionID::kActionDropoffResource,
+        GroupStart::Replace,
+        sim_world,
+    );
     host.acknowledge_group(player, group, sim_world);
 }
 
@@ -695,9 +696,6 @@ pub fn build_wall(
     }
 }
 
-/// `kActionUnloadTransport` (ee/EEUnitAction.h)
-pub const EE_ACTION_UNLOAD_TRANSPORT: i32 = 12001;
-
 /// `EEMUnloadTransport::Execute`: with a selection, for each formation slot 1..5 a new active group filled from it
 /// (sort 1); one that took units goes to the player's pending groups and spreads for the unload at the tile (x, y);
 /// with units left, an unload goal is made for its first unit (`new EEUGUnloadTransport(first's complex unit, x, y,
@@ -740,7 +738,7 @@ pub fn unload_transport(
                     group,
                     GroupGoal::Prepared(Some(goal)),
                     false,
-                    EE_ACTION_UNLOAD_TRANSPORT,
+                    EEUnitActionID::kActionUnloadTransport,
                     GroupStart::Replace,
                     sim_world,
                 );
@@ -757,7 +755,7 @@ pub fn unload_transport(
             group,
             GroupGoal::Create(spec),
             false,
-            EE_ACTION_PREPARE_TO_MOVE,
+            EEUnitActionID::kActionPrepareToMove,
             GroupStart::Replace,
             sim_world,
         );
@@ -949,7 +947,7 @@ mod tests {
                 Call::ClearGoal(group),
                 Call::GoalNew(1, 0),
                 Call::SetGoal(group, 10, false),
-                Call::SetAction(group, EE_ACTION_FIND_UNEXPLORED_AREA),
+                Call::SetAction(group, EEUnitActionID::kActionFindUnexploredArea),
                 Call::Plan(group),
                 Call::Random(0, 1),
                 Call::Acknowledge(player, group, 1),
@@ -1027,7 +1025,7 @@ mod tests {
                         0,
                     ),
                     Call::SetGoal(group, 3, false),
-                    Call::SetAction(group, EE_ACTION_ATTACK_LOCATION),
+                    Call::SetAction(group, EEUnitActionID::kActionAttackLocation),
                     Call::Plan(group),
                     Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Attack, 0),
                     Call::AcknowledgeUnit(player, 0x0100_0003),
@@ -1102,7 +1100,7 @@ mod tests {
                 Call::Spec(7, target, EE_UNIT_ID_NONE, [0; 3], 1, 0x7700),
                 Call::ClearGoal(group),
                 Call::SetGoal(group, 9, false),
-                Call::SetAction(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT),
+                Call::SetAction(group, EEUnitActionID::kActionMoveToNextPatrolPoint),
                 Call::Plan(group),
                 Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Target, 0),
                 Call::Random(0, 1),
@@ -1205,7 +1203,7 @@ mod tests {
                     Call::GoalNew(4, 1),
                     Call::Spec(4, target, EE_UNIT_ID_NONE, [0; 3], 1, 0),
                     Call::SetGoal(group, 6, queued),
-                    Call::SetAction(group, EE_ACTION_GATHER_RESOURCE),
+                    Call::SetAction(group, EEUnitActionID::kActionGatherResource),
                     Call::Plan(group),
                     Call::Send(group, target, player, CommandMarker::Target, 0),
                     Call::Random(0, 1),
@@ -1312,7 +1310,7 @@ mod tests {
                         Call::GoalAddPoint(9, x, y, player),
                         Call::ClearGoal(group),
                         Call::SetGoal(group, 9, false),
-                        Call::SetAction(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT),
+                        Call::SetAction(group, EEUnitActionID::kActionMoveToNextPatrolPoint),
                         Call::Plan(group),
                     ]);
                     if slot == 2 {
@@ -1407,7 +1405,7 @@ mod tests {
                         Call::GoalNew(3, 1),
                         Call::Spec(3, 0x0100_0003, target, [0; 3], 1, 0),
                         Call::SetGoal(group, 2, queued),
-                        Call::SetAction(group, EE_ACTION_ATTACK_ENEMY_UNIT),
+                        Call::SetAction(group, EEUnitActionID::kActionAttackEnemyUnit),
                         Call::Plan(group),
                         Call::Send(group, target, player, CommandMarker::Attack, 0),
                         Call::AcknowledgeUnit(player, 0x0100_0003),
@@ -1467,7 +1465,7 @@ mod tests {
                 Call::GoalNew(5, 1),
                 Call::Spec(5, 0x0100_0008, EE_UNIT_ID_NONE, [0; 3], 1, 0),
                 Call::SetGoal(group, 15, false),
-                Call::SetAction(group, EE_ACTION_HEAL_UNIT),
+                Call::SetAction(group, EEUnitActionID::kActionHealUnit),
                 Call::Plan(group),
                 Call::Random(0, 1),
                 Call::Acknowledge(player, group, 1),
@@ -1525,7 +1523,7 @@ mod tests {
                 Call::ResetPaths(group),
                 Call::ClearGoal(group),
                 Call::SetGoal(group, 1, true),
-                Call::SetAction(group, EE_ACTION_PREPARE_TO_MOVE),
+                Call::SetAction(group, EEUnitActionID::kActionPrepareToMove),
                 Call::Plan(group),
             ]);
             if slot == 2 {
@@ -1567,7 +1565,7 @@ mod tests {
                 Call::GoalNew(4, 1),
                 Call::Spec(4, EE_UNIT_ID_NONE, dropoff, [0; 3], 1, 0),
                 Call::SetGoal(group, 6, false),
-                Call::SetAction(group, EE_ACTION_DROPOFF_RESOURCE),
+                Call::SetAction(group, EEUnitActionID::kActionDropoffResource),
                 Call::Plan(group),
                 Call::Random(0, 1),
                 Call::Acknowledge(player, group, 1),
@@ -1722,7 +1720,7 @@ mod tests {
                     expected.extend([
                         Call::ClearGoal(group),
                         Call::SetGoal(group, 8, false),
-                        Call::SetAction(group, EE_ACTION_UNLOAD_TRANSPORT),
+                        Call::SetAction(group, EEUnitActionID::kActionUnloadTransport),
                         Call::Plan(group),
                         Call::AcknowledgeUnit(player, unit),
                     ]);
@@ -1737,7 +1735,7 @@ mod tests {
                     Call::GoalNew(10, 0),
                     Call::Spec(10, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, xy, 0, 0),
                     Call::SetGoal(group, 1, false),
-                    Call::SetAction(group, EE_ACTION_PREPARE_TO_MOVE),
+                    Call::SetAction(group, EEUnitActionID::kActionPrepareToMove),
                     Call::Plan(group),
                     Call::Send(group, EE_UNIT_ID_NONE, player, CommandMarker::Move, 0),
                     Call::AcknowledgeUnit(player, unit),

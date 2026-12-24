@@ -153,7 +153,7 @@ pub fn own_units_swapped(
 ) {
     #[cfg(not(test))]
     {
-        crate::units::player_body::game::ee_units_player_units_swapped(owner, p, swaps, sim_world);
+        crate::units::player_body::game::player_units_swapped(owner, p, swaps, sim_world);
     }
     #[cfg(test)]
     let _ = (owner, p, swaps);

@@ -2,6 +2,7 @@
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -1585,7 +1586,7 @@ fn the_first_search_for_a_dock_collects_the_shore_tiles() {
 fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break() {
     use ee_sim::{
         ids::ClassId,
-        units::{cls_carrier_host::ee_units_cr_circle_side, kinds::EE_OBJECT_COMPLEX_UNIT},
+        units::{cls_carrier_host::airplane_circle_side, kinds::EE_OBJECT_COMPLEX_UNIT},
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
     let mut world = World::new();
@@ -1631,7 +1632,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
             plane.complex.current_physics_order = 99;
         });
-        store.update(|sim_world| ee_units_cr_circle_side(&store, Some(handle), sim_world));
+        store.update(|sim_world| airplane_circle_side(&store, Some(handle), sim_world));
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.current_physics_order);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);
@@ -3880,7 +3881,7 @@ fn prepare_walker(world: &mut World, worker: UnitHandle) {
     let mut script = Box::new(script::Script::default());
     let mut action = |name: &[u8], trigger: &[u8], yes: &[u8], no: &[u8]| {
         let command = script::action_id(name);
-        let mut action = script::Action::new(command as u32);
+        let mut action = script::Action::new(command);
         action.push_trigger(script::Trigger {
             conditions: vec![script::trigger_id(trigger)],
             any_of: true,
@@ -3955,7 +3956,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         location: [[f32; 4]; 4],
         speed: f32,
         requests: i32,
-        action: Option<u32>,
+        action: Option<EEUnitActionID>,
         trigger: u32,
         waypoints: Vec<[f32; 3]>,
         goals: usize,
@@ -4026,7 +4027,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let Walk { tile, speed, action, waypoints, goals, .. } = observe(&resumed, copy, &second);
     assert_eq!(tile, TilePoint { x: 5, y: 9 });
     assert_eq!(speed, 0.);
-    assert_eq!(action, Some(script::action_id(b"Idle") as u32));
+    assert_eq!(action, Some(script::action_id(b"Idle")));
     assert!(waypoints.is_empty() && goals == 0);
     retire(&live, player);
     retire(&resumed, other);
@@ -4062,7 +4063,7 @@ fn installed_citizen_walks_after_a_scripted_move() {
             if changes.last() != Some(&command) {
                 changes.push(command);
             }
-            if command == script::action_id(b"Idle") as u32 {
+            if command == script::action_id(b"Idle") {
                 idle.get_or_insert(now);
                 // At this tick rate the idle script is evaluated again
                 // before its deadline and schedules its next 350 ms window.
@@ -4075,7 +4076,7 @@ fn installed_citizen_walks_after_a_scripted_move() {
         let expected = ["PrepareToMove", "Advance", "GetNextMoveWaypoint", "Advance", "GetNextMoveWaypoint", "Idle"];
         assert_eq!(
             changes,
-            expected.map(|name| script::action_id(name.as_bytes()) as u32),
+            expected.map(|name| script::action_id(name.as_bytes())),
             "position {:?}, velocity {}, path {:?}",
             unit.physical_model.location.m,
             unit.complex.velocity,
@@ -4333,7 +4334,7 @@ fn install_worker_action_after(world: &mut World, conditions: &[&[u8]], action: 
     };
     let mut script = Box::new(script::Script::default());
     let start = script::action_id(b"PrepareToMove");
-    let mut approach = script::Action::new(start as u32);
+    let mut approach = script::Action::new(start);
     approach.push_trigger(script::Trigger {
         conditions: conditions.iter().map(|name| script::trigger_id(name)).collect(),
         all_of: true,
@@ -4382,7 +4383,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         install_worker_action(world, b"ContainerInRange", b"LoadIntoContainer");
         let start = script::action_id(b"PrepareToMove");
         let mut script = Box::new(script::Script::default());
-        let mut approach = script::Action::new(start as u32);
+        let mut approach = script::Action::new(start);
         approach.push_trigger(script::Trigger {
             conditions: vec![script::trigger_id(b"GoalIsUnloadTransport"), script::trigger_id(b"ContainerInRange")],
             all_of: true,
@@ -4533,7 +4534,7 @@ fn cast_on_a_unit(ready: impl Fn(&mut World, PlayerHandle, UnitHandle)) -> (bool
         world.set_standalone_rate(10, 1.);
     });
     let mut replies = ReplyReplay::default();
-    let waits = script::action_id(b"PrepareToMove") as u32;
+    let waits = script::action_id(b"PrepareToMove");
     let ordered = (1..=20).find(|&tick| {
         play(&store, tick, &mut replies);
         store.inspect(|world| {

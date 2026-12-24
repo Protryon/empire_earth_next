@@ -61,10 +61,6 @@ pub(crate) struct ScreenCapture {
     pub(crate) interface: bool,
 }
 
-fn ortho_rectangle() -> GeRectangle {
-    super::rast::game_viewport().orthographic_rectangle
-}
-
 /// One camera move in its own edit of the World: `change`, SetChanged, Update(0).
 fn move_camera(
     owner: &WorldCell,
@@ -134,7 +130,7 @@ pub(crate) fn render_to(
     let own_view = capture.width != -1 || !capture.interface;
     let gate = if own_view { Some(WorldScope::try_write_guard().ok_or(Busy)?) } else { None };
     let the_zoom = targets.zoom();
-    let saved_orthographic_view = super::orthographic();
+    let saved_orthographic_view = targets.orthographic();
     let mut row: i32 = 0;
     let mut column: i32 = 0;
     let counted_own_frames = targets.counts_own_frames();
@@ -143,7 +139,7 @@ pub(crate) fn render_to(
     let picture = if capture.width == -1 {
         // The game's view is the part between the interface's bars. Without the interface it fills the window: the
         // picture would show the last frame's bars outside it.
-        let view = super::rast::game_viewport().view_rectangle;
+        let view = targets.viewport().view_rectangle;
         if !capture.interface {
             super::viewport_set_view_rect(targets, &whole_window());
             targets.set_scene_current(false);
@@ -156,8 +152,8 @@ pub(crate) fn render_to(
         picture
     } else {
         let saved_location = owner.command(|sim_world| CameraIoHost::new(sim_world, owner, targets).location());
-        let saved_view = super::rast::game_viewport().view_rectangle;
-        let saved_orthographic = ortho_rectangle();
+        let saved_view = targets.viewport().view_rectangle;
+        let saved_orthographic = targets.viewport().orthographic_rectangle;
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
         if !targets.free() {
@@ -172,8 +168,7 @@ pub(crate) fn render_to(
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
             super::viewport_set_view_rect(targets, &source);
         }
-        super::global_objects::with_settings_mut(|p| p.b5d6 = true);
-        super::rast::publish_projection(targets, &super::rast::game_viewport());
+        targets.set_orthographic(true);
         move_camera(owner, session, |camera, sim_world| camera.set_zoom(1.0, sim_world));
         let mut transformation = world_transformation(owner);
         let orientation = transformation.orientation();
@@ -186,7 +181,7 @@ pub(crate) fn render_to(
         if aspect > RT_ONE {
             capture.width = (capture.width as f64 / (aspect * cos)) as i32;
         }
-        let view = ortho_rectangle();
+        let view = targets.viewport().orthographic_rectangle;
         let mut view_width = width_of(&view) as f64;
         let mut view_height = height_of(&view) as f64;
         let the_map_height = map_height as f64;
@@ -202,7 +197,7 @@ pub(crate) fn render_to(
                 targets.zoom() - 0.1f32
             };
             move_camera(owner, session, |camera, sim_world| camera.set_zoom(zoom, sim_world));
-            let view = ortho_rectangle();
+            let view = targets.viewport().orthographic_rectangle;
             view_width = width_of(&view) as f64;
             view_height = height_of(&view) as f64;
             tile_width = ratio * view_width * RT_TILE_FACTOR;
@@ -240,7 +235,7 @@ pub(crate) fn render_to(
         let mut row_step = Ge3DPoint {
             x: (view_width * RT_HALF) as f32,
             y: 0.0,
-            z: (super::rast::game_viewport().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
+            z: (targets.viewport().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
         };
         location = transformation.apply_point(row_step);
         let mut line = world_line(owner);
@@ -300,10 +295,9 @@ pub(crate) fn render_to(
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
             camera_to(owner, session, location);
-            row_step.z = (super::rast::game_viewport().y_clipping_plane as f64
-                * (row as f64 + RT_HALF)
-                * view_height
-                * RT_MINUS_ONE) as f32;
+            row_step.z =
+                (targets.viewport().y_clipping_plane as f64 * (row as f64 + RT_HALF) * view_height * RT_MINUS_ONE)
+                    as f32;
             transformation = world_transformation(owner);
             location = transformation.apply_point(row_step);
             line = world_line(owner);
@@ -317,8 +311,7 @@ pub(crate) fn render_to(
 
         super::viewport_set_view_rect(targets, &saved_view);
         super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
-        super::global_objects::with_settings_mut(|p| p.b5d6 = saved_orthographic_view);
-        super::rast::publish_projection(targets, &super::rast::game_viewport());
+        targets.set_orthographic(saved_orthographic_view);
         move_camera(owner, session, |camera, sim_world| {
             camera.set_zoom(the_zoom, sim_world);
             camera.set_location(saved_location, false, true, sim_world);
@@ -376,7 +369,7 @@ mod tests {
     fn a_capture_is_put_off_while_another_thread_has_the_world() {
         let _capturing = capturing();
         let owner = WorldCell::isolated();
-        let view = || super::super::rast::game_viewport().view_rectangle;
+        let view = || owner.camera.viewport().view_rectangle;
         let before = view();
         // its one frame was not drawn
         let shown = ScreenCapture { width: -1, interface: true };
@@ -426,7 +419,7 @@ mod tests {
     fn only_a_capture_without_the_interface_is_drawn_over_the_whole_window() {
         let _capturing = capturing();
         let owner = WorldCell::isolated();
-        let view = || super::super::rast::game_viewport().view_rectangle;
+        let view = || owner.camera.viewport().view_rectangle;
         let before = view();
         let game = GeRectangle { bottom: 694.0, left: 0.0, right: 1024.0, top: 22.0 };
         super::super::viewport_set_view_rect(&owner.camera, &game);

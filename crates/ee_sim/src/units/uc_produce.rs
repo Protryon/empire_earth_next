@@ -4,6 +4,7 @@
 //! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
@@ -252,7 +253,7 @@ impl ProductionRoute {
 
 #[derive(Debug, PartialEq)]
 pub enum Inheritance {
-    Finished(Option<u32>),
+    Finished(Option<EEUnitActionID>),
     Build(Option<UnitHandle>),
     Board(Option<GoalId>),
     Approach([f32; 3]),
@@ -576,7 +577,7 @@ pub fn produce_unit<H: Production + ?Sized>(
     } else if matches!(route, ProductionRoute::Place { .. }) {
         if let Some(goal) = default_fishing_order(sim_world, created) {
             h.queue_goal(created, Some(goal), sim_world);
-            h.start_unit_action(created, super::gather::ACTION_FIND_NEW_RESOURCE as u32, sim_world);
+            h.start_unit_action(created, EEUnitActionID::kActionFindNewResource, sim_world);
             h.unit_action_changed(created, sim_world);
         }
     }
@@ -818,11 +819,8 @@ pub(crate) mod game {
                 match phase {
                     QueueStep::Assign(order) => return order,
                     QueueStep::Start(call) => {
-                        return Inheritance::Finished(Some(call.invoke_in(
-                            owner,
-                            crate::units::rust_goal::GoalArgs::None,
-                            sim_world,
-                        ) as u32))
+                        let action = call.invoke_in(owner, crate::units::rust_goal::GoalArgs::None, sim_world);
+                        return Inheritance::Finished(EEUnitActionID::from_id(action as u32));
                     }
                     QueueStep::Test(goal, suits) => {
                         *index += 1;

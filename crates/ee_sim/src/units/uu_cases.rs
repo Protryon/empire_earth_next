@@ -566,7 +566,7 @@ mod game {
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
                 unit,
-                crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+                crate::unit_ids::EEUnitActionID::kActionIdle,
                 sim_world,
             );
         }
@@ -583,7 +583,7 @@ mod game {
             }
         }
         fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove, sim_world: &mut crate::World) {
-            crate::units::cu_life::game::ee_units_cu_step_aside(
+            crate::units::cu_life::game::complex_step_aside(
                 self.0,
                 movement.complex,
                 (movement.player, movement.class),
@@ -851,7 +851,10 @@ mod tests {
         let mut gate = UnitClass::new();
         gate.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryGate;
         assert_eq!(wall_state(&w, searcher, w.class(class).unwrap()), Some(WallState::Animation(7)));
-        assert_eq!(wall_state(&w, searcher, &gate), Some(WallState::GateCommand(0)));
+        assert_eq!(
+            wall_state(&w, searcher, &gate),
+            Some(WallState::GateCommand(crate::unit_ids::EEUnitActionID::kActionInvalid))
+        );
         assert_eq!(View(&w).complex_max_hp(Some(a)), 60.);
         assert_eq!(crate::units::uu_body::Health::read(&w, Some(b)).fraction(), 0.25);
         w.units_mut().remove(second);

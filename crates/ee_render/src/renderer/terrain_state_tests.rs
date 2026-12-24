@@ -169,7 +169,7 @@ fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
     r.set_global_water_state(&mut terrain, id, 0, 100, 1.0);
     r.water_materials = vec![None; 2];
     // a history: the shared clock at 1050 and this map's frame at 1
-    let mut scene = crate::renderer::scene_state::SceneState::default();
+    let mut scene = crate::renderer::scene_state::SceneView::default();
     scene.terrain_water = WaterClock::At(1050);
     r.water_animation_frame = 1;
     scene.restart_terrain_water();

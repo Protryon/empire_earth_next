@@ -275,7 +275,7 @@ mod tests {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 
         let mut world = crate::World::new();
-        let mut row = vec![0u8; unit_sets::ee_unit_sets_record_size()];
+        let mut row = vec![0u8; unit_sets::unit_sets_record_size()];
         unit_sets::load_record_in(&mut world, &row);
         row[0x68] = 1;
         unit_sets::load_record_in(&mut world, &row);
@@ -323,7 +323,7 @@ mod tests {
     fn healing_resumes_with_live_links_and_the_original_target_order() {
         use crate::app::unit_sets;
         let mut world = crate::World::new();
-        let mut row = vec![0u8; unit_sets::ee_unit_sets_record_size()];
+        let mut row = vec![0u8; unit_sets::unit_sets_record_size()];
         for _ in 0..4 {
             unit_sets::load_record_in(&mut world, &row);
         }

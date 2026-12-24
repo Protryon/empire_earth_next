@@ -672,7 +672,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         let mut world = empty();
         let mut script = Box::<script::Script>::default();
         let action = script::action_id(b"FindUnexploredArea");
-        script.actions.insert(action, Box::new(script::Action::new(action as u32)));
+        script.actions.insert(action, Box::new(script::Action::new(action)));
         script::link(&mut script);
         let installed = script.install(&mut world, b"explorer");
         let class = world.unit_classes_mut().get_mut(CLASS).unwrap();

@@ -2,7 +2,7 @@ use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use super::*;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::renderer::model_store::ModelStore;
+use crate::renderer::model_store::{ModelDrawState, ModelStore};
 
 fn point(x: f32, y: f32, z: f32) -> EeGfxMeshVertex {
     EeGfxMeshVertex { set: EE_GFX_MESH_POINT, point: Ge3DPoint { x, y, z }, ..EeGfxMeshVertex::default() }
@@ -128,18 +128,17 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
 }
 
 #[test]
-fn scrolls_and_stale_ids() {
+fn a_look_is_kept_and_a_stale_id_has_none() {
     let mut b = BuiltModels::default();
     let to = quad(&mut b, false);
-    b.scroll(to, TexAxis::V, 0.5, true);
-    assert_eq!(b.models.get(to).unwrap().kept[1], vec![0.0; 4]);
-    assert_eq!(b.models.get(to).unwrap().vertices[2].uv, [0.0, 0.5]);
-    b.restore(to, TexAxis::V);
-    assert_eq!(b.models.get(to).unwrap().vertices[2].uv, [0.0, 0.0]);
+    let look = ModelDrawState { scale: 2.0, ..ModelDrawState::default() };
+    b.set_look(to, look.clone());
+    assert_eq!(b.look(to), Some(&look));
     b.dereference(to);
     // a stale id finds nothing and changes nothing
     assert_eq!(b.vertex_count(to), 0);
-    assert_eq!(b.with_draw(to, |_| ()), None);
+    b.set_look(to, look);
+    assert_eq!(b.look(to), None);
     b.store_mesh(to, &[point(1.0, 1.0, 1.0)], &[]);
 }
 

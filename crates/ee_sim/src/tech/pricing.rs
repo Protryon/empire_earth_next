@@ -2,7 +2,7 @@
 //! and release the World before recording prices or following prerequisites.
 use crate::ids::TechNodeId;
 use crate::tech::capture_rec::{tag, Bytes};
-use crate::tech::ffi::ee_tech_epoch_cost_scale;
+use crate::tech::ffi::epoch_cost_scale;
 use crate::tech::store;
 use crate::tech::tree::{node_cost, EeTechCostInput};
 use crate::tech_tree_ids::EETechKind;
@@ -175,7 +175,7 @@ impl PreparedCost {
         let inner_scale = self
             .epoch
             .as_ref()
-            .map_or(scale, |e| ee_tech_epoch_cost_scale(e.advanced, e.later, e.later, e.second, e.first, scale));
+            .map_or(scale, |e| epoch_cost_scale(e.advanced, e.later, e.later, e.second, e.first, scale));
         let cost =
             node_cost(&EeTechCostInput { cost: self.costs[resource as usize], scale: inner_scale, ..self.input });
         record(0, inner_scale, cost);

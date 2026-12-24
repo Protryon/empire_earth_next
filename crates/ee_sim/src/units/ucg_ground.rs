@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -17,9 +18,6 @@ use ee_base::math::um::floor;
 pub(super) const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
 
 const UNIT_TYPE_PARATROOPER_PLANE: u32 = ee_data::known::unit::A_PARATROOPER_PLANE as u32;
-const ACTION_FLY: u32 = 1006;
-#[cfg(test)]
-const ACTION_RESOURCES_ROTTING: u32 = 6001;
 #[cfg(test)]
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
@@ -194,7 +192,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     h.edit_unit(plane, UnitEdit::FlightTime(1_000_000), sim_world);
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.path_toward(plane, start, target, true, sim_world);
-    h.start_unit_action(plane, ACTION_FLY, sim_world);
+    h.start_unit_action(plane, EEUnitActionID::kActionFly, sim_world);
     h.unit_action_changed(plane, sim_world);
 }
 

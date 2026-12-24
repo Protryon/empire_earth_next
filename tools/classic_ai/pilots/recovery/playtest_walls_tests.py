@@ -1,0 +1,69 @@
+"""Spatial and receipt checks for a multiplayer wall playtest."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import playtest_walls as walls
+from playtest_pressure_tests import command, message
+
+
+class Orders(unittest.TestCase):
+    def test_finite_wall_and_orientation(self):
+        segment = ((2, 3), (2, 6))
+        forward = walls.relation((6, 9), segment, (1, 1))
+        back = walls.relation((6, 9), segment[::-1], (1, 1))
+        self.assertEqual((forward["distance"], forward["depth"], forward["along"]), (5, 4, 2))
+        self.assertEqual((back["depth"], back["along"]), (4, -1))
+        self.assertIsNone(walls.relation((6, 9), segment, (2, 0))["depth"])
+        self.assertLess(walls.relation((0, 4), segment, (1, 1))["depth"], 0)
+        with self.assertRaises(ValueError):
+            walls.relation((6, 9), ((0, 1), (0, 1)), (1, 1))
+
+    def test_no_future_walls_or_foreign_orders(self):
+        lines = ["EE-GAME 1 p1 order verb=train target=2:b_capitol:p1@0,2",
+                 "EE-GAME 2 p1 order verb=build class=b_guard_tower_a at=5,3",
+                 "EE-GAME 3 p2 order verb=wall at=5,2 at=5,5",
+                 "EE-GAME 4 p1 order verb=wall at=4,2 at=4,5",
+                 "EE-GAME 5 p1 order verb=gate at=4,4",
+                 "EE-GAME 6 p1 order verb=repair target=8:b_guard_tower_a:p1@5,3",
+                 "EE-GAME 7 p1 order verb=repair target=7:b_guard_tower_a:p2@5,3"]
+        home, posts, segments, details = walls.orders(lines, 1)
+        self.assertEqual((home, posts, len(segments)), ((0, 2), {"8": (5, 3)}, 1))
+        self.assertEqual([(r["verb"], r["depth"]) for r in details],
+                         [("build", None), ("gate", 0), ("repair", 1)])
+        with self.assertRaises(ValueError):
+            walls.orders(lines[1:], 1)
+
+    def test_known_tower_and_active_party_only(self):
+        death = "EE-AI {} p3 cp unit.death unit=archer x=4 y=3 killer={}:b_guard_tower_a:s id={} last={}"
+        lines = ["EE-GAME 1 p1 order verb=train target=2:b_capitol:p1@0,2",
+                 "EE-GAME 2 p1 order verb=wall at=2,1 at=2,7",
+                 message(3, "party.sent id=5 phase=1 n=2 members=21,22"),
+                 message(3, "army.raid sent=2 enemy=2"),
+                 message(4, "party.swap id=5 old=21 new=23"),
+                 death.format(5, 1, 23, 8), death.format(6, 1, 21, 9), death.format(7, 2, 23, 8),
+                 message(8, "army.raid done sent=2"), death.format(9, 1, 22, 8),
+                 "EE-GAME 10 p1 order verb=repair target=8:b_guard_tower_a:p1@5,3"]
+        a, b, c = (d for label, d in walls.fortifications(lines, 1) if label == "deaths")
+        self.assertEqual((a["enemy"], a["raid"], a["depth"], a["tower_depth"]), (2, "5", 2, 3))
+        self.assertIsNone(b["tower_x"])
+        self.assertIsNone(b["raid"])
+        self.assertIsNone(c["raid"])
+
+    def test_factories_and_building_losses(self):
+        lines = [command(1, "build", 34, b=11), command(2, "build", 34, b=12),
+                 command(3, "build", 34, b=13, result="refused"),
+                 command(4, "train", 27, first=11, b=2), command(5, "train", 31, first=11, seat=2),
+                 command(6, "train", 27, first=12, result="refused"),
+                 "EE-AI 7 p3 cp building.lost unit=b_siege_factory id=12 built=0 hp=1 x=4 y=5"]
+        table = {"b_siege_factory": {"row": "34"}, "stone": {"row": "35", "mAIKind": "10"},
+                 "horse": {"row": "36", "mAIKind": "3"}}
+        orders = list(walls.siege(lines, {"27": "stone", "31": "horse"}, table))
+        self.assertEqual([k for k, _ in orders], ["units", "factories", "factories"])
+        self.assertEqual([r["training"] for _, r in orders[1:]], [2, 0])
+        self.assertEqual([r["built"] for _, r in orders[1:]], [None, 0])
+
+
+if __name__ == "__main__":
+    unittest.main()

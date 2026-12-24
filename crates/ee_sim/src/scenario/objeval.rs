@@ -13,6 +13,7 @@ use crate::scenario::host::*;
 use crate::scenario::object::accepts_class;
 use crate::scenario::object::EeScenarioObjectFilter;
 use crate::scenario::placement::near_unit;
+use crate::unit_ids::EEUnitActionID;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ObjectEdit<'a> {
@@ -134,8 +135,8 @@ impl MemberCheck {
     }
 }
 
-pub(super) fn state_matches(fields: &EeScenarioObjectFields, unit: ObjectUnit, command: u32) -> bool {
-    fields.has_state_check == 0 || (unit.complex && ((fields.has_state_check == 1) == (command == fields.state)))
+pub(super) fn state_matches(fields: &EeScenarioObjectFields, unit: ObjectUnit, command: EEUnitActionID) -> bool {
+    fields.has_state_check == 0 || (unit.complex && ((fields.has_state_check == 1) == (command as u32 == fields.state)))
 }
 
 pub(super) fn attribute_matches(fields: &EeScenarioObjectFields, value: i32) -> bool {
@@ -427,7 +428,7 @@ mod tests {
     /// log of the parent's evaluations and the shuffles.
     struct World {
         f: EeScenarioObjectFields,
-        units: Vec<(Option<ObjectUnit>, u32, i32, i64, i64)>,
+        units: Vec<(Option<ObjectUnit>, u32, i32, EEUnitActionID, i64)>,
         chains: Vec<Vec<i32>>,
         list: Vec<i32>,
         parent: Vec<i32>,
@@ -436,15 +437,16 @@ mod tests {
     }
 
     fn world(f: EeScenarioObjectFields) -> World {
+        use EEUnitActionID::{kActionIdle as IDLE, kActionInvalid as NONE};
         World {
             f,
             units: vec![
-                (Some(ObjectUnit { alive: true, complex: true, ..Default::default() }), 0, 1, 7, 50), // 0: alive, complex, player 1, command 7, attribute 50
-                (Some(ObjectUnit { alive: true, ..Default::default() }), 0, 2, 0, 10), // 1: alive, no complex, player 2
-                (Some(ObjectUnit { ..Default::default() }), 0, 1, 0, 0),               // 2: dead
-                (Some(ObjectUnit { tree: true, ..Default::default() }), 0, 1, 0, 0),   // 3: a tree (dead but kept)
-                (Some(ObjectUnit { alive: true, complex: true, part: true, ..Default::default() }), 0, 1, 7, 0), // 4: a later part of a complex unit
-                (None, 0, 0, 0, 0), // 5: gone
+                (Some(ObjectUnit { alive: true, complex: true, ..Default::default() }), 0, 1, IDLE, 50), // 0: alive, complex, player 1, idle, attribute 50
+                (Some(ObjectUnit { alive: true, ..Default::default() }), 0, 2, NONE, 10), // 1: alive, no complex, player 2
+                (Some(ObjectUnit { ..Default::default() }), 0, 1, NONE, 0),               // 2: dead
+                (Some(ObjectUnit { tree: true, ..Default::default() }), 0, 1, NONE, 0),   // 3: a tree (dead but kept)
+                (Some(ObjectUnit { alive: true, complex: true, part: true, ..Default::default() }), 0, 1, IDLE, 0), // 4: a later part of a complex unit
+                (None, 0, 0, NONE, 0), // 5: gone
             ],
             chains: vec![vec![], vec![0, 2, 3, 4], vec![1]],
             list: vec![],
@@ -558,7 +560,7 @@ mod tests {
                 let unit = unit.filter(|&unit| check.eligible(unit))?;
                 Some(Candidate {
                     id,
-                    passed: state_matches(&self.f, unit, command as u32) && attribute_matches(&self.f, value as i32),
+                    passed: state_matches(&self.f, unit, command) && attribute_matches(&self.f, value as i32),
                 })
             });
             Selection { fields: self.f, count: self.list.len(), candidate }
@@ -703,11 +705,11 @@ mod tests {
     #[test]
     fn the_filters() {
         let sim_world = &mut crate::World::new();
-        // the state: units with command 7 (only complex units have one)
-        let mut w = world(EeScenarioObjectFields { has_state_check: 1, state: 7, ..fields() });
+        // the state: idle units (only complex units have one)
+        let mut w = world(EeScenarioObjectFields { has_state_check: 1, state: 5000, ..fields() });
         assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.list, vec![0]);
-        let mut w = world(EeScenarioObjectFields { has_state_check: 2, state: 7, ..fields() });
+        let mut w = world(EeScenarioObjectFields { has_state_check: 2, state: 5000, ..fields() });
         assert!(!evaluate(&mut w, false, sim_world));
         // the attribute in [20, 60], then outside it
         let mut w = world(EeScenarioObjectFields {

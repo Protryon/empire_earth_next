@@ -7,6 +7,7 @@
 
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 
@@ -135,7 +136,7 @@ pub fn active_group_fields(world: &World, g: GroupId) -> EeUnitsActiveGroupField
 /// a goal without an explicit action keeps the previous action.
 pub(crate) struct GroupOrder {
     pub group: GroupId,
-    pub action: Option<i32>,
+    pub action: Option<EEUnitActionID>,
     pub queued: Option<bool>,
     pub together: Option<bool>,
     pub special_attack: bool,
@@ -821,8 +822,6 @@ pub trait GroupHost: super::group_host::GroupWorld {
 const UNIT_GONE: i64 = -10000;
 const KEEP_FORMATION: u32 = 8;
 const OK: i32 = 0;
-/// `kActionIdle`
-const ACTION_IDLE: i32 = 5000;
 /// `kUnitTypeS10NavalMine`, `kUnitTypeAirport`, `kUnitTypeSpaceDock`
 const TYPE_NAVAL_MINE: i64 = ee_data::known::unit::S10_NAVAL_MINE as i64;
 const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
@@ -1915,7 +1914,7 @@ impl PlayerMutation for GroupSetup<'_> {
             }
             Self::Fill { group, selection } => {
                 let gr = world.groups_mut().get_mut(group).expect("live active group");
-                gr.fields.action = ACTION_IDLE;
+                gr.fields.action = EEUnitActionID::kActionIdle;
                 gr.goal = None;
                 let formation = world.groups().get(selection).expect("live selection").formation;
                 formations::replace_group_in(world, group, FormationSource::Shared(formation));
@@ -3238,7 +3237,7 @@ pub enum OrderEnd {
     Install {
         goal: Option<GoalId>,
         queued: bool,
-        action: Option<i32>,
+        action: Option<EEUnitActionID>,
     },
     Clear,
     Finish,
@@ -3311,7 +3310,7 @@ pub(crate) fn install_goal<H: GroupHost>(
     g: GroupId,
     goal: Option<GoalId>,
     queued: bool,
-    action: Option<i32>,
+    action: Option<EEUnitActionID>,
 ) {
     let together = H::goal_moves_together(world, goal);
     GroupOrder {
@@ -3331,7 +3330,7 @@ pub(crate) fn order_goal<H: GroupHost>(
     g: GroupId,
     goal: Option<GoalId>,
     queued: bool,
-    action: Option<i32>,
+    action: Option<EEUnitActionID>,
     sim_world: &mut crate::World,
 ) {
     h.end_order(g, OrderEnd::Install { goal, queued, action }, sim_world);
@@ -3650,7 +3649,7 @@ pub struct SavedGroup {
     pub formation: FormationState,
     pub type_counts: Vec<(i32, i32)>,
     pub kind_flags: UnitKinds,
-    pub action: i32,
+    pub action: EEUnitActionID,
     pub destinations: Vec<(u32, [f32; 3])>,
     pub u48: Vec<[f32; 3]>,
     pub u58: Vec<[f32; 3]>,
@@ -3667,7 +3666,7 @@ impl Default for SavedGroup {
             formation: FormationState { b5c: true, ..Default::default() },
             type_counts: Vec::new(),
             kind_flags: UnitKinds::NONE,
-            action: 0,
+            action: EEUnitActionID::kActionInvalid,
             destinations: Vec::new(),
             u48: Vec::new(),
             u58: Vec::new(),
@@ -3779,7 +3778,7 @@ impl ActiveSave {
         }
         let f = self.fields;
         file.write_long(self.kind_flags.bits() as i32);
-        file.write_long(f.action);
+        file.write_long(f.action as i32);
         let destinations = self.destinations;
         file.write_ulong(destinations.len() as u32);
         for (id, p) in &destinations {
@@ -3869,7 +3868,9 @@ pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedG
         g.kind_flags = UnitKinds::from_bits(kinds as u32);
     }
     if result == OK {
-        result = file.read_long(&mut g.action);
+        let mut action = 0;
+        result = file.read_long(&mut action);
+        g.action = EEUnitActionID::from_id(action as u32).unwrap_or_default();
     }
     if result == OK {
         result = file.read_ulong(&mut count);
@@ -4400,7 +4401,7 @@ impl PlayerMutation for NewGroup<'_> {
             Self::Owned { player, kind, index } => {
                 let mut group = Group { player, kind, index, references: 1, ..Group::default() };
                 if kind == GroupKind::Active {
-                    group.fields.action = ACTION_IDLE;
+                    group.fields.action = EEUnitActionID::kActionIdle;
                     group.fields.is_finished = false;
                     group.fields.is_queued = false;
                     group.fields.moves_together = false;

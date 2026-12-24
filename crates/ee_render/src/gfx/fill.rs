@@ -8,6 +8,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
@@ -27,7 +28,6 @@ const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET 
 const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
 const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
 /// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).
 #[derive(Clone, Copy, Debug, Default)]
@@ -534,7 +534,7 @@ pub fn unit_drawn_facts(
     };
     if let Some(c) = complex {
         let c_class = c.class_in(world).expect("a unit's class");
-        f.dead = c.command_key().is_some() && c.command_type() == EE_GFX_FILL_ACTION_DEAD;
+        f.dead = c.command_key().is_some() && c.command_type() == EEUnitActionID::kActionDead;
         f.complex_gate = c_class.category() == EEUnitCategory::kUnitCategoryGate;
         f.complex_path_point = c_class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
         f.complex_flare = c_class.unit_class().fields.is_flare;

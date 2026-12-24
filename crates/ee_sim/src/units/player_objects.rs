@@ -202,7 +202,7 @@ impl CivRefusal {
 pub fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
     if file.is_empty() {
         let civ = &mut pl.civilization;
-        crate::units::player_civ::ee_civ_upgrades_clear(&mut civ.purchased_upgrades);
+        crate::units::player_civ::civ_upgrades_clear(&mut civ.purchased_upgrades);
         civ.available_points = civ.max_points;
     }
     pl.names.civilization_file.assign_bytes(file);

@@ -1,6 +1,7 @@
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -282,10 +283,10 @@ fn the_garrison_rally_load() {
         .answer(Trace::LoadValid, 0, 60, 0, 1)
         .answer(Trace::GoalClone, 0, 60, 0, 61);
     assert_eq!(garrison_rally_load(&mut h, 6, sim_world), Some(GoalId::fixture(61)));
-    assert_eq!(h.asked(Trace::CStartAction)[0].3, ACTION_PICKED_UP_LOADABLE_UNITS);
+    assert_eq!(h.asked(Trace::CStartAction)[0].3, EEUnitActionID::kActionPickedUpLoadableUnits as i64);
     let mut h = h.float(Trace::MaxVelocity, 1.);
     assert_eq!(garrison_rally_load(&mut h, 6, sim_world), Some(GoalId::fixture(61)));
-    assert_eq!(h.asked(Trace::CStartAction)[1].3, ACTION_PREPARE_TO_MOVE);
+    assert_eq!(h.asked(Trace::CStartAction)[1].3, EEUnitActionID::kActionPrepareToMove as i64);
 }
 
 #[test]
@@ -375,7 +376,7 @@ fn ghost_requires_a_live_image_of_this_unit_on_its_current_tile() {
 impl UnitOrders for Mock {
     fn start_unit_action(&mut self, id: u32, action: OrderAction, _sim_world: &mut crate::World) {
         if let OrderAction::Linked(value) = action {
-            self.record(Trace::StartAction, id as u64, 0, value, 0);
+            self.record(Trace::StartAction, id as u64, 0, value as i64, 0);
             self.record(Trace::ActionChanged, id as u64, 0, 0, 0);
             return;
         }
@@ -383,7 +384,7 @@ impl UnitOrders for Mock {
             self.record(Trace::MaxVelocity, id as u64, 0, 0, 0);
             self.floats.get(&Trace::MaxVelocity).copied().unwrap_or_default()
         });
-        self.record(Trace::CStartAction, id as u64, 0, action, 0);
+        self.record(Trace::CStartAction, id as u64, 0, action as i64, 0);
         self.record(Trace::CActionChanged, id as u64, 0, 0, 0);
     }
     fn create_building(

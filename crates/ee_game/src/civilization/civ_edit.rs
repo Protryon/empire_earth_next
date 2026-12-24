@@ -6,7 +6,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use ee_sim::tech::civ::ee_tech_civ_count_in_category;
+use ee_sim::tech::civ::civ_count_in_category;
 
 use crate::civilization::civ_whole::{CivCatalog, CivGame};
 use crate::civilization::CivSource;
@@ -140,8 +140,8 @@ impl Editable {
 
     /// `PickedInCategory`: the upgrades of its category picked here and owned by the civilization.
     pub fn picked_in_category<H: CivCatalog>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> u32 {
-        let here = ee_tech_civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
-        let owned = ee_tech_civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
+        let here = civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
+        let owned = civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
         owned.wrapping_add(here)
     }
 

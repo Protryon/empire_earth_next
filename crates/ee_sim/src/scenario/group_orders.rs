@@ -75,7 +75,7 @@ impl Members<'_> {
                     && part
                         .and_then(|u| u.class_in(world))
                         .is_some_and(|class| class.unit_class().fields.domains.has(Domains::AIR))
-                    && complex.is_some_and(|c| c.command_type() == Action::kActionIdle as u32)
+                    && complex.is_some_and(|c| c.command_type() == Action::kActionIdle)
                 {
                     service_aircraft(world, unit);
                 }
@@ -506,13 +506,7 @@ impl GroupTask {
         if let Some(seed) = seed {
             state.group_goal = Some(seed.insert_in(world, true).expect("a resolved scenario goal"));
         }
-        group_obj::install_goal::<GameGroups<'_>>(
-            world,
-            state.task_group(),
-            state.group_goal,
-            false,
-            Some(action as i32),
-        );
+        group_obj::install_goal::<GameGroups<'_>>(world, state.task_group(), state.group_goal, false, Some(action));
         None
     }
 }
@@ -536,14 +530,7 @@ impl crate::scenario::host::EeScenarioHost<'_> {
             } else {
                 Action::kActionAttackEnemyUnit
             };
-            group_obj::order_goal(
-                &mut groups,
-                state.task_group(),
-                state.group_goal,
-                false,
-                Some(action as i32),
-                sim_world,
-            );
+            group_obj::order_goal(&mut groups, state.task_group(), state.group_goal, false, Some(action), sim_world);
         }
         ag::GroupAction::Plan.apply(owner, state.task_group(), sim_world);
     }
@@ -643,7 +630,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
                 repair.target,
                 sim_world,
             );
-            self.unit_action(repair.id, Action::kActionIdle as i32, sim_world);
+            self.unit_action(repair.id, Action::kActionIdle, sim_world);
         }
     }
     fn group_dropoff(&mut self, target: u32, sim_world: &mut crate::World) {
@@ -843,7 +830,7 @@ mod tests {
                 .install_group_task(&mut state, task)
                 .is_none());
             let group = world.groups().get(state.task_group()).unwrap();
-            assert_eq!(group.fields.action, action as i32);
+            assert_eq!(group.fields.action, action);
             assert!(!group.fields.is_queued && !group.fields.moves_together);
             assert_eq!(group.goal, state.group_goal);
             state.group_goal

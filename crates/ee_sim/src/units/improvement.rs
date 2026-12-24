@@ -98,7 +98,7 @@ pub fn change_level_with_classes(
 ) {
     let Some(cls) = cls else { return };
     let imps = cls.links.improvements.and_then(|table| table.fields(data));
-    crate::units::improve::ee_units_improve_change_level_records(
+    crate::units::improve::improve_change_level_records(
         &cls.fields,
         imps.as_ref(),
         &mut upg.fields,

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cls_move::k::MV_GOAL_LOCATION;
 use crate::units::cls_move::path_toward;
 use crate::units::cls_move::tests::{Mock, MockGoal};
@@ -203,7 +204,7 @@ fn approach_carrier_plans_the_deck() {
     approach_carrier(&mut m, c, Some(plane), false, sim_world);
     // height 1 below cruise and below the glide point: the deck, then the carrier
     assert_eq!(m.log, ["drop_path", "waypoint 20 20 1 true", "waypoint 20.5 20.5 0.5 true", "deck goal 20 20 0.5"]);
-    m.command = ACTION_BRAKE;
+    m.command = EEUnitActionID::kActionBrake;
     m.log.clear();
     approach_carrier(&mut m, c, Some(plane), false, sim_world);
     assert_eq!(m.log, ["drop_path", "waypoint 20 21 1 true", "orientation 0", "deck goal 20 21 0.5"]);
@@ -215,11 +216,11 @@ fn take_off_from_the_deck() {
     let (mut m, c, plane, carrier) = carrier_world();
     m.tags.insert((carrier.raw_u64(), 0), at(20.0, 19.0, 1.0));
     m.tags.insert((carrier.raw_u64(), 2), at(20.0, 22.0, 1.0));
-    m.command = ACTION_TAKEOFF;
+    m.command = EEUnitActionID::kActionTakeoff;
     take_off_from_carrier(&mut m, c, Some(plane), sim_world);
     // the deck start is low: scale 2 * (1 / 4 * 0.5 + 0.5); then the dock waypoint (tag 2)
     assert_eq!(m.log, ["drop_path", "position 20 19 1", "scale 1.25", "drop_path", "waypoint 20 22 1.5 true"]);
-    m.command = 0;
+    m.command = EEUnitActionID::kActionInvalid;
     m.log.clear();
     take_off_from_carrier(&mut m, c, Some(plane), sim_world);
     assert_eq!(m.log, ["drop_path", "waypoint 20 32 3.3 true", "fly 20 32 1"]);

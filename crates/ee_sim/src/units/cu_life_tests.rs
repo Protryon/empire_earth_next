@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -440,7 +441,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-        .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
+        .answer(Trace::CommandType, 0, 0, EEUnitActionID::kActionIdle as i64)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
         .answer(Trace::Read(Query::Friend(None)), 9, 0, 1)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::TileSize)), 50, 0, 1)
@@ -463,11 +464,11 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let goal = h.log.iter().find(|e| e.0 == Trace::NewLocationGoal).unwrap();
     assert_eq!((goal.4[0], goal.4[1]), (11.5, 12.5));
     assert!(h.asked(Trace::SetGoal, 77, 0));
-    assert!(h.asked(Trace::StartAction, 0, ACTION_PREPARE_TO_MOVE));
+    assert!(h.asked(Trace::StartAction, 0, EEUnitActionID::kActionPrepareToMove as i64));
     // an enemy's footprint does not move it
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-        .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
+        .answer(Trace::CommandType, 0, 0, EEUnitActionID::kActionIdle as i64)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0));
     assert!(!step_aside(
         &mut h,
@@ -488,7 +489,7 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
     for (goal, found) in [(0, false), (77, false), (77, true)] {
         let mut h = Mock::default()
             .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-            .answer(Trace::CommandType, 0, 0, ACTION_WAIT_FOR_OPEN_POSITION)
+            .answer(Trace::CommandType, 0, 0, EEUnitActionID::kActionWaitForOpenPosition as i64)
             .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
             .answer(Trace::GatherGoal, 0, 0, goal)
             .answer(Trace::FindGatherSpot, goal as u64, 0, i64::from(found));
@@ -503,7 +504,7 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
             sim_world
         ));
         assert_eq!(h.count(Trace::FindGatherSpot), usize::from(goal != 0));
-        assert_eq!(h.asked(Trace::StartAction, 0, ACTION_MOVE_TO_WAITING_AREA), found);
+        assert_eq!(h.asked(Trace::StartAction, 0, EEUnitActionID::kActionMoveToWaitingArea as i64), found);
         assert_eq!(h.count(Trace::ActionChanged), usize::from(found));
         assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
     }

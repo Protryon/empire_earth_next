@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use std::collections::BTreeMap;
 
 const U: UnitHandle = UnitHandle::fixture(7);
@@ -230,9 +231,9 @@ impl UaiHost for Mock {
         self.log.push((Step::NewBuildRepair, site.raw_u64(), 0, 0));
         GoalId::tagged(self.answers.get(&(Step::NewBuildRepair, site.raw_u64())).copied().unwrap_or(0) as u64).unwrap()
     }
-    fn start_action(&mut self, unit: UnitHandle, action: i32, _sim_world: &mut crate::World) {
+    fn start_action(&mut self, unit: UnitHandle, action: EEUnitActionID, _sim_world: &mut crate::World) {
         assert_eq!(unit, U);
-        self.log.push((Step::StartAction, 0, i64::from(action), 0));
+        self.log.push((Step::StartAction, 0, action as i64, 0));
     }
     fn select_to_release(
         &mut self,

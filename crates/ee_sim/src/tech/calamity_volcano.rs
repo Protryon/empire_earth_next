@@ -105,7 +105,7 @@ impl Move {
         cu_body::start_action(
             &mut cu_body::game::Game::for_owner(owner),
             Some(unit),
-            crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+            crate::unit_ids::EEUnitActionID::kActionIdle,
             sim_world,
         );
         uck_kinds::game::current_action(owner, Some(unit), false, sim_world);

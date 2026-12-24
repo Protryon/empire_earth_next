@@ -184,7 +184,10 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         sources.insert(name, vec![]).unwrap();
         let mut class = UnitClass::new();
         class.links.ai_script = Some(sources.prepare(name).unwrap().install(w, name));
-        (w.register_upgrade(stats), crate::units::script::class_action(w, &class, 5000))
+        (
+            w.register_upgrade(stats),
+            crate::units::script::class_action(w, &class, crate::unit_ids::EEUnitActionID::kActionIdle),
+        )
     });
     f.stats = Some(stats_key);
     let tree_addr = f.tree_addr;
@@ -354,7 +357,10 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert!(s.is_built(), "the byte 2 is true");
         assert_eq!((s.height(), s.sight(), s.facing(), s.experience(), s.power()), (1.5, 8.0, 3, 7, -2));
         assert_eq!(s.location(), [10.0, 20.0, 30.0]);
-        assert_eq!((s.command_type(), s.goal(), s.active_goal()), (5000, Some((11, 0x1234)), None));
+        assert_eq!(
+            (s.command_type(), s.goal(), s.active_goal()),
+            (crate::unit_ids::EEUnitActionID::kActionIdle, Some((11, 0x1234)), None)
+        );
         assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
         assert_eq!(

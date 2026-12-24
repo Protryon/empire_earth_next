@@ -643,7 +643,7 @@ fn the_share_bonus_entry_changes_every_present_player() {
     let mut players = [None, Some((&*a.saved, &mut *a.fields)), Some((&*b.saved, &mut *b.fields))];
     share_bonus_records(&mut players, true, 0.25, 0.5, 100);
     assert_eq!((a.fields.share_bonus, b.fields.share_bonus), (1, 0));
-    assert_eq!(ee_units_wonders_count(&a.fields.wonder_state, 4), 1);
+    assert_eq!(wonders_count(&a.fields.wonder_state, 4), 1);
 }
 
 #[test]

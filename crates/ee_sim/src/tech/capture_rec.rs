@@ -238,7 +238,7 @@ fn civilization_tree(world: &crate::World, player: Option<PlayerHandle>) -> Vec<
 
 /// EVHP: one unit's hit points (0) or flight time (1) rescaled by an effect.
 #[cfg(not(test))]
-pub(crate) fn ee_tech_capture_rescale(
+pub(crate) fn capture_rescale(
     owner: &capture::Recording,
     what: i32,
     unit: u32,
@@ -338,7 +338,7 @@ pub(super) fn capture_walk(kind: i32, player_index: i32, a: i32, b: i32, result:
 }
 
 /// The tag of a walk's record: TNMT for the walks other threads ask too (kinds 6 and 10), else TNWK.
-pub fn ee_tech_capture_walk_tag(kind: i32) -> u32 {
+pub fn capture_walk_tag(kind: i32) -> u32 {
     if kind == 6 || kind == 10 {
         tag(b"TNMT")
     } else {
@@ -633,8 +633,8 @@ mod tests {
         assert_eq!(walks.finish(), [[17, 1]]);
         let b = capture_walk(3, 1, 7, 8, 9, &walks.finish());
         assert_eq!(words(&b), [3, 1, 7, 8, 9, 1, 1004, 2]);
-        assert_eq!(ee_tech_capture_walk_tag(6), tag(b"TNMT"));
-        assert_eq!(ee_tech_capture_walk_tag(3), tag(b"TNWK"));
+        assert_eq!(capture_walk_tag(6), tag(b"TNMT"));
+        assert_eq!(capture_walk_tag(3), tag(b"TNWK"));
     }
 
     #[test]
@@ -652,15 +652,12 @@ mod tests {
         // the head starts with the category count, and each category's known flag; it always ends with the 0x23
         // powers' records (a flag and 152 bytes each). Both heads use the same empty test tables.
         let _fixture = crate::tech::civ_tests::CivFixture::empty();
-        let empty = || {
-            civ::ee_tech_civ_category_count() == 0
-                && civ::premade_civilizations().is_empty()
-                && civ::ee_tech_civ_era_count() == 0
-        };
+        let empty =
+            || civ::civ_category_count() == 0 && civ::premade_civilizations().is_empty() && civ::civ_era_count() == 0;
         assert!(empty());
         let (r, entries) = civ_manager_bytes(&civ::catalog(), &ee_data::rules::Rules::default());
         assert!(entries.is_empty());
-        assert_eq!(words(&r.0[..4])[0] as u32, civ::ee_tech_civ_category_count());
+        assert_eq!(words(&r.0[..4])[0] as u32, civ::civ_category_count());
         assert!(r.0.len() >= 4 + 0x51 * 20 + 4 + 0x23 * (4 + std::mem::size_of::<EeTechCivPower>()));
         assert_eq!(std::mem::size_of::<EeTechCivPower>(), 152);
         assert_eq!(std::mem::size_of::<EeTechCivEntry>(), 120);

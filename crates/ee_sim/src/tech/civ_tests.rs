@@ -91,7 +91,7 @@ fn nested_fixtures_restore_the_outer_civilization_tables() {
     with_tables_mut(|tables| tables.eras.push(7));
     {
         let _inner = CivFixture::empty();
-        assert_eq!(ee_tech_civ_era_count(), 0);
+        assert_eq!(civ_era_count(), 0);
         with_tables_mut(|tables| tables.eras.push(9));
     }
     with_tables(|tables| assert_eq!(tables.eras, [7]));
@@ -200,23 +200,23 @@ fn load_skips_unindexed_categories_and_appends_the_powers() {
 
 #[test]
 fn loaded_levels_preserve_unknown_outputs_and_incremental_prices() {
-    use super::civilization::{ee_tech_civ_can_afford, ee_tech_civ_can_afford_all};
+    use super::civilization::{civ_can_afford, civ_can_afford_all};
     let _fixture = CivFixture::empty();
     load_standard();
     let (mut value, mut bonus) = (-1.0, -2.0);
-    assert!(!ee_tech_civ_category_level(99, 1, &mut value, &mut bonus));
+    assert!(!civ_category_level(99, 1, &mut value, &mut bonus));
     assert_eq!((value, bonus), (-1.0, -2.0));
-    assert!(ee_tech_civ_category_level(0, 2, &mut value, &mut bonus));
+    assert!(civ_category_level(0, 2, &mut value, &mut bonus));
     assert_eq!(upgrade_info(0, 2).unwrap().name_id, 9001);
     assert_eq!((value, bonus), (0.2, 3.0));
     let items = [make_upgrade(0, 1), make_upgrade(0, 2)];
     let mut quoted = 0;
     let tables = catalog();
-    assert!(!ee_tech_civ_can_afford(&tables, items[1], &items[..1], 302, true, Some(&mut quoted)));
+    assert!(!civ_can_afford(&tables, items[1], &items[..1], 302, true, Some(&mut quoted)));
     assert_eq!(quoted, 303);
-    assert!(!ee_tech_civ_can_afford_all(&tables, &[], &items, 302, true));
-    assert!(ee_tech_civ_can_afford_all(&tables, &[], &items, 303, true));
-    assert!(ee_tech_civ_can_afford_all(&tables, &[], &items, 0, false));
+    assert!(!civ_can_afford_all(&tables, &[], &items, 302, true));
+    assert!(civ_can_afford_all(&tables, &[], &items, 303, true));
+    assert!(civ_can_afford_all(&tables, &[], &items, 0, false));
 }
 
 #[test]

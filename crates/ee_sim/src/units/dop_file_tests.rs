@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::obj_fields::PartAngles;
 
 #[test]
 fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
@@ -50,6 +51,7 @@ fn sample() -> EeUnitsComplexDopFields {
         tile_y: 90,
         frame: 7,
         is_foundation: true,
+        parts: PartAngles { orbitals: vec![0.5, -1.25], wheels: vec![], turrets: vec![2.0] },
         ..Default::default()
     }
 }
@@ -63,14 +65,28 @@ fn reads_and_writes_match_the_wire_format() {
         expected.extend_from_slice(&word.to_le_bytes());
     }
     expected.push(1);
+    let fixed = expected.len();
+    for word in [2, 0.5f32.to_bits(), (-1.25f32).to_bits(), 0, 1, 2f32.to_bits()] {
+        expected.extend_from_slice(&word.to_le_bytes());
+    }
     assert_eq!(f.bytes, expected);
-    for (major, minor, flag) in [(0, 0xe6, true), (0, 0xe5, false), (1, 0, true)] {
+    // a save before 0.303 has no angles: its remembered units stand as their models do
+    for (major, minor, flag, parts) in [
+        (0, 303, true, true),
+        (0, 302, true, false),
+        (0, 0xe6, true, false),
+        (0, 0xe5, false, false),
+        (1, 0, true, true),
+    ] {
         let mut r = EeUnitsComplexDopFields::default();
         let mut f = BufferIo::reader(expected.clone());
         assert_eq!(read_tail(&mut f, &mut r, major, minor), Ok(()));
         // the file's number stays a saved one until the image is repaired
-        assert_eq!(r, EeUnitsComplexDopFields { model: ImageLink::Saved(64), is_foundation: flag, ..sample() });
-        assert_eq!(f.bytes.len() - f.position, usize::from(!flag));
+        let angles = if parts { sample().parts } else { PartAngles::default() };
+        let read =
+            EeUnitsComplexDopFields { model: ImageLink::Saved(64), is_foundation: flag, parts: angles, ..sample() };
+        assert_eq!(r, read);
+        assert_eq!(f.position, if parts { expected.len() } else { fixed - usize::from(!flag) });
     }
 }
 
@@ -250,7 +266,7 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     let mut simple = read_image(&mut input, 0).unwrap();
     let mut complex = read_image(&mut input, 0).unwrap();
     assert!(input.is_empty());
-    assert_eq!(complex.appearance.unwrap().0, 64);
+    assert_eq!(complex.appearance.as_ref().unwrap().0, 64);
     simple.install(&mut world).unwrap();
     complex.install(&mut world).unwrap();
     let first = simple.installed.unwrap();
@@ -291,8 +307,16 @@ fn malformed_native_images_leave_the_stream_untouched() {
         assert!(read_image(&mut input, 0).is_err());
         assert_eq!(input.len(), n);
     }
-    *bytes.last_mut().unwrap() = 2;
-    let mut input = bytes.as_slice();
-    assert!(read_image(&mut input, 0).is_err());
-    assert_eq!(input, bytes);
+    // the foundation flag behind the head, the transformation and the seven words, then the first list's length
+    let foundation = 1 + 2 * 4 + 16 * 4 + 7 * 4;
+    assert_eq!(bytes[foundation], 1);
+    for (at, value, error) in [(foundation, 2, "invalid native image foundation"), (foundation + 4, 0xff, "truncated")]
+    {
+        let old = std::mem::replace(&mut bytes[at], value);
+        let mut input = bytes.as_slice();
+        let refused = read_image(&mut input, 0).err().expect("a malformed image");
+        assert!(refused.contains(error), "{refused}");
+        assert_eq!(input, bytes);
+        bytes[at] = old;
+    }
 }
