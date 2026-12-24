@@ -1,7 +1,7 @@
-//! The ground and sea classes' unit bodies over their C++ statements (the units' lane, round 7; were
-//! EEUnitClassGround.cpp): `AmbientAddToTile`/`AmbientRemoveFromTile`, `ResourceAddToTile`,
-//! `ResourceSimpleUnitCreated`, `LandUnitCreated`, `LandCallParatroopPlane` (its path cls_move.rs's, as `PathToward`
-//! called it), `NavalUnitCreated`, `NavalHasArrived`, `UpdateResourceUnit`.
+//! The ground and sea classes' unit bodies over their host (the units' lane, round 7; were EEUnitClassGround.cpp):
+//! `AmbientAddToTile`/`AmbientRemoveFromTile`, `ResourceAddToTile`, `ResourceSimpleUnitCreated`, `LandUnitCreated`,
+//! `LandCallParatroopPlane` (its path cls_move.rs's, as `PathToward` called it), `NavalUnitCreated`, `NavalHasArrived`,
+//! `UpdateResourceUnit`.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

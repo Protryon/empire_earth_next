@@ -1,9 +1,7 @@
 //! The tech tree, the event effects and the calamities' timing (docs/RUST_PLAN.md R5b.2).
 //!
-//! The C++ classes keep their members and object lifetimes (`EETechTree`, `EETechTreeEpoch`, `EETechTreeNode` in
-//! `ee/EEPlayer.h`, `EEEvent`, the calamity classes); they hand plain views to these functions and apply what comes
-//! back, so every decision and every piece of arithmetic here is the C++'s, in its order (RUST_PLAN 2.1: `f32` in the
-//! same order, wrapping integers, `lrintf` and the C cast's x86-64 result, never `as`).
+//! Every decision and every piece of arithmetic here is the original's, in its order (RUST_PLAN 2.1: `f32` in the same
+//! order, wrapping integers, `lrintf` and the C cast's x86-64 result, never `as`).
 //!
 //! - [`effects`]: `EEApplyEventEffect` (the float and the integer forms), the gather rates, the hit point and flight
 //!   time rescale, the terrain masks, which stat an attribute changes, and `RunEffect`'s dispatch.

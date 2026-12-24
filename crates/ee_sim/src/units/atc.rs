@@ -1458,7 +1458,7 @@ impl PendingTraffic {
     }
 }
 
-// ---- external C ABI entry points
+// ---- the entry points
 
 /// `RemoveAirport(airport)` (the airport is gone)
 pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: UnitId, sim_world: &mut crate::World) {

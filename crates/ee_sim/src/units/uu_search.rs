@@ -1,9 +1,9 @@
-//! The unit utilities' target searches over their C++ statements (the units' lane, round 8; were
+//! The unit utilities' target searches over their host (the units' lane, round 8; were
 //! EEFOFindNewTargetNearOldTarget.cpp): `EESearchTarget`, `EESearchTargetAlongList`, `EEGetPursuerOf` and
 //! `EEFindNewTarget`, with their candidates' tests, their inputs and their capture records (CBST, CBSL, CBPU, CBFT).
 //! The walks and scores are ee_combat's (`search_target`, `search_along_list`, `pursuer_of`, `units_in_area`,
-//! `choose_target` over the views). Copy the search inputs before invoking a walk. List entries
-//! may have no complex unit, while region entries are already complex units.
+//! `choose_target` over the views). Copy the search inputs before invoking a walk. List entries may have no complex
+//! unit, while region entries are already complex units.
 
 use crate::app::capture_record::Record;
 use crate::combat::search::*;

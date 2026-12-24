@@ -1,9 +1,9 @@
 //! The gather and build/repair goals' farm and resource searches (the units behaviour lane, round 1): the helpers
-//! EEUGRust.cpp's goal host kept in C++ after round 22 (`EETendNextFarm` 0x61ec58, `EEGatherNearBuilding` 0x61ed5e,
-//! the unit utilities' `EEWorkFarm`, `IsAtResourceSpot` 0x622271, `SendToNextFarm` 0x622593, `HasGatherRoom`
-//! 0x623757), now Rust over the goals' host: the noted unit utilities (farm drop sites, free farms, tile rings,
-//! resource spots, the place on a tile) are the same entry points the C++ forwarders called, so every UUTL note is
-//! as before; the class's resource search (its UCBD note) and the goal calls stay host operations.
+//! EEUGRust.cpp's goal host kept in C++ after round 22 (`EETendNextFarm` 0x61ec58, `EEGatherNearBuilding` 0x61ed5e, the
+//! unit utilities' `EEWorkFarm`, `IsAtResourceSpot` 0x622271, `SendToNextFarm` 0x622593, `HasGatherRoom` 0x623757), now
+//! Rust over the goals' host: the noted unit utilities (farm drop sites, free farms, tile rings, resource spots, the
+//! place on a tile) are the same entry points as the other callers', so every UUTL note is as before; the class's
+//! resource search (its UCBD note) and the goal calls stay host operations.
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;

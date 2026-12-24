@@ -1,7 +1,7 @@
-//! `EEPlayer`'s bodies over its C++ members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
-//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`,
-//! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original sequencing with
-//! the other player actions exposed by [`PlayerBodyHost`].
+//! `EEPlayer`'s bodies over its members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
+//! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`, `UnselectAllUnits`,
+//! `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original
+//! sequencing with the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};

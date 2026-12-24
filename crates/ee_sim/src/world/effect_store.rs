@@ -29,7 +29,7 @@ use super::handle_map::HandleHasher;
 /// `kEffect3DMultiEffect`: created unsaved.
 const MULTI_EFFECT: i32 = 0x3b;
 
-/// The manager's creation entry points (the effects' constructors differ by entry; the C++ keeps them).
+/// The manager's creation entry points (the effects' constructors differ by entry).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectEntry {
     /// `CreateUnitEffect`: on a unit

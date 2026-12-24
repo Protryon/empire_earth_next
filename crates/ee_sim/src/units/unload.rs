@@ -1,9 +1,9 @@
-//! The unload transport goal whole in Rust (RUST_PLAN R5b.4, the seventeenth round): `EEUGUnloadTransport`'s state
-//! (the transport, the tile where it stops, the first cargo tile, the unload tile, the squared unload range) and
-//! every body (the constructor's tile search, `Start`, `Step`'s unload, the triggers, `SetTransport`, `ReplaceUnit`,
-//! `Suits`, the copy, the checksum, the texts, `Save`, `Load`, `RepairPointers`) by the goal's object. The C++ class
-//! is gone. Resolve the carrier and its cargo together before handing tile searches or
-//! cargo changes to the unit class. The class may change the carrier during the call.
+//! The unload transport goal whole in Rust (RUST_PLAN R5b.4, the seventeenth round): `EEUGUnloadTransport`'s state (the
+//! transport, the tile where it stops, the first cargo tile, the unload tile, the squared unload range) and every body
+//! (the constructor's tile search, `Start`, `Step`'s unload, the triggers, `SetTransport`, `ReplaceUnit`, `Suits`, the
+//! copy, the checksum, the texts, `Save`, `Load`, `RepairPointers`) by the goal's object. Resolve the carrier and its
+//! cargo together before handing tile searches or cargo changes to the unit class. The class may change the carrier
+//! during the call.
 //!
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).

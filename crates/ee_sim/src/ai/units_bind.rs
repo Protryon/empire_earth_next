@@ -1,6 +1,6 @@
-//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the state's C ABI, the
-//! game's hooks, the enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world
-//! (queries, the danger layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
+//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the game's hooks, the
+//! enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world (queries, the danger
+//! layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
 //!
 //! Every binding makes the Lua calls the C++ made, in its order (the same tables, the same sizes, the same fields
 //! in the same order: the trace golden, tools/ai_binding_golden.py, holds them). A Lua error (a charge over the
@@ -864,8 +864,8 @@ impl StateRef<'_> {
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// The C ABI of the state (the C++'s hooks and accessors)
+// --------------------------------------------------------------------------------------------------------------- The
+// state's hooks and accessors
 
 /// Scan only up to the next call into Lua. Inactive and not-yet-due
 /// players need no separate World access. Keep no player or state reference

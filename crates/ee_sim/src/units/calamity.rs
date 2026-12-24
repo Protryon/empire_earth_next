@@ -1,9 +1,9 @@
 //! The cast calamity goal whole in Rust (RUST_PLAN R5b.4, the seventeenth round): `EEUGCastCalamity`'s state (the
 //! casting unit, the target unit, the tile, the calamity's technology) and every body (the casting `Step` with its
-//! placement and cast, the triggers, the target location, `SetOwner`, `ReplaceUnit`, the copy, the checksum, the
-//! texts, `Save`, `Load`, `RepairPointers`, the destructor's releases) by the goal's object. The C++ class is gone:
-//! a cast is an `EEUGRust` of kind `kGoalCastCalamity` (ee/EEUGRust.h) over the Rust goals' host (rust_goal.rs);
-//! the cast, attempt count and power charge use the same world after animation callbacks.
+//! placement and cast, the triggers, the target location, `SetOwner`, `ReplaceUnit`, the copy, the checksum, the texts,
+//! `Save`, `Load`, `RepairPointers`, the destructor's releases) by the goal's object. A cast is a goal of kind
+//! `kGoalCastCalamity` over the goals' host (rust_goal.rs); the cast, attempt count and power charge use the same world
+//! after animation callbacks.
 //!
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.

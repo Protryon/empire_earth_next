@@ -1,7 +1,7 @@
-//! `EEComplexUnit`'s world bodies over its C++ members (the units' lane, round 7; were EEComplexUnit.cpp): the
-//! condition target, the unit swaps, the sight's move, passability, reach and continents, the area tile and the
-//! nearest town, the move to a location, growth, the area effects, the squadron goals, the build queue's pop,
-//! fanaticism, the held units, contacts and the reference-counted links.
+//! `EEComplexUnit`'s world bodies over its members (the units' lane, round 7; were EEComplexUnit.cpp): the condition
+//! target, the unit swaps, the sight's move, passability, reach and continents, the area tile and the nearest town, the
+//! move to a location, growth, the area effects, the squadron goals, the build queue's pop, fanaticism, the held units,
+//! contacts and the reference-counted links.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

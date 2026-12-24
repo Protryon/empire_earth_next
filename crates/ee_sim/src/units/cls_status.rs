@@ -1,8 +1,7 @@
 //! The status ticks of `EEUnitClass` (the unit classes cluster, round 1; EEUnitClass.cpp until this round):
 //! `UpdateCamouflageTimer` (the camouflage timers' events applied, the cloak's fade) and `RegeneratePower`. Their
 //! decisions were already ee_units step.rs' (`step_camouflage`, `cloak_fade`, `step_power`, called here as the C++
-//! called them); the events' application, the reads and the USTM notes are now here too. The C++ members are
-//! one-line calls of the entry points in cls_status_host.rs.
+//! called them); the events' application, the reads and the USTM notes are now here too.
 //!
 //! The world is the [`StatusHost`]: the unit's records (read and stored in place), the local player's view of a
 //! cloaked unit and the mini map, the chained setters (`SetCloakableChain`, `SetCloakedChain`, `SetOpacityChain`),

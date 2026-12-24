@@ -1,8 +1,8 @@
-//! `EEComplexUnit`'s production queue and cargo bodies over its C++ members (the units' lane, round 6; were
-//! EEComplexUnit.cpp): `UpdateJITManufacturing`, `CancelQueuedProduction`, `ToggleJITManufacturing`,
-//! `RemoveResearch`, `ReplaceResearch`, `QueueResearchUncaptured`, `LoadCargo`, `GarrisonUnit`, `AddGarrison`,
-//! `KillCargo`, `ReleaseCargo`, `ReplaceCargo`, `UnloadCargoAt`, `UnloadCargoAtTile`, `UnloadCargoNow`,
-//! `OrderRepair`, `AddBuildTarget`, `AddContact`. The placement search uses [`CuCargoHost::find_placement`].
+//! `EEComplexUnit`'s production queue and cargo bodies over its members (the units' lane, round 6; were
+//! EEComplexUnit.cpp): `UpdateJITManufacturing`, `CancelQueuedProduction`, `ToggleJITManufacturing`, `RemoveResearch`,
+//! `ReplaceResearch`, `QueueResearchUncaptured`, `LoadCargo`, `GarrisonUnit`, `AddGarrison`, `KillCargo`,
+//! `ReleaseCargo`, `ReplaceCargo`, `UnloadCargoAt`, `UnloadCargoAtTile`, `UnloadCargoNow`, `OrderRepair`,
+//! `AddBuildTarget`, `AddContact`. The placement search uses [`CuCargoHost::find_placement`].
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -68,7 +68,7 @@ pub trait CuCargoHost: CuHost {
     fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4], sim_world: &crate::World) -> bool;
 }
 
-/// A `long` member's value as the C++ holds it.
+/// A `long` member's value as the original held it.
 fn long(value: i64) -> i32 {
     value as i32
 }

@@ -1,7 +1,6 @@
 //! TEST ONLY: the combat records of a unit's state (the units' lane, round 5; were EECombatGoals.cpp's
 //! `EECombatCaptureShot`, `EECombatCaptureXAction`, `EECombatCaptureHostRead`, `EECombatCaptureXRead`): each call's
-//! words, read through the world views, then folded (capture_fold.rs: CBSO, CBXA, CBQR, CBXR). The C++ callers
-//! call these entry points through ee/EECombatGoals.h's inline members of the same names.
+//! words, read through the world views, then folded (capture_fold.rs: CBSO, CBXA, CBQR, CBXR).
 
 use crate::combat::cg_query::{ActionRecord, ShotRecord};
 use crate::combat::goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT};

@@ -1,6 +1,6 @@
-//! The continent manager's tile classification (`EEAIGetTileKind`, 0x41ed2c) and a tile's wall id
-//! (`EEAIGetTileWallID`, 0x41eea9), line by line, over what the C++ reads of the tile: its continent's category,
-//! its terrain, its AI value (`GetTileFlag`) and its units in the tile's list order.
+//! The continent manager's tile classification (`EEAIGetTileKind`, 0x41ed2c) and a tile's wall id (`EEAIGetTileWallID`,
+//! 0x41eea9), line by line, over what the caller reads of the tile: its continent's category, its terrain, its AI value
+//! (`GetTileFlag`) and its units in the tile's list order.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): no arithmetic, the C++'s tests in order; the unit records are
 //! pure member reads, so reading every unit up front (the C++ stops at the first hit) answers the same.
@@ -45,7 +45,7 @@ pub fn has_resource_unit(terrain: i32, units: &[EeTileUnit]) -> bool {
 }
 
 /// 0x41ed2c `EEAIGetTileKind` of a map tile: `category` its continent's, `terrain` its type, `flag` its AI value,
-/// `units` its unit list. (Off the map, kind 0, stays the C++'s test.)
+/// `units` its unit list. (Off the map, kind 0, is the caller's test.)
 pub fn tile_kind(category: u8, terrain: i32, flag: i32, units: &[EeTileUnit]) -> i32 {
     let by_flag = |shore: i32, near: i32, flat: i32| {
         if flag < 0 {

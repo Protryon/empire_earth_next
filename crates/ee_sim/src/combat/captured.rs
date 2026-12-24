@@ -1,6 +1,5 @@
-//! The captured calls of the combat formulas (`include/ee/EECombatFormulas.h`): the formula, then, with
-//! `EE_SIM_CAPTURE` set, one record of the tag, the input record's bytes and the output's (every field 4 bytes, no
-//! padding). These were the header's inline wrappers; the C++ callers now make one call.
+//! The captured calls of the combat formulas: the formula, then, with `EE_SIM_CAPTURE` set, one record of the tag, the
+//! input record's bytes and the output's (every field 4 bytes, no padding).
 
 use crate::app::capture;
 use crate::combat::geometry::EeCombatWeaponIn;

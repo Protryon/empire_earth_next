@@ -1,6 +1,5 @@
-//! TEST ONLY: the scenario capture records' entry points (the hooks of ee/EEScenarioCapture.h forward here from
-//! EEScenarioCapture.cpp) over the scenario records and game-specific capture queries. Absent from a
-//! test binary (sm_capture.rs's tests use a table world).
+//! TEST ONLY: the scenario capture records' entry points, over the scenario records and game-specific capture queries.
+//! Absent from a test binary (sm_capture.rs's tests use a table world).
 
 #![cfg(not(test))]
 // c_long is 32 bits on Windows and 64 elsewhere: the casts are needed there

@@ -1,10 +1,11 @@
 //! The physics models' per-action step arithmetic (RUST_PLAN R5b.4 leaf 6, the twelfth round): the turn toward a
-//! heading (`EEPhysicsModel::TurnTowardAngle` 0x554738 with `YawMode` 0x554f56), the spin down (`SpinDown`
-//! 0x55512b), the steady turn (`SteadyTurn` 0x554ada), the speed (`Accelerate` 0x554bde, `SpeedMode` 0x554cb2,
+//! heading (`EEPhysicsModel::TurnTowardAngle` 0x554738 with `YawMode` 0x554f56), the spin down (`SpinDown` 0x55512b),
+//! the steady turn (`SteadyTurn` 0x554ada), the speed (`Accelerate` 0x554bde, `SpeedMode` 0x554cb2,
 //! `EEPMHelicopter::SpeedMode` 0x5593ef) and the pitch (`ApproachPitch` 0x55453a and `EEPMNaval::ApproachPitch`
 //! 0x55c047, `PitchMode` 0x554e98 and `EEPMNaval::PitchMode` 0x55c146, which `EEPMSpaceship` shares). Every value is
-//! handed in by the C++ (the unit's rates, the stats' or the active group's accelerations, the tick): these are the
-//! plain arithmetic between the reads and the writes, which stay C++ (the transformations, the terrain, the path).
+//! handed in by the caller (the unit's rates, the stats' or the active group's accelerations, the tick): these are the
+//! plain arithmetic between the reads and the writes, which are the caller's (the transformations, the terrain, the
+//! path).
 //!
 //! Determinism (RUST_PLAN 2.1): the same `f32` operations in the C++'s order and association (no FMA: Rust never
 //! contracts), the mode's `UMFloatToLong` as `lrintf`, the Windows build's 32-bit `long` products wrapping.

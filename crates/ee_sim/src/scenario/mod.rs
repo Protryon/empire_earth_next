@@ -1,11 +1,8 @@
 //! The scenario manager's simulation logic (docs/RUST_PLAN.md R5b.5).
 //!
-//! The C++ classes of `src/Empire Earth/Scenario Manager` keep their members, object lifetimes and saves
-//! (`EEScenarioManager`, `EESMTrigger`, `EESMCondition`, `EESMObject`, `EESMArea`, `EESMEffect`; no vtables since
-//! scenario/RTS round 3, the manager's element lists Rust's: manager.rs `EeScenarioLists`); they hand plain
-//! records to these functions. Queries and effects use typed host methods. Each decision follows the
-//! C++'s, in its order (RUST_PLAN 2.1: the same reads and random draws in the same order, `f32` arithmetic as the
-//! C++ writes it, the C cast's x86-64 result, wrapping integers).
+//! Queries and effects use typed host methods. Each decision follows the C++'s, in its order (RUST_PLAN 2.1: the same
+//! reads and random draws in the same order, `f32` arithmetic as the C++ writes it, the C cast's x86-64 result,
+//! wrapping integers).
 //!
 //! - [`host`]: scenario queries and the effect capabilities of a running scenario.
 //! - [`condition`]: `EESMCondition::Compare`, `Evaluate` and `GetPlayerValue`, `EEScenarioManager::ChoosePlayer`
@@ -16,10 +13,9 @@
 //! - [`trigger`]: `EESMTrigger::Evaluate` with its condition chain (`EESMTConditionWrapper::Evaluate`), duration
 //!   and the timed effects it schedules.
 //! - [`kinds`]: what the conditions and effects do, as enums; the records store their numbers.
-//! - [`fields`]: the effect's, condition's and object's numbers as records the C++ classes derive from (their
-//!   defaults and index upkeep); [`save`]: their `Load` and `Save` over [`stream`], the `FSFile` calls by operation.
-//! - [`manager`]: the manager's own numbers as a record the C++ class derives from, its timed effects' queue, and
-//!   its `Load` and `Save`.
+//! - [`fields`]: the effect's, condition's and object's numbers as records (their defaults and index upkeep); [`save`]:
+//!   their `Load` and `Save` over [`stream`], the `FSFile` calls by operation.
+//! - [`manager`]: the manager's own numbers as a record, its timed effects' queue, and its `Load` and `Save`.
 //! - [`cinematic`]: the cinematics' start, end and exit, the round's dialog messages, the pending effects' replay.
 //! - [`round`]: `EEScenarioManager::Update`, the clocks and the trigger round with the timed effects.
 //! - [`create`]: the Create Units effect's counts, owners and classes (`EESMEffect::CreateUnits`).
@@ -38,8 +34,8 @@
 //! - [`event`]: the data-driven events' effects (`EEEvent::Trigger`, `RunEffect` and its handlers, `LoadEvents`).
 //! - [`entry`]: the C++ methods that were glue around a Rust call (capture wrappers, host and stream tables, the
 //!   elements' saves and copies, the area's methods, the manager's list entries), whole in Rust.
-//! - [`area_fields`]: `EESMArea`'s numbers as a record the C++ class derives from; `BuildRegions`' area inputs.
-//! - [`sm_capture`]: TEST ONLY, the simulation capture's scenario records (SMCE .. SMCU) over the C++ reads.
+//! - [`area_fields`]: `EESMArea`'s numbers as a record; `BuildRegions`' area inputs.
+//! - [`sm_capture`]: TEST ONLY, the simulation capture's scenario records (SMCE .. SMCU).
 
 pub mod aivar;
 pub mod area;

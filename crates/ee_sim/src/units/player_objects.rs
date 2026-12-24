@@ -1,7 +1,6 @@
-//! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data records pilot, player/tech
-//! round 5): the fourth record base of `class EEPlayer` (ee/EEPlayer.h), after [`EeUnitsRtsPlayerFields`],
-//! [`EeUnitsPlayerSaved`] and [`EeUnitsPlayerFields`] (world player_fields.rs). The members keep their C++ names,
-//! types (cbindgen writes the opaque `EeCxx*` as `class X`) and order; C++ reads and writes them as before.
+//! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data
+//! records pilot, player/tech round 5), after [`EeUnitsRtsPlayerFields`], [`EeUnitsPlayerSaved`] and
+//! [`EeUnitsPlayerFields`] (world player_fields.rs).
 //!
 //! [`crate::world::Player`] owns every record. Resolve a player's handle in its world to read them.
 

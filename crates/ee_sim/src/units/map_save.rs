@@ -1,10 +1,10 @@
-//! The map's plain members as Rust records and its Load and Save in Rust (RUST_PLAN R5b.4, the twenty-eighth round):
-//! `RTSMap`'s block `f1955f4` (+0x1955f4 in the original) .. `b195620` and `EEMap`'s `map_characteristics`
-//! (+0x19564c) .. `checksum_cursor` are [`EeUnitsRtsMapFields`] and [`EeUnitsMapFields`], which the C++ classes derive
-//! from (ee/EEMap.h; names, C++ types and order kept). `RTSMap::Load`/`Save` (the size, the player count, the tiles of
-//! the map's diamond row by row, the terrain mesh) and `EEMap::Load`/`Save` (the base terrain, the re-typing of every
-//! tile, the characteristics and the cliff terrain; the original's two era bodies as one sequence) are [`ee_units_map_load`] and
-//! [`ee_units_map_save`] over the save stream and the active map's tile, terrain and mesh operations.
+//! The map's plain members as records and its Load and Save (RUST_PLAN R5b.4, the twenty-eighth round): `RTSMap`'s
+//! block `f1955f4` (+0x1955f4 in the original) .. `b195620` and `EEMap`'s `map_characteristics` (+0x19564c) ..
+//! `checksum_cursor` are [`EeUnitsRtsMapFields`] and [`EeUnitsMapFields`]. `RTSMap::Load`/`Save` (the size, the player
+//! count, the tiles of the map's diamond row by row, the terrain mesh) and `EEMap::Load`/`Save` (the base terrain, the
+//! re-typing of every tile, the characteristics and the cliff terrain; the original's two era bodies as one sequence)
+//! are [`ee_units_map_load`] and [`ee_units_map_save`] over the save stream and the active map's tile, terrain and mesh
+//! operations.
 
 use crate::units::save_prim::SaveIo;
 

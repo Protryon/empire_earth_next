@@ -1,9 +1,8 @@
-//! `EEPhysics`' saved state as a Rust record with its Load and Save (RUST_PLAN R5b.4, the twenty-eighth round): the
-//! block `current_tick` (+0x080 in the original) .. `resource_timer_pending` (+0x0e8), the clocks, tick counters,
-//! timing averages and the civilization timer's flags, is [`EeUnitsPhysicsSaved`], which the C++ class derives from
-//! (`class EEPhysics : public RTSPhysics, public EeUnitsPhysicsSaved`, ee/EEPhysics.h): the members keep their names,
-//! C++ types and order. `EEPhysics::Load` (two era bodies, the 0.206 game-over flag and the 0.250 resource timer) and
-//! `Save` are [`load`] and [`save`] over the stream and the RTS seed, speed and counters.
+//! `EEPhysics`' saved state as a record with its Load and Save (RUST_PLAN R5b.4, the twenty-eighth round): the block
+//! `current_tick` (+0x080 in the original) .. `resource_timer_pending` (+0x0e8), the clocks, tick counters, timing
+//! averages and the civilization timer's flags, is [`EeUnitsPhysicsSaved`]. `EEPhysics::Load` (two era bodies, the
+//! 0.206 game-over flag and the 0.250 resource timer) and `Save` are [`load`] and [`save`] over the stream and the RTS
+//! seed, speed and counters.
 
 use crate::netmsg::bodies::DaylightCommand;
 use crate::units::save_prim::SaveIo;

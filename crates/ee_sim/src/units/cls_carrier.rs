@@ -1,9 +1,8 @@
 //! The landing aircraft's flight plans of `EEUnitClass` (the unit classes cluster, round 1; EEUnitClassAir.cpp until
 //! this round): the take-off from the ground (`LandableReturnToAirport`), the carrier's take-off point
 //! (`RouteDockWaypoint`), the carrier approach and take-off (`ApproachCarrier`, `TakeOffFromCarrier`), whether the
-//! carrier moved (`IsAwayFromGoal`), and the airplane's two `ActionChanged` operations (the circling side, the
-//! holding pattern). The C++ members keep their UCBD notes around one call of the entry points in
-//! cls_carrier_host.rs.
+//! carrier moved (`IsAwayFromGoal`), and the airplane's two `ActionChanged` operations (the circling side, the holding
+//! pattern).
 //!
 //! The world is the [`CarrierHost`] (the movement bodies' [`MoveHost`] and the carrier's tag points, the plane's
 //! orientation, scale and goal, the members with notes of their own). `AddWaypointAt` and `PathToward` are

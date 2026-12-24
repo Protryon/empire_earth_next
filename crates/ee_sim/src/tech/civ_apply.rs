@@ -243,7 +243,7 @@ pub fn to_long(value: f32) -> i32 {
     }
 }
 
-/// A C++ `long` held as i64, as the C++ reads it.
+/// The original's `long` held as i64.
 fn long(v: i64) -> i32 {
     v as i32
 }

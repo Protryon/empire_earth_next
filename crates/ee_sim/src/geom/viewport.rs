@@ -4,7 +4,7 @@
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um::{um_arctan, um_cos, um_sin, um_tan};
 
-/// `GEViewport` (sizeof 0x288): the C++ class derives from it (lle/GEViewport.h), so C++ names its fields.
+/// `GEViewport`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GeViewport {

@@ -563,7 +563,7 @@ pub fn body(
     0
 }
 
-// ---- the C ABI: the accessors' record (no host call)
+// ---- the accessors' record (no host call)
 
 /// The goal's record into `out` (zeros for a goal that has none).
 #[cfg(test)]

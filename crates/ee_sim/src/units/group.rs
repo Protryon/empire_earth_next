@@ -1,11 +1,11 @@
 //! The group commands over the unit store (RUST_PLAN R5b.4 leaf 4 (c), leaf 5): which of a selection's units an
 //! active group takes (`EEActiveGroup::Fill`'s test), and the first goal-giving body, Explore (`EEMExplore::Execute`).
 //!
-//! `EEActiveGroup::Fill(selection, sort, slot)` empties the active group, then takes each unit of the selection, in
-//! the selection's order, that is valid, has hit points and belongs to the formation slot
+//! `EEActiveGroup::Fill(selection, sort, slot)` empties the active group, then takes each unit of the selection, in the
+//! selection's order, that is valid, has hit points and belongs to the formation slot
 //! (`EEActiveGroup::IsInFormationSlot`: 0 any; 1 air; 2 land or a land building; 3 sea but not submerged; 4 sea and
 //! submerged; 5 the space domain; any other slot none). The test reads only the units' plain state, so it is
-//! `fill_members` over the store; the C++ keeps the group's bookkeeping (the clear, the formation, the sort, each
+//! `fill_members` over the store; the caller keeps the group's bookkeeping (the clear, the formation, the sort, each
 //! taken unit's move out of its old active group) and applies the answer in order.
 //!
 //! A unit of a selection that is in no player's list has no record: it is not taken. The C++ test read the object;

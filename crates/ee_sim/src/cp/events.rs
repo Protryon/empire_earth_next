@@ -90,7 +90,7 @@ pub trait PlayerHost: PlaceHost {
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: Option<UnitHandle>) -> CenterHandle;
     fn center_list(&mut self, center: CenterHandle, front: bool);
-    /// the C++ forwarders of a centre (their PLCE scopes)
+    /// a centre's captured calls (their PLCE scopes)
     fn center_is_within(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
     fn center_add(&mut self, center: CenterHandle, unit: UnitHandle);
     fn center_contains(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
@@ -365,7 +365,7 @@ impl crate::units::player::PlayerMutation for FavoriteChoice {
     }
 }
 
-/// The premade civilizations `ChooseCivilization` picks from (NUL-terminated for the C++).
+/// The premade civilizations `ChooseCivilization` picks from.
 pub(crate) const CP_CIVILIZATIONS: [&str; 23] = [
     "Babylon\0",
     "Classical Greece\0",

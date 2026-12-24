@@ -1,6 +1,6 @@
-//! The unit class's answers that read only its records (the unit classes cluster, round 1; EEUnitClass.cpp until
-//! this round): `CanEnter`, `GetNumGoalQueues`, `SharesRallyPoint`, `SharesResearch`, `CanMoveOnTerrain`,
-//! `GetPassableFlags`. The C++ members are one-line calls of the entry points below, given the records' addresses.
+//! The unit class's answers that read only its records (the unit classes cluster, round 1; EEUnitClass.cpp until this
+//! round): `CanEnter`, `GetNumGoalQueues`, `SharesRallyPoint`, `SharesResearch`, `CanMoveOnTerrain`,
+//! `GetPassableFlags`.
 
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;

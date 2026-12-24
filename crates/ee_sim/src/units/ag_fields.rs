@@ -1,8 +1,7 @@
-//! `EEActiveGroup`'s plain members as a Rust record the C++ class derives from (the units' state lane, round 1:
-//! `class EEActiveGroup : public EEGroup, public EeUnitsActiveGroupFields`, ee/EEPlayer.h). The fields keep their
-//! C++ names, types and order (+0x6c `action` .. +0xb7 `is_special_attack` in the original): the action, the 17
-//! speeds `ComputeValues` writes as one block (`speed` .. `cap_factor`), the four flags. The group bodies (ag.rs)
-//! read and write them in place through the layout's `active_group_fields` (ag_host.rs).
+//! `EEActiveGroup`'s plain members as a record, in the original's order (+0x6c `action` .. +0xb7 `is_special_attack` in
+//! the original): the action, the 17 speeds `ComputeValues` writes as one block (`speed` .. `cap_factor`), the four
+//! flags. The group bodies (ag.rs) read and write them in place through the layout's `active_group_fields`
+//! (ag_host.rs).
 
 /// `EEActiveGroup`'s plain members (ee/EEPlayer.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

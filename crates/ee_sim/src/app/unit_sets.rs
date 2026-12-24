@@ -1,8 +1,7 @@
-//! The database's unit sets whole (`EEUnitSet`, `EEUnitSetManager`, `gUnitSetManager`; db\dbunitset; was
-//! EEUnitSet.cpp and EEUnitSetManager.cpp, the game's leaves round 2). A set holds unit families and unit types and
-//! may name an included and an excluded set; `Contains` is the test the effects, the calamities, the civilization
-//! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
-//! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
+//! The database's unit sets whole (`EEUnitSet`, `EEUnitSetManager`, `gUnitSetManager`; db\dbunitset; was EEUnitSet.cpp
+//! and EEUnitSetManager.cpp, the game's leaves round 2). A set holds unit families and unit types and may name an
+//! included and an excluded set; `Contains` is the test the effects, the calamities, the civilization builder, the tech
+//! tree and the scenario editor ask.
 
 use crate::ids::UnitSetHandle;
 use crate::world::unit_class::UnitClassTable;
