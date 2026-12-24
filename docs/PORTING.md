@@ -71,6 +71,43 @@ The current figures per area are in each lane's progress file (below).
 | A file one side converted CRLF↔LF | It conflicts as a whole file. **Never take one side.** Do a three-way merge on normalized line endings, then check no binding or case was lost; the link catches only some losses. |
 | Code | Keep both sides' intent. A file the other side deleted stays deleted (resurrect_check). |
 
+## The fields' new names
+
+The records' fields had the C++ names (`mPlayerID`). They get Rust's (`player_id`), one commit for each crate that
+defines them: `ee_render`, `ee_game`, `ee_data`, `ee_sim`. Each commit changes hundreds of files, so an ordinary merge
+into a branch with work of its own conflicts wherever that branch changed a line beside a renamed one. Such a branch
+takes the names over with one command, from a clean work tree:
+
+```
+git fetch origin
+git show origin/rust:tools/port/snake_fields.py > build/snake_fields.py
+python -I build/snake_fields.py follow origin/rust
+```
+
+For each rename listed in `tools/port/snake_fields.txt` on `origin/rust` it merges the commit before the rename, still
+with the old names, gives the branch's own code the new names, compiles all of it, and only then merges the rename. The
+branch keeps its history. Several renames in a row take one call; the ones the branch has already are left out. What
+came to `rust` after the last rename is an ordinary merge afterwards. A pause for the compiler is normal: it names the
+uses of a field name that several crates have.
+
+It stops, with the reason, when:
+
+- the work tree has changes: commit them, since the tool writes to the same files;
+- the commit before the rename conflicts with the branch: solve it as usual, commit, and run the command again;
+- the compiler finds an error that is no old name: the merge before it left the branch broken; repair that first;
+- the branch has a field with the new name beside the old one, in the same struct: rename one of them by hand;
+- a rename has anything in it but names, or the tool changed anything but names on the branch.
+
+After a stop in the middle, `git checkout -f` puts the files back; nothing was committed.
+
+- **Don't merge a rename by hand with `-s ours`.** It drops whatever else is in the merged commit, without a word.
+- **If you did merge one the ordinary way**, solve the conflicts and run `python -I tools/port/snake_fields.py rename
+  CRATE`: it finds the old names that are left.
+- New fields get Rust's names. Texts keep the old ones, because others read them: the columns of `data/db`, what Lua and
+  mods see, saves and dumps.
+- On another system than the one you work on, code for that system is compiled only when its target is installed
+  (`rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin`). The tool says which it left out.
+
 ## How a round works
 
 A round is one lane's unit of work. It takes about a day, in one worktree, with up to three helper agents ("forks")
