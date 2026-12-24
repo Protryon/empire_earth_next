@@ -69,7 +69,7 @@ fn hud_reads_over_the_views() {
     let _world = with_test_world(&world.rts, &world.fields);
 
     let mut citizen_class = FakeClass::new();
-    citizen_class.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
+    citizen_class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
     citizen_class.fields.mUnitType = 7;
     citizen_class.fields.mL294 = -5;
     citizen_class.fields.mCommands = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -88,7 +88,7 @@ fn hud_reads_over_the_views() {
     stats.fields.mPower = 11;
     let mut airport_class = FakeClass::new();
     airport_class.fields.mUnitType = TYPE_AIRPORT as u32;
-    airport_class.fields.mCategory = CATEGORY_GATE as u32;
+    airport_class.fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
 
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
     map.rts.mSize = 1;
@@ -287,7 +287,7 @@ fn hud_reads_over_the_views() {
     ee_sim::world::game_hooks::with_world(|world| {
         assert!(portrait_local(citizen_unit, world));
         assert_eq!(portrait_production(citizen_unit, world), 1234);
-        assert_eq!(portrait_research(citizen_unit, world), -1);
+        assert_eq!(portrait_research(citizen_unit, world), Some(-1));
     });
     assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).unwrap().0.raw_u64(), citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
@@ -326,8 +326,8 @@ fn hud_reads_over_the_views() {
                 let unit = with_group(world, |selected| selected.unit_key(i)).flatten().unwrap();
                 category(&UnitView::from_world_handle(world, unit).unwrap())
             };
-            assert_eq!(category(0) as i64, CATEGORY_LAND_CITIZEN as i64);
-            assert_eq!(category(1) as i64, CATEGORY_GATE as i64);
+            assert_eq!(category(0) as i64, EEUnitCategory::kUnitCategoryLandCitizen as i64);
+            assert_eq!(category(1) as i64, EEUnitCategory::kUnitCategoryGate as i64);
         });
         form.o.mFirst = Some(citizen_id);
         ee_sim::world::game_hooks::with_world(|world| {
@@ -428,7 +428,10 @@ fn hud_reads_over_the_views() {
         diplomacy_player(PlayerId::new(2).unwrap(), || true, sim_world)
     })
     .unwrap();
-    assert_eq!((d.player_id.raw(), d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
+    assert_eq!(
+        (d.player_id.raw(), d.has_slot, d.human, d.resources, d.enemies[1]),
+        (2, true, true, [1, 2, 3, 4, 5], 1)
+    );
     assert!(d.send_chat[4] && !d.send_chat[3] && d.tribute_fee == 0.25);
     assert!(ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(
         PlayerId::new(5).unwrap(),

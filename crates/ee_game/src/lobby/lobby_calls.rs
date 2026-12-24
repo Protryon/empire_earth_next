@@ -55,8 +55,7 @@ pub(crate) fn options_of<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_wo
         }
     }
     if source == LobbySource::Copy {
-        let copy = c.lobby_copy();
-        if copy != 0 {
+        if let Some(copy) = c.lobby_copy() {
             return copy;
         }
     }

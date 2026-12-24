@@ -101,7 +101,6 @@ impl EventEffects for Fake {
     fn refresh_group(&mut self, group: usize, _: &mut crate::World) {
         self.groups.push(group)
     }
-    fn background(&mut self, _: &mut crate::World) {}
     fn swap_graphic(
         &mut self,
         _progress: AnimationProgress,
@@ -1240,7 +1239,7 @@ impl ee_data::db_tables::Button for NoButton {
 }
 
 #[test]
-fn loading_refuses_a_tree_media_edit_before_the_background_refresh() {
+fn loading_refuses_a_tree_media_edit() {
     let mut world = crate::World::new();
     let tree = world.tech_mut().new_tree();
     world.tech_mut().tree_fields_mut(tree).mMediaID = 2;
@@ -1254,7 +1253,7 @@ fn loading_refuses_a_tree_media_edit_before_the_background_refresh() {
         |world: &mut crate::World, loading| step.prepare(world, EventContext { player: handle, loading }, 0).action;
     assert!(matches!(run(&mut world, true), EventAction::Return(9)));
     assert_eq!(world.tech().tree_fields(tree).mMediaID, 2);
-    assert!(matches!(run(&mut world, false), EventAction::RefreshBackground));
+    assert!(matches!(run(&mut world, false), EventAction::Return(0)));
     assert_eq!(world.tech().tree_fields(tree).mMediaID, 19);
 }
 

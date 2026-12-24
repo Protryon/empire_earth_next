@@ -120,27 +120,33 @@ impl DiplomacyHost for World {
         unreachable!("only the snapshot asks")
     }
 
-    fn event_control(&mut self) -> u32 {
-        self.entity
+    fn event_control(&mut self) -> Option<Control> {
+        Control::in_rows(self.entity)
     }
-    fn hide(&mut self, control: u32) {
+    fn hide(&mut self, control: Control) {
+        let control = control.number();
         self.out.push(format!("  mode {control} 0"));
     }
-    fn checked(&mut self, control: u32) -> bool {
+    fn checked(&mut self, control: Control) -> bool {
+        let control = control.number();
         *self.checks.get(&control).unwrap_or(&false)
     }
-    fn set_checked(&mut self, control: u32, checked: bool) {
+    fn set_checked(&mut self, control: Control, checked: bool) {
+        let control = control.number();
         self.out.push(format!("  set {control} {}", checked as u32));
         self.checks.insert(control, checked);
     }
-    fn set_toggle_event(&mut self, control: u32, event: DiplomacyEvent) {
+    fn set_toggle_event(&mut self, control: Control, event: DiplomacyEvent) {
+        let control = control.number();
         self.trigger(control, 0x3e9, event);
         self.trigger(control, 0x3ea, event);
     }
-    fn set_click_event(&mut self, control: u32, event: DiplomacyEvent) {
+    fn set_click_event(&mut self, control: Control, event: DiplomacyEvent) {
+        let control = control.number();
         self.trigger(control, 0x3f0, event);
     }
-    fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
+    fn set_right_click_event(&mut self, control: Control, event: DiplomacyEvent) {
+        let control = control.number();
         self.trigger(control, 0x3f6, event);
     }
 
@@ -167,31 +173,38 @@ impl DiplomacyHost for World {
     fn civilization_name(&mut self, player: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
         self.players[player.index()].as_ref().unwrap().civilization.clone()
     }
-    fn status_icon(&mut self, a: u32, icon: (f32, f32)) {
+    fn status_icon(&mut self, a: Control, icon: (f32, f32)) {
+        let a = a.number();
         let (b, c, d) = (icon.0.to_bits(), icon.1.to_bits(), 0.1875f32.to_bits());
         self.out.push(format!("  uv {a} {b:08x} {:08x} {c:08x} {:08x} {b:08x} {d:08x} {c:08x} {d:08x}", 0, 0));
     }
-    fn background(&mut self, a: u32, colour: [f32; 3]) {
+    fn background(&mut self, a: Control, colour: [f32; 3]) {
+        let a = a.number();
         let [b, c, d] = colour.map(f32::to_bits);
         self.out.push(format!("  bg {a} {b:08x} {c:08x} {d:08x}"));
     }
-    fn foreground(&mut self, control: u32, player: PlayerId, _button: bool) {
+    fn foreground(&mut self, control: Control, player: PlayerId, _button: bool) {
+        let control = control.number();
         self.fg.insert(control, self.players[player.index()].as_ref().unwrap().colour);
     }
-    fn disable(&mut self, control: u32) {
+    fn disable(&mut self, control: Control) {
+        let control = control.number();
         self.out.push(format!("  disabled {control} 1"));
     }
-    fn set_label(&mut self, arg: u32, text: &[u8]) {
+    fn set_label(&mut self, arg: Control, text: &[u8]) {
+        let arg = arg.number();
         self.out.push(format!("  text {arg} '{}' 1", s(text)));
         self.texts.insert(arg, text.to_vec());
     }
-    fn label_number(&mut self, a: u32) -> i32 {
+    fn label_number(&mut self, a: Control) -> i32 {
+        let a = a.number();
         atoi(self.texts.get(&a).map_or(&b""[..], |t| t))
     }
-    fn tribute(&mut self, a: u32) -> i32 {
+    fn tribute(&mut self, a: Control) -> i32 {
         self.label_number(a)
     }
-    fn set_tribute(&mut self, arg: u32, amount: i32) {
+    fn set_tribute(&mut self, arg: Control, amount: i32) {
+        let arg = arg.number();
         self.out.push(format!("  btext {arg} '{amount}' font {}", arg % 3));
         self.texts.insert(arg, amount.to_string().into_bytes());
     }
@@ -254,7 +267,7 @@ fn read_player(line: &str) -> (usize, Option<Player>) {
     let mut record = EeScreensDiplomacyPlayer {
         game_result: t[at("result") + 1].parse().unwrap(),
         observer: t[at("observer") + 1] == "1",
-        slot: t[at("slot") + 1].parse().unwrap(),
+        has_slot: t[at("slot") + 1] != "255",
         human: t[at("human") + 1] == "1",
         tribute_fee: f32::from_bits(hex(&t[at("fee") + 1])),
         ..EeScreensDiplomacyPlayer::empty(PlayerId::new(t[at("id") + 1].parse().unwrap()).unwrap())

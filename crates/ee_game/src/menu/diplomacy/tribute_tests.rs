@@ -23,7 +23,7 @@ struct Controls {
     labels: BTreeMap<u32, Vec<u8>>,
     checks: BTreeMap<u32, bool>,
     tributes: BTreeMap<u32, i32>,
-    control: u32,
+    control: Option<Control>,
     shift: bool,
     closed: bool,
     sent: Vec<Msg>,
@@ -63,29 +63,35 @@ impl DiplomacyHost for Controls {
     fn civilization_name(&mut self, _: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
         Vec::new()
     }
-    fn event_control(&mut self) -> u32 {
+    fn event_control(&mut self) -> Option<Control> {
         self.control
     }
-    fn hide(&mut self, _: u32) {}
-    fn checked(&mut self, control: u32) -> bool {
+    fn hide(&mut self, _: Control) {}
+    fn checked(&mut self, control: Control) -> bool {
+        let control = control.number();
         self.checks.get(&control).copied().unwrap_or_default()
     }
-    fn set_checked(&mut self, control: u32, checked: bool) {
+    fn set_checked(&mut self, control: Control, checked: bool) {
+        let control = control.number();
         self.checks.insert(control, checked);
     }
-    fn set_toggle_event(&mut self, _: u32, _: DiplomacyEvent) {}
-    fn set_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
-    fn set_right_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
-    fn set_label(&mut self, control: u32, text: &[u8]) {
+    fn set_toggle_event(&mut self, _: Control, _: DiplomacyEvent) {}
+    fn set_click_event(&mut self, _: Control, _: DiplomacyEvent) {}
+    fn set_right_click_event(&mut self, _: Control, _: DiplomacyEvent) {}
+    fn set_label(&mut self, control: Control, text: &[u8]) {
+        let control = control.number();
         self.labels.insert(control, text.to_vec());
     }
-    fn label_number(&mut self, control: u32) -> i32 {
+    fn label_number(&mut self, control: Control) -> i32 {
+        let control = control.number();
         crate::campaign::atoi(&self.labels[&control])
     }
-    fn tribute(&mut self, control: u32) -> i32 {
+    fn tribute(&mut self, control: Control) -> i32 {
+        let control = control.number();
         self.tributes.get(&control).copied().unwrap_or_default()
     }
-    fn set_tribute(&mut self, control: u32, amount: i32) {
+    fn set_tribute(&mut self, control: Control, amount: i32) {
+        let control = control.number();
         self.tributes.insert(control, amount);
     }
     fn string(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
@@ -151,12 +157,12 @@ impl Table {
 
     /// A left or right click on the receiver's button of `resource`.
     fn click(&mut self, event: DiplomacyEvent, resource: Resource, shift: bool) {
-        (self.form.control, self.form.shift) = (Self::button(resource), shift);
+        (self.form.control, self.form.shift) = (Some(Self::button(resource)), shift);
         self.event(event);
     }
 
-    fn button(resource: Resource) -> u32 {
-        row_of(RECEIVER, LOCAL) + 6 + resource.index() as u32
+    fn button(resource: Resource) -> Control {
+        Control::Row(row_of(RECEIVER, LOCAL), Cell::Tribute(resource))
     }
 
     fn tribute(&mut self, resource: Resource) -> i32 {

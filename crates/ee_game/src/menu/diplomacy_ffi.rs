@@ -3,13 +3,13 @@
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::diplomacy::with_model;
 use crate::iced_ui::nav::Trigger;
-use crate::menu::diplomacy::{DiplomacyEvent, DiplomacyHost, EeScreensDiplomacyPlayer};
+use crate::menu::diplomacy::{Control, DiplomacyEvent, DiplomacyHost, EeScreensDiplomacyPlayer};
 use crate::menu::menus_ffi::Form;
 use crate::ui_host::{game_calls, game_cpp::Ffi, game_view};
 use ee_sim::ids::PlayerId;
 
-pub(crate) fn set_checked(control: u32, checked: bool) {
-    let event = with_model(|m| m.set_checked(control, checked)).flatten();
+pub(crate) fn set_checked(control: Control, checked: bool) {
+    let event = with_model(|m| m.set_checked(control.number(), checked)).flatten();
     if let Some(event) = event {
         crate::iced_ui::queue_nav_event(event);
     }
@@ -43,29 +43,29 @@ impl DiplomacyHost for Form {
         MainGameHost::is_server(self, world)
     }
 
-    fn event_control(&mut self) -> u32 {
-        with_model(|m| m.entity()).unwrap_or_default()
+    fn event_control(&mut self) -> Option<Control> {
+        with_model(|m| m.entity()).and_then(Control::in_rows)
     }
-    fn hide(&mut self, control: u32) {
-        with_model(|m| m.set_display_mode(control, 0));
+    fn hide(&mut self, control: Control) {
+        with_model(|m| m.set_display_mode(control.number(), 0));
     }
-    fn checked(&mut self, control: u32) -> bool {
-        with_model(|m| m.checked(control)).unwrap_or_default()
+    fn checked(&mut self, control: Control) -> bool {
+        with_model(|m| m.checked(control.number())).unwrap_or_default()
     }
-    fn set_checked(&mut self, control: u32, checked: bool) {
+    fn set_checked(&mut self, control: Control, checked: bool) {
         set_checked(control, checked);
     }
-    fn set_toggle_event(&mut self, control: u32, event: DiplomacyEvent) {
+    fn set_toggle_event(&mut self, control: Control, event: DiplomacyEvent) {
         with_model(|m| {
-            m.set_trigger(control, Trigger::Checked, event);
-            m.set_trigger(control, Trigger::Unchecked, event);
+            m.set_trigger(control.number(), Trigger::Checked, event);
+            m.set_trigger(control.number(), Trigger::Unchecked, event);
         });
     }
-    fn set_click_event(&mut self, control: u32, event: DiplomacyEvent) {
-        with_model(|m| m.set_trigger(control, Trigger::ButtonUp, event));
+    fn set_click_event(&mut self, control: Control, event: DiplomacyEvent) {
+        with_model(|m| m.set_trigger(control.number(), Trigger::ButtonUp, event));
     }
-    fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
-        with_model(|m| m.set_trigger(control, Trigger::RightButtonUp, event));
+    fn set_right_click_event(&mut self, control: Control, event: DiplomacyEvent) {
+        with_model(|m| m.set_trigger(control.number(), Trigger::RightButtonUp, event));
     }
     fn player(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         let begun = crate::ui_host::sgvw::begin();
@@ -86,17 +86,17 @@ impl DiplomacyHost for Form {
     fn civilization_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8> {
         game_view::civilization_name(&mut Ffi, player.raw().into(), world)
     }
-    fn set_label(&mut self, control: u32, text: &[u8]) {
-        with_model(|m| m.set_label(control, text));
+    fn set_label(&mut self, control: Control, text: &[u8]) {
+        with_model(|m| m.set_label(control.number(), text));
     }
-    fn label_number(&mut self, control: u32) -> i32 {
-        with_model(|m| crate::campaign::atoi(&m.label(control))).unwrap_or_default()
+    fn label_number(&mut self, control: Control) -> i32 {
+        with_model(|m| crate::campaign::atoi(&m.label(control.number()))).unwrap_or_default()
     }
-    fn tribute(&mut self, control: u32) -> i32 {
-        with_model(|m| m.tribute(control)).unwrap_or_default()
+    fn tribute(&mut self, control: Control) -> i32 {
+        with_model(|m| m.tribute(control.number())).unwrap_or_default()
     }
-    fn set_tribute(&mut self, control: u32, amount: i32) {
-        with_model(|m| m.set_tribute(control, amount));
+    fn set_tribute(&mut self, control: Control, amount: i32) {
+        with_model(|m| m.set_tribute(control.number(), amount));
     }
     fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         game_calls::string(id)

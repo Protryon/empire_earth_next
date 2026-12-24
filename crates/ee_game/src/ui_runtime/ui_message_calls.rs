@@ -199,9 +199,6 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn show_epoch_name(&mut self, world: &mut World) {
         self.0.c.uim_show_epoch_name(world);
     }
-    fn update_background_media(&mut self, world: &mut World) {
-        self.update_hud(HudUpdate::BackgroundMedia { only_if_visible: true }, world);
-    }
     fn refresh_group(&mut self) {
         crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
     }

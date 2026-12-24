@@ -296,9 +296,6 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::records::with_player_mut(pi, |p| p.fields.mHackUnitClass = 0xffff_ffff, sim_world);
     }
     rts::clear(owner, w, sim_world);
-    if crate::ui_runtime::ui_objects::ui().is_some() {
-        ui_post_update_background();
-    }
     super::startup::stop_sounds(owner);
     crate::rts::minimap::remove(&owner.minimap, sim_world);
     super::app_direct::path_manager_call(2, sim_world, owner);
@@ -1244,7 +1241,6 @@ pub fn move_to_slot(
             let tree = ee_sim::tech::nodes::active_tree(world, pl).expect("local player's technology tree");
             world.update_tech_interface(tree, true);
         });
-        ui_post_update_background();
         owner.camera.set_following(false);
     }
     super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot, sim_world);
@@ -1286,12 +1282,6 @@ fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8], sim_world: &mut 
 fn delete_environment(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if let Some(manager) = sim_world.world_record.mEnvironmentManager.take() {
         super::delete_environment(owner, manager, sim_world);
-    }
-}
-
-fn ui_post_update_background() {
-    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ui.posts.background_media();
     }
 }
 

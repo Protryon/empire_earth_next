@@ -41,6 +41,10 @@ to its own [result tables](results/).
 
 ## Training and age upgrades
 
+* [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
+* [Replay the mining changes across technology names and save files](CLASSIC_MINING_REPLAY.md).
+* [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
+* [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
 * [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).
 * [Check the defense and Temple orders of a Copper town](CLASSIC_COPPER_TRAINING.md).

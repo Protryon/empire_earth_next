@@ -26,7 +26,7 @@ struct World {
     values: [i32; 4],
     normalized: [i32; 4],
     present: [bool; 4],
-    mode: u32,
+    mode: i32,
     zoom: u32,
     speed: u32,
     zoom_on: bool,
@@ -106,8 +106,8 @@ impl CameraHost for World {
     fn cosine(&self, angle: f32) -> f32 {
         1.0 - angle * angle * 0.5
     }
-    fn mode(&self, _: &ee_sim::World) -> u32 {
-        self.mode
+    fn mode(&self, _: &ee_sim::World) -> CameraMode {
+        CameraMode::from_number(self.mode)
     }
     fn reset_mode(&mut self, _: &mut ee_sim::World) {
         self.out.push("  setmode 0".into());
@@ -185,7 +185,7 @@ fn read_state(w: &mut World, line: &str) {
     w.values[3] = v;
     w.normalized[3] = n;
     w.present[3] = p;
-    w.mode = t[at("mode")].parse::<i32>().unwrap() as u32;
+    w.mode = t[at("mode")].parse().unwrap();
     w.zoom = u32::from_str_radix(t[at("zoom")], 16).unwrap();
     w.speed = u32::from_str_radix(t[at("speed")], 16).unwrap();
     w.zoom_on = t[at("zoomon")] == "1";
@@ -301,7 +301,7 @@ fn golden_camera() {
         }
         let mut after = format!(
             "  after mode {} zoom {:08x} frozen {} move main {} editor {} buttons",
-            w.mode as i32,
+            w.mode,
             w.zoom,
             w.frozen as i32,
             w.shown(0),
@@ -341,9 +341,10 @@ fn wheel_uses_signed_normalized_motion_and_its_own_enable_flag() {
 }
 
 #[test]
-fn leaving_zoom_mode_resets_before_applying_another_step() {
+fn leaving_the_free_camera_resets_before_applying_another_step() {
     let world = &mut ee_sim::World::new();
-    let mut h = World { mode: MODE_ZOOM, zoom_on: true, zoom: 0.5f32.to_bits(), ..Default::default() };
+    let mut h =
+        World { mode: ee_render::gfx::camera::MODE_FREE, zoom_on: true, zoom: 0.5f32.to_bits(), ..Default::default() };
     hot_key_zoom(&mut h, false, world);
     assert_eq!(h.out, ["  setmode 0", "  resetzoom", "  camchanged"]);
     assert_eq!(h.mode, 0);

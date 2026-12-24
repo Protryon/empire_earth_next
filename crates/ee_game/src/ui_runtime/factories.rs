@@ -14,9 +14,6 @@ use crate::menu::main_game_options::OptionsEvent;
 /// The main game form's debug unit reload (`EEUIELoadUnit`).
 #[cfg(test)]
 pub const EE_SCREENS_CPP_LOAD_UNIT: u32 = 0x0001_0002;
-/// Original WON statistics form event used by the factory replay.
-#[cfg(test)]
-pub(crate) const WON_STATS_OPEN: u32 = 8;
 
 /// The main game form's (`EECreateMainGameEvent`).
 #[cfg(test)]

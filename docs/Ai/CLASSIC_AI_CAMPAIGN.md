@@ -2,6 +2,29 @@
 
 ## Retesting close decisions
 
+On the [third playtest map](CLASSIC_MINING_HIGH.md),
+faster mining coincided with 77 more citizen deaths.
+Most of that difference came later, among workers who
+were moving. Check repeated orders to unfinished farms.
+
+On [16 development maps](CLASSIC_MINING_FULL.md), buying
+mining upgrades when the town can afford them increased
+gold and iron delivered by 11.1% combined. The adjusted
+lead rose 5,213 per game despite a worse military exchange.
+The extra win at 150 minutes disappeared after replay.
+Confirm the named version in both seats.
+
+The [named mining pilot](CLASSIC_MINING_REPLAY.md) matched
+the original through 39,853 simulation ticks. All four
+loads replayed, including one while the town was waiting
+to pay for Hardened Chisel.
+
+The [mining budget retest](CLASSIC_MINING_BUDGET.md)
+raised deliveries on eight of eight map averages. Time
+between full loads fell from 150 to 127 seconds for
+both metals. The military exchange worsened on five maps.
+Check the same rules over four draws on 16 maps.
+
 [Emergency orders in Bronze and Dark](CLASSIC_EMERGENCY_PRICES.md)
 left threatened towns with soldiers more often. Paying
 from income saved 18 citizens in the first ten minutes

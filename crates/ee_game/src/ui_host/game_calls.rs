@@ -111,10 +111,6 @@ pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
 }
 
 pub(crate) fn new_civilization<C: Cpp + ?Sized>(c: &mut C) {
-    c.civ_clear_upgrades();
-    c.civ_reset_points();
-    let points = c.civ_builder_points();
-    c.civ_set_points_and_max(points);
     c.open_civ_builder();
 }
 
@@ -177,8 +173,8 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
         let (mut width, mut height) = (0i32, 0i32);
         c.window_set_fullscreen(window, 0);
         c.window_set_fixed_size(window, 0);
-        if c.display_logical_size(OutI32::of(&mut width), OutI32::of(&mut height)) != 0 && width > 0 {
-            c.window_set_size(window, [width * 4 / 5, height * 4 / 5]);
+        if c.window_client_size(OutI32::of(&mut width), OutI32::of(&mut height)) != 0 {
+            c.window_set_size(window, [width, height]);
         }
         c.window_set_fixed_size(window, 1);
     }
@@ -313,7 +309,7 @@ pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource,
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {
     // back to the scenario editor from its single player test game: the simulation stopped, the editor
     // posted
-    c.physics_post(0x402, world_cell);
+    c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
     c.post_enter_scenario_editor();
     c.post_pause_information(true);
 }
@@ -388,7 +384,7 @@ pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
     // simulation stopped, the editor switch and the pause posted
     c.sc_mg_clear_ghosts(form, sim_world);
     c.world_move_player_to_editor(sim_world);
-    c.physics_post(0x402, world_cell);
+    c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
     let r = c.post_enter_scenario_editor();
     c.post_pause_information(true);
     r as u32
@@ -485,12 +481,13 @@ pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
 }
 
 pub(crate) fn le_random_map_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if !c.lobby_copy_exists() {
-        c.lobby_copy_new(sim_world);
-    }
-    c.lobby_copy_from_options(sim_world);
-    c.lobby_copy_clear_load_type();
-    c.options_from_lobby_copy(sim_world);
+    let copy = match c.lobby_copy() {
+        Some(copy) => copy,
+        None => c.lobby_copy_new(sim_world),
+    };
+    c.lobby_copy_from_options(copy, sim_world);
+    c.lobby_copy_clear_load_type(copy);
+    c.options_from_lobby_copy(copy, sim_world);
 }
 
 pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {

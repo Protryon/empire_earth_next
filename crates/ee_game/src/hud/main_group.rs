@@ -3,6 +3,7 @@
 //! State reads and writes resolve the registered group independently. Units are transient handles.
 
 use crate::hud::command_panel::{Command, PanelMode};
+use crate::iced_ui::hud;
 use crate::input::mouse_modes::MouseMode;
 use ee_sim::ids::UnitHandle;
 use ee_sim::World;
@@ -33,6 +34,16 @@ pub enum Behavior {
 }
 
 impl Behavior {
+    /// The button of its face in the menu of behaviors.
+    pub(super) fn button(self) -> u32 {
+        match self {
+            Self::Scout => hud::CTL_BEHAVIOR_SCOUT,
+            Self::StandGround => hud::CTL_BEHAVIOR_STAND_GROUND,
+            Self::Guard => hud::CTL_BEHAVIOR_GUARD,
+            Self::Aggressive => hud::CTL_BEHAVIOR_AGGRESSIVE,
+        }
+    }
+
     /// The number units and messages carry.
     pub fn number(self) -> u32 {
         match self {
@@ -70,19 +81,8 @@ pub enum BuildQueue {
     Citizen,
 }
 
-/// The cancel-mode button, the research buttons, the first command slot (0x4e), the airport's
-/// first timer button (0xd0).
-const CANCEL_UI_MODE: u32 = 244;
-pub(super) const RESEARCH_BUTTONS: std::ops::Range<u32> = 0x6e..0xce;
-const ACTION_BUTTON: u32 = 0x4e;
-const TIMER_BUTTON: u32 = 0xd0;
-/// The behavior and formation buttons whose faces a command button takes: scout, stand ground, guard, aggressive
-/// (behaviors 0, 1, 2, 5); the eight formations in their types' order.
-const BEHAVIOR_SCOUT: u32 = 232;
-const BEHAVIOR_STAND_GROUND: u32 = 228;
-const BEHAVIOR_GUARD: u32 = 233;
-const BEHAVIOR_AGGRESSIVE: u32 = 229;
-const FORMATION_FIRST: u32 = 236;
+/// The research buttons.
+pub(super) const RESEARCH_BUTTONS: std::ops::Range<u32> = hud::CTL_RESEARCH_FIRST..0xce;
 /// The status box's control slots' controls, in `Open`'s order: the portrait, the civilization's name, the unit's
 /// name, the left and middle status, the armour title, the small and middle status bars.
 const BOX_CONTROLS: [u32; 8] = [42, 100, 43, 30, 31, 41, 50, 51];
@@ -219,7 +219,7 @@ pub fn wants_refresh(h: &mut impl GroupHost, world: &World) -> bool {
 pub fn refresh(h: &mut impl GroupHost, world: &mut World) {
     let selected = selected_unit(h, world);
     let shown = h.ui_state() != MouseMode::Normal && !h.in_cinematic(world);
-    h.show_control(CANCEL_UI_MODE, shown);
+    h.show_control(hud::CTL_CANCEL_UI_MODE, shown);
     let Some(unit) = selected else {
         if h.has_unit() {
             h.set_has_unit(false);
@@ -315,20 +315,12 @@ pub fn show_command_button(
     h.set_command(control, command);
     if command == Command::Behaviors {
         match unit.and_then(|unit| h.behavior(unit, world)) {
-            Some(behavior) => h.copy_face(
-                control,
-                match behavior {
-                    Behavior::Scout => BEHAVIOR_SCOUT,
-                    Behavior::StandGround => BEHAVIOR_STAND_GROUND,
-                    Behavior::Guard => BEHAVIOR_GUARD,
-                    Behavior::Aggressive => BEHAVIOR_AGGRESSIVE,
-                },
-            ),
+            Some(behavior) => h.copy_face(control, behavior.button()),
             None => h.missing_face(MissingFace::Behavior),
         }
     } else if command == Command::Formations {
         match u32::try_from(h.formation(world)) {
-            Ok(formation @ 0..8) => h.copy_face(control, FORMATION_FIRST + formation),
+            Ok(formation @ 0..8) => h.copy_face(control, hud::CTL_FORMATION_FIRST + formation),
             _ => h.missing_face(MissingFace::Formation),
         }
     }
@@ -349,7 +341,7 @@ pub fn show_special_buttons(h: &mut impl GroupHost, unit: PanelUnit, world: &Wor
     if !h.is_airport(unit, world) {
         return;
     }
-    for (control, queue) in (TIMER_BUTTON..).zip(1..4) {
+    for (control, queue) in (hud::CTL_RALLY_FIGHTER..).zip(1..4) {
         let left = h.goal_time_left(unit, queue, world);
         if left > 0 {
             h.show_timer(control, left, world);
@@ -360,7 +352,7 @@ pub fn show_special_buttons(h: &mut impl GroupHost, unit: PanelUnit, world: &Wor
     if !h.is_local(unit, world) {
         return;
     }
-    for (control, index) in (ACTION_BUTTON..).zip(0..9) {
+    for (control, index) in (hud::CTL_ACTION_FIRST..).zip(0..9) {
         if h.class_command(unit, index, world) == Command::AtomicBomberRally && h.before_ww2(unit, world) {
             h.show_control(control, false);
         }

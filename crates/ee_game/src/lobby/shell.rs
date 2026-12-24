@@ -546,7 +546,11 @@ mod game {
         let end = with(Shell::take_end);
         match end {
             None => {}
-            Some(End::Leave) => close(),
+            Some(End::Leave) => {
+                // before the window is the game's: a start of loading that waited for it would begin the game
+                crate::iced_ui::lobby_left();
+                close();
+            }
             Some(End::Launched { hosted }) => {
                 if hosted {
                     crate::commands::runtime::post_lobby(LobbyTransition::StartHostedGame);
