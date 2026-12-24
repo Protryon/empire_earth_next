@@ -4,21 +4,23 @@
 //!
 //! The arguments the game never read are not asked for: the log's reader leaves them out (`game_actions_golden.rs`).
 
+use core::num::NonZeroUsize;
+
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
-
-use core::num::NonZeroUsize;
 
 use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
 use crate::commands::game_actions_host::*;
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::gamecpp::mrecord;
 use crate::gamecpp::persistent::MemFile;
+use crate::lle::nemsg::NetMessage;
 
 /// A quick save that holds the log's number of it.
 pub(super) fn numbered_file(number: i64) -> MemFile {
@@ -34,6 +36,7 @@ fn file_number(file: &mut MemFile) -> usize {
 // ---- the operations ----
 pub(super) const POST: u32 = 1;
 pub(super) const SEND: u32 = 2;
+/// The log's destructor gave back the message it had not sent.
 pub(super) const MESSAGE_RELEASE: u32 = 3;
 pub(super) const SELECT_UNITS: u32 = 4;
 /// The log recorded the class count before a lasso.
@@ -137,6 +140,16 @@ pub(super) struct Pointed {
     moved: [f32; 3],
 }
 
+/// The message that stands for the log's message `number` (0: none).
+pub(super) fn numbered(number: usize) -> Option<NetMessage> {
+    let value = mrecord::EeGamecppMrValue::integer(number as i64);
+    (number != 0).then(|| mrecord::new_record(EEMessageID::kMessageReplantFarms as u8, &[value]))
+}
+
+pub(super) fn number_of(message: &NetMessage) -> usize {
+    mrecord::word(message, 1) as usize
+}
+
 /// A host that answers numbers.
 pub(super) trait Numbered {
     fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
@@ -176,8 +189,8 @@ pub(super) trait Numbered {
 }
 
 impl<T: Numbered> SelectHost for T {
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef {
-        MessageRef::new(self.message(kind as u32, values)).unwrap()
+    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage {
+        numbered(self.message(kind as u32, values)).unwrap()
     }
     fn select_units(
         &mut self,
@@ -186,8 +199,8 @@ impl<T: Numbered> SelectHost for T {
         class: Option<ClassId>,
         kind: EEMessageID,
         _: &mut World,
-    ) -> Option<MessageRef> {
-        MessageRef::new(self.select(rectangle, class, kind))
+    ) -> Option<NetMessage> {
+        numbered(self.select(rectangle, class, kind))
     }
     fn post(&mut self, action: GameAction) {
         self.ask(POST, 0, &[]);
@@ -212,11 +225,8 @@ impl<T: Numbered> SelectHost for T {
 }
 
 impl<T: Numbered> OrderHost for T {
-    fn send(&mut self, message: MessageRef) {
-        self.ask(SEND, message.get(), &[]);
-    }
-    fn release_message(&mut self, message: MessageRef) {
-        self.ask(MESSAGE_RELEASE, message.get(), &[]);
+    fn send(&mut self, message: NetMessage) {
+        self.ask(SEND, number_of(&message), &[]);
     }
     fn reset_saved_group(&mut self, _: &mut World) {
         self.ask(SAVED_GROUP_RESET, 0, &[]);
@@ -245,8 +255,8 @@ impl<T: Numbered> OrderHost for T {
     fn group_size(&mut self, _: &World) -> usize {
         self.ask(GROUP, 0, &[G_COUNT]) as usize
     }
-    fn group_kinds(&mut self, _: &World) -> u32 {
-        self.ask(GROUP, 0, &[1]) as u32
+    fn group_kinds(&mut self, _: &World) -> UnitKinds {
+        UnitKinds::from_bits(self.ask(GROUP, 0, &[1]) as u32)
     }
     fn group_count_of(&mut self, category: EEUnitCategory, _: &World) -> usize {
         self.ask(GROUP, 0, &[2, category as i64]) as usize
@@ -260,8 +270,8 @@ impl<T: Numbered> OrderHost for T {
     fn group_first_of(&mut self, category: EEUnitCategory, _: &World) -> Option<UnitHandle> {
         self.found_unit(GROUP, 0, &[5, category as i64])
     }
-    fn group_first_with(&mut self, kind: EEUnitKindFlag, _: &World) -> Option<UnitHandle> {
-        self.found_unit(GROUP, 0, &[6, kind as i64])
+    fn group_first_with(&mut self, kind: UnitKinds, _: &World) -> Option<UnitHandle> {
+        self.found_unit(GROUP, 0, &[6, kind.bits().into()])
     }
     fn group_contains(&mut self, unit: Option<UnitHandle>, _: &World) -> bool {
         self.ask(GROUP, UnitHandle::opt_raw(unit), &[7]) != 0
@@ -359,8 +369,8 @@ impl<T: Numbered> OrderHost for T {
     fn unit_type(&mut self, unit: UnitHandle, _: &World) -> i64 {
         self.of_class(unit, C_TYPE)
     }
-    fn category(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_class(unit, 1)
+    fn category(&mut self, unit: UnitHandle, _: &World) -> Option<EEUnitCategory> {
+        EEUnitCategory::from_id(self.of_class(unit, 1) as u32)
     }
     fn family(&mut self, unit: UnitHandle, _: &World) -> i64 {
         self.of_class(unit, 2)
@@ -720,14 +730,14 @@ impl<T: Numbered> EditorHost for T {
         self.ask(EDITOR, 0, &[5, player.raw().into()]);
     }
 
-    fn editor_click(&mut self, message: MessageRef, _: &mut World) {
-        self.editor(EditorCall::Click(message.get()));
+    fn editor_click(&mut self, message: &NetMessage, _: &mut World) {
+        self.editor(EditorCall::Click(number_of(message)));
     }
-    fn editor_lasso(&mut self, message: MessageRef, _: &mut World) {
-        self.editor(EditorCall::Lasso(message.get()));
+    fn editor_lasso(&mut self, message: &NetMessage, _: &mut World) {
+        self.editor(EditorCall::Lasso(number_of(message)));
     }
-    fn deselect_at_mouse(&mut self, rotating: bool, _: &mut World) -> Option<MessageRef> {
-        MessageRef::new(self.editor(EditorCall::ClickExecute { rotating }) as usize)
+    fn deselect_at_mouse(&mut self, rotating: bool, _: &mut World) -> Option<NetMessage> {
+        numbered(self.editor(EditorCall::ClickExecute { rotating }) as usize)
     }
     fn deselect_in(&mut self, rectangle: GeRectangle, _: &mut World) {
         self.editor(EditorCall::LassoInRectangle { rectangle });

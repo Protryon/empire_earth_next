@@ -11,10 +11,73 @@
 
 use std::ffi::{CStr, CString};
 
-/// The cheats' names in their bits' order (gameoptions.yaml ai_cheats; EERules.cpp kEEAICheatNames)
-pub const CHEAT_NAMES: [&str; 7] = ["cost", "reveal", "epochs", "extra", "popband", "catchup", "retire"];
-/// `kAICheatAll`
-pub const CHEAT_ALL: i32 = 127;
+/// What a difficulty lets a computer player do that a human may not (`ai_cheats` of gameoptions.yaml).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiCheats(i32);
+
+impl AiCheats {
+    pub const NONE: Self = Self(0);
+    /// It pays less.
+    pub const COST: Self = Self(1);
+    /// It knows the whole map from the start.
+    pub const REVEAL: Self = Self(2);
+    /// Its epochs are free.
+    pub const EPOCHS: Self = Self(4);
+    /// It starts with more resources.
+    pub const EXTRA: Self = Self(8);
+    /// Its population limit follows the humans' populations.
+    pub const POPULATION_BAND: Self = Self(16);
+    /// Its epochs come sooner when it is behind, and later when it is ahead of every human.
+    pub const CATCH_UP: Self = Self(32);
+    /// Its obsolete units go when no human sees them.
+    pub const RETIRE: Self = Self(64);
+    pub const ALL: Self = Self(127);
+
+    /// Each by its name in the rules, in their bits' order.
+    const NAMED: [(&str, Self); 7] = [
+        ("cost", Self::COST),
+        ("reveal", Self::REVEAL),
+        ("epochs", Self::EPOCHS),
+        ("extra", Self::EXTRA),
+        ("popband", Self::POPULATION_BAND),
+        ("catchup", Self::CATCH_UP),
+        ("retire", Self::RETIRE),
+    ];
+
+    /// The number of the rules document; what is no cheat is left out.
+    pub const fn from_bits(bits: i32) -> Self {
+        Self(bits & Self::ALL.0)
+    }
+
+    /// Whether one of `any` is on.
+    pub const fn has(self, any: Self) -> bool {
+        self.0 & any.0 != 0
+    }
+
+    /// Those that `other` has as well.
+    pub const fn within(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    fn of_name(name: &str) -> Option<Self> {
+        Self::NAMED.iter().find(|(own, _)| *own == name).map(|&(_, cheat)| cheat)
+    }
+
+    /// "cost,reveal,..." or "none".
+    pub fn names(self) -> String {
+        let names: Vec<&str> =
+            Self::NAMED.iter().filter(|&&(_, cheat)| self.has(cheat)).map(|&(name, _)| name).collect();
+        if names.is_empty() {
+            "none".to_string()
+        } else {
+            names.join(",")
+        }
+    }
+}
 
 /// The parsed lists.
 #[derive(Debug, Default, PartialEq)]
@@ -22,14 +85,9 @@ pub struct Switches {
     /// personalities' positions in the rules
     pub personalities: Vec<i32>,
     pub demand: Vec<bool>,
-    pub cheats: Vec<i32>,
+    pub cheats: Vec<AiCheats>,
     /// each player's set as ",a,b," (NUL-terminated for the C++)
     pub experiments: Vec<CString>,
-}
-
-/// `EEAICheatBit` (0: not a cheat's name)
-pub fn cheat_bit(name: &str) -> i32 {
-    CHEAT_NAMES.iter().position(|n| *n == name).map_or(0, |i| 1 << i)
 }
 
 /// The pieces of `list` between `sep`s (an empty list is one empty piece, as the C++'s loop took it)
@@ -63,15 +121,18 @@ pub fn parse(
     }
     if let Some(sets) = cheats.filter(|v| !v.is_empty()) {
         for set in pieces(sets, '/') {
-            let mut bits: i32 = 0;
+            let mut on = AiCheats::NONE;
             for name in pieces(set, ',') {
-                let bit = if name == "all" { CHEAT_ALL } else { cheat_bit(name) };
-                if bit == 0 && name != "none" && !name.is_empty() {
-                    warn(format!("EE-AI EE_AI_CHEATS: unknown cheat '{name}' ignored\n"));
+                match name {
+                    "all" => on = AiCheats::ALL,
+                    "none" | "" => {}
+                    _ => match AiCheats::of_name(name) {
+                        Some(cheat) => on = on.with(cheat),
+                        None => warn(format!("EE-AI EE_AI_CHEATS: unknown cheat '{name}' ignored\n")),
+                    },
                 }
-                bits |= bit;
             }
-            s.cheats.push(bits);
+            s.cheats.push(on);
         }
     }
     if let Some(sets) = experiments.filter(|v| !v.is_empty()) {
@@ -104,16 +165,6 @@ impl Switches {
             Some(set) if set.as_bytes().len() > 2 => set.as_c_str(),
             _ => c"-",
         }
-    }
-}
-
-/// The cheats of `bits` by name
-pub fn cheat_names(bits: i32) -> String {
-    let names: Vec<&str> = (0..CHEAT_NAMES.len()).filter(|i| bits & (1 << i) != 0).map(|i| CHEAT_NAMES[i]).collect();
-    if names.is_empty() {
-        "none".to_string()
-    } else {
-        names.join(",")
     }
 }
 
@@ -161,11 +212,20 @@ mod tests {
         let (s, _) = run(None, Some("1/0//2"), None, None);
         assert_eq!(s.demand, vec![true, false, false, true]);
         let (s, w) = run(None, None, Some("cost,reveal/none/all/bogus,retire/"), None);
-        assert_eq!(s.cheats, vec![3, 0, 127, 64, 0]);
+        assert_eq!(s.cheats, [3, 0, 127, 64, 0].map(AiCheats::from_bits));
         assert_eq!(w, vec!["EE-AI EE_AI_CHEATS: unknown cheat 'bogus' ignored\n".to_string()]);
-        assert_eq!(cheat_bit("popband"), 16);
-        assert_eq!(cheat_names(0), "none");
-        assert_eq!(cheat_names(1 | 4 | 64), "cost,epochs,retire");
+    }
+
+    /// `ai_cheats` in the rules document is their number.
+    #[test]
+    fn the_cheats_keep_their_bits_and_names() {
+        for (bit, (name, cheat)) in AiCheats::NAMED.into_iter().enumerate() {
+            assert_eq!(cheat, AiCheats::from_bits(1 << bit));
+            assert_eq!((AiCheats::of_name(name), cheat.names().as_str()), (Some(cheat), name));
+        }
+        assert_eq!((AiCheats::from_bits(127), AiCheats::from_bits(128)), (AiCheats::ALL, AiCheats::NONE));
+        assert_eq!(AiCheats::NONE.names(), "none");
+        assert_eq!(AiCheats::from_bits(1 | 4 | 64).names(), "cost,epochs,retire");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitCategory;
 
 fn w(x: f32, y: f32, z: f32, distance: f32, start_distance: f32) -> EeUnitsWaypoint {
     EeUnitsWaypoint { location: [x, y, z], distance, start_distance }
@@ -447,7 +448,7 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     world.install_map(map);
     world.set_standalone_rate(2, 1.);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 0x1b;
+    class.fields.mCategory = EEUnitCategory::kUnitCategorySeaAnimal;
     class.fields.mUnitType = 0x295;
     let id = crate::ids::ClassId::new(27);
     world.unit_classes_mut().insert(id, class);
@@ -507,7 +508,7 @@ fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
     for smooth in [false, true] {
         let mut world = crate::World::new();
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = 4;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
         let id = crate::ids::ClassId::new(4);
         world.unit_classes_mut().insert(id, class);
         let mut ship = Box::new(crate::world::Unit::new(true));

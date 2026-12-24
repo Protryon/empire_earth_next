@@ -3,6 +3,7 @@
 //! process. The game is reached only through [`Game`] (host.rs); the world's reads are its views.
 
 use ee_sim::app::capture::TraceWriter;
+use ee_sim::unit_ids::EEUnitCategory;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, Weak};
@@ -1754,39 +1755,30 @@ impl Driver {
     }
 }
 
-/// The unit categories, families and types a sample counts (ee/EEUnitClassIDs.h).
+/// The unit families a sample counts (ee/EEUnitClassIDs.h).
 mod kinds {
-    pub const AMBIENT: u64 = 0;
-    pub const RESOURCE: u64 = 1;
-    pub const BUILDING: u64 = 2;
-    pub const AIRPLANE: u64 = 3;
-    pub const NAVAL: u64 = 4;
-    pub const LAND_CITIZEN: u64 = 6;
-    pub const HELICOPTER: u64 = 7;
-    pub const PROJECTILE: u64 = 9;
-    pub const SUBMERGED_NAVAL: u64 = 0xa;
-    pub const HELICOPTER_TRANSPORT: u64 = 0x11;
-    pub const NAVAL_TRANSPORT: u64 = 0x12;
-    pub const NAVAL_BUILDING: u64 = 0x15;
-    pub const NAVAL_CITIZEN: u64 = 0x16;
-    pub const MINING_BUILDING: u64 = 0x18;
-    pub const GATE: u64 = 0x19;
-    pub const FORTRESS: u64 = 0x1d;
-    pub const BUILDING_PRIEST: u64 = 0x1e;
-    pub const SPACE_BUILDING: u64 = 0x20;
     pub const FAMILY_TOWERS: u64 = 0x25;
     pub const FAMILY_SPACE_TURRET: u64 = 0x3b;
 }
 
 /// The categories a sample counts as buildings.
-pub fn is_building_category(c: u64) -> bool {
-    use kinds::*;
-    matches!(c, BUILDING | NAVAL_BUILDING | MINING_BUILDING | GATE | FORTRESS | BUILDING_PRIEST | SPACE_BUILDING)
+pub fn is_building_category(category: EEUnitCategory) -> bool {
+    use EEUnitCategory as C;
+    matches!(
+        category,
+        C::kUnitCategoryBuilding
+            | C::kUnitCategoryNavalBuilding
+            | C::kUnitCategoryMiningBuilding
+            | C::kUnitCategoryGate
+            | C::kUnitCategoryFortress
+            | C::kUnitCategoryBuildingPriest
+            | C::kUnitCategorySpaceBuilding
+    )
 }
 
 /// One unit's part of a sample: its category, family, wall and tower flags, hit points and attack (None: no stats).
 pub struct SampleUnit {
-    pub category: u64,
+    pub category: EEUnitCategory,
     pub family: u64,
     pub wall: bool,
     pub tower: bool,
@@ -1797,10 +1789,11 @@ pub struct SampleUnit {
 /// A living unit counted into a player's sample (`value` its class's cost).
 pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
     use kinds::*;
-    if matches!(u.category, AMBIENT | RESOURCE | PROJECTILE) {
+    use EEUnitCategory as C;
+    if matches!(u.category, C::kUnitCategoryAmbient | C::kUnitCategoryResource | C::kUnitCategoryProjectile) {
         return false; // the AI's path points (ambient units), resources, shots
     }
-    if u.category == LAND_CITIZEN || u.category == NAVAL_CITIZEN {
+    if matches!(u.category, C::kUnitCategoryLandCitizen | C::kUnitCategoryNavalCitizen) {
         p.citizens += 1;
     } else if is_building_category(u.category) {
         p.buildings += 1;
@@ -1812,9 +1805,13 @@ pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
         }
     } else {
         p.army += 1;
-        if matches!(u.category, NAVAL | SUBMERGED_NAVAL | NAVAL_TRANSPORT) {
+        if matches!(u.category, C::kUnitCategoryNaval | C::kUnitCategorySubmergedNaval | C::kUnitCategoryNavalTransport)
+        {
             p.naval += 1;
-        } else if matches!(u.category, AIRPLANE | HELICOPTER | HELICOPTER_TRANSPORT) {
+        } else if matches!(
+            u.category,
+            C::kUnitCategoryAirplane | C::kUnitCategoryHelicopter | C::kUnitCategoryHelicopterTransport
+        ) {
             p.air += 1;
         }
         if let Some(attack) = u.attack {

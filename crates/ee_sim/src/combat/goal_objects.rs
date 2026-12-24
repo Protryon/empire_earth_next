@@ -1,7 +1,7 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
-use crate::unit_ids::{EEUnitActionID, EEUnitFamily};
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalContext, GoalHost as UnitGoalHost, OpHost};
@@ -25,7 +25,13 @@ impl Attacker {
         Self {
             human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
             projectile: class.fields.mIsProjectile,
-            priest: matches!(class.fields.mCategory, 0xd | 0xe | 0x1a | 0x1e),
+            priest: matches!(
+                class.fields.mCategory,
+                EEUnitCategory::kUnitCategoryLandPriest
+                    | EEUnitCategory::kUnitCategoryNavalPriest
+                    | EEUnitCategory::kUnitCategoryHelicopterPriest
+                    | EEUnitCategory::kUnitCategoryBuildingPriest
+            ),
         }
     }
 }

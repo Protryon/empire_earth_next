@@ -9,7 +9,6 @@ use crate::{
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
 
-const AMBIENT: u32 = EEUnitCategory::kUnitCategoryAmbient as u32;
 const IDLE: u32 = EEUnitActionID::kActionIdle as u32;
 const ROTTING: u32 = EEUnitActionID::kActionUnitRotting as u32;
 
@@ -42,7 +41,7 @@ impl Ambient {
             (Definition::Linked(hash), handle)
         };
         let value = Self { script, action, complex: class.fields.mIsComplex, remaining: unit.complex.mRottingAwayTime };
-        if handle != command || !value.valid() || class.fields.mCategory != AMBIENT {
+        if handle != command || !value.valid() || class.fields.mCategory != EEUnitCategory::kUnitCategoryAmbient {
             return Err("unsupported ambient command");
         }
         Ok(Some(value))
@@ -58,7 +57,7 @@ impl Ambient {
     }
 
     pub(super) fn resolve(&self, world: &World, class: &UnitClass) -> Result<ActionHandle, &'static str> {
-        if class.fields.mCategory != AMBIENT || class.fields.mIsComplex != self.complex {
+        if class.fields.mCategory != EEUnitCategory::kUnitCategoryAmbient || class.fields.mIsComplex != self.complex {
             return Err("ambient definition mismatch");
         }
         match &self.script {

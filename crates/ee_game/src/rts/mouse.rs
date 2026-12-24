@@ -51,6 +51,15 @@ pub fn position() -> ee_base::math::types::Ge2DPoint {
     with(MouseSignals::position).unwrap_or_default()
 }
 
+/// The pointer to the system's place `at` in a window of `client` pixels that shows a frame of `frame` pixels. A place
+/// outside the window moves nothing: false.
+pub(crate) fn place(mouse: &MouseSignals, at: [i32; 2], client: [i32; 2], frame: [i32; 2]) -> bool {
+    let inside = at.iter().zip(client).all(|(at, size)| (0..size).contains(at));
+    let Some(position) = crate::lobby::shell::lobby_pointer(at, client, frame).filter(|_| inside) else { return false };
+    mouse.set_position(position);
+    true
+}
+
 /// The game pointer's picture. The order is the renderer's slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PointerShape {
@@ -262,6 +271,24 @@ mod tests {
             self.1.push(format!("value({e})"));
             -120
         }
+    }
+
+    #[test]
+    fn the_pointer_goes_to_the_systems_place_only_inside_the_window() {
+        let mouse = MouseSignals::default();
+        mouse.set_bounds(GeRectangle { bottom: 768.0, left: 0.0, right: 1024.0, top: 0.0 }, true);
+        mouse.set_position(Ge2DPoint { x: 1000.0, y: 7.0 });
+        let at = || (mouse.position().x, mouse.position().y);
+        for outside in [[-1, 5], [5, -1], [2048, 5], [5, 1536]] {
+            assert!(!place(&mouse, outside, [2048, 1536], [1024, 768]));
+            assert_eq!(at(), (1000.0, 7.0), "{outside:?}");
+        }
+        assert!(!place(&mouse, [0, 0], [0, 0], [1024, 768]), "a minimised window");
+        // a window with twice the frame's pixels
+        assert!(place(&mouse, [600, 200], [2048, 1536], [1024, 768]));
+        assert_eq!(at(), (300.0, 100.0));
+        assert!(place(&mouse, [2047, 1535], [2048, 1536], [1024, 768]));
+        assert_eq!(at(), (1023.5, 767.5));
     }
 
     #[test]

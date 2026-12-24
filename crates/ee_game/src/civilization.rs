@@ -15,12 +15,6 @@ use ee_sim::tech::civ_session::{Replay, ReplayKind};
 #[cfg(test)]
 use ee_sim::tech::civilization::UpgradeBudget;
 
-use crate::gamecpp::persistent::Pf;
-
-/// `kErrorOK`; Reapply's and ApplyDeferred's failure.
-const OK: i64 = 0;
-const CIV_FAILED: i32 = 0xd;
-
 pub use ee_sim::units::player_civ::EeGameCivFields;
 
 pub(crate) mod profile;
@@ -102,12 +96,8 @@ pub fn ee_gamecpp_civ_apply_deferred(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: impl PlayerKey,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    if replay(owner, player.key(), ReplayKind::Deferred, sim_world) {
-        0
-    } else {
-        CIV_FAILED
-    }
+) {
+    replay(owner, player.key(), ReplayKind::Deferred, sim_world);
 }
 
 // ---- the wonder victory of the world's team `team` (were EEVCWonder's and EEVictoryCondition's, each team's
@@ -134,19 +124,14 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(PlayerHandle,
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
-pub fn wonder_load(major: u32, minor: u32, f: &mut Pf<'_>) -> i64 {
-    let mut r = OK;
+pub fn wonder_load(major: u32, minor: u32, file: &mut ee_base::fs::GameFile) -> ee_base::fs::Result<()> {
+    use ee_base::fs::FsFile as _;
     if major == 0 && minor < 0xe1 {
-        let mut count: u32 = 0;
-        r = f.read_ulong(&mut count);
-        for _ in 0..count {
-            if r == OK {
-                let mut old: u32 = 0;
-                r = f.read_ulong(&mut old);
-            }
+        for _ in 0..file.read_u32()? {
+            file.read_u32()?;
         }
     }
-    r
+    Ok(())
 }
 
 #[cfg(test)]

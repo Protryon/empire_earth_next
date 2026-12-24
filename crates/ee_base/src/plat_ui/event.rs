@@ -180,7 +180,13 @@ pub enum Event {
         width: u32,
         height: u32,
     },
-    FocusGained,
+    /// The window has the focus: the system's pointer at its last place in the window, `None` when it is elsewhere.
+    FocusGained {
+        pointer: Option<[i32; 2]>,
+    },
+    /// The system's pointer is at this client position. It comes soon after the focus, which can come before the
+    /// pointer's place: once for the pointer's first motion, and once right before the click that gave the focus.
+    PointerPlaced([i32; 2]),
     FocusLost,
     Minimized,
     Restored,

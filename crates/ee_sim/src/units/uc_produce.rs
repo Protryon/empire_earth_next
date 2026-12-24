@@ -4,16 +4,12 @@
 //! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-const CATEGORY_MISSILE: i64 = 0xc;
-const CATEGORY_PROJECTILE: i64 = 9;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const FAMILY_HELICOPTER: i64 = 0x10;
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
@@ -120,10 +116,13 @@ impl Boarding {
         let product = product?;
         let producer = crate::units::rec::unit_and_class_in(world, unit);
         let base = producer.and_then(|(_, class)| class);
-        let category = i64::from(product.fields.mCategory);
-        let missile =
-            category == CATEGORY_MISSILE && base.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_MISSILE_BASE);
-        if !missile && !crate::units::cls_dispatch::is_aircraft(product) && category != CATEGORY_PROJECTILE {
+        let category = product.fields.mCategory;
+        let missile = category == EEUnitCategory::kUnitCategoryMissile
+            && base.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_MISSILE_BASE);
+        if !missile
+            && !crate::units::cls_dispatch::is_aircraft(product)
+            && category != EEUnitCategory::kUnitCategoryProjectile
+        {
             return None;
         }
         let traffic = product.fields.mAirTrafficType;
@@ -349,9 +348,10 @@ impl SpawnAlignment {
                 }
                 Self::Flight => {
                     *self = Self::Done;
-                    world.unit_classes().by_handle_or_pending(product.class).is_some_and(|c| {
-                        crate::units::cls_dispatch::flies_over(c.fields.mCategory as usize, c.fields.mDomains)
-                    })
+                    world
+                        .unit_classes()
+                        .by_handle_or_pending(product.class)
+                        .is_some_and(|c| crate::units::cls_dispatch::flies_over(c.fields.mCategory, c.fields.mDomains))
                 }
                 Self::Done => return None,
             };
@@ -591,7 +591,7 @@ pub fn produce_unit<H: Production + ?Sized>(
 /// rally orders. This is a launch decision, so Stop and move remain final.
 fn default_fishing_order(world: &mut crate::World, created: Option<UnitHandle>) -> Option<GoalId> {
     let (boat, class) = rec::unit_and_class_in(world, created)?;
-    if i64::from(class?.fields.mCategory) != CATEGORY_NAVAL_CITIZEN
+    if class?.fields.mCategory != EEUnitCategory::kUnitCategoryNavalCitizen
         || !world.player(boat.rts.mPlayer?)?.is_human()
         || !boat.owned_goal_queue(0)?.is_empty()
     {
@@ -655,7 +655,10 @@ pub(crate) mod game {
         order: goal_obj::GoalRecord<'_>,
     ) -> Option<Option<UnitHandle>> {
         let (_, class) = rec::unit_and_class_in(world, created)?;
-        if !matches!(i64::from(class?.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
+        if !matches!(
+            class?.fields.mCategory,
+            EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+        ) {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };

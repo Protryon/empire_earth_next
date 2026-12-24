@@ -37,7 +37,6 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::textures::TextureStage;
 use ee_sim::ids::ClassId;
 
-use super::persistent::PF_OK;
 use super::P;
 
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
@@ -125,17 +124,17 @@ pub(super) fn read_records(
     lead: &mut dyn FnMut(&mut GameFile, u32),
     each: &mut dyn FnMut(u32, &[u8]),
     stop_on_error: bool,
-) -> i64 {
+) -> ee_base::fs::Result<()> {
     let mut record = vec![0u8; size];
-    let mut count: u32 = 0;
     let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
-    let mut result = i64::from(file.read_u32().store_in(&mut count));
-    if result == PF_OK && begin(count) {
+    let count = file.read_u32();
+    let mut result = count.map(drop);
+    if let Some(count) = count.ok().filter(|&count| begin(count)) {
         for i in 0..count {
             lead(file, i);
-            result = i64::from(file.read_bytes(&mut record).code());
+            result = file.read_bytes(&mut record).map(drop);
             each(i, &record);
-            if stop_on_error && result != PF_OK {
+            if stop_on_error && result.is_err() {
                 break;
             }
         }
@@ -398,7 +397,8 @@ pub fn terrain_load(
             base.set(base.get().wrapping_add(fields.mNumTextures));
         },
         false,
-    ) as i32
+    )
+    .code()
 }
 
 /// EETerrainTable::Unload: every terrain's textures released, the terrains destroyed, the table emptied.
@@ -598,7 +598,8 @@ pub fn cliff_load(file: &mut GameFile) -> i32 {
             database::edit_terrains(|tables| tables.cliffs[i as usize] = p);
         },
         false,
-    ) as i32
+    )
+    .code()
 }
 
 pub fn cliff_unload() -> i32 {
@@ -631,7 +632,7 @@ pub fn button_load(file: &mut GameFile) -> i32 {
         true,
     );
     database::set_buttons(images);
-    status as i32
+    status.code()
 }
 
 /// EEButtonObject::Unload: every button image destroyed, the table emptied.
@@ -666,7 +667,7 @@ pub fn animal_load(file: &mut GameFile) -> i32 {
         false,
     );
     database::edit(|data| data.animals = animals);
-    status as i32
+    status.code()
 }
 
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.

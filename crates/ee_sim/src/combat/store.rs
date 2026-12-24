@@ -6,7 +6,7 @@
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 
 /// Fields used by combat queries and goal evaluation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub struct EeCombatStoredUnit {
     /// No class is distinct from a class with a full-width type ID.
     pub unit_type: Option<u32>,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
-    pub category: u32,
+    pub category: Option<EEUnitCategory>,
     /// `mCommand ? mCommand->mType : 0`
     pub command: u32,
     /// the location's x, y, z as float bits
@@ -69,7 +69,9 @@ pub struct EeCombatStoredUnit {
 
 impl EeCombatStoredUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type as i32, self.category))
+        self.unit_type
+            .zip(self.category)
+            .is_some_and(|(unit_type, category)| role.is_of(self.set_roles, unit_type as i32, category as u32))
     }
 }
 
@@ -130,7 +132,6 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         object_kind,
         goal_kind: -1,
         unit_type: None,
-        category: u32::MAX,
         tile_x: u.rts.mTileX,
         tile_y: u.rts.mTileY,
         ..Default::default()
@@ -142,7 +143,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         out.stats = u.unit.mStats;
         if let Some(cls) = u.unit.mUnitClass.and_then(|cid| w.class(cid)) {
             let cf = &cls.fields;
-            out.category = cf.mCategory;
+            out.category = Some(cf.mCategory);
             out.unit_type = Some(cf.mUnitType);
             out.set_roles = cf.mSetRoles;
             out.domains = cf.mDomains;

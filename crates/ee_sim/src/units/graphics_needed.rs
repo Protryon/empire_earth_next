@@ -7,16 +7,11 @@ use std::sync::Arc;
 use crate::geom::graphic_store::GraphicRow;
 use crate::ids::{ClassId, GraphicObjectHandle, PlayerId};
 use crate::tech::calamity_class::{ClassAsset, ClassKey};
+use crate::tech_tree_ids::{EETechEffectKind as Effect, EETechKind};
 use crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS;
 use crate::world::Player;
 use crate::World;
 
-/// The technology kind that casts a calamity.
-const KIND_CALAMITY: i32 = 5;
-/// The event effects that show something new.
-const EFFECT_ATTRIBUTE: i32 = 2;
-const EFFECT_UNIT_MODEL: i32 = 6;
-const EFFECT_CONVERT_UNITS: i32 = 0x13;
 /// The attribute that gives a class an area effect.
 const ATTRIBUTE_AREA_EFFECT: i32 = 0x28;
 /// An airport's rally flags.
@@ -112,23 +107,23 @@ impl<'w> GraphicsNeeded<'w> {
         if data.mMakesUnit {
             self.class(owner, data.mUnitClass);
         }
-        if data.mKind == KIND_CALAMITY {
+        if data.kind() == Some(EETechKind::kTechKindCalamity) {
             self.calamity(owner, data.mCalamity);
         }
         let count = world.tech().research_step(node, None, None).0;
         for index in 0..count {
             let step = world.tech().research_step(node, Some(index), None).1;
             let Some(effect) = step.and_then(|step| step.effect) else { continue };
-            match effect.mKind {
-                EFFECT_ATTRIBUTE if effect.mAttribute == ATTRIBUTE_AREA_EFFECT => {
+            match effect.kind() {
+                Some(Effect::kTechEffectAttribute) if effect.mAttribute == ATTRIBUTE_AREA_EFFECT => {
                     self.area_template(effect.mAreaEffect as u32);
                 }
-                EFFECT_UNIT_MODEL => {
+                Some(Effect::kTechEffectUnitModel) => {
                     if let Some(row) = world.graphics().at_index(effect.mMediaIndex as u32) {
                         self.row(row.clone());
                     }
                 }
-                EFFECT_CONVERT_UNITS => self.class(owner, effect.mNewUnitClass),
+                Some(Effect::kTechEffectConvertUnits) => self.class(owner, effect.mNewUnitClass),
                 _ => {}
             }
         }

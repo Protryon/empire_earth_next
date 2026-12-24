@@ -2,40 +2,35 @@
 //! collision record use the shared movement codec. Controllers are resolved
 //! by seat and traffic type, never by the source arena key.
 use super::UnitArchive;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::{
     ids::AtcId,
-    unit_ids::EEUnitCategory as Category,
     world::{unit_fields::EeUnitsComplexUnitFields as Fields, Unit, UnitClass},
     World,
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
 use std::collections::BTreeMap;
 
-pub(super) fn domain(category: u32) -> Option<Domains> {
-    use Category::*;
-    if [kUnitCategoryHelicopter, kUnitCategoryHelicopterTransport, kUnitCategoryAirplane, kUnitCategoryAirAnimal]
-        .into_iter()
-        .any(|k| k as u32 == category)
-    {
-        Some(Domains::AIR)
-    } else if [kUnitCategorySpaceship, kUnitCategorySpaceTransport, kUnitCategoryPlanetSpaceship]
-        .into_iter()
-        .any(|k| k as u32 == category)
-    {
-        Some(Domains::SPACE)
-    } else {
-        None
+pub(super) fn domain(category: EEUnitCategory) -> Option<Domains> {
+    match category {
+        EEUnitCategory::kUnitCategoryHelicopter
+        | EEUnitCategory::kUnitCategoryHelicopterTransport
+        | EEUnitCategory::kUnitCategoryAirplane
+        | EEUnitCategory::kUnitCategoryAirAnimal => Some(Domains::AIR),
+        EEUnitCategory::kUnitCategorySpaceship
+        | EEUnitCategory::kUnitCategorySpaceTransport
+        | EEUnitCategory::kUnitCategoryPlanetSpaceship => Some(Domains::SPACE),
+        _ => None,
     }
 }
 pub(super) fn supports(class: &UnitClass) -> bool {
     class.fields.mIsComplex == 1
         && domain(class.fields.mCategory) == Some(class.fields.mDomains)
-        && (class.fields.mCategory != Category::kUnitCategoryAirAnimal as u32
+        && (class.fields.mCategory != EEUnitCategory::kUnitCategoryAirAnimal
             || class.links.mPhysicsModel == Some(crate::units::pm::Kind::AirAnimal))
 }
-pub(super) fn landable(category: u32) -> bool {
-    category == Category::kUnitCategoryAirplane as u32 || category == Category::kUnitCategoryPlanetSpaceship as u32
+pub(super) fn landable(category: EEUnitCategory) -> bool {
+    category == EEUnitCategory::kUnitCategoryAirplane || category == EEUnitCategory::kUnitCategoryPlanetSpaceship
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,7 +126,7 @@ impl Flight {
     pub(super) fn uses_control(&self, index: u8) -> bool {
         self.traffic == i32::from(index) + 1
     }
-    pub(super) fn valid(&self, category: u32) -> bool {
+    pub(super) fn valid(&self, category: EEUnitCategory) -> bool {
         domain(category).is_some()
             && matches!(self.exiting, -1 | 0)
             && self.heading.is_finite()

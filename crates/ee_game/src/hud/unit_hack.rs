@@ -77,13 +77,14 @@ impl UnitHack {
             if !fields.mIsEnabled || !fields.mIsPlayerPlaceable {
                 continue;
             }
-            let shots = [
-                EEUnitCategory::kUnitCategoryProjectile,
-                EEUnitCategory::kUnitCategoryBomb,
-                EEUnitCategory::kUnitCategoryMissile,
-                EEUnitCategory::kUnitCategoryTorpedo,
-            ];
-            if shots.iter().any(|&shot| fields.mCategory == shot as u32) {
+            let category = fields.mCategory;
+            if matches!(
+                category,
+                EEUnitCategory::kUnitCategoryProjectile
+                    | EEUnitCategory::kUnitCategoryBomb
+                    | EEUnitCategory::kUnitCategoryMissile
+                    | EEUnitCategory::kUnitCategoryTorpedo
+            ) {
                 continue;
             }
             let unit_type = fields.mUnitType as i32;

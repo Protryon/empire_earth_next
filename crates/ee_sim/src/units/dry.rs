@@ -956,15 +956,15 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         player: Option<PlayerHandle>,
         technology: i32,
         sim_world: &crate::World,
-    ) -> Option<(Option<crate::ids::CalamityClassHandle>, i32, bool)> {
+    ) -> Option<(Option<crate::ids::CalamityClassHandle>, Option<crate::game_ids::EECalamityEnum>, bool)> {
         let c = self.game.calamity_of(player, technology, sim_world);
-        let (class_enum, all) = c.map_or((0, false), |(_, e, a)| (e, a));
+        let (kind, all) = c.map_or((None, false), |(_, kind, all)| (kind, all));
         self.log(&[
             CALAMITY_OF,
             self.game.pid(self.inputs, player),
             technology as u32,
             u32::from(c.is_some()),
-            class_enum as u32,
+            crate::tech::calamity_class::kind_number(kind) as u32,
             u32::from(all),
         ]);
         c

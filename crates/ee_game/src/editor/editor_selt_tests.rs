@@ -442,8 +442,8 @@ fn import_checks_the_version() {
 
 #[test]
 fn land_building_accepts_fortresses_and_excludes_naval_and_space_buildings() {
-    for category in 0..=255 {
-        assert_eq!(is_land_building(category), matches!(category, 2 | 0x13 | 0x18 | 0x19 | 0x1d | 0x1e));
+    for number in 0..0x23 {
+        let category = EEUnitCategory::from_id(number).unwrap();
+        assert_eq!(is_land_building(category), matches!(number, 2 | 0x13 | 0x18 | 0x19 | 0x1d | 0x1e));
     }
-    assert!(!is_land_building(u32::MAX));
 }

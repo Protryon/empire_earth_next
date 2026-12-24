@@ -12,7 +12,7 @@
 use super::place_capture;
 use crate::app::capture::Recording;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -224,12 +224,13 @@ pub(super) enum DamageStep {
 }
 
 pub(super) type DamageSteps = std::iter::Flatten<std::array::IntoIter<Option<DamageStep>, 3>>;
-pub(super) fn damage_steps(category: u32, attacker: i32) -> DamageSteps {
-    let citizen = matches!(category, CATEGORY_NAVAL_CITIZEN | CATEGORY_LAND_CITIZEN);
+pub(super) fn damage_steps(category: Option<EEUnitCategory>, attacker: i32) -> DamageSteps {
+    let citizen =
+        matches!(category, Some(EEUnitCategory::kUnitCategoryNavalCitizen | EEUnitCategory::kUnitCategoryLandCitizen));
     [
         (attacker > 0).then_some(DamageStep::Naval),
         citizen.then_some(DamageStep::Citizen),
-        (attacker > 0 && category == CATEGORY_LAND_CITIZEN).then_some(DamageStep::Danger),
+        (attacker > 0 && category == Some(EEUnitCategory::kUnitCategoryLandCitizen)).then_some(DamageStep::Danger),
     ]
     .into_iter()
     .flatten()
@@ -555,22 +556,6 @@ pub(crate) mod plce {
 }
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
-pub(crate) const AI_KIND_ANTI_TANK: u32 = 1;
-pub(crate) const AI_KIND_SPECIAL: u32 = 3;
-pub(crate) const AI_KIND_ANTI_AIR: u32 = 0xd;
-pub(crate) const AI_KIND_ARTILLERY: u32 = 0x10;
-pub(crate) const AI_KIND_SIEGE: u32 = 0x14;
-pub(crate) const AI_KIND_HERO: u32 = 0x1b;
-pub(crate) const AI_KIND_ANTI_SUB_HELICOPTER: u32 = 0x1c;
-pub(crate) const AI_KIND_MECH_ZEUS: u32 = 0x1e;
-pub(crate) const CATEGORY_LAND_CITIZEN: u32 = 6;
-pub(crate) const CATEGORY_PROJECTILE: u32 = 9;
-pub(crate) const CATEGORY_BOMB: u32 = 0xb;
-pub(crate) const CATEGORY_MISSILE: u32 = 0xc;
-pub(crate) const CATEGORY_HELICOPTER_TRANSPORT: u32 = 0x11;
-pub(crate) const CATEGORY_NAVAL_TRANSPORT: u32 = 0x12;
-pub(crate) const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-pub(crate) const CATEGORY_SPACE_TRANSPORT: u32 = 0x21;
 pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
 pub(crate) const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
@@ -585,10 +570,6 @@ pub(crate) const TRIGGER_AT_RENDEZVOUS: i64 = 12011;
 pub(crate) const RESOURCE_FOOD: i32 = 2;
 pub(crate) const RESOURCE_GOLD: usize = 5;
 pub(crate) const RESOURCE_IRON: usize = 6;
-pub(crate) const CHEAT_COST: i64 = 1;
-pub(crate) const CHEAT_REVEAL: i64 = 2;
-pub(crate) const CHEAT_EPOCHS: i64 = 4;
-pub(crate) const CHEAT_EXTRA: i64 = 8;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
@@ -603,9 +584,9 @@ pub(crate) struct FavoriteClass {
     pub epoch: i32,
     pub max_velocity: f32,
     pub attack: i32,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub domains: Domains,
-    pub ai_kind: u32,
+    pub ai_kind: AiKind,
     pub calamity_powers: bool,
     pub conversion_rate: f32,
     pub priest: bool,
@@ -644,8 +625,8 @@ pub(crate) fn screen_class(c: &FavoriteClass, epoch: i32, span: i32) -> bool {
         && epoch.wrapping_sub(c.epoch) <= span
         && c.max_velocity != 0.0
         && c.attack > 0
-        && c.category != CATEGORY_LAND_CITIZEN
-        && c.category != CATEGORY_NAVAL_CITIZEN
+        && c.category != EEUnitCategory::kUnitCategoryLandCitizen
+        && c.category != EEUnitCategory::kUnitCategoryNavalCitizen
 }
 
 /// One of the four `IsFavorite*` tests; `in_set(set)` answers `!GetSet(set)->IsEmpty()` and `Contains(type)` as
@@ -657,36 +638,36 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
     let k = c.ai_kind;
     let excluded = match d {
         Domain::Air => {
-            k == AI_KIND_HERO
+            k == AiKind::HERO
                 || c.calamity_powers
                 || c.conversion_rate != 0.0
                 || c.priest
                 || c.ammo_type == 7
                 || c.medic
-                || k == AI_KIND_SPECIAL
+                || k == AiKind::SPECIAL
                 || c.transport
                 || c.family == FAMILY_MINES
         }
         Domain::Sea | Domain::Space => {
-            k == AI_KIND_HERO
+            k == AiKind::HERO
                 || c.medic
                 || c.calamity_powers
                 || c.conversion_rate != 0.0
                 || c.priest
-                || k == AI_KIND_SPECIAL
+                || k == AiKind::SPECIAL
                 || c.transport
                 || c.family == FAMILY_MINES
         }
         Domain::Land => {
-            k == AI_KIND_HERO
+            k == AiKind::HERO
                 || c.medic
                 || c.calamity_powers
                 || c.conversion_rate != 0.0
-                || k == AI_KIND_ANTI_TANK
-                || k == AI_KIND_SPECIAL
-                || k == AI_KIND_SIEGE
-                || k == AI_KIND_ANTI_AIR
-                || k == AI_KIND_ARTILLERY
+                || k == AiKind::ANTI_TANK
+                || k == AiKind::SPECIAL
+                || k == AiKind::SIEGE
+                || k == AiKind::ANTI_AIR
+                || k == AiKind::ARTILLERY
                 || c.transport
                 || c.family == FAMILY_MINES
         }
@@ -695,8 +676,10 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
         return false;
     }
     let refused = match k {
-        AI_KIND_SPECIAL | AI_KIND_ARTILLERY | AI_KIND_SIEGE | AI_KIND_ANTI_SUB_HELICOPTER | AI_KIND_MECH_ZEUS => true,
-        AI_KIND_ANTI_AIR => d != Domain::Air,
+        AiKind::SPECIAL | AiKind::ARTILLERY | AiKind::SIEGE | AiKind::ANTI_SUBMARINE_HELICOPTER | AiKind::MECH_ZEUS => {
+            true
+        }
+        AiKind::ANTI_AIR => d != Domain::Air,
         _ => false,
     };
     if refused {
@@ -716,25 +699,25 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
 }
 
 /// A unit `GetHeroCount`'s class walk counts: complex, alive, no projectile, bomb, missile or path point.
-pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: u32, unit_type: u32) -> bool {
+pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: EEUnitCategory, unit_type: u32) -> bool {
     complex
         && hit_points > 0
-        && category != CATEGORY_PROJECTILE
-        && category != CATEGORY_BOMB
-        && category != CATEGORY_MISSILE
+        && category != EEUnitCategory::kUnitCategoryProjectile
+        && category != EEUnitCategory::kUnitCategoryBomb
+        && category != EEUnitCategory::kUnitCategoryMissile
         && unit_type != PL_TYPE_PATH_POINT
 }
 
 /// What a payment buys (`Pay`'s spending trace): 4 an epoch, 0 a citizen, 5 a fishing boat, 2 a building, 1 an
 /// attack or defense unit, 7 another unit, 3 none (no class).
-pub(crate) fn pay_kind(epoch: bool, class: Option<(u32, bool, bool)>) -> i32 {
+pub(crate) fn pay_kind(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>) -> i32 {
     if epoch {
         return 4;
     }
     match class {
         None => 3,
-        Some((category, _, _)) if category == CATEGORY_LAND_CITIZEN => 0,
-        Some((category, _, _)) if category == CATEGORY_NAVAL_CITIZEN => 5,
+        Some((EEUnitCategory::kUnitCategoryLandCitizen, _, _)) => 0,
+        Some((EEUnitCategory::kUnitCategoryNavalCitizen, _, _)) => 5,
         Some((_, true, _)) => 2,
         Some((_, false, military)) => {
             if military {
@@ -811,11 +794,17 @@ mod tests {
     #[test]
     fn damage_rechecks_land_danger_only_after_naval_and_citizen_steps() {
         use DamageStep::*;
-        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen, Danger]);
-        assert_eq!(damage_steps(CATEGORY_NAVAL_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen]);
-        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 0).collect::<Vec<_>>(), [Citizen]);
-        assert_eq!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 1).collect::<Vec<_>>(), [Naval]);
-        assert!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 0).next().is_none());
+        assert_eq!(
+            damage_steps(Some(EEUnitCategory::kUnitCategoryLandCitizen), 1).collect::<Vec<_>>(),
+            [Naval, Citizen, Danger]
+        );
+        assert_eq!(
+            damage_steps(Some(EEUnitCategory::kUnitCategoryNavalCitizen), 1).collect::<Vec<_>>(),
+            [Naval, Citizen]
+        );
+        assert_eq!(damage_steps(Some(EEUnitCategory::kUnitCategoryLandCitizen), 0).collect::<Vec<_>>(), [Citizen]);
+        assert_eq!(damage_steps(Some(EEUnitCategory::kUnitCategoryNavalTransport), 1).collect::<Vec<_>>(), [Naval]);
+        assert!(damage_steps(Some(EEUnitCategory::kUnitCategoryNavalTransport), 0).next().is_none());
     }
 
     #[test]
@@ -1151,7 +1140,14 @@ mod tests {
     }
 
     fn soldier() -> FavoriteClass {
-        FavoriteClass { epoch: 3, max_velocity: 1.5, attack: 4, category: 1, ai_kind: 5, ..Default::default() }
+        FavoriteClass {
+            epoch: 3,
+            max_velocity: 1.5,
+            attack: 4,
+            category: EEUnitCategory::kUnitCategoryResource,
+            ai_kind: AiKind::new(5),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -1161,7 +1157,7 @@ mod tests {
         assert!(screen_class(&c, 5, 2));
         assert!(!screen_class(&c, 5, 1));
         assert!(!screen_class(&c, 2, 9));
-        assert!(!screen_class(&FavoriteClass { category: CATEGORY_LAND_CITIZEN, ..c }, 3, 0));
+        assert!(!screen_class(&FavoriteClass { category: EEUnitCategory::kUnitCategoryLandCitizen, ..c }, 3, 0));
         assert!(!screen_class(&FavoriteClass { max_velocity: 0.0, ..c }, 3, 0));
     }
 
@@ -1183,32 +1179,32 @@ mod tests {
         let flier = FavoriteClass { flies_over: true, ..c };
         assert!(!is_favorite(&flier, Domain::Land, |s| Some(s == SET_AIR)));
         // anti-air: refused at sea, kept in the air
-        let aa = FavoriteClass { ai_kind: AI_KIND_ANTI_AIR, ..c };
+        let aa = FavoriteClass { ai_kind: AiKind::ANTI_AIR, ..c };
         assert!(!is_favorite(&aa, Domain::Sea, |_| None));
         assert!(is_favorite(&aa, Domain::Air, |_| None));
         assert!(!is_favorite(&aa, Domain::Land, |_| None));
         // anti-tank only on land; ammo 7 only in the air
-        let at = FavoriteClass { ai_kind: AI_KIND_ANTI_TANK, ..c };
+        let at = FavoriteClass { ai_kind: AiKind::ANTI_TANK, ..c };
         assert!(!is_favorite(&at, Domain::Land, |_| None));
         assert!(is_favorite(&at, Domain::Sea, |_| None));
         let ammo = FavoriteClass { ammo_type: 7, ..c };
         assert!(!is_favorite(&ammo, Domain::Air, |_| None));
         assert!(is_favorite(&ammo, Domain::Space, |_| None));
-        assert!(!is_favorite(&FavoriteClass { ai_kind: AI_KIND_HERO, ..c }, Domain::Sea, |_| None));
+        assert!(!is_favorite(&FavoriteClass { ai_kind: AiKind::HERO, ..c }, Domain::Sea, |_| None));
     }
 
     #[test]
     fn the_hero_walk_and_the_pay_kinds() {
-        assert!(hero_walk_counts(true, 1, 1, 2));
-        assert!(!hero_walk_counts(true, 0, 1, 2));
-        assert!(!hero_walk_counts(true, 1, CATEGORY_MISSILE, 2));
-        assert!(!hero_walk_counts(true, 1, 1, PL_TYPE_PATH_POINT));
+        assert!(hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, 2));
+        assert!(!hero_walk_counts(true, 0, EEUnitCategory::kUnitCategoryResource, 2));
+        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryMissile, 2));
+        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, PL_TYPE_PATH_POINT));
         assert_eq!(pay_kind(true, None), 4);
         assert_eq!(pay_kind(false, None), 3);
-        assert_eq!(pay_kind(false, Some((CATEGORY_NAVAL_CITIZEN, true, true))), 5);
-        assert_eq!(pay_kind(false, Some((1, true, false))), 2);
-        assert_eq!(pay_kind(false, Some((1, false, true))), 1);
-        assert_eq!(pay_kind(false, Some((1, false, false))), 7);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryNavalCitizen, true, true))), 5);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, true, false))), 2);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, true))), 1);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, false))), 7);
     }
 
     #[test]

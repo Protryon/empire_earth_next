@@ -397,26 +397,9 @@ pub(crate) mod session {
         }
     }
 
-    /// A connection request (`kMessageConnectionRequest`) from `name`; the request owns one message reference
-    /// until the network takes it.
-    struct Request(usize);
-
-    impl Request {
-        fn new(name: &str) -> Self {
-            Self(crate::gamecpp::server_direct::connection_request(false, name.as_bytes()))
-        }
-
-        fn into_message(mut self) -> usize {
-            std::mem::take(&mut self.0)
-        }
-    }
-
-    impl Drop for Request {
-        fn drop(&mut self) {
-            if self.0 != 0 {
-                crate::lle::nemsg::release(self.0);
-            }
-        }
+    /// A connection request (`kMessageConnectionRequest`) from `name`.
+    fn request(name: &str) -> crate::lle::nemsg::NetMessage {
+        crate::gamecpp::server_direct::connection_request(false, name.as_bytes())
     }
 
     /// The host's game: the server (over the relay, or listening on the LAN game ports), the options and players
@@ -452,7 +435,7 @@ pub(crate) mod session {
             delete_communications();
             return false;
         }
-        net.local_input(Request::new(&plan.name).into_message(), 0xff).ok();
+        net.local_input(request(&plan.name), 0xff).ok();
         if let Some(peers) = held {
             peers.admit();
         }
@@ -482,11 +465,11 @@ pub(crate) mod session {
         if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {
             return false;
         }
-        let request = Request::new(&plan.name);
-        client.send_start_connect_message(request.0).ok();
+        let request = request(&plan.name);
+        client.send_start_connect_message(request.clone()).ok();
         let net = crate::gamecpp::net::global();
         if net.is_client() {
-            net.local_input(request.into_message(), 0xff).ok();
+            net.local_input(request, 0xff).ok();
         }
         true
     }

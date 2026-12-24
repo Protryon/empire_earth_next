@@ -6,7 +6,7 @@
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::graphic_effects::GraphicEffectId;
 
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
@@ -627,7 +627,7 @@ fn favorite_eligible(
         Favorite::Land => {
             !sea && !fields.mIsLandBuildingClass
                 && !fields.has_role(ee_data::unit_roles::Role::NotLandFavorite)
-                && (!air || crate::units::cls_dispatch::flies_over(fields.mCategory as usize, fields.mDomains))
+                && (!air || crate::units::cls_dispatch::flies_over(fields.mCategory, fields.mDomains))
         }
         Favorite::Sea => sea && fields.mAttack > 0,
     }
@@ -673,7 +673,7 @@ pub(super) fn effect_unit_in(
             None => u.player_id().map_or(-1, |id| i32::from(id.raw())),
         },
         unit_type: class.map_or(0, |k| k.unit_type() as i32),
-        category: class.map_or(0, |k| k.category() as u32),
+        category: class.map(|k| k.category()),
         command: complex.map_or(0, |c| c.command_type()),
         disabled: complex.is_some_and(|c| c.complex_fields().mIsDisabled),
         commandable: complex.is_some_and(|c| c.complex_fields().mIsCommandable),
@@ -713,7 +713,7 @@ pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> 
         population: c.map_or(0, |unit| unit.complex_fields().mGarrisonPopulation as i64),
         hp: u.hit_points() as i32,
         max_hp: u.stats().map_or(0, |s| s.max_hit_points() as i32),
-        resource: u.class_in(world).is_some_and(|c| c.category() == 1),
+        resource: u.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryResource),
         carry: s.map_or(0, |v| v.mCarryAmount as i32),
         amount: u.resource_amount() as i32,
         gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource as u32),
@@ -1161,8 +1161,12 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> Option<UnitHandle> {
-        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
+    pub(super) fn group_worker(
+        &self,
+        group: crate::ids::GroupId,
+        kinds: crate::unit_ids::UnitKinds,
+    ) -> Option<UnitHandle> {
+        crate::units::group_obj::first_of_kinds(self.world, group, kinds)
     }
 
     pub(super) fn group_slot(&self, group: Option<crate::ids::GroupId>, index: u32) -> super::group_orders::GroupSlot {

@@ -3,6 +3,7 @@
 
 use crate::ids::UnitId;
 use crate::unit_ids::EEUnitGoalKind as Kind;
+use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::{goal_calls::visual_location_in, goals::MarkerQueue, rec::MapSource};
 use crate::world::{GoalKind, Unit};
 use crate::World;
@@ -57,7 +58,7 @@ fn unload_point(world: &World, goal: Option<crate::ids::GoalId>) -> [f32; 3] {
             .units()
             .get_by_handle(transport)
             .and_then(|u| world.class(u.unit.mUnitClass?))
-            .is_some_and(|c| c.fields.mCategory == 0x1d);
+            .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryFortress);
         if fortress {
             return crate::units::unit_geom::position_of_in(world, transport);
         }
@@ -141,7 +142,8 @@ impl MarkerOrder {
             }
             // Aircraft and space carriers and airports choose the newest nonempty queue.
             let scan = unit.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
-                matches!(c.fields.mAIKind, 0x0f | 0x27) || c.fields.mUnitType == ee_data::known::unit::B_AIRPORT as u32
+                matches!(c.fields.mAIKind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
+                    || c.fields.mUnitType == ee_data::known::unit::B_AIRPORT as u32
             });
             if !scan {
                 selection.index = queue as u32;

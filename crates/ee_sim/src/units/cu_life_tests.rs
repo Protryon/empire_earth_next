@@ -1377,7 +1377,7 @@ fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
 #[test]
 fn native_class_flags_restore_collision_and_preserve_saved_motion() {
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mMaxVelocity = 2.;
     class.fields.mIsCollidable = true;
     let mut unit = EeUnitsComplexUnitFields {
@@ -1389,7 +1389,7 @@ fn native_class_flags_restore_collision_and_preserve_saved_motion() {
     CollisionFlags::read(&class.fields).apply(&mut unit);
     assert_eq!(unit.mIsCollidable, 1);
     assert!(unit.mCanBeHidden && citizen_category(class.fields.mCategory));
-    assert!(citizen_category(CATEGORY_NAVAL_CITIZEN as u32));
+    assert!(citizen_category(EEUnitCategory::kUnitCategoryNavalCitizen));
     assert_eq!((unit.mCollisionRadius, unit.mCollisionResolutionCount, unit.mVelocity), (0.7, 3., 1.5));
     class.fields.mIsProjectile = true;
     CollisionFlags::read(&class.fields).apply(&mut unit);

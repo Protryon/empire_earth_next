@@ -27,7 +27,7 @@ fn unit() -> TileUnit {
     TileUnit {
         id: 7,
         hit_points: 10,
-        category: 3,
+        category: Some(EEUnitCategory::kUnitCategoryAirplane),
         unit_type: 0,
         blocks_tile: true,
         is_wall: false,
@@ -40,15 +40,15 @@ fn unit() -> TileUnit {
 fn the_area_blocker_is_a_live_tile_blocker_or_gate_not_a_foundation() {
     assert!(unit().blocks_area());
     assert!(!TileUnit { blocks_tile: false, ..unit() }.blocks_area());
-    assert!(TileUnit { blocks_tile: false, category: CATEGORY_GATE, ..unit() }.blocks_area());
+    assert!(TileUnit { blocks_tile: false, category: Some(EEUnitCategory::kUnitCategoryGate), ..unit() }.blocks_area());
     assert!(!TileUnit { foundation: true, ..unit() }.blocks_area());
     assert!(!TileUnit { hit_points: 0, ..unit() }.blocks_area());
     // a dead resource still blocks
-    assert!(TileUnit { hit_points: 0, category: CATEGORY_RESOURCE, ..unit() }.blocks_area());
+    assert!(TileUnit { hit_points: 0, category: Some(EEUnitCategory::kUnitCategoryResource), ..unit() }.blocks_area());
     // the obstacle test: a gate foundation is an obstacle, a blocking foundation is not
-    assert!(TileUnit { foundation: true, category: CATEGORY_GATE, ..unit() }.is_obstacle());
+    assert!(TileUnit { foundation: true, category: Some(EEUnitCategory::kUnitCategoryGate), ..unit() }.is_obstacle());
     assert!(!TileUnit { foundation: true, ..unit() }.is_obstacle());
-    assert!(!TileUnit { foundation: true, category: CATEGORY_GATE, ..unit() }.blocks_area());
+    assert!(!TileUnit { foundation: true, category: Some(EEUnitCategory::kUnitCategoryGate), ..unit() }.blocks_area());
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn mover() -> Mover {
         command_type: ACTION_IDLE,
         velocity: 0.0,
         domains: Domains::SEA,
-        category: 0,
+        category: Some(EEUnitCategory::kUnitCategoryAmbient),
         air_traffic_type: 0,
     }
 }
@@ -132,21 +132,55 @@ fn the_crowd_cost_counts_idle_and_attacking_collidable_units() {
 #[test]
 fn the_step_blockers_at_sea_and_in_space() {
     let m = mover();
-    assert!(sea_blocker(&m, UnitHandle::fixture(1), None, 0));
-    assert!(!sea_blocker(&Mover { velocity: 1.0, ..m }, UnitHandle::fixture(1), None, 0), "a moving unit");
-    assert!(!sea_blocker(&m, UnitHandle::fixture(10), None, 0), "the walker");
-    assert!(!sea_blocker(&Mover { domains: Domains::LAND, ..m }, UnitHandle::fixture(1), None, 0), "not sea-going");
-    assert!(!sea_blocker(&Mover { active_group: group(3), ..m }, UnitHandle::fixture(1), group(3), 0), "its own group");
+    assert!(sea_blocker(&m, UnitHandle::fixture(1), None, Some(EEUnitCategory::kUnitCategoryAmbient)));
+    assert!(
+        !sea_blocker(
+            &Mover { velocity: 1.0, ..m },
+            UnitHandle::fixture(1),
+            None,
+            Some(EEUnitCategory::kUnitCategoryAmbient)
+        ),
+        "a moving unit"
+    );
+    assert!(!sea_blocker(&m, UnitHandle::fixture(10), None, Some(EEUnitCategory::kUnitCategoryAmbient)), "the walker");
+    assert!(
+        !sea_blocker(
+            &Mover { domains: Domains::LAND, ..m },
+            UnitHandle::fixture(1),
+            None,
+            Some(EEUnitCategory::kUnitCategoryAmbient)
+        ),
+        "not sea-going"
+    );
+    assert!(
+        !sea_blocker(
+            &Mover { active_group: group(3), ..m },
+            UnitHandle::fixture(1),
+            group(3),
+            Some(EEUnitCategory::kUnitCategoryAmbient)
+        ),
+        "its own group"
+    );
     // a naval building with air traffic blocks in any group
-    let yard = Mover { active_group: group(3), category: CATEGORY_NAVAL_BUILDING, air_traffic_type: 1, ..m };
-    assert!(sea_blocker(&yard, UnitHandle::fixture(1), group(3), 0));
+    let yard = Mover {
+        active_group: group(3),
+        category: Some(EEUnitCategory::kUnitCategoryNavalBuilding),
+        air_traffic_type: 1,
+        ..m
+    };
+    assert!(sea_blocker(&yard, UnitHandle::fixture(1), group(3), Some(EEUnitCategory::kUnitCategoryAmbient)));
     // submerged against surfaced do not block each other
-    assert!(!sea_blocker(&Mover { category: CATEGORY_SUBMERGED_NAVAL, ..m }, UnitHandle::fixture(1), None, 0));
-    assert!(sea_blocker(
-        &Mover { category: CATEGORY_SUBMERGED_NAVAL, ..m },
+    assert!(!sea_blocker(
+        &Mover { category: Some(EEUnitCategory::kUnitCategorySubmergedNaval), ..m },
         UnitHandle::fixture(1),
         None,
-        CATEGORY_SEA_ANIMAL
+        Some(EEUnitCategory::kUnitCategoryAmbient)
+    ));
+    assert!(sea_blocker(
+        &Mover { category: Some(EEUnitCategory::kUnitCategorySubmergedNaval), ..m },
+        UnitHandle::fixture(1),
+        None,
+        Some(EEUnitCategory::kUnitCategorySeaAnimal)
     ));
     let ship = Mover { domains: Domains::SPACE, ..m };
     assert!(land_blocker(&ship, UnitHandle::fixture(1), None));

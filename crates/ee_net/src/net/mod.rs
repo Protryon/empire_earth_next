@@ -54,6 +54,8 @@ mod tests;
 #[cfg(test)]
 mod tests_client;
 #[cfg(test)]
+mod tests_held;
+#[cfg(test)]
 mod tests_queues;
 #[cfg(test)]
 mod tests_server;

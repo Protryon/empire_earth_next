@@ -269,7 +269,7 @@ fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
         }
         let Some(class) = unit.unit.mUnitClass.and_then(|key| world.class(key)) else { return false };
         let c = &class.fields;
-        if c.mCategory != kUnitCategoryLand as u32
+        if c.mCategory != kUnitCategoryLand
             || c.mDomains != Domains::LAND
             || c.mIsComplex != 1
             || c.mTileSize != 1
@@ -321,7 +321,7 @@ pub(super) fn installed_creation(
     if c.mUnitType != f.mClass {
         return false;
     }
-    if c.mCategory == Category::kUnitCategoryResource as u32 {
+    if c.mCategory == Category::kUnitCategoryResource {
         return f.mInAreaCheck == 1
             && f.mNearCheck == 0
             && area.is_some_and(|a| installed_rectangle(map, a))
@@ -337,7 +337,7 @@ pub(super) fn installed_creation(
     }
     // Flags and flares are stationary ambient buildings. They go through
     // the building initializer, while the land classes use base placement.
-    let marker = c.mCategory == Category::kUnitCategoryBuilding as u32
+    let marker = c.mCategory == Category::kUnitCategoryBuilding
         && c.mFamily == kUnitFamilyAmbient as u32
         && c.mDomains == Domains::NONE;
     let land = c.mDomains == Domains::LAND
@@ -348,8 +348,7 @@ pub(super) fn installed_creation(
             Category::kUnitCategoryLandTransport,
             Category::kUnitCategoryLandMilitaryHero,
         ]
-        .iter()
-        .any(|category| *category as u32 == c.mCategory);
+        .contains(&c.mCategory);
     // Area zero is the built-in Off Map sentinel on loaded campaigns.
     // Require its actual coordinates, since an installed manager may have
     // an ordinary rectangle at index zero instead. Without an area filter
@@ -372,15 +371,14 @@ pub(super) fn installed_creation(
     // Surface ships use the existing water-plane constructor. Submarines
     // need a separate seabed search and naval buildings need a footprint.
     let ship = c.mDomains == Domains::SEA
-        && (c.mCategory == Category::kUnitCategoryNaval as u32
-            || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
+        && (c.mCategory == Category::kUnitCategoryNaval || c.mCategory == Category::kUnitCategoryNavalTransport);
     // Earth maps assign planet 1. On space maps the aircraft initializer
     // also needs the continent grid for the destination.
-    let plane = c.mCategory == Category::kUnitCategoryAirplane as u32;
+    let plane = c.mCategory == Category::kUnitCategoryAirplane;
     let air = c.mDomains == Domains::AIR
         && (plane
-            || c.mCategory == Category::kUnitCategoryHelicopter as u32
-            || c.mCategory == Category::kUnitCategoryHelicopterTransport as u32);
+            || c.mCategory == Category::kUnitCategoryHelicopter
+            || c.mCategory == Category::kUnitCategoryHelicopterTransport);
     if air
         && map.terrain.is_space_map()
         && !area.is_some_and(|a| {
@@ -394,11 +392,11 @@ pub(super) fn installed_creation(
     }
     // Spacecraft use the base tile constructor even on a space map. Only
     // the planet fighter runs the landable initializer and charges ATC.
-    let fighter = c.mCategory == Category::kUnitCategoryPlanetSpaceship as u32;
+    let fighter = c.mCategory == Category::kUnitCategoryPlanetSpaceship;
     let space = c.mDomains == Domains::SPACE
         && (fighter
-            || c.mCategory == Category::kUnitCategorySpaceship as u32
-            || c.mCategory == Category::kUnitCategorySpaceTransport as u32);
+            || c.mCategory == Category::kUnitCategorySpaceship
+            || c.mCategory == Category::kUnitCategorySpaceTransport);
     if c.mIsComplex != 1 {
         return false;
     }
@@ -423,7 +421,7 @@ pub(super) fn installed_creation(
     };
     let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
     let Some(player) = world.player(id) else { return false };
-    if c.mCategory == Category::kUnitCategoryBuilding as u32 && !marker {
+    if c.mCategory == Category::kUnitCategoryBuilding && !marker {
         if !area.is_some_and(|a| installed_building(world, player, class, a)) {
             return false;
         }
@@ -615,7 +613,7 @@ pub(crate) fn installed_path_points(world: &crate::World, seat: crate::ids::Play
     let Some(owner) = world.player(seat) else { return false };
     let Some(class) = world.unit_classes().at(kUnitTypePathPoint as usize) else { return false };
     class.fields.mUnitType == kUnitTypePathPoint as u32
-        && class.fields.mCategory == kUnitCategoryAmbient as u32
+        && class.fields.mCategory == kUnitCategoryAmbient
         && class.fields.mTileSize == 1
         && installed_class(world, owner, class)
         && installed_roster(world, seat, owner, count)
@@ -671,7 +669,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         }
         // Campaign flares are stationary decorations with the building
         // initializer. They can share a tile while the old ID awaits flush.
-        let flare = c.mCategory == Category::kUnitCategoryBuilding as u32
+        let flare = c.mCategory == Category::kUnitCategoryBuilding
             && c.mFamily == kUnitFamilyAmbient as u32
             && c.mDomains == Domains::NONE
             && c.mIsDecoration
@@ -685,17 +683,15 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
                 Category::kUnitCategoryLandPriest,
                 Category::kUnitCategoryLandMilitaryHero,
             ]
-            .iter()
-            .any(|category| *category as u32 == c.mCategory);
+            .contains(&c.mCategory);
         // Surface ships occupy their own tile and copy their water-plane
         // pose. Submerged vessels need a separate seabed search.
         let ship = c.mDomains == Domains::SEA
-            && (c.mCategory == Category::kUnitCategoryNaval as u32
-                || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
+            && (c.mCategory == Category::kUnitCategoryNaval || c.mCategory == Category::kUnitCategoryNavalTransport);
         // A completed building is rebuilt on the same footprint before the
         // source is removed. Air bases and production in flight need more
         // than an empty replacement queue and a matching class.
-        let building = c.mCategory == Category::kUnitCategoryBuilding as u32
+        let building = c.mCategory == Category::kUnitCategoryBuilding
             && c.mFamily == kUnitFamilyBuilding as u32
             && c.mDomains == Domains::NONE
             && c.mTileSize == 2

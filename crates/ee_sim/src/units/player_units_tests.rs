@@ -138,19 +138,15 @@ impl PlayerHost for World {
     fn set_contains(&mut self, _: i32, t: u32) -> bool {
         self.set.contains(&i64::from(t))
     }
-    fn container_category(&mut self, u: UnitHandle) -> i32 {
-        if u.raw() == 99 {
-            CATEGORY_FORTRESS
-        } else {
-            0
-        }
+    fn container_category(&mut self, u: UnitHandle) -> Option<EEUnitCategory> {
+        (u.raw() == 99).then_some(EEUnitCategory::kUnitCategoryFortress)
     }
     fn node(&mut self, tech: i32) -> Option<TechNodeId> {
         self.nodes.iter().position(|n| n.0 == tech).and_then(|p| TechNodeId::tagged(p as u64 + 1))
     }
     fn node_info(&mut self, node: Option<TechNodeId>) -> Node {
         let n = self.nodes[TechNodeId::tag(node) as usize - 1];
-        Node::for_test(n.1, n.2)
+        Node::for_test(EETechKind::from_id(n.1 as u32), n.2)
     }
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
         self.citizens.contains(&unit_type)
@@ -391,9 +387,9 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
         ..Default::default()
     };
     let mut hero = complex(1, unit(0x50));
-    hero.ai_kind = AI_KIND_HERO;
+    hero.ai_kind = AiKind::HERO;
     let mut gate = complex(2, unit(TYPE_TELEPORTER));
-    gate.category = CATEGORY_GATE;
+    gate.category = Some(EEUnitCategory::kUnitCategoryGate);
     w.units = vec![hero, gate];
     let mut r = Records::new();
     r.run(&mut w, |p| {
@@ -486,7 +482,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         players: 3,
-        nodes: vec![(900, NODE_KIND_WONDER, 0)],
+        nodes: vec![(900, EETechKind::kTechKindWonder as i32, 0)],
         ..Default::default()
     };
     let mut wonder = complex(1, unit(0x70));
@@ -1130,7 +1126,7 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
 
     let fortress = crate::ids::ClassId::new(8);
     let mut cls = crate::world::unit_class::UnitClass::new();
-    cls.fields.mCategory = CATEGORY_FORTRESS as _;
+    cls.fields.mCategory = EEUnitCategory::kUnitCategoryFortress;
     w.unit_classes_mut().insert(fortress, cls);
     w.units_mut().get_mut(first).unwrap().unit.mUnitClass = Some(fortress);
     w.units_mut().get_mut(second).unwrap().complex.mContainer = Some(first);
@@ -1175,7 +1171,7 @@ fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
 fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     let mut w = crate::World::new();
     let mut class = crate::world::unit_class::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO;
+    class.fields.mAIKind = AiKind::HERO;
     class.fields.mUnitType = TYPE_TELEPORTER;
     let id = crate::ids::ClassId::new(5);
     w.unit_classes_mut().insert(id, class);
@@ -1254,7 +1250,7 @@ fn swaps_debit_population_without_logging_a_loss() {
     owner.saved.mPopulationCount = 6;
     let player = w.register_unplaced_player(owner);
     let mut class = UnitClass::new();
-    class.fields.mCategory = 6;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mWeight = 3;
     w.unit_classes_mut().insert(ClassId::new(0), class);
     let mut victim = Box::new(Unit::new(true));
@@ -1405,7 +1401,7 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     owner.fields.mNumTeleporters = 1;
     let player = world.register_unplaced_player(owner);
     let mut class = UnitClass::new();
-    class.fields.mCategory = 6;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mWeight = 3;
     let kind = ClassId::new(0);
     world.unit_classes_mut().insert(kind, class);
@@ -1421,7 +1417,7 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(replacement);
     assert_eq!(Removal::Herd.advance(&mut world, player, unit), Some(RosterCall::Herd(other)));
     let class = &mut world.class_mut(kind).unwrap().fields;
-    class.mAIKind = AI_KIND_HERO;
+    class.mAIKind = AiKind::HERO;
     class.mUnitType = TYPE_TELEPORTER;
     assert_eq!(Removal::Counts.advance(&mut world, player, unit), Some(RosterCall::Account { site: None }));
     let pl = world.player_by_handle(player).unwrap();
@@ -1480,9 +1476,9 @@ fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callba
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO;
+    class.fields.mAIKind = AiKind::HERO;
     class.fields.mUnitType = TYPE_TELEPORTER;
-    class.fields.mCategory = CATEGORY_GATE as _;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     let id = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(id, class);
     let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -1515,7 +1511,7 @@ fn completion_only_requests_camouflage_for_the_first_vital_building() {
     let class = crate::ids::ClassId::new(1);
     let mut definition = UnitClass::new();
     definition.fields.mUnitType = TYPE_CAPITOL;
-    definition.fields.mCategory = 2;
+    definition.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     definition.fields.mIsVital = true;
     world.unit_classes_mut().insert(class, definition);
     for first in [true, false] {

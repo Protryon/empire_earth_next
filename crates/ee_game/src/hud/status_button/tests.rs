@@ -164,8 +164,8 @@ impl<T: Numbered> ButtonHost for T {
     fn find_transport(&mut self, _: &mut World) -> bool {
         self.o(10) != 0
     }
-    fn transport_category(&mut self, _: &World) -> i64 {
-        self.o(11)
+    fn transport_category(&mut self, _: &World) -> EEUnitCategory {
+        EEUnitCategory::from_id(self.o(11) as u32).unwrap_or_default()
     }
     fn transport_type(&mut self, _: &World) -> i64 {
         self.o(12)

@@ -5,6 +5,7 @@ use super::{
     rec,
 };
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
 use crate::world::{view::WorldView, UnitView};
 
 fn tile(w: &crate::World, handle: TileHandle) -> Option<&crate::world::Tile> {
@@ -85,7 +86,7 @@ impl Records for crate::World {
             let k = &c.unit_class().fields;
             info.size = c.tile_size();
             info.kind = c.unit_type() as i64;
-            info.category = c.category() as i64;
+            info.category = c.category();
             info.family = c.family() as i64;
             info.transient = k.mIsFlare || k.mIsBoobyTrap;
             info.scaled = k.mScale != 0.;
@@ -95,7 +96,7 @@ impl Records for crate::World {
     fn land_building(&self, unit: UnitHandle) -> bool {
         rec::unit_in(self, unit)
             .and_then(|u| self.class(u.unit.mUnitClass?))
-            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory))
     }
     fn foundation(&self, complex: UnitHandle) -> bool {
         rec::unit_in(self, complex).is_some_and(|u| {
@@ -109,7 +110,7 @@ impl Records for crate::World {
             .and_then(|p| p.tech_tree_in(self))
             .and_then(|t| t.node(class.technology()))
             .and_then(|n| n.data())
-            .is_some_and(|d| d.mKind == 4)
+            .is_some_and(|d| d.kind() == Some(EETechKind::kTechKindWonder))
     }
     fn viewer(&self, player: Option<PlayerHandle>) -> Viewer {
         let p = player.and_then(|p| self.player(self.player_id_of_addr(p)?));

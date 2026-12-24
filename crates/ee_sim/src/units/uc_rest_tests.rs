@@ -268,8 +268,13 @@ fn the_next_resource_is_searched_around_the_storage_first() {
 
 #[test]
 fn the_elevation_factor_reads_the_launcher_and_heights() {
-    let site =
-        ElevationSite { category: 17, target_category: 11, launcher: (7, 6.), high_bonus: 1.5, ..Default::default() };
+    let site = ElevationSite {
+        category: Some(EEUnitCategory::kUnitCategoryHelicopterTransport),
+        target_category: Some(EEUnitCategory::kUnitCategoryBomb),
+        launcher: (Some(EEUnitCategory::kUnitCategoryHelicopter), 6.),
+        high_bonus: 1.5,
+        ..Default::default()
+    };
     let mut rules = ee_data::generated::rules_gen::CombatRules {
         elevation_launchers: vec![17],
         elevation_attackers: vec![7],
@@ -292,7 +297,7 @@ fn the_elevation_factor_reads_the_launcher_and_heights() {
 fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_storage() {
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 17;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryHelicopterTransport;
     let id = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
@@ -302,7 +307,10 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
-    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, None, 0));
+    assert_eq!(
+        (origin.class, origin.category, origin.storage, origin.range),
+        (Some(handle), Some(EEUnitCategory::kUnitCategoryHelicopterTransport), None, 0)
+    );
     let actor_unit = unit;
     assert_eq!(origin.centers(actor_unit, false), (actor_unit, None));
 
@@ -698,7 +706,7 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     let mut table = crate::world::UnitClassTable::new();
     for (slot, category, selectable) in [(1, 9, true), (3, 12, true), (5, 0, false), (7, 0, true), (9, 1, true)] {
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = category;
+        class.fields.mCategory = EEUnitCategory::from_id(category).unwrap();
         class.fields.mIsScenarioSelectable = selectable;
         class.fields.mNameStringID = 100 + i32::from(slot);
         table.insert(ClassId::new(slot), class);
@@ -726,7 +734,7 @@ fn elevation_uses_launcher_height_and_target_class_from_the_supplied_world() {
     let mut world = crate::World::new();
     let mut class = |i, category| {
         let mut record = crate::world::UnitClass::new();
-        record.fields.mCategory = category;
+        record.fields.mCategory = EEUnitCategory::from_id(category).unwrap();
         world.unit_classes_mut().insert(crate::ids::ClassId::new(i), record)
     };
     let missile = class(1, 17);
@@ -749,9 +757,9 @@ fn elevation_uses_launcher_height_and_target_class_from_the_supplied_world() {
     assert_eq!(
         ElevationSite::read(&world, missile.into(), Some(unit), Some(target)),
         ElevationSite {
-            category: 17,
-            target_category: 11,
-            launcher: (7, 6.),
+            category: Some(EEUnitCategory::kUnitCategoryHelicopterTransport),
+            target_category: Some(EEUnitCategory::kUnitCategoryBomb),
+            launcher: (Some(EEUnitCategory::kUnitCategoryHelicopter), 6.),
             own_z: 18.,
             target_z: -2.,
             high_bonus: 0.25

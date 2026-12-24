@@ -102,6 +102,8 @@ fn read_arguments(line: &str, firewall: &mut Option<String>) -> Option<String> {
     match (op, field) {
         // the EE1 lobby's room; its answer about a firewall came back in the connection request
         (NET, N_LOBBY_REJOIN) => return None,
+        // a message ends with its last holder ([`replay`] compares who that is)
+        (MESSAGE_RELEASE, _) => return None,
         (NET, N_FIREWALL) => {
             *firewall = Some(parts[2].clone());
             return None;
@@ -234,7 +236,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
         other => panic!("unknown reference action {other}"),
     };
     let mut r = EeScreensGaFields::zeroed(kind);
-    r.mMessage = core::num::NonZeroUsize::new(h.value(t[1]) as usize);
+    r.mMessage = numbered(h.value(t[1]) as usize);
     r.mCalamityClass = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
     r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
     r.mTechnology = n(4) as i32;
@@ -280,7 +282,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
     format!(
         "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
         r.mKind as u32,
-        p(r.mMessage),
+        h.name(r.mMessage.as_ref().map_or(0, number_of) as i64),
         p(r.mCalamityClass),
         if r.saved.is_none() { "0".to_string() } else { "file".to_string() },
         r.mTechnology,
@@ -464,7 +466,7 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
             let shown = host.posted.take();
             if let Some(posted) = &shown {
                 assert!(r.mMessage.is_none(), "{case}: the message left behind");
-                r.mMessage = posted.mMessage;
+                r.mMessage.clone_from(&posted.mMessage);
                 assert_eq!(show(&handles, &r), after[2..], "{case}: the slot after");
             }
             assert_eq!(show(&handles, shown.as_deref().unwrap_or(&r)), after[2..], "{case}: the record after");
@@ -478,6 +480,9 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
         }
         if let Some(after) = last {
             let mut r = load(&mut handles, &after);
+            let released: Vec<_> = lines[start..k].iter().filter_map(|line| line.strip_prefix("o 3 ")).collect();
+            let held = r.mMessage.as_ref().map(|message| format!("{} ||0||", handles.name(number_of(message) as i64)));
+            assert_eq!(released, held.iter().map(String::as_str).collect::<Vec<_>>(), "{head}: the message given back");
             let mut host = Replay::new(&lines[start..k], &mut handles, head.to_string());
             Ga::new(&mut r, &mut host).free(sim_world);
             assert_eq!(host.next, host.lines.len(), "{head}: the destructor's ops");

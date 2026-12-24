@@ -26,7 +26,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -437,7 +437,7 @@ fn bomb_spent(
     unit: Option<&crate::world::unit::Unit>,
 ) -> Option<bool> {
     let projectile = world.class(source.links.mProjectileClass?)?;
-    if projectile.fields.mCategory != CATEGORY_BOMB {
+    if projectile.fields.mCategory != EEUnitCategory::kUnitCategoryBomb {
         return None;
     }
     let remaining = unit.map_or(0, |u| u.complex.mAmmunition as u32);
@@ -513,9 +513,6 @@ pub(super) fn air_control_in(
 }
 
 const ACTION_BRAKE: i32 = 1014;
-const CATEGORY_BOMB: u32 = 0xb;
-const CATEGORY_NAVAL_BUILDING: u32 = 0x15;
-const CATEGORY_SPACE_BUILDING: u32 = 0x20;
 // the triggers the landing kinds answer
 const TRIGGER_FLIGHT_TIME_ALARM: u32 = 1000;
 const TRIGGER_LANDING_CLEARANCE_GRANTED: u32 = 1001;
@@ -713,8 +710,10 @@ pub(super) fn landing_condition(
         }
         TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED => {
             if home().and_then(|base| world.class(base.unit.mUnitClass?)).is_some_and(|base| {
-                matches!(base.fields.mCategory, CATEGORY_NAVAL_BUILDING | CATEGORY_SPACE_BUILDING)
-                    && base.fields.mAirTrafficType != 0
+                matches!(
+                    base.fields.mCategory,
+                    EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding
+                ) && base.fields.mAirTrafficType != 0
             }) && source.current_goal().movement().is_some()
             {
                 return Some(Landing::CheckCarrier);
@@ -806,7 +805,7 @@ mod tests {
         let mut aircraft = UnitClass::new();
         aircraft.links.mProjectileClass = Some(ClassId::new(1));
         let mut bomb = UnitClass::new();
-        bomb.fields.mCategory = CATEGORY_BOMB;
+        bomb.fields.mCategory = EEUnitCategory::kUnitCategoryBomb;
         aircraft.fields.mAmmunition = 3;
         let mut missing = UnitClass::new();
         missing.links.mProjectileClass = Some(ClassId::new(3));
@@ -940,14 +939,14 @@ mod tests {
             near: Vec::new(),
             waypoints: Vec::new(),
             target: None,
-            base_class: class(2, 0.0),
+            base_class: class(EEUnitCategory::kUnitCategoryBuilding, 0.0),
             base_at: at(10.5, 10.5, 0.0),
             log: Vec::new(),
         }
     }
 
-    fn class(category: u32, cruise: f32) -> Box<EeUnitsUnitClassFields> {
-        Box::new(EeUnitsUnitClassFields { mCategory: category as _, mCruiseAltitude: cruise, ..Default::default() })
+    fn class(category: EEUnitCategory, cruise: f32) -> Box<EeUnitsUnitClassFields> {
+        Box::new(EeUnitsUnitClassFields { mCategory: category, mCruiseAltitude: cruise, ..Default::default() })
     }
 
     #[test]
@@ -955,7 +954,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
         // the helicopter (7): the line from x 2 to 6, the last corner x 7: 3.5 + 1.5
-        let c = class(7, 1.5);
+        let c = class(EEUnitCategory::kUnitCategoryHelicopter, 1.5);
         assert_eq!(
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 6.5, y: 3.5, z: 0.0 }, sim_world),
             5.0
@@ -965,7 +964,7 @@ mod tests {
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 6.5, y: 3.5, z: 20.0 }, sim_world),
             12.0
         );
-        let high = class(7, 14.0);
+        let high = class(EEUnitCategory::kUnitCategoryHelicopter, 14.0);
         assert_eq!(
             height_at(&mut m, &high, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             14.0
@@ -976,12 +975,12 @@ mod tests {
     fn the_priest_and_the_transport_helicopters_only_cap_it() {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
-        let c = class(0x11, 14.0);
+        let c = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 14.0);
         assert_eq!(
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             12.0
         );
-        let low = class(0x11, 0.0);
+        let low = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 0.0);
         assert_eq!(
             height_at(&mut m, &low, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             1.5
@@ -993,7 +992,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(1);
         // the airplane (3, a landable), the point 2 above its tile (height 1)
-        let c = class(3, 3.0);
+        let c = class(EEUnitCategory::kUnitCategoryAirplane, 3.0);
         let h = height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 3.0 }, sim_world);
         // the turning radius 4, to the right while circling left (order 1: -4): x -1.5, the tile -2 is off the map
         assert_eq!(m.near, vec![(Ge3DPoint { x: -1.5, y: 3.5, z: 4.0 }, 6.0)]);
@@ -1010,12 +1009,12 @@ mod tests {
     fn the_spaceships_take_the_min_and_max_and_others_the_point() {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
-        let c = class(0x21, 13.0);
+        let c = class(EEUnitCategory::kUnitCategorySpaceTransport, 13.0);
         assert_eq!(
             height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             13.0
         );
-        let ground = class(8, 1.0);
+        let ground = class(EEUnitCategory::kUnitCategoryLand8, 1.0);
         assert_eq!(
             height_at(&mut m, &ground, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.25 }, sim_world),
             0.25
@@ -1144,7 +1143,7 @@ mod tests {
     fn a_navy_yard_approach_ends_on_its_pier_and_snaps_the_low_point() {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
-        m.base_class = class(0x15, 0.0);
+        m.base_class = class(EEUnitCategory::kUnitCategoryNavalBuilding, 0.0);
         m.base_class.mUnitType = TYPE_NAVY_YARD as _;
         let start = m.runway(4.0);
         approach_runway(&mut m, Some(UnitClassHandle::fixture(9)), start, UnitHandle::from_raw(1), 1, 0, sim_world);
@@ -1201,7 +1200,7 @@ mod tests {
         let mut world = crate::World::new();
         let projectile = ClassId::new(1);
         let mut bomb = UnitClass::new();
-        bomb.fields.mCategory = CATEGORY_BOMB;
+        bomb.fields.mCategory = EEUnitCategory::kUnitCategoryBomb;
         world.unit_classes_mut().insert(projectile, bomb);
         let mut dispatch = UnitClass::new();
         dispatch.links.mProjectileClass = Some(projectile);
@@ -1289,7 +1288,7 @@ mod tests {
         use crate::world::{Unit, UnitClass};
         let mut world = crate::World::new();
         let mut ship = UnitClass::new();
-        ship.fields.mCategory = CATEGORY_NAVAL_BUILDING;
+        ship.fields.mCategory = EEUnitCategory::kUnitCategoryNavalBuilding;
         ship.fields.mAirTrafficType = 2;
         let class = ClassId::new(1);
         world.unit_classes_mut().insert(class, ship);

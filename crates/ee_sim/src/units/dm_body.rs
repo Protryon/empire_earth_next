@@ -7,14 +7,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 /// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 const UNIT_TYPE_WAYPOINT: i64 = ee_data::known::unit::WAYPOINT as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-/// `kUnitCategoryResource`, `kUnitCategoryAmbient`
-const CATEGORY_RESOURCE: i64 = 1;
-const CATEGORY_AMBIENT: i64 = 0;
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
 /// a tile out of a player's sight (`GetVisibility` at most this)
@@ -42,7 +40,7 @@ pub struct Source {
     pub at: (i64, i64),
     pub size: i64,
     pub kind: i64,
-    pub category: i64,
+    pub category: EEUnitCategory,
     pub family: i64,
     pub transient: bool,
     pub scaled: bool,
@@ -346,7 +344,8 @@ pub fn tile_hidden<H: ImageManager + ?Sized>(
 
 impl Source {
     fn natural(&self) -> bool {
-        matches!(self.category, CATEGORY_RESOURCE | CATEGORY_AMBIENT) || self.family == FAMILY_FISH
+        matches!(self.category, EEUnitCategory::kUnitCategoryResource | EEUnitCategory::kUnitCategoryAmbient)
+            || self.family == FAMILY_FISH
     }
 }
 
@@ -740,7 +739,7 @@ mod multi_world_tests {
         let class_id = ClassId::new(1);
         let mut cls = UnitClass::new();
         // Category 2 is a land building with 1x1 footprint and non-zero scale.
-        cls.fields.mCategory = 2;
+        cls.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         cls.fields.mUnitType = 43;
         cls.fields.mTileSize = 1;
         cls.fields.mScale = 1.0;

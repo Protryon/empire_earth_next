@@ -436,7 +436,11 @@ pub fn launch_external(hosted: bool) -> bool {
 
 /// Convert a system cursor in client pixels to the scene's back-buffer coordinates.
 /// Minimized windows and surfaces being resized can have no usable extent.
-fn lobby_pointer([x, y]: [i32; 2], [cw, ch]: [i32; 2], [w, h]: [i32; 2]) -> Option<ee_base::math::types::Ge2DPoint> {
+pub(crate) fn lobby_pointer(
+    [x, y]: [i32; 2],
+    [cw, ch]: [i32; 2],
+    [w, h]: [i32; 2],
+) -> Option<ee_base::math::types::Ge2DPoint> {
     if cw <= 0 || ch <= 0 || w <= 0 || h <= 0 {
         return None;
     }

@@ -330,10 +330,8 @@ fn a_long_line_is_cut_to_what_a_message_carries() {
             &[crate::gamecpp::mrecord::EeGamecppMrValue::string(line)],
         );
         let tick = nemsg::make_fixed(0x26, &[0; 5]);
-        let size = nemsg::export_size(message);
-        assert!(size + nemsg::export_size(tick) + 0x1c < 0x240 && size <= 0x200, "{size} bytes");
-        nemsg::release(message);
-        nemsg::release(tick);
+        let size = nemsg::export_size(&message);
+        assert!(size + nemsg::export_size(&tick) + 0x1c < 0x240 && size <= 0x200, "{size} bytes");
     }
     assert_eq!(sent_part(b"hello"), b"hello");
     assert_eq!(sent_part(b""), b"");

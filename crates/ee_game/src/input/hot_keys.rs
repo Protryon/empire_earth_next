@@ -114,7 +114,7 @@ pub struct EeScreensHotKeyUnit {
     /// The selected group contains the complex unit.
     pub selected: bool,
     pub unit_type: i32,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub command: u32,
     pub max_velocity: f32,
     pub c_commandable: bool,
@@ -203,8 +203,8 @@ fn select_units<H: HotKeyHost + ?Sized>(
     let all = h.units(false, sim_world);
     for (i, u) in all.iter().enumerate().filter(|(_, u)| u.has_complex && u.alive && u.on_tile) {
         let entry = (i, u.complex_id, u.selected);
-        let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
-            || u.category == EEUnitCategory::kUnitCategoryNavalCitizen as u32;
+        let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen
+            || u.category == EEUnitCategory::kUnitCategoryNavalCitizen;
         let idle = u.command == EEUnitActionID::kActionIdle as u32;
         if idle_workers && citizen && (idle || u.command == EEUnitActionID::kActionWaitForOpenPosition as u32) {
             units.push(entry);

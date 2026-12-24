@@ -40,7 +40,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
         complex: StoredComplex::Itself,
         goal_kind: -1,
         unit_type: Some(0x10),
-        category: 3,
+        category: Some(EEUnitCategory::kUnitCategoryAirplane),
         ..Default::default()
     }
 }
@@ -64,7 +64,7 @@ fn the_condition_record_takes_the_stores_fields() {
     t.tile_y = -10000;
     t.cloak_radius = 3;
     t.family = 0x80000001;
-    t.category = 0x19;
+    t.category = Some(EEUnitCategory::kUnitCategoryGate);
     t.land_building = 1;
     w.combat_records.put_unit(t);
     let mut c = complex(UnitHandle::from_raw(0x300), 43, PlayerHandle::from_raw(0x9100));
@@ -112,7 +112,7 @@ fn the_condition_record_takes_the_stores_fields() {
         target_enemy_of: 0,
         target_cloak_radius: 3,
         target_family: 0x80000001,
-        target_category: 0x19,
+        target_category: Some(EEUnitCategory::kUnitCategoryGate),
         target_land_building: 1,
         ..Default::default()
     };
@@ -125,7 +125,7 @@ fn the_condition_record_without_target_complex_class_or_players() {
     w.combat_records.put_unit(complex(UnitHandle::from_raw(0x110), 51, None));
     let mut t = complex(UnitHandle::from_raw(0x210), 52, None);
     t.unit_type = None;
-    t.category = u32::MAX;
+    t.category = None;
     t.family = 9;
     w.combat_records.put_unit(t);
     let mut i = EeCombatConditionIn::default();
@@ -138,7 +138,7 @@ fn the_condition_record_without_target_complex_class_or_players() {
     // both without a player: the same (NULL == NULL), no enemy table read
     assert_eq!((i.target_same_player, i.target_enemy, i.target_enemy_of), (1, 0, 0));
     // no class: its fields stay 0
-    assert_eq!((i.target_family, i.target_category), (0, 0));
+    assert_eq!((i.target_family, i.target_category), (0, None));
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
 
     let cid = ClassId::new(1);
     let mut cls = UnitClass::new();
-    cls.fields.mCategory = 7;
+    cls.fields.mCategory = EEUnitCategory::kUnitCategoryHelicopter;
     cls.fields.mUnitType = 0x2e6; // crusader
     cls.fields.mDomains = Domains::AIR | Domains::LAND;
     cls.fields.mIsLandBuildingClass = true;
@@ -337,7 +337,10 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
 
     let r1 = unit_of_in(&w, Some(u1_handle)).expect("u1 record");
     assert_eq!((r1.id, r1.player, r1.goal_kind, r1.crusader), (101, p1_handle, 2, 1));
-    assert_eq!((r1.category, r1.unit_type, r1.family, r1.cloak_radius), (7, Some(0x2e6), 11, 4));
+    assert_eq!(
+        (r1.category, r1.unit_type, r1.family, r1.cloak_radius),
+        (Some(EEUnitCategory::kUnitCategoryHelicopter), Some(0x2e6), 11, 4)
+    );
     assert_eq!(r1.location, [3.25f32.to_bits(), (-1.5f32).to_bits(), 0.75f32.to_bits()]);
     assert_eq!(player_of_in(&w, p2_handle).unwrap().id, 2);
     assert!(at_war_in(&w, p1_handle, 2));

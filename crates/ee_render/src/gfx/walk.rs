@@ -8,10 +8,8 @@
 //! Drawn only (the renderer's thread). The C++'s `long` is 32 bits on Windows.
 
 use crate::gfx::effects::EeGfxColor;
+use ee_sim::unit_ids::EEUnitCategory;
 
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`.
-const CATEGORY_LAND_CITIZEN: i32 = 6;
-const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// `kUnitTypePathPoint`.
 const UNIT_TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// The render pools' sizes (units, map objects).
@@ -25,7 +23,7 @@ pub struct EeGfxUnitFacts {
     pub food: bool,
     pub has_complex: bool,
     /// the unit class's category
-    pub category: i32,
+    pub category: EEUnitCategory,
     /// the owner's player id
     pub owner_id: i32,
     /// the tile is seen by the current player
@@ -67,8 +65,11 @@ pub trait DrawnHost {
 
 /// The nature's food a unit stands for (a complex unit of the world player that is no citizen and holds food): drawn
 /// unseen and, in `FillUnit`, fogged where its tile is not seen.
-pub fn owned_food(food: bool, has_complex: bool, category: i32, owner_id: i32) -> bool {
-    food && has_complex && category != CATEGORY_LAND_CITIZEN && category != CATEGORY_NAVAL_CITIZEN && owner_id == 0
+pub fn owned_food(food: bool, has_complex: bool, category: EEUnitCategory, owner_id: i32) -> bool {
+    food && has_complex
+        && category != EEUnitCategory::kUnitCategoryLandCitizen
+        && category != EEUnitCategory::kUnitCategoryNavalCitizen
+        && owner_id == 0
 }
 
 /// `IsUnitDrawn`: whether the unit is drawn this frame.
@@ -213,7 +214,7 @@ mod tests {
         g.complex_gate = true;
         g.owner_id = 0;
         assert!(unit_drawn(&g, &mut h, sim_world));
-        g.category = CATEGORY_LAND_CITIZEN;
+        g.category = EEUnitCategory::kUnitCategoryLandCitizen;
         assert!(!unit_drawn(&g, &mut h, sim_world));
     }
 

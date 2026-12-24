@@ -15,8 +15,8 @@ fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
     let Some(view) = crate::world::ClassView::from_world(world, crate::ids::ClassId::new(index)) else { return false };
     let f = &view.unit_class().fields;
     (crate::units::player_views::land_building(&view) && f.mCanSetRallyPoint)
-        || ((f.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32
-            || f.mCategory == EEUnitCategory::kUnitCategorySpaceBuilding as u32)
+        || ((f.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding
+            || f.mCategory == EEUnitCategory::kUnitCategorySpaceBuilding)
             && f.mAirTrafficType != 0)
         || f.mUnitType as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
 }

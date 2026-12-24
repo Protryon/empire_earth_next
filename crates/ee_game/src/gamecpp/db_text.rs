@@ -20,8 +20,6 @@ use ee_data::text::Failure;
 use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::GameFile;
 
-use super::persistent::PF_FAILED;
-
 thread_local! {
     /// Only the folder belongs to the compiler. Resolve the current game
     /// path for each read so replacing it cannot leave a dangling pointer.
@@ -127,7 +125,7 @@ fn dump_content(table: &[u8], data: &[u8]) {
 /// A db table that cannot be served: the message box and the verification failure; NULL and kErrorFailed.
 fn failed(message: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
     stop(c"Empire Earth: db text table", &c_text(message), DX_LINE, sim_world);
-    Err(PF_FAILED as i32)
+    Err(ee_base::fs::Error::Failed.code())
 }
 
 /// The folder and the lowercase stem of a db file name ("db\dbWorld.dat" -> "db\", "dbworld").

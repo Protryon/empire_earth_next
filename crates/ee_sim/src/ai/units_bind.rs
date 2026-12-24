@@ -13,13 +13,13 @@
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
-use crate::ai::units_events::{is_building, Event, Notice, Notification, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
+use crate::ai::units_events::{is_building, Event, Notice, Notification, NO_TILE};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -598,7 +598,15 @@ impl<'t> CommandSeat<'t> {
 }
 
 fn projectile_class(class: Option<ClassView<'_>>) -> bool {
-    class.is_some_and(|c| matches!(c.category(), 9 | 0xb | 0xc | 0x14))
+    class.is_some_and(|c| {
+        matches!(
+            c.category(),
+            EEUnitCategory::kUnitCategoryProjectile
+                | EEUnitCategory::kUnitCategoryBomb
+                | EEUnitCategory::kUnitCategoryMissile
+                | EEUnitCategory::kUnitCategoryTorpedo
+        )
+    })
 }
 
 fn contained(world: &crate::World, unit: &UnitView<'_>) -> bool {
@@ -608,17 +616,26 @@ fn contained(world: &crate::World, unit: &UnitView<'_>) -> bool {
 /// `EECPUnitsCategoryClass`
 fn category_class(c: &ClassView<'_>, has_resource: bool) -> &'static CStr {
     match c.category() {
-        9 | 0xb | 0xc | 0x14 => return c"projectile",
-        6 => return c"citizen",
-        0x16 => return c"boat",
-        1 => return c"resource",
-        0 => return if has_resource { c"resource" } else { c"ambient" },
-        3 | 7 => return c"air",
-        4 | 0xa => return c"ship",
-        0x10 | 0x11 | 0x12 | 0x21 => return c"transport",
-        0xd | 0xe | 0x1a | 0x1e => return c"priest",
-        0x17 => return c"hero",
-        0x1b | 0x1c => return c"animal",
+        EEUnitCategory::kUnitCategoryProjectile
+        | EEUnitCategory::kUnitCategoryBomb
+        | EEUnitCategory::kUnitCategoryMissile
+        | EEUnitCategory::kUnitCategoryTorpedo => return c"projectile",
+        EEUnitCategory::kUnitCategoryLandCitizen => return c"citizen",
+        EEUnitCategory::kUnitCategoryNavalCitizen => return c"boat",
+        EEUnitCategory::kUnitCategoryResource => return c"resource",
+        EEUnitCategory::kUnitCategoryAmbient => return if has_resource { c"resource" } else { c"ambient" },
+        EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryHelicopter => return c"air",
+        EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategorySubmergedNaval => return c"ship",
+        EEUnitCategory::kUnitCategoryLandTransport
+        | EEUnitCategory::kUnitCategoryHelicopterTransport
+        | EEUnitCategory::kUnitCategoryNavalTransport
+        | EEUnitCategory::kUnitCategorySpaceTransport => return c"transport",
+        EEUnitCategory::kUnitCategoryLandPriest
+        | EEUnitCategory::kUnitCategoryNavalPriest
+        | EEUnitCategory::kUnitCategoryHelicopterPriest
+        | EEUnitCategory::kUnitCategoryBuildingPriest => return c"priest",
+        EEUnitCategory::kUnitCategoryLandMilitaryHero => return c"hero",
+        EEUnitCategory::kUnitCategorySeaAnimal | EEUnitCategory::kUnitCategoryAirAnimal => return c"animal",
         _ => {}
     }
     if is_building(c) {
@@ -2239,8 +2256,13 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         for u in me.units_in(world) {
             tested += 1;
             let Some(c) = u.complex_unit_in(world) else { continue };
-            let k = c.class_in(world).map_or(u64::MAX, |class| class.category());
-            if u.hit_points() <= 0 || !(k == CAT_LAND_CITIZEN || k == CAT_NAVAL_CITIZEN) {
+            let k = c.class_in(world).map(|class| class.category());
+            if u.hit_points() <= 0
+                || !matches!(
+                    k,
+                    Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+                )
+            {
                 continue;
             }
             if c.goal_in(world).is_none_or(|(kind, _)| kind != host_ops::GOAL_GATHER) {
@@ -2273,7 +2295,14 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // The commands: a human's messages run on the computer player's selection (AI_LUA_UNITS §3)
 
 fn is_transport(class: &ClassView<'_>) -> bool {
-    matches!(class.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
+    matches!(
+        class.category(),
+        EEUnitCategory::kUnitCategoryLandTransport
+            | EEUnitCategory::kUnitCategoryHelicopterTransport
+            | EEUnitCategory::kUnitCategoryNavalTransport
+            | EEUnitCategory::kUnitCategorySpaceTransport
+            | EEUnitCategory::kUnitCategoryFortress
+    )
 }
 
 // the refusal reasons (`CmdReason`; units_lua.rs REASON_NAMES)
@@ -2342,11 +2371,13 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
                         .is_some_and(|k| k.family() == FAMILY_ICBM)
                 })
         }
-        Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
+        Test::Citizen => class.is_some_and(|k| {
+            matches!(k.category(), EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        }),
         Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
         Test::Gate => {
             use crate::units::kinds::{class_kinds_of, ClassKinds};
-            class.is_some_and(|k| class_kinds_of(k.category() as u32).is(ClassKinds::GATE))
+            class.is_some_and(|k| class_kinds_of(k.category()).is(ClassKinds::GATE))
         }
     }
 }
@@ -2421,7 +2452,7 @@ fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i32, count: i
             && st.ids2.iter().any(|&id| {
                 g.own_in(world, st, id)
                     .and_then(|u| u.class_in(world))
-                    .is_some_and(|c| c.category() == CAT_LAND_CITIZEN)
+                    .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryLandCitizen)
             });
         (hash, st.ids2.first().copied().unwrap_or(0), now, group.then(|| st.ids2.clone()))
     });
@@ -3191,8 +3222,7 @@ fn installed_land_class(world: &crate::World, owner: &crate::world::Player, clas
             Category::kUnitCategoryLandMilitaryHero,
             Category::kUnitCategoryLandPriest,
         ]
-        .iter()
-        .any(|category| *category as u32 == c.mCategory)
+        .contains(&c.mCategory)
         && crate::scenario::create::installed_class(world, owner, class)
 }
 
@@ -3496,8 +3526,6 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const TYPE_SETTLEMENT: u64 = ee_data::known::unit::B_SETTLEMENT as u64;
-const CAT_LAND: u64 = 5;
-const CAT_HERO: u64 = 0x17;
 const FAMILY_BUILDING: u64 = 3;
 
 fn tile_size(c: &ClassView<'_>) -> i32 {
@@ -3575,7 +3603,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 continue;
             }
             let k = class.category();
-            if k != CAT_LAND && k != CAT_HERO {
+            if k != EEUnitCategory::kUnitCategoryLand && k != EEUnitCategory::kUnitCategoryLandMilitaryHero {
                 continue;
             }
             let (ux, uy) = u.tile_xy();
@@ -3621,7 +3649,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 continue;
             }
             let k = c.category();
-            if k == CAT_LAND_CITIZEN || k == CAT_NAVAL_CITIZEN {
+            if k == EEUnitCategory::kUnitCategoryLandCitizen || k == EEUnitCategory::kUnitCategoryNavalCitizen {
                 gatherers += 1;
                 continue;
             }

@@ -29,7 +29,7 @@ pub struct PlaceChoice {
 }
 
 pub(crate) fn is_gate(class: &UnitClass) -> bool {
-    class.fields.mCategory == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32
+    class.fields.mCategory == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate
 }
 
 pub(crate) fn place_choice(player: Option<PlayerId>, class: Option<&UnitClass>, wall: bool) -> PlaceChoice {
@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn gate_category_and_placement_permissions_are_independent() {
         let mut class = UnitClass::new();
-        class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
+        class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate;
         class.fields.mIsGaiaPlaceable = false;
         class.fields.mIsPlayerPlaceable = true;
         let choice = |player, placeable, kind| PlaceChoice { player, placeable, kind };
@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(place_choice(None, Some(&class), false), choice(None, false, Placing::Gate));
         // The tech node makes a wall whatever the class is.
         assert_eq!(place_choice(player, Some(&class), true), choice(player, true, Placing::Wall));
-        class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource as u32;
+        class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource;
         class.fields.mIsGaiaPlaceable = true;
         class.fields.mIsPlayerPlaceable = false;
         assert_eq!(place_choice(gaia, Some(&class), false), choice(gaia, true, Placing::Unit));

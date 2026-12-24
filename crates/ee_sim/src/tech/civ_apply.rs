@@ -13,6 +13,7 @@
 //! integer adds in the C++ `long`'s width.
 
 use crate::tech::civ::{self, LevelEffect, PowerGrant};
+use crate::unit_ids::EEUnitCategory;
 use ee_data::generated::rules_gen::*;
 
 /// A class upgrade's stats a level changes (`up_*`; the C++ `long`s as i64) and its class's base values (`class_*`).
@@ -43,7 +44,7 @@ pub struct EeTechCivStats {
     pub class_repair_rate: i64,
     pub class_area_effect_scale: f32,
     /// the class's `mCategory` as the C++ `long`
-    pub class_category: i64,
+    pub class_category: EEUnitCategory,
 }
 
 /// One updated attribute. A stale snapshot must never overwrite the other
@@ -106,7 +107,7 @@ impl PlayerQuery for ClassStats {
             class_gather_times: cl.mGatherTimes.map(i64::from),
             class_repair_rate: cl.mRepairRate as i64,
             class_area_effect_scale: cl.mAreaEffectScale,
-            class_category: cl.mCategory as i32 as i64,
+            class_category: cl.mCategory,
         })
     }
 }
@@ -382,9 +383,9 @@ impl PopulationChange {
 
 /// Compute one change from the most recent class and player upgrade.
 pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> StatStep {
-    let category = s.class_category;
-    if (apply.only_category >= 0 && category != apply.only_category as i64)
-        || (apply.except_category >= 0 && category == apply.except_category as i64)
+    let category = s.class_category as i32;
+    if (apply.only_category >= 0 && category != apply.only_category)
+        || (apply.except_category >= 0 && category == apply.except_category)
     {
         return StatStep::Skip;
     }
@@ -558,7 +559,7 @@ mod class_upgrade_tests {
         // Slot 7's upgrade is linked to class 1, not the requested slot.
         w.unit_classes_mut().insert(ClassId::new(7), UnitClass::new());
         let mut class = UnitClass::new();
-        class.fields.mCategory = 5;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLand;
         class.fields.mGatherTimes[1] = 9;
         class.fields.mMaxVelocity = 2.0;
         class.fields.mAcceleration = 3.0;
@@ -582,7 +583,7 @@ mod class_upgrade_tests {
     fn a_class_reads_its_upgrade_and_the_linked_base() {
         let (w, player, _) = fixture();
         let stats = ClassStats(ClassId::new(7)).read(&w, Some(player)).unwrap();
-        assert_eq!((stats.up_attack, stats.class_category), (3.0, 5));
+        assert_eq!((stats.up_attack, stats.class_category), (3.0, EEUnitCategory::kUnitCategoryLand));
         assert_eq!((stats.up_armor[2], stats.class_gather_times[1]), (4.0, 9));
     }
 

@@ -8,7 +8,10 @@
 //! grant does not reconstruct its live host's approval or refusal.
 use crate::{
     gamecpp::{mrecord, msg_direct},
-    lle::{nemsg, netrecord},
+    lle::{
+        nemsg::{self, NetMessage},
+        netrecord,
+    },
 };
 use ee_sim::{
     ids::PlayerId,
@@ -24,7 +27,7 @@ use ee_sim::{
 use std::{
     fs::File,
     io::{self, BufWriter, Write},
-    sync::{Arc, Mutex},
+    sync::Mutex,
 };
 
 pub(crate) fn current() -> Option<&'static Tape> {
@@ -103,7 +106,7 @@ pub(crate) struct Capture<'a> {
 }
 
 impl Capture<'_> {
-    pub(crate) fn push(&mut self, input: usize, target: u8, kind: u8, sim_world: &ee_sim::World) {
+    pub(crate) fn push(&mut self, input: &NetMessage, target: u8, kind: u8, sim_world: &ee_sim::World) {
         self.batch.inputs.push(Input::snapshot(input, target, kind, sim_world));
     }
 
@@ -143,16 +146,17 @@ impl Recorded {
 
 struct Input {
     message: Message<'static>,
-    list: Arc<[u8]>,
+    list: Vec<u8>,
     extra: Extra,
 }
 
 impl Input {
-    fn snapshot(input: usize, target: u8, kind: u8, sim_world: &ee_sim::World) -> Self {
+    fn snapshot(input: &NetMessage, target: u8, kind: u8, sim_world: &ee_sim::World) -> Self {
         let (slot, fast, fields, list, extra) = if nemsg::is_game(input) {
-            let mrecord::TapeFields { slot, fast, mut fields, list, text } = mrecord::tape_fields(input);
+            let mrecord::TapeFields { slot, fast, fields, list, text } = mrecord::tape_fields(input);
+            let mut fields = *fields;
             let extra = Extra::read(kind, &mut fields, text, sim_world);
-            (slot, fast, fields, list, extra)
+            (slot, fast, fields, list.to_vec(), extra)
         } else {
             let mut fields = [0; mrecord::MR_RECORD_BYTES];
             if kind == 0x2b {
@@ -162,7 +166,7 @@ impl Input {
             }
             // Retain the original engine packet for diagnostics, including
             // unsupported kinds. Only player removal has a simulation body.
-            (nemsg::originating_slot(input), 0, fields, Arc::from(nemsg::export_msg_bytes(input)), Extra::None)
+            (nemsg::originating_slot(input), 0, fields, nemsg::export_msg_bytes(input), Extra::None)
         };
         let message = Message { slot, target, kind, fast, fields, list: &[] };
         Self { message, list, extra }
@@ -171,16 +175,16 @@ impl Input {
 
 enum Extra {
     None,
-    Chat(Arc<[u8]>),
-    Text(Arc<[u8]>),
+    Chat(Vec<u8>),
+    Text(Vec<u8>),
     Collision(i32),
-    Civilization { name: Arc<[u8]>, resource: i32, can_buy: bool, allow_custom: bool },
+    Civilization { name: Vec<u8>, resource: i32, can_buy: bool, allow_custom: bool },
 }
 
 impl Extra {
-    fn read(kind: u8, fields: &mut [u8], text: Option<Arc<[u8]>>, sim_world: &ee_sim::World) -> Self {
+    fn read(kind: u8, fields: &mut [u8], text: Option<&[u8]>, sim_world: &ee_sim::World) -> Self {
         if kind == Kind::kMessageChat as u8 || kind == Kind::kMessageInGameChat as u8 {
-            Self::Chat(text.expect("chat string"))
+            Self::Chat(text.expect("chat string").to_vec())
         } else if kind == Kind::kMessageChangeSelectedUnitCollisionSphere as u8 {
             Self::Collision(crate::gamecpp::message::COLLISION_SPHERE_MODE)
         } else if kind == Kind::kMessageCivUpgradesPurchased as u8 {
@@ -189,8 +193,8 @@ impl Extra {
             let name = (resource != 0)
                 .then(|| ee_base::util::strings::resource_string_for_get(resource as u16))
                 .flatten()
-                .map(|bytes| Arc::from(bytes.strip_suffix(b"\0").unwrap_or(&bytes)))
-                .unwrap_or_else(|| text.expect("civilization name"));
+                .map(|bytes| bytes.strip_suffix(b"\0").unwrap_or(&bytes).to_vec())
+                .unwrap_or_else(|| text.expect("civilization name").to_vec());
             Self::Civilization {
                 name,
                 resource,
@@ -198,7 +202,7 @@ impl Extra {
                 allow_custom: crate::civilization::allow_custom(sim_world),
             }
         } else {
-            text.map_or(Self::None, Self::Text)
+            text.map_or(Self::None, |text| Self::Text(text.to_vec()))
         }
     }
 
@@ -225,14 +229,11 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         use mrecord::{EeGamecppMrValue as V, Ids};
         let snapshot = |kind: Kind, values: &[V<'_>]| {
-            let m = mrecord::new_record(kind as u8, values);
-            nemsg::set_originating_slot(m, 8);
-            nemsg::set_slot(m, false, 4);
-            mrecord::set_fast_id(m, 0xf1);
-            let saved = Input::snapshot(m, nemsg::for_specific_slot(m), nemsg::message_type(m), sim_world);
-            mrecord::list_assign_slice(m, &[]);
-            nemsg::release(m);
-            saved
+            let mut m = mrecord::new_record(kind as u8, values);
+            nemsg::set_originating_slot(&mut m, 8);
+            nemsg::set_slot(&mut m, false, 4);
+            mrecord::set_fast_id(&mut m, 0xf1);
+            Input::snapshot(&m, nemsg::for_specific_slot(&m), nemsg::message_type(&m), sim_world)
         };
         let request = snapshot(
             Kind::kMessageCivUpgradesRequested,
@@ -290,8 +291,8 @@ mod tests {
             scenario: false,
             dialog: None,
             inputs: vec![
-                Input { message: first, list: Arc::from([1, 2, 3, 4]), extra: Extra::None },
-                Input { message: second, list: Arc::default(), extra: Extra::Chat(Arc::from(&b"hello\n"[..])) },
+                Input { message: first, list: vec![1, 2, 3, 4], extra: Extra::None },
+                Input { message: second, list: Vec::new(), extra: Extra::Chat(b"hello\n".to_vec()) },
             ],
         };
         let encoded = batch.encode().unwrap();

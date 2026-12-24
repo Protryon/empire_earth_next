@@ -1208,10 +1208,9 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::ScenarioFade { visible, duration_ms } => {
-                    crate::gamecpp::scenario_host::graphics_post(
-                        if visible { 0x506 } else { 0x507 },
-                        duration_ms as usize,
-                    );
+                    use crate::rts::graphics::{post, Request};
+                    use ee_render::gfx::game_scene::SceneChange;
+                    post(Request::Scene(SceneChange::LightFade { down: !visible, frames: duration_ms as u32 }));
                 }
                 Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),
                 Output::ScenarioChatLog { text, duration_ms } => {

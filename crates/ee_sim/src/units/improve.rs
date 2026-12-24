@@ -10,6 +10,7 @@
 //! Determinism (RUST_PLAN 2.1): the original's `f32` sums one step at a time, its truncating casts (`(long)` of the
 //! step and of the gain's rounded values, in range), the step factor 0.1 when the table leaves it 0.
 
+use crate::unit_ids::EEUnitCategory;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -268,9 +269,6 @@ pub fn ee_units_improve_cost(improvement: i32) -> i32 {
 // ---- the records in place (round 28): the class's record and the upgrade's (stats.rs) read and written by the
 // C++'s `ChangeLevel`, `GetGainText` and `CanUpgrade` through the calls below; `SetRange` with them
 
-/// `kUnitCategoryBomb`, `kUnitTypeX04RomanLegionnaire` (ee/EEUnitClassIDs.h)
-const CATEGORY_BOMB: u64 = 0xb;
-
 /// A `bool` member's value.
 fn flag(b: &bool) -> bool {
     *b
@@ -343,7 +341,7 @@ pub fn set_range(
     let cosine = ee_base::math::um::um_cos(std::f32::consts::FRAC_PI_4);
     u.mRange = value;
     u.mLaunchSpeed = match projectile {
-        Some(p) if u64::from(p.mCategory) == CATEGORY_BOMB => p.mMaxVelocity,
+        Some(p) if p.mCategory == EEUnitCategory::kUnitCategoryBomb => p.mMaxVelocity,
         Some(p) => {
             let reach = if own.has_role(ee_data::unit_roles::Role::ActsAtHealRange) { own.mHealRange } else { value };
             (p.mAcceleration * reach / (cosine * cosine * 2.0f32)).sqrt()
@@ -626,7 +624,7 @@ mod tests {
         legion.mHealRange = 3.0;
         set_range(&mut u, &legion, Some(&p), 7.0);
         assert_eq!((u.mRange, u.mLaunchSpeed), (7.0, (9.8f32 * 3.0 / (cosine * cosine * 2.0)).sqrt()));
-        p.mCategory = 0xb;
+        p.mCategory = EEUnitCategory::kUnitCategoryBomb;
         set_range(&mut u, &own, Some(&p), 7.0);
         assert_eq!(u.mLaunchSpeed, 2.0);
     }
