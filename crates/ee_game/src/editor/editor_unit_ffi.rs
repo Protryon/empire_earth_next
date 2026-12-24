@@ -488,7 +488,7 @@ impl UnitHost for Host<'_> {
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
                 UnitSort::Epoch => class.fields.epoch as i32,
-                UnitSort::Family => class.fields.family as i32,
+                UnitSort::Family => class.fields.family.raw(),
             });
             let name = record.map_or(0, |class| i64::from(class.fields.name_string_id));
             let name = crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec();

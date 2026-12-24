@@ -3,7 +3,7 @@
 
 use super::calamity_record::{OrderObservation, UnitSpell};
 use super::contagion_functor::ContagionFunctor;
-use crate::ids::{CastHandle, ContagionFunctorHandle, UnitHandle};
+use crate::ids::{CalamityClassHandle, CastHandle, UnitHandle};
 
 use super::contagion_store::{self, ContagionRuntime, ContagionSession, ContagionSnapshot, InfectionSource};
 
@@ -43,7 +43,7 @@ impl ContagionRuntime for Infection<'_, '_> {
         self.flags
     }
 
-    fn functor(&self, _: Option<ContagionFunctorHandle>, _: &crate::World) -> ContagionFunctor {
+    fn functor(&self, _: Option<CalamityClassHandle>, _: &crate::World) -> ContagionFunctor {
         self.functor
     }
 
@@ -55,7 +55,7 @@ impl ContagionRuntime for Infection<'_, '_> {
     #[cfg(not(test))]
     fn update_timers(
         &mut self,
-        _: Option<ContagionFunctorHandle>,
+        _: Option<CalamityClassHandle>,
         _: Option<CastHandle>,
         elapsed: f32,
         _: &mut crate::World,

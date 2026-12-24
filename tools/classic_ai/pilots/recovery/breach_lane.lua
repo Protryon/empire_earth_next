@@ -2,8 +2,14 @@
 -- Use the ordinary group step for the attackers. The defenders have
 -- their normal tower weapons and no scripted repairs or reinforcements.
 local G = require("lib.groups")
+local siege = PROBE_CONTROLLER
 local M = {}
-local guns, foot, depth, task, guards, goal, riders, split, layout = PROBE_SETTING
+local guns, foot, depth, task, guards, goal, riders, split, layout, improve = PROBE_SETTING
+-- Range takes time to research. Hold the attackers off the map
+-- until the defenders have finished paying for the improvement.
+local delay = improve and 120000 or 0
+-- Keep the starting formation outside the improved tower's reach.
+local offset = improve and 2 or 0
 local cat, spear = "gun_siege04_catapult", "inf02_spearman"
 local wall, tower = "b_wall_bronze", "b_guard_tower_bronze"
 local half = 7
@@ -31,13 +37,13 @@ local function site(x, y)
         if not land(x+dx, y) then return false end
         if layout == "double" and not land(x+dx, y-7) then return false end
     end
-    for dy = -12, 13 do
+    for dy = -12, 13 + offset do
         local width = dy >= 10 and 3 or (math.abs(dy) == 4 and 2 or 1)
         for dx = -width, width do
             if not land(x+dx, y+dy) then return false end
         end
     end
-    return ai.reach(x, y-12, x, y+13)
+    return ai.reach(x, y-12, x, y+13+offset)
 end
 
 local function prepare(mem)
@@ -54,7 +60,7 @@ local function prepare(mem)
     if mem.scan == 10 then error("no suitable dry approach") end
 end
 
-local function place(x, y)
+local function place_fort(x, y)
     for i = -half, half do assert(ai.test_spawn(wall, x+i, y, 2)) end
     if layout == "double" then
         for i = -half, half do assert(ai.test_spawn(wall, x+i, y-7, 2)) end
@@ -64,7 +70,18 @@ local function place(x, y)
         assert(ai.test_spawn(tower, x+(i == 1 and 2 or -2), y+(back and -depth or depth), 2))
     end
     if goal == 1 then assert(ai.test_spawn("b_settlement", x, y-10, 2)) end
-    for i = 1, guns do assert(ai.test_spawn(cat, x+i-1-guns//2, y+13, 1)) end
+end
+
+local function place_attack(x, y)
+    y = y + offset
+    -- A single gun, one tile beyond firing distance, directly in
+    -- line with the upgraded tower. Infantry start behind the gun.
+    if layout == "axis" then
+        assert(guns == 1 and ai.test_spawn(cat, x+2, y+10, 1))
+        y = y+1
+    else
+        for i = 1, guns do assert(ai.test_spawn(cat, x+i-1-guns//2, y+13, 1)) end
+    end
     for i = 1, foot do
         local dx = (i-1)%7-3
         assert(ai.test_spawn(spear, x+dx, y+10+(i-1)//7, 1))
@@ -160,17 +177,29 @@ end
 
 function M.step(view, mem)
     if ai.me() == 2 then
-        if view.time >= 16500 and not mem.ready then
+        if improve and not mem.improved then
+            local id = ai.units{type=tower, built=true, limit=1}[1]
+            if id then
+                assert(ai.improve(id, 11) == "ok", "tower range upgrade failed")
+                mem.improved = true
+            end
+        end
+        if view.time >= 16500 + delay and not mem.ready then
+            assert(not improve or mem.improved, "missing range order")
             describe_sites()
             mem.ready = true
         end
-        if riders > 0 and view.time >= 40000 and not mem.sent then sortie(mem) end
+        if riders > 0 and view.time >= 40000 + delay and not mem.sent then sortie(mem) end
     elseif not mem.x then
         if (mem.scan or 0) < 10 then prepare(mem) end
     elseif view.time >= 14000 and not mem.placed then
-        place(mem.x, mem.y)
+        place_fort(mem.x, mem.y)
+        if not improve then place_attack(mem.x, mem.y) end
         mem.placed = true
-    elseif mem.placed and view.time >= 18000 then
+    elseif improve and mem.placed and not mem.deployed and view.time >= 14000 + delay then
+        place_attack(mem.x, mem.y)
+        mem.deployed = true
+    elseif mem.placed and view.time >= 18000 + delay then
         if not mem.party then form(mem, view.time) end
         if mem.rush then
             for _, id in ipairs(mem.groups[mem.party].units) do
@@ -183,7 +212,7 @@ function M.step(view, mem)
             end
             if mem.rush then return {} end
         end
-        if riders > 0 and view.time >= 40000 and not mem.sent then
+        if riders > 0 and view.time >= 40000 + delay and not mem.sent then
             for i = 1, riders do
                 local x = mem.x + (i-1)%3 - 1
                 local y = mem.y + 5 + (i-1)//3
@@ -191,7 +220,21 @@ function M.step(view, mem)
             end
             mem.sent = true
         end
-        G.step(view, mem, nil, true)
+        -- Classic clears the militia and tactic commitments every
+        -- strategy step. Otherwise a guard sent to intercept one rider
+        -- can stay unavailable for the rest of this drill.
+        G.committed = {}
+        for _, e in ipairs(ai.events()) do
+            if e.kind == "attacked" and e.attacker then
+                local u, by = ai.unit(e.unit), ai.unit(e.attacker)
+                if u and by and by.player ~= ai.me() and by.armed
+                        and (u.type == cat or by.category == "building") then
+                    view.guard_hits = view.guard_hits or {}
+                    view.guard_hits[e.unit] = e.attacker
+                end
+            end
+        end
+        G.step(view, mem, nil, true, siege)
         local g = mem.groups[mem.party]
         if mem.second then
             local living = {}

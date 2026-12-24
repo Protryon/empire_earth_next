@@ -20,7 +20,7 @@ buildings but lost military value even after dropping any one map.
 The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
 orders from the route the dog follows when it can explore.
 
-In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 108
+In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 118
 Yellow units near the first wall. Yellow built a siege factory
 and issued no training orders there. Track this separately from
 target choice by the units already in the field.
@@ -31,7 +31,11 @@ of the slowest resource helped rebuild the army. Much of the
 reduction in citizen losses came from one game.
 
 The [gate experiments](CLASSIC_FORWARD_TOWERS.md) check which side of
-the wall a tower covers. The [factory experiments](CLASSIC_SIEGE_PRODUCTION.md)
+the wall a tower covers. [Classic now covers the approach](CLASSIC_GATE_RELEASE.md).
+The 128 pairs cost 95 fewer citizens in combat. Two wins took
+longer. Spending more to replace soldiers while saving for an age
+remains experimental after a weaker military exchange.
+The [factory experiments](CLASSIC_SIEGE_PRODUCTION.md)
 reverse those starts to find where an army loses its escort, when it
 buys a gun and what the gun hits.
 The [escort drills and saved assault](CLASSIC_ESCORT.md) separate
@@ -40,6 +44,11 @@ a tower and getting through the wall.
 The [follow-up attacks](CLASSIC_SIEGE_ORDERS.md) track each party
 and separate the decision to buy a Catapult from where to fire it.
 One spare weapon was counted repeatedly in a 32-slot attack order.
+
+The [default siege orders](CLASSIC_SIEGE_LIVE.md) pull infantry out
+of tower fire, cover the guns and use the opening. The first full
+match to use them finished 23 minutes 44 seconds earlier.
+Both versions won it. Six other matchups never used the orders.
 
 ## One request while saving for the next age
 

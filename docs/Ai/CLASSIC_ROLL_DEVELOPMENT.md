@@ -3652,3 +3652,23 @@ of the existing purchase scripts. `waveu` uses `roll-finishgun`.
 `parry` and `fold` also use `roll-recordgun`. From `prepgap` onward
 use `roll-recordgun` and `roll-pushgun`. Compare only branches from
 one seed, seat, checkpoint digest and end time at a time.
+
+### Transition to default siege orders
+
+The [release checks](CLASSIC_SIEGE_LIVE.md) use the new optional
+group controller and unmodified production. For the two purchase
+pilots on `d0bfe824d1`, build their exact predecessors with the earlier
+recipes. Both are ordinary draws only.
+
+```bash
+make_arm staygoal roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-prepgap roll-charge roll-rejoin roll-watchgap roll-pushgun roll-recordgun roll-staygoal
+make_arm readyfire roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-prepgap roll-charge roll-rejoin roll-watchgap roll-pushgun roll-recordgun roll-readyfire
+```
+
+`staygoal` keeps the assault objective in the pilot. `readyfire`
+retains the original pilot orders and waits for 32 army units before
+funding a gun. Score the second with `--combined` against the
+ordinary opponent or the same forward-tower opponent. The related
+`readygun` base for an orders-only check consists of `fundview` and
+`roll-readyfire`. These are research overlays, separate from the
+orders now used by Classic.

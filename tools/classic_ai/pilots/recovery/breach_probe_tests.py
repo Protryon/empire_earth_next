@@ -31,6 +31,42 @@ def lane():
 
 
 class Lane(unittest.TestCase):
+    def test_replay_window_starts_after_loaded_tick_and_ends_before_finish(self):
+        self.assertIsNone(resume.comparison_cutoff(None, 1001, 39000))
+        self.assertEqual(resume.comparison_cutoff(24, 1001, 39000), 24000)
+        for t in (0, 1, 39, 50):
+            with self.assertRaises(ValueError):
+                resume.comparison_cutoff(t, 1001, 39000)
+
+    def test_gun_leads_on_the_tower_axis(self):
+        lines = []
+        for line in lane():
+            if "breach.member" in line and probe.GUN in line:
+                if "id=20 " not in line:
+                    continue
+                line = line.replace("at=24,38", "at=27,37")
+            elif "breach.member" in line:
+                line = line.replace(",35 hp", ",38 hp").replace(",36 hp", ",39 hp")
+            lines.append(line.replace("hp=1500", "hp=1500 range=600").replace("18000", "138000")
+                         .replace("n=17 ", "n=15 ").replace("alive=17", "alive=15"))
+        lines.insert(17, message(16000, "site", f"id=17 class={probe.OBJECTIVE} at=25,15 hp=1200", 2))
+        self.assertEqual(probe.measure(lines, "range_axis")["members"], 15)
+        for case in ("range_cross", "range_cover", "range_one"):
+            with self.assertRaises(ValueError):
+                probe.measure(lines, case)
+        with self.assertRaises(ValueError):
+            probe.measure([l.replace("at=27,37", "at=26,37") for l in lines], "range_axis")
+
+    def test_range_requires_upgraded_tower_and_delayed_formation_outside_range(self):
+        lines = [row.replace("hp=1500", "hp=1500 range=600").replace("18000", "138000")
+                 .replace(",38 hp", ",40 hp").replace(",35 hp", ",37 hp").replace(",36 hp", ",38 hp")
+                 for row in lane()]
+        lines.insert(17, message(16000, "site", f"id=17 class={probe.OBJECTIVE} at=25,15 hp=1200", 2))
+        self.assertEqual(probe.measure(lines, "range")["started_ms"], 138000)
+        for actual, wrong in (("range=600", "range=500"), ("138000", "18000"), (",40 hp", ",38 hp")):
+            with self.assertRaises(ValueError):
+                probe.measure([row.replace(actual, wrong) for row in lines], "range")
+
     def test_gun_damage_and_return_fire_use_owner_id_and_window(self):
         lines = [
             "EE-AI 50 p2 combat hit source=9 victim=8 owner=1 hp=100",
@@ -118,6 +154,47 @@ class Lane(unittest.TestCase):
             (root/"start/classic_alt/army.lua").write_text("extra\n")
             with self.assertRaises(ValueError):
                 resume.copy_scripts(root/"start", root/"bad", None, "classic_alt", digest, [trial])
+
+    def test_probe_and_branch_validate_namespaced_siege_orders(self):
+        sample = probe.measure(lane(), "outside")
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            for version in ("advance", "hold"):
+                scripts = root/version/"scripts"
+                hashes = {}
+                for seat in probe.duel.ENGINES:
+                    (scripts/seat).mkdir(parents=True)
+                    (scripts/seat/"trial_groups.lua").write_text("group")
+                    (scripts/seat/"siege.lua").write_text(f'{version}\nrequire("{seat}.trial_groups")\n')
+                    for module in (scripts/seat).glob("*.lua"):
+                        data = module.read_bytes().replace(seat.encode()+b".", b"classic_lua.")
+                        hashes[f"{seat}/{module.name}"] = hashlib.sha256(data).hexdigest()
+                (scripts/"sources.json").write_text(json.dumps(dict(changed=[], hashes=hashes)))
+                (scripts/"ais.json").write_text("{}")
+            trial = root/"trial.lua"
+            trial.write_text('hold\nrequire("lib.groups")\n')
+            args = root/"advance", root/"hold", sample, sample, "outside", trial
+            with patch.object(probe.duel.copper, "compare", return_value=200):
+                row = probe.check_pair(*args)
+                self.assertNotEqual(row["control_siege"], row["trial_siege"])
+                trial.write_text("other")
+                with self.assertRaisesRegex(ValueError, "wrong siege script"):
+                    probe.check_pair(*args)
+            delta = root/"hold.patch"
+            delta.write_text("--- a/siege.lua\n+++ b/siege.lua\n@@ -1,2 +1,2 @@\n-advance\n+hold\n"
+                             ' require("classic_alt.trial_groups")\n')
+            output = root/"branch"
+            digest = probe.duel.copper.digest
+            resume.copy_scripts(root/"advance/scripts", output, None, "classic_alt", digest, siege_patch=[delta])
+            self.assertEqual((output/"classic_alt/siege.lua").read_bytes(),
+                             (root/"hold/scripts/classic_alt/siege.lua").read_bytes())
+            self.assertEqual((output/"classic_lua/siege.lua").read_bytes(),
+                             (root/"advance/scripts/classic_lua/siege.lua").read_bytes())
+            stored = json.loads((output/"sources.json").read_text())["hashes"]
+            self.assertEqual(stored["classic_alt/siege.lua"], row["trial_siege"])
+            (root/"advance/scripts/classic_alt/siege.lua").write_text("stale")
+            with self.assertRaisesRegex(ValueError, "private siege module"):
+                resume.copy_scripts(root/"advance/scripts", root/"bad", None, "classic_alt", digest, siege_patch=[delta])
 
     def test_change_only_the_selected_private_module_in_the_branch(self):
         def digest(path):

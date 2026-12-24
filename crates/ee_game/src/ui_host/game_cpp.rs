@@ -15,6 +15,7 @@ use crate::ui_runtime::world_form::FormKey;
 use core::fmt;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_base::plat_winit::GameWindow;
+use ee_sim::ids::FamilyId;
 
 use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
@@ -133,6 +134,18 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
     /// The fake's part of the call (an out text gets the fake's next text for the shim).
     #[cfg(test)]
     fn fake(self, _name: &'static str, _fake: &mut Fake) {}
+    /// The argument as the fake's record shows it.
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        format!("{self:?}")
+    }
+}
+
+impl ShimArg for FamilyId {
+    #[cfg(test)]
+    fn shown(&self) -> String {
+        self.raw().to_string()
+    }
 }
 
 impl ShimArg for ee_sim::formations::units::Formation {}
@@ -272,6 +285,13 @@ impl ShimRet for Option<usize> {
 impl ShimRet for Option<i32> {
     fn from_fake(v: i64) -> Self {
         (v != 0).then_some(v as i32)
+    }
+}
+
+#[cfg(test)]
+impl ShimRet for FamilyId {
+    fn from_fake(v: i64) -> Self {
+        Self::new(v as i32)
     }
 }
 
@@ -964,7 +984,7 @@ macro_rules! shims {
         impl $api for Fake {
             $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)*) $(-> $ret)? {
                 $(let _=&$world;)*
-                let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
+                let args: Vec<String> = vec![$(ShimArg::shown(&$arg)),*];
                 $( ShimArg::fake($arg, stringify!($name), self); )*
                 self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
                 ShimRet::take(self, stringify!($name))
@@ -1703,7 +1723,7 @@ shims! {
     @sim_world: &ee_sim::World; fn md_can_be_attacked(rec: &FormCallHead) -> bool = ui14a_direct::md_can_be_attacked;
     fn md_has_picked(rec: &FormCallHead) -> bool = uit_direct::md_has_picked;
     @sim_world: &ee_sim::World; fn md_in_wonder_set(rec: &FormCallHead) -> bool = ui14a_direct::md_in_wonder_set;
-    @sim_world: &ee_sim::World; fn md_damage(rec: &FormCallHead, a: i64, b: i64) -> f32 = uit_direct::md_damage;
+    @sim_world: &ee_sim::World; fn md_damage(rec: &FormCallHead, family: FamilyId, column: i64) -> f32 = uit_direct::md_damage;
     @sim_world: &ee_sim::World; fn md_is_caster(rec: &FormCallHead) -> bool = uit_direct::md_is_caster;
     @sim_world: &mut ee_sim::World; fn md_can_convert(rec: &FormCallHead, unit: i64) -> (bool, Option<bool>) = ui15a_direct::md_can_convert;
     @sim_world: &ee_sim::World; fn md_send_load_garrison(rec: &FormCallHead) = ui14a_direct::md_send_load_garrison;
@@ -1816,7 +1836,7 @@ shims! {
     @sim_world: &ee_sim::World; fn ib_class_transport(unit: UnitHandle) -> bool = ui14a_direct::ib_class_transport;
     @sim_world: &ee_sim::World; fn ib_class_air_base(unit: UnitHandle) -> bool = ui14a_direct::ib_class_air_base;
     @sim_world: &ee_sim::World; fn ib_class_paratrooper_bomber(unit: UnitHandle) -> bool = ui14a_direct::ib_class_paratrooper_bomber;
-    @sim_world: &ee_sim::World; fn ib_class_family(unit: UnitHandle) -> i64 = ui14a_direct::ib_class_family;
+    @sim_world: &ee_sim::World; fn ib_class_family(unit: UnitHandle) -> FamilyId = ui14a_direct::ib_class_family;
     @sim_world: &ee_sim::World; fn ib_queued_goal(unit: UnitHandle, queue: u8) -> bool = ui15a_direct::ib_queued_goal;
     @sim_world: &ee_sim::World; fn ib_goals_empty(unit: UnitHandle) -> bool = ui14a_direct::ib_goals_empty;
     @sim_world: &ee_sim::World; fn ib_goal_front_none(unit: UnitHandle) -> bool = ui14a_direct::ib_goal_front_none;

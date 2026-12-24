@@ -668,16 +668,18 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
 }
 
 #[test]
-fn marching_line_repair_preserves_empty_ends_and_uses_the_saved_id_width() {
+fn marching_line_repair_looks_up_saved_ends_only() {
     let held = |handle| EffectUnitSlot::held(unit(handle), None);
-    let empty = 1_u64 << 32;
-    assert_eq!(
-        repair_line([held(empty), held(empty + 3)], |id| {
-            assert_eq!(id, 3);
-            unit(47)
-        }),
-        [held(empty), held(47)]
-    );
+    let live = held(1_u64 << 32 | 5);
+    for kept in [live, EffectUnitSlot::Empty, EffectUnitSlot::Saved(0)] {
+        assert_eq!(
+            repair_line([kept, EffectUnitSlot::Saved(3)], |id| {
+                assert_eq!(id, 3);
+                unit(47)
+            }),
+            [kept, held(47)]
+        );
+    }
     assert_eq!(
         repair_line([EffectUnitSlot::Saved(7), EffectUnitSlot::Saved(8)], |id| unit(if id == 7 { 0 } else { 91 })),
         [EffectUnitSlot::Empty, held(91)]
@@ -707,7 +709,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (unit(0x1003), unit(0x1005)));
     let f = EffectRef::new(regions(), &MockUnits, graphics);
     f.begin(kind::TRACER_BEAM);
-    fx(f, |o| o.head.unit = EffectUnitSlot::held(unit(7), None));
+    fx(f, |o| o.head.unit = EffectUnitSlot::Saved(7));
     fx(f, |o| o.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED));
     assert_eq!(f.repair(token, sim_world), Err(Stop::Ended), "its unit is gone");
     assert_eq!(fx(f, |o| o.head.target), EffectUnitSlot::Empty);

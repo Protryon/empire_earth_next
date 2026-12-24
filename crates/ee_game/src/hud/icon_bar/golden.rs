@@ -173,7 +173,7 @@ fn an_air_base_asks_the_family_s_queue() {
     }
     for (family, queue) in [(5, 1), (0x39, 1), (0x14, 2), (0x2a, 3)] {
         let mut bar = IconBar::new(500.0, 40.0);
-        bar.buttons = vec![1, 2, 3];
+        bar.buttons = [1, 2, 3].map(ButtonHandle::from_raw).to_vec();
         bar.selection.show_cargo = true;
         bar.spacing = 1.0;
         let mut h = Base(family, Vec::new());
@@ -187,7 +187,7 @@ fn an_air_base_asks_the_family_s_queue() {
 fn hud_click_uses_the_captured_slot_and_modifiers() {
     let sim_world = &mut ee_sim::World::new();
     let mut bar = IconBar::new(500.0, 40.0);
-    bar.buttons = vec![1, 2, 3];
+    bar.buttons = [1, 2, 3].map(ButtonHandle::from_raw).to_vec();
     let click = UnitIconClick { slot: 1, ctrl: false, shift: false, right_button: false };
     let op = |op, a, b, ret| Op { op, a, b, ret, ..Op::default() };
     let run = |bar: &mut IconBar, click: UnitIconClick, expected: Vec<Op>| {
@@ -303,7 +303,7 @@ fn fresh_cargo_snapshot_resolves_only_the_visible_buttons() {
     }
     let mut bar = IconBar::new(524.0, 40.0);
     bar.update(&mut Cargo(42), sim_world);
-    let first = bar.snapshot(|b| b as i32 - 100);
+    let first = bar.snapshot(|b| b.raw() as i32 - 100);
     assert_eq!(bar.buttons.len(), 42);
     assert!(bar.selection.show_cargo);
     assert_eq!(first.slots.len(), 35);
@@ -311,7 +311,7 @@ fn fresh_cargo_snapshot_resolves_only_the_visible_buttons() {
     assert_eq!(first.slots[34].button_id, 44);
     assert_eq!(first.slots[0].health, 0.75);
     bar.update(&mut Cargo(0), sim_world);
-    let next = bar.snapshot(|b| b as i32 - 100);
+    let next = bar.snapshot(|b| b.raw() as i32 - 100);
     assert!(!bar.selection.show_cargo);
     assert_eq!(next.slots.len(), 1);
     assert_eq!(next.slots[0].button_id, 1);

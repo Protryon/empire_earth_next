@@ -87,7 +87,7 @@ impl Records for crate::World {
             info.size = c.tile_size();
             info.kind = c.unit_type() as i64;
             info.category = c.category();
-            info.family = c.family() as i64;
+            info.family = c.family();
             info.transient = k.is_flare || k.is_booby_trap;
             info.scaled = k.scale != 0.;
         }

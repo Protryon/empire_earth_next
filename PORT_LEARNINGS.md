@@ -49204,6 +49204,24 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **In a scripted click test** the first click after a picture gets lost when the picture's pointer was parked over an
   open panel. Click twice, or place the pointer again, before you call it a fault of the game.
 
+## A remembered building had another player's mod texture (2026-12-24)
+
+- **Symptom:** none in the original's content. With a mod that gives players their own textures, a remembered building
+  or a building's preview was drawn with the texture of the wrong player, or with none.
+- **Cause:** the drawing code cut the player's 64-bit handle to an `i32` and took it for the player's seat. A handle's low
+  bits are a serial number, so they count the players in the order they were made. That was the seat only as long as
+  the players were made in seat order and in the first game.
+- **Fix:** `seat_of` in `render_object.rs` asks the World for the seat and gives a `PlayerId`.
+- **Where else:** the same cut (`as i32`, `as u32` behind a handle) was looked for in all crates. `SavedUnitId` and
+  `EffectHandle` are 32 bits wide and lose nothing.
+
+## Test values that became handles: 0 stood for none (2026-12-24)
+
+- **Symptom:** after 700 test numbers became `fixture(n)`, two tests failed with `0 is no handle`. Everything compiled.
+- **Cause:** a helper took the number as an argument, and one caller passed 0 for "no player".
+- **Fix:** such a helper takes `Numbered::numbered(n)`, which gives `None` for 0. After a rewrite by script, run the
+  crate's whole tests once: the compiler sees no difference between a 0 that means none and any other number.
+
 ## The editor's live check sometimes stops at the quick load (branch rust-harness-iclick, 2026-12-24)
 
 - **Symptom:** `fixture_game.py`'s editor run failed once with `the fixture says 'rejected' for 'iclick 4294967295 26'`,

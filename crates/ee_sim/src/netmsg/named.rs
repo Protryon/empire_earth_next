@@ -33,7 +33,8 @@ impl Claim {
     }
 }
 
-/// Whether the sender in `slot` may give this order, and the map has the place that a new unit is put on. The world alone decides, so every machine answers alike.
+/// Whether the sender in `slot` may give this order, and the map has the place that a new unit is put on. The world
+/// alone decides, so every machine answers alike.
 pub fn claim(world: &World, slot: u8, record: &Record<'_>) -> Claim {
     let own_seat = |player: Option<PlayerId>| {
         let Some(sender) = sender(world, slot) else { return Claim::Late };

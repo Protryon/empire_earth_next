@@ -464,6 +464,10 @@ struct SaveFile<'w> {
 }
 
 impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
+    }
+
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
@@ -1373,7 +1377,7 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
     if !with_report(&mut |report| report.due(time())) {
         return;
     }
-    let player = frame.view(sim_world).current_player_handle().unwrap_or(0) as usize;
+    let player = frame.view(sim_world).current_player_key();
     let values = gc::world_stats::player_last(frame.owner, player, [0x14, 0x15], sim_world);
     if !with_report(&mut |report| report.changed(values)) {
         return;

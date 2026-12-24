@@ -18,6 +18,7 @@ use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
+use ee_data::known;
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
 
@@ -165,7 +166,7 @@ pub(crate) fn reset_collections(cx: &mut EeUnitsComplexUnitFields) {
 
 pub(crate) fn reset_map_state(cx: &mut EeUnitsComplexUnitFields) {
     cx.unit_variables.clear();
-    cx.unit_variables.resize(3, 0);
+    cx.unit_variables.resize(crate::world::unit_fields::UNIT_VARIABLES, 0);
     cx.last_map_position = Default::default();
     cx.u0dc.x = -10000.0;
     cx.u0dc.y = -10000.0;
@@ -214,8 +215,6 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
 const BEHAVIOR_HARASS: BehaviorId = BehaviorId::new(3);
 const BEHAVIOR_CAUTIOUS: BehaviorId = BehaviorId::new(4);
 const BEHAVIOR_DEFAULT: BehaviorId = BehaviorId::new(5);
-/// `kUnitFamilyAnimal`
-const FAMILY_ANIMAL: i64 = 0x11;
 /// a full turn (the reset's heading)
 const TWO_PI: f32 = 6.283_185_5;
 
@@ -1228,7 +1227,7 @@ pub(super) struct CollisionFlags {
 
 impl CollisionFlags {
     pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
-        use crate::unit_ids::{EEUnitFamily, EEUnitTypeID};
+        use crate::unit_ids::EEUnitTypeID;
 
         let air = k.domains.has(Domains::AIR);
         let collidable = k.is_collidable
@@ -1236,7 +1235,7 @@ impl CollisionFlags {
             && !k.is_projectile
             && k.unit_type != EEUnitTypeID::kUnitTypeWaypoint as u32;
         let hideable = (!air && !k.is_obstacle && !k.is_projectile && k.max_velocity > 0.0)
-            || k.family == EEUnitFamily::kUnitFamilyAABuilding as u32;
+            || k.family == known::family::AA_BUILDING;
         Self { collidable, hideable }
     }
 
@@ -1459,7 +1458,7 @@ trait AsideRecords {
         sim_world: &crate::World,
     ) -> Option<Aside<Self::Gather>> {
         let command = self.query(CurrentCommand::ForMovement, sim_world);
-        let unarmed = self.query(Query::Class(ClassField::Family), sim_world) == FAMILY_ANIMAL
+        let unarmed = self.query(Query::Class(ClassField::Family), sim_world) == i64::from(known::family::ANIMAL.raw())
             && self.query(FloatField::Attack, sim_world) == 0.0;
         if !(matches!(
             command,

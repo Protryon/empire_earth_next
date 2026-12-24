@@ -32,7 +32,7 @@ class Confirm(unittest.TestCase):
     def test_mirrored_matches_use_only_the_tested_script_and_receipt(self):
         for name, module, notice in (("nearhand", "lib/groups.lua", None), ("fed", "civ.lua", "repair.supply"),
                                      ("mining", "research.lua", "mining.request"),
-                                     ("paymine", "research.lua", "mining.request")):
+                                     ("paymine", "research.lua", "mining.request"), ("livegun", "units.lua", None)):
             run = SimpleNamespace(seat=2, seconds=9000)
             with self.subTest(name=name), patch.object(confirm.panel.audit, "load", return_value=run) as load, \
                     patch.object(confirm.panel, "score", return_value=([], [1])) as score:

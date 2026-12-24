@@ -86,6 +86,8 @@ fn the_held_units_set_even_a_failed_read_and_leave_on_the_next() {
     let ids = &f.unit().pending_load_refs().unwrap().held_units;
     assert_eq!(ids.len(), 3);
     assert_eq!(&ids[..2], &[7, 7]);
+    f.data = [-1, 7].into();
+    assert_eq!(held_units(&mut f, &mut value, sim_world), (1, true));
     f.data = [1].into();
     assert_eq!(held_units(&mut f, &mut value, sim_world), (1, false));
     assert_eq!(f.unit().pending_load_refs().unwrap().held_units, [7]);
@@ -99,6 +101,9 @@ fn the_unit_variables_go_to_their_slots() {
     let mut state = 0;
     assert_eq!(unit_variables(&mut f, &mut state, sim_world), 0);
     assert_eq!(state, 31);
+    assert_eq!(f.unit().complex.unit_variables, [30, 31, 9]);
+    f.data = [4, 1, 2, 3, 4].into();
+    assert_eq!(unit_variables(&mut f, &mut state, sim_world), 1);
     assert_eq!(f.unit().complex.unit_variables, [30, 31, 9]);
 }
 

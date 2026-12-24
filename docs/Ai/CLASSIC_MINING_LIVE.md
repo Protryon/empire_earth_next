@@ -1,5 +1,9 @@
 # Earlier mining with a check at payment
 
+[The 300-minute follow-up](CLASSIC_LATE_WINNERS.md) extends 146 more
+games from this panel. Earlier mining won 58 games versus 44 for the
+original policy. Another 30 and 41 games respectively remained open.
+
 **Classic now researches gold and iron earlier.** In a
 second set of 16 maps, it collected **10.1% more metal**.
 Both gold and iron increased. More games reached Renaissance

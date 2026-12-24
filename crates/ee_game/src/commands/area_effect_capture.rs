@@ -11,7 +11,7 @@
 
 use ee_sim::app::capture::AreaTick;
 
-use ee_sim::ids::AreaEffectHandle;
+use ee_sim::ids::{AreaEffectHandle, GraphicObjectHandle};
 use ee_sim::tech::area_effect::{self as ae, kind_number, AreaModify};
 use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::world::WorldView;
@@ -116,7 +116,8 @@ fn templates(commit: &mut impl FnMut(u32, &[u8]), world: &World) {
             for index in indices {
                 r.i32(i64::from(index));
             }
-            let table = (0..crate::preload_media::media_count()).map(crate::preload_media::media_get);
+            let table = (0..crate::preload_media::media_count())
+                .map(|index| GraphicObjectHandle::opt_raw(crate::preload_media::media_get(index)));
             r.i32(media_index(media, table));
         }
         commit(tag(b"AETP"), &r.0);

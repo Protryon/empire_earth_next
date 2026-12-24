@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_fort as fort
+import copper_gate_posts as gates
 import copper_guns as guns
 from playtest_pressure_tests import command, message
 
@@ -18,6 +19,9 @@ class Gates(unittest.TestCase):
         self.assertEqual(fort.policies("gatewatch", False, True), ("home", fort.ESCORT))
         self.assertEqual(fort.policies("fundgate", True, False), ("fortwatch", None))
         self.assertEqual(fort.policies("watchgap", True, True), ("fortwatch", fort.ESCORT))
+        self.assertEqual(fort.policies("staygoal", False, False), ("fundview", fort.ESCORT))
+        self.assertEqual(fort.policies("readyfire", True, False), ("readygun", fort.ESCORT))
+        self.assertEqual(fort.policies("readyfire", False, True), ("home", fort.ESCORT))
         with self.assertRaises(ValueError):
             fort.policies("fundview", True, True)
 
@@ -62,6 +66,17 @@ class Gates(unittest.TestCase):
                     "fort.follow group=10 battery=10", "fort.wait group=3 battery=3"):
             with self.assertRaises(ValueError):
                 check(row)
+
+    def test_repositioning_guns_and_supporting_the_original_assault(self):
+        step = "fort.adjust gun=10 tower=5 range=700 reply=600 at=12,9 dist=612 hp=80"
+        keep = "fort.continue group=3 at=8,16 goal=18,4"
+        def orders(*rows):
+            return list(fort.responses([message(80, row) for row in rows], 3, fort.ESCORT))
+        self.assertEqual([r["label"] for r in orders(step, keep)], ["fort.adjust", "fort.continue"])
+        for row in (keep.replace("=3", "=0"), step.replace("=5 ", "=10 "), step.replace("700", "600"),
+                    step.replace("80", "0")):
+            with self.assertRaises(ValueError):
+                orders(row)
 
     def test_wing_requires_payment_and_elapsed_pressure(self):
         hit = "fort.wing post=42 at=7,5 hp=700/1000 worker=17 from=1,5 site=13,5 when=1000"
@@ -132,6 +147,48 @@ class Gates(unittest.TestCase):
         self.assertEqual((a["kills"], b["kills"], b["first_built"], b["forward"]), (0, 1, 18, 0))
         self.assertIsNone(list(fort.tower_records(lines, 3, 18))[1]["built"])
 
+    def test_forward_foundations_and_hits_at_a_common_deadline(self):
+        face = message(10, "fort.face gate=4,4 home=4,2 normal=0,1 old=-1,-1 site=6,7")
+        towers = {"9": "b_guard_tower_copper"}
+        build = command(10, "build", 9, b=25)
+        lines = [face, command(10, "build", 9, b=99, seat=2), build + " | f=10 w=3 s=0 g=1 i=4",
+                 message(10, "build.start b_guard_tower_copper"), command(11, "repair", 25),
+                 "EE-AI 12 p3 combat hit source=25 victim=45 owner=2 hp=8",
+                 "EE-AI 13 p2 cp unit.death id=45 unit=citizen killer=3:b_guard_tower_bronze:t last=25",
+                 "EE-AI 14 p3 cp building.lost unit=b_guard_tower_bronze id=25 built=1 x=6 y=7"]
+        early, = gates.sites(lines, 3, 12, towers)
+        self.assertEqual((early["id"], early["stone"], early["start"], early["repairs"]), ("25", 2, 1, 1))
+        self.assertIsNone(early["built"])
+        final, = gates.sites(lines, 3, 15, towers)
+        self.assertEqual((final["built"], final["damage"], final["kills"], final["lost_ms"]), (1, 8, 1, 14))
+        late = "EE-AI 15 p3 combat hit source=25 victim=46 owner=2 hp=6"
+        follow, = gates.sites(lines+[late], 3, 16, towers)
+        self.assertEqual((follow["hits"], follow["damage"]), (2, 14))
+        worker = "EE-AI 15 p2 next next.death unit=citizen x=6 y=7 id=46 killer=3:b_guard_tower_bronze:t"
+        credited, = gates.sites(lines+[late, worker], 3, 17, towers)
+        self.assertEqual((credited["kills"], credited["citizens"]), (2, 2))
+        for wrong in (worker.replace("15 p2", "16 p2"), worker.replace("id=46", "id=47"),
+                      worker.replace("15 p2", "15 p1"), worker.replace("6 y=7", "-10000 y=-10000")):
+            unmatched, = gates.sites(lines+[late, wrong], 3, 17, towers)
+            self.assertEqual(unmatched["kills"], 1)
+        with self.assertRaises(ValueError):
+            gates.sites(lines[:-1] + [lines[-1].replace("built=1", "built=0")], 3, 15, towers)
+
+    def test_forward_proposal_does_not_claim_later_builds(self):
+        face = message(10, "fort.face gate=4,4 home=4,2 normal=0,1 old=-1,-1 site=6,7")
+        towers = {"9": "b_guard_tower_copper"}
+        build = command(11, "build", 9, b=25)
+        rejected = command(10, "build", 9, b=25, result="blocked")
+        different = [face, command(10, "move", 7), command(10, "build", 9, b=25)]
+        for lines, result in (([face, build], "no order"), ([face, rejected, build], "blocked"),
+                              (different, "no order")):
+            row, = gates.sites(lines, 3, 12, towers)
+            self.assertEqual(row["result"], result)
+            self.assertIsNone(row["id"])
+            self.assertIsNone(row["built"])
+        with self.assertRaises(ValueError):
+            gates.sites([face, command(10, "build", 17)], 3, 12, towers)
+
     def test_repair_receipt_and_cooldown(self):
         data = "fort.mend post=20 at=12,6 hp=790/1000 worker=3 from=0,6 job=gather"
         a, b = message(5, data), message(45005, data)
@@ -144,6 +201,18 @@ class Gates(unittest.TestCase):
 
 
 class Guns(unittest.TestCase):
+    def test_purchase_is_the_first_changed_command(self):
+        order = dict(label="fort.battery", ms=1500, army="32", tech="4028", factory="55")
+        row = dict(policy="livegun", order_ms=1500, tick_ms=1501, opponent_ms=None,
+                   changed="train n=1 a=4028 b=1 first=55 result=ok")
+        fort.check_purchase(row, [order])
+        fort.check_purchase(dict(row, order_ms=None), [])
+        for game, purchases in ((row, []), (row, [dict(order, army="31")]), (row, [dict(order, factory="56")]),
+                                (dict(row, policy="home"), [order]), (dict(row, tick_ms=1200), [order]),
+                                (dict(row, opponent_ms=1300), [order]), (dict(row, order_ms=1499), [order])):
+            with self.assertRaises(ValueError):
+                fort.check_purchase(game, purchases)
+
     def test_spacing_is_disjoint_and_preserves_the_outer_escort(self):
         line = ("fort.line id=10 group=7 task=raid guards=1/2/5 members=7 towers=0 walls=2 road=1"
                 " far=0 armed=2 nearest=90")

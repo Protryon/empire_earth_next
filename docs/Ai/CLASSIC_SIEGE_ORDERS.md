@@ -1,5 +1,9 @@
 # Keep the escort alive and get through the opening
 
+The [default orders and verification](CLASSIC_SIEGE_LIVE.md)
+follow this pilot. They include the second wall, upgraded range
+and a full match where the army kept changing its objective.
+
 The [first drills](CLASSIC_ESCORT.md) showed that building ranged siege,
 getting it to shoot, pulling infantry out of range and crossing the wall
 are distinct problems. Here we break down two actual attacks and

@@ -23,8 +23,6 @@ use ee_sim::units::world_save::*;
 #[cfg(test)]
 use ee_sim::world::game_hooks::LoadQueue;
 
-use super::P;
-
 /// World snapshot fields. The save codec determines their wire order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePWorldHelperFields {
@@ -481,6 +479,10 @@ fn part(ctx: &mut PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool, sim
 }
 
 impl ee_sim::units::save_prim::SaveIo for PwCtx<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
+    }
+
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
@@ -654,10 +656,13 @@ fn gather_ghosts(
     (dead, simple)
 }
 
-/// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
-fn tree_ids(pl: Option<PlayerHandle>, sim_world: &ee_sim::World) -> (P, Vec<TechnologyId>) {
+/// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree.
+fn tree_ids(
+    pl: Option<PlayerHandle>,
+    sim_world: &ee_sim::World,
+) -> (Option<ee_sim::ids::TechTreeId>, Vec<TechnologyId>) {
     let tree = crate::tech_tree::objects::player_tree(pl, sim_world);
-    let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree, sim_world) } else { Vec::new() };
+    let ids = tree.map_or_else(Vec::new, |tree| crate::tech_tree::host::node_ids(tree, sim_world));
     (tree, ids)
 }
 

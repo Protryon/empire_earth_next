@@ -13,12 +13,13 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
 use crate::cp::Selection;
 use crate::ids::{MapHandle, PathRequestId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
 
 pub const EV_ATTACKED: i32 = 1;
@@ -1423,9 +1424,37 @@ impl UnitsState {
     }
 }
 
+/// What a unit does by its goal, as the scripts read it: idle without a goal, "other" while it still has one that is
+/// gone (`Some(None)`).
+pub(crate) fn goal_word(goal: Option<Option<EEUnitGoalKind>>) -> &'static CStr {
+    let Some(goal) = goal else { return c"idle" };
+    match goal {
+        Some(EEUnitGoalKind::kGoalLocation) => c"move",
+        Some(EEUnitGoalKind::kGoalAttackUnit) => c"attack",
+        Some(EEUnitGoalKind::kGoalAttackGround) => c"attack_ground",
+        Some(EEUnitGoalKind::kGoalBuildRepair) => c"build",
+        Some(EEUnitGoalKind::kGoalGather) => c"gather",
+        Some(EEUnitGoalKind::kGoalLoadTransport) => c"load",
+        Some(EEUnitGoalKind::kGoalUnloadTransport) => c"unload",
+        Some(EEUnitGoalKind::kGoalPatrol) => c"patrol",
+        Some(EEUnitGoalKind::kGoalExplore) => c"explore",
+        Some(EEUnitGoalKind::kGoalCastCalamity) => c"cast",
+        Some(EEUnitGoalKind::kGoalLoadGarrison) => c"garrison",
+        Some(EEUnitGoalKind::kGoalHealUnit) => c"heal",
+        None => c"other",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_unit_whose_goal_is_gone_is_not_idle() {
+        assert_eq!(goal_word(None), c"idle");
+        assert_eq!(goal_word(Some(Some(EEUnitGoalKind::kGoalPatrol))), c"patrol");
+        assert_eq!(goal_word(Some(None)), c"other");
+    }
 
     #[test]
     fn nearby_carcasses_do_not_block_resource_sites() {

@@ -4,11 +4,13 @@
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
 use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
+use ee_data::known;
 
 /// The class behavior selected before any callbacks run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +44,6 @@ const UNIT_TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const UNIT_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-const FAMILY_WALLS: u32 = 0x2c;
 /// the flight state 5 (`current_physics_order`), which the flight state machine enters and leaves at once
 const FLIGHT_STATE_5: u32 = 5;
 /// `kGateOpen`, `kGateClosed`, `kGateStep`
@@ -81,7 +82,7 @@ pub(super) trait TickData {
     fn goal_kind(&self) -> Option<EEUnitGoalKind>;
     fn unit_type(&self) -> u32;
     fn hit_points(&self) -> i32;
-    fn family(&self) -> u32;
+    fn family(&self) -> FamilyId;
     fn built(&self) -> bool;
     fn flight_time(&self) -> i32;
     fn conversion_start(&self) -> u32;
@@ -175,7 +176,8 @@ impl<T: TickData> Tick<'_, T> {
 
     fn building_type_and_standing(&self) -> (u32, bool) {
         let kind = self.host.unit_type();
-        let standing = (self.host.family() == FAMILY_WALLS || kind == UNIT_TYPE_HOUSE) && self.host.hit_points() > 0;
+        let standing =
+            (self.host.family() == known::family::WALLS || kind == UNIT_TYPE_HOUSE) && self.host.hit_points() > 0;
         (kind, standing)
     }
 
@@ -699,7 +701,7 @@ mod tests {
         goal_kind: Option<EEUnitGoalKind>,
         unit_type: u32,
         hit_points: i32,
-        family: u32,
+        family: FamilyId,
         built: bool,
         flight_time: i32,
         conversion_start: u32,
@@ -833,7 +835,7 @@ mod tests {
         fn hit_points(&self) -> i32 {
             self.hit_points
         }
-        fn family(&self) -> u32 {
+        fn family(&self) -> FamilyId {
             self.family
         }
         fn built(&self) -> bool {
@@ -1371,7 +1373,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // a standing wall: the camouflage under the calamity only
         let mut m = building_mock();
-        m.family = FAMILY_WALLS;
+        m.family = known::family::WALLS;
         run(UpdateSequence::Building, &mut m, sim_world);
         assert!(m.log.is_empty());
         m.calamity_camouflage = true;
@@ -1447,7 +1449,7 @@ mod tests {
             m.open_fraction = open;
             m.first_part = first;
             m.has_next_part = next;
-            m.family = FAMILY_WALLS;
+            m.family = known::family::WALLS;
             run(UpdateSequence::Gate, &mut m, sim_world);
             m.log.iter().find(|l| l.0 == TRACE_SET_OPEN_FRACTION).map(|l| f32::from_bits(l.1 as u32))
         };

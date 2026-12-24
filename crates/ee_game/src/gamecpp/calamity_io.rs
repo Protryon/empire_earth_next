@@ -1,7 +1,7 @@
 //! Calamity serialization and the game implementation of the
 //! simulation's typed contagion operations.
 
-use ee_sim::ids::{CalamityClassHandle, CastHandle, ContagionFunctorHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, CastHandle, UnitHandle};
 use ee_sim::world::heads::CalamityHead;
 
 use ee_sim::tech::calamity_record::*;
@@ -118,17 +118,16 @@ fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
 }
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
-/// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
+/// each `long`; a load appends to the six the construction made; the first error.
 fn effect_generations(c: &mut CalamityHead, file: &mut GameFile, loading: bool) -> i32 {
     if loading {
-        let mut size: u32 = 0;
-        let mut result = file.read_u32().store_in(&mut size);
-        let mut element: i32 = 0;
-        for _ in 0..size {
-            result = file.read_i32().store_in(&mut element);
-            c.tail.effect_generation.push(element);
-        }
-        return result;
+        let mut read = || -> ee_base::fs::Result<()> {
+            for _ in 0..file.read_u32()? {
+                c.tail.effect_generation.push(file.read_i32()?);
+            }
+            Ok(())
+        };
+        return read().code();
     }
     let values = &c.tail.effect_generation;
     let mut write = || {
@@ -167,17 +166,12 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
     ContagionSession::new(owner, GameContagion)
 }
 
-/// The class whose contagions a functor's handle names: a class's functor goes by the number of the class.
-fn class_of(functor: Option<ContagionFunctorHandle>) -> Option<CalamityClassHandle> {
-    functor.and_then(|functor| CalamityClassHandle::from_raw(functor.raw()))
-}
-
 /// A helper with no cast ends before any of these callbacks.
 const HELPED: &str = "a contagion helper's cast";
 
 impl ContagionRuntime for GameContagion {
-    fn functor(&self, id: Option<ContagionFunctorHandle>, sim_world: &ee_sim::World) -> ContagionFunctor {
-        let class = class_of(id).and_then(|class| sim_world.calamity_class_records.get(class));
+    fn functor(&self, id: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> ContagionFunctor {
+        let class = id.and_then(|class| sim_world.calamity_class_records.get(class));
         class.and_then(|class| class.functor).expect("a class with contagions")
     }
     fn cast(&self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> Cast {
@@ -185,12 +179,12 @@ impl ContagionRuntime for GameContagion {
     }
     fn update_timers(
         &mut self,
-        functor: Option<ContagionFunctorHandle>,
+        functor: Option<CalamityClassHandle>,
         calamity: Option<CastHandle>,
         elapsed: f32,
         sim_world: &mut ee_sim::World,
     ) {
-        let class = class_of(functor).and_then(|class| sim_world.calamity_class_records.get_mut(class));
+        let class = functor.and_then(|class| sim_world.calamity_class_records.get_mut(class));
         let functor = class.and_then(|class| class.functor.as_mut()).expect("a class with contagions");
         functor.update(elapsed, &mut sim_world.active_casts.head_mut(calamity.expect(HELPED)).fields);
     }

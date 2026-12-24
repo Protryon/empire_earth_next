@@ -2,7 +2,7 @@
 //! effect. The effect number joins these chunks independently of load order.
 //! A live path request is session-local. StormState::restore schedules a
 //! fresh request once the matching effect supplies its footprint.
-use super::{new_fields, StormSchedule, StormState, STORM_UNKNOWN};
+use super::{new_fields, StormKind, StormSchedule, StormState};
 use crate::records::EeEnvironmentFields;
 use crate::world::environment::StormRect;
 use crate::world::graphic_effects::GraphicKind;
@@ -56,7 +56,7 @@ impl StormRecord {
         k.target_intensity = file.read_f32()?;
         k.intensity = file.read_f32()?;
         k.step = file.read_f32()?;
-        k.kind = file.read_i32()?;
+        k.kind = StormKind::from_saved(file.read_i32()?);
         k.state = file.read_i32()?;
         k.next_move_time = file.read_u32()?;
         k.is_severe = file.read_bool()?;
@@ -80,7 +80,7 @@ impl StormRecord {
         file.write_f32(k.target_intensity)?;
         file.write_f32(k.intensity)?;
         file.write_f32(k.step)?;
-        file.write_i32(k.kind)?;
+        file.write_i32(StormKind::saved(k.kind))?;
         file.write_i32(k.state)?;
         file.write_u32(k.next_move_time)?;
         file.write_bool(k.is_severe)?;
@@ -93,7 +93,7 @@ impl StormRecord {
 pub fn load_storms(file: &mut impl FileIo) -> Result<impl Iterator<Item = StormRecord> + '_> {
     let count = file.read_u32()?;
     Ok((0..count).map(move |_| {
-        let state = StormState { fields: new_fields(STORM_UNKNOWN), ..Default::default() };
+        let state = StormState { fields: new_fields(None), ..Default::default() };
         let mut record = StormRecord { state, effect: 0 };
         let _ = record.read(file, usize::MAX);
         record

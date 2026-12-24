@@ -9,6 +9,51 @@ from playtest_pressure_tests import command, message
 
 
 class Orders(unittest.TestCase):
+    def test_count_incoming_damage_by_source_before_death_of_the_upgraded_weapon(self):
+        lines = [message(1, "party.sent id=5 members=30,31"),
+                 "EE-AI 2 p2 combat hit source=8 victim=30 owner=3 hp=100",
+                 message(3, "party.swap id=5 old=30 new=32"),
+                 message(4, "siege.respond target=32 sent=2", seat=2),
+                 "EE-AI 5 p2 combat hit source=8 victim=32 owner=3 hp=50",
+                 "EE-AI 6 p3 next next.print group flee id=5",
+                 "EE-AI 7 p2 combat hit source=20 victim=32 owner=3 hp=10",
+                 "EE-AI 8 p3 cp unit.death id=32 unit=gun_siege06_trebuchet killer=2:inf04_short_sword:s last=20",
+                 "EE-AI 9 p2 cp building.lost id=8 unit=b_guard_tower_bronze",
+                 "EE-AI 10 p3 combat hit source=32 victim=8 owner=2 hp=80"]
+        r, = walls.gun_losses(lines)
+        self.assertEqual((r["role"], r["group"], r["responded_ms"], r["back_ms"]), ("raid", "5", 4, 6))
+        self.assertEqual((r["received"], r["from_towers"], r["from_killer"], r["hits"]), (60, 50, 10, 0))
+        with self.assertRaises(ValueError):
+            walls.gun_losses(lines+lines)
+
+    def test_named_gun_only_and_opening_confirmed_after_target_loss(self):
+        order = "fort.volley group=1 task=raid gun=30 guns=2 target=8"
+        lines = [message(5, order),
+                 "EE-AI 6 p3 combat hit source=31 victim=8 owner=2 hp=80",
+                 "EE-AI 7 p3 combat hit source=30 victim=8 owner=2 hp=40",
+                 "EE-AI 8 p2 combat hit source=8 victim=30 owner=3 hp=12",
+                 message(9, "fort.adjust gun=30 tower=8"),
+                 "EE-AI 10 p2 cp building.lost id=8 last_owner=3 last=31",
+                 message(11, "fort.passage group=1 target=8"),
+                 "EE-AI 12 p3 cp unit.death id=30 last=9"]
+        row, = walls.volleys(lines)
+        at_hit, = walls.volleys(lines, before=8)
+        self.assertEqual((at_hit["hits"], at_hit["incoming"], at_hit["passage_ms"]), (1, 0, None))
+        self.assertEqual([row[k] for k in ("hits", "damage", "first_hit_ms", "incoming", "received",
+                                           "withdrawals", "stop", "stop_ms", "last", "passage_ms")],
+                         [1, 40, 7, 1, 12, 1, "target_lost", 10, "31", 11])
+
+    def test_order_windows_are_per_seat_and_close_on_reassignment(self):
+        first = "fort.volley group=1 gun=30 target=8"
+        lines = [message(1, first), message(1, "fort.volley group=1 gun=20 target=8", seat=4),
+                 message(2, first.replace("group=1", "group=2")),
+                 "EE-AI 3 p3 combat hit source=30 victim=8 owner=2 hp=80",
+                 message(4, "fort.volley group=2 gun=32 target=10"),
+                 "EE-AI 5 p3 cp unit.death id=32 last=9",
+                 "EE-AI 6 p4 next next.print group gone id=1 task=raid lost=3"]
+        self.assertEqual([(r["stop"], r["hits"]) for r in walls.volleys(lines)],
+                         [("reassigned", 0), ("gone", 0), ("new_order", 1), ("gun_lost", 0)])
+
     def test_finite_wall_and_orientation(self):
         segment = ((2, 3), (2, 6))
         forward = walls.relation((6, 9), segment, (1, 1))
@@ -34,6 +79,17 @@ class Orders(unittest.TestCase):
                          [("build", None), ("gate", 0), ("repair", 1)])
         with self.assertRaises(ValueError):
             walls.orders(lines[1:], 1)
+
+    def test_worker_death_needs_same_victim_and_tick_for_tower_id(self):
+        worker = "EE-AI {} p3 next next.death unit=citizen x=4 y=3 killer=1:b_guard_tower_a:t id={}"
+        lines = ["EE-GAME 1 p1 order verb=train target=2:b_capitol:p1@0,2",
+                 "EE-GAME 2 p1 order verb=wall at=2,1 at=2,7",
+                 "EE-AI 6 p1 combat hit source=8 owner=3 victim=23 x=4 y=3 hp=4",
+                 "EE-AI 6 p1 combat hit source=9 owner=3 victim=24 x=4 y=3 hp=4",
+                 worker.format(6, 23), worker.format(6, 25), worker.format(7, 24),
+                 worker.format(8, 26).replace("4 y=3", "-10000 y=-10000")]
+        self.assertEqual([d["tower"] for kind, d in walls.fortifications(lines, 1) if kind == "deaths"],
+                         ["8", None, None])
 
     def test_known_tower_and_active_party_only(self):
         death = "EE-AI {} p3 cp unit.death unit=archer x=4 y=3 killer={}:b_guard_tower_a:s id={} last={}"

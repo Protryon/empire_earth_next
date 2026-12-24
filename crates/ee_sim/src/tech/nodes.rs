@@ -1344,6 +1344,9 @@ impl store::TechStore {
     }
 }
 
+/// `kTechFirstNodeID`: the first id of a technology.
+const FIRST_TECHNOLOGY: i32 = 1000;
+
 /// `EETechTree::Load` from a saved game: the research lists for `ApplySavedState`, the epochs, each epoch's counter
 /// (14 epochs before 0.0xea); every epoch up to the current one researched. The read status.
 pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
@@ -1380,18 +1383,22 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
         return result;
     }
     if num_epochs > slots {
-        h.verify_failed(926, sim_world);
+        return ee_base::fs::Error::Failed.code();
     }
     result = h.read_long(&mut num_ids, sim_world);
     if result != OK {
         return result;
     }
     for _ in 0..num_ids.max(0) {
-        if h.read_long(&mut id, sim_world) != OK
-            || h.read_bool(&mut researched, sim_world) != OK
-            || h.read_bool(&mut obsolete, sim_world) != OK
-        {
-            continue;
+        result = h.read_long(&mut id, sim_world);
+        if result == OK {
+            result = h.read_bool(&mut researched, sim_world);
+        }
+        if result == OK {
+            result = h.read_bool(&mut obsolete, sim_world);
+        }
+        if result != OK {
+            return result;
         }
         let id = TechnologyId::new(id);
         if researched || obsolete {
@@ -1436,6 +1443,10 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
             result = h.read_long(&mut end, sim_world);
             h.update_tree(|f| f.end_epoch = end, sim_world);
         }
+    }
+    // Every epoch up to the current one is listed below. It is an epoch's id, and those lie before the technologies'.
+    if result == OK && current >= FIRST_TECHNOLOGY {
+        return ee_base::fs::Error::Failed.code();
     }
 
     // The counter section runs even after a failed range read. Its own
@@ -2284,8 +2295,8 @@ impl TechHost for TreeWalk<'_> {
                 // Compare published handles, including the two null slots before publication.
                 let local = (0..slots).contains(&epoch)
                     && crate::world::WorldView::from_world(world).is_none_or(|view| {
-                        view.player(fields.player_index as usize).map(|p| p.handle())
-                            == view.current_player().map(|p| p.handle())
+                        view.player(fields.player_index as usize).map(|p| p.key())
+                            == view.current_player().map(|p| p.key())
                     });
                 EpochWalk { _suppression: suppression, slots, local }
             },

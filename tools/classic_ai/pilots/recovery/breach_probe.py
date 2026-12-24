@@ -20,7 +20,7 @@ GUN = "gun_siege04_catapult"
 FOOT = "inf02_spearman"
 # Catapults, Spearmen, tower depth toward attackers, group task,
 # tower count, settlement behind the wall, Horsemen after 40 seconds,
-# optional split party order (0 means no split), optional drill or layout.
+# optional split party order (0 means no split), layout, tower range improvement.
 CASES = {
     "outside": (3, 14, 4, "attack", 1, 0, 0),
     "inside": (3, 14, -4, "attack", 1, 0, 0),
@@ -39,6 +39,17 @@ CASES = {
     "layer": (3, 14, 4, "attack", 2, 1, 0, 1, "layer"),
     "second": (3, 14, 4, "attack", 2, 1, 0, 2, "layer"),
     "double": (3, 14, 4, "attack", 2, 1, 0, 1, "double"),
+    "range": (3, 14, 4, "attack", 1, 1, 0, 0, "plain", 1),
+    "range_one": (1, 14, 4, "attack", 1, 1, 0, 0, "plain", 1),
+    "range_axis": (1, 14, 4, "attack", 1, 1, 0, 0, "axis", 1),
+    "range_cover": (1, 14, 4, "attack", 1, 1, 4, 0, "axis", 1),
+    "range_cross": (1, 14, 4, "attack", 2, 1, 0, 0, "axis", 1),
+    "range_two": (3, 14, 4, "attack", 2, 1, 0, 0, "plain", 1),
+    "range_rush": (3, 14, 4, "attack", 2, 1, 0, 0, "rush", 1),
+    "range_sortie": (3, 14, 4, "attack", 1, 1, 4, 0, "plain", 1),
+    "range_layer": (3, 14, 4, "attack", 2, 1, 0, 2, "layer", 1),
+    "range_double": (3, 14, 4, "attack", 2, 1, 0, 1, "double", 1),
+    "range_raid": (3, 14, 4, "raid", 2, 1, 0, 0, "plain", 1),
 }
 SEEDS = (1716, 1724, 1778, 1627443)
 
@@ -53,13 +64,23 @@ def run(args, seed, case):
     common = path / "probe"
     common.mkdir()
     code = HERE.joinpath("breach_lane.lua").read_text().replace("PROBE_SETTING", settings(case))
+    code = code.replace("PROBE_CONTROLLER", 'require("classic_lua.siege")' if args.siege else "nil")
     (common / "main.lua").write_text(code)
     (common / "lib").mkdir()
     shutil.copyfile(args.groups or duel.pair.AI / "lib/groups.lua", common / "lib/groups.lua")
+    if args.siege_script:
+        shutil.copyfile(args.siege_script, common / "siege.lua")
     duel.pair.prepare(path / "scripts", None, common=common, restrict_alt=True)
     config = argparse.Namespace(seed=seed, seconds=args.seconds, resources="high", civ=duel.DEFAULT_CIV,
                                 opponent_civ="Byzantine Rome", exe=args.exe, data=args.data)
-    duel.simulate(config, path, path / "scripts", start_epoch=3, test_spawn=True)
+    saves = [(ms, path/f"checkpoint-{ms}.sav") for ms in args.verify_save_at_ms]
+    if saves:
+        meta = duel.copper.configuration(args.exe, args.data, args.seconds, [seed])
+        meta.update(case=case, scripts=duel.pair.fingerprint(path/"scripts"), verify_at_ms=args.verify_save_at_ms)
+        duel.copper.write(path/"config.json", meta)
+    report = duel.simulate(config, path, path / "scripts", start_epoch=3, test_spawn=True, checkpoints=saves)
+    if saves:
+        duel.verify_checkpoints(config, path, report, saves)
     return path
 
 
@@ -158,10 +179,13 @@ def measure(lines, case):
                 hits["hp", members[dst]["class"]] += int(d["hp"])
             if src in members and dst in sites:
                 hits[members[src]["class"], sites[dst]["class"]] += 1
-    if not formation or not geometry or not sample or formation < 18000:
+    improved = len(split) > 2
+    if not formation or not geometry or not sample or formation < (138000 if improved else 18000):
         raise ValueError("missing group")
     if bool(wounded) != (layout == "rush"):
         raise ValueError("missing or unexpected wounded soldier")
+    if improved and any(int(d["range"]) != 600 for d in sites.values() if d["class"] == TOWER):
+        raise ValueError("tower did not receive the range upgrade")
     if other != ((split[0], 7) if split and split[0] else None):
         raise ValueError("unexpected supporting party")
     if riders != (sortie[0] if sortie else 0) or (sortie and sortie[1] != "0" and
@@ -178,8 +202,12 @@ def measure(lines, case):
         expected.append((OBJECTIVE, x, y-10))
     if half != 7 or sorted((d["class"], *point(d["at"])) for d in sites.values()) != sorted(expected):
         raise ValueError("unexpected fort layout")
-    expected = [(GUN, x+i-guns//2, y+13) for i in range(guns)]
-    expected.extend((FOOT, x+i%7-3, y+10+i//7) for i in range(foot))
+    offset = 2 if improved else 0
+    expected = [(GUN, x+i-guns//2, y+offset+13) for i in range(guns)]
+    if layout == "axis":
+        expected = [(GUN, x+2, y+12)]
+        offset += 1
+    expected.extend((FOOT, x+i%7-3, y+offset+10+i//7) for i in range(foot))
     if sorted((d["class"], *point(d["at"])) for d in members.values()) != sorted(expected):
         raise ValueError("unexpected starting positions")
     holes = [(lost[i], point(d["at"])[0]-x) for i, d in sites.items()
@@ -225,14 +253,38 @@ def staged(path):
     return group, rest
 
 
-def check_pair(left, right, initial, candidate, case):
+def siege_version(folder, files):
+    """Compare the two canonical modules, including the private groups binding."""
+    sources = []
+    for seat in duel.ENGINES:
+        name = f"{seat}/siege.lua"
+        data = (folder / "scripts" / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != files.pop(name, None):
+            raise ValueError("missing or altered siege orders")
+        sources.append(data.replace(seat.encode()+b".", b"classic_lua."))
+    if sources[0] != sources[1]:
+        raise ValueError("the two probe seats have different siege orders")
+    return sources[0]
+
+
+def check_pair(left, right, initial, candidate, case, siege_script=None):
     expected, files = staged(left)
     actual, changed = staged(right)
+    versions = {}
+    if siege_script:
+        before = siege_version(left, files)
+        after = siege_version(right, changed)
+        declared = siege_script.read_bytes().replace(b"\r\n", b"\n")
+        if after != declared.replace(b'require("lib.groups")', b'require("classic_lua.trial_groups")'):
+            raise ValueError("wrong siege script for this comparison")
+        versions = dict(control_siege=hashlib.sha256(before).hexdigest(),
+                        trial_siege=hashlib.sha256(after).hexdigest())
     if files != changed or any(initial[k] != candidate[k] for k in ("x", "y", "started_ms", "roster", "wounded_ms")):
         raise ValueError("probe script, site or formation mismatch")
     ticks = duel.copper.compare(left, right, allow_drift=True)
     if isinstance(ticks, dict):
-        if case in ("foot", "solo") or expected == actual:
+        same_orders = expected == actual and versions.get("control_siege") == versions.get("trial_siege")
+        if case in ("foot", "solo") or same_orders:
             raise ValueError(f"unchanged orders diverged for {case}")
         n = ticks["equal_ticks"]
         first_ms = int(duel.copper.sim_oracle.tick_lines(left/"ticks")[n][1]["ms"])
@@ -240,7 +292,7 @@ def check_pair(left, right, initial, candidate, case):
             raise ValueError("different game before the group received orders")
     else:
         n, first_ms = ticks, None
-    return dict(control_group=expected, trial_group=actual, equal_ticks=n, first_difference_ms=first_ms)
+    return dict(control_group=expected, trial_group=actual, equal_ticks=n, first_difference_ms=first_ms, **versions)
 
 
 def record(args, job):
@@ -255,7 +307,7 @@ def record(args, job):
         if duel.copper.read_result(left)["setup"] != report["setup"]:
             raise ValueError("different game setup")
         control = measure(duel.game_log.path_lines(left / "game.log"), case)
-        result.update(check_pair(left, path, control, result, case))
+        result.update(check_pair(left, path, control, result, case, args.siege_script))
     print(case, seed, "through", result["deep"], "foot lost", result["dead_foot"], flush=True)
     return dict(case=case, seed=seed, seconds=args.seconds, **result)
 
@@ -268,11 +320,21 @@ def main():
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--groups", type=Path, help="optional test version of lib/groups.lua")
+    parser.add_argument("--siege", action="store_true", help="also supply Classic's siege controller to G.step")
+    parser.add_argument("--siege-script", type=Path, help="compare a declared replacement for Classic's siege orders")
+    parser.add_argument("--verify-save-at-ms", type=int, nargs="+", default=[], metavar="MS",
+                        help="check exact continuation after the scripted setup and sortie")
     parser.add_argument("--reference", type=Path, help="check every game against a matching control directory")
     parser.add_argument("--seconds", type=int, default=330)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--score", action="store_true", help="measure existing games in place")
     args = parser.parse_args()
+    if args.siege_script and (not args.siege or not args.reference):
+        parser.error("--siege-script requires --siege and --reference")
+    ready = 165000 if any(len(CASES[c]) > 9 for c in args.cases) else 45000
+    if args.verify_save_at_ms and (args.score or sorted(set(args.verify_save_at_ms)) != args.verify_save_at_ms
+                                   or not all(ready <= ms < args.seconds*1000 for ms in args.verify_save_at_ms)):
+        parser.error(f"use distinct increasing checkpoints after setup ({ready}ms) and before the cap on a new run")
     jobs = [(c, s) for c in args.cases for s in args.seeds]
     if len(set(jobs)) != len(jobs) or args.seconds < 60 or args.jobs < 1 or not (args.exe or args.score):
         parser.error("use distinct jobs, at least one worker, at least 60s and --exe unless scoring")
