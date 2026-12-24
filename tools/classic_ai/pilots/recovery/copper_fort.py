@@ -156,7 +156,18 @@ def battery_options(options):
     return bool(ready), any(int(g["have"]) for g in guns), any(int(g["want"]) for g in ready)
 
 
-def inspect(lines, seat, end, objects, names):
+def battery_delay(d, pair_due, second_ms):
+    if second_ms is not None:
+        if (second_ms not in (60000, 300000) or d.get("owned") not in ("0", "1")
+                or "standing" in d or int(d["army"]) < (64 if d["owned"] == "1" else 32)):
+            raise ValueError("invalid second gun order")
+        return second_ms if d["owned"] == "1" else 300000
+    if "owned" in d or d.get("standing", "0") not in ("0", "1"):
+        raise ValueError("too many existing siege weapons")
+    return 45000 if pair_due and d.get("standing") == "1" else 300000
+
+
+def inspect(lines, seat, end, objects, names, *, second_ms=None):
     times, options, posts, gates, starts, decisions = observation(lines, seat)
     summary = Counter()
     sites, orders, samples = [], [], []
@@ -201,9 +212,7 @@ def inspect(lines, seat, end, objects, names):
                 summary.update(proposed=1, redirected=bool(built))
         else:
             receipts = accepted[ms, d["tech"]]
-            if d.get("standing", "0") not in ("0", "1"):
-                raise ValueError("too many existing siege weapons")
-            delay = 45000 if pair_due and d.get("standing") == "1" else 300000
+            delay = battery_delay(d, pair_due, second_ms)
             pair_due = d.get("standing") == "0"
             if (len(receipts) != 1 or names[d["tech"]] != d["class"]
                     or (last_gun is not None and ms-last_gun < delay)):

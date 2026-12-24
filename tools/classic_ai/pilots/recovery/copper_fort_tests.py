@@ -13,6 +13,20 @@ from playtest_pressure_tests import command, message
 
 
 class Gates(unittest.TestCase):
+    def test_allow_a_second_gun_only_with_the_tested_delay_and_army(self):
+        pair = dict(owned="1", army="64")
+        self.assertEqual(fort.battery_delay(pair, False, 60000), 60000)
+        self.assertEqual(fort.battery_delay(pair, False, 300000), 300000)
+        self.assertEqual(fort.battery_delay(dict(pair, owned="0"), False, 60000), 300000)
+        for invalid in (dict(pair, army="63"), dict(pair, owned="2"), dict(army="64"),
+                        dict(pair, standing="0")):
+            with self.assertRaises(ValueError):
+                fort.battery_delay(invalid, False, 60000)
+        for delay in (None, 1):
+            with self.assertRaises(ValueError):
+                fort.battery_delay(pair, False, delay)
+        self.assertEqual(fort.battery_delay(dict(standing="1"), True, None), 45000)
+
     def test_guarded_wall_comparison_keeps_observer_and_orders_separate(self):
         self.assertEqual(fort.policies("gatewatch", True, False), ("fundgate", fort.ESCORT))
         self.assertEqual(fort.policies("gatewatch", True, True), ("fortwatch", fort.ESCORT))
