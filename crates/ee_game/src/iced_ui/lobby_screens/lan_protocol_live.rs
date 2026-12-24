@@ -20,7 +20,7 @@ use super::super::{lan_lobby, lobby_dialogs, lobby_staging as ws};
 use super::lan::{map_type_text, starting_epoch_text, LiveLanLobbyHost};
 use super::lan_backend::LanBackend;
 use super::lan_protocol::{direct_rows, found_rows, LanCommand, LanLobby};
-use super::protocol::DialogCommand;
+use super::protocol::{DialogCommand, Leaving};
 use super::protocol_live::FileWork;
 
 /// How long after a failed bind the discovery browser is tried again.
@@ -234,9 +234,9 @@ pub(in super::super) fn dispatch(action: lan_lobby::Action) {
     }
 }
 
-/// Asks whether to leave the LAN game before logging out (false: not in one).
-pub(super) fn ask_log_out() -> bool {
-    with(|l| l.lobby.lobby().ask_log_out()).unwrap_or(false)
+/// Asks whether to leave the LAN game (false: not in one).
+pub(super) fn ask_leave(leaving: Leaving) -> bool {
+    with(|l| l.lobby.lobby().ask_leave(leaving)).unwrap_or(false)
 }
 
 /// Leaves the LAN game, if this player is in one.
@@ -270,8 +270,8 @@ pub(in super::super) fn dialogs_snapshot() -> Option<lobby_dialogs::Snapshot> {
 
 pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action, sim_world: &ee_sim::World) {
     let command = with(|l| l.lobby.dialogs_action(action));
-    if command == Some(DialogCommand::LogOut) {
-        return super::live::log_out();
+    if let Some(DialogCommand::Leave(leaving)) = command {
+        return super::live::leave(leaving);
     }
     if let Some(work) = command.and_then(|command| FileWork::of_dialog(command, sim_world)) {
         with(|l| work.hand_to(l.lobby.lobby()));
