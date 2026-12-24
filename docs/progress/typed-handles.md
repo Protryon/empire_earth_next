@@ -668,11 +668,31 @@ grep -nE '(target|building|caster|transport|passenger|garrison|dropoff)(_id)?: (
   crates/ee_sim/src/netmsg | wc -l
 ```
 
-What is left there: the units' ids inside the bodies' host (`units/host.rs`), and the commands to single units. A technology becomes a `TechnologyId` when that type lands.
+What is left there: the units' ids inside the bodies' host (`units/host.rs`), and the commands to single units.
 
 | Declared change | Before | Now | Test |
 |---|---|---|---|
 | The cheat's new unit for a player number that names nobody | Went on to create the unit without an owner | Creates nothing; a resource or an animal still goes to the world | `a_unit_at_the_point_and_a_resource_for_the_world` |
+
+### Departing players, technologies and unit types in the orders
+
+- **A departing player** is a `PlayerId` from the message or the driver to the end of the game's rules: `Migration`, `Departure`, `world_remove_player`, `mark_options_out`. So is the player of a name, of a line in the game's log, of the simulation driver's commands and of a civilization's request. A number in a message that names no player is ignored.
+- **The technology of an order** is a `TechnologyId` from `decode_order` through `group`, `commands`, `research` and `ucb_gate`. `Record::technology` keeps every number, 100000 too: the tech tree finds nothing for one it doesn't have.
+- **The unit type of the cheat's new unit** is a `ClassId`: in the order, the player's record (`hack_unit_class`), the placement and the HUD's tool. "None" is the class that the sender set for the cheat, and only -1 means it. An order with another number that no table can have is no order.
+
+Technologies as numbers in the orders, tests included, 125 before and 73 after. Those left are goals, wagons and calamities, which come next:
+
+```
+grep -rnE '\btechnology: (Option<)?(i32|i64|u32|u64|usize)' crates/ee_sim/src/{netmsg,units} | wc -l
+```
+
+Unit types as numbers in these files, 49 before and 17 after:
+
+```
+grep -nE '\b(unit_type|kind|class|hack_unit_class): (i32|i64|u32)\b' crates/ee_sim/src/units/{hack,uh_body,host,dry,host_fwd,grp_fwd_view}.rs \
+  crates/ee_sim/src/netmsg/bodies.rs crates/ee_sim/src/world/player_fields.rs crates/ee_game/src/hud/unit_hack*.rs \
+  crates/ee_game/src/ui_host/{ui14a_direct,game_cpp}.rs | wc -l
+```
 
 ### Technologies, improvements and calamities in the HUD and the commands
 
