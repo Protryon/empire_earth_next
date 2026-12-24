@@ -2,6 +2,16 @@
 
 ## Retesting close decisions
 
+The [food and casualty comparison](CLASSIC_FOOD_LOSSES.md)
+separates deaths before the farm economy is established
+from those during strong food production. In one set,
+70 losses of workforce over ten minutes came with enough
+food for replacements and no new orders. In every case
+the last report met the job target. Keep these checks alongside
+worker deaths, metal income, military trade and army left.
+The repeat of the Horseman preference was worse on all
+but one of the 14 draws replacing a Simple Bowman.
+
 On [other maps](CLASSIC_DEFENSE_RETESTS.md) the half-income
 rule left 6.6 more troops on average, four on the median
 map. The early reduction in citizen deaths did not repeat.
