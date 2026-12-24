@@ -44,10 +44,10 @@ pub(crate) fn rule_long(n: &ee_data::rules::RuleNumber) -> u32 {
     }
     let e = super::database::data().entry(n.world_row as u32);
     match n.world_value {
-        0 => e.mFloatValue as i32 as u32,
-        1 => e.mFloatValue2 as i32 as u32,
-        2 => e.mLongValue as i32 as u32,
-        _ => e.mLongValue2 as u32,
+        0 => e.float_value as i32 as u32,
+        1 => e.float_value2 as i32 as u32,
+        2 => e.long_value as i32 as u32,
+        _ => e.long_value2 as u32,
     }
 }
 

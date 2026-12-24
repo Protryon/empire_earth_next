@@ -331,7 +331,7 @@ impl NativePlayers {
             }
             let seat_difficulty = computer.as_ref().and_then(|ai| ai.own_difficulty).map_or(difficulty, u32::from);
             if player.computer
-                && (world.data().cp_behaviors[4].mIndex != 4
+                && (world.data().cp_behaviors[4].index != 4
                     || world.data().rules.game_options.difficulties.get(seat_difficulty as usize).is_none())
             {
                 return Err("missing native controller inputs");
@@ -431,7 +431,7 @@ impl NativePlayerState {
             let classes = upgrade.linked_classes(table);
             let base = classes.0.ok_or("unbound native upgrade")?;
             input.check_levels(
-                base.links.mImprovements.and_then(|table| table.fields(data)).map_or(0, |row| row.mMaxLevel),
+                base.links.mImprovements.and_then(|table| table.fields(data)).map_or(0, |row| row.max_level),
             )?;
             upgrade.name_mut().assign_bytes(&input.name);
             upgrade.levels = input.levels;

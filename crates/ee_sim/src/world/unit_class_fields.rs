@@ -391,41 +391,41 @@ impl EeUnitsUnitClassLinks {
 /// The record's effect id `i` (the constructor's order).
 pub fn record_effect(r: &ee_data::tables::DbUnitClass, i: usize) -> i32 {
     [
-        r.mDeathEffect,
-        r.mDamageEffect,
-        r.mHealEffect,
-        r.mUnusedFireTrailEffect,
-        r.mTrailEffect,
-        r.mMuzzleFlashEffect,
-        r.mRippleEffect,
-        r.mSplashEffect,
-        r.mImpactSparksEffect,
-        r.mImpactBloodEffect,
-        r.mAttachedEffect,
-        r.mUnusedEffect1,
-        r.mCreationEffect,
-        r.mUnusedEffect2,
-        r.mUnusedEffect3,
-        r.mUnusedEffect4,
-        r.mUnusedEffect5,
-        r.mUnusedEffect6,
-        r.mSpecialAttackEffect,
-        r.mUnusedEffect7,
-        r.mShotEffect,
-        r.mLeprosyEffect,
-        r.mPlagueEffect,
-        r.mPulseCannonEffect,
-        r.mMoraleEffect,
-        r.mBattleCryEffect,
-        r.mShellHoleEffect,
-        r.mUnusedEffect8,
-        r.mBloodStainEffect,
+        r.death_effect,
+        r.damage_effect,
+        r.heal_effect,
+        r.unused_fire_trail_effect,
+        r.trail_effect,
+        r.muzzle_flash_effect,
+        r.ripple_effect,
+        r.splash_effect,
+        r.impact_sparks_effect,
+        r.impact_blood_effect,
+        r.attached_effect,
+        r.unused_effect1,
+        r.creation_effect,
+        r.unused_effect2,
+        r.unused_effect3,
+        r.unused_effect4,
+        r.unused_effect5,
+        r.unused_effect6,
+        r.special_attack_effect,
+        r.unused_effect7,
+        r.shot_effect,
+        r.leprosy_effect,
+        r.plague_effect,
+        r.pulse_cannon_effect,
+        r.morale_effect,
+        r.battle_cry_effect,
+        r.shell_hole_effect,
+        r.unused_effect8,
+        r.blood_stain_effect,
     ][i]
 }
 
 /// The record's related unit type `k` ([`EeUnitsUnitClassLinks::related_slot`]'s order).
 pub fn record_related(r: &ee_data::tables::DbUnitClass, k: usize) -> i32 {
-    [r.mProjectileType, r.mScaffoldingType, r.mDeathType, r.mDeathSpawnType, r.mPackedType, r.mRemainsType][k]
+    [r.projectile_type, r.scaffolding_type, r.death_type, r.death_spawn_type, r.packed_type, r.remains_type][k]
 }
 
 #[cfg(test)]
@@ -471,12 +471,12 @@ mod links_tests {
 
     #[test]
     fn the_records_ids_follow_the_constructors_order() {
-        let mut r = ee_data::tables::DbUnitClass { mHealEffect: 3, mUnusedFireTrailEffect: 4, ..Default::default() };
-        r.mAttachedEffect = 11;
-        r.mPulseCannonEffect = 24;
-        r.mMoraleEffect = 25;
-        r.mPackedType = 50;
-        r.mRemainsType = 60;
+        let mut r = ee_data::tables::DbUnitClass { heal_effect: 3, unused_fire_trail_effect: 4, ..Default::default() };
+        r.attached_effect = 11;
+        r.pulse_cannon_effect = 24;
+        r.morale_effect = 25;
+        r.packed_type = 50;
+        r.remains_type = 60;
         assert_eq!([2, 3, 10, 23, 24].map(|i| record_effect(&r, i)), [3, 4, 11, 24, 25]);
         assert_eq!([record_related(&r, 4), record_related(&r, 5)], [50, 60]);
     }

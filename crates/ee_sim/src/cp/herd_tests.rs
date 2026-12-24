@@ -56,17 +56,17 @@ struct World {
 impl World {
     fn new() -> World {
         let animal = EeDataAnimalFields {
-            mAnimalID: 3,
-            mHerdRadius: 6,
-            mMinHerdSize: 4,
-            mMaxHerdSize: 9,
-            mMinBirthInterval: 100,
-            mMaxBirthInterval: 200,
-            mMinGrazeTime: 10,
-            mMaxGrazeTime: 20,
-            mMinTerritoryMargin: 2,
-            mMaxTerritoryMargin: 6,
-            mBreeds: true,
+            animal_id: 3,
+            herd_radius: 6,
+            min_herd_size: 4,
+            max_herd_size: 9,
+            min_birth_interval: 100,
+            max_birth_interval: 200,
+            min_graze_time: 10,
+            max_graze_time: 20,
+            min_territory_margin: 2,
+            max_territory_margin: 6,
+            breeds: true,
             ..Default::default()
         };
         World { animal: Box::new(animal), ..Default::default() }
@@ -616,7 +616,7 @@ fn a_hit_animal_flees_unless_a_predator_strikes_back() {
     assert_eq!((w.fled.clone(), w.goals.len()), (vec![A], 0));
     assert_eq!(w.units[&A].last_attacker, None);
     // a predator strikes back when the draw is not below 0.75
-    w.animal.mIsPredator = true;
+    w.animal.is_predator = true;
     w.generate = 0.8;
     w.units.get_mut(&A).unwrap().last_attacker = Some(FOE);
     let member = w.units[&A];
@@ -643,7 +643,7 @@ fn the_whole_herd_attacks_back_from_the_last() {
 fn hunting_follows_the_roster_after_releasing_the_old_target() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    w.animal.mIsPredator = true;
+    w.animal.is_predator = true;
     w.unit(A, 11, 10, 10, 40);
     w.unit(B, 12, 20, 10, 40);
     w.unit(C, 13, 21, 10, 40);

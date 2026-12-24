@@ -326,7 +326,7 @@ pub mod game {
                 old_hit_points: u.unit.mHitPoints,
                 hit_points: points,
                 max_hit_points: w.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints),
-                threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().mParam2,
+                threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().param2,
             };
             let trace = crate::combat::captured::FormulaTrace::for_session(&w.shared);
             if trace.damage_effect(&input) == 0 {
@@ -378,7 +378,7 @@ pub mod game {
             .and_then(|unit| rec::unit_and_class_in(w, unit))
             .and_then(|(_, class)| class)
             .and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect))
-            .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64);
+            .is_some_and(|f| f.kind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64);
         let max_hit_points = Query::MaxHitPoints.resolve(w, Some(unit)) as i32;
         let trace = crate::combat::captured::FormulaTrace::for_session(&w.shared);
         let result = trace.hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points });

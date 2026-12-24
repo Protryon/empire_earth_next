@@ -790,7 +790,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     fn habitat(radius: i32) -> World {
         let mut world = empty();
         let mut data = SimulationData::default();
-        data.animals.push((EeDataAnimalFields { mHerdRadius: radius, mHasLeader: true, ..Default::default() }, 0));
+        data.animals.push((EeDataAnimalFields { herd_radius: radius, has_leader: true, ..Default::default() }, 0));
         world.install_data(data.into());
         world.unit_classes_mut().get_mut(CLASS).unwrap().fields.mAnimalID = 0;
         install_manager(&mut world).last_serial = 75;

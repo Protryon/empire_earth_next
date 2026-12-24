@@ -400,7 +400,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     let shared = crate::world::game_hooks::test_shared();
     let records = &shared.graphic_effects;
     records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3d, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3d, ..Default::default() },
         object: None,
         linked: [u32::MAX; 3],
     })]);
@@ -408,7 +408,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
     assert_eq!(graphic_kind(records, row), GraphicKind::Single);
-    assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
+    assert_eq!(records.read(row, |r| r.fields.kind), Some(0x3d));
     assert!(records.id(0).is_none());
 }
 

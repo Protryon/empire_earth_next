@@ -72,7 +72,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub player_color: EeGfxColor,
     pub tint_color: EeGfxColor,
     /// `mSource` (`EEGraphicObject*`), its model and texture of `mAnimation`, that model's centre, its bar tag,
-    /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
+    /// `is_drawn`, `alpha_reference` and `mOpacity`
     pub object: Option<Gobj>,
     pub model: EeGfxModel,
     pub texture: EeGfxTexture,
@@ -81,7 +81,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub drawn: bool,
     pub alpha_ref: f32,
     pub object_opacity: f32,
-    /// `mSource2` (None: none), its `mModel`, `texture`, `mIsDrawn`
+    /// `mSource2` (None: none), its `mModel`, `texture`, `is_drawn`
     pub object2: Option<Gobj>,
     pub model2: EeGfxModel,
     pub texture2: EeGfxTexture,

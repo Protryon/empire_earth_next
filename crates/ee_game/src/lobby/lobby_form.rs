@@ -277,16 +277,16 @@ pub(crate) fn le_rule(rule: LobbyRule) -> u32 {
         LobbyRule::Speeds => rules.speeds.len() as u32,
         LobbyRule::SpeedName(i) => rules.speeds.get(i as usize).map_or(0, |r| r.name_id as u32),
         LobbyRule::Variants => data.variants.len() as u32,
-        LobbyRule::VariantSelectable(i) => data.game_variant(i as usize).map_or(0, |row| row.mSelectable as u32),
-        LobbyRule::VariantName(i) => data.game_variant(i as usize).map_or(0, |row| row.mNameID as u32),
+        LobbyRule::VariantSelectable(i) => data.game_variant(i as usize).map_or(0, |row| row.selectable as u32),
+        LobbyRule::VariantName(i) => data.game_variant(i as usize).map_or(0, |row| row.name_id as u32),
         LobbyRule::ResourceLevels => data.starting_resources.len() as u32,
-        LobbyRule::ResourceLevelName(i) => data.starting_resources(i as usize).map_or(0, |row| row.mNameID as u32),
+        LobbyRule::ResourceLevelName(i) => data.starting_resources(i as usize).map_or(0, |row| row.name_id as u32),
         LobbyRule::Generators => crate::ui_runtime::ui_objects::map_generators().count(),
         LobbyRule::DefaultColour(slot) => {
             crate::app::game_options::DEFAULT_PLAYER_COLORS.get(slot as usize).map_or(0, |&colour| colour as u32)
         }
         LobbyRule::StartingCitizens => {
-            data.entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32).mLongValue
+            data.entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32).long_value
                 as u32
         }
     }

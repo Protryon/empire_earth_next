@@ -233,7 +233,7 @@ impl Roster {
             return Err("missing or busy player catalog");
         }
         if self.seats.iter().any(|s| s.computer.is_some())
-            && (world.data().cp_behaviors[4].mIndex != 4
+            && (world.data().cp_behaviors[4].index != 4
                 || world.data().rules.game_options.difficulties.get(difficulty as usize).is_none())
         {
             return Err("missing controller definitions");

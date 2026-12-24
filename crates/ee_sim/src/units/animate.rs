@@ -15,11 +15,11 @@ use ee_base::math::um::lrintf;
 pub struct EeUnitsAnimateIn {
     /// `mIsAnimationPaused`
     pub paused: bool,
-    /// the model's `mLoops[state]`
+    /// the model's `loops[state]`
     pub loops: bool,
-    /// `mIsSpeedScaled[state]`
+    /// `is_speed_scaled[state]`
     pub speed_scaled: bool,
-    /// `mSharesFrames[state]`
+    /// `shares_frames[state]`
     pub shares_frames: bool,
     /// the unit's stats' `mCanFireOverWalls`
     pub can_fire_over_walls: bool,

@@ -162,7 +162,7 @@ impl EeUnitSet {
     }
 }
 
-/// The table (`gUnitSetManager.mSets`; None: an unused record's empty slot).
+/// The table (`gUnitSetManager.sets`; None: an unused record's empty slot).
 pub type UnitSets = Vec<Option<Box<EeUnitSet>>>;
 
 /// `EEUnitSet::Contains(type)` of set `index`: a family set holds the types of its families but its listed ones, a
@@ -546,11 +546,7 @@ mod tests {
         assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
         let mut data = ee_data::tables::SimulationData::default();
         data.variants.push(Default::default());
-        data.variants.push(ee_data::tables::EeDataGameVariantFields {
-            mSets: sets,
-            mFactors: factors,
-            ..Default::default()
-        });
+        data.variants.push(ee_data::tables::EeDataGameVariantFields { sets, factors, ..Default::default() });
         world.install_data(data.into());
         assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
         world.set_game_variant(1);

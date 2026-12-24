@@ -161,26 +161,26 @@ pub struct EeGfxGraphicFacts {
     pub has_linked3: bool,
     /// `gFreeCamera`
     pub free_camera: bool,
-    /// `mFlag2`, `mParam7`, `mParam8`
+    /// `flag2`, `param7`, `param8`
     pub flag2: bool,
     pub param7: f32,
     pub param8: f32,
     /// `gPhysics->mSpeed` (the game speed)
     pub speed: f32,
-    /// `mParam9` .. `mParam11`
+    /// `param9` .. `param11`
     pub param9: f32,
     pub param10: f32,
     pub param11: f32,
     /// the effect has its graphic effect
     pub has_effect: bool,
-    /// `mTime1`, `mTime2` (ms)
+    /// `time1`, `time2` (ms)
     pub time1: u32,
     pub time2: i32,
     /// `mAlpha` (the 2D smoke's opacity and trail spacing)
     pub alpha: f32,
     /// `gWorld.GetGameSpeed()` (the snow's fall)
     pub world_speed: f32,
-    /// `mEndsWithUnitOrDuration`, `mEmitPositionSpread`, `mIsEmitFlat` (the particle emitter's)
+    /// `ends_with_unit_or_duration`, `emit_position_spread`, `is_emit_flat` (the particle emitter's)
     pub ends_with_unit: bool,
     pub emit_spread: f32,
     pub emit_flat: bool,

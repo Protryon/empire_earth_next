@@ -2842,9 +2842,9 @@ struct AnimationChange {
 
 impl AnimationChange {
     fn next_frame(self, frame: i64, fields: Option<&ee_data::tables::EeDataGraphicObjectFields>) -> i32 {
-        let last = fields.map_or(0, |g| i64::from(g.mLastFrames[self.part as usize] as i32));
+        let last = fields.map_or(0, |g| i64::from(g.last_frames[self.part as usize] as i32));
         if frame == last {
-            fields.map_or(0, |g| g.mStartFrames[self.part as usize] as i32)
+            fields.map_or(0, |g| g.start_frames[self.part as usize] as i32)
         } else {
             frame.wrapping_add(1) as i32
         }
@@ -2886,7 +2886,7 @@ impl AnimationChange {
                     }
                     let model = AnimationModel::read(step.world, unit);
                     let frame = if requested == -1 {
-                        model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+                        model.fields().map_or(0, |g| i64::from(g.start_frames[part as usize] as i32))
                     } else {
                         requested
                     };

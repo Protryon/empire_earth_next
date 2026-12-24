@@ -805,7 +805,7 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
     fn data(bonus: i32) -> std::sync::Arc<ee_data::tables::SimulationData> {
         let mut data = ee_data::tables::SimulationData::default();
         data.variants.push(Default::default());
-        data.variants.push(ee_data::tables::EeDataGameVariantFields { mMoraleBonus: bonus, ..Default::default() });
+        data.variants.push(ee_data::tables::EeDataGameVariantFields { morale_bonus: bonus, ..Default::default() });
         std::sync::Arc::new(data)
     }
 
@@ -938,10 +938,10 @@ fn completion_pays_existing_parts_together_and_reloads_the_link_after_a_part_pub
 fn animation_wrap_uses_the_graphic_after_model_replacement() {
     let request = AnimationChange { part: 2, requested: 8, paused: true };
     let mut fields = ee_data::tables::graphic_object_default();
-    fields.mStartFrames[2] = 5;
-    fields.mLastFrames[2] = 9;
+    fields.start_frames[2] = 5;
+    fields.last_frames[2] = 9;
     assert_eq!(request.next_frame(request.requested, Some(&fields)), 9);
-    fields.mLastFrames[2] = 8;
+    fields.last_frames[2] = 8;
     assert_eq!(request.next_frame(request.requested, Some(&fields)), 5);
     assert!(request.paused);
     assert_eq!(request.next_frame(0, None), 0);

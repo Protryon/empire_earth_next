@@ -242,7 +242,7 @@ impl SimulationData {
         Some(self.animal(h)?.1)
     }
     pub fn find_animal_id(&self, unit_type: i32) -> Option<i32> {
-        self.animals.iter().rev().find(|(a, _)| a.mUnitType == unit_type).map(|(a, _)| a.mAnimalID)
+        self.animals.iter().rev().find(|(a, _)| a.unit_type == unit_type).map(|(a, _)| a.animal_id)
     }
     pub fn media_handle(&self, index: usize) -> usize {
         self.media.get(index).copied().unwrap_or(0)
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn player_colours_read_white_without_a_row() {
         let mut r = DbColor::zeroed();
-        (r.mColorRed, r.mColorGreen, r.mColor2Red) = (0.5, 0.25, 1.0);
+        (r.color_red, r.color_green, r.color2_red) = (0.5, 0.25, 1.0);
         let data = SimulationData { colors: vec![None, Some(player_colors(&r))], ..Default::default() };
         assert_eq!(data.player_color(1, 2), [0.6, 0.0, 0.0]);
         assert_eq!(data.player_color(0, 0), [1.0; 3], "a row not loaded reads white");
@@ -291,11 +291,11 @@ mod tests {
         let mut bytes = 3u32.to_le_bytes().to_vec();
         for i in 0..3 {
             let mut row = DbAiTargeting::zeroed();
-            row.mUnusedIndex = 2 - i;
-            row.mAttackerBonus = 40 + i;
-            row.mImmobileTargetBonus = -20 - i;
-            row.mUnused1 = 99;
-            row.mMaxValue = 70 + i;
+            row.unused_index = 2 - i;
+            row.attacker_bonus = 40 + i;
+            row.immobile_target_bonus = -20 - i;
+            row.unused1 = 99;
+            row.max_value = 70 + i;
             bytes.extend(row.to_bytes());
         }
         data.install_targeting(&bytes).unwrap();
@@ -317,8 +317,8 @@ mod tests {
         let mut bytes = 6u32.to_le_bytes().to_vec();
         for i in 0..6 {
             let mut row = DbToHit::zeroed();
-            row.mPercents[i] = 100;
-            row.mPercents[(i + 1) % 6] = 150;
+            row.percents[i] = 100;
+            row.percents[(i + 1) % 6] = 150;
             bytes.extend(row.to_bytes());
         }
         data.install_hit_factors(&bytes).unwrap();
@@ -335,27 +335,27 @@ mod tests {
     #[test]
     fn class_inputs_keep_sparse_slots_and_animal_order_without_media() {
         let mut behavior = DbUnitBehavior::zeroed();
-        behavior.mIndex = -1;
+        behavior.index = -1;
         let mut behaviors = 2u32.to_le_bytes().to_vec();
         behaviors.extend(behavior.to_bytes());
-        behavior.mIndex = 1;
-        behavior.mCanFlee = 1;
+        behavior.index = 1;
+        behavior.can_flee = 1;
         behaviors.extend(behavior.to_bytes());
 
         let mut upgrade = DbUpgrade::zeroed();
-        upgrade.mAttackStep = 1.25;
+        upgrade.attack_step = 1.25;
         let mut upgrades = 2u32.to_le_bytes().to_vec();
         upgrades.extend(upgrade.to_bytes());
-        upgrade.mIndex = -1;
+        upgrade.index = -1;
         upgrades.extend(upgrade.to_bytes());
 
         let mut animal = DbAnimal::zeroed();
-        animal.mUnitType = 77;
-        animal.mMinBirthInterval = 3;
-        animal.mMedia = 1;
+        animal.unit_type = 77;
+        animal.min_birth_interval = 3;
+        animal.media = 1;
         let mut animals = 2u32.to_le_bytes().to_vec();
         animals.extend(animal.to_bytes());
-        animal.mAnimalID = 1;
+        animal.animal_id = 1;
         animals.extend(animal.to_bytes());
 
         let mut data = SimulationData::default();
@@ -363,10 +363,10 @@ mod tests {
         assert_eq!(data.behavior_count(), 2);
         assert_eq!(data.behavior_handle(0), 0);
         assert_eq!(data.behavior_index(data.behavior_handle(1)), Some(1));
-        assert!(data.behavior(1).unwrap().mCanFlee);
-        assert_eq!(data.upgrade_by_addr(data.upgrade_handle(0)).unwrap().mFactors[1].mOffset, 1.25);
+        assert!(data.behavior(1).unwrap().can_flee);
+        assert_eq!(data.upgrade_by_addr(data.upgrade_handle(0)).unwrap().factors[1].offset, 1.25);
         assert_eq!(data.upgrade_handle(1), 0);
-        assert_eq!(data.animal_fields(data.animal_handle(0)).unwrap().mMinBirthInterval, 3000);
+        assert_eq!(data.animal_fields(data.animal_handle(0)).unwrap().min_birth_interval, 3000);
         assert_eq!(data.find_animal_id(77), Some(1), "the last row of a kind");
         assert_eq!(data.find_animal_id(9), None);
         assert_eq!((data.animal_handle(-1), data.animal_handle(2)), (0, 0));
@@ -391,15 +391,15 @@ mod tests {
     fn compiled_variants_skip_negative_rows_and_reject_partial_input_atomically() {
         let mut row = DbGameVariant::zeroed();
         let mut bytes = 2u32.to_le_bytes().to_vec();
-        row.mIndex = -1;
+        row.index = -1;
         bytes.extend(row.to_bytes());
-        row.mIndex = 9;
-        row.mMoraleBonus = 17;
+        row.index = 9;
+        row.morale_bonus = 17;
         bytes.extend(row.to_bytes());
         let mut data = SimulationData::default();
         data.install_game_variants(&bytes).unwrap();
         assert!(data.install_game_variants(&bytes[..bytes.len() - 1]).is_err());
-        assert_eq!(data.game_variant(0).unwrap().mMoraleBonus, 17);
+        assert_eq!(data.game_variant(0).unwrap().morale_bonus, 17);
         assert!(data.game_variant(1).is_none());
     }
 
@@ -412,7 +412,7 @@ mod tests {
         data.install_world_entries(&bytes).unwrap();
         assert!(data.install_world_entries(&bytes[..3]).is_err());
         let row = data.world_entry(0).unwrap();
-        assert_eq!((row.mFloatValue, row.mLongValue, row.mLongValue2), (1.5, -7, 2));
+        assert_eq!((row.float_value, row.long_value, row.long_value2), (1.5, -7, 2));
         assert!(data.world_entry(1).is_none());
         assert!(SimulationData::default().world_entry(0).is_none());
     }
@@ -437,12 +437,12 @@ difficulties:
         let mut data = SimulationData::default();
         let scale = crate::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as usize;
         data.world_entries.resize(scale + 1, EeDataWorldEntry::default());
-        data.world_entries[scale].mFloatValue2 = 0.75;
+        data.world_entries[scale].float_value2 = 0.75;
         data.install_computer_inputs(&behaviors, options).unwrap();
         assert_eq!(data.cp_behavior(0), EeDataCpBehavior::default());
-        assert_eq!(data.cp_behavior(5).mFloatValue, 2.);
-        assert!(data.cp_behavior(5).mIsSettable);
-        assert_eq!(data.cp_behavior(48).mFloatValue, 16.);
+        assert_eq!(data.cp_behavior(5).float_value, 2.);
+        assert!(data.cp_behavior(5).is_settable);
+        assert_eq!(data.cp_behavior(48).float_value, 16.);
         let difficulty = &data.rules.game_options.difficulties[0];
         assert_eq!(difficulty.ai_level, 2);
         assert_eq!(difficulty.ai_cheats, 1 | 1 << 6);
@@ -465,6 +465,6 @@ difficulties:
         data.install_computer_inputs(&empty, b"").unwrap();
         assert_eq!(data.cp_behavior(48), EeDataCpBehavior::default());
         assert_eq!(data.rules.game_options, Rules::default().game_options);
-        assert_eq!(saved.cp_behavior(48).mFloatValue, 16.);
+        assert_eq!(saved.cp_behavior(48).float_value, 16.);
     }
 }

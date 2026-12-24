@@ -22,7 +22,7 @@ fn game() -> World {
     data.rules.game_options.defeat_without_recovery = false;
     let index = ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as usize;
     data.world_entries.resize(index + 1, Default::default());
-    data.world_entries[index].mLongValue = 30;
+    data.world_entries[index].long_value = 30;
     world.install_data(data.into());
     for slot in 1..=2 {
         let mut p = Box::new(Player::new());

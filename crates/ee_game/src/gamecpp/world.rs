@@ -1303,7 +1303,7 @@ mod tests {
             let mut table = GraphicTable::default();
             let graphics = [(0, b"foundation".as_slice()), (1, b"capitol")].map(|(index, name)| {
                 let mut graphic = GraphicDefinition::default();
-                graphic.fields.mMediaIndex = index as i32 + 1;
+                graphic.fields.media_index = index as i32 + 1;
                 let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
                 models.add_model(row_models(name, parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
                 models.add_row(index, name, parts, &graphic.fields);

@@ -389,7 +389,7 @@ pub fn settings_window_mode() -> u32 {
 pub fn civ_builder_points() -> i32 {
     crate::gamecpp::database::data()
         .entry(ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32)
-        .mLongValue
+        .long_value
 }
 
 /// Release the manager borrow before the file lookup.
@@ -457,7 +457,7 @@ fn world_entry(id: ee_data::world_constants::EEWorldConstant) -> ee_data::tables
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedStep)`.
 pub fn gv_speed_step() -> f32 {
-    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedStep).mFloatValue
+    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedStep).float_value
 }
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedRange)`.

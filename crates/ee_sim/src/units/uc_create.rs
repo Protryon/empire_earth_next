@@ -1689,7 +1689,7 @@ impl super::step::UnitStep<'_> {
             .world
             .data
             .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
-            .mFloatValue;
+            .float_value;
         let (edit, pose) = centre_pose([u.rts.mTileX, u.rts.mTileY], position(&u.physical_model.location), stray);
         edit.apply_in(self.world, self.handle);
         CentreMove::Step(pose)

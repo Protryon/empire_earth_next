@@ -89,7 +89,7 @@ impl SearchInput for Search<'_> {
     }
     fn returns_to_contact(&mut self) -> bool {
         self.host.log.push((Step::Behavior, 0, 0, 0));
-        self.host.behavior.mReturnsToInitialContactLocation
+        self.host.behavior.returns_to_initial_contact_location
     }
     fn suppress_contact(&mut self) -> bool {
         self.goal.is_some() && self.host.goal_b1c(self.goal)
@@ -287,7 +287,7 @@ fn attack_nearby_near_the_initial_contact_keeps_a_move_goal() {
         .answer(Step::FindTargetNear, 0, 55)
         .answer(Step::IsLandBuilding, 55, 0)
         .answer(Step::NewAttack, 55, 66);
-    h.behavior.mReturnsToInitialContactLocation = true;
+    h.behavior.returns_to_initial_contact_location = true;
     h.point = [3.7, -0.5, 0.0];
     assert!(attack_nearby(&mut h, U, Some(GoalId::fixture(40)), sim_world));
     let near = *h.asked(Step::FindTargetNear).unwrap();

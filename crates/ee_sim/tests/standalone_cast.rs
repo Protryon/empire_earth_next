@@ -136,7 +136,7 @@ impl Session {
                 EARTHQUAKE => {
                     use ee_data::tables::{EeDataGameVariantFields, SimulationData};
                     let mut data = SimulationData::default();
-                    data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 1., ..Default::default() });
+                    data.variants.push(EeDataGameVariantFields { earthquake_damage_factor: 1., ..Default::default() });
                     world.install_data(std::sync::Arc::new(data));
                     let source = &mut world.units_mut().get_mut(caster).unwrap().physical_model.location;
                     source.m[0][3] = 3.5;
@@ -196,7 +196,7 @@ impl Session {
             let graphic_kind = if kind == FIRE { 0x3e } else { 0x30 };
             let effects = &world.shared.graphic_effects;
             effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
-                fields: ee_data::tables::EeDataGraphicEffectFields { mKind: graphic_kind, ..Default::default() },
+                fields: ee_data::tables::EeDataGraphicEffectFields { kind: graphic_kind, ..Default::default() },
                 object: None,
                 linked: [0; 3],
             })]);

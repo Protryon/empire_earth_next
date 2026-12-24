@@ -847,18 +847,18 @@ fn shared_data_uses_each_worlds_selected_variant() {
     game.publish(WorldView::fixture(&record).fixture_records());
     let mut standalone = crate::World::new();
     let mut data = SimulationData::default();
-    data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: 1.0, ..Default::default() });
-    data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: 2.0, ..Default::default() });
+    data.variants.push(EeDataGameVariantFields { work_time_factor: 1.0, ..Default::default() });
+    data.variants.push(EeDataGameVariantFields { work_time_factor: 2.0, ..Default::default() });
     let data = std::sync::Arc::new(data);
     game.install_data(data.clone());
     standalone.install_data(data);
-    assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
-    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
+    assert_eq!(super::view::game_variant(&game).unwrap().work_time_factor, 2.0);
+    assert_eq!(super::view::game_variant(&standalone).unwrap().work_time_factor, 1.0);
     standalone.set_game_variant(1);
-    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 2.0);
+    assert_eq!(super::view::game_variant(&standalone).unwrap().work_time_factor, 2.0);
     standalone.clear();
-    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
-    assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
+    assert_eq!(super::view::game_variant(&standalone).unwrap().work_time_factor, 1.0);
+    assert_eq!(super::view::game_variant(&game).unwrap().work_time_factor, 2.0);
 }
 
 #[test]

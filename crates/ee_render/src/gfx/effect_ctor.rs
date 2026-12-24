@@ -92,7 +92,7 @@ pub(crate) fn geometry(
     to: Option<&UnitView<'_>>,
 ) -> Geometry {
     use EffectEntry::{BetweenUnits, Unit};
-    let kind = EffectKind(graphic.mKind as i32);
+    let kind = EffectKind(graphic.kind as i32);
     if let Some(launch) = ProjectileLaunch::prepare(world, entry, kind.graphic(), from, to) {
         return Geometry::Launch(launch);
     }
@@ -148,7 +148,7 @@ fn launch_projectile(
     sim_world: &mut ee_sim::World,
 ) -> Projectile {
     use ee_sim::world::effects::{EffectPlace, EffectRequest};
-    let kind = EffectKind(fields.mKind as i32);
+    let kind = EffectKind(fields.kind as i32);
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     match launch {
         ProjectileLaunch::Beam { .. } => {
@@ -204,7 +204,7 @@ fn start_particle(
 ) {
     e.set_position(at);
     let now = (e.world().tick)(token, sim_world).game_clock;
-    let duration = token.graphic(obj::graphic_effect_of(e)).fields().mDuration as f32;
+    let duration = token.graphic(obj::graphic_effect_of(e)).fields().duration as f32;
     edit(e, |r| {
         r.particle.draw_position = at;
         if let Some(v) = velocity {
@@ -225,12 +225,8 @@ fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: 
     }
     if kind == DECAL {
         let f = token.graphic(obj::graphic_effect_of(e)).fields();
-        let n = EeGfxAmbientNew {
-            start_size: f.mStartSize,
-            size: f.mSize,
-            int_param1: f.mIntParam1 as i32,
-            flag1: f.mFlag1,
-        };
+        let n =
+            EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1 as i32, flag1: f.flag1 };
         let ground =
             crate::gfx::effect_common::EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(sim_world));
         edit(e, |r| r.init_ambient(&token.session.effect_random, at, &n, &ground));
@@ -253,7 +249,7 @@ fn on_unit(
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = EffectKind(graphic.mKind as i32);
+    let kind = EffectKind(graphic.kind as i32);
     let (unit, g, keeps, tag, goal) =
         (args.unit, args.graphic_effect, args.keeps_unit, args.tag_point, args.goal_index);
     if let Geometry::Smoke { at, radius } = geometry {
@@ -295,7 +291,7 @@ fn unit_to_point(
     graphic: &EeDataGraphicEffectFields,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = EffectKind(graphic.mKind as i32);
+    let kind = EffectKind(graphic.kind as i32);
     let (unit, target, g, goal) = (args.unit, args.at, args.graphic_effect, args.goal_index);
     if kind == SMOKE_MUZZLE_BLAST || kind == PROJECTILE_2D {
         attach(token, e, None, g, kind, false, sim_world);
@@ -354,7 +350,7 @@ fn between_units(
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = EffectKind(fields.mKind as i32);
+    let kind = EffectKind(fields.kind as i32);
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     attach(token, e, None, g, kind, false, sim_world);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
@@ -408,7 +404,7 @@ pub(crate) fn construct<'a>(
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
 ) -> (EffectRef<'a>, Option<Projectile>) {
-    let kind = EffectKind(fields.mKind as i32);
+    let kind = EffectKind(fields.kind as i32);
     let e = EffectRef::new((token.effects().world().regions)(sim_world), units, token.graphics);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
@@ -502,7 +498,7 @@ mod tests {
             geometry(
                 &w,
                 entry,
-                &EeDataGraphicEffectFields { mKind: kind.0 as _, ..Default::default() },
+                &EeDataGraphicEffectFields { kind: kind.0 as _, ..Default::default() },
                 from.as_ref(),
                 to.as_ref(),
             )

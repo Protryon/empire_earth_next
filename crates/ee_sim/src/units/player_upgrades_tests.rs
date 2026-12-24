@@ -148,10 +148,10 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     let (address, q) = Quote(2, 1).read(&w, Some(p)).unwrap();
     assert_eq!(address, None);
     let mut table = ee_data::tables::upgrade_default();
-    table.mMaxLevel = 5;
-    table.mFactors[1].mOffset = 0.5;
-    table.mFactors[1].mScale = 1.5;
-    table.mFactors[12] = table.mFactors[1];
+    table.max_level = 5;
+    table.factors[1].offset = 0.5;
+    table.factors[1].scale = 1.5;
+    table.factors[12] = table.factors[1];
     assert_eq!(
         q.priced(1, Some(&table), 20),
         Improvement {

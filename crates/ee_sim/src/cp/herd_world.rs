@@ -129,7 +129,7 @@ impl PreySearch {
                 let herd = world.areas().herd_fields(handle).expect("live herd fields");
                 if herd.mAnimalID != fields.mAnimalID
                     && herd.mAnimal != 0
-                    && !data.animal_fields(herd.mAnimal).unwrap_or_default().mIsPredator
+                    && !data.animal_fields(herd.mAnimal).unwrap_or_default().is_predator
                     && herd.mContinent == fields.mContinent
                 {
                     herds.push(handle);
@@ -519,7 +519,7 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>,
     f.mAnimal = world.data().animal_handle(f.mAnimal as i32);
     let animal = world.data().animal_fields(f.mAnimal);
     if let Some(a) = animal {
-        f.mRadiusSquared = a.mHerdRadius.wrapping_mul(a.mHerdRadius);
+        f.mRadiusSquared = a.herd_radius.wrapping_mul(a.herd_radius);
     }
     for saved in f.mLists.units.iter_mut().rev() {
         *saved = restore_link(world, *saved, herd);
@@ -527,7 +527,7 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>,
     f.mLists.units.retain(|&id| SavedMember(id).handle_in(world).is_some());
     if let Some(unit) = f.mLists.units.first().and_then(|&id| crate::units::ffi::resolve_unit_in(world, id)) {
         let actual = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAnimalID);
-        if animal.is_none_or(|a| a.mAnimalID != actual) {
+        if animal.is_none_or(|a| a.animal_id != actual) {
             f.mAnimal = world.data().animal_handle(actual);
         }
     }
@@ -576,7 +576,7 @@ pub(crate) fn link_native(world: &mut crate::World, handle: HerdHandle) -> Resul
 pub(crate) fn elect_native_leader(world: &mut crate::World, herd: HerdHandle) -> Result<(), &'static str> {
     let fields = world.areas().herd_fields(herd).ok_or("missing native herd")?;
     if fields.mLeader != super::herd::NO_UNIT
-        || !world.data().animal_fields(fields.mAnimal).is_some_and(|a| a.mHasLeader)
+        || !world.data().animal_fields(fields.mAnimal).is_some_and(|a| a.has_leader)
     {
         return Ok(());
     }
@@ -641,13 +641,13 @@ impl Growth {
             if cx.mGrowTime > time {
                 continue;
             }
-            let mut scale = animal.mGrowthStep + initial;
+            let mut scale = animal.growth_step + initial;
             if scale > 1.0 {
                 scale = 1.0;
             }
             UnitStep::retained(world, child).grow(scale);
             let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
-            cx.mGrowTime = (clock.unwrap_or(-1) as u32).wrapping_add(animal.mGrowInterval as u32);
+            cx.mGrowTime = (clock.unwrap_or(-1) as u32).wrapping_add(animal.grow_interval as u32);
             let holder = cx.mHolder;
             if scale >= 1.0 {
                 if let Some(parent) = holder.and_then(|id| world.units().key_of(id)) {
@@ -733,10 +733,10 @@ impl Selection for Birth {
         let fields = w.data.animal_fields(self.animal)?;
         let u = w.units().get_by_handle(self.parent)?;
         Some(BirthPlan {
-            class: w.unit_classes().handle_at(fields.mUnitType as usize),
+            class: w.unit_classes().handle_at(fields.unit_type as usize),
             tile: [u.rts.mTileX, u.rts.mTileY],
             player: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
-            growth: fields.mNewbornGrowth,
+            growth: fields.newborn_growth,
         })
     }
 }
@@ -1924,7 +1924,7 @@ mod tests {
     #[test]
     fn birth_and_growth_read_the_post_callback_records() {
         let mut w = crate::World::new();
-        let species = ee_data::tables::EeDataAnimalFields { mUnitType: 3, mNewbornGrowth: 0.25, ..Default::default() };
+        let species = ee_data::tables::EeDataAnimalFields { unit_type: 3, newborn_growth: 0.25, ..Default::default() };
         std::sync::Arc::make_mut(&mut w.data).animals = vec![(species, 0)];
         let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(3), crate::world::UnitClass::new());
         let mut mother = Box::new(crate::world::Unit::new(true));
@@ -2021,7 +2021,7 @@ mod tests {
     fn native_missing_leader_uses_finished_hp_and_keeps_first_tie_and_saved_leader() {
         let mut world = crate::World::new();
         let mut data = ee_data::tables::SimulationData::default();
-        data.animals.push((ee_data::tables::EeDataAnimalFields { mHasLeader: true, ..Default::default() }, 0));
+        data.animals.push((ee_data::tables::EeDataAnimalFields { has_leader: true, ..Default::default() }, 0));
         world.install_data(std::sync::Arc::new(data));
         let (_, herd) = world.areas_mut().alloc_herd(AREA_KIND_HERD);
         let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
@@ -2084,7 +2084,7 @@ mod tests {
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
         world.set_player(slot, Box::new(crate::world::Player::new()));
         let mut data = ee_data::tables::SimulationData::default();
-        data.animals.push((ee_data::tables::EeDataAnimalFields { mHerdRadius: 9, ..Default::default() }, 0));
+        data.animals.push((ee_data::tables::EeDataAnimalFields { herd_radius: 9, ..Default::default() }, 0));
         world.install_data(std::sync::Arc::new(data));
         let mut f = crate::cp::herd::EeHerdFields {
             mPlayer: crate::units::obj_fields::ImageLink::Saved(2),

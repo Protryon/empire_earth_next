@@ -167,16 +167,16 @@ impl AnimationSnapshot {
 
 fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables::EeDataGraphicObjectFields) {
     let i = input.state as usize;
-    input.loops = graphic.mLoops[i];
-    input.speed_scaled = graphic.mIsSpeedScaled[i];
-    input.shares_frames = graphic.mSharesFrames[i];
-    input.hold_time = graphic.mHoldTimes[i];
-    input.start_frame = graphic.mStartFrames[i];
-    input.last_frame = graphic.mLastFrames[i];
-    input.frame_count = graphic.mFrameCounts[i];
-    input.frame_time = graphic.mFrameTimes[i];
-    input.sound1_frame = graphic.mSound1Frames[i];
-    input.sound2_frame = graphic.mSound2Frames[i];
+    input.loops = graphic.loops[i];
+    input.speed_scaled = graphic.is_speed_scaled[i];
+    input.shares_frames = graphic.shares_frames[i];
+    input.hold_time = graphic.hold_times[i];
+    input.start_frame = graphic.start_frames[i];
+    input.last_frame = graphic.last_frames[i];
+    input.frame_count = graphic.frame_counts[i];
+    input.frame_time = graphic.frame_times[i];
+    input.sound1_frame = graphic.sound1_frames[i];
+    input.sound2_frame = graphic.sound2_frames[i];
 }
 
 /// Resolve the unit's own graphic and scale from the same borrowed upgrade.
@@ -563,7 +563,7 @@ impl RippleStep {
         }
         let interval = effect.map_or([0; 2], |r| {
             let fx = r.fields();
-            [fx.mTime1, fx.mTime2 as u32]
+            [fx.time1, fx.time2 as u32]
         });
         Some(Self { timer, rate, tick, interval, model, pose, scale })
     }

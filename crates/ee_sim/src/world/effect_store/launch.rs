@@ -101,7 +101,7 @@ mod tests {
     fn install_model(world: &mut crate::World, geometry: crate::geom::graphic::GraphicGeometry) -> Option<StatsHandle> {
         let mut table = GraphicTable::default();
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = 1;
+        row.fields.media_index = 1;
         let handle = table.push_with_geometry(row, geometry);
         world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
@@ -160,7 +160,7 @@ mod tests {
         table.replace(vec![
             None,
             Some(EffectRow {
-                fields: EeDataGraphicEffectFields { mKind: 0x40, mDuration: 10, ..Default::default() },
+                fields: EeDataGraphicEffectFields { kind: 0x40, duration: 10, ..Default::default() },
                 object: None,
                 linked: [0; 3],
             }),
@@ -192,7 +192,7 @@ mod tests {
         world.restore_gameplay_seed(321);
         let mut table = GraphicTable::default();
         let mut graphic = GraphicDefinition::default();
-        graphic.fields.mMediaIndex = 1;
+        graphic.fields.media_index = 1;
         // One attack point and no weapon: the shot starts and ends at the default point.
         let model = CemModel {
             counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
@@ -252,7 +252,7 @@ mod tests {
         table.replace(vec![
             None,
             Some(EffectRow {
-                fields: EeDataGraphicEffectFields { mKind: 0x21, mDuration: 50_000, ..Default::default() },
+                fields: EeDataGraphicEffectFields { kind: 0x21, duration: 50_000, ..Default::default() },
                 object: None,
                 linked: [2, 0, 0],
             }),

@@ -105,7 +105,7 @@ impl DamageSample {
             // Stored queries treat a linked part as its own complex target.
             let complex = target.filter(|_| victim.complex == StoredComplex::Itself);
             let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
-            let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
+            let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).float_value);
             input.elevation = super::elevation(&e);
             elevation = Some(e);
             if call.form == EEDamageForm::kDamageDirect {

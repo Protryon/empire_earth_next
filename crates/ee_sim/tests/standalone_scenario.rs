@@ -682,8 +682,8 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
     for difficulty in &mut data.rules.game_options.difficulties {
         difficulty.ai_cheats = 0;
     }
-    data.cp_behaviors[92].mFloatValue = 1.;
-    data.cp_behaviors[93].mFloatValue = 1.;
+    data.cp_behaviors[92].float_value = 1.;
+    data.cp_behaviors[93].float_value = 1.;
     let first = PlayerId::new(1).unwrap();
     let rival = PlayerId::new(5).unwrap();
     let mut human = Box::new(Player::new());

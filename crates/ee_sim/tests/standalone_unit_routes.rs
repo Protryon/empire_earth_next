@@ -1094,7 +1094,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
         for leave in [Leave::Storage, Leave::Death, Leave::OffMap] {
             let store = gather_order(false);
             let row = EffectRow {
-                fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 51, ..Default::default() },
+                fields: ee_data::tables::EeDataGraphicEffectFields { kind: 51, ..Default::default() },
                 object: None,
                 linked: [0; 3],
             };

@@ -187,7 +187,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<LoadedGraphic
     let o = Box::<LoadedGraphic>::default();
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
-        ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
+        ee_data::tables::EeDataGraphicEffectFields { id: 42, kind: 4, ..Default::default() },
         GraphicObjectHandle::from_raw(addr(&*o) as usize),
     );
     (guard, g, o)
@@ -264,7 +264,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     };
     let mut rows = GraphicTable::default();
     let mut row = GraphicDefinition::default();
-    row.fields.mMediaIndex = 1;
+    row.fields.media_index = 1;
     let object = rows.push(row);
     loading.install_graphics(rows);
     drop(loading);
@@ -507,7 +507,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
     let table = &session.graphic_effects;
-    let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, None);
+    let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { kind: 4, ..Default::default() }, None);
     table.file_media(&[(handle.unwrap(), Some(4))]);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
@@ -712,7 +712,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
     let token = EffectScope { graphics, world: &read, session: session.effect_resources() };
     for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
         let graphic = session.graphic_effects.fixture(
-            ee_data::tables::EeDataGraphicEffectFields { mKind: k.0, mDuration: 1000, ..Default::default() },
+            ee_data::tables::EeDataGraphicEffectFields { kind: k.0, duration: 1000, ..Default::default() },
             None,
         );
         let e = EffectRef::new(regions(), &MockUnits, graphics);
@@ -782,12 +782,7 @@ fn a_plain_step_matches_the_whole_operation() {
         .chain([(kind::WATER_RIPPLE, 9.0), (plume, 2.0)])
     {
         let graphic = session.graphic_effects.fixture(
-            ee_data::tables::EeDataGraphicEffectFields {
-                mKind: k.0,
-                mDuration: 1000,
-                mParam3: 0.5,
-                ..Default::default()
-            },
+            ee_data::tables::EeDataGraphicEffectFields { kind: k.0, duration: 1000, param3: 0.5, ..Default::default() },
             None,
         );
         let [plain, whole] = [(); 2].map(|()| {
@@ -842,7 +837,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let table = &session.graphic_effects;
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { id: 42, kind: 4, ..Default::default() },
         object: None,
         linked: [0; 3],
     });
@@ -1174,7 +1169,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     };
     let graphic = TestEffect::new(
         &session.graphic_effects,
-        ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() },
+        ee_data::tables::EeDataGraphicEffectFields { kind: 0xf, detail_level: 2, ..Default::default() },
         None,
     );
     let projection = |icon| {

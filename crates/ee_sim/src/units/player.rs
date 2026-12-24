@@ -28,7 +28,6 @@
 //! draw; the map in key order (`std::map`'s). No Rust reference to the record or the queue lives across a host call
 //! that can reach them (the requeue and the tick take theirs again after each call).
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
@@ -997,7 +996,7 @@ impl PlayerQuery for WonderFactors {
     fn read(self, world: &crate::World, _: Option<PlayerHandle>) -> Self::Output {
         let factor = super::player_civ::variant_factor(world, self.0);
         let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
-        (factor, world.data.entry(row as u32).mFloatValue)
+        (factor, world.data.entry(row as u32).float_value)
     }
 }
 
@@ -1009,8 +1008,8 @@ fn improvement_times_follow_the_player_session() {
     fn session(first: i32, second: u32) -> crate::World {
         let index = EEWorldConstant::kWorldImprovementTimeAreaEffect as usize + 2;
         let mut rows = vec![ee_data::tables::EeDataWorldEntry::default(); index + 1];
-        rows[index].mLongValue = first;
-        rows[index].mLongValue2 = second;
+        rows[index].long_value = first;
+        rows[index].long_value2 = second;
         let mut world = crate::World::new();
         world.install_data(SimulationData { world_entries: rows, ..Default::default() }.into());
         world

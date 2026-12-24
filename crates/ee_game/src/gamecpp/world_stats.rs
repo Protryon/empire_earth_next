@@ -78,7 +78,7 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
         is_scenario: scenario,
         starting_resources: super::database::data()
             .starting_resources(fields.mResources as usize)
-            .map_or([0; 5], |row| row.mAmounts),
+            .map_or([0; 5], |row| row.amounts),
         default_name: default_text.as_ref().map(|text| text.as_bytes()),
         recording: record_context(sim_world),
     };

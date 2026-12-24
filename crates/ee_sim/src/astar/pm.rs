@@ -2071,7 +2071,7 @@ pub struct EePathSavedLists {
 pub struct SavedSearch {
     pub unit: u32,
     pub tile: [i32; 2],
-    /// `mPasses`, `mL04`, `mL20`, `mL24`, `l28`, `mL2C`
+    /// `mPasses`, `mL04`, `mL20`, `l24`, `l28`, `l2c`
     pub node: [i32; 6],
     pub m: EePathSavedMachine,
     pub lists: EePathSavedLists,
@@ -2206,7 +2206,7 @@ pub struct SavedGraph {
     /// -1 none
     pub unit: i32,
     pub request: Option<RequestRecord>,
-    /// `mL04`, tile x, y, `mL20`, `mL24`, `l28`, `mL2C`, `mPasses`, `mL34`
+    /// `mL04`, tile x, y, `mL20`, `l24`, `l28`, `l2c`, `mPasses`, `mL34`
     pub node: [i32; 9],
     pub g: EePathSavedGraph,
     pub storage: Vec<u8>,

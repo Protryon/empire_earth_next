@@ -1069,7 +1069,7 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     use crate::world::graphic_effects::EffectRow;
     let mut world = crate::World::new();
     let row = EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { time1: 75, ..Default::default() },
         object: None,
         linked: [0; 3],
     };
@@ -1100,7 +1100,7 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 42);
     world.shared.graphic_effects.replace(vec![Some(EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x11, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x11, ..Default::default() },
         object: None,
         linked: [0; 3],
     })]);

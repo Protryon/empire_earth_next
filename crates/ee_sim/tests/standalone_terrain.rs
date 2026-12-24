@@ -510,7 +510,7 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
 
     fn graphic(world: &mut World, media: i32) -> GraphicObjectHandle {
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = media;
+        row.fields.media_index = media;
         let mut table = world.shared.graphics.next_table();
         let handle = table.push(row).unwrap();
         world.install_graphics(table);

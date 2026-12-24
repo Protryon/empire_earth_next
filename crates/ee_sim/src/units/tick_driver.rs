@@ -77,7 +77,7 @@ pub enum WeatherManager {
 }
 
 fn resource_delay(data: &SimulationData) -> i32 {
-    data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default().mLongValue
+    data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default().long_value
 }
 
 fn weather_deadline(world: &crate::World, manager: Option<WeatherManager>) -> Option<u32> {

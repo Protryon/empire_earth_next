@@ -24,13 +24,13 @@ pub struct SoundRecord {
 
 impl SoundRecord {
     pub fn new(fields: EeDataSoundFields) -> Self {
-        Self { volume: AtomicU32::new(fields.mVolume.to_bits()), fields }
+        Self { volume: AtomicU32::new(fields.volume.to_bits()), fields }
     }
     pub fn set_volume(&self, volume: f32) {
         self.volume.store(volume.to_bits(), Ordering::Relaxed);
     }
     pub fn snapshot(&self) -> EeDataSoundFields {
-        EeDataSoundFields { mVolume: f32::from_bits(self.volume.load(Ordering::Relaxed)), ..self.fields }
+        EeDataSoundFields { volume: f32::from_bits(self.volume.load(Ordering::Relaxed)), ..self.fields }
     }
 }
 
@@ -315,7 +315,7 @@ impl Sounds {
             return None;
         }
         let (row, sample) = self.lookup(handle)?;
-        let looping = row.snapshot().mLooping;
+        let looping = row.snapshot().looping;
         let id = world.voices.start(sample, looping);
         world.request_audio(Audio::Play { handle, params, looping, voice: Some(id) });
         Some(id)
@@ -333,8 +333,8 @@ pub enum Playback {
 impl Playback {
     fn resolve(self, fields: EeDataSoundFields) -> ([f32; 3], bool) {
         match self {
-            Self::DefaultVolume => ([fields.mVolume, 0.0, 1.0], false),
-            Self::Spatial(params) => (params, fields.mLooping),
+            Self::DefaultVolume => ([fields.volume, 0.0, 1.0], false),
+            Self::Spatial(params) => (params, fields.looping),
             Self::Once(params) => (params, false),
         }
     }
@@ -353,7 +353,7 @@ impl Sounds {
         }
     }
     pub fn volume(&self, handle: SoundObjectHandle) -> f32 {
-        self.record(handle).map_or_else(|| EeDataSoundFields::default().mVolume, |r| r.snapshot().mVolume)
+        self.record(handle).map_or_else(|| EeDataSoundFields::default().volume, |r| r.snapshot().volume)
     }
 }
 
@@ -492,7 +492,7 @@ mod tests {
     }
 
     fn install(sounds: &Arc<Sounds>) -> Arc<SoundRecord> {
-        let row = Arc::new(SoundRecord::new(EeDataSoundFields { mLooping: true, ..Default::default() }));
+        let row = Arc::new(SoundRecord::new(EeDataSoundFields { looping: true, ..Default::default() }));
         sounds.replace([(sound(7), Arc::downgrade(&row), b"loop.wav".as_slice())].into_iter());
         row
     }

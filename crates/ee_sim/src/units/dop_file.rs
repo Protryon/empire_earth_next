@@ -226,7 +226,7 @@ pub(crate) mod game {
                 return Ok(());
             };
             let _ = ee_data::value_codecs::transform_write(&fields.mTransformation, &mut file);
-            let media = graphics.fields(fields.mModel.live()).map_or(0, |g| g.mMediaIndex);
+            let media = graphics.fields(fields.mModel.live()).map_or(0, |g| g.media_index);
             write_tail(&mut file, &fields, media)
         }
     }

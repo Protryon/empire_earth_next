@@ -538,8 +538,8 @@ fn fanaticism_costs_hit_points_but_leaves_one_and_cannot_stack() {
         let row = EEWorldConstant::kWorldFanaticism as usize;
         let mut data = SimulationData::default();
         data.world_entries.resize(row + 1, Default::default());
-        data.world_entries[row].mFloatValue = cost;
-        data.world_entries[row].mLongValue = 600;
+        data.world_entries[row].float_value = cost;
+        data.world_entries[row].long_value = 600;
         world.install_data(std::sync::Arc::new(data));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mHitPoints = 50;
@@ -733,8 +733,8 @@ fn reload_limits_come_from_the_acting_world() {
         let row = EEWorldConstant::kWorldReloadTimeRandomRange as usize;
         let mut data = SimulationData::default();
         data.world_entries.resize(row + 1, Default::default());
-        data.world_entries[row].mFloatValue = min;
-        data.world_entries[row].mFloatValue2 = max;
+        data.world_entries[row].float_value = min;
+        data.world_entries[row].float_value2 = max;
         let mut world = crate::World::new();
         world.install_data(std::sync::Arc::new(data));
         world

@@ -165,16 +165,16 @@ impl Gobj {
         self.row.models().map(|m| m.points.top).unwrap_or_default()
     }
     pub(crate) fn alpha_reference(&self) -> f32 {
-        self.fields().mAlphaReference
+        self.fields().alpha_reference
     }
     /// Animation `i`'s start, frame time, count and last frame
     pub fn frames(&self, i: usize) -> EeGfxFrames {
         let f = self.fields();
         EeGfxFrames {
-            start: f.mStartFrames[i] as u32,
-            time: f.mFrameTimes[i] as u32,
-            count: f.mFrameCounts[i] as u32,
-            last: f.mLastFrames[i] as u32,
+            start: f.start_frames[i] as u32,
+            time: f.frame_times[i] as u32,
+            count: f.frame_counts[i] as u32,
+            last: f.last_frames[i] as u32,
         }
     }
     /// `mTagPoints[part]` (the weapon mounts)
@@ -431,7 +431,7 @@ impl Ask<'_> {
     }
     /// `mGraphicEffect->mDuration`
     pub fn effect_duration(&self) -> u32 {
-        self.graphic_effect().fields().mDuration as u32
+        self.graphic_effect().fields().duration as u32
     }
     /// The tracer beam's target's id for a save (0xffffffff: none)
     pub fn tracer_target_id(&self, sim_world: &ee_sim::World) -> u32 {
@@ -587,7 +587,7 @@ impl Ask<'_> {
     }
     /// `mGraphicObject->mLoops[i]`
     pub fn loops(&self, i: u32) -> bool {
-        self.object().is_some_and(|g| g.fields().mLoops[i as usize])
+        self.object().is_some_and(|g| g.fields().loops[i as usize])
     }
     /// `mGraphicObject`'s animation 13 (the disease's and the virus's)
     pub fn animation13(&self) -> EeGfxAnimation {
@@ -674,7 +674,7 @@ impl Ask<'_> {
     pub fn spawn_at(&self, i: u32, frame: u32, sim_world: &ee_sim::World) -> Ge3DPoint {
         let ge = self.graphic_effect();
         let list = ge.object().and_then(|o| o.tag_points(0, TagKind::IMPACT)).expect("the hurricane's spawn points");
-        let size = ge.fields().mSize;
+        let size = ge.fields().size;
         let mut location = self.view_complex(|c| physical(&c).location, sim_world);
         tags::scale(&mut location, size);
         list.at(i as usize, frame, &location, None)
@@ -740,7 +740,7 @@ impl Ask<'_> {
     ) -> (EeGfxTracerEnds, Option<Ge3DPoint>) {
         let graphic = self.graphic_of(self.unit.handle, sim_world);
         let target = self.target();
-        let int1 = self.graphic_effect().fields().mIntParam1;
+        let int1 = self.graphic_effect().fields().int_param1;
         let weapon = weapon_tag_point as usize;
         let (unit_h, shooter, a, destination, impact_at) = self.unit.with_views(sim_world, |v| {
             let destination = (target.handle.is_some()).then(|| {
@@ -856,14 +856,14 @@ impl Ask<'_> {
             return facts;
         };
         let ge = self.graphic_effect().fields();
-        if ge.mFlag1 {
+        if ge.flag1 {
             let graphic = self.graphic_of(self.unit.handle, sim_world);
             let mut t = p.location;
-            let list = graphic.as_ref().and_then(|g| g.tag_points(a, TagKind(ge.mTagPointKind)));
+            let list = graphic.as_ref().and_then(|g| g.tag_points(a, TagKind(ge.tag_point_kind)));
             let tag = tag_point_idx as usize;
             let location;
             match list {
-                Some(list) if TagKind(ge.mTagPointKind) != TagKind::UNPOINTED => {
+                Some(list) if TagKind(ge.tag_point_kind) != TagKind::UNPOINTED => {
                     tags::scale(&mut t, p.scale);
                     if let Some(index) = graphic.as_ref().and_then(|g| g.turret_part(&list, tag)) {
                         let mut part = identity();

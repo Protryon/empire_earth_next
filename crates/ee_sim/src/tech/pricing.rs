@@ -62,11 +62,11 @@ impl CostSource {
                 return variant.expect("active world game variant");
             }
             variant.unwrap_or(ee_data::tables::EeDataGameVariantFields {
-                mEpochCostFactor: 1.0,
-                mFirstEpochCostFactor: 1.0,
-                mSecondEpochCostFactor: 1.0,
-                mCostSetFactor: 1.0,
-                mCostSet: -1,
+                epoch_cost_factor: 1.0,
+                first_epoch_cost_factor: 1.0,
+                second_epoch_cost_factor: 1.0,
+                cost_set_factor: 1.0,
+                cost_set: -1,
                 ..Default::default()
             })
         });
@@ -75,9 +75,9 @@ impl CostSource {
             let variant = variant.as_ref().expect("variant for product or epoch");
             EpochFactors {
                 advanced,
-                later: variant.mEpochCostFactor,
-                second: variant.mSecondEpochCostFactor,
-                first: variant.mFirstEpochCostFactor,
+                later: variant.epoch_cost_factor,
+                second: variant.second_epoch_cost_factor,
+                first: variant.first_epoch_cost_factor,
             }
         });
         if let Some(product) = self.product {
@@ -93,15 +93,15 @@ impl CostSource {
                 input.wonder_epoch_scaled = true;
                 input.epochs_since = self.current_epoch - epoch;
                 // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
-                input.epoch_cost_factor = world.data.entry(W::kWorldUnitEpochCostFactor as u32).mFloatValue;
+                input.epoch_cost_factor = world.data.entry(W::kWorldUnitEpochCostFactor as u32).float_value;
             }
             let variant = variant.as_ref().expect("variant for product or epoch");
             // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
-            input.in_cost_set = usize::try_from(variant.mCostSet)
+            input.in_cost_set = usize::try_from(variant.cost_set)
                 .ok()
                 .is_some_and(|set| crate::app::unit_sets::contains_in(world, set, product as u32));
             if input.in_cost_set {
-                input.cost_set_factor = variant.mCostSetFactor;
+                input.cost_set_factor = variant.cost_set_factor;
             }
             input.has_upgrade = stats.is_some();
             if stats.is_some() {
@@ -128,7 +128,7 @@ impl CostSource {
                 } else {
                     W::kWorldJitManufacturingCostFactor
                 };
-                input.jit_factor = world.data.entry(row as u32).mFloatValue;
+                input.jit_factor = world.data.entry(row as u32).float_value;
             }
         }
         PreparedCost {
@@ -269,8 +269,8 @@ mod tests {
         let normal = W::kWorldJitManufacturingCostFactor as usize;
         let deathmatch = W::kWorldJitManufacturingCostFactorDeathmatch as usize;
         data.world_entries.resize(normal.max(deathmatch) + 1, Default::default());
-        data.world_entries[normal].mFloatValue = 1.25;
-        data.world_entries[deathmatch].mFloatValue = 1.5;
+        data.world_entries[normal].float_value = 1.25;
+        data.world_entries[deathmatch].float_value = 1.5;
         world.install_data(data.into());
         let mut producer = crate::world::UnitClass::new();
         producer.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase as u32;
@@ -320,15 +320,15 @@ mod tests {
         let fallback = source().prepare(&world);
         let mut data = ee_data::tables::SimulationData::default();
         data.variants.push(ee_data::tables::EeDataGameVariantFields {
-            mEpochCostFactor: 2.0,
-            mFirstEpochCostFactor: 0.25,
-            mSecondEpochCostFactor: 0.75,
+            epoch_cost_factor: 2.0,
+            first_epoch_cost_factor: 0.25,
+            second_epoch_cost_factor: 0.75,
             ..Default::default()
         });
         data.variants.push(ee_data::tables::EeDataGameVariantFields {
-            mEpochCostFactor: 4.0,
-            mFirstEpochCostFactor: 0.5,
-            mSecondEpochCostFactor: 1.25,
+            epoch_cost_factor: 4.0,
+            first_epoch_cost_factor: 0.5,
+            second_epoch_cost_factor: 1.25,
             ..Default::default()
         });
         world.install_data(std::sync::Arc::new(data));

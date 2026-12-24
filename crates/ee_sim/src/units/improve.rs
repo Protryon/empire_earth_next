@@ -462,7 +462,7 @@ pub fn ee_units_improve_change_level_records(
     improvement: i32,
     delta: i32,
 ) {
-    let factors = table.map(|t| t.mFactors.map(|f| f.mOffset));
+    let factors = table.map(|t| t.factors.map(|f| f.offset));
     change_level_records(class, factors.as_ref(), upgrade, own, projectile, levels, total_cost, improvement, delta);
 }
 
@@ -475,7 +475,7 @@ pub fn ee_units_improve_gain_records(
     level: i32,
     improvement: i32,
 ) -> i32 {
-    let factors = table.map(|t| t.mFactors.map(|f| f.mOffset));
+    let factors = table.map(|t| t.factors.map(|f| f.offset));
     let c = improve_class(class, factors.as_ref());
     let s = improve_stats(upgrade, class);
     gain(&c, &s, levels, level, improvement)

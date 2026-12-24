@@ -43,7 +43,7 @@ pub(super) fn conversion_cost_and_trace(
 pub(super) fn conversion_cost_in(t: &crate::units::unit_queries::Target<'_>) -> (i32, FormulaTrace) {
     use ee_data::world_constants::EEWorldConstant as W;
     let input = crate::combat::EeCombatConversionCostIn {
-        cost: t.world.data.entry(W::kWorldConversionFaithCost as u32).mLongValue,
+        cost: t.world.data.entry(W::kWorldConversionFaithCost as u32).long_value,
         power: t.stats().map_or(0, |s| s.mPower),
     };
     let trace = FormulaTrace::for_session(&t.world.shared);

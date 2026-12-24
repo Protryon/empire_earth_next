@@ -386,9 +386,9 @@ impl ProjectileClock {
         Self::Beam(BeamClock::new(
             beam,
             &TracerTick {
-                duration: fields.mDuration,
-                hit_age: fields.mParam5,
-                impact_age: fields.mParam7,
+                duration: fields.duration,
+                hit_age: fields.param5,
+                impact_age: fields.param7,
                 has_impact,
                 ..Default::default()
             },

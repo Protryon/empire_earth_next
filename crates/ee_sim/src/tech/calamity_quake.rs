@@ -24,9 +24,9 @@ pub(super) fn start(
 fn damage_factor(world: &crate::World) -> f32 {
     let variant = crate::world::view::game_variant(world);
     if crate::world::WorldView::from_world(world).is_some() {
-        return variant.expect("active world game variant").mEarthquakeDamageFactor;
+        return variant.expect("active world game variant").earthquake_damage_factor;
     }
-    variant.map_or(1., |v| v.mEarthquakeDamageFactor)
+    variant.map_or(1., |v| v.earthquake_damage_factor)
 }
 
 struct Wave {
@@ -165,7 +165,7 @@ mod tests {
         let mut world = crate::World::new();
         assert_eq!(damage_factor(&world), 1.);
         let mut data = SimulationData::default();
-        data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 1.5, ..Default::default() });
+        data.variants.push(EeDataGameVariantFields { earthquake_damage_factor: 1.5, ..Default::default() });
         world.install_data(std::sync::Arc::new(data));
         let class = quake();
         let mut fields = EeCalamityFields {
@@ -203,7 +203,7 @@ mod tests {
         fx::cracks(&mut step, sim_world);
         owner.update(|world| {
             let mut data = SimulationData::default();
-            data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 3., ..Default::default() });
+            data.variants.push(EeDataGameVariantFields { earthquake_damage_factor: 3., ..Default::default() });
             world.install_data(std::sync::Arc::new(data));
             assert!(matches!(pulse.advance(world, &mut step), PulseResult::Damage { continent: 0, amount: 20 }));
             assert_eq!(step.fields.mIntPlaceHolder1, 1);

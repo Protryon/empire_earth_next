@@ -104,12 +104,12 @@ impl UnitClass {
         self.name_text = String::from_utf8_lossy(&self.name).into_owned();
     }
 
-    /// Sets `mAIScriptName` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
+    /// Sets `ai_script_name` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_ai_script_name_bytes(&mut self, raw: &[u8]) {
         self.ai_script_name_text = String::from_utf8_lossy(until_nul(raw)).into_owned();
     }
 
-    /// Length of `mAIScriptName`.
+    /// Length of `ai_script_name`.
     pub fn ai_script_name_len(&self) -> usize {
         self.ai_script_name_text.len()
     }

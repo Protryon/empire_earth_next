@@ -233,7 +233,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
                 let mut row = 0u32;
                 while row < count && rows < 2 {
                     let g = token.session.graphic_effects.id(row);
-                    if g.is_none() || EffectKind(token.graphic(g).fields().mKind) != case.source() {
+                    if g.is_none() || EffectKind(token.graphic(g).fields().kind) != case.source() {
                         row += 1;
                         continue;
                     }

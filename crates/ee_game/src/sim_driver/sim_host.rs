@@ -530,7 +530,7 @@ fn combat_capture_sweep(
         tick_ms: clock.mTickTimeMs as i32,
         tick_seconds: clock.mTickSeconds,
         regeneration_interval: crate::gamecpp::database::data().rules.combat.regeneration_interval,
-        conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
+        conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).long_value,
     };
     super::combat_sweep::ee_sim_driver_combat_sweep(owner, &sweep, view, sim_world);
 }
@@ -829,7 +829,7 @@ pub fn sight_capture_sweep(
     if !recording.active() || crate::gamecpp::map::map_in(sim_world).is_none() {
         return;
     }
-    let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;
+    let radius = world(WORLD_WONDER_SIGHT_RADIUS).float_value;
     let map_size = (crate::gamecpp::records::world_map_rts(sim_world).mSize as i64) as i32;
     let size = map_size as f32;
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
@@ -888,11 +888,11 @@ pub(super) fn capture_five_minutes(
     let rates = [
         1.0f32,
         1.0,
-        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue,
-        world(WORLD_TRADE_RATE_FOOD_WOOD).mFloatValue2,
-        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).float_value,
+        world(WORLD_TRADE_RATE_FOOD_WOOD).float_value2,
+        world(WORLD_TRADE_RATE_STONE_IRON).float_value,
         1.0,
-        world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
+        world(WORLD_TRADE_RATE_STONE_IRON).float_value2,
     ];
     crate::sim_world::check_capture(&shared.recording, sweep.capture(owner, &rates, sim_world));
 }

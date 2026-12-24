@@ -15,7 +15,7 @@ pub const MODEL: GraphicKind = GraphicKind(0x39);
 pub struct Particle {
     /// `mVelocity` (saved)
     pub velocity: Ge3DPoint,
-    /// the renderer's moved position (2D `mDrawPosition`, 3D `mPosition`)
+    /// the renderer's moved position (2D `mDrawPosition`, 3D `position`)
     pub draw_position: Ge3DPoint,
     /// 0..1 (2D `mDrawAge`, 3D `mLifeFraction`)
     pub draw_age: f32,
@@ -36,7 +36,7 @@ pub struct Particle {
 }
 
 /// What a particle's set-up reads from its graphic effect: `mIntParam1` (0: random turn), `GetParam2()`,
-/// `GetParam3()` and (the 3D particle's other spelling of the same values) `mParam2`, `mParam3`.
+/// `GetParam3()` and (the 3D particle's other spelling of the same values) `param2`, `param3`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleSetUp {
     pub int_param1: i32,
@@ -52,9 +52,9 @@ pub struct ParticleTick {
     pub game_over: bool,
     /// `gWorld.mWindDirection`
     pub wind: Ge3DPoint,
-    /// the effect's position (2D: `mPosition`; 3D: the transformation's)
+    /// the effect's position (2D: `position`; 3D: the transformation's)
     pub position: Ge3DPoint,
-    /// the graphic effect's `mDuration`, `mParam4`, `mParam8`, `GetParam9()`, `GetParam10()`, `mParam11`, `mFlag2`
+    /// the graphic effect's `mDuration`, `param4`, `param8`, `GetParam9()`, `GetParam10()`, `param11`, `flag2`
     pub duration: u32,
     pub param4: f32,
     pub param8: f32,
@@ -65,7 +65,7 @@ pub struct ParticleTick {
 }
 
 /// What a particle or emitter move reads: the wind and the graphic effect's `GetParam4()`, `GetParam8()`, `GetParam9()`,
-/// `GetParam10()`, `mParam11`, `mFlag2`.
+/// `GetParam10()`, `param11`, `flag2`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleMotion {
     pub wind: Ge3DPoint,

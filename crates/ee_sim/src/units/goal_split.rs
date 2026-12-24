@@ -50,7 +50,7 @@ impl GatherTime {
             .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
             .unwrap_or_default();
         let work_factor = (kind != RESOURCE_STONE)
-            .then(|| crate::world::view::game_variant(world).unwrap_or_default().mWorkTimeFactor);
+            .then(|| crate::world::view::game_variant(world).unwrap_or_default().work_time_factor);
         Self { ticks, work_factor }
     }
 

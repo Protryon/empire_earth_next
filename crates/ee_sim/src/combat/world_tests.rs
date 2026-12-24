@@ -767,7 +767,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     let mut geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&source, &shared));
     geometry.weapon_counts[3] = None;
     let mut row = GraphicDefinition::default();
-    row.fields.mMediaIndex = 1;
+    row.fields.media_index = 1;
     let mut table = GraphicTable::default();
     let handle = table.push_with_geometry(row, geometry);
     world.install_graphics(table);

@@ -174,10 +174,10 @@ impl Improvement {
         limit: i32,
     ) -> Self {
         self.points_max = limit;
-        self.max_level = table.map_or(0, |t| t.mMaxLevel);
-        if let Some(f) = table.and_then(|t| t.mFactors.get(index)) {
-            self.step = if index == 12 { 0. } else { f.mOffset };
-            self.factor = f.mScale;
+        self.max_level = table.map_or(0, |t| t.max_level);
+        if let Some(f) = table.and_then(|t| t.factors.get(index)) {
+            self.step = if index == 12 { 0. } else { f.offset };
+            self.factor = f.scale;
         }
         self
     }

@@ -295,7 +295,7 @@ pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize
     if needed == 0 {
         return Vec::new();
     }
-    let limit = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32).mLongValue;
+    let limit = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32).long_value;
     teams_ffi::snapshot_with_wonders(world, needed)
         .standings
         .into_iter()

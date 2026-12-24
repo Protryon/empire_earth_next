@@ -1006,9 +1006,9 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     for store in [&live, &restored] {
         store.update(|world| {
             let rules = ee_data::tables::EeDataGameVariantFields {
-                mEpochCostFactor: 1.,
-                mFirstEpochCostFactor: 1.,
-                mSecondEpochCostFactor: 1.,
+                epoch_cost_factor: 1.,
+                first_epoch_cost_factor: 1.,
+                second_epoch_cost_factor: 1.,
                 ..Default::default()
             };
             world.install_data(ee_data::tables::SimulationData { variants: vec![rules], ..Default::default() }.into());
@@ -2376,7 +2376,7 @@ fn installed_delete_refunds_only_a_paid_foundation() {
             let factor = kWorldDeleteRefundFactor as usize;
             let mut data = ee_data::tables::SimulationData::default();
             data.world_entries.resize(factor + 1, Default::default());
-            data.world_entries[factor].mFloatValue = 1.;
+            data.world_entries[factor].float_value = 1.;
             world.install_data(data.into());
             let stats = world.player_by_handle(player).unwrap().objects.upgrades[32];
             let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
@@ -3129,7 +3129,7 @@ fn install_test_graphics<const N: usize>(world: &mut World, names: [&[u8]; N]) {
     let mut table = GraphicTable::default();
     for (index, name) in names.into_iter().enumerate() {
         let mut graphic = GraphicDefinition::default();
-        graphic.fields.mMediaIndex = index as i32 + 1;
+        graphic.fields.media_index = index as i32 + 1;
         let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
         models.add_model(row_models(name, parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
         models.add_row(index, name, parts, &graphic.fields);
@@ -3216,9 +3216,9 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             data.rules.game_options.difficulties[0].ai_cheats = 0;
             data.rules.game_options.difficulties[1].ai_cheats = 4;
             data.variants.push(EeDataGameVariantFields {
-                mFirstEpochCostFactor: 1.,
-                mEpochCostFactor: 1.,
-                mSecondEpochCostFactor: 1.,
+                first_epoch_cost_factor: 1.,
+                epoch_cost_factor: 1.,
+                second_epoch_cost_factor: 1.,
                 ..Default::default()
             });
             world.install_data(data.into());
@@ -3322,13 +3322,13 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     for store in [&live, &restored] {
         store.update(|world| {
             let mut data = SimulationData::default();
-            data.variants.push(EeDataGameVariantFields { mFirstEpochCostFactor: 1., ..Default::default() });
+            data.variants.push(EeDataGameVariantFields { first_epoch_cost_factor: 1., ..Default::default() });
             let limit = kWorldUnitImprovementPointsMax as usize;
             data.world_entries.resize(limit + 1, Default::default());
-            data.world_entries[limit].mLongValue = 10;
+            data.world_entries[limit].long_value = 10;
             let mut row = upgrade_default();
-            row.mMaxLevel = 3;
-            row.mFactors[9].mOffset = 0.1;
+            row.max_level = 3;
+            row.factors[9].offset = 0.1;
             data.upgrades.push(Some((1, row)));
             world.install_data(data.into());
 
@@ -3428,7 +3428,7 @@ fn a_kept_technology_list_equals_one_read_anew() {
     let (store, player) = session_with_module(Some(&mut header), Some(SCRIPT.into()), false);
     let node = store.update(|world| {
         let mut data = SimulationData::default();
-        data.variants.push(EeDataGameVariantFields { mFirstEpochCostFactor: 1., ..Default::default() });
+        data.variants.push(EeDataGameVariantFields { first_epoch_cost_factor: 1., ..Default::default() });
         world.install_data(data.into());
         let tech = world.tech_mut();
         let tree = tech.new_tree();

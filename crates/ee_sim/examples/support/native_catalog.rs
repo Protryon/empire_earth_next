@@ -53,10 +53,10 @@ impl Catalog {
         } else {
             let entry = self.data.world_entry(price.world_row as u32).unwrap();
             match price.world_value {
-                0 => entry.mFloatValue as i32,
-                1 => entry.mFloatValue2 as i32,
-                2 => entry.mLongValue,
-                _ => entry.mLongValue2 as i32,
+                0 => entry.float_value as i32,
+                1 => entry.float_value2 as i32,
+                2 => entry.long_value,
+                _ => entry.long_value2 as i32,
             }
         };
         assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), Ok(()));
@@ -72,7 +72,7 @@ impl Catalog {
             assert_eq!(citizen.ai_script_name_str(), "Citizen");
             assert!(citizen.links.mBehavior.is_some());
             let model = world.graphics().fields(citizen.links.mModel).unwrap();
-            assert!(model.mFrameCounts.iter().any(|&frames| frames > 1));
+            assert!(model.frame_counts.iter().any(|&frames| frames > 1));
             assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.mIsHuman);
             assert!(script::class_action(&world, citizen, script::action_id(b"Idle")).is_some());
             assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);

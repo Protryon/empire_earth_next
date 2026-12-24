@@ -903,7 +903,7 @@ pub fn save_particle<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> 
 
 // ---- the battlefield decals (EEE2DBattlefieldAmbient, kind 0x32)
 
-/// What a decal's constructor reads from its graphic effect: `GetStartSize()`, `GetSize()`, `mIntParam1`, `mFlag1`.
+/// What a decal's constructor reads from its graphic effect: `GetStartSize()`, `GetSize()`, `mIntParam1`, `flag1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxAmbientNew {
     pub start_size: f32,

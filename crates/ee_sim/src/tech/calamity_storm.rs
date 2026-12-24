@@ -182,7 +182,7 @@ pub(super) fn lightning(
     [storm, unit]: [UnitHandle; 2],
     graphic_effect: Option<GraphicEffectId>,
 ) -> EffectRequest<'static> {
-    let kind = world.shared.graphic_effects.read(graphic_effect, |row| row.fields.mKind);
+    let kind = world.shared.graphic_effects.read(graphic_effect, |row| row.fields.kind);
     let place = if kind == Some(0x8) {
         attached(unit)
     } else {
@@ -256,7 +256,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { kind, ..Default::default() }, None),
             )
         };
         assert_eq!(

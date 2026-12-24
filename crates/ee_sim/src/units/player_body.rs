@@ -510,8 +510,8 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
     let tree = CreateTechTree(player).apply_in(world);
     assert!(world.tech_mut().begin_copy(tree).is_none(), "a fresh tree has no nodes to release");
     super::atc::initialize_player(world, player);
-    let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
-    let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
+    let starting = world.data.entry(WORLD_STARTING_CITIZENS).long_value;
+    let limit = world.data.entry(WORLD_GATHERERS_MAX).long_value;
     let pl = world.player_by_handle_mut(player)?;
     super::player::reset_fields(&mut pl.fields, starting, limit);
     pl.objects.mHealedUnitSet = None;
@@ -2041,7 +2041,7 @@ pub mod game {
             if set.is_none() {
                 return;
             }
-            let timer = self.on.then(|| world.data.entry(WORLD_CAMOUFLAGE_TIMING).mLongValue as u32);
+            let timer = self.on.then(|| world.data.entry(WORLD_CAMOUFLAGE_TIMING).long_value as u32);
             // Only flags and timers change. Neither the owner list nor the
             // part links can be changed by a callback during this walk.
             let mut previous = None;

@@ -322,8 +322,8 @@ mod tests {
     fn catalog() -> NativeCatalog {
         let mut table = 1u32.to_le_bytes().to_vec();
         let mut row = [0; EE_DATA_OBJECT_RECORD];
-        row[offset_of!(DbUnitClass, mIsEnabled)] = 1;
-        row[offset_of!(DbUnitClass, mUnitType)] = 5;
+        row[offset_of!(DbUnitClass, is_enabled)] = 1;
+        row[offset_of!(DbUnitClass, unit_type)] = 5;
         table.extend(row);
         assert!(NativeCatalog::decode(&table[..table.len() - 1]).is_err());
         NativeCatalog::decode(&table).unwrap()

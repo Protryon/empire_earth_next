@@ -241,7 +241,7 @@ pub(crate) fn sbt_node_name_id(node: TechNodeId, sim_world: &ee_sim::World) -> i
 }
 /// The place on the panel of the node's button (0 without one).
 pub(crate) fn mg_node_position(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    button_fields(ButtonHandle::opt_raw(tt::nf(node, sim_world).mButton)).map_or(0, |button| button.mPosition as i64)
+    button_fields(ButtonHandle::opt_raw(tt::nf(node, sim_world).mButton)).map_or(0, |button| button.position as i64)
 }
 /// The command number of the node's button (0 without one).
 pub(crate) fn mg_node_command(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
@@ -321,7 +321,7 @@ pub(crate) use crate::gamecpp::db_media::button_fields;
 use ee_sim::units::obj_fields::GhostKey;
 
 pub(crate) fn mg_object_id(object: usize) -> i64 {
-    button_fields(object).map_or(0, |r| r.mID as i64)
+    button_fields(object).map_or(0, |r| r.id as i64)
 }
 
 /// `(int64_t)mDuration` (an `unsigned long`).
@@ -535,16 +535,16 @@ fn up_factor(
         |world, record| {
             let class = world.class(record.unit.mUnitClass?)?;
             let improvements = class.links.mImprovements?.fields(world.data())?;
-            improvements.mFactors.get(attribute).copied()
+            improvements.factors.get(attribute).copied()
         },
         sim_world,
     )
 }
 pub(crate) fn improvement_step(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
-    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.mOffset)
+    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.offset)
 }
 pub(crate) fn improvement_cost_factor(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
-    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.mScale)
+    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.scale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {

@@ -83,7 +83,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     model.sub_models[0].name = b"turret_base".to_vec();
     let layout = TurretLayout::from_model(&ModelInfo::from_cem(&model, &shared));
     let mut row = GraphicDefinition::default();
-    row.fields.mMediaIndex = 7;
+    row.fields.media_index = 7;
     let mut table = GraphicTable::default();
     let handle = table.push_with_layout(row, layout);
     world.install_graphics(table);
@@ -278,16 +278,16 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     u.complex.mAngularVelocity.yaw = -2.0;
     u.physical_model.frame = 7;
     let mut g = ee_data::tables::graphic_object_default();
-    g.mIsSpeedScaled[8] = true;
-    g.mLoops[8] = true;
-    g.mSharesFrames[8] = true;
-    g.mHoldTimes[8] = 150;
-    g.mStartFrames[8] = 6;
-    g.mLastFrames[8] = 11;
-    g.mFrameCounts[8] = 6;
-    g.mFrameTimes[8] = 50;
-    g.mSound1Frames[8] = 8;
-    g.mSound2Frames[8] = 10;
+    g.is_speed_scaled[8] = true;
+    g.loops[8] = true;
+    g.shares_frames[8] = true;
+    g.hold_times[8] = 150;
+    g.start_frames[8] = 6;
+    g.last_frames[8] = 11;
+    g.frame_counts[8] = 6;
+    g.frame_times[8] = 50;
+    g.sound1_frames[8] = 8;
+    g.sound2_frames[8] = 10;
     for paused in [false, true] {
         u.complex.mIsAnimationPaused = paused;
         let snapshot = AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100));

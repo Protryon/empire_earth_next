@@ -238,7 +238,7 @@ fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass
                     continue;
                 };
                 let Some(upgrade) = world.upgrade(slot.upgrade) else { continue };
-                let count = table.mMaxLevel.wrapping_sub(upgrade.levels()[index as usize]).wrapping_add(1);
+                let count = table.max_level.wrapping_sub(upgrade.levels()[index as usize]).wrapping_add(1);
                 if count != 0 {
                     return Some(Pending::Upgrade { player, slot, index, count });
                 }

@@ -1323,7 +1323,7 @@ impl GameSpeed {
     pub fn range(data: &ee_data::tables::SimulationData) -> [f32; 2] {
         let range = data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32);
         let fastest = data.rules.game_options.speeds.last();
-        [range.mFloatValue, fastest.map_or(range.mFloatValue2, |speed| data.rule_float(&speed.factor))]
+        [range.float_value, fastest.map_or(range.float_value2, |speed| data.rule_float(&speed.factor))]
     }
 
     /// Whether the speed keys can send this speed. They step from the `current` one, which a scenario may have set
@@ -1850,7 +1850,7 @@ impl Simulation for View<'_> {
         let player = self.owner(unit)?;
         let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.mUnitClass?)?;
         let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, Some(player))?;
-        Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue })
+        Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).float_value })
     }
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle> {
         accepted::linked_unit(self.0, id)
@@ -2641,7 +2641,7 @@ mod tests {
             let mut data = ee_data::tables::SimulationData::default();
             let rate = ee_data::world_constants::EEWorldConstant::kWorldTradeRateFoodWood as usize;
             data.world_entries.resize(rate + 1, Default::default());
-            data.world_entries[rate].mFloatValue = 1.0;
+            data.world_entries[rate].float_value = 1.0;
             world.install_data(std::sync::Arc::new(data));
             let mut player = Box::new(crate::world::Player::new());
             player.rts.mSlot = 3;
@@ -2659,7 +2659,7 @@ mod tests {
         let mut data = ee_data::tables::SimulationData::default();
         let row = ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as usize;
         data.world_entries.resize(row + 1, Default::default());
-        (data.world_entries[row].mFloatValue, data.world_entries[row].mFloatValue2) = (0.5, 2.5);
+        (data.world_entries[row].float_value, data.world_entries[row].float_value2) = (0.5, 2.5);
         // The rules' last speed goes before the table's end.
         let rules = &mut data.rules.game_options.speeds;
         rules.truncate(1);

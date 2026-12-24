@@ -71,10 +71,10 @@ mod upgrade_level_tests {
         let rows = {
             let mut source = [[0; EE_DATA_OBJECT_RECORD]; 2];
             for (i, row) in source.iter_mut().enumerate() {
-                row[offset_of!(DbUnitClass, mIsEnabled)] = 1;
-                let kind = offset_of!(DbUnitClass, mUnitType);
+                row[offset_of!(DbUnitClass, is_enabled)] = 1;
+                let kind = offset_of!(DbUnitClass, unit_type);
                 row[kind..kind + 4].copy_from_slice(&(i as i32).to_le_bytes());
-                let name = offset_of!(DbUnitClass, mAIScriptName);
+                let name = offset_of!(DbUnitClass, ai_script_name);
                 row[name..name + 5].copy_from_slice(b"scout");
             }
             ClassRows::decode(&source)

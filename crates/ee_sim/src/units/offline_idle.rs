@@ -73,13 +73,13 @@ impl Behavior {
         use crate::world::unit_fields::{behavior_fields, behavior_id_from_index};
         let fields =
             behavior_fields(world, behavior_id_from_index(world, id.index())).ok_or("missing unit behavior")?;
-        let flags = u8::from(fields.mCanMoveFreely)
-            | u8::from(fields.mMeleeCanMoveFreely) << 1
-            | u8::from(fields.mRangedCanMoveFreely) << 2
-            | u8::from(fields.mCanPursuePastInitialContactLOS) << 3
-            | u8::from(fields.mCanTargetEnemies) << 4
-            | u8::from(fields.mReturnsToInitialContactLocation) << 5
-            | u8::from(fields.mCanFlee) << 6;
+        let flags = u8::from(fields.can_move_freely)
+            | u8::from(fields.melee_can_move_freely) << 1
+            | u8::from(fields.ranged_can_move_freely) << 2
+            | u8::from(fields.can_pursue_past_initial_contact_los) << 3
+            | u8::from(fields.can_target_enemies) << 4
+            | u8::from(fields.returns_to_initial_contact_location) << 5
+            | u8::from(fields.can_flee) << 6;
         Ok(Self { id, flags })
     }
 }

@@ -265,7 +265,7 @@ fn volcano_build(
     mesh: &mut EeGfxVolcanoMesh,
     world: &ee_sim::World,
 ) -> OpResult {
-    let height_scale = token.graphic(ask.head().graphic_effect).fields().mSize;
+    let height_scale = token.graphic(ask.head().graphic_effect).fields().size;
     let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
@@ -363,7 +363,7 @@ fn storm_sample(id: u32) -> Option<Option<SoundNode>> {
     let fields = row.fields();
     let node = ee_audio::sound::managerobj::current()
         .zip(sample)
-        .and_then(|(sm, sample)| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
+        .and_then(|(sm, sample)| sm.play_node(sample, fields.volume, 0.0, 1.0, fields.looping));
     Some(node.map(held_by_effect))
 }
 
@@ -494,7 +494,7 @@ pub(super) fn damaged_tick(
 ) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick {
         has_linked2: token.graphic(geff).linked(1).is_some(),
-        param2: token.graphic(geff).fields().mParam2,
+        param2: token.graphic(geff).fields().param2,
         ..Default::default()
     };
     if let (Some(id), false) = (unit, finished) {
@@ -529,7 +529,7 @@ pub(super) fn damaged_tick(
         )
         .expect("live damaged unit");
         let kind =
-            ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
+            ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().tag_point_kind);
         tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(token.session.graphics.active(), model)
             .and_then(|g| g.tag_points(animation as usize, kind))
             .map_or(1, |list| list.len() as u32);
@@ -890,7 +890,7 @@ mod tests {
         owner.update(|world| {
             let mut table = GraphicTable::default();
             let mut row = GraphicDefinition::default();
-            row.fields.mMediaIndex = 1;
+            row.fields.media_index = 1;
             let media = GraphicMedia::new(std::sync::Arc::new(NoFiles));
             let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
             world.install_graphics(table);
@@ -909,7 +909,7 @@ mod tests {
             );
             let slot = super::super::persistent::new_effect_manager(cell, &session);
             world.world_record.mEffectManager = slot as _;
-            let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
+            let fields = EeDataGraphicEffectFields { kind, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
             let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };

@@ -37,7 +37,7 @@ pub struct SmokeTick {
     /// the unit's hit points and its stats' maximum (the damage smoke)
     pub hit_points: i32,
     pub max_hit_points: i32,
-    /// the graphic effect's `mDuration`, `mTime1`, `mTime2`, `GetParam1()`, `GetParam2()`
+    /// the graphic effect's `mDuration`, `time1`, `time2`, `GetParam1()`, `GetParam2()`
     pub duration: u32,
     pub time1: u32,
     pub time2: i32,
@@ -49,7 +49,7 @@ pub struct SmokeTick {
     pub tag_point_count: u32,
 }
 
-/// The destruction smoke's set-up reads: the graphic effect's `mParam2` (the speed), `GetParam1()` and
+/// The destruction smoke's set-up reads: the graphic effect's `param2` (the speed), `GetParam1()` and
 /// `mIntParam1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SmokeSetUp {

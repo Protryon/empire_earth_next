@@ -39,7 +39,7 @@ pub struct EeGfxEffectShot {
     pub draw_scale: f32,
     pub glow_scale: f32,
     pub draw_glow_scale: f32,
-    /// `mPosition`: 0..1 along the path (saved; the ball goes on to 1.5) and the draw's copy
+    /// `position`: 0..1 along the path (saved; the ball goes on to 1.5) and the draw's copy
     pub position: f32,
     pub draw_position: f32,
     /// `mSpeed`: path per millisecond (saved)

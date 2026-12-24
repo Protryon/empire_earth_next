@@ -613,14 +613,14 @@ fn herd_triggers_require_membership_and_a_capable_parent() {
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupFlee, sim_world), 0);
     m.herd = Some(ee_data::tables::EeDataAnimalFields {
-        mHasGroupFlee: true,
-        mHasParentalVengeance: true,
+        has_group_flee: true,
+        has_parental_vengeance: true,
         ..Default::default()
     });
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupFlee, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupAttack, sim_world), 0);
     m.classes.get_mut(&CLASS).unwrap().mAttack = 0;
-    m.herd.as_mut().unwrap().mHasGroupAttack = true;
+    m.herd.as_mut().unwrap().has_group_attack = true;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupAttack, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasParentalVengance, sim_world), 0);
     m.classes.get_mut(&CLASS).unwrap().mAttack = 1;
@@ -719,7 +719,7 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     m.units.get_mut(&UNIT).unwrap().class.mAmmoType = 4;
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     m.set(Trace::ConditionTarget, UNIT, 0, 0, attacker as i64);
-    m.behavior.mCanTargetEnemies = true;
+    m.behavior.can_target_enemies = true;
     m.set(Trace::CanBeAttacked, 0, enemy_class.raw_u64(), 0, 1);
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.setf(Trace::ResponseRange, UNIT, 0, 0, 100.0);
@@ -801,8 +801,8 @@ fn a_guard_closes_on_the_unit_that_hit_it() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     let attacker = m.unit(0x200, CLASS);
-    m.behavior.mCanTargetEnemies = true;
-    m.behavior.mReturnsToInitialContactLocation = true;
+    m.behavior.can_target_enemies = true;
+    m.behavior.returns_to_initial_contact_location = true;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerCanIMoveFreely, sim_world), 0);
     assert_eq!(m.reads, 1, "the idle guard reads orders and behavior together");
     m.reads = 0;
@@ -1094,10 +1094,10 @@ fn behavior_answers_are_independent() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     for mask in 0..16 {
-        m.behavior.mCanTargetEnemies = mask & 1 != 0;
-        m.behavior.mCanFlee = mask & 2 != 0;
-        m.behavior.mCanPursuePastInitialContactLOS = mask & 4 != 0;
-        m.behavior.mReturnsToInitialContactLocation = mask & 8 != 0;
+        m.behavior.can_target_enemies = mask & 1 != 0;
+        m.behavior.can_flee = mask & 2 != 0;
+        m.behavior.can_pursue_past_initial_contact_los = mask & 4 != 0;
+        m.behavior.returns_to_initial_contact_location = mask & 8 != 0;
         for (bit, event) in [
             (1, EEUnitTriggerID::kTriggerCanITargetEnemies),
             (2, EEUnitTriggerID::kTriggerCanFlee),

@@ -38,7 +38,7 @@ pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: EffectKind = EffectKind(0x25);
 pub const EE_GFX_EFFECT_KIND_DISEASE: EffectKind = EffectKind(0x23);
 pub const EE_GFX_EFFECT_KIND_VIRUS: EffectKind = EffectKind(0x42);
 
-/// The graphic object's animation 13 (`mStartFrames[13]`, `mFrameTimes[13]` in ms, `mFrameCounts[13]`).
+/// The graphic object's animation 13 (`start_frames[13]`, `frame_times[13]` in ms, `frame_counts[13]`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxAnimation {
     pub start: u32,

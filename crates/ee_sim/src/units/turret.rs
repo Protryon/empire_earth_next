@@ -21,7 +21,7 @@ const TWO_PI: f32 = std::f32::consts::TAU;
 /// One turret part.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsTurretPart {
-    /// the part's `mPosition` (model space, before the stats' scale)
+    /// the part's `position` (model space, before the stats' scale)
     pub position: [f32; 3],
     /// the part's `mTransformation`
     pub transform: [[f32; 4]; 4],

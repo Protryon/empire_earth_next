@@ -23,7 +23,7 @@ impl ClassEffect {
     }
 
     pub(super) fn detailed(&self) -> bool {
-        self.fields().mDetailLevel as u32 <= self.catalog.detail()
+        self.fields().detail_level as u32 <= self.catalog.detail()
     }
 }
 

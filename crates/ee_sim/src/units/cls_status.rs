@@ -890,12 +890,7 @@ mod tests {
                 table.replace(vec![
                     None,
                     Some(EffectRow {
-                        fields: EeDataGraphicEffectFields {
-                            mKind: kind,
-                            mDuration: 1000,
-                            mParam5: 0.25,
-                            ..Default::default()
-                        },
+                        fields: EeDataGraphicEffectFields { kind, duration: 1000, param5: 0.25, ..Default::default() },
                         object: None,
                         linked: [0; 3],
                     }),
