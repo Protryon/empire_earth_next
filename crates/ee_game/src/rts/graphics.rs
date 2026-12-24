@@ -15,7 +15,7 @@
 
 use core::sync::atomic::{AtomicU8, Ordering};
 use ee_base::ts::Event;
-use ee_render::gfx::game_scene::SceneChange;
+use ee_render::frame::game_scene::SceneChange;
 use ee_render::renderer::system::Graphics;
 use std::convert::Infallible;
 use std::sync::mpsc::{channel, Receiver, Sender};

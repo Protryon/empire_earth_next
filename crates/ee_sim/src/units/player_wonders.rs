@@ -229,7 +229,7 @@ impl Pending {
         let part = crate::units::rec::unit_in(world, target)?;
         let class = world.class(part.unit.unit_class?)?;
         let tree = world.player(part.rts.player?)?.objects.technologies?;
-        let node = world.tech().tree_get(tree, class.fields.technology)?;
+        let node = world.tech().tree_get(tree, class.fields.technology?)?;
         if world.tech().node_data(node)?.fields.kind() != Some(EETechKind::kTechKindWonder) {
             return None;
         }
@@ -435,7 +435,7 @@ mod tests {
         }
         let player = world.player_key(owner).unwrap();
         world.player_mut(owner).unwrap().saved.enemies.fill(1);
-        let walk = |add| Pending { player: player, add, walk: Walk::Sight(Enemies::default()), cleanup: None };
+        let walk = |add| Pending { player, add, walk: Walk::Sight(Enemies::default()), cleanup: None };
         assert!(walk(true).advance(&mut world).is_none());
         world.set_standalone_rate(2, 1.);
         let store = WorldStore::new(world);

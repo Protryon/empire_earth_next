@@ -319,8 +319,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn production_technology(self, index: usize, world: &ee_sim::World) -> Option<TechnologyId> {
-        let technology = self.complex_view(world)?.build_queue_technology(index)?;
-        TechnologyId::from_record(technology as i32)
+        self.complex_view(world)?.build_queue_technology(index)
     }
 }
 
@@ -382,7 +381,7 @@ pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> 
 
 /// The technology the unit researches.
 pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<TechnologyId> {
-    TechnologyId::from_record(UnitView::from_world_handle(world, handle)?.current_research() as i32)
+    UnitView::from_world_handle(world, handle)?.current_research()
 }
 
 /// The selected group's size; `None` without a group.
@@ -550,7 +549,7 @@ pub(crate) fn hot_key_units(
                     r.c_contained = c.container_id().is_some();
                     r.c_disabled = c.complex_fields().is_disabled;
                     r.c_has_previous_part = c.previous_part_key().is_some();
-                    r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
+                    r.c_goal_kind = c.goal().map(|(kind, _)| kind);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
                     r.c_type = cc.map_or(0, |k| k.unit_type() as i32);

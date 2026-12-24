@@ -302,7 +302,8 @@ def run_game(a, server, out, stages, summary):
                 g.capture('internet-room-lobby')
                 g.iclick('lobby_tab_game', 'back to the Game tab')
                 g.iced_widget(room, 'the same game room')
-                lan_game.cancel_logout(g, 'internet-room-logout')
+                lan_game.stay_in_room(g, 'ws_logout', 'internet-room-logout')
+                lan_game.stay_in_room(g, 'ws_leave')
                 g.iced_widget(room, 'the same game room')
                 wait_net(g, lambda s: s['staging'] >= 2, 'still in the game', 30)
 

@@ -28,6 +28,7 @@ use ee_sim::world::graphic_effects::EffectMediaSetup;
 
 use crate::gfx::draw_list::{DrawList, Resources};
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
+use crate::gfx::effect_draw::{draw_effect, EffectPictures, EffectQueue};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_icons::EeGfxEffectMarching;
 use crate::gfx::effect_kinds::EffectKind;
@@ -44,8 +45,6 @@ use crate::gfx::effect_world::{self, Silhouette};
 use crate::gfx::gobj_media::GraphicMedia;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::EffectPlane;
-use crate::renderer::scene_pass::ScenePass;
-use crate::renderer::scene_state::SceneState;
 use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::fs::{Error, FileIo, Result};
@@ -222,7 +221,7 @@ pub struct EeGfxEffectAsk<'e> {
     pub(crate) tick: Option<EeGfxEffectTick>,
     /// Sampled during aim, placed only after the parent releases its arena borrow.
     pub(crate) impact_at: std::cell::Cell<Option<Ge3DPoint>>,
-    pub(crate) pending_queues: RefCell<Vec<(u32, Option<AnimatedTextureId>)>>,
+    pub(crate) pending_queues: RefCell<Vec<(EffectQueue, Option<AnimatedTextureId>)>>,
     pub(crate) head: RefCell<EeGfxEffectHead>,
     pub(crate) parts: RefCell<Vec<Part>>,
     pub(crate) farm: RefCell<Option<Box<ee_sim::geom::farm::FarmGeometry>>>,
@@ -635,7 +634,7 @@ impl EffectBase {
         }
         let radius = self.bounding_radius;
         let (viewport, orthographic) = token.graphics.media().camera.projection();
-        if !crate::gfx::view::effect_in_view(&viewport, orthographic, at, radius) {
+        if !crate::view::visible::effect_in_view(&viewport, orthographic, at, radius) {
             return Err(Stop::Unseen);
         }
         Ok(())
@@ -1373,18 +1372,18 @@ pub(super) fn a_effect_queue(
     r.base_queue(token, ask, false, sim_world)
 }
 /// pushes the effect on render queue `index` under its graphic effect's object's texture for `gScreenIndex`
-pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
+pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, queue: EffectQueue) {
     let g = ask.head().graphic_effect;
     let object = token.graphic(g).object();
     let texture = object.and_then(|o| o.texture(ask.effect.game().screen()));
-    ask.pending_queues.borrow_mut().push((index, texture));
+    ask.pending_queues.borrow_mut().push((queue, texture));
 }
 /// Icon setup already selected and loaded the object. Drawing another
 /// frame must neither reroll its material nor advance the physics stream.
-pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
+pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, queue: EffectQueue) {
     let object = Gobj::of(token.session.graphics.active(), ask.head().graphic_object);
     let texture = object.and_then(|o| o.texture(ask.effect.game().screen()));
-    ask.pending_queues.borrow_mut().push((index, texture));
+    ask.pending_queues.borrow_mut().push((queue, texture));
 }
 /// the graphic object is `GetGraphicObject()`
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> Result<()> {
@@ -1449,11 +1448,6 @@ pub(super) fn a_set_part(ask: &EeGfxEffectAsk, index: u32, p: &EeGfx2DPart) {
 }
 pub(super) fn a_part_frames(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxFrames {
     Gobj::of(token.session.graphics.active(), ask.part_object(index)).as_ref().map(|g| g.frames(0)).unwrap_or_default()
-}
-pub(super) fn a_part_texture(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxTexture {
-    EeGfxTexture::loaded(
-        Gobj::of(token.session.graphics.active(), ask.part_object(index)).as_ref().and_then(|g| g.texture(0)),
-    )
 }
 pub(super) fn a_parts_snapshot(ask: &EeGfxEffectAsk) {
     for p in ask.parts.borrow_mut().iter_mut() {
@@ -1781,7 +1775,7 @@ fn lend<'e>(
 }
 
 /// The lent members back in the effect; the render queues the operation asked for.
-fn restore(fx: &mut Effect, ask: EeGfxEffectAsk) -> Vec<(u32, Option<AnimatedTextureId>)> {
+fn restore(fx: &mut Effect, ask: EeGfxEffectAsk) -> Vec<(EffectQueue, Option<AnimatedTextureId>)> {
     fx.head = ask.head.into_inner();
     fx.parts = ask.parts.into_inner();
     fx.farm = ask.farm.into_inner();
@@ -1847,7 +1841,7 @@ fn call_in(
     let res = if is_2d {
         let is_confirm = fx.record.base.kind == kind::CONFIRMATION;
         let mut h = host2d(&ask, unit, is_confirm, sim_world);
-        drawn_by(system, |l| effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l))
+        effect_2d::effect2d(op, &mut fx.record, &g, &mut h)
     } else {
         let mut h = host3d(&ask, unit, sim_world);
         drawn_by(system, |l| effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l))
@@ -1914,7 +1908,6 @@ impl EffectRef<'_> {
 struct QueuedEffect {
     /// The effect, holding the queue's reference until [`LiveEffects::clear_queues`].
     effect: EffectId,
-    is_2d: bool,
     graphic_object: Option<Gobj>,
     unit_model: Option<Gobj>,
     plane_model: EeGfxModel,
@@ -1949,7 +1942,6 @@ impl QueuedEffect {
         let h = &fx.head;
         Self {
             effect: e.id(),
-            is_2d: h.is_2d,
             graphic_object: Gobj::of(token.session.graphics.active(), h.graphic_object),
             unit_model: Gobj::of(token.session.graphics.active(), h.unit_model),
             plane_model: h.model,
@@ -1958,12 +1950,6 @@ impl QueuedEffect {
             parts: fx.parts.iter().map(|p| (*p, Gobj::of(token.session.graphics.active(), p.object))).collect(),
             marching_grounds,
         }
-    }
-
-    /// The model of the graphic's orbiting part `index`, none until the graphic is loaded.
-    fn orbital_model(&self, index: u32) -> EeGfxModel {
-        let object = self.graphic_object.as_ref();
-        EeGfxModel::loaded(object.and_then(|g| g.with_parts(|p| p.orbitals.get(index as usize).copied())))
     }
 }
 
@@ -2024,7 +2010,7 @@ fn queue_snapshot(
     e: EffectRef<'_>,
     fx: &mut Effect,
     g: EeGfxGraphicFacts,
-    pending: Vec<(u32, Option<AnimatedTextureId>)>,
+    pending: Vec<(EffectQueue, Option<AnimatedTextureId>)>,
     sim_world: &ee_sim::World,
 ) {
     let snapshot = QueuedEffect::snapshot(token, e, fx, g, sim_world);
@@ -2040,8 +2026,8 @@ fn queue_snapshot(
     fx.queued_draws += pending.len();
     let snapshot = Arc::new(snapshot);
     let mut queues = e.effects.queues.lock();
-    for (index, texture) in pending {
-        queues[index as usize].push(texture, Arc::clone(&snapshot));
+    for (queue, texture) in pending {
+        queues[queue as usize].push(texture, Arc::clone(&snapshot));
     }
 }
 
@@ -2116,78 +2102,44 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
     }
 }
 
-/// Pure snapshot-backed host for Passes 2-3 (`DrawPass2..DrawPass6`): never touches `World` or live tick-mutated
-/// effect state.
-struct DrawQueuedHost<'a> {
+/// A queued effect's pictures: all from its snapshot but whether the player wants to see blood, which `game` knows.
+struct QueuedPictures<'a> {
     queued: &'a QueuedEffect,
     game: &'a dyn EffectGame,
-    ground_cursor: usize,
 }
 
-impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
-    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
-        unreachable!("snapshot drawing cannot advance simulation effects")
+impl QueuedPictures<'_> {
+    fn object<T: Default>(&self, f: impl FnOnce(&Gobj) -> T) -> T {
+        self.queued.graphic_object.as_ref().map(f).unwrap_or_default()
     }
-    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
-        debug_assert!(false, "DrawPass2..6 invoked 2D base_queue");
-        Ok(())
+}
+
+impl EffectPictures for QueuedPictures<'_> {
+    fn model(&self) -> EeGfxModel {
+        EeGfxModel::loaded(self.object(|o| o.shared_model()))
     }
-    fn queue(&mut self, _: u32) {
-        debug_assert!(false, "DrawPass2..6 invoked 2D queue");
+    fn model_at(&self, index: u32) -> EeGfxModel {
+        EeGfxModel::loaded(self.object(|o| o.model(index as usize)))
     }
-    fn load_media(&mut self) -> Result<()> {
-        debug_assert!(false, "DrawPass2..6 invoked 2D load_media");
-        Ok(())
+    fn texture(&self, index: u32) -> EeGfxTexture {
+        EeGfxTexture::loaded(self.object(|o| o.texture(index as usize)))
     }
-    fn frames(&mut self, index: u32) -> EeGfxFrames {
-        self.queued.graphic_object.as_ref().map(|g| g.frames(index as usize)).unwrap_or_default()
+    fn frames(&self, index: u32) -> EeGfxFrames {
+        self.object(|o| o.frames(index as usize))
     }
-    fn move_to_point(&mut self, _r: &mut EffectBase, _: Ge3DPoint) {
-        debug_assert!(false, "DrawPass2..6 invoked 2D move_to_point");
+    fn orbital_model(&self, index: u32) -> EeGfxModel {
+        EeGfxModel::loaded(self.object(|o| o.with_parts(|p| p.orbitals.get(index as usize).copied())))
     }
-    fn model(&mut self) -> EeGfxModel {
+    fn unit_model_at(&self, index: u32) -> EeGfxModel {
+        EeGfxModel::loaded(self.queued.unit_model.as_ref().and_then(|o| o.model(index as usize)))
+    }
+    fn plane(&self) -> EeGfxModel {
         self.queued.plane_model
     }
-    fn selection_size(&mut self) -> f32 {
-        debug_assert!(false, "DrawPass2..6 invoked 2D selection_size");
-        0.0
-    }
-    fn confirm_enemy(&mut self) -> bool {
-        debug_assert!(false, "DrawPass2..6 invoked 2D confirm_enemy");
-        false
-    }
-    fn confirm_goal(&mut self, _: u32, _: [i32; 2]) -> crate::gfx::effect_confirm::EeGfxConfirmGoal {
-        debug_assert!(false, "DrawPass2..6 invoked 2D confirm_goal");
-        crate::gfx::effect_confirm::EeGfxConfirmGoal::default()
-    }
-    fn confirm_unit(&mut self) -> crate::gfx::effect_confirm::EeGfxConfirmUnit {
-        debug_assert!(false, "DrawPass2..6 invoked 2D confirm_unit");
-        crate::gfx::effect_confirm::EeGfxConfirmUnit::default()
-    }
-    fn unit_location(&mut self) -> GeTransformation {
-        debug_assert!(false, "DrawPass2..6 invoked 2D unit_location");
-        GeTransformation::IDENTITY
-    }
-    fn terrain_z(&mut self, _: f32, _: f32) -> f32 {
-        debug_assert!(false, "DrawPass2..6 invoked 2D terrain_z");
-        0.0
-    }
-    fn object_texture(&mut self, index: u32) -> EeGfxTexture {
-        resolve_texture(self.queued.graphic_object.as_ref().and_then(|g| g.texture(index as usize)))
-    }
-    fn object_model(&mut self) -> EeGfxModel {
-        EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.shared_model()))
-    }
-    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
-        self.queued.orbital_model(index)
-    }
-    fn draw_blood(&mut self) -> bool {
-        self.game.visibility().blood
-    }
-    fn part_count(&mut self) -> u32 {
+    fn part_count(&self) -> u32 {
         self.queued.parts.len() as u32
     }
-    fn part(&mut self, index: u32) -> EeGfx2DPart {
+    fn part(&self, index: u32) -> EeGfx2DPart {
         let p = self.queued.parts[index as usize].0;
         EeGfx2DPart {
             position: p.position,
@@ -2198,141 +2150,40 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
             done: p.done,
         }
     }
-    fn part_frames(&mut self, index: u32) -> EeGfxFrames {
-        self.queued.parts[index as usize].1.as_ref().map(|g| g.frames(0)).unwrap_or_default()
+    fn part_frames(&self, index: u32) -> EeGfxFrames {
+        self.queued.parts[index as usize].1.as_ref().map(|o| o.frames(0)).unwrap_or_default()
     }
-    fn part_texture(&mut self, index: u32) -> EeGfxTexture {
-        resolve_texture(self.queued.parts[index as usize].1.as_ref().and_then(|g| g.texture(0)))
+    fn part_texture(&self, index: u32) -> EeGfxTexture {
+        EeGfxTexture::loaded(self.queued.parts[index as usize].1.as_ref().and_then(|o| o.texture(0)))
     }
-    fn ground_point(&mut self, _: Ge3DPoint) -> EeGfx2DPoint {
-        let idx = self.ground_cursor;
-        self.ground_cursor += 1;
-        self.queued.marching_grounds.get(idx).copied().unwrap_or_default()
+    fn grounds(&self) -> &[EeGfx2DPoint] {
+        &self.queued.marching_grounds
     }
-}
-
-impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
-    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
-        unreachable!("snapshot drawing cannot advance simulation effects")
+    fn blood(&self) -> bool {
+        self.game.visibility().blood
     }
-    fn unit_position(&mut self) -> Ge3DPoint {
-        debug_assert!(false, "DrawPass2..6 invoked 3D unit_position");
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        debug_assert!(false, "DrawPass2..6 invoked 3D model_height");
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _: Ge3DPoint) {
-        debug_assert!(false, "DrawPass2..6 invoked 3D move_to");
-    }
-    fn create_line(&mut self, _: &Ge3DPoint, _: &GeVector, _: u32) {
-        debug_assert!(false, "DrawPass2..6 invoked 3D create_line");
-    }
-    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
-        debug_assert!(false, "DrawPass2..6 invoked 3D base_queue");
-        Ok(())
-    }
-    fn queue(&mut self, _: u32) {
-        debug_assert!(false, "DrawPass2..6 invoked 3D queue");
-    }
-    fn load_media(&mut self) -> Result<()> {
-        debug_assert!(false, "DrawPass2..6 invoked 3D load_media");
-        Ok(())
-    }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.shared_model()))
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        resolve_texture(self.queued.graphic_object.as_ref().and_then(|g| g.texture(0)))
-    }
-    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
-        resolve_texture(self.queued.graphic_object.as_ref().and_then(|g| g.texture(index as usize)))
-    }
-    fn follow_unit(&mut self, _: &mut EffectBase) {
-        debug_assert!(false, "DrawPass2..6 invoked 3D follow_unit");
-    }
-    fn model_at(&mut self, index: u32) -> EeGfxModel {
-        EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.model(index as usize)))
-    }
-    fn unit_model_at(&mut self, index: u32) -> EeGfxModel {
-        EeGfxModel::loaded(self.queued.unit_model.as_ref().and_then(|g| g.model(index as usize)))
-    }
-    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
-        self.queued.orbital_model(index)
-    }
-    fn beam_start(&mut self) -> Ge3DPoint {
-        debug_assert!(false, "DrawPass2..6 invoked 3D beam_start");
-        Ge3DPoint::default()
-    }
-    fn beam_unit(&mut self) -> crate::gfx::effect_beam::EeGfxBeamUnit {
-        debug_assert!(false, "DrawPass2..6 invoked 3D beam_unit");
-        crate::gfx::effect_beam::EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        debug_assert!(false, "DrawPass2..6 invoked 3D beam_hidden");
-        false
-    }
-    fn place_linked(&mut self, _: &Ge3DPoint) {
-        debug_assert!(false, "DrawPass2..6 invoked 3D place_linked");
+    fn command_texture(&self, x: &DrawList<'_>, index: u32) -> EeGfxTexture {
+        x.media(|m| crate::gfx::ro_units::command_texture_in(m, index))
     }
 }
 
-/// A graphic object's texture (the renderer's) as the draws take it.
-fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
-    EeGfxTexture::loaded(texture)
-}
-
-/// `queued`'s draws of the pass `op`, made from the pass's states `scene`.
-fn draw_queued_effect(
-    system: &mut System,
-    queued: &QueuedEffect,
-    op: EeGfxEffect3DOp,
-    scene: &SceneState,
-    game: &dyn EffectGame,
-) {
-    let mut record = queued.record.clone();
-    let mut host = DrawQueuedHost { queued, game, ground_cursor: 0 };
-    system.drawn_in(scene.clone(), |l| {
-        if queued.is_2d {
-            let _ = effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
-        } else {
-            let _ = effect_rising::effect3d(op, &mut record, &queued.facts, &mut host, l);
-        }
-    });
-}
-
-/// One pass's draws over its queue (2..6: queues 0..4), batched per texture but the units' overlays (pass 3), in the
-/// graphics system the caller holds (nothing here locks it).
-/// Draws purely from Pass 0's immutable [`QueuedEffect`] snapshots without touching `World` or live tick-mutated
-/// effect records (the queued effects' references keep their media until [`LiveEffects::clear_queues`]).
-/// Every effect starts from its pass's states ([`ScenePass`]), whatever is drawn before it.
-pub fn queues_draw(system: &mut System, pass: u32) {
-    let index = (pass - 2) as usize;
-    let (op, scene) = match pass {
-        2 => (EeGfxEffect3DOp::DrawPass2, ScenePass::Ground),
-        // the texts over the units: they are 2D and read none of its states
-        3 => (EeGfxEffect3DOp::DrawPass3, ScenePass::Water),
-        4 => (EeGfxEffect3DOp::DrawPass4, ScenePass::TerrainEffects),
-        5 => (EeGfxEffect3DOp::DrawPass5, ScenePass::UnitEffects),
-        _ => (EeGfxEffect3DOp::DrawPass6, ScenePass::Water),
-    };
-    let scene = system.renderer().pass_state(scene);
+/// The draws of the effects in `queue`, batched per texture, in the graphics system the caller holds (nothing here
+/// locks it). They are made from the snapshots that the queueing took, without the World or the live effects (the
+/// queued effects' references keep their media until [`LiveEffects::clear_queues`]). Every effect starts from its
+/// pass's states ([`EffectQueue::scene_pass`]), whatever is drawn before it.
+pub fn queues_draw(system: &mut System, queue: EffectQueue) {
+    let scene = system.renderer().pass_state(queue.scene_pass());
     let effects = system.renderer().media().effects.clone();
     let entries: Vec<(Option<AnimatedTextureId>, Vec<Arc<QueuedEffect>>)> =
-        effects.queues.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
+        effects.queues.lock()[queue as usize].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
     let game = effects.game();
     for (texture, queued_effects) in entries {
-        if pass != 3 {
-            let texture = resolve_texture(texture);
-            system.renderer().effect_batches_mut().begin(texture, scene.clone());
-        }
+        system.renderer().effect_batches_mut().begin(EeGfxTexture::loaded(texture), scene.clone());
         for queued in &queued_effects {
-            draw_queued_effect(system, queued, op, &scene, game);
+            let pictures = QueuedPictures { queued, game };
+            system.drawn_in(scene.clone(), |x| draw_effect(&queued.record, &queued.facts, &pictures, x));
         }
-        if pass != 3 {
-            crate::gfx::effect_batch::BatchRecorder::new(system).flush_all();
-        }
+        crate::gfx::effect_batch::BatchRecorder::new(system).flush_all();
     }
 }
 

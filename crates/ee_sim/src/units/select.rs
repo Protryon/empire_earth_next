@@ -57,7 +57,7 @@ mod tests {
             complex: true,
             valid: true,
             built: true,
-            goal_kind: -1,
+            goal_kind: None,
             hit_points: 10,
             tile_x: 1,
             tile_y: 2,

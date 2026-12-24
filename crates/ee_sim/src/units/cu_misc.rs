@@ -6,6 +6,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
+use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -15,12 +17,8 @@ use std::ops::ControlFlow::{self, Break, Continue};
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query, RecordQuery, SlotPlayer};
 
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SHALLOW_WATER: i32 = 10;
-const TERRAIN_SPACE: i32 = 12;
-
-pub(super) fn water_or_space(terrain: i32) -> bool {
-    matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | TERRAIN_SPACE)
+pub(super) fn water_or_space(terrain: TerrainType) -> bool {
+    matches!(terrain, TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER | TerrainType::SPACE)
 }
 
 const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
@@ -1126,16 +1124,16 @@ fn wake_worker<H: CuHost + ?Sized>(
 pub fn play_effect<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i64,
+    technology: Option<TechnologyId>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     if let Some(unit) = unit {
-        super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit, sim_world);
+        super::tech_cases::ResearchChange::Play(technology).run(h.world_owner(), unit, sim_world);
     }
     #[cfg(test)]
     {
-        if h.read_record(unit, Query::Research, sim_world) != 100000 {
+        if h.read_record(unit, Query::Research, sim_world) != i64::from(TechnologyId::to_record(None)) {
             let node = h.current_node(unit, sim_world);
             if node.is_some() {
                 crate::units::cu_cargo::release_queued_hero(h, unit, node, sim_world);
@@ -1146,8 +1144,8 @@ pub fn play_effect<H: CuHost + ?Sized>(
                 h.unload_research_media(unit, sim_world);
             }
         }
-        h.write_record(unit, Change::Field(Field::Research(technology as i32)), sim_world);
-        if technology as i32 != 100000 {
+        h.write_record(unit, Change::Field(Field::Research(technology)), sim_world);
+        if let Some(technology) = technology {
             h.post_load_technology(unit, technology, sim_world);
         }
     }

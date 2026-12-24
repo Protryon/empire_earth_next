@@ -3,6 +3,8 @@
 //! the current value, a factor of the class's base value added to the current value, or a value set outright; with
 //! all three 0 the float form gives 0 and the integer form 0.
 
+use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::tech::{ftol, um_ceil};
 use crate::tech_tree_ids::EETechEffectKind;
 
@@ -84,17 +86,16 @@ pub fn population_bonus(bonus: i32, effect: &EeTechEffectValues) -> i32 {
 }
 
 /// Attribute 42's terrain types (`terrain_type`): 0..16.
-pub fn terrain_type_valid(terrain: i32) -> bool {
-    (0..17).contains(&terrain)
+pub fn terrain_type_valid(terrain: TerrainType) -> bool {
+    (0..TerrainType::COUNT).contains(&terrain.raw())
 }
 
 /// Attribute 42 and the pathfinding functor: a terrain type allowed (its bit set) or forbidden in an upgrade's mask.
-pub fn terrain_mask(mask: u32, terrain: i32, allowed: bool) -> u32 {
-    let bit = 1u32 << (terrain as u32 & 31);
+pub fn terrain_mask(mask: u32, terrain: TerrainType, allowed: bool) -> u32 {
     if allowed {
-        mask | bit
+        mask | terrain.bit()
     } else {
-        mask & !bit
+        mask & !terrain.bit()
     }
 }
 
@@ -370,19 +371,25 @@ pub struct EeTechConversion {
     pub delay_new_class: bool,
     /// The queued improvements move to the new class.
     pub move_queued: bool,
-    /// The new units take their class's behaviour (tech 0x413 or 0x138d).
+    /// The new units take their class's behaviour ([`is_conscription`]).
     pub set_behavior: bool,
+}
+
+/// Whether the technology calls citizens up as soldiers: conscription's upgrade, and a number that the tables have no
+/// row for but the game always treated the same.
+pub fn is_conscription(id: TechnologyId) -> bool {
+    id == ee_data::known::tech::CONSCRIPTION_UPGRADE || id == TechnologyId::new(1043)
 }
 
 /// `ConvertEventUnits`: `has_unit` a unit was given, `in_set` it is in the effect's set (asked only for a unit
 /// tech), `has_class` the new class exists, `id` the tech.
-pub fn conversion(has_unit: bool, in_set: bool, has_class: bool, id: i32) -> EeTechConversion {
+pub fn conversion(has_unit: bool, in_set: bool, has_class: bool, id: TechnologyId) -> EeTechConversion {
     let single = has_unit && in_set;
     EeTechConversion {
         single,
         delay_new_class: has_class && single,
         move_queued: !single,
-        set_behavior: id == 0x413 || id == 0x138d,
+        set_behavior: is_conscription(id),
     }
 }
 
@@ -460,12 +467,12 @@ mod tests {
 
     #[test]
     fn terrain_masks() {
-        assert_eq!(terrain_mask(0, 3, true), 8);
-        assert_eq!(terrain_mask(8, 3, true), 8);
-        assert_eq!(terrain_mask(0xff, 3, false), 0xf7);
-        assert_eq!(terrain_mask(0, 16, true), 0x10000);
-        assert!(terrain_type_valid(0) && terrain_type_valid(16));
-        assert!(!terrain_type_valid(-1) && !terrain_type_valid(17));
+        assert_eq!(terrain_mask(0, TerrainType::new(3), true), 8);
+        assert_eq!(terrain_mask(8, TerrainType::new(3), true), 8);
+        assert_eq!(terrain_mask(0xff, TerrainType::new(3), false), 0xf7);
+        assert_eq!(terrain_mask(0, TerrainType::new(16), true), 0x10000);
+        assert!(terrain_type_valid(TerrainType::LAND) && terrain_type_valid(TerrainType::new(16)));
+        assert!(!terrain_type_valid(TerrainType::new(-1)) && !terrain_type_valid(TerrainType::new(17)));
         assert_eq!(population_bonus(5, &fx(0.0, 10.9, 0.0)), 15);
     }
 
@@ -554,15 +561,15 @@ mod tests {
         assert!(area_effect_applies(&unit(3, 1, complex), 3));
         assert!(!area_effect_applies(&unit(3, 1, plain), 3));
         assert!(!area_effect_applies(&unit(3, 0, complex), 3));
-        let c = conversion(true, true, true, 0x413);
+        let c = conversion(true, true, true, TechnologyId::new(0x413));
         assert_eq!(c, EeTechConversion { single: true, delay_new_class: true, move_queued: false, set_behavior: true });
-        let c = conversion(true, false, true, 5);
+        let c = conversion(true, false, true, TechnologyId::new(5));
         assert_eq!(
             c,
             EeTechConversion { single: false, delay_new_class: false, move_queued: true, set_behavior: false }
         );
-        assert!(conversion(false, true, true, 0x138d).set_behavior);
-        assert!(!conversion(true, true, false, 1).delay_new_class);
+        assert!(conversion(false, true, true, TechnologyId::new(0x138d)).set_behavior);
+        assert!(!conversion(true, true, false, TechnologyId::new(1)).delay_new_class);
         assert_eq!(conversion_unit(&unit(1, 0, plain)), 0);
         assert_eq!(conversion_unit(&unit(1, 5, on_tile)), 2);
         assert_eq!(conversion_unit(&unit(1, 5, EeTechUnitView { carried: true, ..plain })), 2);

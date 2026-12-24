@@ -1,5 +1,8 @@
 # Keep infantry out of tower fire while the guns work
 
+The [follow-up tests](CLASSIC_SIEGE_ORDERS.md) trace two real attacks
+and isolate gun purchases from the changes to infantry orders.
+
 The player in [game four](CLASSIC_GAME_4_WALLS.md) described two separate
 orders. Let the guns bring down the towers. If infantry take a hit, bring
 them back, protect the guns and advance after the breach. The distinction

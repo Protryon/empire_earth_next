@@ -5,6 +5,7 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_world_ops;
 
@@ -15,7 +16,6 @@ use crate::units::rec;
 use crate::units::uu::{PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::TileView;
 
 /// Searches and world updates borrow the caller's game session. In particular,
 /// utility callbacks must finish one arena visit before beginning the next.
@@ -102,8 +102,8 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn citizen_flags(&mut self, player: Option<PlayerHandle>) -> i32 {
         player.map_or(0, |player| super::player_body::citizen_passability_in(self.0, player))
     }
-    fn surface(&mut self, tile: TileHandle) -> i32 {
-        rec::TileSource::Handle(Some(tile)).in_world(self.0).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
+    fn surface(&mut self, tile: TileHandle) -> TerrainType {
+        rec::TileSource::Handle(Some(tile)).in_world(self.0).map_or(TerrainType::LAND, |t| t.terrain_type())
     }
     fn flat_site(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::Active(None).select(self.0).is_some_and(|m| m.tile_flat(x as u32, y as u32))
@@ -158,7 +158,9 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     }
     fn crosses_trees(&mut self, actor: UnitQueries) -> bool {
         let t = actor.resolve(self.0);
-        t.dispatch().is_some_and(|d| crate::units::cls_answers::can_move_on_terrain(&d.class.fields, t.stats(), 0xe))
+        t.dispatch().is_some_and(|d| {
+            crate::units::cls_answers::can_move_on_terrain(&d.class.fields, t.stats(), TerrainType::FOREST)
+        })
     }
 }
 

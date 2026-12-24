@@ -8,8 +8,10 @@
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
@@ -33,7 +35,7 @@ pub struct Cast {
     pub(super) target: Held,
     pub(super) x: i32,
     pub(super) y: i32,
-    technology: i32,
+    technology: TechnologyId,
 }
 
 impl Cast {
@@ -41,7 +43,7 @@ impl Cast {
         source: Option<UnitHandle>,
         target: Option<UnitHandle>,
         [x, y]: [i32; 2],
-        technology: i32,
+        technology: TechnologyId,
     ) -> Self {
         Self { source: Held::of(source), target: Held::of(target), x, y, technology }
     }
@@ -79,14 +81,14 @@ impl Cast {
         }
     }
 
-    pub(super) fn technology(&self) -> i32 {
+    pub(super) fn technology(&self) -> TechnologyId {
         self.technology
     }
 }
 
 /// The empty goal of `EEUGCastCalamity(inArg)` (the load's): no units, tile -10000, technology 100000.
 pub(super) const EMPTY: Cast =
-    Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
+    Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: TechnologyId::new(100_000) };
 
 fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, sim_world: &crate::World) -> Cast {
     use crate::units::rust_goal::BodySnapshot;
@@ -195,7 +197,7 @@ pub fn create(
     target: Option<UnitHandle>,
     x: i32,
     y: i32,
-    technology: i32,
+    technology: TechnologyId,
     host: &mut dyn CalamityHost,
     sim_world: &mut crate::World,
 ) {
@@ -226,7 +228,7 @@ pub(super) fn release(c: Cast, host: &mut dyn CalamityHost, sim_world: &mut crat
 
 /// The technology, the tile and the target unit (0: none).
 #[cfg(test)]
-pub fn fields(goal: GoalId, sim_world: &crate::World) -> (i32, i32, i32, Option<UnitHandle>) {
+pub fn fields(goal: GoalId, sim_world: &crate::World) -> (TechnologyId, i32, i32, Option<UnitHandle>) {
     let c = state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
     (c.technology, c.x, c.y, c.target.object())
 }
@@ -311,7 +313,7 @@ impl Cast {
     pub(super) fn next_step(
         self,
         command: EEUnitActionID,
-        class: impl FnOnce(i32) -> Option<CastClass>,
+        class: impl FnOnce(TechnologyId) -> Option<CastClass>,
     ) -> Option<CastStep> {
         match command {
             EEUnitActionID::kActionCalamityPreCast => {
@@ -476,7 +478,7 @@ pub fn checksum(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::Wo
 pub(super) fn checksum_of(c: Cast, mut id: impl FnMut(Held) -> u32) -> i64 {
     let sum = id(c.source)
         .wrapping_add(id(c.target))
-        .wrapping_add((c.x as u32).wrapping_add(c.y as u32).wrapping_add(c.technology as u32));
+        .wrapping_add((c.x as u32).wrapping_add(c.y as u32).wrapping_add(c.technology.raw() as u32));
     i64::from(sum as i32)
 }
 
@@ -489,7 +491,7 @@ pub fn dump(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World)
     host.append(&format!("OUT OF SYNCH DUMP:  EEUGCastCalamity Target Unit ID #{}\n", hex8(target)));
     host.append(&format!("OUT OF SYNCH DUMP:  EEUGCastCalamity Tile X: {}\n", c.x));
     host.append(&format!("OUT OF SYNCH DUMP:  EEUGCastCalamity Tile Y: {}\n", c.y));
-    host.append(&format!("OUT OF SYNCH DUMP:  EEUGCastCalamity Calamity Type: {}\n", c.technology));
+    host.append(&format!("OUT OF SYNCH DUMP:  EEUGCastCalamity Calamity Type: {}\n", c.technology.raw()));
 }
 
 /// `GetDebugLine`: "cc: source,target,x,y,technology".
@@ -497,7 +499,7 @@ pub fn debug_line(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::
     let c = state(host, goal, sim_world);
     let source = id_or(c.source, u32::MAX, host, sim_world) as i32;
     let target = id_or(c.target, u32::MAX, host, sim_world) as i32;
-    host.append(&format!("cc: {source},{target},{},{},{}", c.x, c.y, c.technology));
+    host.append(&format!("cc: {source},{target},{},{},{}", c.x, c.y, c.technology.raw()));
 }
 
 /// `Save`'s part after the base goal's: the source's and target's ids (-1: none), the tile, the technology; the first
@@ -520,7 +522,7 @@ pub fn save(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World)
     }
     result = host.write_i32(c.y);
     if result == 0 {
-        result = host.write_i32(c.technology);
+        result = host.write_i32(c.technology.raw());
     }
     result
 }
@@ -543,7 +545,9 @@ pub(super) fn load_state(mut c: Cast, goal: GoalId, host: &mut dyn CalamityHost,
             if result == 0 {
                 result = host.read_i32(&mut c.y);
                 if result == 0 {
-                    result = host.read_i32(&mut c.technology);
+                    let mut id = c.technology.raw();
+                    result = host.read_i32(&mut id);
+                    c.technology = TechnologyId::new(id);
                 }
             }
         }
@@ -599,7 +603,7 @@ impl CastRead {
         let point = |io: &mut EeUnitsGoalIo, p: [f32; 3]| io.f[..3].copy_from_slice(&p);
         match self {
             Self::Clone => {
-                let copy = host.new_goal(GOAL_CAST_CALAMITY, args.copy(), sim_world);
+                let copy = host.new_goal(EEUnitGoalKind::kGoalCastCalamity, args.copy(), sim_world);
                 create(copy, c.source.object(), c.target.object(), c.x, c.y, c.technology, host, sim_world);
                 io.goal = Some(copy);
             }
@@ -632,7 +636,8 @@ pub fn body(
     match (op, args.unit()) {
         (GoalAction::NewCalamity, _) => {
             let (source, target) = args.units();
-            create(goal, source, target, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host, sim_world);
+            let technology = TechnologyId::new(io.i[2] as i32);
+            create(goal, source, target, io.i[0] as i32, io.i[1] as i32, technology, host, sim_world);
         }
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
@@ -677,8 +682,8 @@ mod tests {
         target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
         target.unit.hit_points = 0;
         let (_, target) = world.units_mut().insert(target, false);
-        let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
-        let cast = Cast::new(Some(caster), Some(target), [2, 3], 5);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
+        let cast = Cast::new(Some(caster), Some(target), [2, 3], TechnologyId::new(5));
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
         world.units_mut().get_mut(key).unwrap().complex.active_goal = Some(goal);
         let event = EEUnitTriggerID::kTriggerEnemyUnitDestroyed;
@@ -706,10 +711,7 @@ mod tests {
 
     #[test]
     fn repair_requires_a_live_source_before_retaining_a_held_target() {
-        use crate::units::{
-            goal_obj::{GoalLinks, GoalMutation, GoalSeed},
-            rust_goal::GOAL_CAST_CALAMITY,
-        };
+        use crate::units::goal_obj::{GoalLinks, GoalMutation, GoalSeed};
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let (src, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -718,18 +720,19 @@ mod tests {
         world.unit_ids.register(11, Some(target));
         world.unit_ids.unregister(11, Some(target));
         let saved = Cast { source: Held::Saved(10), target: Held::Saved(11), ..EMPTY };
-        let goal = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, true).unwrap();
+        let goal = GoalSeed::Bare(EEUnitGoalKind::kGoalCastCalamity).insert_in(&mut world, true).unwrap();
         world.goals_mut().set_kind_state(goal, GoalKind::Calamity(saved));
         assert_eq!((goal, GoalLinks::SavedCast).prepare_in(&mut world), 0);
         assert_eq!(world.units().holders(src), Some(2));
         assert_eq!(world.units().holders(dst), Some(2));
-        let fresh =
-            GoalSeed::Cast(Cast::new(Some(caster), Some(target), [3, 4], 5)).insert_in(&mut world, true).unwrap();
+        let fresh = GoalSeed::Cast(Cast::new(Some(caster), Some(target), [3, 4], TechnologyId::new(5)))
+            .insert_in(&mut world, true)
+            .unwrap();
         assert!(
-            matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
+            matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==TechnologyId::new(5))
         );
         world.unit_ids.unregister(10, Some(caster));
-        let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
+        let missing = GoalSeed::Bare(EEUnitGoalKind::kGoalCastCalamity).insert_in(&mut world, false).unwrap();
         world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
         assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);
         assert!(
@@ -747,7 +750,7 @@ mod tests {
         unit.unit.hit_points = 0;
         unit.rts.tile_x = 1;
         let (id, target) = world.units_mut().insert(unit, false);
-        let order = Cast::new(None, Some(target), [1, 2], 3);
+        let order = Cast::new(None, Some(target), [1, 2], TechnologyId::new(3));
         assert!(order.enemy_gone(&world, UnitHandle::fixture(999), true));
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.unit.hit_points = 10;
@@ -763,10 +766,11 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let idle = |world: &crate::World| Query::IdleOffMap.get(world, unit);
         assert_eq!(idle(&world), 0);
-        let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, true, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, true, 0);
         world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         assert_eq!(idle(&world), 1);
-        world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(Cast { technology: 0x77c, ..EMPTY });
+        world.goals_mut().get_mut(goal).unwrap().state =
+            GoalKind::Calamity(Cast { technology: TechnologyId::new(0x77c), ..EMPTY });
         assert_eq!(idle(&world), 0);
         world.goals_mut().remove(goal);
         assert_eq!(idle(&world), 1);
@@ -841,8 +845,8 @@ mod tests {
         fn drop_path(&mut self, u: UnitHandle) {
             self.log.push(format!("drop path {u:x}"));
         }
-        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> GoalId {
-            self.log.push(format!("new goal {k} {a}"));
+        fn new_goal(&mut self, k: EEUnitGoalKind, a: bool, _sim_world: &mut crate::World) -> GoalId {
+            self.log.push(format!("new goal {} {a}", k as u8));
             GoalId::fixture(0xca57_0f00)
         }
         fn file_open(&mut self) -> bool {
@@ -884,8 +888,8 @@ mod tests {
     }
 
     impl World {
-        fn calamity_class(&mut self, _u: UnitHandle, t: i32) -> Option<CastClass> {
-            self.log.push(format!("class {t}"));
+        fn calamity_class(&mut self, _u: UnitHandle, t: TechnologyId) -> Option<CastClass> {
+            self.log.push(format!("class {}", t.raw()));
             (self.class.0 != 0).then_some(CastClass {
                 index: self.class.1,
                 calamity: self.class.2,
@@ -1038,7 +1042,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let goal = GoalId::fixture(0xca57_0001);
         let mut w = world();
-        create(goal, Some(SOURCE), None, 30, 40, 0x43d, &mut w, sim_world);
+        create(goal, Some(SOURCE), None, 30, 40, TechnologyId::new(0x43d), &mut w, sim_world);
         assert_eq!(w.log, ["ref 1100"]);
         w.log.clear();
         w.command = EEUnitActionID::kActionCalamityPreCast;
@@ -1114,7 +1118,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let goal = GoalId::fixture(0xca57_0002);
         let mut w = world();
-        create(goal, Some(SOURCE), Some(TARGET), 3, 4, 0x43d, &mut w, sim_world);
+        create(goal, Some(SOURCE), Some(TARGET), 3, 4, TechnologyId::new(0x43d), &mut w, sim_world);
         // still valid: the class's test at the tile
         assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerCalamityTargetStillValid, &mut w, sim_world));
         // facing: the target unit
@@ -1153,7 +1157,7 @@ mod tests {
 
         // no target: the point tests; the source's height raises the target location
         let tile = GoalId::fixture(0xca57_0003);
-        create(tile, Some(SOURCE), None, 13, 10, 0x43d, &mut w, sim_world);
+        create(tile, Some(SOURCE), None, 13, 10, TechnologyId::new(0x43d), &mut w, sim_world);
         w.class = (0xc1a5, 4, 40);
         w.info = (Some(TargetKind::Location), 75, 3);
         w.height = 0.0;
@@ -1170,7 +1174,7 @@ mod tests {
         assert!(!evaluate(tile, SOURCE, EEUnitTriggerID::kTriggerEnemyUnitDestroyed, &mut w, sim_world));
         // technology 0x77c: at the source
         let at_source = GoalId::fixture(0xca57_0004);
-        create(at_source, Some(SOURCE), None, 13, 10, 0x77c, &mut w, sim_world);
+        create(at_source, Some(SOURCE), None, 13, 10, TechnologyId::new(0x77c), &mut w, sim_world);
         w.height = 0.0;
         assert_eq!(target_location(at_source, &mut w, sim_world), [10.0, 10.0, 0.0]);
         destroy(tile, &mut w, sim_world);
@@ -1182,7 +1186,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let goal = GoalId::fixture(0xca57_0005);
         let mut w = world();
-        create(goal, Some(SOURCE), Some(TARGET), 3, 4, 0x43d, &mut w, sim_world);
+        create(goal, Some(SOURCE), Some(TARGET), 3, 4, TechnologyId::new(0x43d), &mut w, sim_world);
         w.log.clear();
         set_owner(goal, Some(UnitHandle::fixture(0x3300)), &mut w, sim_world);
         assert_eq!(w.log, ["deref 1100", "ref 3300"]);
@@ -1191,13 +1195,13 @@ mod tests {
         assert!(w.log.is_empty());
         replace_unit(goal, Some(TARGET), Some(UnitHandle::fixture(0x4400)), &mut w, sim_world);
         assert_eq!(w.log, ["deref 2200", "ref 4400"]);
-        assert_eq!(fields(goal, sim_world), (0x43d, 3, 4, Some(UnitHandle::fixture(0x4400))));
+        assert_eq!(fields(goal, sim_world), (TechnologyId::new(0x43d), 3, 4, Some(UnitHandle::fixture(0x4400))));
         let mut io = EeUnitsGoalIo::default();
         w.log.clear();
         body(GoalAction::Clone, goal, GoalArgs::Copy(true), &mut io, &mut w, sim_world);
         let copy = io.goal.unwrap();
         assert_eq!(w.log, ["new goal 11 true", "ref 3300", "ref 4400"]);
-        assert_eq!(fields(copy, sim_world), (0x43d, 3, 4, Some(UnitHandle::fixture(0x4400))));
+        assert_eq!(fields(copy, sim_world), (TechnologyId::new(0x43d), 3, 4, Some(UnitHandle::fixture(0x4400))));
         assert_eq!(checksum(goal, &mut w, sim_world), 0x33 + 0x44 + 3 + 4 + 0x43d);
         dump(goal, &mut w, sim_world);
         assert_eq!(
@@ -1224,7 +1228,7 @@ mod tests {
         assert_eq!(w.log, ["tell 77 [0.0, 0.0, 0.0]"]);
         // no target: -1 in the texts, the dump's id ffffffff
         let lone = GoalId::fixture(0xca57_0006);
-        create(lone, Some(SOURCE), None, -3, 4, 7, &mut w, sim_world);
+        create(lone, Some(SOURCE), None, -3, 4, TechnologyId::new(7), &mut w, sim_world);
         w.text.clear();
         dump(lone, &mut w, sim_world);
         debug_line(lone, &mut w, sim_world);
@@ -1241,16 +1245,16 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let goal = GoalId::fixture(0xca57_0007);
         let mut w = world();
-        create(goal, Some(SOURCE), Some(TARGET), -10, 20, 0x43d, &mut w, sim_world);
+        create(goal, Some(SOURCE), Some(TARGET), -10, 20, TechnologyId::new(0x43d), &mut w, sim_world);
         assert_eq!(save(goal, &mut w, sim_world), 0);
         assert_eq!(w.file, [0x11, 0x22, -10, 20, 0x43d]);
         // a load into an empty goal, then the repair
         let other = GoalId::fixture(0xca57_0008);
         create_empty(other, sim_world);
-        assert_eq!(fields(other, sim_world), (100000, -10000, -10000, None));
+        assert_eq!(fields(other, sim_world), (TechnologyId::new(100000), -10000, -10000, None));
         w.reads = vec![0x11, 0x22, -10, 20, 0x43d];
         assert_eq!(load(other, &mut w, sim_world), 0);
-        assert_eq!(fields(other, sim_world), (0x43d, -10, 20, None));
+        assert_eq!(fields(other, sim_world), (TechnologyId::new(0x43d), -10, 20, None));
         w.log.clear();
         assert_eq!(repair(other, &mut w, sim_world), 0);
         assert_eq!(w.log, ["find 17 true", "ref 1100", "find 34 false", "ref 2200"]);
@@ -1280,7 +1284,7 @@ mod tests {
         create_empty(sixth, sim_world);
         w.reads = vec![0x11, 0x22, 9];
         assert_eq!(load(sixth, &mut w, sim_world), 5);
-        assert_eq!(fields(sixth, sim_world), (100000, 9, -10000, None));
+        assert_eq!(fields(sixth, sim_world), (TechnologyId::new(100000), 9, -10000, None));
         for g in [goal, other, third, fourth, fifth, sixth] {
             destroy(g, &mut w, sim_world);
         }

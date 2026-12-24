@@ -11,11 +11,11 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
 use ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints;
-use ee_sim::app::options::{GameOptions, SLOTS};
+use ee_sim::app::options::GameOptions;
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::NetSlot;
-use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::{CalamityHelperHandle, EnvironmentHandle};
+use ee_sim::ids::{LobbySeat, PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body::StartingResources;
 use ee_sim::units::player_lists::has_human_ally;
@@ -263,46 +263,45 @@ fn create_loaded(
     } else {
         sim_world.staged_game.options.fields.is_scenario_game = true;
         // the launch's humans and observers, each on one of the scenario's open players
-        let people: Vec<usize> = (0..SLOTS).filter(|&i| options.players[i].fields.kind().is_person()).collect();
+        let people: Vec<LobbySeat> =
+            LobbySeat::all().filter(|&seat| options.seat(seat).fields.kind().is_person()).collect();
         let seats = scenario_seats(
             people.len(),
-            |k| sim_world.staged_game.options.players[k as usize].fields.b36,
-            |index| player(index as usize, sim_world).is_some(),
+            |seat| sim_world.staged_game.options.seat(seat).fields.b36,
+            |id| player(id.index(), sim_world).is_some(),
         );
         // Not in the original: more people than the scenario has open players read a null player past them (two
         // people on an Art of Conquest scenario crashed both ends); refused with the lobby's message instead.
         let seats = seats.map_err(|count| crate::lobby::game_files::too_many_players_text(count).into_bytes())?;
-        for (&i, &player_index) in people.iter().zip(&seats) {
-            let person = &options.players[i];
-            if let Some(player) = player(player_index as usize, sim_world) {
+        for (&seat, id) in people.iter().zip(&seats) {
+            let person = options.seat(seat);
+            if let Some(player) = player(id.index(), sim_world) {
                 ee_sim::units::player_body::RosterRepair::claim_slot(sim_world, player, person.name.bytes());
             }
-            let seat = &mut sim_world.staged_game.options.players[i];
-            seat.fields.kind = person.fields.kind;
-            seat.name.assign(&person.name);
+            let mine = sim_world.staged_game.options.seat_mut(seat);
+            mine.fields.kind = person.fields.kind;
+            mine.name.assign(&person.name);
         }
     }
     Ok(launch)
 }
 
 /// The game players (by index) of a scenario's `people` humans and observers, in slot order, as `EEGameState::Create`
-/// walks them: from player 1 on, a player whose options slot (`index - 1`, never the first) is `kept` for the computer
+/// walks them: from player 1 on, a player whose seat in the options (never the first) is `kept` for the computer
 /// (`b36`) is skipped. `Err` with the count seated when a person would get no player (`present` false: past the
 /// game's players, or a NULL one).
-fn scenario_seats(people: usize, kept: impl Fn(u32) -> bool, present: impl Fn(u32) -> bool) -> Result<Vec<u32>, usize> {
+fn scenario_seats(
+    people: usize,
+    kept: impl Fn(LobbySeat) -> bool,
+    present: impl Fn(PlayerId) -> bool,
+) -> Result<Vec<PlayerId>, usize> {
+    let mut open = LobbySeat::all().filter(|&seat| seat == LobbySeat::HOST || !kept(seat)).map(LobbySeat::player);
     let mut seats = Vec::with_capacity(people);
-    let mut player_index: u32 = 1;
     for _ in 0..people {
-        let mut k = player_index - 1;
-        while k < 16 && k != 0 && kept(k) {
-            k += 1;
+        match open.next() {
+            Some(player) if present(player) => seats.push(player),
+            _ => return Err(seats.len()),
         }
-        player_index = k + 1;
-        if !present(player_index) {
-            return Err(seats.len());
-        }
-        seats.push(player_index);
-        player_index += 1;
     }
     Ok(seats)
 }
@@ -329,9 +328,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
     );
     let mut player_id: u32 = 1;
     let mut color: u32 = 0;
-    let mut engines = [None; SLOTS];
+    let mut engines = [None; LobbySeat::COUNT];
     // (a changed colour or team is this copy's only)
-    for (i, mut slot) in options.players.iter().cloned().enumerate() {
+    for (place, mut slot) in LobbySeat::all().zip(options.players.iter().cloned()) {
         let kind = slot.fields.kind();
         if !matches!(kind, PlayerKind::Human | PlayerKind::Computer | PlayerKind::Observer) {
             continue;
@@ -366,13 +365,13 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             // (the C++'s `unsigned long` arguments and result)
             let seat = slot.fields;
             let [engine, seed, slot, id] =
-                [local_engine.map_or(seat.engine as i64, i64::from), seed, i as i64, player_id as i64]
+                [local_engine.map_or(seat.engine as i64, i64::from), seed, place.raw().into(), player_id as i64]
                     .map(|v| v as u32 as u64);
             let choice =
                 crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
             let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
             crate::ai_host::engine_set(owner, cp, choice as u64, sim_world);
-            engines[i] = Some(choice as u32);
+            engines[place.index()] = Some(choice as u32);
             if let Some(difficulty) = seat.computer_difficulty {
                 // port: the seat's own difficulty in place of the game's (the record is made; the AI starts later)
                 ({
@@ -654,23 +653,24 @@ mod tests {
     #[test]
     fn a_scenarios_people_take_its_open_players_in_order() {
         // World, then four players; the second options slot (player 2) is kept for the computer
-        let present = |index: u32| (1..5).contains(&index);
-        let kept = |k: u32| k == 1;
+        let present = |id: PlayerId| (1..5).contains(&id.raw());
+        let kept = |seat: LobbySeat| seat.index() == 1;
+        let players = |ids: &[u8]| ids.iter().map(|&id| PlayerId::new(id).unwrap()).collect();
         assert_eq!(scenario_seats(0, kept, present), Ok(vec![]));
-        assert_eq!(scenario_seats(3, kept, present), Ok(vec![1, 3, 4]));
+        assert_eq!(scenario_seats(3, kept, present), Ok(players(&[1, 3, 4])));
         // the first options slot is never skipped
-        assert_eq!(scenario_seats(1, |_| true, present), Ok(vec![1]));
+        assert_eq!(scenario_seats(1, |_| true, present), Ok(players(&[1])));
     }
 
     #[test]
     fn more_people_than_a_scenarios_players_are_refused() {
         // an Art of Conquest scenario: World and one open player, the rest kept for the computer
-        let present = |index: u32| (1..4).contains(&index);
-        let kept = |k: u32| k >= 1;
-        assert_eq!(scenario_seats(1, kept, present), Ok(vec![1]));
+        let present = |id: PlayerId| (1..4).contains(&id.raw());
+        let kept = |seat: LobbySeat| seat != LobbySeat::HOST;
+        assert_eq!(scenario_seats(1, kept, present), Ok(vec![LobbySeat::HOST.player()]));
         assert_eq!(scenario_seats(2, kept, present), Err(1));
         // past the game's players, or a NULL player between
         assert_eq!(scenario_seats(4, |_| false, present), Err(3));
-        assert_eq!(scenario_seats(2, |_| false, |index| index == 1), Err(1));
+        assert_eq!(scenario_seats(2, |_| false, |id| id.raw() == 1), Err(1));
     }
 }

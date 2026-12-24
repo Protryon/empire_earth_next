@@ -1,5 +1,9 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
+use ee_data::known;
+use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
@@ -16,7 +20,6 @@ const STOCK: u8 = EEMessageID::kMessageAddRemoveResources as u8;
 const COLLISION: u8 = EEMessageID::kMessageToggleCollisionDetection as u8;
 const REMOVE: u8 = 0x2b;
 const BROADCAST: u8 = 0xff;
-const WOOD: usize = 3;
 
 type Fields = [u8; EE_NETMSG_RECORD_BYTES];
 
@@ -25,7 +28,7 @@ fn stock(amount: u32, add: bool) -> Fields {
     let mut record = Record::new(STOCK, &mut fields);
     record.set_u32(1, amount);
     record.set_i32(2, 1);
-    record.set_i32(3, WOOD as i32);
+    record.set_i32(3, ResourceType::WOOD.raw());
     fields[record_member(STOCK, 4).offset as usize] = u8::from(add);
     fields
 }
@@ -58,7 +61,7 @@ impl Session {
         let mut player = Box::new(Player::new());
         player.rts.player_id = 1;
         player.rts.slot = 1;
-        player.saved.resource_caps[WOOD] = 5;
+        player.saved.resource_caps[ResourceType::WOOD.index()] = 5;
         player.lists = Some(Box::default());
         player.fields.jit_manufacturing = true;
         // An open diplomacy form: enough for the stock edits' credits and the tribute below.
@@ -76,7 +79,8 @@ impl Session {
     }
 
     fn wood(&self) -> i32 {
-        self.store.inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().saved.resource_caps[WOOD])
+        self.store
+            .inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().saved.resource_caps[ResourceType::WOOD.index()])
     }
 
     fn collision_unit(&self) -> u32 {
@@ -414,21 +418,21 @@ fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
     let epoch = tech.prepare_epoch(tree, 0);
     let node = tech.prepare_node(epoch);
     let fields = &mut tech.node_data_mut(node).unwrap().fields;
-    fields.id = 120;
-    fields.costs[WOOD] = 7;
+    fields.id = TechnologyId::new(120);
+    fields.costs[ResourceType::WOOD.index()] = 7;
     tech.index_database_node(epoch, 0, node);
 
     let class = ClassId::new(1);
     let kind = world.class_mut(class).unwrap();
     kind.fields.unit_type = 1;
-    kind.fields.technology = 120;
+    kind.fields.technology = Some(TechnologyId::new(120));
     kind.fields.hit_points = 50;
     kind.links.improvements = UpgradeDataHandle::from_raw(1);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
     let player = world.player_mut(buyer).unwrap();
     player.objects.technologies = Some(tree);
     player.objects.upgrades = vec![None, Some(upgrade)];
-    player.saved.resource_caps[WOOD] = 40;
+    player.saved.resource_caps[ResourceType::WOOD.index()] = 40;
 }
 
 #[test]
@@ -449,32 +453,32 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
         prepare_health_improvement(world, new_owner);
         // The saved ID still belongs to player one's lookup bucket.
         world.units_mut().get_mut(target).unwrap().rts.player = Some(new_owner);
-        world.player_mut(new_owner).unwrap().saved.resource_caps[WOOD] = 6;
+        world.player_mut(new_owner).unwrap().saved.resource_caps[ResourceType::WOOD.index()] = 6;
     });
     // Do not charge or enqueue a rejected quote. The same wire order
     // must see a later deposit before evaluating affordability again.
     let _ = purchase();
     session.store.update(|world| {
         let buyer = world.player_mut(new_owner).unwrap();
-        assert_eq!(buyer.saved.resource_caps[WOOD], 6);
+        assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 6);
         assert!(!buyer.fields.queued.map.contains_key(&1));
-        buyer.saved.resource_caps[WOOD] = 40;
+        buyer.saved.resource_caps[ResourceType::WOOD.index()] = 40;
     });
     assert_eq!(purchase(), Some(()));
     session.store.update(|world| {
         let buyer = world.player_mut(new_owner).unwrap();
-        assert_eq!(buyer.saved.resource_caps[WOOD], 33);
+        assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 33);
         assert_eq!(buyer.fields.queued.map[&1].1, [HEALTH as u32]);
         // Level two costs twice as much. Reject just below that price,
         // then allow the exact balance, without charging level three.
-        buyer.saved.resource_caps[WOOD] = 13;
+        buyer.saved.resource_caps[ResourceType::WOOD.index()] = 13;
     });
     let _ = purchase();
     session.store.update(|world| {
         let buyer = world.player_mut(new_owner).unwrap();
-        assert_eq!(buyer.saved.resource_caps[WOOD], 13);
+        assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 13);
         assert_eq!(buyer.fields.queued.map[&1].1, [HEALTH as u32]);
-        buyer.saved.resource_caps[WOOD] = 14;
+        buyer.saved.resource_caps[ResourceType::WOOD.index()] = 14;
     });
     assert_eq!(purchase(), Some(()));
     session.store.update(|world| world.units_mut().get_mut(target).unwrap().unit.hit_points = 0);
@@ -482,7 +486,7 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
     assert_eq!(session.wood(), 5);
     session.store.inspect(|world| {
         let buyer = world.player(new_owner).unwrap();
-        assert_eq!(buyer.saved.resource_caps[WOOD], 0);
+        assert_eq!(buyer.saved.resource_caps[ResourceType::WOOD.index()], 0);
         assert_eq!(buyer.fields.queued.map[&1].1, [HEALTH as u32; 2]);
     });
 }
@@ -511,7 +515,7 @@ fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
     session.execute(Framing::Command, kind, 17, fields, &[]);
     session.store.update(|world| {
         let player = world.player(sender).unwrap();
-        assert_eq!(player.saved.resource_caps[WOOD], 40 + 3 * 7);
+        assert_eq!(player.saved.resource_caps[ResourceType::WOOD.index()], 40 + 3 * 7);
         assert_eq!(player.fields.queued.map[&1], (23., vec![9, 9, 2]));
         world.units_mut().get_mut(second).unwrap().unit.hit_points = 50;
         world.units_mut().get_mut(first).unwrap().unit.hit_points = 0;
@@ -524,7 +528,7 @@ fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
     session.execute(Framing::Command, kind, 17, fields, &[]);
     session.store.inspect(|world| {
         let player = world.player(sender).unwrap();
-        assert_eq!(player.saved.resource_caps[WOOD], 61 + 2 * 7 + 7);
+        assert_eq!(player.saved.resource_caps[ResourceType::WOOD.index()], 61 + 2 * 7 + 7);
         assert_eq!(player.fields.queued.map[&1], (0., vec![2]));
     });
 }
@@ -719,7 +723,7 @@ fn replay_tribute_uses_the_recipient_seat_and_preserves_the_senders_paid_stock()
         let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
         let receiver = world.player(PlayerId::new(2).unwrap()).unwrap();
         assert!(!sender.fields.jit_manufacturing);
-        assert_eq!(sender.saved.resource_caps[WOOD], 5);
+        assert_eq!(sender.saved.resource_caps[ResourceType::WOOD.index()], 5);
         assert_eq!(&sender.saved.tributes[..5], &[21, 35, 44, 52, 63]);
         assert_eq!(&receiver.saved.resource_caps[2..7], &[21, 35, 44, 52, 63]);
     });
@@ -752,8 +756,7 @@ fn register_citizen(store: &WorldStore) -> UnitHandle {
         world.player_mut(player_id).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let class = ClassId::new(17);
         let mut row = UnitClass::new();
@@ -837,7 +840,7 @@ fn land_session_after(serial: u32) -> (Session, UnitHandle) {
             for x in 0..64 {
                 let (index, _) = map.take_next_tile(0.).unwrap();
                 map.set_grid_slot(x, y, Some(index));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
             }
         }
         world.install_map(map);
@@ -1004,7 +1007,7 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
             map.init_unit_regions(8, 8);
             for y in 0..64 {
                 for x in 0..64 {
-                    map.tile_mut(x, y).unwrap().set_terrain_type(1);
+                    map.tile_mut(x, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
                 }
             }
             let class = world.units().get_by_handle(handle).unwrap().unit.unit_class.unwrap();

@@ -263,6 +263,23 @@ fn host_discover_join_change_chat_leave_and_dissolve() {
 }
 
 #[test]
+fn a_player_who_left_a_game_joins_it_again() {
+    let runtime = NetRuntime::new().unwrap();
+    let mut host = hosted(&runtime, None, None);
+    let lobby = lobby_url(&host.hosted_lobby().unwrap().to_string()).unwrap();
+    let mut bob = LobbyService::lan(VERSION, &runtime.net_handle(), setup(None));
+    for _ in 0..2 {
+        bob.act(LobbyAction::JoinLan(join_request(lobby.clone(), "Bob", None)));
+        wait(&mut [&mut host, &mut bob], "Bob in the game", |s| in_lan(s[1]) && players(s[0]) == 2);
+        assert_eq!(players(&bob), 2, "Bob sees the room");
+        bob.act(LobbyAction::LeaveGame);
+        wait(&mut [&mut host, &mut bob], "Bob gone", |s| {
+            s[1].state().connection == Connection::SignedOut && s[1].state().staging.is_none() && players(s[0]) == 1
+        });
+    }
+}
+
+#[test]
 fn a_typed_address_with_a_password_and_the_hosts_leave() {
     let runtime = NetRuntime::new().unwrap();
     let mut host = hosted(&runtime, None, Some("secret"));

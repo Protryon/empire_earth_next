@@ -9,13 +9,11 @@
 // the C++'s shape (its nested tests and late results) is kept line by line
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]
 
-use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
+use crate::astar::goals::View;
 use crate::astar::storage::AStarRect;
+use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
 use ee_data::era::Era;
-
-/// `EEMap.h`'s shallow water terrain.
-pub(crate) const TERRAIN_SHALLOW_WATER: i32 = 10;
 
 /// `EEAIAStarView::ArePassableExcept`'s skip (`kSkipNone`, `kSkipWalls`, `kSkipTrees`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +28,7 @@ pub enum Skip {
 pub trait ModView: View {
     fn ai_value(&mut self, x: i32, y: i32) -> i32;
     fn tile_flag(&mut self, x: i32, y: i32) -> i32;
-    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: i32) -> bool;
+    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: TerrainType) -> bool;
     fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool;
     fn formation_rank(&mut self, walker: Option<UnitId>) -> i32;
     /// `HasStepBlocker`: a stopped collidable unit on the tile that blocks the walker's step (`sea`: at sea)
@@ -156,9 +154,9 @@ pub fn step_cost<V: ModView + ?Sized>(
             let open = view.ai_value(tx, ty) == 0 && {
                 let t = view.terrain(tx, ty);
                 if sea {
-                    t == TERRAIN_DEEP_WATER || t == TERRAIN_SHALLOW_WATER
+                    t == TerrainType::DEEP_WATER || t == TerrainType::SHALLOW_WATER
                 } else {
-                    t == TERRAIN_SPACE
+                    t == TerrainType::SPACE
                 }
             };
             blocked = !open;
@@ -241,7 +239,7 @@ pub fn wall_pather_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Option<U
         return false;
     }
     let terrain = view.terrain(x, y);
-    if terrain != TERRAIN_SHALLOW_WATER && !view.can_move_on(walker, terrain) {
+    if terrain != TerrainType::SHALLOW_WATER && !view.can_move_on(walker, terrain) {
         return false;
     }
     view.are_passable(walker, x, y, Skip::Trees)
@@ -280,12 +278,12 @@ pub fn storm_cost<V: ModView + ?Sized>(view: &mut V, storm: &EeAStarStorm, x: i3
     if view.has_tile(x, y) {
         let terrain = view.terrain(x, y);
         if storm.snow {
-            if terrain == TERRAIN_CLIFF || view.has_hill(x, y) {
+            if terrain == TerrainType::CLIFF || view.has_hill(x, y) {
                 cost = 1;
-            } else if terrain != TERRAIN_DEEP_WATER {
+            } else if terrain != TerrainType::DEEP_WATER {
                 cost = 5;
             }
-        } else if storm.rain && (terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER) {
+        } else if storm.rain && (terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SHALLOW_WATER) {
             cost = 1;
         }
     }

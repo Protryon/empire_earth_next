@@ -13,24 +13,14 @@ use crate::mixer::mixer::{
 use crate::sound::manager::FileSpec;
 use crate::sound::sys;
 
-/// A mixer call's failure: the plug-in's own code (never 0), which a few callers pass on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MixerCode(pub i32);
-
-impl From<MixerRefusal> for MixerCode {
-    fn from(refusal: MixerRefusal) -> Self {
-        MixerCode(refusal.code())
-    }
-}
-
 /// A mixer as its sound manager and conductor use it.
 pub trait MixerPlugin: Send + Sync {
     /// Whether it can play at all (asked once, before it is used).
     fn is_valid(&self) -> bool;
     /// Opens the output, with every channel the mixer has.
-    fn activate(&self) -> Result<(), MixerCode>;
+    fn activate(&self) -> Result<(), MixerRefusal>;
     /// Closes the output; the channels go.
-    fn deactivate(&self) -> Result<(), MixerCode>;
+    fn deactivate(&self) -> Result<(), MixerRefusal>;
     /// The output's rate, while it is open.
     fn output_rate(&self) -> Option<u32>;
     /// See [`Mixer::set_music_source`].
@@ -38,13 +28,13 @@ pub trait MixerPlugin: Send + Sync {
 
     fn channel_count(&self) -> u32;
     fn maximum_channel_count(&self) -> u32;
-    fn create_channels(&self, count: u32) -> Result<(), MixerCode>;
+    fn create_channels(&self, count: u32) -> Result<(), MixerRefusal>;
     fn destroy_channels(&self);
-    fn play_channel(&self, channel: u32) -> Result<(), MixerCode>;
+    fn play_channel(&self, channel: u32) -> Result<(), MixerRefusal>;
     /// Nothing for an empty channel.
     fn stop_channel(&self, channel: u32);
     fn stop_all_channels(&self);
-    fn set_channel_sample(&self, channel: u32, sample: Sample) -> Result<(), MixerCode>;
+    fn set_channel_sample(&self, channel: u32, sample: Sample) -> Result<(), MixerRefusal>;
 
     /// A sample of the file's wave (silent when the file is no sound).
     fn load_sample(&self, file: &FileSpec) -> Sample;
@@ -59,16 +49,16 @@ pub trait MixerPlugin: Send + Sync {
     /// The sample's own mark of its channel gone, without a change to the channel.
     fn forget_sample_channel(&self, sample: Sample);
     fn set_sample_looping(&self, sample: Sample, looping: bool);
-    fn set_sample_volume(&self, sample: Sample, volume: f32) -> Result<(), MixerCode>;
-    fn set_sample_pan(&self, sample: Sample, pan: f32) -> Result<(), MixerCode>;
-    fn set_sample_pitch(&self, sample: Sample, pitch: f32) -> Result<(), MixerCode>;
+    fn set_sample_volume(&self, sample: Sample, volume: f32) -> Result<(), MixerRefusal>;
+    fn set_sample_pan(&self, sample: Sample, pan: f32) -> Result<(), MixerRefusal>;
+    fn set_sample_pitch(&self, sample: Sample, pitch: f32) -> Result<(), MixerRefusal>;
     fn set_sample_offset(&self, sample: Sample, offset: u32);
     /// The total and remaining play time in ms (0: on no channel).
     fn sample_play_time(&self, sample: Sample) -> (i32, i32);
 
     fn volume(&self) -> f32;
-    fn set_volume(&self, volume: f32) -> Result<(), MixerCode>;
-    fn set_latency(&self, milliseconds: u32) -> Result<(), MixerCode>;
+    fn set_volume(&self, volume: f32) -> Result<(), MixerRefusal>;
+    fn set_latency(&self, milliseconds: u32) -> Result<(), MixerRefusal>;
 
     /// The game's clock reached `game_ms`: a mixer on that clock mixes up to it.
     fn advance_game_clock(&self, _game_ms: i64) {}
@@ -101,7 +91,7 @@ impl MixerPlugin for OutputMixer {
         self.activate().is_ok() && self.deactivate().is_ok()
     }
 
-    fn activate(&self) -> Result<(), MixerCode> {
+    fn activate(&self) -> Result<(), MixerRefusal> {
         if self.device.lock().is_some() {
             return Ok(());
         }
@@ -119,7 +109,7 @@ impl MixerPlugin for OutputMixer {
         Ok(())
     }
 
-    fn deactivate(&self) -> Result<(), MixerCode> {
+    fn deactivate(&self) -> Result<(), MixerRefusal> {
         let open = self.device.lock().take();
         if let Some(open) = open {
             self.mixer.destroy_channels();
@@ -142,14 +132,14 @@ impl MixerPlugin for OutputMixer {
     fn maximum_channel_count(&self) -> u32 {
         self.mixer.maximum_channel_count()
     }
-    fn create_channels(&self, count: u32) -> Result<(), MixerCode> {
-        Ok(self.mixer.create_channels(count)?)
+    fn create_channels(&self, count: u32) -> Result<(), MixerRefusal> {
+        self.mixer.create_channels(count)
     }
     fn destroy_channels(&self) {
         self.mixer.destroy_channels();
     }
-    fn play_channel(&self, channel: u32) -> Result<(), MixerCode> {
-        Ok(self.mixer.play_channel(channel)?)
+    fn play_channel(&self, channel: u32) -> Result<(), MixerRefusal> {
+        self.mixer.play_channel(channel)
     }
     fn stop_channel(&self, channel: u32) {
         // (the manager stops a channel without asking whether it is empty)
@@ -158,8 +148,8 @@ impl MixerPlugin for OutputMixer {
     fn stop_all_channels(&self) {
         self.mixer.stop_all_channels();
     }
-    fn set_channel_sample(&self, channel: u32, sample: Sample) -> Result<(), MixerCode> {
-        Ok(self.mixer.set_channel_sample(channel, sample)?)
+    fn set_channel_sample(&self, channel: u32, sample: Sample) -> Result<(), MixerRefusal> {
+        self.mixer.set_channel_sample(channel, sample)
     }
 
     fn load_sample(&self, file: &FileSpec) -> Sample {
@@ -190,15 +180,15 @@ impl MixerPlugin for OutputMixer {
     fn set_sample_looping(&self, sample: Sample, looping: bool) {
         self.mixer.set_sample_looping(sample, looping);
     }
-    fn set_sample_volume(&self, sample: Sample, volume: f32) -> Result<(), MixerCode> {
+    fn set_sample_volume(&self, sample: Sample, volume: f32) -> Result<(), MixerRefusal> {
         self.mixer.set_sample_volume(sample, volume);
         Ok(())
     }
-    fn set_sample_pan(&self, sample: Sample, pan: f32) -> Result<(), MixerCode> {
+    fn set_sample_pan(&self, sample: Sample, pan: f32) -> Result<(), MixerRefusal> {
         self.mixer.set_sample_pan(sample, pan);
         Ok(())
     }
-    fn set_sample_pitch(&self, sample: Sample, pitch: f32) -> Result<(), MixerCode> {
+    fn set_sample_pitch(&self, sample: Sample, pitch: f32) -> Result<(), MixerRefusal> {
         self.mixer.set_sample_pitch(sample, pitch);
         Ok(())
     }
@@ -212,11 +202,11 @@ impl MixerPlugin for OutputMixer {
     fn volume(&self) -> f32 {
         self.mixer.volume()
     }
-    fn set_volume(&self, volume: f32) -> Result<(), MixerCode> {
-        Ok(self.mixer.set_volume(volume)?)
+    fn set_volume(&self, volume: f32) -> Result<(), MixerRefusal> {
+        self.mixer.set_volume(volume)
     }
     /// The device keeps its own latency.
-    fn set_latency(&self, _milliseconds: u32) -> Result<(), MixerCode> {
+    fn set_latency(&self, _milliseconds: u32) -> Result<(), MixerRefusal> {
         Ok(())
     }
 

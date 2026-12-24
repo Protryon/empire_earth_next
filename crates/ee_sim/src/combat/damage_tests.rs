@@ -3,6 +3,7 @@ use crate::combat::query_views::{Field, FixtureReads, QueryReads, ReadKey};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::EeCombatDamageOut;
+use crate::game_ids::ResourceType;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use ee_base::math::types::GeTransformation;
@@ -292,7 +293,7 @@ impl World {
                     hit.before,
                     self.hit_points(v),
                     self.category(v),
-                    self.resource_type(sim_world, v),
+                    ResourceType::from_saved(self.resource_type(sim_world, v)),
                     self.resource_amount(v),
                 ) {
                     self.log.push((Event::Food, v, None, food));
@@ -416,7 +417,7 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
     let mut w = World::new();
     w.set(Field::HitPoints, TARGET, 5);
     w.set(Field::Category, TARGET, EEUnitCategory::kUnitCategoryLand as u32);
-    w.set(Field::ResourceType, TARGET, EEResourceType::kResourceFood as u32);
+    w.set(Field::ResourceType, TARGET, ResourceType::FOOD.saved());
     w.set(Field::ResourceAmount, TARGET, 150);
     apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     let ops = w.ops();
@@ -430,7 +431,7 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
         w.class.category = Some(category);
         w.set(Field::HitPoints, TARGET, before);
         w.set(Field::Category, TARGET, EEUnitCategory::kUnitCategoryLand as u32);
-        w.set(Field::ResourceType, TARGET, EEResourceType::kResourceFood as u32);
+        w.set(Field::ResourceType, TARGET, ResourceType::FOOD.saved());
         w.set(Field::ResourceAmount, TARGET, 150);
         apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
         assert!(!w.ops().contains(&Event::Food));
@@ -507,7 +508,7 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     w.tiles.insert((5, 4), OTHER.into_iter().collect());
     w.set(Field::HitPoints, OTHER, 5);
     w.set(Field::Category, OTHER, EEUnitCategory::kUnitCategoryLand as u32);
-    w.set(Field::ResourceType, OTHER, EEResourceType::kResourceFood as u32);
+    w.set(Field::ResourceType, OTHER, ResourceType::FOOD.saved());
     w.set(Field::ResourceAmount, OTHER, 150);
     apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert_eq!(w.victims, OTHER.into_iter().collect::<Vec<_>>());
@@ -660,7 +661,7 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     let mut animal = Box::new(Unit::new(true));
     animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     animal.unit.hit_points = 7;
-    animal.unit.resource_type = EEResourceType::kResourceFood as u32;
+    animal.unit.resource_type = ResourceType::FOOD;
     animal.unit.unit_class = Some(id);
     animal.unit.resource_amount = 149;
     let (key, target) = world.units_mut().insert(animal, false);

@@ -132,6 +132,7 @@ pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Mes
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     fn start(slot: CommandSlot, world: &mut crate::World, order: &Message) -> CommandStep {
         let mut bytes = order.fields();
@@ -311,14 +312,14 @@ mod tests {
         let record = Record::new(kind, &mut bytes);
         assert!(matches!(
             decode_order(&record, kind),
-            Some(Order::BuildUnit { technology: 35, x: 3, y: -1, queued: true })
+            Some(Order::BuildUnit { technology, x: 3, y: -1, queued: true }) if technology == TechnologyId::new(35)
         ));
         let cmd = message(EEMessageID::kMessageAttackUnit, Execution::Selection, &[Value::I(-1), Value::I(1)]);
         let kind = cmd.kind as u8;
         let mut bytes = cmd.fields();
         assert!(matches!(
             decode_order(&Record::new(kind, &mut bytes), kind),
-            Some(Order::AttackUnit { target: u32::MAX, queued: true, convert: false })
+            Some(Order::AttackUnit { target, queued: true, convert: false }) if target.raw() == u32::MAX
         ));
     }
 

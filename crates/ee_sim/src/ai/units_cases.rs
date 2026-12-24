@@ -23,7 +23,7 @@ pub(super) fn improve_cost(
     let player = world.player_by_handle(handle)?;
     let class = ClassView::from_class(world.unit_classes().at(ty)?);
     let tech = world.tech();
-    let node = tech.tree_get(player.objects.technologies?, world.technology_of(Some(player), class.unit_class()))?;
+    let node = tech.tree_get(player.objects.technologies?, world.technology_of(Some(player), class.unit_class())?)?;
     let costs = tech.node_data(node)?.fields.costs;
     if !world.tech_available(node) || tech.is_obsolete(node) {
         return None;

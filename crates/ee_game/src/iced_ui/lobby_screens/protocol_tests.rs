@@ -4,7 +4,10 @@
 use super::*;
 use crate::iced_ui::lobby_screens::backend::{CurrentRoom, FakeBackend, Server};
 use crate::iced_ui::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
-use ee_lobby_api::{Account, ChatLine, GameSummary, Identity, Room, ServerInfo, Slot, Staging, UserSummary};
+use ee_lobby_api::{
+    Account, ChatLine, DirectRoute, GameSummary, Identity, Launch, LaunchRoute, Room, ServerInfo, Slot, Staging,
+    UserSummary,
+};
 use time::OffsetDateTime;
 
 fn id(s: &str) -> Id {
@@ -534,31 +537,86 @@ fn a_joiner_is_not_host_and_removal_shows_the_lobbys_message() {
 
 #[test]
 fn logout_in_a_game_asks_first_and_then_leaves_the_game_and_the_lobby() {
-    use crate::iced_ui::lobby_dialogs::{self as dialogs, Action as Answer, ConfirmDialog, LobbyDialog};
-    let asked = |l: &ProtocolLobby<FakeBackend>| l.dialogs_snapshot(dialogs::Texts::default()).map(|s| s.dialog);
+    use lobby_dialogs::{Action as Answer, ConfirmDialog, LobbyDialog};
     for (host, title, text) in
         [("Max", "DissolveGame", "DissolveGameConfirm"), ("Ann", "LeaveGame", "LeaveGameConfirm")]
     {
         let mut b = signed_in();
         staging(&mut b, &user(host));
         let mut l = lobby(b);
-        assert!(l.ask_log_out());
-        assert_eq!(asked(&l), Some(LobbyDialog::Confirm(ConfirmDialog::ok_cancel(title, text))));
+        assert!(l.ask_leave(Leaving::Lobby));
+        assert_eq!(shown(&l), Some(LobbyDialog::Confirm(ConfirmDialog::ok_cancel(title, text))));
         assert_eq!(l.dialogs_action(Answer::DismissDialog), DialogCommand::None);
         l.poll();
         assert!(l.dialog().is_none() && l.in_staging() && l.backend().sent.is_empty(), "Cancel stays in the game");
-        assert!(l.ask_log_out());
-        assert_eq!(l.dialogs_action(Answer::ConfirmAccepted), DialogCommand::LogOut);
+        assert!(l.ask_leave(Leaving::Lobby));
+        assert_eq!(l.dialogs_action(Answer::ConfirmAccepted), DialogCommand::Leave(Leaving::Lobby));
         l.log_out();
         assert_eq!(l.backend().sent, [LobbyAction::SignOut]);
         assert_eq!(l.view(), wi::LobbySubView::Login);
         // the question goes with its game
-        assert!(l.ask_log_out());
+        assert!(l.ask_leave(Leaving::Lobby));
         l.backend_mut().state.staging = None;
         l.poll();
         assert!(l.dialog().is_none());
-        assert!(!l.ask_log_out(), "nothing to ask outside a game");
+        assert!(!l.ask_leave(Leaving::Lobby), "nothing to ask outside a game");
     }
+}
+
+/// The dialog `l` shows.
+fn shown(l: &ProtocolLobby<FakeBackend>) -> Option<lobby_dialogs::LobbyDialog> {
+    l.dialogs_snapshot(lobby_dialogs::Texts::default()).map(|snapshot| snapshot.dialog)
+}
+
+#[test]
+fn leave_game_and_dissolve_game_ask_first() {
+    use lobby_dialogs::{Action as Answer, ConfirmDialog, LobbyDialog};
+    for (host, title, text) in
+        [("Max", "DissolveGame", "DissolveGameConfirm"), ("Ann", "LeaveGame", "LeaveGameConfirm")]
+    {
+        let mut b = signed_in();
+        staging(&mut b, &user(host));
+        let mut l = lobby(b);
+        assert!(l.ask_leave(Leaving::Game));
+        assert_eq!(shown(&l), Some(LobbyDialog::Confirm(ConfirmDialog::ok_cancel(title, text))));
+        l.poll();
+        assert!(l.dialog().is_some(), "the question stays while the room does");
+        assert_eq!(l.dialogs_action(Answer::DismissDialog), DialogCommand::None);
+        assert!(l.dialog().is_none() && l.in_staging() && l.backend().sent.is_empty(), "no stays in the game");
+        assert!(l.ask_leave(Leaving::Game));
+        assert_eq!(l.dialogs_action(Answer::ConfirmAccepted), DialogCommand::Leave(Leaving::Game));
+        assert!(l.dialog().is_none());
+    }
+}
+
+#[test]
+fn the_question_about_leaving_goes_with_the_room() {
+    let asked = || {
+        let mut b = signed_in();
+        staging(&mut b, &user("Ann"));
+        let mut l = lobby(b);
+        assert!(l.ask_leave(Leaving::Game));
+        l
+    };
+    // the host has gone
+    let mut l = asked();
+    l.backend_mut().state.staging = None;
+    l.poll();
+    assert!(l.dialog().is_none());
+    assert!(!l.ask_leave(Leaving::Game), "nothing to ask outside a game");
+    // the host removed this player: its message, not the question
+    let mut l = asked();
+    l.backend_mut().notices.push(LobbyNotice::RemovedFromGame { banned: false });
+    l.backend_mut().state.staging = None;
+    l.poll();
+    assert!(matches!(l.dialog(), Some(Dialog::Message { title, .. }) if title == "KickedTitle"));
+    // the game starts
+    let mut l = asked();
+    let direct = DirectRoute { host: std::net::Ipv4Addr::LOCALHOST.into(), game_port: 33334, transfer_port: 33335 };
+    let launch = Launch { game_id: id("game_0001"), peer: 1, route: LaunchRoute::Direct { direct } };
+    l.backend_mut().notices.push(LobbyNotice::Launch(launch));
+    assert_eq!(l.poll().len(), 1);
+    assert!(l.dialog().is_none() && l.in_staging());
 }
 
 #[test]

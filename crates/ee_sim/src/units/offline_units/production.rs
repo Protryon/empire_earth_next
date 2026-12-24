@@ -1,7 +1,8 @@
 //! Queue insertion has already charged the seat. The roster owns that debit
 //! and any hero reservation. Rebind by technology ID, checking the refund
 //! price against installed definitions without emitting a gameplay cost event.
-use super::{idle::TECH_NONE, UnitArchive};
+use super::UnitArchive;
+use crate::ids::TechnologyId;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use crate::{
@@ -23,7 +24,7 @@ pub(super) struct Production {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Job {
-    technology: i32,
+    technology: TechnologyId,
     product: i32,
     kind: i32,
     duration: i32,
@@ -48,7 +49,7 @@ impl Job {
         world: &World,
         owner: PlayerId,
         producer: i32,
-        technology: i32,
+        technology: TechnologyId,
     ) -> Result<(TechNodeId, Self), &'static str> {
         let player = world.player(owner).ok_or("missing producer seat")?;
         let tree = player.objects.technologies.ok_or("missing production tree")?;
@@ -59,8 +60,7 @@ impl Job {
         let data = &definition.fields;
         if data.id != technology
             || node.fields.tree != Some(tree)
-            || technology <= 0
-            || technology == TECH_NONE
+            || technology.raw() <= 0
             || (data.cost_resource != 0 && data.required_statistic_value != 0)
         {
             return Err("unsupported production technology");
@@ -96,7 +96,7 @@ impl Job {
         };
         let epoch = if node.is_epoch() {
             let tree = tech.tree_fields(tree);
-            if data.makes_unit || tree.epoch(i64::from(technology)) != Some(id) {
+            if data.makes_unit || tree.epoch(i64::from(technology.raw())) != Some(id) {
                 return Err("invalid production epoch");
             }
             Some(EpochProgress {
@@ -127,7 +127,7 @@ impl Job {
     }
 
     fn write(&self, file: &mut MemoryBuffer) -> fs::Result<()> {
-        for value in [self.technology, self.product, self.kind, self.duration] {
+        for value in [self.technology.raw(), self.product, self.kind, self.duration] {
             file.write_i32(value)?;
         }
         file.write_u32(self.scale)?;
@@ -145,7 +145,7 @@ impl Job {
     }
 
     fn read(file: &mut MemoryBuffer) -> fs::Result<Self> {
-        let technology = file.read_i32()?;
+        let technology = TechnologyId::from_record(file.read_i32()?).filter(|id| id.raw() > 0).ok_or(Error::Failed)?;
         let product = file.read_i32()?;
         let kind = file.read_i32()?;
         let duration = file.read_i32()?;
@@ -155,9 +155,6 @@ impl Job {
             *value = file.read_i32()?;
         }
         let flags = file.read_u8()?;
-        if technology <= 0 || technology == TECH_NONE {
-            return Err(Error::Failed);
-        }
         let epoch = if flags & 128 != 0 {
             if flags & 1 != 0 {
                 return Err(Error::Failed);
@@ -197,7 +194,7 @@ impl Production {
     pub(super) fn collect_locks(
         &self,
         owner: PlayerId,
-        locks: &mut BTreeSet<(PlayerId, i32)>,
+        locks: &mut BTreeSet<(PlayerId, TechnologyId)>,
     ) -> Result<(), &'static str> {
         for job in self.jobs().filter(|job| job.locked()) {
             if !locks.insert((owner, job.technology)) {
@@ -209,8 +206,8 @@ impl Production {
 
     pub(super) fn capture(world: &World, unit: &Unit) -> Result<Option<Box<Self>>, &'static str> {
         let cx = &unit.complex;
-        let active = !matches!(cx.current_research, 0 | TECH_NONE);
-        if !active && cx.build_queue.is_empty() {
+        let current = cx.current_research.filter(|technology| technology.raw() != 0);
+        if current.is_none() && cx.build_queue.is_empty() {
             return Ok(None);
         }
         let owner = unit.rts.player.ok_or("unowned producer")?;
@@ -224,7 +221,7 @@ impl Production {
             }
             Ok(job)
         };
-        let current = active.then(|| resolve(cx.current_research)).transpose()?;
+        let current = current.map(resolve).transpose()?;
         let mut queue = Vec::new();
         for entry in &cx.build_queue {
             if !matches!(entry.flag, 0 | 1) {
@@ -241,7 +238,7 @@ impl Production {
     }
     pub(super) fn apply(&self, fields: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
         if let Some(job) = &self.current {
-            fields.current_research = job.technology;
+            fields.current_research = Some(job.technology);
         }
         fields.build_queue = self
             .queue

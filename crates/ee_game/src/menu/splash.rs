@@ -2,6 +2,7 @@
 //! per human player or observer.
 
 use ee_sim::app::options_fields::PlayerKind;
+use ee_sim::ids::LobbySeat;
 
 /// The controls of the loading screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +35,7 @@ pub enum SplashText {
     Title,
     Copyright,
     RegisteredName,
-    SlotName(u32),
+    SeatName(LobbySeat),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,10 +46,10 @@ pub struct SplashSlot {
 
 pub trait SplashHost {
     fn human_count(&mut self, world: &mut ee_sim::World) -> u32;
-    fn slot(&mut self, index: u32, world: &mut ee_sim::World) -> SplashSlot;
+    fn slot(&mut self, seat: LobbySeat, world: &mut ee_sim::World) -> SplashSlot;
     fn set_local_row(&mut self, row: u32, world: &mut ee_sim::World);
     fn show(&mut self, control: Control, world: &mut ee_sim::World);
-    fn init_bar(&mut self, bar: Control, player_slot: Option<u32>, world: &mut ee_sim::World);
+    fn init_bar(&mut self, bar: Control, seat: Option<LobbySeat>, world: &mut ee_sim::World);
     /// The backdrop behind that many rows. Iced derives it from the visible rows at draw time.
     fn layout_rows(&mut self, _rows: Option<u32>) {}
     fn text(&mut self, source: SplashText, world: &mut ee_sim::World) -> Vec<u8>;
@@ -68,23 +69,23 @@ pub fn open<H: SplashHost + ?Sized>(h: &mut H, world: &mut ee_sim::World) {
     }
 
     let mut count = 0;
-    for slot in 0..16 {
-        let player = h.slot(slot, world);
+    for seat in LobbySeat::all() {
+        let player = h.slot(seat, world);
         // The original records the local index before skipping hidden slots.
         if player.local {
             h.set_local_row(count, world);
         }
-        let colour_slot = match player.kind {
-            PlayerKind::Human => Some(slot),
+        let coloured = match player.kind {
+            PlayerKind::Human => Some(seat),
             PlayerKind::Observer => None,
             PlayerKind::Computer | PlayerKind::Open | PlayerKind::Closed | PlayerKind::Unknown => continue,
         };
         let (label, bar) = (Control::PlayerName(count), Control::PlayerBar(count));
         h.show(label, world);
-        let name = h.text(SplashText::SlotName(slot), world);
+        let name = h.text(SplashText::SeatName(seat), world);
         h.label(label, &name, world);
         h.show(bar, world);
-        h.init_bar(bar, colour_slot, world);
+        h.init_bar(bar, coloured, world);
         count += 1;
     }
     h.layout_rows(Some(count));

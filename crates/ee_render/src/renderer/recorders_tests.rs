@@ -211,17 +211,6 @@ fn labels_clip_against_the_view_strip_or_both() {
 }
 
 #[test]
-fn a_scene_text_is_clipped_to_the_scene_s_view() {
-    in_a_frame(|g| {
-        let viewport = g.renderer().media().camera.frame.snapshot();
-        g.set_scene_viewport(&viewport);
-        g.record_scene_text(b"goal", (1.0, 2.0), RED);
-        let l = &frame(g).world2d.labels[0];
-        assert_eq!((l.font_height, l.clips.as_slice()), (10, &[rect(&VIEW)][..]));
-    });
-}
-
-#[test]
 fn the_scene_s_fog_is_the_settings_and_the_frame_s_viewport_s() {
     in_a_frame(|g| {
         let rear = g.renderer().media().camera.frame.snapshot().rear_clipping_distance;

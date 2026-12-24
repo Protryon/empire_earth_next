@@ -18,6 +18,7 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, EeScree
 use crate::ui_host::{game_calls, game_texts, game_view, scr_rec, texts_calls};
 use ee_sim::app::options::GameOptions;
 use ee_sim::app::options_fields::{LobbyOption, SlotField};
+use ee_sim::ids::LobbySeat;
 
 // The lobby's state, the UI thread's: a handler borrows it only around its own reads and writes, because the calls it
 // makes may run another handler.
@@ -379,10 +380,10 @@ impl LobbyHost for LobbyFormHost {
 }
 
 /// `LobbyUpdatePlayer`: one slot's row, or the part of it that shows one value.
-pub fn lobby_update_player(slot: i32, part: Option<SlotField>, sim_world: &mut ee_sim::World) {
+pub fn lobby_update_player(seat: LobbySeat, part: Option<SlotField>, sim_world: &mut ee_sim::World) {
     on_model(
         LobbyFormHost::new(0),
-        |h, sim_world| with_form(|s| update_player(h, s, slot, part, sim_world)),
+        |h, sim_world| with_form(|s| update_player(h, s, seat.raw().into(), part, sim_world)),
         sim_world,
     );
 }

@@ -4,8 +4,10 @@
 // the units are boxed for stable record addresses; `c_long` casts; the C++'s constants and `* -1` as written
 #![allow(clippy::vec_box, clippy::unnecessary_cast, clippy::neg_multiply, clippy::approx_constant)]
 
+use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use std::collections::BTreeMap;
 
 use ee_base::math::transform::RotationOrder;
@@ -29,7 +31,7 @@ struct MockUnit {
     stats: EeUnitsPmStats,
     waypoints: Vec<Ge3DPoint>,
     command: EEUnitActionID,
-    goal_kind: u8,
+    goal_kind: Option<EEUnitGoalKind>,
     goal_location: Ge3DPoint,
     attack: Option<UnitHandle>,
     blocking: Option<UnitHandle>,
@@ -45,7 +47,7 @@ struct MockUnit {
 struct World {
     units: Vec<Box<MockUnit>>,
     /// tiles that exist (x, y) -> (terrain, units on it)
-    tiles: BTreeMap<(i32, i32), (i32, Vec<UnitHandle>)>,
+    tiles: BTreeMap<(i32, i32), (TerrainType, Vec<UnitHandle>)>,
     blocked: Vec<UnitHandle>,
     notes: Vec<(u32, u32, usize)>,
     trampled: Vec<(UnitHandle, UnitHandle)>,
@@ -118,7 +120,7 @@ impl World {
     }
     fn tile_info(&mut self, tile: TileHandle) -> EeUnitsPmTile {
         let (x, y) = key_tile(tile);
-        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
+        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map_or(TerrainType::LAND, |t| t.0), height: 0.0 }
     }
     fn u(&mut self, obj: UnitHandle) -> &mut MockUnit {
         &mut self.units[obj.raw() - 1]
@@ -133,7 +135,7 @@ impl World {
     fn floor_tiles(&mut self, x0: i32, x1: i32, y0: i32, y1: i32) {
         for x in x0..=x1 {
             for y in y0..=y1 {
-                self.tiles.insert((x, y), (0, Vec::new()));
+                self.tiles.insert((x, y), (TerrainType::LAND, Vec::new()));
             }
         }
     }
@@ -377,7 +379,7 @@ impl PmHost for World {
         row.blocking = reason.target();
         reason.stop(&mut row.cx);
         if matches!(reason, Blocked::GiveUp) {
-            row.goal_kind = 0;
+            row.goal_kind = None;
             row.cx.collision_state = 0;
             row.command = EEUnitActionID::kActionIdle;
         }
@@ -402,7 +404,7 @@ impl PmHost for World {
         let Some(tile) = self.tile(x, y) else { return StepTile::Missing };
         if tile == self.tile_of(obj) {
             StepTile::Current
-        } else if self.tile_info(tile).terrain_type == 0 {
+        } else if self.tile_info(tile).terrain_type == TerrainType::LAND {
             StepTile::Open(0)
         } else {
             StepTile::Blocked
@@ -656,24 +658,24 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
 #[test]
 fn only_fallback_turns_and_melee_attacks_require_a_goal_callback() {
     use crate::units::rust_goal::GoalAction;
-    let mut goal = MotionGoal { kind: GOAL_ATTACK_UNIT, ..Default::default() };
+    let mut goal = MotionGoal { kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..Default::default() };
     goal.attack.unit = Some(UnitHandle::fixture(17));
     let turn = |with_tile| MotionAim::Turn { with_tile, calamity: true };
     assert_eq!(goal.location_action(turn(true)), None);
     assert_eq!(goal.location_action(turn(false)), Some(GoalAction::Location));
     assert_eq!(goal.location_action(MotionAim::Melee), Some(GoalAction::Location));
-    goal.kind = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+    goal.kind = Some(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity);
     goal.attack.unit = None;
     assert_eq!(goal.location_action(MotionAim::Melee), None);
     assert_eq!(goal.location_action(turn(true)), Some(GoalAction::CalamityTargetLocation));
-    goal.kind = crate::combat::goal_heal::GOAL_HEAL_UNIT;
+    goal.kind = Some(EEUnitGoalKind::kGoalHealUnit);
     goal.heal = Some(Ge3DPoint::default());
     assert_eq!(goal.location_action(turn(true)), None);
 }
 
 #[test]
 fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation() {
-    use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
+    use crate::combat::goal_heal::EeCombatHealGoal;
     use crate::units::unit_queries::UnitQueries;
     use crate::world::GoalKind;
     let mut world = crate::World::new();
@@ -682,7 +684,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     patient.physical_model.location.m[1][3] = 4.25;
     patient.physical_model.location.m[2][3] = 5.;
     let (patient, target) = world.units_mut().insert(patient, false);
-    let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(id, GoalKind::Heal(EeCombatHealGoal { target: Some(target), ..Default::default() }));
@@ -695,7 +697,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     assert!(call.is_none());
     world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
     let point = goal.heal.unwrap();
-    assert_eq!((goal.kind, point.x, point.y, point.z), (GOAL_HEAL_UNIT, 7.5, 4.25, 0.));
+    assert_eq!((goal.kind, point.x, point.y, point.z), (Some(EEUnitGoalKind::kGoalHealUnit), 7.5, 4.25, 0.));
     assert_eq!(goal.facing, Some((0., 2.25)));
     assert_eq!(MotionGoal::read(query.resolve(&world), MotionAim::Inspect).0.heal.unwrap().x, 9.);
 }
@@ -832,7 +834,7 @@ fn retry_charges_the_models_fraction_once_after_sliding_along_a_blocked_tile() {
         w.floor_tiles(0, 5, 0, 5);
         let actor = w.add(at(1.5, 1.5, 0., 0.), 0.5);
         w.u(actor).cx.collision_resolution_count = 1.;
-        w.tiles.get_mut(&(2, 1)).unwrap().0 = 1;
+        w.tiles.get_mut(&(2, 1)).unwrap().0 = TerrainType::DEEP_WATER;
         let mut io = Ge3DPoint::new(2.5, 1.5, 0.);
         let view = w.view_of(actor);
         assert!(clip_step(&mut w.ctx(), kind, view, GeVector { x: 1., y: 0., z: 0. }, &mut io, sim_world));
@@ -1122,7 +1124,7 @@ fn a_stuck_unit_gives_up_to_idle() {
     let a = w.add(ident(), 1.0);
     w.u(a).cx.velocity = 1.0;
     w.u(a).cx.collision_state = 2;
-    w.u(a).goal_kind = 1;
+    w.u(a).goal_kind = Some(EEUnitGoalKind::kGoalLocation);
     let view = w.view_of(a);
     let b = w.add(at(0., 0.5, 0., 0.), 1.);
     let peer = w.view_of(b);
@@ -1131,7 +1133,7 @@ fn a_stuck_unit_gives_up_to_idle() {
     assert_eq!(w.u(a).cx.current_physics_action, 6);
     assert_eq!(w.u(a).cx.collision_state, 0);
     assert_eq!(w.u(a).command, EEUnitActionID::kActionIdle);
-    assert_eq!(w.u(a).goal_kind, 0);
+    assert_eq!(w.u(a).goal_kind, None);
 }
 
 // ---- the carrier planes' deck walk (pm_air.rs docked, follow_carrier; EEPMAirplane::IsDocked, FollowCarrier,
@@ -1280,7 +1282,7 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
 #[test]
 fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pair() {
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
     let mut peer = Box::new(crate::world::Unit::new(true));
     peer.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     peer.complex.is_citizen = true;
@@ -1556,7 +1558,7 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
     let terrain = map.tile(1, 0).unwrap().terrain_type();
     let mut class = crate::world::UnitClass::new();
-    class.fields.terrain_types[terrain as usize] = true;
+    class.fields.terrain_types[terrain.index()] = true;
     let cid = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(cid, class);
     world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(cid);
@@ -1622,14 +1624,14 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
         decal: true,
         tile: Some(TileHandle::fixture(7)),
     };
-    let water = EeUnitsPmTile { height: -2., terrain_type: 0 };
+    let water = EeUnitsPmTile { height: -2., terrain_type: TerrainType::LAND };
     assert_eq!(contact.resolve(water), SurfaceHit::Splash);
     contact.splash = false;
     assert_eq!(contact.resolve(water), SurfaceHit::Stop { death: false, decal: false });
     assert_eq!(contact.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: true, decal: true });
     let decal_only = AircraftContact { death: false, ..contact };
     assert_eq!(decal_only.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: false, decal: true });
-    let space = EeUnitsPmTile { height: 0., terrain_type: TERRAIN_SPACE };
+    let space = EeUnitsPmTile { height: 0., terrain_type: TerrainType::SPACE };
     assert_eq!(contact.resolve(space), SurfaceHit::Clear);
     contact.plane = false;
     contact.decal = false;
@@ -1840,7 +1842,7 @@ fn melee_contact_resamples_speed_and_attack_target_after_aiming() {
     let o = world.add(at(0., 0.5, 0., 0.), 1.);
     world.u(u).cx.velocity = 1.;
     world.u(u).class.is_melee = 1;
-    world.u(o).goal_kind = GOAL_ATTACK_UNIT;
+    world.u(o).goal_kind = Some(EEUnitGoalKind::kGoalAttackUnit);
     world.u(o).cx.reload_timer = 1;
     let pair = Contact { u, o, tick: world.tick };
     let ContactResult::Aim(geometry) = world.resolve_contact(pair, ContactStage::Direct, sim_world) else {
@@ -1848,7 +1850,7 @@ fn melee_contact_resamples_speed_and_attack_target_after_aiming() {
     };
     assert_eq!(world.u(o).cx.push_velocity_y, 0.);
     world.u(u).cx.velocity = 3.;
-    world.u(u).goal_kind = GOAL_ATTACK_UNIT;
+    world.u(u).goal_kind = Some(EEUnitGoalKind::kGoalAttackUnit);
     world.u(u).attack = Some(o);
     let result =
         world.resolve_contact(pair, ContactStage::Melee(geometry, Some(Ge3DPoint::new(0., 1., 0.))), sim_world);
@@ -1866,7 +1868,7 @@ fn routing_land_slide_does_not_blame_a_blocker_from_the_diagonal() {
     let b = w.add(at(3.5, 3.5, 0., 0.), 0.5);
     w.tiles.get_mut(&(3, 3)).unwrap().1.push(b);
     w.blocked.push(b);
-    w.tiles.get_mut(&(2, 3)).unwrap().0 = 1;
+    w.tiles.get_mut(&(2, 3)).unwrap().0 = TerrainType::DEEP_WATER;
     w.u(a).waypoints.push(Ge3DPoint::new(2.5, 3.5, 0.));
     let actor = w.view_of(a);
     let mut io = Ge3DPoint::new(3.02, 3.02, 0.);
@@ -1902,7 +1904,7 @@ fn routing_land_corner_does_not_mark_a_passable_occupant_as_blocking() {
 fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[UnitHandle]) {
     w.tick.game_time += 25;
     for &id in ships {
-        w.u(id).goal_kind = super::location::GOAL_LOCATION;
+        w.u(id).goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         if kind == Kind::Spaceship {
             w.u(id).cx.current_physics_order = 5;
         }
@@ -2124,7 +2126,7 @@ fn routing_submarines_pass_on_opposite_sides_in_a_head_on_contact() {
     let a = w.add(at(10., 8., -1., 0.), 1.);
     let b = w.add(at(10., 9.4, -1., PI), 1.);
     for id in [a, b] {
-        w.u(id).goal_kind = super::location::GOAL_LOCATION;
+        w.u(id).goal_kind = Some(EEUnitGoalKind::kGoalLocation);
         w.u(id).cx.velocity = 0.65;
     }
     let (first, second) = (w.view_of(a), w.view_of(b));
@@ -2144,7 +2146,7 @@ fn routing_prolonged_naval_clipping_counts_full_ticks_after_the_initial_slide() 
         let mut w = World::new();
         w.floor_tiles(0, 5, 0, 5);
         let actor = w.add(at(1.5, 1.5, 0., 0.), 0.5);
-        w.tiles.get_mut(&(2, 1)).unwrap().0 = 1;
+        w.tiles.get_mut(&(2, 1)).unwrap().0 = TerrainType::DEEP_WATER;
         let view = w.view_of(actor);
         w.u(actor).cx.collision_resolution_count = 500.;
         for _ in 0..40 {

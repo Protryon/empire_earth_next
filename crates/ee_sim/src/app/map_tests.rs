@@ -1,6 +1,7 @@
 //! map.rs over a small square map host: the bodies' calls and the values they leave.
 
-use crate::app::map::{self, EeAppMapDims, MapHost, Terrain, TERRAIN_CLIFF};
+use crate::app::map::{self, EeAppMapDims, MapHost, Terrain};
+use crate::game_ids::TerrainType;
 use ee_base::math::types::GeVector;
 use ee_base::random::URandom;
 use std::collections::BTreeMap;
@@ -11,7 +12,7 @@ struct Mock {
     z: Vec<f32>,
     normals: Vec<GeVector>,
     texture: Vec<u32>,
-    terrain_type: Vec<i32>,
+    terrain_type: Vec<TerrainType>,
     water: Vec<bool>,
     colors: BTreeMap<(u32, u32), u32>,
     references: BTreeMap<(u32, u32), i32>,
@@ -30,7 +31,7 @@ impl Mock {
             z: vec![1.0; points],
             normals: vec![GeVector { x: 0.0, y: 0.0, z: 1.0 }; points],
             texture: vec![0; tiles],
-            terrain_type: vec![0; tiles],
+            terrain_type: vec![TerrainType::LAND; tiles],
             water: vec![true; tiles],
             colors: BTreeMap::new(),
             references: BTreeMap::new(),
@@ -57,10 +58,10 @@ impl MapHost for Mock {
     fn tile(&mut self, x: i32, y: i32) -> bool {
         (x as u32) < N as u32 && (y as u32) < N as u32
     }
-    fn terrain_type(&mut self, x: i32, y: i32) -> i32 {
+    fn terrain_type(&mut self, x: i32, y: i32) -> TerrainType {
         self.terrain_type[Self::t(x, y)]
     }
-    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: i32) {
+    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType) {
         self.terrain_type[Self::t(x, y)] = terrain_type;
     }
     fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
@@ -69,7 +70,7 @@ impl MapHost for Mock {
     }
     fn terrain(&mut self, id: i32) -> Terrain {
         // terrain i: texture set 10 + i, type 20 + i, colour type 30 + i
-        Terrain { texture_set: 10 + id, terrain_type: 20 + id, color_type: 30 + id }
+        Terrain { texture_set: 10 + id, terrain_type: TerrainType::new(20 + id), color_type: 30 + id }
     }
     fn color_set(&mut self, color_type: i32) -> u32 {
         (color_type + 100) as u32
@@ -159,9 +160,9 @@ fn update_water_types_the_four_tiles_and_colours_the_vertex() {
     m.texture[Mock::t(1, 1)] = 4;
     map::update_water(&mut m, &dims(), 2, 2);
     // each tile's type from the terrain its texture set indexes
-    assert_eq!(m.terrain_type[Mock::t(2, 2)], 23);
-    assert_eq!(m.terrain_type[Mock::t(1, 1)], 24);
-    assert_eq!(m.terrain_type[Mock::t(1, 2)], 20);
+    assert_eq!(m.terrain_type[Mock::t(2, 2)], TerrainType::new(23));
+    assert_eq!(m.terrain_type[Mock::t(1, 1)], TerrainType::new(24));
+    assert_eq!(m.terrain_type[Mock::t(1, 2)], TerrainType::new(20));
     // above water: the colour set of the lower-left tile's terrain (texture 4 -> colour type 34 -> set 134)
     assert_eq!(m.colors[&(2, 2)], 134);
     m.z[Mock::p(2, 2)] = -0.5;
@@ -185,7 +186,7 @@ fn set_cliff_color_sets_skips_the_outer_corners_and_the_water() {
 fn paint_terrain_types_the_tile_and_paints_its_lower_left_neighbours() {
     let mut m = Mock::new();
     map::paint_terrain(&mut m, &dims(), 3, 3, 2);
-    assert_eq!(m.terrain_type[Mock::t(3, 3)], 22);
+    assert_eq!(m.terrain_type[Mock::t(3, 3)], TerrainType::new(22));
     assert_eq!(m.log, vec!["tex 2 2 12 true", "tex 2 3 12 true", "tex 3 2 12 true", "tex 3 3 12 true"]);
     // off the map: nothing
     m.log.clear();
@@ -198,7 +199,7 @@ fn paint_terrain_rect_paints_top_down_then_colours() {
     let mut m = Mock::new();
     map::paint_terrain_rect(&mut m, &dims(), 0, 1, 1, 0, 3, 4, &Default::default());
     assert_eq!(m.log, vec!["tex 0 1 13 true", "tex 1 1 13 true", "tex 0 0 13 true", "tex 1 0 13 true"]);
-    assert!(m.terrain_type[..2].iter().all(|&t| t == 23));
+    assert!(m.terrain_type[..2].iter().all(|&t| t == TerrainType::new(23)));
     assert!(m.colors.values().all(|&s| s == 104));
 }
 
@@ -208,7 +209,7 @@ fn update_cliffs_makes_steep_tiles_cliffs_with_the_random_table() {
     // tile (2, 2) steep: its corner (3, 3) high
     m.z[Mock::p(3, 3)] = 3.0;
     map::update_cliffs(&mut m, &dims(), 0, N, 0, N);
-    assert_eq!(m.terrain_type[Mock::t(2, 2)], TERRAIN_CLIFF);
+    assert_eq!(m.terrain_type[Mock::t(2, 2)], TerrainType::CLIFF);
     // flat normals face neither slope: the table's entries, drawn from seed 0
     let mut r = URandom { seed: 0 };
     let table: Vec<i32> = (0..32 * 32).map(|_| r.generate_int(0, 3) + 2).collect();
@@ -239,22 +240,22 @@ fn update_cliffs_counts_cliff_neighbours() {
         m.texture[Mock::t(x, y)] = 13;
     }
     map::update_cliffs(&mut m, &dims(), 1, 2, 1, 2);
-    assert_eq!(m.terrain_type[Mock::t(1, 1)], TERRAIN_CLIFF);
+    assert_eq!(m.terrain_type[Mock::t(1, 1)], TerrainType::CLIFF);
     // an edge tile: its missing neighbours count (no space map)
     let mut m = Mock::new();
     map::update_cliffs(&mut m, &dims(), 0, 1, 0, 1);
-    assert_eq!(m.terrain_type[Mock::t(0, 0)], TERRAIN_CLIFF);
+    assert_eq!(m.terrain_type[Mock::t(0, 0)], TerrainType::CLIFF);
 }
 
 #[test]
 fn remove_flat_cliffs_repaints_the_base_terrain() {
     let mut m = Mock::new();
-    m.terrain_type[Mock::t(2, 2)] = TERRAIN_CLIFF;
-    m.terrain_type[Mock::t(3, 3)] = TERRAIN_CLIFF;
+    m.terrain_type[Mock::t(2, 2)] = TerrainType::CLIFF;
+    m.terrain_type[Mock::t(3, 3)] = TerrainType::CLIFF;
     m.z[Mock::p(4, 4)] = 5.0; // (3, 3) stays steep
     map::remove_flat_cliffs(&mut m, &dims(), 0, N as u32, 0, N as u32);
-    assert_eq!(m.terrain_type[Mock::t(2, 2)], 21);
-    assert_eq!(m.terrain_type[Mock::t(3, 3)], TERRAIN_CLIFF);
+    assert_eq!(m.terrain_type[Mock::t(2, 2)], TerrainType::new(21));
+    assert_eq!(m.terrain_type[Mock::t(3, 3)], TerrainType::CLIFF);
 }
 
 #[test]
@@ -268,7 +269,7 @@ fn checksum_sums_a_window_and_advances_the_cursor() {
     let (i, _) = m.take_next_tile(0.).unwrap();
     m.set_grid_slot(1, 1, Some(i));
     let tile = m.tile_mut(1, 1).unwrap();
-    tile.set_terrain_type(10);
+    tile.set_terrain_type(TerrainType::SHALLOW_WATER);
     tile.set_visibility_word(0, 0x0203_0105);
     tile.set_visibility_word(1, 7);
     m.terrain.create_flat_mesh(2, 2);

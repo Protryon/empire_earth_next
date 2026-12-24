@@ -2,6 +2,7 @@
 //! each typed call into them.
 
 use super::*;
+use ee_sim::game_ids::ResourceType;
 
 /// The icons `mIcons[0..9]` are controls 0..8.
 const CTL_ICON: i64 = 0;
@@ -476,7 +477,7 @@ fn decode_view(hex: &str) -> EeScreensHudUnit {
         stats_class_power: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, stats_class_power))),
         garrison_count: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, garrison_count))),
         two_bars: flag(offset_of!(EeScreensHudUnit, two_bars)),
-        resource_type: u32::from_le_bytes(word(offset_of!(EeScreensHudUnit, resource_type))),
+        resource_type: ResourceType::new(i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, resource_type)))),
         resource_amount: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, resource_amount))),
         carry_amount: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, carry_amount))),
         using_carbon: flag(offset_of!(EeScreensHudUnit, using_carbon)),

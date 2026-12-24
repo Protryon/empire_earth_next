@@ -1,6 +1,7 @@
 //! The gather goal's spot search, tile ordering and accessibility test
 //! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::msvc_sort::sort_by;
@@ -34,19 +35,19 @@ pub fn terrain_flags(
     c: TerrainClass,
     unit: Option<UnitHandle>,
     terrain_mask: u64,
-    can: &mut dyn FnMut(i32) -> bool,
+    can: &mut dyn FnMut(TerrainType) -> bool,
     gates: &mut dyn FnMut(u32) -> bool,
 ) -> [bool; 17] {
     let mut f = [false; 17];
     if !c.domains.has(Domains::AIR) {
-        let water = can(0xa);
-        f[TILE_LAND] = can(0);
+        let water = can(TerrainType::SHALLOW_WATER);
+        f[TILE_LAND] = can(TerrainType::LAND);
         f[TILE_SHALLOWS_SHORE] = water;
         f[TILE_SHALLOWS_NEAR_SHORE] = water;
         f[TILE_SHALLOWS] = water;
-        f[TILE_CLIFF] = can(9);
-        f[TILE_WATER] = can(1);
-        if can(1) {
+        f[TILE_CLIFF] = can(TerrainType::CLIFF);
+        f[TILE_WATER] = can(TerrainType::DEEP_WATER);
+        if can(TerrainType::DEEP_WATER) {
             f[TILE_SHORE] = c.water_kind != 1 && c.water_kind != 2;
             f[TILE_SHALLOWS_SHORE] = water && c.water_kind != 1 && c.water_kind != 2;
             f[TILE_NEAR_SHORE] = c.water_kind != 2;
@@ -63,7 +64,7 @@ pub fn terrain_flags(
     } else {
         f = [true; 17];
     }
-    f[TILE_SPACE] = can(0xc);
+    f[TILE_SPACE] = can(TerrainType::SPACE);
     f
 }
 
@@ -146,13 +147,11 @@ pub fn find_spot(w: &mut impl SpotWorld, unit: UnitHandle, resource: Option<Unit
     None
 }
 
-const TERRAIN_DEEP_WATER: i64 = 1;
-
-fn compatible_terrain(category: Option<EEUnitCategory>, resource_terrain: Option<i64>) -> bool {
+fn compatible_terrain(category: Option<EEUnitCategory>, resource_terrain: Option<TerrainType>) -> bool {
     let Some(terrain) = resource_terrain else { return false };
     match category {
-        Some(EEUnitCategory::kUnitCategoryLandCitizen) => terrain != TERRAIN_DEEP_WATER,
-        Some(EEUnitCategory::kUnitCategoryNavalCitizen) => terrain == TERRAIN_DEEP_WATER,
+        Some(EEUnitCategory::kUnitCategoryLandCitizen) => terrain != TerrainType::DEEP_WATER,
+        Some(EEUnitCategory::kUnitCategoryNavalCitizen) => terrain == TerrainType::DEEP_WATER,
         _ => false,
     }
 }
@@ -161,7 +160,7 @@ fn compatible_terrain(category: Option<EEUnitCategory>, resource_terrain: Option
 /// continent with a gather point (`same_continent` and `gather_point` asked in that order, only when needed).
 pub fn accessible(
     category: Option<EEUnitCategory>,
-    resource_terrain: Option<i64>,
+    resource_terrain: Option<TerrainType>,
     same_continent: &mut dyn FnMut() -> bool,
     gather_point: &mut dyn FnMut() -> bool,
 ) -> bool {
@@ -314,7 +313,7 @@ mod game {
                 let category = class.as_ref().map(|c| c.category());
                 let terrain = resource
                     .and_then(|resource| crate::world::UnitView::from_world_handle(world, resource))
-                    .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
+                    .map(|r| r.tile_in(world).map_or(TerrainType::LAND, |tile| tile.terrain_type()));
                 if !compatible_terrain(category, terrain)
                     || !crate::astar::cm_queries::in_same_continent(
                         world,

@@ -1,9 +1,10 @@
 //! The path area and path sector fills' tests: a small world behind `AreaView`, logging every query.
 
 use crate::astar::area_goals::*;
-use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
-use crate::astar::modifiers::{ModView, Skip, TERRAIN_SHALLOW_WATER};
+use crate::astar::goals::View;
+use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::storage::AStarRect;
+use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
 
 /// `rows` (x across, y down): '.' land, '~' deep water, 's' shallow water, '#' cliff, '*' space, 'f' a forest
@@ -45,14 +46,14 @@ impl View for World {
         self.q.push(format!("has {x} {y}"));
         x >= 0 && y >= 0 && x < self.n() && y < self.n()
     }
-    fn terrain(&mut self, x: i32, y: i32) -> i32 {
+    fn terrain(&mut self, x: i32, y: i32) -> TerrainType {
         self.q.push(format!("terrain {x} {y}"));
         match self.at(x, y) {
-            b'~' => TERRAIN_DEEP_WATER,
-            b's' | b'd' => TERRAIN_SHALLOW_WATER,
-            b'#' => TERRAIN_CLIFF,
-            b'*' => TERRAIN_SPACE,
-            _ => 0,
+            b'~' => TerrainType::DEEP_WATER,
+            b's' | b'd' => TerrainType::SHALLOW_WATER,
+            b'#' => TerrainType::CLIFF,
+            b'*' => TerrainType::SPACE,
+            _ => TerrainType::LAND,
         }
     }
     fn is_edge(&mut self, x: i32, y: i32) -> bool {
@@ -78,7 +79,7 @@ impl ModView for World {
         self.q.push(format!("flag {x} {y}"));
         self.values[y as usize][x as usize]
     }
-    fn can_move_on(&mut self, _: Option<UnitId>, _: i32) -> bool {
+    fn can_move_on(&mut self, _: Option<UnitId>, _: TerrainType) -> bool {
         unreachable!()
     }
     fn are_passable(&mut self, _: Option<UnitId>, _: i32, _: i32, _: Skip) -> bool {

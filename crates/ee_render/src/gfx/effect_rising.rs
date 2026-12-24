@@ -1,14 +1,12 @@
 //! The teleport (kind 0x3f) and the time warp (kind 0x44) whole in Rust (`EEE3DTeleport`, `EEE3DTimeWarp`, deleted): a
 //! model on a unit that rises or sinks over the effect's duration, launching the effect's two linked line effects from
-//! the far end of its span when it is made, and drawn in pass 4 fully transparent with z writes (a depth-only mask).
-//! `EeGfxEffect3DHost` answers for the graphic object and the world; the draw goes through the rasterizer table
+//! the far end of its span when it is made, and drawn with the terrain fully transparent with z writes (a depth-only
+//! mask). `EeGfxEffect3DHost` answers for the graphic object and the world; the draw goes through the rasterizer table
 //! (`raster.rs`). Their age is the aged record's, their step `effect_state::timed_step`, their Load and Save
 //! `load_aged`/`save_aged`.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{OpResult, SaveVersion};
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::UnitHandle;
@@ -18,6 +16,7 @@ use crate::gfx::effect_additive::{additive, EeGfxUnitFrame};
 use crate::gfx::effect_aged::aged;
 use crate::gfx::effect_beam::{beam, load_beam, save_beam, EeGfxBeamUnit};
 use crate::gfx::effect_common::EeGfxParticleGround;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_farm::{farm_effect, farm_file, EeGfxFarmUnit};
 use crate::gfx::effect_follow::{follow, load_shield, save_shield, EE_GFX_EFFECT_KIND_SHIELD};
 use crate::gfx::effect_hurricane::{hurricane, load_hurricane, save_hurricane};
@@ -25,7 +24,7 @@ use crate::gfx::effect_icon::{icon, load_icon, save_icon};
 use crate::gfx::effect_multi::multi;
 use crate::gfx::effect_nuclear::{blast, load_blast, save_blast, EeGfxUnitTile};
 use crate::gfx::effect_orbit::{load_orbit, orbit, save_orbit, EeGfxAnimation, EeGfxOrbital};
-use crate::gfx::effect_particles::{emitter, march, march_file, particle, particle_file, EeGfxEmitterUnit};
+use crate::gfx::effect_particles::{emitter, march, march_file, particle, particle_file};
 use crate::gfx::effect_quake::{quake, quake_file};
 use crate::gfx::effect_record::{EffectState as S, FollowState};
 use crate::gfx::effect_shot::{load_shot, save_shot, shot};
@@ -44,9 +43,10 @@ use crate::gfx::effect_wall::{wall, wall_file};
 use crate::gfx::effect_weather::{weather, weather_file};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
+use crate::gfx::raster::EeGfxTexture;
 use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::gfx::{effect_sound, effect_world};
+use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
@@ -81,11 +81,6 @@ pub enum EeGfxEffect3DOp {
     Create(Option<UnitHandle>),
     SetUp,
     Queue,
-    DrawPass2,
-    DrawPass3,
-    DrawPass4,
-    DrawPass5,
-    DrawPass6,
     Step,
     /// the constructor at a point
     CreateAt(Ge3DPoint),
@@ -111,22 +106,10 @@ pub enum EeGfxEffect3DOp {
 }
 
 impl EeGfxEffect3DOp {
-    /// Whether the operation is a draw pass (2..6): the one whose draw list reads the scene (`draw_list.rs`).
-    pub fn draws(self) -> bool {
-        matches!(
-            self,
-            EeGfxEffect3DOp::DrawPass2
-                | EeGfxEffect3DOp::DrawPass3
-                | EeGfxEffect3DOp::DrawPass4
-                | EeGfxEffect3DOp::DrawPass5
-                | EeGfxEffect3DOp::DrawPass6
-        )
-    }
-
     /// Whether the operation runs in the frame, with the graphics system held. Every other one is the simulation's and
     /// must not build a model or read the renderer's tables: a tick would wait for the frame being drawn.
     pub fn has_renderer(self) -> bool {
-        self == EeGfxEffect3DOp::Queue || self.draws()
+        self == EeGfxEffect3DOp::Queue
     }
 }
 
@@ -194,6 +177,17 @@ pub struct EeGfxGraphicFacts {
     pub emit_flat: bool,
 }
 
+impl EeGfxGraphicFacts {
+    /// The alpha that a texel must have to be drawn: the graphic object's, 0 without one.
+    pub fn alpha_reference(&self) -> f32 {
+        if self.has_object {
+            self.alpha_ref
+        } else {
+            0.0
+        }
+    }
+}
+
 /// The answers for a 3D kind: from the call, the effect's unit and the World.
 pub struct EeGfxEffect3DHost<'a> {
     pub(super) world: &'a mut ee_sim::World,
@@ -203,8 +197,6 @@ pub struct EeGfxEffect3DHost<'a> {
 }
 
 /// The world as the effects ask it.
-/// A drawing pass asks some of these through the queued effect's snapshot (effect_obj.rs `DrawQueuedHost`). An answer
-/// it needs has a default only in the tests, so that a host of the game that lacks it does not compile.
 pub trait Effect3DHost {
     #[cfg(not(test))]
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
@@ -223,16 +215,13 @@ pub trait Effect3DHost {
     }
     fn create_line(&mut self, start: &Ge3DPoint, direction: &GeVector, linked: u32);
     fn base_queue(&mut self, r: &mut EffectBase) -> OpResult;
-    fn queue(&mut self, index: u32);
+    fn queue(&mut self, queue: EffectQueue);
     fn load_media(&mut self) -> Result<()>;
     /// Whether the graphic object's textures can be read. The first one to find that they cannot asks for the load.
     fn media_loaded(&mut self) -> bool {
         true
     }
-    fn model(&mut self) -> EeGfxModel;
-    fn texture(&mut self) -> EeGfxTexture;
     fn follow_unit(&mut self, r: &mut EffectBase);
-    fn model_at(&mut self, index: u32) -> EeGfxModel;
     fn beam_start(&mut self) -> Ge3DPoint;
     fn beam_unit(&mut self) -> EeGfxBeamUnit;
     fn beam_hidden(&mut self) -> bool;
@@ -257,12 +246,6 @@ pub trait Effect3DHost {
     fn unit_frame(&mut self) -> EeGfxUnitFrame {
         EeGfxUnitFrame::default()
     }
-    #[cfg(not(test))]
-    fn unit_model_at(&mut self, index: u32) -> EeGfxModel;
-    #[cfg(test)]
-    fn unit_model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     /// the tests' hosts that make no orbiting effect have no orbitals
     fn orbital_count(&mut self) -> u32 {
         0
@@ -270,9 +253,6 @@ pub trait Effect3DHost {
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
         EeGfxOrbital { speed: 0.0, angle: 0.0 }
     }
-    /// The loaded model of orbiting part `index`, which only a drawing asks for. Every host has to answer: a part
-    /// without its model gets no texture and does not turn.
-    fn orbital_model(&mut self, index: u32) -> EeGfxModel;
     fn animation(&mut self) -> EeGfxAnimation {
         EeGfxAnimation::default()
     }
@@ -351,7 +331,7 @@ pub trait Effect3DHost {
     fn market_unbuilt(&mut self) -> bool {
         false
     }
-    fn queue_screen(&mut self, _index: u32) {}
+    fn queue_screen(&mut self, _queue: EffectQueue) {}
     /// the tests' hosts that make no tracer beam aim from the origin to the origin, without a target
     fn tracer_ends(&mut self, _weapon: u32, _target_point: Ge3DPoint) -> EeGfxTracerEnds {
         EeGfxTracerEnds::default()
@@ -484,8 +464,8 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     fn base_queue(&mut self, r: &mut EffectBase) -> OpResult {
         crate::gfx::effect_obj::a_base_queue_3d(self.unit.token, self.call, r, self.world)
     }
-    fn queue(&mut self, index: u32) {
-        crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
+    fn queue(&mut self, queue: EffectQueue) {
+        crate::gfx::effect_obj::a_queue(self.unit.token, self.call, queue)
     }
     fn load_media(&mut self) -> Result<()> {
         crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
@@ -493,18 +473,9 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     fn media_loaded(&mut self) -> bool {
         self.ask().media_loaded()
     }
-    fn model(&mut self) -> EeGfxModel {
-        self.ask().model()
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        self.ask().texture_at(0)
-    }
     fn follow_unit(&mut self, r: &mut EffectBase) {
         let e = self.call.effect;
         self.ask().follow(r, |r, at| crate::gfx::effect_obj::move_to_region(e, r, at.x, at.y), self.world)
-    }
-    fn model_at(&mut self, index: u32) -> EeGfxModel {
-        self.ask().model_at(index)
     }
     fn beam_start(&mut self) -> Ge3DPoint {
         self.ask().beam_start(self.world)
@@ -537,17 +508,11 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     fn unit_frame(&mut self) -> EeGfxUnitFrame {
         self.ask().unit_frame(self.world)
     }
-    fn unit_model_at(&mut self, index: u32) -> EeGfxModel {
-        self.ask().unit_model_at(index)
-    }
     fn orbital_count(&mut self) -> u32 {
         self.ask().orbital_count()
     }
     fn orbital(&mut self, index: u32) -> EeGfxOrbital {
         self.ask().orbital(index)
-    }
-    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
-        self.ask().orbital_model(index)
     }
     fn animation(&mut self) -> EeGfxAnimation {
         self.ask().animation13()
@@ -624,8 +589,8 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     fn market_unbuilt(&mut self) -> bool {
         self.unit.with_views(self.world, |v| effect_views::market_unbuilt(v.world, v.source()))
     }
-    fn queue_screen(&mut self, index: u32) {
-        crate::gfx::effect_obj::a_queue_screen(self.unit.token, self.call, index)
+    fn queue_screen(&mut self, queue: EffectQueue) {
+        crate::gfx::effect_obj::a_queue_screen(self.unit.token, self.call, queue)
     }
     fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
         let impact = self.call.tick.and_then(|tick| tick.linked_impact);
@@ -764,26 +729,26 @@ pub fn effect3d<H: Effect3DHost>(
     let result = match own {
         S::Volcano(own) => volcano(op, &mut EffectOf { base, own }, g, h, l),
         S::Storm(own) => weather(op, &mut EffectOf { base, own }, g, h, l),
-        S::Rising(own) => rising(op, &mut EffectOf { base, own }, g, h, l),
-        S::Follow(own) => follow(op, &mut EffectOf { base, own }, g, h, l),
-        S::Shot(own) => shot(op, &mut EffectOf { base, own }, g, h, l),
-        S::Beam(own) => beam(op, &mut EffectOf { base, own }, g, h, l),
-        S::Aged(own) => aged(op, &mut EffectOf { base, own }, g, h, l),
-        S::Additive(own) => additive(op, &mut EffectOf { base, own }, g, h, l),
-        S::Orbit(own) => orbit(op, &mut EffectOf { base, own }, g, h, l),
-        S::Hurricane(own) => hurricane(op, &mut EffectOf { base, own }, g, h, l),
-        S::Blast(own) => blast(op, &mut EffectOf { base, own }, g, h, l),
-        S::Multi(own) => multi(op, &mut EffectOf { base, own }, g, h, l),
-        S::Wall(own) => wall(op, &mut EffectOf { base, own }, g, h, l),
-        S::Vent(own) => damage_vent(op, &mut EffectOf { base, own }, g, h, l),
-        S::Icon(own) => icon(op, &mut EffectOf { base, own }, g, h, l),
-        S::Tracer(own) => tracer(op, &mut EffectOf { base, own }, g, h, l),
+        S::Rising(own) => rising(op, &mut EffectOf { base, own }, g, h),
+        S::Follow(own) => follow(op, &mut EffectOf { base, own }, g, h),
+        S::Shot(own) => shot(op, &mut EffectOf { base, own }, g, h),
+        S::Beam(own) => beam(op, &mut EffectOf { base, own }, g, h),
+        S::Aged(own) => aged(op, &mut EffectOf { base, own }, g, h),
+        S::Additive(own) => additive(op, &mut EffectOf { base, own }, g, h),
+        S::Orbit(own) => orbit(op, &mut EffectOf { base, own }, g, h),
+        S::Hurricane(own) => hurricane(op, &mut EffectOf { base, own }, g, h),
+        S::Blast(own) => blast(op, &mut EffectOf { base, own }, g, h),
+        S::Multi(own) => multi(op, &mut EffectOf { base, own }, g, h),
+        S::Wall(own) => wall(op, &mut EffectOf { base, own }, g, h),
+        S::Vent(own) => damage_vent(op, &mut EffectOf { base, own }, g, h),
+        S::Icon(own) => icon(op, &mut EffectOf { base, own }, g, h),
+        S::Tracer(own) => tracer(op, &mut EffectOf { base, own }, g, h),
         S::Farm(own) => farm_effect(op, &mut EffectOf { base, own }, g, h, l),
         S::Quake(own) => quake(op, &mut EffectOf { base, own }, g, h, l),
         S::Smoke(own) => smoke(op, &mut EffectOf { base, own }, g, h),
-        S::Particle3d(own) => particle(op, &mut EffectOf { base, own }, g, h, l),
+        S::Particle3d(own) => particle(op, &mut EffectOf { base, own }, g, h),
         S::Emitter(own) => emitter(op, &mut EffectOf { base, own }, g, h),
-        S::March(own) => march(op, &mut EffectOf { base, own }, g, h, l),
+        S::March(own) => march(op, &mut EffectOf { base, own }, g, h),
         // the 2D kinds and those no class runs
         _ => Ok(()),
     };
@@ -946,7 +911,6 @@ fn rising<H: Effect3DHost>(
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     let warp = r.base.kind == EE_GFX_EFFECT_KIND_TIME_WARP;
     match op {
@@ -991,31 +955,7 @@ fn rising<H: Effect3DHost>(
                 let t = r.base.transformation;
                 r.own.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.queue(2);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass4 => {
-            let model = h.model();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let fog = x.get_fog();
-            let ambient = x.get_ambient();
-            x.set_zbuffer(ZBufferMode::TestAndWrite);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::White);
-            x.set_alpha_testing(false);
-            x.model_opacity(model, 0.0);
-            let (location, mut t) = (r.own.location, r.base.transformation);
-            x.fog_factor(&location, fog);
-            t.m[0][3] = location.x;
-            t.m[1][3] = location.y;
-            t.m[2][3] = location.z;
-            x.model_transform(model, &t);
-            x.model_scale(model, g.size);
-            x.model_draw(model, 1.0);
-            x.set_ambient(ambient);
-            x.set_fog(fog);
-            x.set_alpha_testing(true);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         EeGfxEffect3DOp::Step => {
@@ -1035,9 +975,29 @@ fn rising<H: Effect3DHost>(
     }
 }
 
+/// The teleport and the time warp: fully transparent, writing only the depth.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectAged>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let model = pictures.model();
+    x.look(Look { lighting: EeGfxLighting::White, ..Look::SOLID }, g);
+    x.set_alpha_testing(false);
+    x.model_opacity(model, 0.0);
+    let (location, mut t) = (r.own.location, r.base.transformation);
+    x.fog_factor(&location);
+    t.place(&location);
+    x.model_transform(model, &t);
+    x.model_scale(model, g.size);
+    x.model_draw(model, 1.0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
     use crate::gfx::effect_record::{own, own_mut};
     use crate::gfx::effect_state::Stop;
     use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_TELEPORT;
@@ -1065,24 +1025,15 @@ mod tests {
         fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
             self.queue_stop.map_or(Ok(()), Err)
         }
-        fn queue(&mut self, index: u32) {
-            self.calls.push(format!("queue {index}"));
+        fn queue(&mut self, queue: EffectQueue) {
+            self.calls.push(format!("queue {queue:?}"));
         }
         fn load_media(&mut self) -> Result<()> {
             self.calls.push("media".into());
             Ok(())
         }
-        fn model(&mut self) -> EeGfxModel {
-            EeGfxModel::NULL
-        }
-        fn texture(&mut self) -> EeGfxTexture {
-            EeGfxTexture::NONE
-        }
         fn follow_unit(&mut self, _r: &mut EffectBase) {
             self.calls.push("follow".into());
-        }
-        fn model_at(&mut self, _index: u32) -> EeGfxModel {
-            EeGfxModel::NULL
         }
         fn beam_start(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()
@@ -1094,9 +1045,6 @@ mod tests {
             false
         }
         fn place_linked(&mut self, _point: &Ge3DPoint) {}
-        fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-            EeGfxModel::NULL
-        }
     }
 
     fn facts() -> EeGfxGraphicFacts {
@@ -1121,8 +1069,14 @@ mod tests {
         h: &mut Host,
     ) -> (OpResult, LogRaster) {
         let mut x = LogRaster { fog: true, ..Default::default() };
-        let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+        let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
         (result, x)
+    }
+
+    fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+        let mut x = LogRaster { fog: true, ..Default::default() };
+        drawn_effect(&mut x, r, g, pictures);
+        x
     }
 
     #[test]
@@ -1156,7 +1110,7 @@ mod tests {
         assert_eq!((own!(p, Rising).draw_age, own!(p, Rising).location.y), (3.0, 9.0));
         h.queue_stop = Some(Stop::Unseen);
         assert_eq!(run(EeGfxEffect3DOp::Queue, &mut p, &facts(), &mut h).0, Err(Stop::Unseen));
-        assert_eq!(h.calls, ["media", "queue 2"]);
+        assert_eq!(h.calls, ["media", "queue Terrain"]);
         // the teleport sinks (flag 1) by param 2; the step moves it through the host
         own_mut!(p, Rising).age = 0.0;
         assert_eq!(run(EeGfxEffect3DOp::Step, &mut p, &facts(), &mut h).0, Ok(()));
@@ -1173,12 +1127,10 @@ mod tests {
     }
 
     #[test]
-    fn the_draw_masks_the_depth_and_restores_the_state() {
-        let mut h = Host::default();
+    fn the_draw_masks_the_depth() {
         let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
         own_mut!(p, Rising).location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-        let (result, x) = run(EeGfxEffect3DOp::DrawPass4, &mut p, &facts(), &mut h);
-        assert_eq!(result, Ok(()));
+        let x = draw(&p, &facts(), &TestPictures::default());
         assert_eq!(
             x.calls,
             [
@@ -1192,18 +1144,10 @@ mod tests {
                 "fogfactor 1 2 3 1",
                 "transform 1 2 3",
                 "scale 1.5",
-                "draw 1",
-                "ambient 0 0 0",
-                "fog 1",
-                "alphatest 1"
+                "draw 1"
             ]
         );
-        for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass5, EeGfxEffect3DOp::DrawPass6] {
-            let (result, x) = run(op, &mut p, &facts(), &mut h);
-            assert_eq!((result, x.calls.len()), (Ok(()), 0));
-        }
-        let (_, x) =
-            run(EeGfxEffect3DOp::DrawPass4, &mut p, &EeGfxGraphicFacts { has_object: false, ..facts() }, &mut h);
+        let x = draw(&p, &EeGfxGraphicFacts { has_object: false, ..facts() }, &TestPictures::default());
         assert_eq!(x.calls[0], "alpharef 0");
     }
 }

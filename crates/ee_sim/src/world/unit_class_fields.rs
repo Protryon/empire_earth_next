@@ -4,6 +4,8 @@
 //! `mIsMediaLoaded`, `mB329` and `mS32A` are gone. The constructor's copies from the database row are
 //! ee_sim::units::unit_class_fields' `fill`.
 
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
@@ -68,8 +70,8 @@ pub struct EeUnitsUnitClassFields {
     pub counter_kind2: AiKind,
     pub counter_kind3: AiKind,
     pub kind_flags: UnitKinds,
-    pub technology: i32,
-    pub garrison_technology: i32,
+    pub technology: Option<TechnologyId>,
+    pub garrison_technology: TechnologyId,
     pub water_kind: i32,
     /// the base armour per weapon kind
     pub armor: [i32; 6],
@@ -91,7 +93,7 @@ pub struct EeUnitsUnitClassFields {
     pub hit_points: i32,
     pub name_string_id: i32,
     pub target_search_interval: i32,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
     pub healing_points: i32,

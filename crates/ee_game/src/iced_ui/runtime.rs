@@ -1437,7 +1437,7 @@ fn draw_frame_into(
             gesture.draw(g);
         }
         if let Some(rect) = rect {
-            let lines = ee_render::gfx::select::box_lines(&rect);
+            let lines = ee_render::view::select::box_lines(&rect);
             let segments = lines.points.map(|[a, b]| [a.x, a.y, b.x, b.y]);
             g.draw_selection_box(&segments);
         }

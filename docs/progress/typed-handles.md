@@ -639,6 +639,41 @@ grep -rnE '\b(player|owner|local_player|viewer|enemy|player_(id|index|number))s?
 | A wall, a gate or a click's mark when the world has no current player | Sent or drawn for player 0 | Nothing is sent or drawn |
 | A line of the unit placer's player list past its end | The search never ended | No player, and nothing is placed |
 
+### The lobby's options by seat
+
+The game options keep sixteen players, one for each line of the lobby. Everything that picks one names it by a `LobbySeat`: `opt_slot` and its callers (the start of a game, a save's options, the statistics), the loading screen, the lobby's updates on the UI thread, and the message that changes one value of a seat (`WorldCommand::PlayerInfo`).
+
+- `LobbySeat::of_player` and `LobbySeat::player` hold the rule that player 1 has the first seat. It stood in six places as "less one".
+- `scenario_seats` answers with players. It takes the seats in their order and leaves out the ones kept for the computer, never the first.
+
+What is left with a number: the lobby's form itself (`lobby/lobby_form.rs`), the `slot` a player's record stores, and `GameOptionsM::player_mut`, which the editor asks by player.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A departure of player 0 or of no player (nothing sends one) | Looked for a player's options before the first | Changes no options |
+
+### Unit orders after decoding
+
+`decode_order` turns a message, or a computer player's command, into an `Order`. From there on an order names things by type, through `unit_order` into the bodies in `units/` (`group`, `commands`, `boarding`, `rally`, `hack`, `research`, `ucb_gate`).
+
+- A unit is a `SavedUnitId`: the number that a message and a save write. It need not name a unit that is still there, so each body looks it up. Where a message's -1 means "none" (a passenger, the target of a cast, a patrol, a rally point or an airport's command) the field is an `Option`. `SavedUnitId::from_record` is the one place that knows the -1.
+- A player is an `Option<PlayerId>`. The number comes from another machine, so it may name nobody.
+- Yes and no are `bool`; three of them were numbers.
+
+Raw unit and player numbers in these files, 86 before and 44 after:
+
+```
+grep -nE '(target|building|caster|transport|passenger|garrison|dropoff)(_id)?: (u32|i32)\b|player(_id)?: i(32|64)\b' -r \
+  crates/ee_sim/src/units/{group,commands,boarding,rally,hack,research,ucb_gate,uh_body,dry,host_fwd,tech_cases}.rs \
+  crates/ee_sim/src/netmsg | wc -l
+```
+
+What is left there: the units' ids inside the bodies' host (`units/host.rs`), and the commands to single units. A technology becomes a `TechnologyId` when that type lands.
+
+| Declared change | Before | Now | Test |
+|---|---|---|---|
+| The cheat's new unit for a player number that names nobody | Went on to create the unit without an owner | Creates nothing; a resource or an animal still goes to the world | `a_unit_at_the_point_and_a_resource_for_the_world` |
+
 ### Technologies, improvements and calamities in the HUD and the commands
 
 The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:

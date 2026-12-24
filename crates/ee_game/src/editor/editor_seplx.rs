@@ -8,6 +8,8 @@ use crate::editor::editor_players::*;
 use crate::hud::hud_direct::resource_string;
 use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
+#[cfg(not(test))]
+use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::AiKind;
 
 /// Filename bytes can be non-UTF-8. Keep them separate from the localized display names.
@@ -84,7 +86,7 @@ mod tests;
 pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
     use crate::tech_tree::objects::{get, global_tree, nd};
     let tree = global_tree(sim_world);
-    let mut lists: [Vec<i32>; 4] = Default::default();
+    let mut lists: [Vec<TechnologyId>; 4] = Default::default();
     for id in crate::tech_tree::host::node_ids(tree, sim_world) {
         let class = nd(get(tree, id, sim_world).expect("the database tree's node"), sim_world).unit_class;
         let facts = usize::try_from(class).ok().and_then(|class| {
@@ -98,7 +100,7 @@ pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn visible_techs(filter: TechFilter, player: PlayerId, sim_world: &ee_sim::World) -> [Vec<i32>; 2] {
+pub(crate) fn visible_techs(filter: TechFilter, player: PlayerId, sim_world: &ee_sim::World) -> [Vec<TechnologyId>; 2] {
     use crate::tech_tree::objects::{get, nd, nf, player_tree};
     let tree = player_tree(crate::gamecpp::records::player_in(sim_world, player.index()), sim_world);
     let mut lists = [Vec::new(), Vec::new()];

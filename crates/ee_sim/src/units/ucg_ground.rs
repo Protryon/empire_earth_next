@@ -18,8 +18,6 @@ use ee_base::math::um::floor;
 pub(super) const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
 
 const UNIT_TYPE_PARATROOPER_PLANE: u32 = ee_data::known::unit::A_PARATROOPER_PLANE as u32;
-#[cfg(test)]
-const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
 const YAW_PI: f32 = std::f32::consts::PI;
 /// a slow request's speed (`NavalHasArrived`)
@@ -232,7 +230,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
             || hull.radius >= 2.0
             || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
                 let goal = h.current_goal(unit, sim_world);
-                goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
+                goal.is_some() && h.goal_type(goal, sim_world) == Some(crate::unit_ids::EEUnitGoalKind::kGoalLocation)
             }))
     {
         return !(hull.radius < value);

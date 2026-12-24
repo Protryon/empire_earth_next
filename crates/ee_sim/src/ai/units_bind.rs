@@ -12,7 +12,9 @@
 
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
+use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::ffi::{c_int, CStr, CString};
@@ -298,9 +300,7 @@ fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads (EECPNextUnits.cpp's unit helpers)
 
-const NO_RESEARCH: i64 = 100000;
 const FAMILY_ANIMAL: u64 = 0x11;
-const RESOURCE_FOOD: u64 = 2;
 const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 
 /// All world queries in a Lua call share the simulation thread's read token.
@@ -520,7 +520,7 @@ impl<'t> CommandSeat<'t> {
 
     /// `EECPUnitsIsResource`
     fn is_resource(&self, u: &UnitView<'_>, owner: Option<PlayerView<'_>>, gaia: Option<PlayerHandle>) -> bool {
-        let r = u.resource_type() as i64 - RESOURCE_FOOD as i64;
+        let r = u.resource_type().stock_index();
         (0..5).contains(&r) && u.resource_amount() > 0 && owner.is_none_or(|p| Some(p.key()) == gaia)
     }
 }
@@ -670,7 +670,7 @@ fn action(
     c: &UnitView<'_>,
     inside: bool,
     class: Option<ClassView<'_>>,
-    goal: impl FnOnce() -> Option<(u8, u32)>,
+    goal: impl FnOnce() -> Option<(Option<EEUnitGoalKind>, u32)>,
 ) -> &'static CStr {
     if inside {
         return c"inside";
@@ -679,24 +679,25 @@ fn action(
         if !c.is_built() {
             return c"unbuilt";
         }
-        return if c.current_research() != NO_RESEARCH { c"produce" } else { c"idle" };
+        return if c.current_research().is_some() { c"produce" } else { c"idle" };
     }
     match goal() {
         None => c"idle",
         Some((kind, _)) => match kind {
-            1 => c"move",
-            2 => c"attack",
-            3 => c"attack_ground",
-            4 => c"build",
-            6 => c"gather",
-            7 => c"load",
-            8 => c"unload",
-            9 => c"patrol",
-            10 => c"explore",
-            11 => c"cast",
-            12 => c"garrison",
-            15 => c"heal",
-            _ => c"other",
+            Some(EEUnitGoalKind::kGoalLocation) => c"move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => c"attack",
+            Some(EEUnitGoalKind::kGoalAttackGround) => c"attack_ground",
+            Some(EEUnitGoalKind::kGoalBuildRepair) => c"build",
+            Some(EEUnitGoalKind::kGoalGather) => c"gather",
+            Some(EEUnitGoalKind::kGoalLoadTransport) => c"load",
+            Some(EEUnitGoalKind::kGoalUnloadTransport) => c"unload",
+            Some(EEUnitGoalKind::kGoalPatrol) => c"patrol",
+            Some(EEUnitGoalKind::kGoalExplore) => c"explore",
+            Some(EEUnitGoalKind::kGoalCastCalamity) => c"cast",
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => c"garrison",
+            Some(EEUnitGoalKind::kGoalHealUnit) => c"heal",
+            // a goal that is gone
+            None => c"other",
         },
     }
 }
@@ -1316,7 +1317,7 @@ impl PlayerMutation for ResourceList<'_, '_> {
                 if !g.is_resource(&u, u.player_in(world), gaia)
                     || u.tile_xy().0 == NO_TILE
                     || !u.tile_in(world).is_some_and(|tile| g.tile_explored(&tile))
-                    || (f.kind >= 0 && u.resource_type() as i32 - RESOURCE_FOOD as i32 != f.kind)
+                    || (f.kind >= 0 && u.resource_type().stock_index() != f.kind)
                 {
                     continue;
                 }
@@ -1450,7 +1451,7 @@ impl<'t> CommandSeat<'t> {
                 ]
             }),
             armed: !resource && armed(u),
-            resource_kind: if resource { (u.resource_type() - RESOURCE_FOOD) as usize } else { 0 },
+            resource_kind: if resource { u.resource_type().stock_index() as usize } else { 0 },
             amount: u.resource_amount() as i32,
         })
     }
@@ -1529,7 +1530,8 @@ impl Record {
         l.create_table(n as c_int, 0);
         for k in 0..n {
             l.push_integer(
-                s.read(|w, _| UnitView::from_world_handle(w, handle)?.build_queue_technology(k)).unwrap_or(0),
+                s.read(|w, _| UnitView::from_world_handle(w, handle)?.build_queue_technology(k))
+                    .map_or(0, |id| id.raw().into()),
             );
             l.raw_seti(-2, k as i64 + 1);
         }
@@ -1674,10 +1676,9 @@ fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, w
     r.int(Field::Cargo, cargo);
     r.int(Field::Garrisoned, f.garrisoned);
     if building {
-        let producing = research != NO_RESEARCH;
-        r.int(Field::Queue, n as i32 + producing as i32);
-        if producing {
-            r.int(Field::Producing, research as i32);
+        r.int(Field::Queue, n as i32 + i32::from(research.is_some()));
+        if let Some(research) = research {
+            r.int(Field::Producing, research.raw());
         }
         r.queue = (Some(handle), n);
     }
@@ -1898,7 +1899,7 @@ fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
         let details = explored.then(|| {
             let regions =
                 Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
-            (regions, tile.terrain_type() as i32)
+            (regions, tile.terrain_type().raw())
         });
         Some((me.tile_seen(&tile), details))
     });
@@ -2266,7 +2267,7 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             {
                 continue;
             }
-            if c.goal_in(world).is_none_or(|(kind, _)| kind != host_ops::GOAL_GATHER) {
+            if c.goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalGather)) {
                 continue;
             }
             let target = crate::units::gather::resource_of_in(world, c.goal_id());
@@ -2793,7 +2794,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
                     Some(g.me_handle.0),
-                    (tech as i32, ee_data::known::unit::CITIZEN as _, 1),
+                    (tech, ee_data::known::unit::CITIZEN as _, 1),
                     true,
                     3,
                     None,
@@ -2820,7 +2821,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         &message(
             EEMessageID::kMessageBuildUnit,
             Execution::Selection,
-            &[V::P(x as f32, y as f32), V::I(tech.into()), V::I(queue as i64)],
+            &[V::P(x as f32, y as f32), V::I(TechnologyId::to_record(tech).into()), V::I(queue as i64)],
         ),
         true,
     );
@@ -2959,7 +2960,7 @@ fn queued_at(g: &CommandSeat<'_>, s: StateRef) -> (i64, i32) {
                 if index == 0 {
                     first = c.id() as i64;
                 }
-                count += c.build_queue_len() as i32 + i32::from(c.current_research() != NO_RESEARCH);
+                count += c.build_queue_len() as i32 + i32::from(c.current_research().is_some());
             }
         }
         (first, count)
@@ -2983,7 +2984,7 @@ fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
         let ty = class_arg(l, s, 2);
         tech = s.read(|w, _| {
             let player = w.player_by_handle(g.me_handle.0);
-            class_at(w, ty).map_or(-1, |c| w.technology_of(player, c.unit_class()))
+            class_at(w, ty).map_or(-1, |c| TechnologyId::to_record(w.technology_of(player, c.unit_class())))
         });
     } else if l.type_of(2) == LUA_TSTRING {
         tech = tech_by_name(l, 2);
@@ -3112,8 +3113,9 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
             if tech < 0 {
                 return Err(BAD_ARGUMENT);
             }
-            let node = tech_ops::player_node_in(world, &g.me.view(world).expect("registered player"), tech)
-                .ok_or(BAD_ARGUMENT)?;
+            let node =
+                tech_ops::player_node_in(world, &g.me.view(world).expect("registered player"), TechnologyId::new(tech))
+                    .ok_or(BAD_ARGUMENT)?;
             if installed {
                 let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
                 let class = crate::tech::calamity_class::ClassKey::Index(data.fields.calamity);
@@ -3172,7 +3174,7 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (first, selected) = s.read(|world, state| {
         let player = world.player_by_handle(g.me_handle.0);
         let class = class.and_then(|ty| class_at(world, ty));
-        let tech = class.map(|c| world.technology_of(player, c.unit_class()));
+        let tech = class.map(|c| TechnologyId::to_record(world.technology_of(player, c.unit_class())));
         (i64::from(state.ids2[0]), tech)
     });
     let tech = if class.is_some() {
@@ -3487,7 +3489,8 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         order_tiles(world, &g, &tiles)?;
         // EEPlanWall pays for individual pieces. A wall technology does
         // not need to be available through ordinary production.
-        let affordable = tech_ops::player_node_in(world, &g.me.view(world).expect("registered player"), tech as i32)
+        let affordable = tech
+            .and_then(|id| tech_ops::player_node_in(world, &g.me.view(world).expect("registered player"), id))
             .map(|node| {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
                 let query = crate::cp::player_game::AffordQuery {
@@ -3515,7 +3518,12 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let m = message(
         EEMessageID::kMessageBuildWall,
         Execution::Selection,
-        &[V::P(x1 as f32, y1 as f32), V::P(x2 as f32, y2 as f32), V::I(tech.into()), V::I(me_id)],
+        &[
+            V::P(x1 as f32, y1 as f32),
+            V::P(x2 as f32, y2 as f32),
+            V::I(TechnologyId::to_record(tech).into()),
+            V::I(me_id),
+        ],
     );
     run(&g, s, &m, true);
     done(l, &g, s, "wall", unit_type, x1 * 10000 + y1)
@@ -4163,3 +4171,24 @@ pub mod case_ops;
 // the host's tech tree operations (player/tech lane round 3; were EECPNextUnits.cpp's)
 #[path = "units_tech.rs"]
 pub(crate) mod tech_ops;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_unit_whose_goal_is_gone_is_not_idle() {
+        let mut world = crate::World::new();
+        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
+        let doing = |world: &crate::World| {
+            let unit = UnitView::from_world_id(world, id).unwrap();
+            action(&unit, false, None, || unit.goal_in(world))
+        };
+        assert_eq!(doing(&world), c"idle");
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
+        assert_eq!(doing(&world), c"patrol");
+        crate::units::goal_obj::dealloc_in(&mut world, goal);
+        assert_eq!(doing(&world), c"other");
+    }
+}

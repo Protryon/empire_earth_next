@@ -8,8 +8,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ee_render::gfx::input_views::MouseSignals;
-use ee_render::gfx::mouse::SmallestMove;
+use ee_render::view::cursor::MouseSignals;
+use ee_render::view::mouse::SmallestMove;
 
 /// The game's mouse: the desktop's size (for `Update`'s scaling) and the shared cursor state.
 #[derive(Default)]
