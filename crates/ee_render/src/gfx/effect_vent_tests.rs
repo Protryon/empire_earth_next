@@ -52,7 +52,7 @@ impl Effect3DHost for Host {
     }
     fn texture(&mut self) -> EeGfxTexture {
         self.calls.push("texture".into());
-        EeGfxTexture::NONE
+        EeGfxTexture::for_test(0x31)
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
@@ -284,8 +284,8 @@ fn the_vent_queues_and_draws_its_jets() {
     let jet = jets(&mut r)[0];
     assert_eq!((jet.draw_length, jet.draw_frame, r.vent.draw_count), (jet.length, jet.frame, 1));
     let (_, calls) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(calls[..6], ["alpharef 0.25", "zbuffer 2", "shading 0", "blend 4 5", "lighting White", "own texture"]);
-    assert!(calls.iter().any(|c| c.starts_with("frame")));
+    assert_eq!(calls[..5], ["alpharef 0.25", "zbuffer 2", "shading 0", "blend 4 5", "lighting White"]);
+    assert!(calls.contains(&format!("own texture at {}", jet.draw_frame)));
     assert_eq!(calls.last().unwrap(), "fog 0");
     let (_, additive) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &EeGfxGraphicFacts { flag2: true, ..facts() }, &mut h);
     assert!(additive.contains(&"blend 1 1".to_string()));

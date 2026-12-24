@@ -114,7 +114,6 @@ pub fn tracer<H: Effect3DHost>(
             x.model_stretch(model, b.length, b.width, b.scroll);
             x.model_draw(model, 1.0);
             x.set_fog(fog);
-            x.model_unstretch(model);
             Ok(())
         }
         // 0xfd140: aimed again, then `Tracer::step`'s events

@@ -203,7 +203,7 @@ fn the_projectile_draws_its_orbitals_and_fades_at_the_end() {
     );
     r.shot.draw_position = 0.9;
     let (_, x) = run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h);
-    assert_eq!(x.calls[10..], [format!("opacity {}", (1.0f32 - 0.9) * 5.0), "draw 1".into(), "opacity 1".into()]);
+    assert_eq!(x.calls[10..], [format!("opacity {}", (1.0f32 - 0.9) * 5.0), "draw 1".into()]);
     for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass6] {
         let (result, x) = run(op, &mut r, &facts(), &mut h);
         assert_eq!((result, x.calls.len()), (Ok(()), 0));
@@ -339,7 +339,7 @@ fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
         let fade = format!("opacity {}", (1.0f32 - 0.95) * 10.0);
         let mut want = vec!["alpharef 0.5", "zbuffer 3", "blend 4 5", "shading 0", "lighting Unit", "transform 7 8 9"];
         want.extend(["frame 3", "scale 1.5", "scroll u 0.25", "pre 1", "pre 1", "own texture"]);
-        want.extend([fade.as_str(), "draw 1", "opacity 1", "restore u"]);
+        want.extend([fade.as_str(), "draw 1"]);
         if kind == EE_GFX_EFFECT_KIND_DISEASE {
             want.retain(|c| !c.contains(" u"));
         }

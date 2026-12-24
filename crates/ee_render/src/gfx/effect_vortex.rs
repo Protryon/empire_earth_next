@@ -105,7 +105,6 @@ pub fn vortex<H: Effect2DHost>(
                 x.model_opacity(model, (1.0 - s.draw_age) * 10.0);
             }
             x.model_draw(model, 1.0);
-            x.model_opacity(model, 1.0);
             Ok(())
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over

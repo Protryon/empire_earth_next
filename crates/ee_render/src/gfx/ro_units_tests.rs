@@ -1,6 +1,6 @@
 use super::*;
-use crate::gfx::draw_list::{DrawItem, PlacedModel};
-use crate::gfx::raster::LogRaster;
+use crate::gfx::draw_list::DrawItem;
+use crate::gfx::raster::{log_id, LogRaster};
 use crate::renderer::posed_models::PosedModel;
 
 fn no_models(_: &mut System, _: bool) {}
@@ -150,17 +150,14 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
     let s = f.scene();
     let l = s.lists();
     let small = placed(&x, |d| draw_selection_rings(d, &l));
-    assert_eq!(
-        small.iter().map(|d| (built(d), d.pose.scale)).collect::<Vec<_>>(),
-        [(selection_ring_model(&x, 0), 1.0)]
-    );
+    assert_eq!(small.iter().map(|d| (d.model, d.pose.scale)).collect::<Vec<_>>(), [(selection_ring_model(&x, 0), 1.0)]);
     let by_size = placed(&x, |d| draw_selection(d, &l, false));
     // size 2 picks the third ring, grown by 0.3
     let [ring] = &by_size[..] else { panic!("{by_size:?}") };
-    assert_eq!(built(ring), selection_ring_model(&x, 2));
+    assert_eq!(ring.model, selection_ring_model(&x, 2));
     assert!((2.59..2.7).contains(&ring.pose.scale), "{}", ring.pose.scale);
     assert_eq!(ring.pose.world_transform, Some(unit().transformation.m));
-    assert_eq!(ring.texture, x.tables.borrow().media.units_textures[SELECTION_TEXTURE]);
+    assert_eq!(texture_of(ring), x.tables.borrow().media.units_textures[SELECTION_TEXTURE]);
 }
 
 #[test]
@@ -172,25 +169,29 @@ fn the_area_effect_ring_is_the_one_of_the_unit_s_strength() {
     let s = f.scene();
     let l = s.lists();
     let rings = placed(&x, |d| draw_rings(d, &l, 0.0));
-    assert_eq!(rings.iter().map(built).collect::<Vec<_>>(), [3, 7, 7].map(|strength| area_ring(&x, strength)));
-    assert!(rings.iter().all(|d| d.texture == x.tables.borrow().media.units_textures[AREA_TEXTURE]));
+    assert_eq!(rings.iter().map(|d| d.model).collect::<Vec<_>>(), [3, 7, 7].map(|strength| area_ring(&x, strength)));
+    assert!(rings.iter().all(|d| texture_of(d) == x.tables.borrow().media.units_textures[AREA_TEXTURE]));
     x.drawn(false, release_media);
     assert!(placed(&x, |d| draw_rings(d, &l, 0.0)).is_empty(), "no ring without its media");
 }
 
-/// The built models that `f` draws, over `x`'s media.
-fn placed(x: &LogRaster, f: impl FnOnce(&mut DrawList)) -> Vec<PlacedModel> {
+/// The models that `f` draws, over `x`'s media.
+fn placed(x: &LogRaster, f: impl FnOnce(&mut DrawList)) -> Vec<PosedModel> {
     let mut list = x.list(true);
     f(&mut list);
+    draws(&list)
+}
+
+fn draws(list: &DrawList) -> Vec<PosedModel> {
     let draws = list.items().iter().filter_map(|item| match item {
-        DrawItem::Placed(draw) => Some((**draw).clone()),
+        DrawItem::Posed(draw) => Some((**draw).clone()),
         _ => None,
     });
     draws.collect()
 }
 
-fn built(draw: &PlacedModel) -> EeGfxModel {
-    EeGfxModel::Built(draw.model)
+fn texture_of(draw: &PosedModel) -> EeGfxTexture {
+    EeGfxTexture::new(draw.pose.materials[0].texture.expect("a texture"))
 }
 
 /// The posed draws of a list that `f` records over a scene with an alpha test.
@@ -198,11 +199,7 @@ fn posed(f: impl FnOnce(&mut DrawList)) -> Vec<PosedModel> {
     let x = LogRaster { alpha_testing: true, ..LogRaster::default() };
     let mut list = x.list(true);
     f(&mut list);
-    let draws = list.items().iter().filter_map(|item| match item {
-        DrawItem::Posed(draw) => Some((**draw).clone()),
-        _ => None,
-    });
-    draws.collect()
+    draws(&list)
 }
 
 #[test]
@@ -225,7 +222,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     };
     let draws = draw(&u);
     let [first, second] = &draws[..] else { panic!("{draws:?}") };
-    assert_eq!((first.model.index(), first.detail, first.pose.opacity, first.pose.scale), (0x20, 0.4, 0.5, 1.5));
+    assert_eq!((log_id(first.model), first.detail, first.pose.opacity, first.pose.scale), (0x20, 0.4, 0.5, 1.5));
     assert_eq!((first.pose.current_frame, first.pose.next_frame, first.pose.fraction), (4, 5, 0.25));
     assert_eq!(first.pose.world_transform, Some(u.transformation.m));
     // half seen through: it writes no depth, and its texels are tested against its graphic's reference
@@ -233,7 +230,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     assert_eq!(first.state.alpha_test.map(|t| t.1), Some(127.0));
     assert_eq!(first.state.blend, crate::renderer::models::Blend::Alpha);
     // the second model stands at the same place, solid
-    assert_eq!((second.model.index(), second.detail, second.pose.opacity, second.pose.scale), (0x50, 0.8, 1.0, 1.5));
+    assert_eq!((log_id(second.model), second.detail, second.pose.opacity, second.pose.scale), (0x50, 0.8, 1.0, 1.5));
     assert_eq!((second.pose.current_frame, second.pose.world_transform), (0, Some(u.transformation.m)));
     assert_eq!(second.pose.materials[0].texture, Some(u.texture2.material()));
     assert_eq!(second.state, first.state);

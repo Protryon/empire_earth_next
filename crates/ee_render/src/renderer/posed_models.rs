@@ -1,23 +1,26 @@
-//! A loaded model's draw as one value: the pose it is drawn in, whole, with its detail and the states. A pose is made
-//! from nothing ([`Pose::of`]), so a draw shows what it says and nothing that an earlier draw of the same model left.
+//! A model's draw as one value: the pose it is drawn in, whole, with its detail and the states. A pose is made from
+//! nothing ([`Pose::of`], or a draw list's own of the model), so a draw shows what it says and nothing that an earlier
+//! draw of the same model left.
 
 use std::sync::Arc;
 
-use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
 use super::model_store::ModelDrawState;
 use super::models::ModelState;
-use super::system::System;
 use super::textures::MaterialTexture;
+use crate::gfx::beam::{self, EeGfxBeamVertex};
+use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::raster::EeGfxModel;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 
-/// One draw of a loaded model.
+/// One draw of a model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PosedModel {
-    pub model: ModelHandle,
+    /// a loaded model (its root) or one built in Rust
+    pub model: EeGfxModel,
     pub pose: ModelDrawState,
     /// how much of the model's detail is asked for (1: all)
     pub detail: f32,
@@ -112,7 +115,83 @@ impl<'a> Pose<'a> {
 
     /// The draw of the pose.
     pub fn drawn(self, detail: f32, state: ModelState) -> PosedModel {
-        PosedModel { model: self.model, pose: self.draw, detail, state }
+        PosedModel { model: EeGfxModel::Loaded(self.model), pose: self.draw, detail, state }
+    }
+}
+
+/// A node of a model in the pose that a draw list makes of the model.
+pub(crate) struct PosedPart<'a> {
+    pub models: &'a ModelCache,
+    /// the node: the model itself or a sub-model
+    pub model: EeGfxModel,
+    /// its place in the model
+    pub path: &'a [u32],
+    pub pose: &'a mut ModelDrawState,
+}
+
+impl PosedPart<'_> {
+    fn info(&self, model: ModelHandle) -> Arc<ModelInfo> {
+        self.models.info(model).unwrap_or_else(ModelInfo::constructed)
+    }
+
+    /// `texture` on every material of the node and its sub-models.
+    pub fn texture(&mut self, texture: Option<MaterialTexture>) {
+        let counts = match self.model {
+            EeGfxModel::None => return,
+            EeGfxModel::Loaded(h) => material_counts(&self.info(h), self.path.to_vec()),
+            EeGfxModel::Built(_) => vec![(Vec::new(), 1)],
+        };
+        for (path, count) in counts {
+            for i in 0..count {
+                self.pose.set_material_texture(&path, i, texture);
+            }
+        }
+    }
+
+    /// The node's frame-0 points and texture coordinates as the pose shows them. None but for a loaded model: only
+    /// these are edited.
+    fn vertices(&self) -> Option<(Vec<[f32; 3]>, Vec<[f32; 2]>)> {
+        let EeGfxModel::Loaded(h) = self.model else { return None };
+        let (mut points, mut uvs) = self.models.mesh(h).map(|mesh| mesh.frame0_vertices()).unwrap_or_default();
+        if let Some(edit) = self.pose.vertex_edit(self.path) {
+            points = edit.shown.points.clone().unwrap_or(points);
+            uvs = edit.shown.uvs.clone().unwrap_or(uvs);
+        }
+        Some((points, uvs))
+    }
+
+    /// The node's texture moved over it by `by` in u and v.
+    pub fn scroll(&mut self, by: [f32; 2]) {
+        let Some((_, mut uvs)) = self.vertices() else { return };
+        for uv in &mut uvs {
+            *uv = [uv[0] + by[0], uv[1] + by[1]];
+        }
+        self.pose.edit_vertices(self.path, None, uvs);
+    }
+
+    /// A tracer beam's stretch (EEE3DTracerBeam::DrawPass6, 0xfca9b): the vertices as beam.rs stretches them, the
+    /// sub-models moved along with them.
+    pub fn stretch(&mut self, length: f32, width: f32, scroll: f32) {
+        let (EeGfxModel::Loaded(h), Some((points, uvs))) = (self.model, self.vertices()) else { return };
+        let mut stretched: Vec<EeGfxBeamVertex> = points
+            .iter()
+            .zip(&uvs)
+            .map(|(&[x, y, z], &[u, v])| EeGfxBeamVertex {
+                point: Ge3DPoint { x, y, z },
+                coord: EeGfxTexCoord { u, v },
+            })
+            .collect();
+        beam::stretch(&mut stretched, length, width, scroll);
+        let points = stretched.iter().map(|v| [v.point.x, v.point.y, v.point.z]).collect();
+        let uvs = stretched.iter().map(|v| [v.coord.u, v.coord.v]).collect();
+        self.pose.edit_vertices(self.path, Some(points), uvs);
+        let info = self.info(h);
+        for j in 0..info.sub_models.len() {
+            let mut t = info.sub_model(j).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
+            t.m[1][3] = beam::stretch_y(t.y(), length);
+            let path = [self.path, &[j as u32]].concat();
+            self.pose.set_internal_frame0(&path, t.m);
+        }
     }
 }
 
@@ -130,15 +209,6 @@ pub(crate) fn material_counts(node: &Arc<ModelInfo>, path: Vec<u32>) -> Vec<(Vec
         counts.push((path, node.materials.len()));
     }
     counts
-}
-
-impl System {
-    /// `draw` recorded into the block in progress, else drawn now by itself. The model keeps the pose until its next
-    /// draw: an effect that draws a unit's own model once more (the additive pass) shows it as the unit had it.
-    pub fn draw_posed(&mut self, draw: PosedModel) {
-        self.renderer().media().models.set_draw(draw.model, draw.pose);
-        self.draw_model(EeGfxModel::Loaded(draw.model), draw.detail, draw.state);
-    }
 }
 
 #[cfg(test)]

@@ -414,15 +414,11 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
             x.model_pre_transform(part, &turn);
         }
     }
-    let scroll = g.int_param2 > 0;
-    if scroll {
+    if g.int_param2 > 0 {
         x.model_scroll_u(model, i.draw_scroll);
     }
     x.model_draw(model, 1.0);
     x.set_fog(fog);
-    if scroll {
-        x.model_restore_u(model);
-    }
     Ok(())
 }
 

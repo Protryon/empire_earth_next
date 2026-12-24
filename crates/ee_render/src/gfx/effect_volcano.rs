@@ -123,6 +123,7 @@ fn store<H: Effect3DHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawLis
         let texture = h.texture_at(0);
         x.model_texture(model, texture);
     }
+    x.keep_look(model);
     true
 }
 

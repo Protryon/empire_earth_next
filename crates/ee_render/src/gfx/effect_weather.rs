@@ -116,6 +116,7 @@ fn rain_model(x: &mut DrawList) -> EeGfxModel {
     x.model_material_opacity(model, RAIN_OPACITY);
     x.model_color(model, RAIN_COLOR);
     x.model_texture(model, texture);
+    x.keep_look(model);
     x.model_normals(model);
     x.model_bounds(model);
     model
@@ -137,6 +138,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
     x.material_ranges(model, 2, 4);
     x.model_material_opacity(model, SNOW_OPACITY);
     x.model_texture(model, texture);
+    x.keep_look(model);
     x.model_normals(model);
     x.model_bounds(model);
     model

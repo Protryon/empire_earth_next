@@ -138,7 +138,7 @@ fn the_shield_scrolls_flashes_and_fades() {
     let (_, x) = run(EeGfxEffect3DOp::DrawPass5, &mut s, &facts(), &mut h);
     assert_eq!(x.calls[4], "lighting Unit");
     assert!(x.calls.contains(&format!("opacity {}", (1.0f32 - 0.95) * 10.0)));
-    assert_eq!(x.calls.last().map(String::as_str), Some("restore"));
+    assert_eq!(x.calls.last().map(String::as_str), Some("draw 1"));
 }
 
 #[test]

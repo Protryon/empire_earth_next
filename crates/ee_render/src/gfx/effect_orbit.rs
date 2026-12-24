@@ -187,14 +187,10 @@ pub(crate) fn turn_orbitals<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut 
 
 /// The draw of the model at `opacity` (fading below 1).
 fn draw_faded(x: &mut DrawList, model: EeGfxModel, opacity: Option<f32>) {
-    match opacity {
-        Some(o) => {
-            x.model_opacity(model, o);
-            x.model_draw(model, 1.0);
-            x.model_opacity(model, 1.0);
-        }
-        None => x.model_draw(model, 1.0),
+    if let Some(o) = opacity {
+        x.model_opacity(model, o);
     }
+    x.model_draw(model, 1.0);
 }
 
 /// The orbiting effects' virtuals.
@@ -477,9 +473,6 @@ fn draw_sick<H: Effect3DHost>(
     let texture = h.texture();
     x.model_own_texture(model, texture);
     draw_faded(x, model, if draw_age >= 0.9 { Some((1.0 - draw_age) * 10.0) } else { None });
-    if virus {
-        x.model_restore_u(model);
-    }
     Ok(())
 }
 

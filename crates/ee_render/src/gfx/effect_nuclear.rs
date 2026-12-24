@@ -48,6 +48,7 @@ pub struct EeGfxEffectBlast {
     pub draw_rise: f32,
     /// the explosion's texture scroll of the last step, taken (and cleared) by the queue
     pub scroll: f32,
+    /// how far the explosion's textures have moved
     pub draw_scroll: f32,
     /// the wave's `mPhase` (0..1, saved) and the draw's
     pub phase: f32,
@@ -117,7 +118,7 @@ pub(crate) fn blast<H: Effect3DHost>(
                 let b = &mut r.blast;
                 b.draw_flash = b.flash;
                 b.draw_rise = b.rise;
-                b.draw_scroll = b.scroll;
+                b.draw_scroll += opacity(b.draw_rise) * b.scroll;
                 b.scroll = 0.0;
             }
             h.queue(4);
@@ -145,6 +146,11 @@ pub(crate) fn blast<H: Effect3DHost>(
     }
 }
 
+/// The cloud's and the stem's opacity with the rise at `rise`; their textures slow down as they fade.
+fn opacity(rise: f32) -> f32 {
+    1.0 - rise * rise
+}
+
 /// The explosion's pass 6.
 ///
 /// # Safety
@@ -160,13 +166,11 @@ fn draw_explosion<H: Effect3DHost>(
     // SAFETY (every access below): the function's contract
     let (draw_rise, draw_scroll, draw_flash, t) =
         (r.blast.draw_rise, r.blast.draw_scroll, r.blast.draw_flash, r.transformation);
-    let mut opacity = draw_rise * draw_rise;
-    opacity = 1.0 - opacity;
+    let opacity = opacity(draw_rise);
     let cloud = h.model_at(CLOUD);
     let stem = h.model_at(STEM);
     let height = g.start_size;
     let flash_scale = g.size;
-    let scroll = opacity * draw_scroll;
     let fall = 1.0 - draw_rise;
     let lift = (1.0 - fall * fall) * height * 0.5;
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -195,9 +199,8 @@ fn draw_explosion<H: Effect3DHost>(
     x.model_scale(stem, lift + height);
     x.model_opacity(cloud, opacity);
     x.model_opacity(stem, opacity);
-    x.model_shift_v(cloud, scroll);
-    // v - scroll (the same bits as v + -scroll)
-    x.model_shift_v(stem, -scroll);
+    x.model_scroll_v(cloud, draw_scroll);
+    x.model_scroll_v(stem, -draw_scroll);
     x.model_draw(cloud, 1.0);
     x.model_draw(stem, 1.0);
     x.lighting(EeGfxLighting::White);

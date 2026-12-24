@@ -144,7 +144,10 @@ fn the_explosion_flashes_rises_and_ends_risen() {
     assert_eq!((r.blast.flash, r.blast.rise, r.blast.scroll), (0.25, 0.125, 0.5));
     // the queue takes the scroll and clears it
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!((r.blast.draw_flash, r.blast.draw_rise, r.blast.draw_scroll, r.blast.scroll), (0.25, 0.125, 0.5, 0.0));
+    assert_eq!(
+        (r.blast.draw_flash, r.blast.draw_rise, r.blast.draw_scroll, r.blast.scroll),
+        (0.25, 0.125, (1.0 - 0.125 * 0.125) * 0.5, 0.0)
+    );
     assert_eq!(h.calls, ["queue 4"]);
     // the flash stops at 1; past a full rise: 7
     r.blast.flash = 0.9;
@@ -192,8 +195,8 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
         format!("scale {}", lift + 8.0),
         format!("opacity {opacity}"),
         format!("opacity {opacity}"),
-        format!("shift v {}", opacity * 0.2),
-        format!("shift v {}", -(opacity * 0.2)),
+        "scroll 0.2".into(),
+        "scroll -0.2".into(),
         "draw 1".into(),
         "draw 1".into(),
         "lighting White".into(),

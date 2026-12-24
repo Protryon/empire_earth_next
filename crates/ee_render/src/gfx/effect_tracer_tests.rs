@@ -174,7 +174,6 @@ fn the_draw_stretches_the_model_and_restores_it() {
             "stretch 6 0.5 0.25",
             "draw 1",
             "fog 1",
-            "unstretch"
         ]
     );
     // additive under flag 2, with the fog factor at the beam; without a graphic object the alpha reference is 0

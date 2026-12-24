@@ -7,11 +7,12 @@ use crate::input::command_units_ops;
 use crate::ui_host::obj_direct;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_render::camera::{FrameViewport, GameCamera};
-use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
+use ee_render::gfx::raster::EeGfxModel;
 use ee_render::renderer::model_store::ModelDrawState;
+use ee_render::renderer::posed_models::PosedModel;
 use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::system::System;
-use ee_render::renderer::textures::AnimatedTextureId;
+use ee_render::renderer::textures::{AnimatedTextureId, MaterialTexture};
 
 // ---- the ground point under the mouse
 
@@ -100,8 +101,11 @@ impl Arrow {
         transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
         (transform.m[0][3], transform.m[1][3], transform.m[2][3]) = (at.x, at.y, at.z);
         let scale = command_units_ops::arrow_scale(&self.camera);
-        let pose = ModelDrawState { world_transform: Some(transform.m), scale, ..Default::default() };
-        g.draw_model_with_state(self.model, pose, EeGfxTexture::loaded(self.texture), 1.0, state);
+        let mut pose = ModelDrawState { world_transform: Some(transform.m), scale, ..Default::default() };
+        if let Some(texture) = self.texture {
+            pose.set_material_texture(&[], 0, Some(MaterialTexture::current(texture)));
+        }
+        g.draw_posed(PosedModel { model: self.model, pose, detail: 1.0, state });
     }
 }
 

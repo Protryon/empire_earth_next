@@ -226,10 +226,10 @@ fn pass_6_draws_the_tweened_model_and_restores_the_fog() {
     assert_eq!(h.calls, ["model 3", "texture 0"]);
     let calls = x.calls.join("|");
     // one-one blending, white lit and dimmed by the fog, test-only z; the next frame wraps (4 + 1) % 5
-    for part in ["blend 1 1", "lighting White", "zbuffer 2", "tween 0 0", "scroll u", "restore u"] {
+    for part in ["blend 1 1", "lighting White", "zbuffer 2", "tween 0 0", "scroll u", "draw 1"] {
         assert!(calls.contains(part), "{part} in {calls}");
     }
-    assert!(calls.find("draw").unwrap() < calls.find("restore u").unwrap());
+    assert!(calls.find("scroll u").unwrap() < calls.find("draw").unwrap());
     // flag 1: alpha blended, prelit, z writes; no scroll
     x.calls.clear();
     let g = EeGfxGraphicFacts { flag1: true, ..facts() };

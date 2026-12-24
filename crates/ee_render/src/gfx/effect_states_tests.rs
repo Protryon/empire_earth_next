@@ -6,10 +6,13 @@ use super::*;
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use crate::gfx::draw_list::{DrawItem, FogAnswer, SceneReads, ScreenAnswer};
 use crate::gfx::effect_kinds::{KINDS_2D, KINDS_3D};
+use crate::gfx::gobj_media::LoadedGraphic;
 use crate::gfx::lighting::EeGfxLightingInputs;
 use crate::gfx::raster::LogRaster;
 use crate::renderer::models::ModelState;
 use crate::renderer::scene_state::{SceneState, ShadingSource};
+use ee_data::tables::EE_DATA_GRAPHIC_STATES;
+use ee_sim::geom::model_handle::ModelHandle;
 
 const PASSES: [EeGfxEffect3DOp; 5] = [
     EeGfxEffect3DOp::DrawPass2,
@@ -73,15 +76,29 @@ fn taken(a: &ModelState, b: &ModelState) -> Vec<&'static str> {
     .collect()
 }
 
-/// An effect of `kind` as the queue holds it: two parts, no media (a model or texture none is drawn all the same).
+/// A graphic object with one model for all its uses.
+fn object() -> Gobj {
+    let model = Some(ModelHandle::new(3, std::num::NonZeroU32::MIN));
+    let loaded = LoadedGraphic { mModel: model, mModels: [model; EE_DATA_GRAPHIC_STATES], ..Default::default() };
+    let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), loaded);
+    Gobj::of(&table, GraphicObjectHandle::from_raw(handle)).expect("the pushed object")
+}
+
+/// An effect of `kind` as the queue holds it: two parts, a model for each it can draw (a texture none is drawn all the
+/// same).
 fn queued(kind: EffectKind) -> QueuedEffect {
+    let built = EeGfxModel::test_loaded(4);
+    let mut record = EeGfxEffectRecord::new(kind);
+    record.quake.model = built;
+    record.volcano.model = built;
     QueuedEffect {
         effect: EffectId::pack(0, 0),
         is_2d: kind.is_2d(),
-        graphic_object: None,
-        unit_model: None,
-        plane_model: EeGfxModel::NULL,
-        record: EeGfxEffectRecord::new(kind),
+        graphic_object: Some(object()),
+        unit_model: Some(object()),
+        plane_model: built,
+        record,
         facts: EeGfxGraphicFacts {
             size: 1.5,
             start_size: 0.5,
@@ -111,7 +128,7 @@ fn draws(effect: &QueuedEffect, op: EeGfxEffect3DOp, scene: SceneState) -> Vec<M
         state: scene,
         camera: Default::default(),
         camera_inverse: GeTransformation::IDENTITY,
-        standing_plane: EeGfxModel::NULL,
+        standing_plane: EeGfxModel::test_loaded(4),
         lighting: EeGfxLightingInputs { light_fade: 1.0, unit_lighting: true, ..Default::default() },
         fog: FogAnswer::Fixed(1.0),
         screen: ScreenAnswer::Scaled(10.0),
@@ -127,7 +144,7 @@ fn draws(effect: &QueuedEffect, op: EeGfxEffect3DOp, scene: SceneState) -> Vec<M
     list.items()
         .iter()
         .filter_map(|item| match item {
-            DrawItem::Draw { state, .. } => Some((**state).clone()),
+            DrawItem::Posed(draw) => Some(draw.state.clone()),
             DrawItem::ScreenLine { alpha_test, .. } => {
                 Some(ModelState { alpha_test: *alpha_test, ..ModelState::default() })
             }

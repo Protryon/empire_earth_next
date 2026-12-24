@@ -70,10 +70,9 @@ impl Default for EeGfxModel {
     }
 }
 
-/// A texture a draw uses: one of the renderer's animated textures (`renderer::textures`), at a fixed frame or at the
-/// frame it shows when drawn; none draws untextured. The texture handle of the `Raster` trait (R4.5b step 5): a typed
-/// id into the renderer's table, never an address. Its frame and stage are the renderer's (`texture_frame`,
-/// `texture_wrap`).
+/// A texture a draw uses: one of the renderer's animated textures (`renderer::textures`), at a given frame, else
+/// at its first; none draws untextured. The texture handle of the `Raster` trait (R4.5b step 5): a typed
+/// id into the renderer's table, never an address. Its stage is the renderer's (`texture_wrap`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxTexture(Option<MaterialTexture>);
 
@@ -86,10 +85,15 @@ impl EeGfxTexture {
         EeGfxTexture(texture)
     }
 
-    /// A loaded texture (a graphic object's: none, or the renderer's animated texture) at the frame it shows when
-    /// drawn.
+    /// A loaded texture (a graphic object's: none, or the renderer's animated texture) at its first
+    /// frame.
     pub fn loaded(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
         EeGfxTexture(texture.map(MaterialTexture::current))
+    }
+
+    /// The texture at its frame `frame`; one of a fixed frame keeps it.
+    pub fn at(self, frame: u32) -> EeGfxTexture {
+        EeGfxTexture(self.0.map(|t| MaterialTexture { frame: t.frame.or(Some(frame)), ..t }))
     }
 
     /// What a material holding this texture samples (None: untextured).

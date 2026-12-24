@@ -359,8 +359,7 @@ fn impact_draw<H: Effect2DHost>(
     let texture = h.object_texture(0);
     // SAFETY: the function's contract
     let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
-    x.texture_frame(texture, frame);
-    x.model_texture(model, texture);
+    x.model_texture_at(model, texture, frame);
     let value = x.fog_factor(&p, fog);
     x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
     let t = at(camera, &p);
@@ -407,13 +406,11 @@ fn blood_draw<H: Effect2DHost>(
     let texture = h.object_texture(0);
     // SAFETY: the function's contract
     let (frame, start) = (r.sprite.draw_frame, r.sprite.start);
-    x.texture_frame(texture, frame);
-    x.model_texture(model, texture);
+    x.model_texture_at(model, texture, frame);
     x.model_transform(model, &at(camera, &start));
     x.model_scale(model, g.size);
     x.model_color(model, EeGfxColor { red: 0.8, green: 0.0, blue: 0.0 });
     x.model_draw(model, 1.0);
-    x.model_color(model, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
     Ok(())
 }
 
@@ -617,8 +614,7 @@ fn plasma<H: Effect2DHost>(
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
             let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
-            x.texture_frame(texture, frame);
-            x.model_texture(model, texture);
+            x.model_texture_at(model, texture, frame);
             let value = x.fog_factor(&p, fog);
             x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
             x.model_transform(model, &at(camera, &p));

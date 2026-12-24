@@ -222,8 +222,7 @@ fn a_shell_fades_over_the_second_half_in_pass_5() {
             "transform 7 8 9",
             "scale 2",
             "opacity 0.5",
-            "draw 1",
-            "opacity 1"
+            "draw 1"
         ]
     );
     r.shot.draw_position = 0.25;

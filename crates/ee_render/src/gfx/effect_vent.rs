@@ -321,7 +321,6 @@ pub fn damage_vent<H: Effect3DHost>(
                 x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             }
             x.lighting(EeGfxLighting::White);
-            x.model_own_texture(model, texture);
             if g.flag2 {
                 // SAFETY: the function's contract
                 let t = r.transformation;
@@ -335,7 +334,7 @@ pub fn damage_vent<H: Effect3DHost>(
                 let mut scale = GeTransformation::default();
                 scale.set_scale(p.draw_length, p.draw_length, p.draw_length);
                 x.model_transform(model, &p.draw_transformation.compose(&scale));
-                x.texture_frame(texture, p.draw_frame);
+                x.model_own_texture(model, texture.at(p.draw_frame));
                 x.model_draw(model, 1.0);
                 i += 1;
             }

@@ -168,8 +168,7 @@ pub fn trail<H: Effect2DHost>(
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
             let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
-            x.texture_frame(texture, frame);
-            x.model_texture(model, texture);
+            x.model_texture_at(model, texture, frame);
             let value = x.fog_factor(&p, fog);
             x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
             let mut t = camera;

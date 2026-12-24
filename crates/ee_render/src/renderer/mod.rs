@@ -231,6 +231,7 @@ impl Renderer {
         &mut self,
         target: RecordTarget,
         id: built_models::BuiltModelId,
+        draw: &model_store::ModelDrawState,
         view: &model_store::ModelView,
         detail: f32,
         state: models::ModelState,
@@ -246,8 +247,7 @@ impl Renderer {
                 model
             }
         };
-        let Some(draw) = self.built.draw_state(id).cloned() else { return 0 };
-        self.record_model_for(target, model, &draw, view, detail, state)
+        self.record_model_for(target, model, draw, view, detail, state)
     }
 
     /// Loads a decoded [`ee_sim::geom::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in

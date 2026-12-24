@@ -1,12 +1,13 @@
 //! The effects' draw list: what an effect's draw does, as values (renderer plan, R4 step 5 "typed draw lists").
 //!
-//! An effect kind no longer calls the rasterizer: it pushes its model operations and draws, and its sprites, ground
-//! quads and strips into a [`DrawList`], in the order it made them. What it reads while drawing (the camera, the
-//! pass's states as its own changes left them, the fog factor at a point) the list answers from a [`SceneReads`] taken
-//! before the draw, so recording touches nothing outside the list. The list is then consumed in one go, in its order:
-//! [`DrawList::replay`] hands each item to the renderer's recorders (the models', the effect batches' and the 2D over
-//! the world's) or, in the tests, `DrawList::log_lines` prints each as the
-//! kinds' pins read it.
+//! An effect kind pushes its models' draws, and its sprites, ground quads and strips into a [`DrawList`], in the order
+//! it made them. What it says about a model before drawing it makes the list's own pose of the model, which the draw
+//! takes whole ([`PosedModel`]): it ends with the list, and the model itself is not changed. What it reads while
+//! drawing (the camera, the pass's states as its own changes left them, the fog factor at a point) the list answers
+//! from a [`SceneReads`] taken before the draw, so recording touches nothing outside the list. The list is then
+//! consumed in one go, in its order: [`DrawList::replay`] hands each item to the renderer's recorders (the models', the
+//! effect batches' and the 2D over the world's) or, in the tests, `DrawList::log_lines` prints each as the kinds' pins
+//! read it.
 //!
 //! The list starts from the states of its pass ([`crate::renderer::scene_pass`]), and its changes are made in its own
 //! copy ([`SceneState`]), which ends with it: no other list sees them. A draw takes the states with it, so what it is
@@ -30,8 +31,7 @@ use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::{BuiltModelId, EffectPlane, ModelCounts};
 use crate::renderer::model_store::ModelDrawState;
-use crate::renderer::models::ModelState;
-use crate::renderer::posed_models::{Pose, PosedModel};
+use crate::renderer::posed_models::{Pose, PosedModel, PosedPart};
 use crate::renderer::scene_state::{FogAttributes, SceneCamera, SceneState, ShadingSource};
 use crate::renderer::system::System;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
@@ -159,29 +159,6 @@ impl std::fmt::Display for BuildOp {
     }
 }
 
-/// One model operation (`GEModel`'s setters and its draw).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ModelOp {
-    Opacity(f32),
-    Transform(GeTransformation),
-    TransformScaled(GeTransformation, [f32; 3]),
-    PreTransform(GeTransformation),
-    Scale(f32),
-    Texture(EeGfxTexture),
-    OwnTexture(EeGfxTexture),
-    Color(EeGfxColor),
-    MaterialOpacity(f32),
-    Frame(u32),
-    Tween { next: u32, fraction: f32 },
-    ScrollU(f32),
-    RestoreU,
-    ScrollV(f32),
-    RestoreV,
-    ShiftV(f32),
-    Stretch { length: f32, width: f32, scroll: f32 },
-    Unstretch,
-}
-
 /// Which effect batch a sprite goes to (`AddGlowSprite`: the camera batch, `AddGroundSprite`, `AddBlendedSprite`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpriteKind {
@@ -240,27 +217,10 @@ pub struct GroundStrip {
     pub alpha_ref: f32,
 }
 
-/// One draw of a model built in Rust: its texture, whole pose and state.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PlacedModel {
-    pub model: BuiltModelId,
-    pub texture: EeGfxTexture,
-    pub pose: ModelDrawState,
-    pub state: ModelState,
-}
-
-/// One item of a draw list: a model's operation or draw, a texture's, a batch's sprite, quad or strip,
+/// One item of a draw list: a model's draw, a texture's change, a batch's sprite, quad or strip,
 /// a screen-space line or text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawItem {
-    Model(EeGfxModel, ModelOp),
-    /// the model drawn with `detail` (`Draw(model, screen, detail, ...)`) in `state`, the scene's as the list left it
-    Draw {
-        model: EeGfxModel,
-        detail: f32,
-        state: Box<ModelState>,
-    },
-    TextureFrame(EeGfxTexture, u32),
     TextureWrap(EeGfxTexture),
     Sprite(Sprite),
     GroundQuad(GroundQuad),
@@ -273,10 +233,8 @@ pub enum DrawItem {
         opacity: (f32, f32),
         alpha_test: Option<(CompareFunction, f32)>,
     },
-    /// a loaded model drawn in its own pose, detail and state
+    /// a model drawn in its pose, detail and state
     Posed(Box<PosedModel>),
-    /// a model built in Rust drawn in its own texture, pose and state
-    Placed(Box<PlacedModel>),
     /// a bar's rhombus with its corner colours
     Bar {
         rect: GeRectangle,
@@ -360,6 +318,8 @@ pub struct DrawList<'s> {
     resources: Resources,
     reads: Option<SceneReads>,
     items: Vec<DrawItem>,
+    /// the poses that the list has made so far, each by its model (a root or a built one)
+    poses: Vec<(EeGfxModel, ModelDrawState)>,
     /// The graphics system the list is made in, lent for each build or read.
     held: Option<Held<'s>>,
 }
@@ -375,12 +335,12 @@ impl std::fmt::Debug for Held<'_> {
 impl DrawList<'static> {
     /// A list answering from `reads`.
     pub fn new(resources: Resources, reads: SceneReads) -> DrawList<'static> {
-        DrawList { resources, reads: Some(reads), items: Vec::new(), held: None }
+        DrawList { resources, reads: Some(reads), items: Vec::new(), poses: Vec::new(), held: None }
     }
 
     /// A list for an operation that draws nothing (a step, a load): it answers no read and changes no state.
     pub fn unread(resources: Resources) -> DrawList<'static> {
-        DrawList { resources, reads: None, items: Vec::new(), held: None }
+        DrawList { resources, reads: None, items: Vec::new(), poses: Vec::new(), held: None }
     }
 }
 
@@ -388,7 +348,13 @@ impl<'s> DrawList<'s> {
     /// A list made in the graphics system the caller holds (`reads`: a draw's answers, none for an operation that
     /// draws nothing): its builds and reads go to the system's renderer, and [`DrawList::replay_held`] replays it there.
     pub fn held(resources: Resources, reads: Option<SceneReads>, system: &'s mut System) -> DrawList<'s> {
-        DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
+        DrawList {
+            resources,
+            reads,
+            items: Vec::new(),
+            poses: Vec::new(),
+            held: Some(Held(std::cell::RefCell::new(system))),
+        }
     }
 
     /// The list replayed in the borrow used for its reads and builds.
@@ -551,7 +517,7 @@ impl DrawList<'_> {
     }
 
     /// The list's items handed in order to the renderer's recorders, in the graphics system the caller holds: the
-    /// models' and textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
+    /// models', the textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
     /// the frame's (`renderer::recorders`). Nothing here locks the system.
     pub fn replay(self, system: &mut System) {
         for item in self.items {
@@ -721,74 +687,131 @@ impl DrawList<'_> {
 
     // ---- the models
 
-    fn model(&mut self, model: EeGfxModel, op: ModelOp) {
-        self.push(DrawItem::Model(model, op));
+    // Each setter changes the list's own pose of the model that the node `model` is in (a model or a sub-model). A pose
+    // starts from nothing, a built model's from the look its maker gave it, and ends with the list: no other draw sees it.
+
+    /// `f` on the pose of the model that the node `model` is in, at the node.
+    fn part(&mut self, model: EeGfxModel, f: impl FnOnce(PosedPart<'_>)) {
+        let mut poses = std::mem::take(&mut self.poses);
+        self.tables(|t| {
+            let (root, path) = match model {
+                EeGfxModel::None => return,
+                EeGfxModel::Loaded(h) => t
+                    .models
+                    .root_and_path(h)
+                    .map_or((model, Vec::new()), |(root, path)| (EeGfxModel::Loaded(root), path)),
+                EeGfxModel::Built(_) => (model, Vec::new()),
+            };
+            let at = poses.iter().position(|(of, _)| *of == root).unwrap_or_else(|| {
+                let start = match root {
+                    EeGfxModel::Built(id) => t.built.look(id).cloned(),
+                    _ => None,
+                };
+                poses.push((root, start.unwrap_or_default()));
+                poses.len() - 1
+            });
+            f(PosedPart { models: t.models, model, path: &path, pose: &mut poses[at].1 });
+        });
+        self.poses = poses;
     }
     pub fn model_opacity(&mut self, model: EeGfxModel, opacity: f32) {
-        self.model(model, ModelOp::Opacity(opacity));
+        self.part(model, |p| p.pose.set_opacity(p.path, opacity));
+        self.note(|| format!("opacity {opacity}"));
     }
-    pub fn model_transform(&mut self, model: EeGfxModel, transformation: &GeTransformation) {
-        self.model(model, ModelOp::Transform(*transformation));
+    pub fn model_transform(&mut self, model: EeGfxModel, t: &GeTransformation) {
+        self.part(model, |p| p.pose.set_post(p.path, t.m));
+        self.note(|| format!("transform {} {} {}", t.m[0][3], t.m[1][3], t.m[2][3]));
     }
-    pub fn model_transform_scaled(
-        &mut self,
-        model: EeGfxModel,
-        transformation: &GeTransformation,
-        x: f32,
-        y: f32,
-        z: f32,
-    ) {
-        self.model(model, ModelOp::TransformScaled(*transformation, [x, y, z]));
+    /// The model at `t` scaled by (x, y, z).
+    pub fn model_transform_scaled(&mut self, model: EeGfxModel, t: &GeTransformation, x: f32, y: f32, z: f32) {
+        let mut scaled = *t;
+        scaled.scale(x, y, z);
+        self.part(model, |p| p.pose.set_post(p.path, scaled.m));
+        self.note(|| format!("transform {} {} {} scaled {x} {y} {z}", t.m[0][3], t.m[1][3], t.m[2][3]));
     }
-    pub fn model_pre_transform(&mut self, model: EeGfxModel, transformation: &GeTransformation) {
-        self.model(model, ModelOp::PreTransform(*transformation));
+    /// The node turned by `t` before its own place in the model.
+    pub fn model_pre_transform(&mut self, model: EeGfxModel, t: &GeTransformation) {
+        self.part(model, |p| p.pose.set_pre(p.path, t.m));
+        self.note(|| format!("pre {}", t.m[0][0]));
     }
     pub fn model_scale(&mut self, model: EeGfxModel, scale: f32) {
-        self.model(model, ModelOp::Scale(scale));
+        self.part(model, |p| p.pose.set_scale(p.path, scale));
+        self.note(|| format!("scale {scale}"));
     }
+    /// `texture` on the node's first material.
     pub fn model_texture(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
-        self.model(model, ModelOp::Texture(texture));
+        self.part(model, |p| p.pose.set_material_texture(p.path, 0, texture.material()));
+        self.note(|| "texture".into());
     }
+    /// `texture` at its frame `frame` on the node's first material.
+    pub fn model_texture_at(&mut self, model: EeGfxModel, texture: EeGfxTexture, frame: u32) {
+        self.note(|| format!("frame {frame}"));
+        self.model_texture(model, texture.at(frame));
+    }
+    /// `texture` on every material of the node and its sub-models.
     pub fn model_own_texture(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
-        self.model(model, ModelOp::OwnTexture(texture));
+        self.part(model, |mut p| p.texture(texture.material()));
+        self.note(|| match texture.material().and_then(|t| t.frame) {
+            Some(frame) => format!("own texture at {frame}"),
+            None => "own texture".into(),
+        });
     }
-    pub fn model_color(&mut self, model: EeGfxModel, color: EeGfxColor) {
-        self.model(model, ModelOp::Color(color));
+    pub fn model_color(&mut self, model: EeGfxModel, c: EeGfxColor) {
+        self.part(model, |p| p.pose.set_material_color(p.path, 0, [c.red, c.green, c.blue]));
+        self.note(|| format!("color {} {} {}", c.red, c.green, c.blue));
     }
     pub fn model_material_opacity(&mut self, model: EeGfxModel, opacity: f32) {
-        self.model(model, ModelOp::MaterialOpacity(opacity));
+        self.part(model, |p| p.pose.set_material_opacity(p.path, 0, opacity));
+        self.note(|| format!("material opacity {opacity}"));
     }
     pub fn model_frame(&mut self, model: EeGfxModel, frame: u32) {
-        self.model(model, ModelOp::Frame(frame));
+        self.part(model, |p| p.pose.set_frame(p.path, frame));
+        self.note(|| format!("frame {frame}"));
     }
+    /// The model `fraction` of the way to the frame `next`.
     pub fn model_tween(&mut self, model: EeGfxModel, next: u32, fraction: f32) {
-        self.model(model, ModelOp::Tween { next, fraction });
+        self.part(model, |p| p.pose.set_tween(p.path, next, fraction));
+        self.note(|| format!("tween {next} {fraction}"));
     }
+    /// The texture of a loaded model moved over it by `delta` in u.
     pub fn model_scroll_u(&mut self, model: EeGfxModel, delta: f32) {
-        self.model(model, ModelOp::ScrollU(delta));
+        self.part(model, |mut p| p.scroll([delta, 0.0]));
+        self.note(|| format!("scroll u {delta}"));
     }
-    pub fn model_restore_u(&mut self, model: EeGfxModel) {
-        self.model(model, ModelOp::RestoreU);
-    }
+    /// The texture of a loaded model moved over it by `delta` in v.
     pub fn model_scroll_v(&mut self, model: EeGfxModel, delta: f32) {
-        self.model(model, ModelOp::ScrollV(delta));
+        self.part(model, |mut p| p.scroll([0.0, delta]));
+        self.note(|| format!("scroll {delta}"));
     }
-    pub fn model_restore_v(&mut self, model: EeGfxModel) {
-        self.model(model, ModelOp::RestoreV);
-    }
-    pub fn model_shift_v(&mut self, model: EeGfxModel, delta: f32) {
-        self.model(model, ModelOp::ShiftV(delta));
-    }
+    /// A tracer beam's model `length` long and `width` wide, its texture moved by `scroll`.
     pub fn model_stretch(&mut self, model: EeGfxModel, length: f32, width: f32, scroll: f32) {
-        self.model(model, ModelOp::Stretch { length, width, scroll });
+        self.part(model, |mut p| p.stretch(length, width, scroll));
+        self.note(|| format!("stretch {length} {width} {scroll}"));
     }
-    pub fn model_unstretch(&mut self, model: EeGfxModel) {
-        self.model(model, ModelOp::Unstretch);
+    /// The model starts from the pose it was last drawn in: a unit's own model, drawn over the unit once more.
+    pub fn model_as_drawn(&mut self, model: EeGfxModel) {
+        self.part(model, |p| {
+            if let EeGfxModel::Loaded(h) = p.model {
+                *p.pose = p.models.last_drawn(h).unwrap_or_default();
+            }
+        });
     }
-    /// The model drawn, in the states as they are now.
+    /// The built `model` keeps its pose as its look: the lists after this one start from it.
+    pub fn keep_look(&mut self, model: EeGfxModel) {
+        let mut look = None;
+        self.part(model, |p| look = Some(p.pose.clone()));
+        if let (EeGfxModel::Built(id), Some(look)) = (model, look) {
+            self.tables(|t| t.built.set_look(id, look));
+        }
+    }
+    /// The model drawn in its pose, in the states as they are now.
     pub fn model_draw(&mut self, model: EeGfxModel, detail: f32) {
-        let state = Box::new(self.reads().state.model_state());
-        self.push(DrawItem::Draw { model, detail, state });
+        self.note(|| format!("draw {detail}"));
+        let state = self.scene().model_state();
+        let mut pose = None;
+        self.part(model, |p| pose = Some(p.pose.clone()));
+        let Some(pose) = pose else { return };
+        self.push(DrawItem::Posed(Box::new(PosedModel { model, pose, detail, state })));
     }
 
     /// The loaded `model` drawn with `detail` in `state`, in the pose that `pose` makes.
@@ -820,15 +843,15 @@ impl DrawList<'_> {
         let Some(model) = model else { return };
         let mut pose = ModelDrawState { scale, opacity, ..ModelDrawState::default() };
         pose.set_post(&[], place.m);
-        let state = self.scene().model_state();
-        self.push(DrawItem::Placed(Box::new(PlacedModel { model, texture, pose, state })));
+        if !texture.is_none() {
+            pose.set_material_texture(&[], 0, texture.material());
+        }
+        let (model, state) = (EeGfxModel::Built(model), self.scene().model_state());
+        self.push(DrawItem::Posed(Box::new(PosedModel { model, pose, detail: 1.0, state })));
     }
 
     // ---- the textures
 
-    pub fn texture_frame(&mut self, texture: EeGfxTexture, frame: u32) {
-        self.push(DrawItem::TextureFrame(texture, frame));
-    }
     pub fn texture_wrap(&mut self, texture: EeGfxTexture) {
         self.push(DrawItem::TextureWrap(texture));
     }
@@ -929,28 +952,6 @@ fn live<R>(system: &mut System, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R
 /// One item handed to the renderer's recorders, in the held system.
 fn replay_item(system: &mut System, item: DrawItem) {
     match item {
-        DrawItem::Model(m, op) => match op {
-            ModelOp::Opacity(v) => live(system, |r| r.opacity(m, v)),
-            ModelOp::Transform(t) => live(system, |r| r.transform(m, &t)),
-            ModelOp::TransformScaled(t, [sx, sy, sz]) => live(system, |r| r.transform_scaled(m, &t, sx, sy, sz)),
-            ModelOp::PreTransform(t) => live(system, |r| r.pre_transform(m, &t)),
-            ModelOp::Scale(v) => live(system, |r| r.scale(m, v)),
-            ModelOp::Texture(t) => live(system, |r| r.material_texture(m, t)),
-            ModelOp::OwnTexture(t) => live(system, |r| r.own_texture(m, t)),
-            ModelOp::Color(c) => live(system, |r| r.color(m, c)),
-            ModelOp::MaterialOpacity(v) => live(system, |r| r.material_opacity(m, v)),
-            ModelOp::Frame(f) => live(system, |r| r.frame(m, f)),
-            ModelOp::Tween { next, fraction } => live(system, |r| r.tween(m, next, fraction)),
-            ModelOp::ScrollU(d) => live(system, |r| r.scroll_u(m, d)),
-            ModelOp::RestoreU => live(system, |r| r.restore_u(m)),
-            ModelOp::ScrollV(d) => live(system, |r| r.scroll_v(m, d)),
-            ModelOp::RestoreV => live(system, |r| r.restore_v(m)),
-            ModelOp::ShiftV(d) => live(system, |r| r.shift_v(m, d)),
-            ModelOp::Stretch { length, width, scroll } => live(system, |r| r.stretch(m, length, width, scroll)),
-            ModelOp::Unstretch => live(system, |r| r.unstretch(m)),
-        },
-        DrawItem::Draw { model, detail, state } => system.draw_model(model, detail, *state),
-        DrawItem::TextureFrame(t, f) => live(system, |r| r.texture_frame(t, f)),
         DrawItem::TextureWrap(t) => live(system, |r| r.texture_wrap(t)),
         // done when recorded
         DrawItem::Built(_) => {}
@@ -961,10 +962,6 @@ fn replay_item(system: &mut System, item: DrawItem) {
         }
         DrawItem::Text { x, y, text, color } => system.record_scene_text(visible_text(text.as_bytes()), (x, y), color),
         DrawItem::Posed(draw) => system.draw_posed(*draw),
-        DrawItem::Placed(draw) => {
-            let PlacedModel { model, texture, pose, state } = *draw;
-            system.draw_model_with_state(EeGfxModel::Built(model), pose, texture, 1.0, state)
-        }
         DrawItem::Bar { rect, colors } => system.record_bar(&rect, colors),
         DrawItem::ScreenLines { lines, start_u, end_u } => system.draw_placement_lines(&lines, start_u, end_u),
         DrawItem::Label { text, x, y, color, font, view, strip, bottom } => {
@@ -1008,33 +1005,8 @@ impl DrawList<'_> {
 impl DrawItem {
     /// The item's log lines (a bar's set: one for its rectangle, one for its colours, each when given).
     fn log(&self, out: &mut Vec<String>) {
-        use crate::gfx::raster::log_id;
         let line = match self {
             DrawItem::Note(line) => line.clone(),
-            DrawItem::Model(_, op) => match op {
-                ModelOp::Opacity(v) => format!("opacity {v}"),
-                ModelOp::Transform(t) => format!("transform {} {} {}", t.m[0][3], t.m[1][3], t.m[2][3]),
-                ModelOp::TransformScaled(t, [x, y, z]) => {
-                    format!("transform {} {} {} scaled {x} {y} {z}", t.m[0][3], t.m[1][3], t.m[2][3])
-                }
-                ModelOp::PreTransform(t) => format!("pre {}", t.m[0][0]),
-                ModelOp::Scale(v) => format!("scale {v}"),
-                ModelOp::Texture(_) => "texture".into(),
-                ModelOp::OwnTexture(_) => "own texture".into(),
-                ModelOp::Color(c) => format!("color {} {} {}", c.red, c.green, c.blue),
-                ModelOp::MaterialOpacity(v) => format!("material opacity {v}"),
-                ModelOp::Frame(f) => format!("frame {f}"),
-                ModelOp::Tween { next, fraction } => format!("tween {next} {fraction}"),
-                ModelOp::ScrollU(d) => format!("scroll u {d}"),
-                ModelOp::RestoreU => "restore u".into(),
-                ModelOp::ScrollV(d) => format!("scroll {d}"),
-                ModelOp::RestoreV => "restore".into(),
-                ModelOp::ShiftV(d) => format!("shift v {d}"),
-                ModelOp::Stretch { length, width, scroll } => format!("stretch {length} {width} {scroll}"),
-                ModelOp::Unstretch => "unstretch".into(),
-            },
-            DrawItem::Draw { detail, .. } => format!("draw {detail}"),
-            DrawItem::TextureFrame(_, f) => format!("frame {f}"),
             DrawItem::TextureWrap(_) => "wrap".into(),
             DrawItem::ScreenLine { from, to, opacity, .. } => {
                 format!("line {} {} {} {} {} {}", from.0, from.1, to.0, to.1, opacity.0, opacity.1)
@@ -1043,8 +1015,8 @@ impl DrawItem {
                 format!("text {x} {y} {text} color {} {} {}", k.red, k.green, k.blue)
             }
             DrawItem::Built(op) => op.to_string(),
-            DrawItem::Posed(draw) => format!("posed {} {}", draw.model.index(), draw.detail),
-            DrawItem::Placed(draw) => format!("placed {} {}", log_id(EeGfxModel::Built(draw.model)), draw.pose.scale),
+            // (an effect's draw is noted with what the effect says before it)
+            DrawItem::Posed(_) => return,
             DrawItem::Bar { rect: r, colors: c } => {
                 let green = c.map(|c| c.green);
                 format!("bar {} {} {} {} greens {green:?}", r.left, r.top, r.right, r.bottom)

@@ -185,7 +185,6 @@ pub(crate) fn shot<H: Effect3DHost>(
             x.model_scale(model, g.size);
             x.model_opacity(model, if s.draw_position >= 0.5 { (1.0 - s.draw_position) * 2.0 } else { 1.0 });
             x.model_draw(model, 1.0);
-            x.model_opacity(model, 1.0);
             Ok(())
         }
         EeGfxEffect3DOp::Step => {

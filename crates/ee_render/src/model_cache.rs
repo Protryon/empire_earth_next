@@ -520,11 +520,14 @@ impl ModelCache {
         self.nodes().get(h).is_some()
     }
 
-    /// `f` on the draw state a setter on `h` writes: its root's, with `h`'s sub-model path from it (empty for a
-    /// root); None for a stale handle.
-    pub fn with_root_draw<R>(&self, h: ModelHandle, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
-        let (root, path) = root_path(&self.nodes(), h)?;
-        Some(f(&mut self.draws().get_mut(&root)?.draw, &path))
+    /// The root of `h`'s model and `h`'s sub-model path from it (empty for a root); None for a stale handle.
+    pub fn root_and_path(&self, h: ModelHandle) -> Option<(ModelHandle, Vec<u32>)> {
+        root_path(&self.nodes(), h)
+    }
+
+    /// The pose the root `h` was last drawn in; None for a stale handle.
+    pub fn last_drawn(&self, h: ModelHandle) -> Option<ModelDrawState> {
+        self.draws().get(&h).map(|node| node.draw.clone())
     }
 
     /// The sub-model path of `part` from `root` (empty for the root itself); None for a node of another model or a stale

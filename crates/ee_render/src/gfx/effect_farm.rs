@@ -85,6 +85,7 @@ impl Layer {
         x.model_scale(*model, self.size);
         let texture = h.texture_at(self.texture);
         x.model_texture(*model, texture);
+        x.keep_look(*model);
         self.stored = true;
     }
 }
@@ -332,6 +333,7 @@ fn preview_move(
     for model in [a.ground, a.crops] {
         x.model_transform(model, &ground.place);
         x.model_scale(model, field.tile_size);
+        x.keep_look(model);
     }
     a.preview = Some(tile);
 }

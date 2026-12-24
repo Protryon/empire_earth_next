@@ -167,8 +167,6 @@ pub(crate) fn follow<H: Effect3DHost>(
             x.model_texture(model, texture);
             x.model_opacity(model, if draw_age >= 0.9 { (1.0 - draw_age) * 10.0 } else { s.draw_opacity });
             x.model_draw(model, 1.0);
-            x.model_opacity(model, 1.0);
-            x.model_restore_v(model);
             Ok(())
         }
         EeGfxEffect3DOp::Step if blast => {

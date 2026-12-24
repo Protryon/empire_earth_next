@@ -145,12 +145,38 @@ fn a_draw_takes_the_states_the_list_has_changed() {
     list.set_zbuffer(ZBufferMode::TestAndWrite);
     list.set_zcompare(CompareFunction::LessEqual);
     assert_eq!((list.get_culling(), list.get_zcompare()), (CullMode::Cw, CompareFunction::LessEqual));
-    list.model_draw(EeGfxModel::NULL, 1.0);
-    let Some(DrawItem::Draw { state, .. }) = list.items().last() else { panic!("{:?}", list.items()) };
+    list.model_draw(EeGfxModel::test_loaded(3), 1.0);
+    let Some(DrawItem::Posed(draw)) = list.items().last() else { panic!("{:?}", list.items()) };
+    let state = &draw.state;
     assert_eq!(state.culling, CullMode::Cw);
     assert_eq!(state.blend, Blend::Other(BlendFactor::InvDestAlpha, BlendFactor::DestColor));
     assert_eq!(state.depth.test, Some(CompareFunction::LessEqual));
     assert!(state.depth.write);
+}
+
+/// What a list says of a model reaches its own draws only; a built model starts from the look it was given.
+#[test]
+fn a_list_s_pose_ends_with_it() {
+    let x = LogRaster::default();
+    let mut list = x.list(true);
+    let made = list.create_model(ModelCounts { polygons: 1, vertices: 3 }, "made", 1);
+    let loaded = EeGfxModel::test_loaded(3);
+    list.model_scale(made, 2.0);
+    list.keep_look(made);
+    list.model_opacity(made, 0.5);
+    list.model_opacity(loaded, 0.25);
+    list.model_draw(loaded, 1.0);
+    list.model_draw(loaded, 1.0);
+    let poses = |list: &DrawList| -> Vec<_> {
+        let draws = list.items().iter().filter_map(|i| if let DrawItem::Posed(d) = i { Some(d) } else { None });
+        draws.map(|d| (d.model, d.pose.scale, d.pose.opacity)).collect()
+    };
+    assert_eq!(poses(&list), [(loaded, 1.0, 0.25); 2]);
+    let mut next = x.list(true);
+    next.model_draw(loaded, 1.0);
+    next.model_draw(made, 1.0);
+    next.model_draw(EeGfxModel::NULL, 1.0);
+    assert_eq!(poses(&next), [(loaded, 1.0, 1.0), (made, 2.0, 1.0)]);
 }
 
 /// One white pixel for a picture named "dot".

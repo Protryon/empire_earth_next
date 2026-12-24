@@ -189,8 +189,7 @@ pub fn parts<H: Effect2DHost>(
             for i in 0..count {
                 let texture = h.part_texture(i);
                 let part = h.part(i);
-                x.texture_frame(texture, part.draw_frame);
-                x.model_texture(model, texture);
+                x.model_texture_at(model, texture, part.draw_frame);
                 let value = x.fog_factor(&part.position, fog);
                 x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
                 t.m[0][3] = part.position.x;
@@ -224,8 +223,7 @@ pub fn parts<H: Effect2DHost>(
             for i in 0..count {
                 let texture = h.part_texture(i);
                 let part = h.part(i);
-                x.texture_frame(texture, part.draw_frame);
-                x.model_texture(model, texture);
+                x.model_texture_at(model, texture, part.draw_frame);
                 t.m[0][3] = part.position.x;
                 t.m[1][3] = part.position.y;
                 t.m[2][3] = part.position.z;

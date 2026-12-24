@@ -6,7 +6,7 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_POINT};
 use crate::media::GameMedia;
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::gltf_mesh::{LoadedModel, LoadedNode};
-use crate::renderer::model_store::ModelStore;
+use crate::renderer::model_store::{ModelDrawState, ModelStore};
 use crate::renderer::models::{MeshData, MeshKey, MeshTable};
 use crate::renderer::system::Graphics;
 use crate::renderer::texture_files::TexturePack;
@@ -85,6 +85,11 @@ fn the_view_keeps_each_texture_s_own_mip_bias() {
     assert_eq!((view.sampler.mip_linear, view.sampler.anisotropy, view.sampler.lod_bias), (true, 8, 0.0));
 }
 
+/// A plain draw of `model`.
+fn drawn(model: EeGfxModel) -> PosedModel {
+    PosedModel { model, pose: ModelDrawState::default(), detail: 1.0, state: ModelState::default() }
+}
+
 #[test]
 fn a_model_is_recorded_into_the_block_in_progress() {
     in_a_frame(|g| {
@@ -92,7 +97,7 @@ fn a_model_is_recorded_into_the_block_in_progress() {
         for target in [RecordTarget::Shadows, RecordTarget::Models, RecordTarget::Effects] {
             g.begin_block(target);
             assert_eq!(g.renderer().recording(), target);
-            g.draw_model(model, 1.0, ModelState::default());
+            g.draw_posed(drawn(model));
             let f = frame(g);
             let blocks = [
                 (RecordTarget::Shadows, &f.shadows.draws, f.shadows.sampler),
@@ -120,9 +125,9 @@ fn a_model_is_recorded_into_the_block_in_progress() {
 fn a_model_outside_a_block_is_one_of_the_models() {
     in_a_frame(|g| {
         let model = triangle(g);
-        g.draw_model(EeGfxModel::None, 1.0, ModelState::default());
+        g.draw_posed(drawn(EeGfxModel::None));
         assert!(frame(g).models.pieces.is_empty());
-        g.draw_model(model, 1.0, ModelState::default());
+        g.draw_posed(drawn(model));
         let f = frame(g);
         assert_eq!((f.models.pieces.len(), f.models.viewport), (1, [10, 20, 100, 50]));
         assert_eq!(f.model_sampler, view().sampler);
@@ -131,15 +136,14 @@ fn a_model_outside_a_block_is_one_of_the_models() {
 }
 
 #[test]
-fn a_model_s_own_state_gives_way_to_the_caller_s() {
+fn a_draw_s_pose_is_not_kept_in_a_built_model() {
     in_a_frame(|g| {
         let model = triangle(g);
-        let draw = ModelDrawState { scale: 1.5, ..ModelDrawState::default() };
-        g.draw_model_with_state(model, draw, EeGfxTexture::NONE, 1.0, ModelState::default());
+        let pose = ModelDrawState { scale: 1.5, ..ModelDrawState::default() };
+        g.draw_posed(PosedModel { pose, ..drawn(model) });
         assert_eq!(frame(g).models.pieces.len(), 1);
         let EeGfxModel::Built(id) = model else { unreachable!() };
-        let set = g.renderer().built_models_mut().draw_state(id).expect("the model");
-        assert_eq!((set.scale, set.materials.len()), (1.5, 0), "without a texture its materials stay");
+        assert_eq!(g.renderer().built_models_mut().look(id), Some(&ModelDrawState::default()));
     });
 }
 
@@ -236,7 +240,7 @@ fn without_a_frame_nothing_is_recorded() {
         let model = triangle(g);
         g.begin_block(RecordTarget::Effects);
         assert_eq!(g.renderer().recording(), RecordTarget::None);
-        g.draw_model(model, 1.0, ModelState::default());
+        g.draw_posed(drawn(model));
         g.record_batch(
             EffectBatchKind::CameraAdditive,
             &[EffectVertex::default(); 4],

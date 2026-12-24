@@ -123,6 +123,7 @@ fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList
     x.model_transform(model, &t);
     let texture = h.texture_at(0);
     x.model_texture(model, texture);
+    x.keep_look(model);
 }
 
 /// Sample the middle vertex of each distinct row. Ground projection only

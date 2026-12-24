@@ -171,8 +171,9 @@ fn over_space(s: &EeGfxShadowGround<'_>, p: &Ge3DPoint) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::draw_list::{DrawItem, PlacedModel};
+    use crate::gfx::draw_list::DrawItem;
     use crate::gfx::raster::LogRaster;
+    use crate::renderer::posed_models::PosedModel;
 
     fn unit(z: f32, ground: f32) -> EeGfxUnitShadow {
         let mut t = GeTransformation::IDENTITY;
@@ -210,13 +211,13 @@ mod tests {
     }
 
     /// The quads that `f` draws with the shadows' media made.
-    fn quads(f: impl FnOnce(&mut DrawList, Option<BuiltModelId>)) -> Vec<PlacedModel> {
+    fn quads(f: impl FnOnce(&mut DrawList, Option<BuiltModelId>)) -> Vec<PosedModel> {
         let mut x = LogRaster::default();
         let quad = ro_media::keep(x.drawn(false, create_shadow_model));
         let mut list = x.list(true);
         f(&mut list, quad);
         let draws = list.items().iter().map(|item| match item {
-            DrawItem::Placed(draw) if Some(draw.model) == quad => (**draw).clone(),
+            DrawItem::Posed(draw) if draw.model == ro_media::model(quad) => (**draw).clone(),
             other => panic!("{other:?}"),
         });
         draws.collect()
@@ -240,7 +241,7 @@ mod tests {
         let mut list = x.list(true);
         draw_unit_shadows(&mut list, None, &[EeGfxUnitShadow { model, texture, ..unit(5.0, 0.0) }], |_| false);
         let [DrawItem::Posed(draw)] = list.items() else { panic!("{:?}", list.items()) };
-        assert_eq!((Some(draw.model), draw.pose.scale, draw.pose.opacity), (model, 0.125, 0.75));
+        assert_eq!((draw.model, draw.pose.scale, draw.pose.opacity), (EeGfxModel::loaded(model), 0.125, 0.75));
         assert_eq!(draw.pose.materials[0].texture, Some(texture.material()));
     }
 
@@ -263,6 +264,7 @@ mod tests {
         let [d] = &drawn[..] else { panic!("{drawn:?}") };
         let t = d.pose.world_transform.expect("a place");
         assert_eq!((t[0][3], t[1][3], t[2][3]), (1.0, 2.0, 3.0 + SHADOW_HEIGHT));
-        assert_eq!((d.texture, d.pose.scale, d.pose.opacity), (s(2.0).texture, 2.0, 0.5));
+        assert_eq!((d.pose.scale, d.pose.opacity), (2.0, 0.5));
+        assert_eq!(d.pose.materials[0].texture, Some(s(2.0).texture.material()));
     }
 }

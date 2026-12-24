@@ -263,18 +263,16 @@ impl Default for TextureStage {
 }
 
 /// A texture as a material holds it: its frames (one for a still texture; a frame whose file is missing is drawn
-/// untextured), the frame it shows now (set by the draws, e.g. a fire's or a sprite's animation) and its stage.
+/// untextured) and its stage. Which frame is drawn is the material's ([`MaterialTexture`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimatedTexture {
     frames: Vec<Option<TextureId>>,
-    frame: u32,
     stage: TextureStage,
 }
 
 pub use ee_base::render_ids::AnimatedTextureId;
 
-/// What a material samples: an animated texture at one of its frames, or (`frame` None) at the frame the texture
-/// shows when the material is drawn.
+/// What a material samples: an animated texture at one of its frames, or (`frame` None) at its first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MaterialTexture {
     pub texture: AnimatedTextureId,
@@ -282,16 +280,16 @@ pub struct MaterialTexture {
 }
 
 impl MaterialTexture {
-    /// The texture at the frame it shows when drawn.
+    /// The texture at its first frame.
     pub fn current(texture: AnimatedTextureId) -> MaterialTexture {
         MaterialTexture { texture, frame: None }
     }
 }
 
-/// The renderer's animated textures, by id: what materials hold (a material takes a texture once, the draws then
-/// change the frame it shows). The ones the renderer loaded itself ([`AnimatedTextures::insert_loaded`]) are found
-/// again by their cache name while a load of them is not released, as GE's texture manager cached its textures: a
-/// name's first load decides its files for every later load of it, until its last user releases it.
+/// The renderer's animated textures, by id: what materials hold (and which frame of them). The ones the
+/// renderer loaded itself ([`AnimatedTextures::insert_loaded`]) are found again by their cache name while a load of
+/// them is not released, as GE's texture manager cached its textures: a name's first load decides its files for every
+/// later load of it, until its last user releases it.
 #[derive(Default)]
 pub struct AnimatedTextures {
     table: ee_base::render_ids::TaggedTable<AnimatedTexture, ee_base::render_ids::AnimatedTextureKey>,
@@ -344,7 +342,7 @@ impl AnimatedTextures {
         frames: Vec<Option<TextureId>>,
         stage: TextureStage,
     ) -> AnimatedTextureId {
-        let texture = self.insert(frames, 0, stage);
+        let texture = self.insert(frames, stage);
         self.loaded.insert(name.to_owned(), (texture, 1));
         self.files.insert(texture, (name.to_owned(), load));
         texture
@@ -381,21 +379,14 @@ impl AnimatedTextures {
         self.files.get(&texture).map(|(name, load)| (name.as_str(), *load))
     }
 
-    /// A texture of `frames`, showing `frame`, sampled as `stage`.
-    pub fn insert(&mut self, frames: Vec<Option<TextureId>>, frame: u32, stage: TextureStage) -> AnimatedTextureId {
-        self.table.insert(AnimatedTexture { frames, frame, stage })
+    /// A texture of `frames`, sampled as `stage`.
+    pub fn insert(&mut self, frames: Vec<Option<TextureId>>, stage: TextureStage) -> AnimatedTextureId {
+        self.table.insert(AnimatedTexture { frames, stage })
     }
 
     /// The number of `texture`'s frames (0 for a stale id).
     pub fn frame_count(&self, texture: AnimatedTextureId) -> u32 {
         self.table.get(texture).map_or(0, |t| t.frames.len() as u32)
-    }
-
-    /// The frame `texture` shows from now.
-    pub fn set_frame(&mut self, texture: AnimatedTextureId, frame: u32) {
-        if let Some(t) = self.table.get_mut(texture) {
-            t.frame = frame;
-        }
     }
 
     /// The stage `texture` is sampled with from now.
@@ -416,7 +407,7 @@ impl AnimatedTextures {
     /// one frame whatever the frame asked) and the stage. None for a stale id.
     pub fn resolve(&self, texture: MaterialTexture) -> Option<(Option<TextureId>, TextureStage)> {
         let t = self.table.get(texture.texture)?;
-        let frame = if t.frames.len() == 1 { 0 } else { texture.frame.unwrap_or(t.frame) };
+        let frame = if t.frames.len() == 1 { 0 } else { texture.frame.unwrap_or(0) };
         Some((t.frames.get(frame as usize).copied().flatten(), t.stage))
     }
 
@@ -624,7 +615,7 @@ impl TextureLibrary {
         let mut tables = self.lock();
         let TextureTables { textures, animated } = &mut *tables;
         let ids = made.into_iter().map(|texture| Some(textures.table.insert(texture))).collect();
-        Some((animated.insert(ids, 0, from.stage), bytes))
+        Some((animated.insert(ids, from.stage), bytes))
     }
 
     /// A made texture and its frames gone. A pass that has their views draws them to its end.

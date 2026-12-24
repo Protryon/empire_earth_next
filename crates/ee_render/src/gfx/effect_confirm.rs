@@ -244,8 +244,7 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         x.model_texture(model, texture);
     } else if c.draw_state == 3 {
         let texture = h.command_texture(x, 2);
-        x.texture_frame(texture, c.draw_frame);
-        x.model_texture(model, texture);
+        x.model_texture_at(model, texture, c.draw_frame);
     } else {
         let texture = h.command_texture(x, 0);
         x.model_texture(model, texture);

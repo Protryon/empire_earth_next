@@ -234,7 +234,7 @@ fn impact_queues_and_draws() {
         let _ = run(EeGfxEffect3DOp::DrawPass6, &mut r, &spinning, &mut h, &mut x);
     }
     assert_eq!(h.random.random_seed(), 1);
-    // the blood impact: nothing with blood off, red then white with it on
+    // the blood impact: nothing with blood off, red with it on
     r.kind = EE_GFX_EFFECT_KIND_IMPACT_BLOOD;
     let mut x = LogRaster::default();
     assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x), Ok(()));
@@ -242,7 +242,7 @@ fn impact_queues_and_draws() {
     h.blood = true;
     let _ = run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert_eq!(x.calls[4], "lighting Unit");
-    assert_eq!(&x.calls[x.calls.len() - 3..], ["color 0.8 0 0", "draw 1", "color 1 1 1"]);
+    assert_eq!(&x.calls[x.calls.len() - 2..], ["color 0.8 0 0", "draw 1"]);
 }
 
 #[test]

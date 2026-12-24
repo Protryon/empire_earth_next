@@ -11,8 +11,9 @@ use ee_sim::geom::viewport::GeViewport;
 
 use super::effects::{EffectBatchKind, EffectVertex};
 use super::frame::{Rect, Rgba};
-use super::model_store::{MaterialDrawOverride, ModelDrawState, ModelId, ModelView};
+use super::model_store::{ModelId, ModelView};
 use super::models::ModelState;
+use super::posed_models::PosedModel;
 use super::sky::viewport_pixels;
 use super::system::System;
 use super::terrain::{scene_matrices, TerrainSampler};
@@ -184,38 +185,16 @@ impl System {
 
     // ---- the models
 
-    /// A model's draw with `detail` in `state`: recorded into the block in progress, else drawn now by itself.
-    pub fn draw_model(&mut self, model: EeGfxModel, detail: f32, state: ModelState) {
-        if model.is_null() {
-            return;
-        }
+    /// `draw` recorded into the block in progress, else drawn now by itself.
+    pub fn draw_posed(&mut self, draw: PosedModel) {
         let target = self.renderer().recording();
         if target != RecordTarget::None {
-            self.record_model(model, detail, state, target);
+            self.record_model(draw, target);
             return;
         }
         self.models_view();
-        self.record_model(model, detail, state, RecordTarget::Models);
+        self.record_model(draw, RecordTarget::Models);
         self.draw_recorded_models();
-    }
-
-    /// A model built in Rust drawn in `state` (recorded into the block in progress, else drawn now by itself), with the
-    /// pose `draw` and, when it has one, `texture`, not with the model's own transform, frame and materials.
-    pub fn draw_model_with_state(
-        &mut self,
-        model: EeGfxModel,
-        mut draw: ModelDrawState,
-        texture: EeGfxTexture,
-        detail: f32,
-        state: ModelState,
-    ) {
-        let EeGfxModel::Built(id) = model else { return };
-        if draw.materials.is_empty() && !texture.is_none() {
-            draw.materials
-                .push(MaterialDrawOverride { texture: Some(texture.material()), ..MaterialDrawOverride::default() });
-        }
-        self.renderer().built_models_mut().set_draw_state(id, draw);
-        self.draw_model(model, detail, state);
     }
 
     /// The camera, viewport and sampling of the models drawn outside a block.
@@ -236,21 +215,22 @@ impl System {
         }
     }
 
-    fn record_model(&mut self, model: EeGfxModel, detail: f32, state: ModelState, target: RecordTarget) {
+    fn record_model(&mut self, draw: PosedModel, target: RecordTarget) {
+        let PosedModel { model, pose, detail, state } = draw;
         let r = self.renderer();
         let view = r.model_view();
         let handle = match model {
             // a model built in Rust is the renderer's: its draw is recorded from its table
             EeGfxModel::Built(id) => {
-                r.record_built_for(target, id, &view, detail, state);
+                r.record_built_for(target, id, &pose, &view, detail, state);
                 return;
             }
             EeGfxModel::Loaded(h) => h,
             EeGfxModel::None => return,
         };
-        // The draw's per-frame state (transforms, scale, opacity, frames, material textures and colours, the
-        // sub-models' sparse overrides, the vertex edits) is the root's draw state: nothing of it is read from the
-        // meshes here.
+        // (the model keeps the pose until its next draw: an effect that draws a unit's own model once more shows it as
+        // the unit had it)
+        r.media().models.set_draw(handle, pose);
         let Some(entries) = r.media().models.render_entries(handle) else { return };
         let is_static = entries.static_id.is_some_and(|id| r.model_store().is_static(id));
         let Some(first) = r.media().models.draw_view(handle, false) else { return };
