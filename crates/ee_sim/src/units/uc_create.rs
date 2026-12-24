@@ -6,6 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -30,7 +31,7 @@ pub struct ClassProfile {
     pub projectile: Option<UnitClassHandle>,
     pub complex: i32,
     pub category: EEUnitCategory,
-    pub family: i64,
+    pub family: FamilyId,
     pub tile_size: i32,
     pub weight: i32,
     pub traffic: i32,
@@ -68,7 +69,7 @@ impl ClassProfile {
             projectile: record.links.projectile_class.and_then(|id| classes.get(id)).map(|k| k.as_handle()),
             complex: k.is_complex,
             category: k.category,
-            family: i64::from(k.family),
+            family: k.family,
             tile_size: k.tile_size,
             weight: k.weight,
             traffic: k.air_traffic_type,

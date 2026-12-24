@@ -748,11 +748,6 @@ impl World {
         }
     }
 
-    /// Returns the transitional `u64` handle for player slot `id` (`0` if neither owned nor staged).
-    pub fn player_handle(&self, id: PlayerId) -> u64 {
-        PlayerHandle::opt_u64(self.player_key(id))
-    }
-
     /// The handle of the player in slot `id`, or of the one staged for it.
     pub fn player_key(&self, id: PlayerId) -> Option<PlayerHandle> {
         let idx = id.index();
@@ -846,7 +841,7 @@ impl World {
             .ok()
             .and_then(|id| self.class(ClassId::new(id)))
             .map_or(EEUnitCategory::default(), |c| c.fields.category);
-        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category as u32)
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, Some(category))
     }
 
     /// Looks up a unit class by [`ClassId`].

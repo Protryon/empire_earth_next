@@ -41,6 +41,7 @@ pub(crate) fn play(c: &mut impl Cpp, sound: Sound) {
 mod tests {
     use super::*;
     use crate::ui_host::game_cpp::Fake;
+    use ee_sim::ids::FamilyId;
 
     fn unit(tag: usize) -> IconUnit {
         IconUnit(ee_sim::ids::UnitHandle::from_raw(tag).unwrap())
@@ -79,7 +80,10 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("ib_class_air_base", &[1]).answer("ib_class_family", &[3]);
         let r = class(&mut fake, unit(5), sim_world);
-        assert_eq!(r, UnitClass { transport: false, air_base: true, paratrooper_bomber: false, family: 3 });
+        assert_eq!(
+            r,
+            UnitClass { transport: false, air_base: true, paratrooper_bomber: false, family: FamilyId::new(3) }
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::ids::GraphicObjectHandle;
 use crate::{
     app::unit_sets::{DbUnitSet, ReplaceSets},
     combat::damage_table::DamageTables,
-    ids::{CalamityClassHandle, ContagionFunctorHandle},
+    ids::CalamityClassHandle,
     units::{save_prim::NativeFields, script::UnitScripts},
     World,
 };
@@ -80,11 +80,10 @@ impl World {
                 }
                 cc::fill(&mut fields, &data, &media);
                 // Headless classes use nonzero database keys, never native addresses.
-                let mut class = cc::ClassSnapshot::read(CalamityClassHandle::from_raw(index + 1), &fields);
+                let handle = CalamityClassHandle::from_raw(index + 1);
+                let mut class = cc::ClassSnapshot::read(handle, &fields);
                 class.effects = effects;
-                if class.functor.is_some() {
-                    class.functor_handle = ContagionFunctorHandle::from_raw(index + 1);
-                }
+                class.functor_handle = handle.filter(|_| class.functor.is_some());
                 Some(class)
             })
             .collect();

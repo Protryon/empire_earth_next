@@ -5,6 +5,7 @@
 
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
+use crate::ids::FamilyId;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -61,7 +62,7 @@ pub struct EeCombatStoredUnit {
     /// `cloaked` (the cloak's timer, an `unsigned long`)
     pub cloak_timer: u32,
     /// the class's `family`, `cloak_radius` (0: no class)
-    pub family: u32,
+    pub family: FamilyId,
     pub cloak_radius: i32,
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i32,
@@ -71,9 +72,8 @@ pub struct EeCombatStoredUnit {
 
 impl EeCombatStoredUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        self.unit_type
-            .zip(self.category)
-            .is_some_and(|(unit_type, category)| role.is_of(self.set_roles, unit_type as i32, category as u32))
+        self.category.is_some()
+            && self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type as i32, self.category))
     }
 }
 

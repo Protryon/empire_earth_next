@@ -14,24 +14,42 @@ pub use creation::PendingStorm;
 pub use creation::{Precipitation, StormFootprint, StormRoute};
 
 use crate::astar::kinds::TileKind;
+use crate::numbered::with_from_id;
 pub use schedule::StormSchedule;
-use std::ffi::CStr;
 
-/// `EEStormType`'s kinds.
-pub const STORM_UNKNOWN: i32 = 0;
-pub const STORM_RAIN: i32 = 1;
-pub const STORM_SNOW: i32 = 2;
-pub const STORM_HURRICANE: i32 = 3;
-pub const STORM_BLIZZARD: i32 = 4;
-/// Creation accepts only actual weather. The unknown archive marker is
-/// valid while loading, but cannot seed a new route.
+with_from_id! {
+/// The kinds of storm. A saved storm whose number names none has no kind: it loads, but no route starts from it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(i32)]
 pub enum StormKind {
-    Rain = STORM_RAIN,
-    Snow = STORM_SNOW,
-    Hurricane = STORM_HURRICANE,
-    Blizzard = STORM_BLIZZARD,
+    Rain = 1,
+    Snow = 2,
+    Hurricane = 3,
+    Blizzard = 4,
+}
+}
+
+impl StormKind {
+    /// The number that a save and a capture hold, 0 for no kind.
+    pub(crate) fn saved(kind: Option<Self>) -> i32 {
+        kind.map_or(0, |kind| kind as i32)
+    }
+
+    /// The kind of a saved number; a number that names none is none.
+    pub(crate) fn from_saved(number: i32) -> Option<Self> {
+        Self::from_id(number.cast_unsigned())
+    }
+
+    pub fn is_rain(self) -> bool {
+        matches!(self, Self::Rain | Self::Hurricane)
+    }
+
+    pub fn is_snow(self) -> bool {
+        matches!(self, Self::Snow | Self::Blizzard)
+    }
+
+    fn is_severe(self) -> bool {
+        matches!(self, Self::Hurricane | Self::Blizzard)
+    }
 }
 
 /// `kStormMaximumStay`.
@@ -46,8 +64,7 @@ pub struct EeAppStormFields {
     pub intensity: f32,
     /// = 0.02: the fade's relative step
     pub step: f32,
-    /// the kind (1..4)
-    pub kind: i32,
+    pub kind: Option<StormKind>,
     /// = 1; the step's state (2 routing, 3 moving, 4 pausing, 5 dying, 6 over, 7 lingering, 8 to route again)
     pub state: i32,
     pub next_move_time: u32,
@@ -62,24 +79,9 @@ mod state;
 pub(crate) use state::{StormAction, StormInput};
 pub use state::{StormOutput, StormState, StormVisual};
 
-/// `GetTypeName`.
-pub fn type_name(kind: i32) -> &'static CStr {
-    match kind {
-        STORM_UNKNOWN => c"Unknown",
-        STORM_RAIN => c"Rain",
-        STORM_SNOW => c"Snow",
-        STORM_HURRICANE => c"Hurricane",
-        STORM_BLIZZARD => c"Blizzard",
-        5 => c"PlaceHolder1",
-        6 => c"PlaceHolder2",
-        7 => c"PlaceHolder3",
-        8 => c"PlaceHolder4",
-        _ => c"Type Not defined",
-    }
-}
-
-/// The constructor's members for a kind (a known kind then begins).
-pub fn new_fields(kind: i32) -> EeAppStormFields {
+/// A new storm's members.
+pub fn new_fields(kind: impl Into<Option<StormKind>>) -> EeAppStormFields {
+    let kind = kind.into();
     EeAppStormFields {
         target_intensity: 1.0,
         intensity: 1.0,
@@ -88,7 +90,7 @@ pub fn new_fields(kind: i32) -> EeAppStormFields {
         state: 1,
         next_move_time: 0,
         end_time: 0xffff_ffff,
-        is_severe: kind == STORM_HURRICANE || kind == STORM_BLIZZARD,
+        is_severe: kind.is_some_and(StormKind::is_severe),
     }
 }
 
@@ -176,14 +178,6 @@ pub fn rain_cost(other_sector: bool, straight: bool, kind: Option<TileKind>) -> 
         Some(TileKind::ShallowsShore | TileKind::ShallowsNearShore | TileKind::Shore | TileKind::NearShore) => 1,
         _ => cost + 100,
     }
-}
-
-pub fn is_rain(storm_type: i32) -> bool {
-    storm_type == STORM_RAIN || storm_type == STORM_HURRICANE
-}
-
-pub fn is_snow(storm_type: i32) -> bool {
-    storm_type == STORM_SNOW || storm_type == STORM_BLIZZARD
 }
 
 /// the wind's limits (EEEnvironmentManager.cpp's .rdata)

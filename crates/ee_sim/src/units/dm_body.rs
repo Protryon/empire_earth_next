@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::FamilyId;
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -13,8 +14,6 @@ use crate::unit_ids::EEUnitCategory;
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 const UNIT_TYPE_WAYPOINT: i64 = ee_data::known::unit::WAYPOINT as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-/// `kUnitFamilyFish`
-const FAMILY_FISH: i64 = 0x12;
 /// a tile out of a player's sight (`GetVisibility` at most this)
 const OUT_OF_SIGHT: i64 = 1;
 
@@ -41,7 +40,7 @@ pub struct Source {
     pub size: i64,
     pub kind: i64,
     pub category: EEUnitCategory,
-    pub family: i64,
+    pub family: FamilyId,
     pub transient: bool,
     pub scaled: bool,
     pub alive: bool,
@@ -114,43 +113,43 @@ pub fn load_tile(
 ) {
     let mut fields = ee_base::fs::field_io::FileFieldIo(file);
     for _ in 0..count {
-        load(world, &mut fields, version, tile);
+        if load(world, &mut fields, version, tile).is_err() {
+            break;
+        }
     }
 }
 
 /// Legacy records are skipped. Modern ones are registered for repair even
-/// when the nested image load itself could not finish.
+/// when the nested image load itself could not finish -> the registered image, or the first read error.
 fn load(
     world: &mut crate::World,
     file: &mut impl ee_base::fs::field_io::FieldIo,
     version: (u32, u32),
     tile: TileHandle,
-) -> Option<DoppelgangerId> {
+) -> ee_base::fs::Result<Option<DoppelgangerId>> {
     use super::dop_records::{queue_loaded_image, NewImage, RecordUpdate};
     let (major, minor) = version;
     if major == 0 && minor < 0xbd {
-        // The legacy record's fields are read past and dropped, whatever each read returns.
-        let _ = file.read_u32();
+        // The legacy record's fields are read past and dropped.
+        file.read_u32()?;
         for _ in 0..3 {
-            let _ = file.read_i32();
+            file.read_i32()?;
         }
-        let _ = file.read_u32();
+        file.read_u32()?;
         if minor <= 0x64 {
-            let _ = file.read_u8();
+            file.read_u8()?;
         }
         if minor >= 0x27 {
-            let _ = file.read_u32();
-            let _ = file.read_u32();
+            file.read_u32()?;
+            file.read_u32()?;
         }
-        return None;
+        return Ok(None);
     }
-    let Ok(flag) = file.read_u8() else {
-        return None;
-    };
+    let flag = file.read_u8()?;
     let image = NewImage::Saved(flag != 0).apply(world, None).id;
     super::dop_file::load(world, image, file, version);
     queue_loaded_image(world, image, tile);
-    Some(image)
+    Ok(Some(image))
 }
 
 /// `Free(doppelganger)`: cleared and returned to its pool.
@@ -345,7 +344,7 @@ pub fn tile_hidden<H: ImageManager + ?Sized>(
 impl Source {
     fn natural(&self) -> bool {
         matches!(self.category, EEUnitCategory::kUnitCategoryResource | EEUnitCategory::kUnitCategoryAmbient)
-            || self.family == FAMILY_FISH
+            || self.family == ee_data::known::family::FISH
     }
 }
 

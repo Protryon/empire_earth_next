@@ -108,6 +108,7 @@ impl DamageTables {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
 
     #[test]
     fn family_data_survives_class_allocation_without_leaking_to_other_worlds() {
@@ -115,10 +116,10 @@ mod tests {
         let classes = w.unit_classes_mut();
         classes.damage = DamageTables::build(&rows(), 0.01, 0.5, 2.0);
         classes.assign_slots(12);
-        assert_eq!(classes.damage_factor(1, 0), 1.);
+        assert_eq!(classes.damage_factor(FamilyId::new(1), 0), 1.);
         classes.clear();
-        assert_eq!(classes.damage_factor(1, 0), 1.);
-        assert_eq!(crate::World::new().unit_classes().damage_factor(1, 0), 0.);
+        assert_eq!(classes.damage_factor(FamilyId::new(1), 0), 1.);
+        assert_eq!(crate::World::new().unit_classes().damage_factor(FamilyId::new(1), 0), 0.);
     }
 
     fn rows() -> Vec<[i32; DAMAGE_COLUMNS]> {
@@ -161,7 +162,7 @@ mod tests {
         assert_eq!(world.unit_classes().damage.rows(), 3);
         let row = world.unit_classes().damage.row(DamageTable::Scaled2, 1).copied().expect("row in range");
         assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
-        assert_eq!(world.unit_classes().damage_factor(2, 7), rows[2][7] as f32 * 0.01);
+        assert_eq!(world.unit_classes().damage_factor(FamilyId::new(2), 7), rows[2][7] as f32 * 0.01);
         assert!(world.unit_classes().damage.row(DamageTable::Base, 3).is_none());
         prepare_damage_tables(&owner, &rows[..1], 0.01, 0.5, 2.0).apply_in(&mut world);
         assert_eq!(world.unit_classes().damage.rows(), 1);
@@ -169,6 +170,6 @@ mod tests {
         assert!(world.unit_classes().damage.row(DamageTable::Scaled2, 1).is_none());
         DamageTables::default().apply_in(&mut world);
         assert_eq!(world.unit_classes().damage.rows(), 0);
-        assert_eq!(world.unit_classes().damage_factor(2, 7), 0.0);
+        assert_eq!(world.unit_classes().damage_factor(FamilyId::new(2), 7), 0.0);
     }
 }

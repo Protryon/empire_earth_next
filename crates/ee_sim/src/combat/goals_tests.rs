@@ -277,7 +277,7 @@ fn the_attack_goals_plain_triggers() {
         at(
             sim_world,
             Trigger::kTriggerEnemyIsBuilding,
-            EeCombatConditionIn { target_family: EEUnitFamily::kUnitFamilyBuilding as u32, ..base }
+            EeCombatConditionIn { target_family: ee_data::known::family::BUILDING, ..base }
         ),
         1
     );

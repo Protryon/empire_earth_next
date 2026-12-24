@@ -141,7 +141,15 @@ fn session_offline(
                         local tech = ai.techs({id=class.tech})[1]
                         local upgrade = ai.improve_cost(1, "hit_points")
                         local numeric = ai.improve_cost(1, 9)
+                        -- classic_lua/army.lua keeps every place 0..15 with a price, shuffles them and orders from
+                        -- that list: place 13, which has no improvement, must stay in it and be refused for its price.
+                        local unused = ai.improve_cost(1, 13)
+                        local _, unpaid = ai.improve(ids[1], 13)
+                        local _, gone = ai.improve(77, 13)
                         if ai.improve_cost(1, 16) == nil and numeric and upgrade
+                            and unused and unused.level == 1 and unused.max == 3
+                            and unused.wood == 2 * upgrade.wood
+                            and unpaid == "cannot_afford" and gone == "bad_argument"
                             and numeric.level == upgrade.level and numeric.wood == upgrade.wood
                             and epoch.required_sol == 4 and tech.available and tech.affordable
                             and tech.cost.wood == class.cost.wood and upgrade.wood == tech.data_cost.wood
@@ -3349,6 +3357,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let mut row = upgrade_default();
             row.max_level = 3;
             row.factors[9].offset = 0.1;
+            row.factors[13].scale = 2.;
             data.upgrades.push(Some((1, row)));
             world.install_data(data.into());
 

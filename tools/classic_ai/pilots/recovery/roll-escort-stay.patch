@@ -1,0 +1,147 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -31,6 +31,19 @@
+     if line and line.firing and same_goal(g, line)
+             and now-line.firing <= 2200 and now-line.last <= 14000 then return line end
+     if hole and same_goal(g, hole) and now < (g.advance_until or 0) then return hole end
++    -- Contact with the tower can break while the escort deals with
++    -- a sortie. Keep an intact raid together through that fight. The
++    -- caller still enforces the same two-minute limit and flee rules.
++    local post = g.battery
++    if post and same_goal(g, post) and now-post.at < 90000 then
++        for _, id in ipairs(g.units) do
++            if id == post.gun then
++                local u = ai.unit(id)
++                if u and not u.inside and u.hp > 0 then return post end
++                break
++            end
++        end
++    end
+ end
+
+ -- An opening only applies to this approach. A second wall behind
+@@ -101,12 +114,15 @@
+     local dx, dy = from.x-t.x, from.y-t.y
+     local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
+     local reach = range/100 - 0.65
+-    local defs = G.defences_near(t.x, t.y, 26, 0)
++    -- The combat reach check for a projectile adds the attacker's
++    -- collision radius. A guard tower's radius is one tile.
++    local offset = t.type:find("^b_guard_tower_") and (range >= t.range+200 and 125 or 100) or 50
++    local defs = G.defences_near(t.x, t.y, 26, 1)
+     for _, side in ipairs({0, 1, -1, 2, -2}) do
+         local x = t.x + round((dx*reach - dy*side)/dist)
+         local y = t.y + round((dy*reach + dx*side)/dist)
+         local dd = d2(x, y, t.x, t.y)*10000
+-        if dd < range*range and dd > ((t.range or 0)+50)^2 and not G.defended(defs, x, y) then
++        if dd < range*range and dd > ((t.range or 0)+offset)^2 and not G.defended(defs, x, y) then
+             local tile = ai.tile(x, y)
+             if tile and tile.explored and ai.reach(gun.x, gun.y, x, y) then return x, y end
+         end
+@@ -344,6 +360,14 @@
+     local back = math.max(1, (t.range or 0)/100 + 4 - dist)
+     line.hx, line.hy = sx+round((sx-t.x)*back/dist), sy+round((sy-t.y)*back/dist)
+     line.firing, line.gun = now, guns[1].id
++    if tower and g.task == "raid" then
++        local post = g.battery
++        if not post or post.id ~= line.id or not same_goal(g, post) then
++            post = {id=line.id, x=line.x, y=line.y, task=g.task, gx=g.x, gy=g.y}
++            g.battery = post
++        end
++        post.at, post.gun = now, line.gun
++    end
+     screen(line, recs, t, fresh)
+     return "hold"
+ end
+@@ -375,10 +399,91 @@
+     end
+ end
+
++-- Pulling the scouts behind a gun can briefly cost sight of the
++-- tower. Don't run straight back after the first defender we see.
++local function regroup(g, recs, view)
++    local line, now = g.line, view.time
++    if not line or line.wall or not line.firing or not same_goal(g,line) or not line.hx
++            or now-line.last > 18000 or now-line.firing > 8000 then return end
++    if ai.unit(line.id) then return end
++    local tile = ai.tile(line.x,line.y)
++    if not tile or tile.visible then return end
++    local gun, escorts = nil, 0
++    for _, u in ipairs(recs) do
++        if not G.committed[u.id] then
++            if u.id==line.gun and weapon[u.type] then gun=u
++            elseif not weapon[u.type] and (u.attack or 0)>0 then escorts=escorts+1 end
++        end
++    end
++    if not gun or escorts < 3 or not near(gun.x,gun.y,line.x,line.y,15) then return end
++    if #ai.seen{enemy=true,armed=true,category="soldier",near={gun.x,gun.y,4},limit=1}>0 then return end
++    local fresh = not line.stand or now-line.stand>2500
++    if not screen(line,recs,{},fresh) then return end
++    if fresh then
++        print(string.format("classic_lua fort.regroup group=%d gun=%d target=%d at=%d,%d",
++            g.id,gun.id,line.id,line.hx,line.hy))
++    end
++    g.aims, line.stand = {}, now
++    return "hold"
++end
++
++-- When close fighting interrupts a volley, pull the exposed escorts
++-- back behind the gun. Leave troops outside the tower's reach free
++-- to fight, including those already defending the weapon.
++local function withdraw(g, recs, view)
++    local line, now = g.line, view.time
++    if not line or line.wall or not line.hx or not line.firing or not same_goal(g,line)
++            or not (view.guard_hits or line.withdraw) then return end
++    local gun, hit, escorts = nil, nil, 0
++    for _,u in ipairs(recs) do
++        if not G.committed[u.id] then
++            if u.id==line.gun and weapon[u.type] then gun=u end
++            if not weapon[u.type] and (u.attack or 0)>0 then
++                escorts = escorts+1
++                if view.guard_hits and view.guard_hits[u.id]==line.id then hit=u end
++            end
++        end
++    end
++    if not gun or escorts<3 or not near(gun.x,gun.y,line.x,line.y,15) then return end
++    local t = hit and ai.unit(line.id)
++    if t and t.armed and t.category=="building" and (t.range or 0)+50 < gun.range then
++        line.withdraw = line.withdraw or {}
++        for _,u in ipairs(recs) do
++            if not G.committed[u.id] and not weapon[u.type] and (u.attack or 0)>0
++                    and (view.guard_hits[u.id]==t.id or near(u.x,u.y,t.x,t.y,(t.range or 0)//100+2)) then
++                line.withdraw[u.id] = now+7500
++            end
++        end
++    end
++    if not line.withdraw then return end
++    local move, held = {}, 0
++    for _,u in ipairs(recs) do
++        if not G.committed[u.id] and now < (line.withdraw[u.id] or 0) then
++            if (u.action=="move" and u.tx and near(u.tx,u.ty,line.hx,line.hy,2))
++                    or (u.action~="attack" and near(u.x,u.y,line.hx,line.hy,3)) then
++                G.committed[u.id] = true
++            else
++                move[#move+1]=u.id
++            end
++            held = held+1
++        end
++    end
++    if #move>0 and ai.move(move,line.hx,line.hy,{forced=true})=="ok" then
++        for _,id in ipairs(move) do G.committed[id],g.aims[id]=true,nil end
++        if hit then
++            print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=%d at=%d,%d",
++                g.id, gun.id, hit.id, line.id, #move,line.hx,line.hy))
++        end
++    end
++    if held==0 then line.withdraw=nil end
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
++    if regroup(g, recs, view) then return "hold" end
++    withdraw(g, recs, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
+use crate::ids::CalamityClassHandle;
 use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum};
 use crate::world::{game_hooks::WorldStore, Unit};
 
@@ -22,7 +22,7 @@ fn classes(base: u64) -> [ClassSnapshot; 2] {
             handle: CalamityClassHandle::from_u64(base + 1),
             kind: Some(Calamity::kCalamityLeprosy),
             functor: Some(Default::default()),
-            functor_handle: ContagionFunctorHandle::from_u64(base + 2),
+            functor_handle: CalamityClassHandle::from_u64(base + 2),
             class_flags: 8,
             ..Default::default()
         },
@@ -106,7 +106,7 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
         assert_eq!(links.caster_unit, Some(caster));
         let helper = world.contagions.helper(12).unwrap();
         assert_eq!(helper.calamity, Some(second));
-        assert_eq!(helper.functor, Some(ContagionFunctorHandle::fixture(502)));
+        assert_eq!(helper.functor, Some(CalamityClassHandle::fixture(502)));
         assert_eq!(helper.units, [target, caster, target]);
         assert_eq!(world.units().holders(caster_key), Some(3));
         assert_eq!(world.units().holders(target_key), Some(4));

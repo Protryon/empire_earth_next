@@ -17,7 +17,7 @@ use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitTypeID, UnitKinds};
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID, UnitKinds};
 use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
@@ -990,7 +990,7 @@ impl<H: OrderHost> Ga<'_, H> {
                     category,
                     Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
                 ) && self.h.has_air_traffic(selected, world)
-                    && self.h.family(target, world) != EEUnitFamily::kUnitFamilyFish as i64)
+                    && self.h.family(target, world) != known::family::FISH)
             {
                 let selected_id = self.h.unit_id(selected, world);
                 let rally = [click.at.into(), target_id, selected_id.into(), shift];

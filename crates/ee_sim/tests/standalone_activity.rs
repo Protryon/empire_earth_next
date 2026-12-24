@@ -524,7 +524,7 @@ mod route;
 #[test]
 fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weather() {
     use ee_sim::{
-        app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN},
+        app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState},
         astar::request::{self, EePathAsgFlags},
         units::{
             group_host::GameGroups,
@@ -606,11 +606,12 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
             if with_weather && id == B {
                 source.update(|world| world.storms.install_manager(weather_key(7)));
                 let mut rain = StormState {
-                    fields: new_fields(STORM_RAIN),
+                    fields: new_fields(StormKind::Rain),
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
                     ..Default::default()
                 };
-                let footprint = source.update(|sim_world| rain.route.footprint(&source, STORM_RAIN.into(), sim_world));
+                let footprint =
+                    source.update(|sim_world| rain.route.footprint(&source, StormKind::Rain.into(), sim_world));
                 source.update(|sim_world| rain.begin(&source, footprint.tiles, sim_world));
                 source.update(|world| world.storms.add_state(weather_key(7), footprint.handle as usize, rain));
                 server.weather =

@@ -6,6 +6,7 @@
 //! `Vec<Option<Box<UnitClass>>>` indexed by [`ClassId`], and live until shutdown
 //! (`ReleaseUnitClasses`).
 
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use std::mem::offset_of;
 
@@ -175,8 +176,8 @@ impl Drop for UnitClassTable {
 
 impl UnitClassTable {
     /// The multiplier for an attack against a unit family, or zero outside the database.
-    pub fn damage_factor(&self, family: i32, ammo: i32) -> f32 {
-        self.damage.factor(family, ammo)
+    pub fn damage_factor(&self, family: FamilyId, ammo: i32) -> f32 {
+        self.damage.factor(family.raw(), ammo)
     }
 
     /// Creates an empty unit-class table.

@@ -1,0 +1,11 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -753,7 +753,7 @@
+ -- ordinary requests and the current advance ahead of this purchase.
+ local function wall_gun(view, memory, um, room)
+     if view.era < ERA.bronze or view.time % 15000 >= 1050 or view.time < (um.gun_next or 0)
+-        or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 16
++        or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 32
+         or M.workers(view, memory) < RECOVERY then return end
+     if #ai.units{type = C.siege_factory, built = true, limit = 1} == 0 then return end
+     local wall

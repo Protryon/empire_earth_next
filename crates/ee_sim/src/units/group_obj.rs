@@ -2564,7 +2564,8 @@ fn keep_member(kind: GroupKind, player: Option<PlayerHandle>, u: &GroupUnit) -> 
         GroupKind::Selected => {
             u.valid
                 || u.has_tile
-                || (u.category.is_some_and(|c| Role::Airplane.is_of(u.set_roles, u.unit_type as i32, c as u32))
+                || (u.category.is_some()
+                    && Role::Airplane.is_of(u.set_roles, u.unit_type as i32, u.category)
                     && u.container.is_some())
         }
         GroupKind::Active => u.valid && u.hit_points > 0,

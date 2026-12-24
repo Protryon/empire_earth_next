@@ -23,8 +23,6 @@ const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-/// `kUnitFamilyFish`
-const FAMILY_FISH: i64 = 0x12;
 
 /// the airport commands' and rally points' timed queues: 60 s
 const QUEUE_TIME_MS: i64 = 60000;
@@ -237,7 +235,7 @@ fn rally_goal(
             target.category,
             Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
         ) && target.hit_points > 0)
-        && (target.family == FAMILY_FISH
+        && (target.family == ee_data::known::family::FISH
             || !host.unit_has_tile_node(target.id, sim_world)
             || ({
                 let complex = host.unit_complex_id(target.id, sim_world);

@@ -70,3 +70,25 @@ fn levels_are_0x40_raw_bytes() {
     assert_eq!(read_levels(&mut m, &mut back), 0);
     assert_eq!(back, out);
 }
+
+/// A saved game is decompressed before it is loaded, which closes its file. The counts in it are still compared with
+/// what is left.
+#[test]
+fn an_intact_record_loads_from_a_decompressed_file() {
+    use crate::units::player_stats::{load, save, EeUnitsPlayerStats, Recording};
+    use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
+    let mut stats = EeUnitsPlayerStats::default();
+    stats.set(13, 4, 10, Recording::On);
+    let mut out = MemoryFile::new(MemoryBuffer::new(1024, true, 1));
+    assert_eq!(save(&stats, 1234, out.as_mut()), 0);
+    out.state_mut().compress(0x1000).expect("compressed");
+    out.state_mut().open().expect("open");
+    out.state_mut().decompress().expect("decompressed");
+    let length = out.state().length();
+    let file: &mut GameFile = out.as_mut();
+    assert!(!file.as_memory().unwrap().state().is_open());
+    assert_eq!(file.remaining_bytes(), Some(length));
+    let (mut loaded, mut end) = (EeUnitsPlayerStats::default(), 0);
+    assert_eq!(load(&mut loaded, &mut end, file), 0);
+    assert_eq!((loaded, end, file.remaining_bytes()), (stats, 1234, Some(0)));
+}
