@@ -37,9 +37,12 @@ actual payment time.
 [A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
 hurt workers left in the original group. Moving the
 whole crew away from the attackers instead saved nine
-of 87 workers within two minutes. Only three selected
-games changed. Verify the single destination on fresh
-maps.
+of 87 workers within two minutes. In the [follow-up](CLASSIC_WITHDRAWAL_FOLLOWUP.md)
+no orders changed in 32 fresh pairs. In four other
+raids deaths in the same crews fell from 44 to 20
+after two minutes and rose from 56 to 73 after ten.
+Follow the worker through subsequent orders before
+changing the destination.
 
 [Keeping a returning miner on the job](CLASSIC_RETURN_MINERS.md)
 gained 4,647 on average but changed only ten of 32
