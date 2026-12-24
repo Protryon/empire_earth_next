@@ -319,12 +319,11 @@ pub fn fixture_direct(
 
 pub(super) fn ally(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: usize,
-    other: usize,
+    player: PlayerHandle,
+    other: PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(other) = PlayerHandle::from_raw(other) else { return };
-    let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
+    let Some(refs) = ee_sim::units::player::refs_of(owner, Some(player)) else { return };
     let has_map = sim_world.rts_record.map.is_some();
     ee_sim::units::player_diplomacy::set_stance(
         owner,

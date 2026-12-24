@@ -1536,16 +1536,8 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
         session.check_disaster(HURRICANE, true, 0);
         session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
         session.advance_casts(1.);
-        let player = session.store.inspect(|world| world.player(seat).unwrap().as_handle());
-        session.store.update(|sim_world| {
-            add_pending_units(
-                &session.store,
-                ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
-                false,
-                true,
-                sim_world,
-            )
-        });
+        let player = session.store.inspect(|world| world.player(seat).unwrap().handle());
+        session.store.update(|sim_world| add_pending_units(&session.store, player, false, true, sim_world));
         session.store.inspect(|world| {
             assert_eq!(world.unit_count(), 4);
             let (key, storm) = world.units().iter().find(|(_, u)| u.unit.unit_class == Some(class)).unwrap();

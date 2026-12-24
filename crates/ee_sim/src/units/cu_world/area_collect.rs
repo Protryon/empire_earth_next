@@ -305,14 +305,9 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.objects.first_unit = Some(head);
         world.set_player(pid, p);
-        let player = world.player_handle(pid);
+        let player = world.player_key(pid).unwrap();
         let collection = Collection { source: Some(head), radius: 0., point: Ge2DPoint::default(), player: 1 };
-        collection.apply_roster(
-            &mut world,
-            effect,
-            Scope::AllPlayers { players: 2 },
-            crate::ids::PlayerHandle::from_u64(player).unwrap(),
-        );
+        collection.apply_roster(&mut world, effect, Scope::AllPlayers { players: 2 }, player);
         for id in [a, b, c, d] {
             let effects = &world.units().get(id).unwrap().complex.affecting_area_effects.items;
             if id == a || id == d {

@@ -1,5 +1,5 @@
 //! Inputs outside the fixed record apply at their original batch index.
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
+use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
@@ -74,15 +74,9 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             // A rejected selection ID clears the sender's active group.
             // The group's reference must be distinct from the arena holder.
             assert_eq!(world.units_mut().add_holder(id), Some(2));
-            let owner = world.player(player(seat)).unwrap().as_handle();
+            let owner = world.player(player(seat)).unwrap().key();
             let mut alloc = |kind, units| {
-                world.groups_mut().alloc(Group {
-                    player: PlayerHandle::from_u64(owner),
-                    kind,
-                    references: 1,
-                    units,
-                    ..Default::default()
-                })
+                world.groups_mut().alloc(Group { player: owner, kind, references: 1, units, ..Default::default() })
             };
             let active = Some(alloc(GroupKind::Selected, vec![handle]));
             let selected = Some(alloc(GroupKind::Selected, vec![]));

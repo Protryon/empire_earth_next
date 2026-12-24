@@ -2898,8 +2898,8 @@ fn validation_refreshes_a_saved_button_once_after_rechecking_the_shifted_member(
     let mut world = crate::World::new();
     let slot = PlayerId::new(1).unwrap();
     world.set_player(slot, Box::new(Player::new()));
-    let player = world.player(slot).unwrap().as_handle();
-    let group = new_in(&mut world, GroupKind::Saved, PlayerHandle::from_u64(player).unwrap(), 7);
+    let player = world.player(slot).unwrap().handle();
+    let group = new_in(&mut world, GroupKind::Saved, player, 7);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.player = Some(slot);
     unit.rts.is_valid = true;

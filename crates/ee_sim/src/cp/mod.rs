@@ -218,9 +218,7 @@ mod access_tests {
     #[test]
     fn saves_can_read_unplaced_owners_but_rosters_and_captures_cannot() {
         let mut world = crate::World::new();
-        let player =
-            crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new())).raw_u64())
-                .unwrap();
+        let player = world.register_unplaced_player(Box::new(Player::new()));
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
         world.stage_player(slot, player);
         assert_eq!(Owner::Player(player).select_in(&world).unwrap().handle(), player);

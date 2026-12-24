@@ -852,7 +852,7 @@ fn movement_copy_samples_owners_before_reentrant_passenger_transfers() {
     assert_eq!(w.units().get(id).unwrap().complex.last_map_position.x, 4.5);
     w.units_mut().get_mut(id).unwrap().rts.player = Some(p);
     let owners = UnitStep::new(&mut w, dst, false).copy_movement(Some(src));
-    assert_eq!(owners, PassengerTransfer { player: PlayerHandle::from_u64(w.player_handle(p)), conversion: true });
+    assert_eq!(owners, PassengerTransfer { player: w.player_key(p), conversion: true });
     w.units_mut().get_mut(key).unwrap().rts.player = Some(p);
     assert!(owners.conversion);
     assert!(!UnitStep::new(&mut w, dst, false).copy_movement(Some(src)).conversion);
@@ -1133,8 +1133,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut placement = [[0.; 4]; 4];
     placement[0][3] = 2.25;
     placement[1][3] = 6.75;
-    let setup =
-        InitialPlacement { class: None, placement, player: PlayerHandle::from_u64(world.player_handle(player)) };
+    let setup = InitialPlacement { class: None, placement, player: world.player_key(player) };
     let mut slots = 0..4;
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
     let u = world.units_mut().get_mut(id).unwrap();

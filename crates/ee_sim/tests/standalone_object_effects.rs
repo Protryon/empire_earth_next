@@ -3057,16 +3057,9 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     });
     // Patrol creation queues the marker units. Finish the player pass to
     // assign saved IDs and release the pending holds before checkpointing.
-    let player = s.owner.inspect(|w| w.player_handle(slot));
-    s.owner.update(|sim_world| {
-        ee_sim::units::player_units::add_pending_units(
-            &s.owner,
-            ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
-            false,
-            true,
-            sim_world,
-        )
-    });
+    let player = s.owner.inspect(|w| w.player_key(slot).unwrap());
+    s.owner
+        .update(|sim_world| ee_sim::units::player_units::add_pending_units(&s.owner, player, false, true, sim_world));
     s.owner.update(|sim_world| ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager, sim_world));
     s.owner.update(|sim_world| ee_sim::app::active::update_active_units(&s.owner, sim_world));
     let inspect = |w: &World| {

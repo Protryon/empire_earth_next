@@ -32,7 +32,7 @@ fn hidden(world: &World, c: UnitView<'_>, current: Option<PlayerView<'_>>) -> bo
     }
     let owner = c.player_in(world).expect("a unit's owner");
     let current = current.expect("a current player");
-    owner.handle() != current.handle() && current.enemy(owner.id() as usize) != 0
+    owner.key() != current.key() && current.enemy(owner.id() as usize) != 0
 }
 
 /// `mUnit->mStats->GetScale()` (also the 2D `mStats->mScale`)
@@ -111,7 +111,7 @@ pub fn selection_size(world: &World, unit: Option<UnitView<'_>>) -> f32 {
 pub fn confirm_enemy(world: &World, unit: Option<UnitView<'_>>, player: Option<PlayerView<'_>>) -> bool {
     let owner = the(unit).player_in(world).expect("a unit's owner");
     let current = player.expect("a current player");
-    owner.handle() != current.handle() && current.enemy(owner.id() as usize) != 0 && owner.id() != 0
+    owner.key() != current.key() && current.enemy(owner.id() as usize) != 0 && owner.id() != 0
 }
 
 /// The effect has a unit with a complex unit.

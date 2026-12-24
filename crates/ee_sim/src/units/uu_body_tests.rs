@@ -1351,7 +1351,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     original.stats_store.set(14, 3, 0, crate::units::player_stats::Recording::On);
     world.set_player(owner, original);
     world.set_player(recipient, Box::new(Player::new()));
-    let destination = world.player_handle(recipient);
+    let destination = world.player_key(recipient);
     let mut class = UnitClass::new();
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.unit_type = 42;
@@ -1362,7 +1362,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     unit.rts.player = Some(owner);
     unit.unit.unit_class = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, true);
-    record_conversion(&mut world, Some(handle), PlayerHandle::from_u64(destination));
+    record_conversion(&mut world, Some(handle), destination);
     let previous = &world.player(owner).unwrap().stats_store;
     let next = &world.player(recipient).unwrap().stats_store;
     assert_eq!((previous.last(14), previous.last(4)), (2, 1));

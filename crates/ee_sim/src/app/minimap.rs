@@ -92,10 +92,9 @@ impl EeAppMiniMapItem {
                 item.x = unit.rts.tile_x;
                 item.y = unit.rts.tile_y;
                 if item.shown && complex.is_some_and(|c| c.complex.is_foundation) {
-                    let current = crate::world::WorldView::from_world(world)
-                        .and_then(|w| w.current_player())
-                        .map_or(0, |p| p.handle());
-                    item.shown = unit.rts.player.is_some_and(|id| world.player_handle(id) == current);
+                    let current =
+                        crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
+                    item.shown = unit.rts.player.is_some_and(|id| world.player_key(id) == current);
                 }
                 unit.unit.resource_type as i32
             }

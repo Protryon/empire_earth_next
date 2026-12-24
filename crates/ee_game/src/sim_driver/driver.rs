@@ -1496,9 +1496,10 @@ impl Driver {
         };
         let start_ms = if loaded {
             if !options.load_save.is_empty() {
-                if let Some(local) = session_cell.inspect(std::panic::Location::caller(), |world| {
-                    scope.view_in(world).and_then(|v| v.current_player_handle())
-                }) {
+                let local = session_cell.inspect(std::panic::Location::caller(), |world| {
+                    scope.view_in(world).and_then(|v| v.current_player_key())
+                });
+                if local.is_some() {
                     session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
                 }
             }

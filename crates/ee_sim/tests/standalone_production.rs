@@ -1,5 +1,4 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
-use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -246,7 +245,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     training_ground(&mut source);
-    let player = source.player_handle(slot);
+    let player = source.player_key(slot);
     let owner = source.player_mut(slot).unwrap();
     owner.saved.resource_caps[3] = 20;
     owner.rts.next_unique_id = 8;
@@ -267,7 +266,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Rc::new(WorldStore::new(source));
-    with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(player)).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));

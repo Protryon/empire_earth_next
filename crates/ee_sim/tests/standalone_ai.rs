@@ -1037,14 +1037,13 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             p.saved.resource_trade[1] = 0;
             p.rts.slot = 7;
             p.fields.population_limit_bonus = 1;
-            let handle = p.as_handle();
+            let handle = p.handle();
             let cp = p.computer_mut().unwrap();
             cp.fields.is_started = true;
             cp.fields.lists = Some(Box::default());
             cp.fields.population_cap = 0;
             cp.fields.next_population_time = 0;
-            cp.objects.placement =
-                Some(Arc::new(EeCpPlacementObj::new(ee_sim::ids::PlayerHandle::from_u64(handle).unwrap())));
+            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
         });
     }
     live.update(schedule::collect_computer_players);
@@ -1930,10 +1929,10 @@ fn installed_gather_orders_require_explored_registered_resources() {
                 rts.tile_x = 0;
                 rts.tile_y = 0;
             }
-            (world.player_handle(PlayerId::new(0).unwrap()), resource)
+            (world.player_key(PlayerId::new(0).unwrap()), resource)
         });
         if registered {
-            with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
+            with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
                 store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
             });
             if matches!(patch, Patch::Classless) {
@@ -2797,9 +2796,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
     let granary = add_granary(&store, player, true);
     let (neutral, resource) = store.update(|world| {
         let resource = resource_on_map(world);
-        (world.player_handle(PlayerId::new(0).unwrap()), resource)
+        (world.player_key(PlayerId::new(0).unwrap()), resource)
     });
-    with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
     });
     let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), None, sim_world));
@@ -4712,7 +4711,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
         ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
     world.tech_mut().index_database_node(epoch, 0, citizen);
-    let player = world.player_handle(owner);
+    let player = world.player_key(owner);
     let mut site = Box::new(Unit::new(true));
     site.rts.player = Some(owner);
     site.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
@@ -4733,7 +4732,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let input = TickInputs { scripts: Some(merchant.scripts()), ..Default::default() };
     assert!(advance(&source, input).unwrap().is_some());
     drop(source.update(World::take_outputs));
-    with_ref(&refs_of(source.as_ref(), PlayerHandle::from_u64(player)).unwrap(), |p| {
+    with_ref(&refs_of(source.as_ref(), player).unwrap(), |p| {
         source.update(|sim_world| p.add_unit(source.as_ref(), handle, true, sim_world))
     });
     source.update(|w| w.units_mut().release_holder(key).unwrap());

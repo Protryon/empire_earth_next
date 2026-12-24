@@ -586,7 +586,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let target = plan(&mut world, None).unwrap();
     assert_eq!(target.player, world.player_key(slot));
     assert_eq!(target.queued, Some((Some(class_handle), 203)));
-    let published = PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new())).raw_u64());
+    let published = Some(world.register_unplaced_player(Box::new(Player::new())));
     assert_eq!(plan(&mut world, Some(published)).unwrap().player, published);
     assert_eq!(plan(&mut world, Some(None)).unwrap().player, None);
     let _old = world.set_player(slot, Box::new(Player::new()));
@@ -628,7 +628,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     store.tree_fields_mut(tree).epochs_mut().push(epoch);
     player.objects.technologies = Some(tree);
     world.set_player(slot, player);
-    let handle = world.player_handle(slot);
+    let handle = world.player_key(slot);
     let mut class = crate::world::UnitClass::new();
     class.fields.unit_type = 42;
     let class_id = crate::ids::ClassId::new(2);
@@ -639,9 +639,9 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     let (_, unit) = world.units_mut().insert(unit, false);
     let source = || ConversionSource { technology: 0, unit: Some(unit), set: 0 };
     world.tech_mut().data_mut(data).unwrap().fields.kind = 2;
-    assert_eq!(source().read(&world, PlayerHandle::from_u64(handle)), None);
+    assert_eq!(source().read(&world, handle), None);
     world.tech_mut().data_mut(data).unwrap().fields.kind = 3;
-    assert_eq!(source().read(&world, PlayerHandle::from_u64(handle)), Some((42, false)));
+    assert_eq!(source().read(&world, handle), Some((42, false)));
 }
 
 #[test]

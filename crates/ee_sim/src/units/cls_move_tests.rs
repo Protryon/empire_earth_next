@@ -900,7 +900,7 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
     location.m[1][1] = 1.0;
     location.m[0][3] = 2.5;
     let (origin, options) = UnitStep::new(&mut world, unit, false).begin_path_request(Some(requested), &location);
-    assert_eq!(origin, PathOrigin::CheckAvoidance(crate::ids::PlayerHandle::from_u64(world.player_handle(owner))));
+    assert_eq!(origin, PathOrigin::CheckAvoidance(world.player_key(owner)));
     assert_eq!(options, PathOptions { revs: 15, graph: false, arg8: false });
     let original = world.goals().get(requested).unwrap();
     assert_eq!(original.path_attempts, 0);

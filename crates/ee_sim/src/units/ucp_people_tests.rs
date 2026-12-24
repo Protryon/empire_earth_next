@@ -846,11 +846,8 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), None);
     assert!(!world.has_outputs());
     world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
-    let owner = world.player_handle(slot);
-    assert_eq!(
-        claim_target(&mut world, Some(priest), Some(target)),
-        Some((crate::ids::PlayerHandle::from_u64(owner), true))
-    );
+    let owner = world.player_key(slot);
+    assert_eq!(claim_target(&mut world, Some(priest), Some(target)), Some((owner, true)));
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(19))]);
     assert_eq!(world.units().get_by_handle(priest).unwrap().complex.conversion_effect.value, 19);
 }

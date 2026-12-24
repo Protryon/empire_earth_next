@@ -37,11 +37,11 @@ fn target(
     y: i64,
     sim_world: &ee_sim::World,
 ) -> Option<u32> {
-    let current = world.current_player_handle();
+    let current = world.current_player_key();
     let mut best: Option<(u32, i64)> = None;
     for k in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(k) else { continue };
-        if Some(p.handle()) == current {
+        if Some(p.key()) == current {
             continue;
         }
         visit_player_units_in(

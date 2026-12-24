@@ -1,7 +1,6 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
 //! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, physics::WORKER, Driver};
-use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
     ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, Step, UnitArchive,
@@ -94,9 +93,9 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
         world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(handle);
-        (world.player_handle(owner), handle)
+        (world.player_key(owner), handle)
     });
-    let refs = player::refs_of(driver.store.as_ref(), PlayerHandle::from_u64(player)).unwrap();
+    let refs = player::refs_of(driver.store.as_ref(), player).unwrap();
     let owner = driver.store.as_ref();
     player::with_ref(&refs, |p| owner.update(|sim_world| p.add_unit(owner, worker, true, sim_world)));
     worker

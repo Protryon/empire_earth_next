@@ -265,7 +265,7 @@ pub fn fill_object_fields<H: FillHost>(
 fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut ListUnit) {
     let owner = complex.player_in(world).expect("a unit's owner");
     let cargo = complex.cargo_len();
-    if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {
+    if cargo > 0 && (owner.key() == current.key() || owner.enemy(current.id() as usize) == 0) {
         out.health_bars.resize(cargo + 1, 0.0);
         for j in 0..cargo {
             let c = complex.cargo_in(world, j).expect("a cargo unit");
@@ -523,7 +523,7 @@ pub fn unit_drawn_facts(
         unit_count,
         object_count,
         tile_size: tile_size(class),
-        mine: owner.handle() == current.handle(),
+        mine: owner.key() == current.key(),
         // EEUnit::Fn27C0B4: the original's ICF-folded `return false`
         marker_shown: false,
         path_marker: class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT,

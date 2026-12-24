@@ -3041,7 +3041,7 @@ mod tests {
         let id = 0x0100_0007u32;
         let slot = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(slot, Box::new(Player::new()));
-        let buyer = world.player_handle(slot);
+        let buyer = world.player_key(slot);
         let class_id = crate::ids::ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
         class.fields.unit_type = 55;
@@ -3060,7 +3060,7 @@ mod tests {
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.num_players = 3;
         header.rts.players[1] = Some(source);
-        header.rts.players[2] = crate::ids::PlayerHandle::from_u64(buyer);
+        header.rts.players[2] = buyer;
         header.fields.current_player = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
@@ -3071,10 +3071,7 @@ mod tests {
             panic!("expected an accepted improvement");
         };
         assert_eq!(h.inspections, 0);
-        assert_eq!(
-            input.resolve(&world),
-            Some(Improvement { buyer: PlayerHandle::from_u64(buyer), ty: 55, kind: 4, local: true })
-        );
+        assert_eq!(input.resolve(&world), Some(Improvement { buyer: buyer, ty: 55, kind: 4, local: true }));
         world.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(input.resolve(&world), None);
     }

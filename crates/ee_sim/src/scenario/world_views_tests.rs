@@ -225,10 +225,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let published = f.world.publish_installed();
     f.world.publish_in(sim_world);
     let world = Some(WorldView::fixture(&f.world));
-    let (player, tree, soldier) = (f.player_addr as u64, f.tree_addr, f.soldier_addr);
+    let player = crate::ids::PlayerHandle::from_raw(f.player_addr).unwrap();
+    let (tree, soldier) = (f.tree_addr, f.soldier_addr);
     read_world(|w| {
         let owner = WorldView::fixture(&f.world).in_arena(w).player(1).unwrap();
-        assert_eq!(owner.handle(), player);
+        assert_eq!(owner.key(), player);
         assert_eq!(owner.id(), 1);
         assert_eq!(owner.first_unit_in(w).unwrap().key(), tree);
         let first = crate::scenario::event::EventUnit::read(w, tree);
@@ -249,8 +250,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(player(1), crate::ids::PlayerHandle::from_raw(f.player_addr));
         assert_eq!(player(usize::MAX), None);
     });
-    assert_eq!(w.player_handle(1), Some(player));
-    assert_eq!(w.player_handle(0), None);
+    assert_eq!(w.player_key(1), Some(player));
+    assert_eq!(w.player_key(0), None);
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
