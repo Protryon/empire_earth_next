@@ -3,7 +3,6 @@ layout (ee_base, ee_data, ee_sim, ee_render, ee_audio, ee_net, ee_ui, ee_won*, e
 
   python -I tools/crate_move.py analyze [--markdown OUT]   every cross-crate path, the new layout's edges, rule breaks
   python -I tools/crate_move.py won [--markdown OUT]       ee_won's modules as net / gui / lobby and the edges between
-  python -I tools/crate_move.py headers [--markdown OUT]   the per-module header plan: units, their items, their cycles
   python -I tools/crate_move.py move [--dry-run] [--step S] the move itself (S: crates, math, all); see `move -h`
 
 A record of the 2026 move: it reads the old `rust/crates` tree (or `move`'s snapshot of the commit before the
@@ -908,170 +907,6 @@ def analyze(markdown):
             continue
         w(f"| {fmt_file(f, line)} | `{mac}` | `{text.replace('|', '/')}` |")
     w("")
-    text = "\n".join(out) + "\n"
-    if markdown:
-        pathlib.Path(markdown).write_text(text, encoding="utf-8", newline="\n")
-    else:
-        sys.stdout.write(text)
-    return 0
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# headers: one per module
-HEADER_DEF = re.compile(r"^[ \t]*pub\s+(?:unsafe\s+)?(?:extern\s+)?(?:const\s+)?"
-                        r"(?:fn|struct|enum|union|type|const|static)\s+(?:mut\s+)?(" + IDENT + ")", re.M)
-SHORT = {"ee_base": "base", "ee_data": "data", "ee_sim": "sim", "ee_render": "render", "ee_audio": "audio",
-         "ee_net": "net", "ee_ui": "ui", "ee_won": "won", "ee_won_net": "won_net", "ee_won_gui": "won_gui",
-         "ee_won_lobby": "won_lobby", "ee_game": "game", "ee_rmap_gatelib": "rmap_gatelib"}
-
-
-def header_unit(n, p):
-    """The header a new module's C items go to: rust/<crate>/<top module>.h; a crate's root items in
-    rust/<crate>/<crate>.h."""
-    short = SHORT.get(n, n)
-    return f"{short}/{p[0] if p else short}"
-
-
-def header_items():
-    """(C name, today's header stem, item text, is a function) of every item of the generated headers."""
-    sys.path.insert(0, str(ROOT / "tools"))
-    import rust_includes
-    out = []
-    for path in sorted((ROOT / "include" / "rust").glob("*.h")):
-        if path.stem == rust_includes.UMBRELLA:
-            continue
-        lines = path.read_text(encoding="utf-8").split("\n")
-        try:
-            open_at, close_at = lines.index('extern "C" {'), lines.index('}  // extern "C"')
-        except ValueError:
-            open_at = close_at = len(lines)
-        start = max(i for i, l in enumerate(lines[:open_at]) if l.startswith(("#include", "#define"))) + 1
-        end = open_at if open_at < len(lines) else max(i for i, l in enumerate(lines) if l.startswith("#endif"))
-        for function, part in ((False, lines[start:end]), (True, lines[open_at + 1:close_at])):
-            for c in rust_includes.chunks(part):
-                name = rust_includes.item_name(c, function)
-                if name:
-                    out.append((name, path.stem, "\n".join(c), function))
-    return out
-
-
-def scc(nodes, deps):
-    """Tarjan's strongly connected components (iterative), each a sorted list."""
-    index, low, on, stack, out, counter = {}, {}, set(), [], [], [0]
-    for root in sorted(nodes):
-        if root in index:
-            continue
-        work = [(root, iter(sorted(deps.get(root, ()))))]
-        index[root] = low[root] = counter[0]
-        counter[0] += 1
-        stack.append(root)
-        on.add(root)
-        while work:
-            v, it = work[-1]
-            nxt = next(it, None)
-            if nxt is not None:
-                if nxt not in index:
-                    index[nxt] = low[nxt] = counter[0]
-                    counter[0] += 1
-                    stack.append(nxt)
-                    on.add(nxt)
-                    work.append((nxt, iter(sorted(deps.get(nxt, ())))))
-                elif nxt in on:
-                    low[v] = min(low[v], index[nxt])
-                continue
-            work.pop()
-            if work:
-                low[work[-1][0]] = min(low[work[-1][0]], low[v])
-            if low[v] == index[v]:
-                comp = []
-                while True:
-                    x = stack.pop()
-                    on.discard(x)
-                    comp.append(x)
-                    if x == v:
-                        break
-                out.append(sorted(comp))
-    return out
-
-
-def header_plan():
-    """Every header item's owner unit, the units' dependencies and their cycles."""
-    files = [f for f in all_files() if f.root_kind == "lib" and not is_test_file(f)]
-    cfg = tomllib.loads((ROOT / "rust" / "cbindgen.toml").read_text(encoding="utf-8"))
-    renames = cfg.get("export", {}).get("rename", {})
-    unrename = collections.defaultdict(set)
-    for rust, c in renames.items():
-        unrename[c].add(rust)
-    defs = collections.defaultdict(list)
-    for f in files:
-        for m in HEADER_DEF.finditer(f.code):
-            defs[m.group(1)].append((f, m.start()))
-    items = header_items()
-    owner, unowned = {}, []
-    for name, stem, text, function in items:
-        cands = []
-        for rust in {name} | unrename.get(name, set()):
-            cands.extend(defs.get(rust, []))
-        in_crate = [(f, o) for f, o in cands if f.krate == stem] or cands
-        if not in_crate:
-            unowned.append((name, stem))
-            owner[name] = (stem, header_unit("ee_game", []))
-            continue
-        f, o = in_crate[0]
-        owner[name] = (stem, header_unit(*file_dest(f, o)))
-    deps = collections.defaultdict(set)
-    names = set(owner)
-    for name, stem, text, function in items:
-        a = owner[name][1]
-        code = "\n".join(line.split("//")[0] for line in text.split("\n"))
-        for x in set(re.findall(IDENT, code)):
-            if x in names and x != name and owner[x][1] != a:
-                deps[a].add(owner[x][1])
-    units = sorted({u for _, u in owner.values()})
-    comps = [c for c in scc(units, deps) if len(c) > 1]
-    return items, owner, unowned, deps, units, comps
-
-
-def headers(markdown):
-    items, owner, unowned, deps, units, comps = header_plan()
-    out = []
-    w = out.append
-    per_unit = collections.Counter(u for _, u in owner.values())
-    per_old = collections.defaultdict(set)
-    for name, (stem, unit) in owner.items():
-        per_old[stem].add(unit)
-    w(f"## The headers\n\n{len(items)} items of today's {len(per_old)} generated headers go to {len(units)} "
-      f"module headers.\n")
-    w("| Today's header | Module headers | Items |")
-    w("|---|---|---:|")
-    for stem in sorted(per_old):
-        n = sum(1 for s, _ in owner.values() if s == stem)
-        w(f"| rust/{stem}.h | " + ", ".join(f"rust/{u}.h" for u in sorted(per_old[stem])) + f" | {n} |")
-    w("")
-    w("| Module header | Items | Includes |")
-    w("|---|---:|---|")
-    for u in units:
-        w(f"| rust/{u}.h | {per_unit[u]} | " + ", ".join(sorted(deps.get(u, ()))) + " |")
-    w("")
-    w("## Cycles between module headers\n")
-    if not comps:
-        w("None: every module header can include the ones it names.\n")
-    for c in comps:
-        w("- " + ", ".join(c))
-        for a in c:
-            for b in sorted(deps.get(a, ())):
-                if b in c:
-                    used = set()
-                    for nm, st, t, fn in items:
-                        if owner[nm][1] == a:
-                            code = "\n".join(line.split("//")[0] for line in t.split("\n"))
-                            used |= {x for x in re.findall(IDENT, code) if x in owner and owner[x][1] == b}
-                    w(f"  - {a} -> {b}: {', '.join(sorted(used)[:6])}")
-    w("")
-    if unowned:
-        w("## Items with no Rust definition found (they go to the root header of ee_game)\n")
-        w(", ".join(f"`{n}` ({s})" for n, s in unowned[:40]) + (" ..." if len(unowned) > 40 else ""))
-        w("")
     text = "\n".join(out) + "\n"
     if markdown:
         pathlib.Path(markdown).write_text(text, encoding="utf-8", newline="\n")
@@ -2391,7 +2226,7 @@ def main():
     load_won_groups()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    for name in ("analyze", "won", "headers"):
+    for name in ("analyze", "won"):
         p = sub.add_parser(name)
         p.add_argument("--markdown")
     p = sub.add_parser("move", help="write the tree of a state of the move, made from the snapshot")
@@ -2407,8 +2242,6 @@ def main():
         return analyze(a.markdown)
     if a.command == "won":
         return won(a.markdown)
-    if a.command == "headers":
-        return headers(a.markdown)
     raise SystemExit(f"{a.command}: not yet")
 
 
