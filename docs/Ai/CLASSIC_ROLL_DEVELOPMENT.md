@@ -3275,3 +3275,126 @@ If that rule changes an earlier encounter, isolate the decision
 during this particular return. Keep direct worker defense.
 Check the time until the next departure and actual results
 of subsequent raids as well as losses at home.
+
+### Pursuit, town boundaries and the farming district
+
+Use the same mining-release files and executable as in
+[the outpost comparison](CLASSIC_FRONTIER_AID.md). These
+pilots reuse controls. Match the player, map and Copper draw
+count. Start with small samples and look at the first change
+before expanding. The first question is what the orders did
+when a threat arrived.
+
+* On 1720 the old pursuit screen changed an earlier fight
+  at 2,945,449 ms. `edgecase` tests the same boundary only
+  for the pool at 5,297,696 through 5,361,308 ms, with `jobpay`
+  and five draws. It is a diagnostic confined to that encounter.
+  For a general rule try stopping the home pool only if
+  a target is outside our claim **and** inside a known tower's
+  reach plus one tile. Keep direct defense of workers. Compare
+  against `jobpay` on 1720 and 1715 and `home` on 1720, 1719,
+  1728 and 1723. Use zero and five Copper draws.
+* On defense the original threat score **rises** as an
+  attacker or friendly army moves farther outside a town
+  before leaving range. On 1715, 1719, 1720 and 1728 at
+  zero draws, try decreasing the distance term instead.
+  Use `postgoal` as reference. Test the attacking force,
+  friendly support and both. Keep the contribution from a
+  group inside the town and the cutoff distances unchanged.
+  Only adjust our own towns from Copper outside deathmatch.
+* On 1728 send the same seven soldiers to the nearby
+  granary at (70, 72) where nine visible enemies were in
+  range. Compare with `postgoal` across the eleven draw counts
+  at the outpost decision. Check survival of the existing
+  farms, the guard and the workers. Separately try sending an
+  idle group to a granary inside the claim that has three or
+  more visible enemy soldiers nearby. No abandoned foundation
+  is required. Start with 1713, 1715–17, 1720, 1721, 1724 and
+  1728 with zero draws.
+* Compare `pace` against the same `home` games as `rearm`.
+  At each purchase check that every age resource used can
+  refill a whole income window before the slowest is ready.
+  Cap the forecast at five windows. Keep the cumulative
+  one-third spending limit. On 1716, 1717, 1720–24 and 1728
+  at zero and five draws this includes every changed first
+  decision from the initial and second `rearm` trials. This
+  sample selects for the opportunity to intervene.
+
+```bash
+make_arm poolwatch roll-poolwatch
+make_arm jobwatch roll-rolling roll-fixedpay roll-jobpay roll-poolwatch
+make_arm jobedge roll-rolling roll-fixedpay roll-jobpay roll-boundary roll-nearhand
+make_arm edgecase roll-rolling roll-fixedpay roll-jobpay roll-boundary roll-nearhand roll-edgecase
+make_arm poolcover roll-poolcover
+make_arm jobcover roll-rolling roll-fixedpay roll-jobpay roll-poolcover
+make_arm nearfoe roll-postgoal roll-nearfoe
+make_arm nearguard roll-postgoal roll-nearguard
+make_arm nearboth roll-postgoal roll-nearfoe roll-nearguard
+make_arm farmguard roll-postgoal roll-farmguard
+make_arm fieldpost roll-postgoal roll-fieldpost
+make_arm pace roll-rearm roll-pace
+```
+
+### A second set of saving positions
+
+The original and second `rearm` pilots cover twelve maps with
+zero and five Copper draws. At twenty minutes after the order,
+opposing worker deposits and working time both fell on eleven
+of the thirteen changed games. At the final sample the map mean
+and median lead were positive even though our army had shrunk
+and military exchange had worsened.
+
+Use 1769–76 with both offsets as a separate check, keeping the
+usual rotating candidate seat, the same mining release, PGO
+binary, 150-minute cap and stock opponent. Run `home`, `rearm`
+and `pace` on every start. Compare each to `home` before
+contrasting them. Retain every inactive position. Look at
+the first age payment, both field forces and departures, the
+remaining buildings, citizens and the actual worker time and
+deposits. Report a change of age reached separately from the
+delay among payments both arms made. Use both the short
+windows and the matched final sample. Extend one-sided caps
+to 300 minutes and verify the original ticks and events.
+Use a larger mirrored sample before choosing a general
+replacement policy.
+
+### Where does a spare guard go?
+
+Compare `fieldpost` with `postgoal` on all of 1713–28 at zero draws.
+Also replay 1717, 1721, 1724 and 1728, the four initial interventions,
+under two separate restrictions. For `fieldlimit` only the group with
+the new granary order should pass over targets outside the twelve-tile
+post unless they threaten a citizen. Clear the marker on a new assignment.
+For `fieldforce` require at least three troops and one defender per two
+visible enemies. A different group can still take the assignment.
+Compare where the groups actually went, local deaths and completed
+buildings in the same circle in both games. Keep the 1728 comparison
+with draws made at the call separate from the general trial.
+
+`aidroute` observes an existing group just before reassignment to
+a town. Record the visible opposition, friendly workers and the local
+situation near the capital before a change to town selection. Replay
+the baseline with exactly matching orders. `receive` observes the
+opposite side of a temple transfer. Record the nearest priest if
+visible in that tick, without assuming it was the caster.
+
+In the 300-minute continuation of 1728 the farms survived the initial
+fight, but later even repeated deaths at one tree did not stop fresh
+orders. Try `pauseforest` together with `idleforest`. Keep the normal
+alternative stand. While the route is flagged, if there is no alternate
+and wood exceeds the personality's surplus, withhold new trips and
+keep looking for another job. Prevent the fallback from recruiting
+an explorer in place of a withheld cutter. Compare each of `home`,
+`postgoal` and `farmguard` with its own change on the ordinary draw
+before testing other maps. This measures three different histories
+of one map.
+
+```bash
+make_arm fieldlimit roll-postgoal roll-fieldpost roll-fieldrole roll-fieldlimit
+make_arm fieldforce roll-postgoal roll-fieldpost roll-fieldforce
+make_arm aidroute roll-postgoal roll-aidroute
+make_arm receive turnwatch vigilwatch convertnear roll-vestry roll-receive
+make_arm pausehome roll-pauseforest roll-idleforest
+make_arm pausepost roll-postgoal roll-pauseforest roll-idleforest
+make_arm pausefarm roll-postgoal roll-farmguard roll-pauseforest roll-idleforest
+```

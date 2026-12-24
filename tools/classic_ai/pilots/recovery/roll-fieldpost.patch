@@ -1,0 +1,63 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3278,6 +3278,52 @@
+     return true
+ end
+
++-- A free guard within reach can defend a working granary.
++-- Leave troops in combat or committed to a town alone.
++local function relief_farms(view, memory)
++    local cap = view.claim_range or 0
++    if cap <= 0 or view.town_x < 0 or view.era < ERA.copper or memory.t.deathmatch then return end
++    if #ai.seen{enemy = true, category = "soldier", armed = true,
++        near = {view.town_x, view.town_y, cap + GUARD_RADIUS}, limit = 3} < 3 then return end
++    local a, busy = army(memory), {}
++    for _, key in ipairs(ai.keys(a.packages)) do
++        for _, id in ipairs(a.packages[key].groups) do busy[id] = true end
++    end
++    local site, force, count, dist = nil, nil, 0, nil
++    local groups = G.all(a)
++    for _, id in ipairs(ai.units{type = C.granary, near = {view.town_x, view.town_y, cap}}) do
++        local u = R.unit(id)
++        if u and u.built then
++            local n = #ai.seen{enemy = true, category = "soldier", armed = true, near = {u.x, u.y, GUARD_RADIUS}}
++            if n >= 3 and n >= count then
++                local local_guard, choice, d = false, nil, nil
++                for _, g in ipairs(groups) do
++                    if g.role == "army" and not g.sea and not g.air and g.mission ~= 2
++                        and g.phase == "task" and g.task == "defend" and #g.units > 0 then
++                        if d2(g.x, g.y, u.x, u.y) <= 6^2 then
++                            local_guard = true
++                            break
++                        end
++                        local ds = d2(g.cx or g.x, g.cy or g.y, u.x, u.y)
++                        if not busy[g.id] and g.state == "arrived" and ds <= (3 * GUARD_RADIUS)^2
++                            and (not d or ds < d) then
++                            choice, d = g, ds
++                        end
++                    end
++                end
++                if not local_guard and choice and (n > count or not dist or d < dist) then
++                    site, force, count, dist = u, choice, n, d
++                end
++            end
++        end
++    end
++    if force then
++        set_place(force, "defend", site.x, site.y, GUARD_RADIUS, 0)
++        print(string.format("classic_lua aid.farms id=%d units=%d x=%d y=%d enemies=%d",
++            force.id, #force.units, site.x, site.y, count))
++    end
++end
++
+ -- AssignSubGroups: a free sub-group (unless counter-attack only), else a counter-attack group
+ local function assign_subgroups(view, memory, pk, counter_only)
+     local tw = defense_site(view, memory, town_by_id(pk.town))
+@@ -3869,6 +3915,7 @@
+     end
+     a.next_defense = view.time + 8000
+     update_packages(view, memory)
++    relief_farms(view, memory)
+     -- AidOwnTowns
+     local list = towns()
+     for k = #list, 1, -1 do

@@ -1650,6 +1650,11 @@ what the AI bought after a gold crew fled.
 Classic now [checks that a remote foundation still has a crew](CLASSIC_FRONTIER_AID.md)
 before committing a land force to defend it. The log marks
 declined assignments with `aid.empty`.
+The [guard and repair trials](CLASSIC_GUARD_DECISIONS.md) follow
+111 departures, including one party already chasing a Samson when
+the raid order arrived.
+The [granary replays](CLASSIC_FARM_RELIEF.md) distinguish protecting a
+farm district from leaving another part of town exposed.
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
 
