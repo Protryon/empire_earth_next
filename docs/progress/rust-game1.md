@@ -117,7 +117,7 @@ deadlock, only cost time.
 | `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | a field of the session: there is one effect manager a game |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
 | (gone) `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | done: the signals are `WorldCell::music`, set once; the thread is a value of the shutdown that ends it |
-| `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. The camera has the same value (`GameCamera::projection`), so it can go when its readers in `ui_host` and `editor` (about 20) are given the camera |
+| `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. The camera has the same value (`GameCamera::projection`), so it can go when its readers (about 36) are given the camera |
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | (gone) `LAYERED`, `WANTED`, `READ` | `gamecpp/texture_layers.rs`, `mods/textures.rs` | G; the threads that read and make the mods' textures | done: fields of the graphics worker (`FillState`); see "The mods' textures" |
 | `WAITING` | `mods/editor.rs` | UI; a mod's handler on any thread | stays: held for one line, with nothing under it |
@@ -128,6 +128,18 @@ deadlock, only cost time.
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
 | `SINK` | `ui_host/sgvw.rs` | any | stays: a trace, off unless asked for |
 | `SHARED`, `ORDER`, `HOLD_AT`, `STATE` | `fixture/` | UI and F | tests only; one mailbox between F and UI for the four |
+
+Read again on `92dde033af` for one question: can two threads each wait for a lock the other has? Found by reading, not by a
+run. I found no such pair among the statics above, the World and its gate aside. Not settled: the three sections of a
+session (`Fast`, `Search`, `Attempt`), whose callers I did not follow to the end. Two places are worth knowing:
+
+- The message box is held while a UI sound loads and plays, so the graphics thread can wait for a file. The sound work
+  moves outside it (branch `rust-game1-uisound`).
+- The server sends a tick under its tick lock and can wait for the World in it. The host's own connection request wants
+  both too. The order is tick lock, then World, in the engine (`process_pending_player_inputs2`) and in the game
+  (`filter_player_input`). It holds only because the UI delivers its messages after its edit has given the World back:
+  `before_local_delivery` around the UI thread's two dispatches and around the window pump. A new place on the UI thread that
+  asks for a connection inside a plain `WorldCell::command` would break it.
 
 ### Atomics (44)
 
