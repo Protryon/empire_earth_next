@@ -216,7 +216,7 @@ These stay, because more than one thread uses the value:
 | `PENDING_INPUTS`, `NESTED_WRITES` | `gamecpp` | arguments of the network callback |
 | (gone) `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | done: a `TableCompiler`, made by the start of the program and handed down to what loads a table; the HUD's two tables have one of their own |
 | `CLOCK` | `sim_driver/sed_run.rs` | a field of the scripted editor |
-| `RUNTIME` | `iced_ui/runtime.rs` | a field of `GraphicsWorker` |
+| (gone) `RUNTIME` | `iced_ui/runtime.rs` | done: `GraphicsWorker::screens`. The worker is made on its own thread, since the screens may not change threads |
 | `DEPTH`, `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
 | `TEST_WORLD` | `hud` | stays: tests (two more in `sim_world.rs` are under `cfg(test)`) |
 
@@ -404,7 +404,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | (gone) `CURRENT` | `iced_ui/lobby_screens/banner.rs` | - | - | done: the old lobby's downloaded banner. Nothing could set one any more, so the skin's own is drawn |
 | `MAILBOX` | `iced_ui/mailbox.rs` | UI, G, F | nothing | stays: it is the message box between UI and G |
 | (gone) `SPRITE` | `iced_ui/minimap_flare.rs` | - | - | done: a field of the screens' mailbox |
-| `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | stays |
+| (gone) `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | `GraphicsWorker::screens` |
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
 | (gone) `SENDER` | `rts/graphics.rs` | all | - | done: `THREAD` is set once and has the queue's end for sending |
 | (gone) `RECORDS` | `rts/graphics.rs` | - | - | done: the graphics thread owns its `GraphicsWorker`. The others post messages and share only its signals (pause, events). The frame lock mode is a field of the worker, no atomic |
