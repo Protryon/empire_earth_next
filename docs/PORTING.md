@@ -101,12 +101,22 @@ It stops, with the reason, when:
 After a stop in the middle, `git checkout -f` puts the files back; nothing was committed.
 
 - **Don't merge a rename by hand with `-s ours`.** It drops whatever else is in the merged commit, without a word.
-- **If you did merge one the ordinary way**, solve the conflicts and run `python -I tools/port/snake_fields.py rename
-  CRATE`: it finds the old names that are left.
 - New fields get Rust's names. Texts keep the old ones, because others read them: the columns of `data/db`, what Lua and
   mods see, saves and dumps.
 - On another system than the one you work on, code for that system is compiled only when its target is installed
   (`rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin`). The tool says which it left out.
+
+**If you merged a rename the ordinary way**, nothing is lost, but the branch does not compile. Lines that the branch
+changed beside a renamed one conflict, and code that only the branch has keeps the old names:
+
+```
+error[E0609]: no field `mGameSpeed` on type `EeAppSettingsFields`
+error[E0560]: struct `LoadedGraphic` has no field named `mModel`
+```
+
+- With the merge still open: `git merge --abort`, then `follow` as above. It has none of these conflicts.
+- With the merge committed: `python -I tools/port/snake_fields.py rename CRATE` for each crate in
+  `tools/port/snake_fields.txt`. It finds the old names that are left; commit what it changed.
 
 ## How a round works
 
