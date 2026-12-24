@@ -5,6 +5,8 @@
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SS_LOCK: u32 = 0x300;
 
+use ee_sim::app::options_fields::PlayerKind;
+
 const SS_REGISTERED_TO: u32 = 0;
 const SS_COPYRIGHT: u32 = 1;
 #[derive(Clone, Copy)]
@@ -16,25 +18,8 @@ pub enum SplashText {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SlotKind {
-    Human,
-    Observer,
-    Other,
-}
-
-impl From<u8> for SlotKind {
-    fn from(kind: u8) -> Self {
-        match kind {
-            1 => Self::Human,
-            2 => Self::Observer,
-            _ => Self::Other,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SplashSlot {
-    pub kind: SlotKind,
+    pub kind: PlayerKind,
     pub local: bool,
 }
 
@@ -76,9 +61,9 @@ fn populate<H: SplashHost + ?Sized>(h: &mut H, world: &mut ee_sim::World) {
             h.set_local_row(count, world);
         }
         let colour_slot = match player.kind {
-            SlotKind::Human => Some(slot),
-            SlotKind::Observer => None,
-            SlotKind::Other => continue,
+            PlayerKind::Human => Some(slot),
+            PlayerKind::Observer => None,
+            PlayerKind::Computer | PlayerKind::Open | PlayerKind::Closed | PlayerKind::Unknown => continue,
         };
         let (label, bar) = (count + 4, count + 0x14);
         h.show(label, world);

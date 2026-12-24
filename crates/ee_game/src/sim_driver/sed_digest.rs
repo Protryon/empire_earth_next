@@ -1544,7 +1544,7 @@ pub fn players_digest(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[], sim_world) as u32;
+    let n = sim_world.rts_record.mNumPlayers;
     for p in 0..n {
         let Some(player) = crate::tech_tree::objects::published_player(p as i64, sim_world) else {
             out.push(format!("  player {p} none"));
@@ -1768,11 +1768,10 @@ pub fn form_state(out: &mut Vec<String>, sim_world: &ee_sim::World) {
     let mut units = String::new();
     for (i, u) in x::selected_units(sim_world).enumerate() {
         units += if i == 0 { "" } else { "," };
-        if u == 0 {
+        if u.is_none() {
             units += "null";
         } else {
             units += &(gc::unit_id(u, sim_world) as u32).to_string();
-            // SAFETY: the editor's selected unit's record
             units += if crate::gamecpp::records::with_unit(u, |rec| rec.rts.mIsEditorSelected, sim_world) {
                 ""
             } else {

@@ -1,0 +1,14 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -1034,7 +1034,8 @@
+             return
+         end
+-        -- Resume a fleet patrol after a fight. Leaving it in "fighting"
+-        -- resets its waypoint timer on every step and blocks task review.
+-        if g.state == "arrived" or (g.sea and g.state == "fighting") then
++        -- Resume the patrol once the fight is over. A stale fighting
++        -- state resets the waypoint timer every step and blocks review.
++        local returning = full_post and (g.role == "pool" or g.role == "army")
++        if g.state == "arrived" or ((g.sea or returning) and g.state == "fighting") then
+             set_state(g, "moving")
+         end

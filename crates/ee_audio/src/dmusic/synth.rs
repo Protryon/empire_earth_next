@@ -19,7 +19,8 @@ use super::loader::Collection;
 pub trait Sink: Send {
     fn reset(&mut self);
     fn set_volume(&mut self, volume: f32);
-    /// The fonts of a band's collections, made ahead of its band change (on the game's thread).
+    /// The fonts of a band's collections, made ahead of its band change (on the thread that plays the segment). Their
+    /// synthesizers come later, on the device's thread.
     fn prepare_fonts(&mut self, band: &Band);
     fn band_update(&mut self, band: &Band);
     fn control(&mut self, channel: u32, control: u8, value: f32);
@@ -54,7 +55,8 @@ struct Font {
 }
 
 impl Font {
-    /// The performance channel's synthesizer and MIDI channel, given one on first use.
+    /// The performance channel's synthesizer and MIDI channel, given one on first use: on the device's thread, at the
+    /// channel's first message. A synthesizer took 0.05 ms to make there, of a period of 10 ms.
     fn midi(&mut self, channel: u32, rate: u32) -> Option<(usize, i32)> {
         if let Some(&(_, s, m)) = self.channels.iter().find(|c| c.0 == channel) {
             return Some((s, m));

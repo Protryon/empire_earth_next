@@ -14,6 +14,7 @@
 //! for the UI thread. The stack is the mailbox's, written by the UI thread (the screen
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
+use crate::lobby::lobby_form::LobbyEvent;
 use crate::menu::dialog::model::Model as Modal;
 use crate::menu::menu_event::MenuEvent;
 use std::collections::{BTreeMap, BTreeSet};
@@ -150,20 +151,6 @@ pub(crate) enum Trigger {
     RightButtonUp,
     /// a list double-clicked (the lobby's load screen's file list)
     DoubleClick,
-}
-
-impl Trigger {
-    /// The toolkit's trigger code (`kButtonChecked` 0x3e9, ...), if it is one of these.
-    pub(crate) const fn of(trigger: u32) -> Option<Trigger> {
-        match trigger {
-            0x3e9 => Some(Trigger::Checked),
-            0x3ea => Some(Trigger::Unchecked),
-            0x3f0 => Some(Trigger::ButtonUp),
-            0x3f6 => Some(Trigger::RightButtonUp),
-            0x3ec => Some(Trigger::DoubleClick),
-            _ => None,
-        }
-    }
 }
 
 /// A list box's lines and its selection (none until one is chosen, as the toolkit's `mHasSelection`).
@@ -613,7 +600,7 @@ pub(crate) struct Nav {
     openings: u64,
     /// the events set to run when a model-backed form opens (`SetEvent(kFormOpen, ..)` by its opener: the lobby's on
     /// the load screen), by form id; kept across its pushes, as the form kept its event
-    open_events: BTreeMap<ScreenId, u32>,
+    open_events: BTreeMap<ScreenId, LobbyEvent>,
 }
 
 /// The model-backed screen of toolkit form id `form`: its form is never created, and pushing it pushes the screen
@@ -782,17 +769,16 @@ impl Nav {
         self.entries.last_mut().map(|e| &mut e.model)
     }
 
-    /// The open event set on `screen` (0: none).
-    pub(crate) fn set_open_event(&mut self, screen: ScreenId, event: u32) {
-        if event == 0 {
-            self.open_events.remove(&screen);
-        } else {
-            self.open_events.insert(screen, event);
-        }
+    /// The open event set on `screen`, or taken away.
+    pub(crate) fn set_open_event(&mut self, screen: ScreenId, event: Option<LobbyEvent>) {
+        match event {
+            Some(event) => self.open_events.insert(screen, event),
+            None => self.open_events.remove(&screen),
+        };
     }
 
     /// The open event set on `screen`, if any.
-    pub(crate) fn open_event(&self, screen: ScreenId) -> Option<u32> {
+    pub(crate) fn open_event(&self, screen: ScreenId) -> Option<LobbyEvent> {
         self.open_events.get(&screen).copied()
     }
 

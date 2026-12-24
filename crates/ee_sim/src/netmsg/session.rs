@@ -6,7 +6,7 @@
 //! Each session keeps private copies of its lobby players. A new connection
 //! brings its own name and version and cannot overwrite a nested call's slots.
 
-use crate::app::options_fields::EeAppOptionsPlayerFields;
+use crate::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
 use crate::ids::PlayerHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 
@@ -433,7 +433,7 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
     if slot == i64::from(SLOT_SERVER) {
         s.h.set_local_out(false);
         let count = if s.h.multiplayer_game() { 16 } else { 2 };
-        s.player.fields.mType = 3;
+        s.player.fields.set_kind(PlayerKind::Open);
         if !s.multiplayer() {
             // The network slots go with the players. A launched match keeps both: a client may have been seated before
             // the host's own request came through.
@@ -451,11 +451,11 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                 s.player.name.clear();
                 s.player.fields.mTeam = 0;
                 if i + 1 > count || i >= 8 {
-                    s.player.fields.mType = 4;
+                    s.player.fields.set_kind(PlayerKind::Closed);
                 } else if i == 1 && !s.h.multiplayer_game() {
                     s.player.fields.mTeam = 0;
                 } else {
-                    s.player.fields.mType = 3;
+                    s.player.fields.set_kind(PlayerKind::Open);
                 }
                 s.h.store_slot(i as usize, &s.player);
             }
@@ -478,8 +478,7 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             }
             for i in 0..16i64 {
                 s.player = s.h.load_slot(i as usize);
-                let t = i64::from(s.player.fields.mType);
-                if (t == 1 || t == 2) && s.h.same_name(&s.player.name, &s.h.incoming().name, true) {
+                if s.player.fields.kind().is_person() && s.h.same_name(&s.player.name, &s.h.incoming().name, true) {
                     s.h.respond(ConnectionReply {
                         slot: slot as u8,
                         error: CONNECTION_NAME_IN_USE as i32,
@@ -495,7 +494,7 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                 for i in 0..16i64 {
                     s.player = s.h.load_slot(i as usize);
                     if s.h.same_name(&s.player.name, &s.h.incoming().name, false)
-                        && i64::from(s.player.fields.mType) == 3
+                        && s.player.fields.kind() == PlayerKind::Open
                     {
                         ok = true;
                         break;
@@ -518,15 +517,15 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
         let mut index = (slot != i64::from(SLOT_SERVER)) as i64;
         while index < 16 {
             s.player = s.h.load_slot(index as usize);
-            let t = i64::from(s.player.fields.mType);
+            let kind = s.player.fields.kind();
             if s.multiplayer() {
                 // (a player whose connection the host gave up can come back to the seat)
-                if t != 1 && t != 2 && (t != 3 || s.player.name.is_empty()) {
+                if !kind.is_person() && (kind != PlayerKind::Open || s.player.name.is_empty()) {
                     index += 1;
                     continue;
                 }
             } else {
-                if t != 3 {
+                if kind != PlayerKind::Open {
                     index += 1;
                     continue;
                 }
@@ -581,7 +580,7 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
         });
         if !s.multiplayer() {
             let load_type = s.h.load_type();
-            let loaded = i64::from(s.player.fields.mLoadedType);
+            let loaded = PlayerKind::from_number(s.player.fields.mLoadedType as u32);
             if load_type == 0 {
                 s.player.fields.mType = s.h.incoming().fields.mType;
                 let color = s.h.default_color(index as usize);
@@ -593,15 +592,16 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                 s.player.fields.mIsReady = incoming.mIsReady;
                 s.player.fields.mSlot = index as u32;
                 s.player.fields.mIsLocal = index == 0;
-            } else if load_type == 2 && (loaded == 1 || loaded == 2) {
-                s.player.fields.mType = loaded as u32;
+            } else if load_type == 2 && loaded.is_person() {
+                s.player.fields.set_kind(loaded);
             } else {
                 s.player.fields.mType = s.h.incoming().fields.mType;
                 s.player.name.clone_from(&s.h.incoming().name);
             }
         } else {
-            if s.player.fields.mType == 3 {
-                s.player.fields.mType = if index < LAUNCHED_PLAYERS { 1 } else { 2 };
+            if s.player.fields.kind() == PlayerKind::Open {
+                let seat = if index < LAUNCHED_PLAYERS { PlayerKind::Human } else { PlayerKind::Observer };
+                s.player.fields.set_kind(seat);
             }
             s.player.fields.mIsReady = true;
         }
@@ -672,10 +672,10 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                 s.player = s.h.load_slot(i as usize);
                 s.player.fields.mIsReady = false;
                 s.player.fields.mIsLocal = false;
-                s.player.fields.mType = 3;
+                s.player.fields.set_kind(PlayerKind::Open);
                 // (a launched match keeps the seat for a client that comes back: `connection_request`)
                 if s.h.load_type() == 0 && !(s.multiplayer() && booted) {
-                    s.player.fields.mLoadedType = 3;
+                    s.player.fields.mLoadedType = PlayerKind::Open as i32;
                     s.player.name.clear();
                     s.player.fields.mPing = 0.;
                     let color = s.h.default_color(i as usize);
@@ -1380,8 +1380,7 @@ pub fn send_slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &crat
                 if !s.h.player_name_matches(&s.player.name, p, sim_world) {
                     continue;
                 }
-                let t = i64::from(s.player.fields.mType);
-                if t != 1 && t != 2 {
+                if !s.player.fields.kind().is_person() {
                     continue;
                 }
                 let send_slot = s.send_to(j);
@@ -1736,7 +1735,7 @@ mod tests {
                 return player.clone();
             }
             let mut p = LobbyPlayer::default();
-            p.fields.mType = if self.open_slot == Some(slot) { 3 } else { 1 };
+            p.fields.set_kind(if self.open_slot == Some(slot) { PlayerKind::Open } else { PlayerKind::Human });
             p.fields.mSlot = slot as u32;
             p.name = format!("Player {slot}").into_bytes();
             p
@@ -2024,7 +2023,7 @@ mod tests {
         h.version_match = true;
         h.open_slot = Some(4);
         h.incoming.name = b"Robin".to_vec();
-        h.incoming.fields.mType = 1;
+        h.incoming.fields.set_kind(PlayerKind::Human);
         h.incoming.fields.mTeam = 3;
         h.incoming.fields.mPing = 0.25;
         h.incoming.fields.mIsReady = true;
@@ -2130,16 +2129,20 @@ mod tests {
     /// The host gave the silent connection up before the client connected again.
     #[test]
     fn a_client_that_was_given_up_can_come_back() {
-        for (name, seat, kind) in [("Player 1", 1, 1), ("Player 8", 8, 2)] {
+        for (name, seat, kind) in [("Player 1", 1, PlayerKind::Human), ("Player 8", 8, PlayerKind::Observer)] {
             let mut h = launched();
             asks(&mut h, name, 7);
             boot(&mut Session::new(&mut h, true), 7, true, false);
             assert_eq!(h.slots, [SLOT_NONE; 16]);
-            assert_eq!(h.saved_player.as_ref().unwrap().1.fields.mType, 3, "the game can start without it");
+            assert_eq!(
+                h.saved_player.as_ref().unwrap().1.fields.kind(),
+                PlayerKind::Open,
+                "the game can start without it"
+            );
             asks(&mut h, name, 8);
             assert_eq!(h.slots[seat], 8, "{name}");
             let (_, player) = h.saved_player.unwrap();
-            assert_eq!((player.fields.mType, player.fields.mIsReady, player.name), (kind, true, name.into()));
+            assert_eq!((player.fields.kind(), player.fields.mIsReady, player.name), (kind, true, name.into()));
         }
     }
 

@@ -26,6 +26,7 @@ use ee_base::math::{
     transform::RotationOrder,
     types::{GeTransformation, GeVector},
 };
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
@@ -1185,7 +1186,7 @@ pub(super) fn mark_options_out(id: u32, sim_world: &ee_sim::World) {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
         super::opt_player_assign(entry, src);
     }
-    crate::gamecpp::records::edit_options_player(entry, |r| r.mType = 2);
+    crate::gamecpp::records::edit_options_player(entry, |r| r.set_kind(PlayerKind::Observer));
     let dst = super::global_objects::opt_slot(super::records::world_options_ptr(world), id.wrapping_sub(1));
     super::opt_player_assign(dst, entry);
     super::options_player_delete(entry);

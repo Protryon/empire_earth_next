@@ -10,6 +10,7 @@ use super::{
 };
 use crate::ids::UnitHandle;
 use crate::units::{rec::UnitKey, step::UnitStep};
+use ee_data::known::calamity;
 
 #[cfg(not(test))]
 use {
@@ -19,8 +20,6 @@ use {
         cu_misc, rec, uck_kinds,
     },
 };
-
-const TIME_WARP: i32 = 0x0f;
 
 pub(super) enum Launch {
     Missing,
@@ -36,7 +35,7 @@ impl Launch {
         if unit.unit.mHitPoints <= 0 {
             return Self::Dead;
         }
-        Self::Disabled(UnitStep::retained(world, key).disable(TIME_WARP))
+        Self::Disabled(UnitStep::retained(world, key).disable(calamity::TIME_WARP))
     }
 }
 
@@ -56,7 +55,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch, sim_world: &mut cr
     {
         let game = &mut Game::for_owner(owner);
         if let Some(recipient) = change {
-            cu_misc::finish_disabled(game, recipient, TIME_WARP, sim_world);
+            cu_misc::finish_disabled(game, recipient, calamity::TIME_WARP, sim_world);
         }
         if !cu_misc::halt_complex(game, step.links.mTargetUnit, sim_world) {
             return false;
