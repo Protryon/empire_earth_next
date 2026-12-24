@@ -37,13 +37,6 @@ screen_events! {
     }
 }
 
-// ---- the numbers of the screens' shared view and of the replays
-
-#[cfg(test)]
-pub const EE_SCREENS_OP_CH_MOUSE_INSIDE: u32 = 0x24a; // -> the form's rectangle holds its mouse location
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CL_UNPAUSE: u32 = 0x250; // gWorld.UnpauseGame()
-
 /// The longest chat line sent, in bytes: its message has to fit into a tick, and into a client's packet.
 const LONGEST_LINE: usize = 400;
 

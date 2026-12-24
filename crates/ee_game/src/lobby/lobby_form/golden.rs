@@ -7,7 +7,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_lobby_form.txt");
 

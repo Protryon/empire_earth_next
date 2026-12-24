@@ -43,18 +43,6 @@ screen_events! {
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
 // The retired game effects, which `ui_host`'s replay still names.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_TO_EDITOR: u32 = 0x202; // the physics' 0x402, PostEnterScenarioEditor, PostPauseInformation
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_USER_PAUSE: u32 = 0x203; // PostAction(new EEAUserPauseGame)
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_REQUEST_PAUSE: u32 = 0x204; // NEMClientRequestPause to the local input
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD: u32 = 0x206; // the scenario load form swapped in, the game paused
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_BRIEFING: u32 = 0x207; // EEDisplayScenarioIntro
-#[cfg(test)]
-pub const EE_SCREENS_GAME_GO_EXIT: u32 = 0x209; // EEExitGame
 
 /// The menu's buttons, by their control (`dbuicontrols`, form 28).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

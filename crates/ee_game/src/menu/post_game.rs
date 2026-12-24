@@ -93,16 +93,6 @@ impl PostGameEvent {
     }
 }
 
-// ---- the numbers of the shared view's reads (`ui_host::game_view`) and the world trace
-
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_PAGE: u32 = 0x2d1;
-/// Record `i`'s name; the history's campaign name.
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_PGS_NAME: u32 = 0x88;
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_PGS_CAMPAIGN: u32 = 0x89;
-
 #[cfg(test)]
 pub(crate) use legacy::numbers::*;
 

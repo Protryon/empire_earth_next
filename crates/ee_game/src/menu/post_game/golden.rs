@@ -15,11 +15,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use super::legacy::{dispatch, LegacyHost, PostGame};
 use super::*;
-use crate::menu::menus::{
-    EE_SCREENS_OP_CLOSE_EVENT, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_OPEN_FORM, EE_SCREENS_TEXT_STRING,
-};
 use crate::menu::scenario_screens::CampaignEvent;
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
+use crate::ui_host::screen_numbers::*;
 use std::sync::Mutex;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_post_game.txt");

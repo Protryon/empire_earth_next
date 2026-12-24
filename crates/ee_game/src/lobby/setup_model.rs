@@ -11,16 +11,11 @@
 //! fixture's poll may read it too.
 
 use super::setup::Command;
+#[cfg(test)]
+use crate::ui_host::screen_numbers::*;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::lobby::lobby_form::*;
-#[cfg(test)]
-use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_OP_TRIGGER};
-#[cfg(test)]
-use crate::menu::settings_form::{
-    EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_SET_CHECKBOX,
-    EE_SCREENS_OP_TRIGGER_HERE,
-};
 
 /// The check boxes' label strings (their `dbuicontrols` rows' `mStringTableBegin`, by control index): the record
 /// games, reveal map, custom civilizations, lock teams, lock speed, cheat codes and victory boxes.

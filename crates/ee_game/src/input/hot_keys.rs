@@ -98,8 +98,6 @@ impl Shortcut {
 }
 
 // Retained for the recorded screen operation trace.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_HK_SHIFT: u32 = 0x265;
 
 /// A unit of the current player's list as the hot keys see it. The unit's own fields (`unit_type`, `category`,
 /// `command`, `max_velocity`, `complex_id`, `selected`) are filled for a complex, living unit on a tile; the

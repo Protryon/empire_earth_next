@@ -15,6 +15,8 @@ use crate::gamecpp::persist_parts::Header;
 use crate::lobby::setup::{Choice, Command, Flag};
 use crate::lobby::setup_model::Fire;
 use crate::menu::menu_event::screen_events;
+#[cfg(test)]
+use crate::ui_host::screen_numbers::*;
 use ee_sim::app::options::GameOptions;
 use std::cell::RefCell;
 
@@ -23,27 +25,7 @@ use crate::lobby::options::{
     StartProblem, OPTION_FLAGS,
 };
 use crate::lobby::players::{self, EeScreensLobbyContext, EeScreensLobbySlot, RowControl, Shown, SlotText, TypeMenu};
-#[cfg(test)]
-use crate::menu::menus::{
-    EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_POP, EE_SCREENS_OP_PUSH, EE_SCREENS_OP_SHOW,
-    EE_SCREENS_OP_TRIGGER, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_MESSAGE,
-};
-#[cfg(test)]
-use crate::menu::save_load::{
-    EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_FORM_LIST_SELECTED, EE_SCREENS_TEXT_FILE_LIST,
-    EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_SAVED_EXTENSION,
-    EE_SCREENS_TEXT_SCENARIO_EXTENSION,
-};
-#[cfg(test)]
-use crate::menu::settings_form::{
-    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT,
-    EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_TRIGGER_HERE, EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT,
-    EE_SCREENS_TEXT_LIST_DATA,
-};
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
-
-#[cfg(test)]
-use crate::menu::settings_form::{EE_SCREENS_OP_RAND, EE_SCREENS_OP_SRAND_TIME};
 
 screen_events! {
     /// The events of the lobby (form 26) and of its load screens (form 4).

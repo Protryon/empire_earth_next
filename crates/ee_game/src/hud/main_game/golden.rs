@@ -10,12 +10,7 @@
 use super::*;
 use crate::hud::main_group::Behavior;
 use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
-use crate::menu::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSE;
-use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_OP_SWITCH};
-use crate::menu::save_load::{
-    EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
-};
-use crate::menu::settings_form::EE_SCREENS_GAME_IS_SERVER;
+use crate::ui_host::screen_numbers::*;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_main_game.txt");
 

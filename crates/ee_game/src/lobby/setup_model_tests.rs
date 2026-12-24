@@ -2,8 +2,6 @@
 //! did.
 
 use super::*;
-use crate::menu::menus::EE_SCREENS_OP_ENTITY_INDEX;
-use crate::menu::settings_form::EE_SCREENS_GAME_IS_SERVER;
 
 /// The host's call `op` on the model: its answer, `None` for an op that is not a control's.
 fn op(m: &mut LobbyControls, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {

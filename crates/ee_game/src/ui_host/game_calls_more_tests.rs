@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_host::screen_numbers::EE_SCREENS_GAME_PDCS_REQUEST;
 
 const FORM: usize = 0x100;
 

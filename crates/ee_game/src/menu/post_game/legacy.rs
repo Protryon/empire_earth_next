@@ -2,12 +2,7 @@
 //! No toolkit object is allocated, and this module is absent in game builds.
 
 use super::*;
-use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL};
-use crate::menu::scenario_screens::EE_SCREENS_OP_REMOVE_BACKGROUND;
-use crate::menu::settings_form::{
-    EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_CONTROL_ID, EE_SCREENS_OP_GROUP,
-    EE_SCREENS_OP_LABEL_NUMBER,
-};
+use crate::ui_host::screen_numbers::*;
 use std::sync::Mutex;
 
 /// The numbered calls of the captured form, over the typed ones.

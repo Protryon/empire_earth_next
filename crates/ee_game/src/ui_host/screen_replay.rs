@@ -1,13 +1,10 @@
 //! Decode historical operation numbers only for the recording host.
 use super::*;
-use crate::civilization::civ_choice::*;
 use crate::hud::main_game::*;
-use crate::input::hot_keys::*;
 use crate::lobby::lobby_form::*;
-use crate::menu::{
-    chat::*, main_game_options::*, menus::*, post_game::*, save_load::*, scenario_screens::*, settings_form::*,
-};
+use crate::menu::post_game::*;
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_host::screen_numbers::*;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::app::options_fields::{LobbyOption, SlotField};
 /// The original chat form installed an edit trigger and a hot key together.
