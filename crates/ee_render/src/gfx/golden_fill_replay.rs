@@ -431,7 +431,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.unit.mResourceType = k.resource.0;
         u.unit.mResourceAmount = k.resource.1;
         u.unit.mHitPoints = k.hp;
-        u.hidden_flags.store(k.hidden, std::sync::atomic::Ordering::Relaxed);
+        u.hidden_flags.set(ee_sim::units::hidden::HiddenFlags::from_bits(k.hidden));
         u.rts.mObjectKind.mValue = 1;
         u.rts.mTile = w
             .sim_world

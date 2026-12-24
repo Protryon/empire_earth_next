@@ -319,9 +319,9 @@ pub struct Unit {
     pub tile_node: Option<RtsUnitLink>,
     /// `EEUnit` plain and pointer fields.
     pub unit: EeUnitsUnitFields,
-    /// Renderer see-through-obstacles cache (`0x10` moved, `0x20` hidden, bits 0-1 phase); atomic so Pass 0
+    /// Renderer see-through-obstacles cache; atomic so Pass 0
     /// opacity queries can update the cache under a shared `&World` read guard without `&mut World`.
-    pub hidden_flags: std::sync::atomic::AtomicU8,
+    pub hidden_flags: crate::units::hidden::HiddenCell,
     /// `EEComplexUnit` plain and pointer fields.
     pub complex: EeUnitsComplexUnitFields,
     /// Owned waypoint list for complex units (`None` for simple units or after complex teardown).
@@ -381,7 +381,7 @@ impl Unit {
             rts: EeUnitsRtsUnitFields::default(),
             tile_node: None,
             unit: EeUnitsUnitFields::default(),
-            hidden_flags: std::sync::atomic::AtomicU8::new(0),
+            hidden_flags: crate::units::hidden::HiddenCell::default(),
             complex,
             waypoints: None,
             physical_model: UnitPhysicalModel::new(),

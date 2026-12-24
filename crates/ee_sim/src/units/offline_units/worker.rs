@@ -5,7 +5,7 @@ use crate::unit_ids::Domains;
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
-    units::{hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
+    units::{hidden::HiddenFlags, pm, script},
     world::{
         unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsIgnoredTarget, EeUnitsTilePoint},
         Unit, UnitClass,
@@ -145,11 +145,11 @@ impl Worker {
         self.ship.as_ref().map(|s| s.bob_phase)
     }
 
-    pub(super) fn hidden_flags(&self) -> u8 {
+    pub(super) fn hidden_flags(&self) -> HiddenFlags {
         if self.moved {
-            EE_UNITS_HIDDEN_MOVED
+            HiddenFlags::MOVED
         } else {
-            0
+            HiddenFlags::default()
         }
     }
 
@@ -207,7 +207,7 @@ impl Worker {
             citizen: cx.mIsCitizen,
             heal_cleared: cx.mHealEffect.mValue == u32::MAX,
             conversion_cleared: cx.mConversionEffect.mValue == u32::MAX,
-            moved: u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0,
+            moved: u.hidden_flags.get().moved(),
             path_requests: cx.mNumPathRequests,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),

@@ -69,8 +69,7 @@ impl MoveOrigin {
 /// Marking and coordinate writes are consecutive. The map tile itself is
 /// resolved later, after the original hidden-unit check.
 pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64, i64)) {
-    const HIDDEN_FLAG_MOVED: u8 = 16;
-    unit.hidden_flags.fetch_or(HIDDEN_FLAG_MOVED, std::sync::atomic::Ordering::Relaxed);
+    unit.hidden_flags.mark_moved();
     unit.rts.mTileY = y as i32;
     unit.rts.mTileX = x as i32;
 }

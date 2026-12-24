@@ -153,9 +153,7 @@ pub(crate) fn mark_hidden_moved(sim_world: &ee_sim::World) {
     let next = |unit: &&ee_sim::world::unit::Unit| units.get_by_handle(unit.tile_node.as_ref()?.next);
     for unit in std::iter::successors(units.first_placed(), next) {
         if let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)).filter(|c| c.complex.mCanBeHidden) {
-            complex
-                .hidden_flags
-                .fetch_or(ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED, std::sync::atomic::Ordering::Relaxed);
+            complex.hidden_flags.mark_moved();
         }
     }
 }
@@ -178,7 +176,6 @@ pub(crate) fn current_lead_unit(sim_world: &ee_sim::World) -> Option<UnitHandle>
 
 #[test]
 fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
-    use ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED;
     use ee_sim::world::unit::Unit;
     let mut world = ee_sim::World::new();
     // on the map: one that can hide, one that cannot, a simple unit; off it: one that can hide
@@ -196,10 +193,7 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
         after = ee_sim::world::unit::Before::Unit(unit);
     }
     mark_hidden_moved(&world);
-    let flags = units.map(|(id, _)| {
-        let flags = &world.units().get(id).unwrap().hidden_flags;
-        flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0
-    });
+    let flags = units.map(|(id, _)| world.units().get(id).unwrap().hidden_flags.get().moved());
     assert_eq!(flags, [true, false, false, false]);
 }
 

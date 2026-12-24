@@ -106,7 +106,7 @@ fn reset_unit(u: &mut crate::world::Unit) {
     u.unit.mResourceAmount = 0;
     u.unit.mResourceType = record::CU_VIEW_RESOURCE_NONE;
     u.unit.mHitPoints = 0;
-    u.hidden_flags.store(0, std::sync::atomic::Ordering::Relaxed);
+    u.hidden_flags.set(Default::default());
     u.unit.mStats = None;
 }
 

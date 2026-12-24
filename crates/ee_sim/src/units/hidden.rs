@@ -1,5 +1,5 @@
 //! `EEUnit::UpdateHidden` and `EEComplexUnit::UpdateHidden` whole (the units' round 1, branch rust-units1): the
-//! hidden flags (`EEUnit::mHiddenFlags`: bit 4 moved, bit 5 hidden, bits 0-1 the check's phase) of the obstacles
+//! hidden flags ([`HiddenFlags`]) of the obstacles
 //! behind a unit and of a unit behind them, read and written through the world views. The renderer's opacity
 //! (ee_render fill.rs) and `EEUnit::MoveTo` both use [`update_hidden_in`] with their existing world borrow.
 //!
@@ -9,11 +9,60 @@
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::world::view::{MapView, UnitView, WorldView};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
-/// `kHiddenFlagPhaseMask`, `kHiddenFlagMoved`, `kHiddenFlagHidden` (ee/EEUnitClassIDs.h)
-pub const EE_UNITS_HIDDEN_PHASE_MASK: u8 = 3;
-pub const EE_UNITS_HIDDEN_MOVED: u8 = 0x10;
-pub const EE_UNITS_HIDDEN_HIDDEN: u8 = 0x20;
+/// What `EEUnit::mHiddenFlags` holds of a unit: whether it moved, whether something hides it, and the phase (0 to 2)
+/// in which that is looked at again. The bits are the original's; the checksum of the state and the recordings hold
+/// them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HiddenFlags(u8);
+
+impl HiddenFlags {
+    const PHASE: u8 = 3;
+    /// the unit moved, so the obstacles behind it are to be looked at
+    pub const MOVED: Self = Self(0x10);
+    /// something stands in front of the unit
+    pub const HIDDEN: Self = Self(0x20);
+
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+    pub const fn moved(self) -> bool {
+        self.0 & Self::MOVED.0 != 0
+    }
+    pub const fn hidden(self) -> bool {
+        self.0 & Self::HIDDEN.0 != 0
+    }
+    const fn phase(self) -> u8 {
+        self.0 & Self::PHASE
+    }
+    /// These flags of a unit found hidden in `phase`.
+    const fn hidden_in(self, phase: u8) -> Self {
+        Self((self.0 & !Self::PHASE) | Self::HIDDEN.0 | (phase & Self::PHASE))
+    }
+    const fn without(self, flags: Self) -> Self {
+        Self(self.0 & !flags.0)
+    }
+}
+
+/// A unit's [`HiddenFlags`]. The drawing updates them while it only reads the world.
+#[derive(Debug, Default)]
+pub struct HiddenCell(AtomicU8);
+
+impl HiddenCell {
+    pub fn get(&self) -> HiddenFlags {
+        HiddenFlags(self.0.load(Relaxed))
+    }
+    pub fn set(&self, flags: HiddenFlags) {
+        self.0.store(flags.0, Relaxed);
+    }
+    pub fn mark_moved(&self) {
+        self.0.fetch_or(HiddenFlags::MOVED.0, Relaxed);
+    }
+}
 
 const OFF_MAP: i64 = -10000;
 /// `kResourceFood`
@@ -65,19 +114,16 @@ pub trait HiddenHost {
     /// the units of the map's tile (x, y) in node order (None off the map; a node without a unit is left out)
     fn tile_units(&self, x: i64, y: i64) -> Option<Vec<UnitHandle>>;
     fn facts(&self, unit: UnitHandle) -> HiddenFacts;
-    fn flags(&self, unit: UnitHandle) -> u8;
-    fn set_flags(&mut self, unit: UnitHandle, flags: u8);
+    fn flags(&self, unit: UnitHandle) -> HiddenFlags;
+    fn set_flags(&mut self, unit: UnitHandle, flags: HiddenFlags);
 }
 
-/// The hidden bit set and the phase put into the low two bits (the original's xor; and 3; xor).
 fn mark(host: &mut dyn HiddenHost, unit: UnitHandle, phase: u8) {
-    let f = host.flags(unit) | EE_UNITS_HIDDEN_HIDDEN;
-    host.set_flags(unit, f ^ ((f ^ phase) & EE_UNITS_HIDDEN_PHASE_MASK));
+    host.set_flags(unit, host.flags(unit).hidden_in(phase));
 }
 
-fn clear(host: &mut dyn HiddenHost, unit: UnitHandle, bits: u8) {
-    let f = host.flags(unit) & !bits;
-    host.set_flags(unit, f);
+fn clear(host: &mut dyn HiddenHost, unit: UnitHandle, flags: HiddenFlags) {
+    host.set_flags(unit, host.flags(unit).without(flags));
 }
 
 /// `((gPhysics->mGameTime + 2) / 1000) % 3`, the phase a found unit is marked with
@@ -85,10 +131,9 @@ fn next_phase(host: &dyn HiddenHost) -> u8 {
     (host.game_time().wrapping_add(2) / 1000 % 3) as u8
 }
 
-/// the hidden flag set and its phase due: `(signed char)(flags & 3) <= (signed char)((mGameTime / 1000) % 3)`
-fn due(host: &dyn HiddenHost, flags: u8) -> bool {
-    flags & EE_UNITS_HIDDEN_HIDDEN == EE_UNITS_HIDDEN_HIDDEN
-        && ((flags & EE_UNITS_HIDDEN_PHASE_MASK) as i8) <= ((host.game_time() / 1000 % 3) as i8)
+/// Hidden, and its phase is due: `(signed char)(flags & 3) <= (signed char)((mGameTime / 1000) % 3)`
+fn due(host: &dyn HiddenHost, flags: HiddenFlags) -> bool {
+    flags.hidden() && i32::from(flags.phase()) <= host.game_time() / 1000 % 3
 }
 
 /// The tiles a unit is checked against, in the order the walk reads them (from the last): a large unit's own
@@ -134,7 +179,7 @@ fn blocks(host: &dyn HiddenHost, node_unit: UnitHandle) -> bool {
 
 /// The check of a unit against the tiles around it (`chain`: its parts are marked with it).
 fn check(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf, chain: bool) {
-    clear(host, unit, EE_UNITS_HIDDEN_HIDDEN | EE_UNITS_HIDDEN_PHASE_MASK);
+    clear(host, unit, HiddenFlags(HiddenFlags::HIDDEN.0 | HiddenFlags::PHASE));
     let phase = next_phase(host);
     let tiles = check_tiles(me.tile.0, me.tile.1, me.tile_size);
     for &(x, y) in tiles.iter().rev() {
@@ -159,7 +204,7 @@ pub fn update_hidden(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSel
     if me.complex {
         if me.can_be_hidden && (!me.cloaked || me.seen_by_local) && me.tile.0 != OFF_MAP {
             if !host.in_cinematic() {
-                if host.flags(unit) & EE_UNITS_HIDDEN_MOVED == EE_UNITS_HIDDEN_MOVED {
+                if host.flags(unit).moved() {
                     // the obstacles on its tile and north, north-east and east of it are hidden behind it
                     let phase = next_phase(host);
                     for (dx, dy) in [(0, 0), (0, -1), (1, -1), (1, 0)] {
@@ -176,16 +221,16 @@ pub fn update_hidden(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSel
                             }
                         }
                     }
-                    clear(host, unit, EE_UNITS_HIDDEN_MOVED);
+                    clear(host, unit, HiddenFlags::MOVED);
                 } else {
-                    clear(host, unit, EE_UNITS_HIDDEN_HIDDEN);
+                    clear(host, unit, HiddenFlags::HIDDEN);
                 }
             }
         } else if due(host, host.flags(unit)) {
             if !host.in_cinematic() {
                 check(host, unit, me, true);
             } else {
-                clear(host, unit, EE_UNITS_HIDDEN_HIDDEN);
+                clear(host, unit, HiddenFlags::HIDDEN);
             }
         }
     } else if !host.in_cinematic() {
@@ -193,9 +238,9 @@ pub fn update_hidden(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSel
             check(host, unit, me, false);
         }
     } else {
-        clear(host, unit, EE_UNITS_HIDDEN_HIDDEN);
+        clear(host, unit, HiddenFlags::HIDDEN);
     }
-    host.flags(unit) & EE_UNITS_HIDDEN_HIDDEN == EE_UNITS_HIDDEN_HIDDEN && !me.foundation
+    host.flags(unit).hidden() && !me.foundation
 }
 
 /// World-backed [`HiddenHost`] reading and updating `Unit::hidden_flags` atomically under `&World`.
@@ -275,10 +320,10 @@ impl HiddenHost for WorldHidden<'_> {
         }
         f
     }
-    fn flags(&self, unit: UnitHandle) -> u8 {
-        self.unit(unit).map_or(0, |u| u.hidden_flags())
+    fn flags(&self, unit: UnitHandle) -> HiddenFlags {
+        self.unit(unit).map_or_else(HiddenFlags::default, |u| u.hidden_flags())
     }
-    fn set_flags(&mut self, unit: UnitHandle, flags: u8) {
+    fn set_flags(&mut self, unit: UnitHandle, flags: HiddenFlags) {
         if let Some(u) = self.unit(unit) {
             u.set_hidden_flags(flags);
         }

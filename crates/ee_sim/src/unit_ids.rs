@@ -665,17 +665,6 @@ pub enum EEUnitKindFlag {
     kUnitKindCanEnterSpaceTransports = 0x20000,
 }
 
-/// EEUnit::mHiddenFlags (+0x44): setrilo unit.h flags_ 'bit 4 moved, bit 5 hidden, bits 0-1 the hidden check's phase' (EEUnit::UpdateHidden 0x628f90)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitHiddenFlag {
-    /// setrilo unit.h flags_ bits 0-1: the hidden check's phase ((game time / 1000) % 3)
-    kHiddenFlagPhaseMask = 3,
-    /// setrilo unit.h flags_ bit 4 'moved'; EEUnit::MoveTo sets it
-    kHiddenFlagMoved = 0x10,
-    /// setrilo unit.h flags_ bit 5 'hidden'; UpdateHidden returns it
-    kHiddenFlagHidden = 0x20,
-}
-
 /// The media EEUnitClassUpgrade::LoadMedia 0x63bcc3 loads, one bit each (inArg); EETechTree::GetUnitClassMediaMask 0x5cc710 starts from all of them and clears the bits of media from epochs before the start epoch
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEUnitMediaFlag {

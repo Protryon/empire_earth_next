@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
+use crate::units::hidden::HiddenFlags;
 #[derive(Default)]
 struct Mock {
     hp: i32,
@@ -547,7 +548,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     u.rts.mTileX = 12;
     u.rts.mTileY = -17;
     u.unit.mComplexUnit = Some(id);
-    u.hidden_flags.store(2, std::sync::atomic::Ordering::Relaxed);
+    u.hidden_flags.set(HiddenFlags::from_bits(2));
     let origin = MoveOrigin::read(&world, world.units().get(id).unwrap());
     assert_eq!(
         origin,
@@ -564,7 +565,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     let u = world.units_mut().get_mut(id).unwrap();
     set_moved_coordinates(u, (i64::from(i32::MAX) + 1, -10000));
     assert_eq!((u.rts.mTileX, u.rts.mTileY), (i32::MIN, -10000));
-    assert_eq!(u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed), 18);
+    assert_eq!(u.hidden_flags.get().bits(), 18);
     assert_eq!(u.unit.mComplexUnit, Some(id));
     assert!(u.rts.mTile.is_none());
 }
@@ -585,13 +586,11 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(class);
     let (key, handle) = world.units_mut().insert_unit(unit, true);
-    use crate::units::hidden::EE_UNITS_HIDDEN_HIDDEN;
-    use std::sync::atomic::Ordering;
-    world.units().get(key).unwrap().hidden_flags.store(EE_UNITS_HIDDEN_HIDDEN, Ordering::Relaxed);
+    world.units().get(key).unwrap().hidden_flags.set(HiddenFlags::HIDDEN);
     assert!(begin_move(&mut world, handle, (9, 7), false).is_none());
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY, unit.rts.mTile), (9, 7, Some(old)));
-    assert_eq!(unit.hidden_flags.load(Ordering::Relaxed) & EE_UNITS_HIDDEN_HIDDEN, 0);
+    assert!(!unit.hidden_flags.get().hidden());
     world.units_mut().remove(key);
     assert_eq!(write_position(&mut world, handle, (4, 5)), None);
 }

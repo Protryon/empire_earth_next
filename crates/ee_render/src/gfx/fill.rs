@@ -552,7 +552,6 @@ pub trait OpacityHost {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
-const EE_GFX_FILL_HIDDEN_MOVED: u8 = 0x10;
 const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
 
 /// Snapshot of the unit fields read by [`unit_opacity_from_facts`] under `&World` so the `World` borrow ends before
@@ -573,8 +572,7 @@ impl EeGfxUnitOpacityFacts {
         let unit_handle = unit.as_handle();
         let translucent = match show_hidden {
             1 => {
-                let flags = unit.hidden_flags.load(std::sync::atomic::Ordering::Relaxed);
-                (obstacle || flags & EE_GFX_FILL_HIDDEN_MOVED == EE_GFX_FILL_HIDDEN_MOVED)
+                (obstacle || unit.hidden_flags.get().moved())
                     && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
             }
             2 => obstacle,

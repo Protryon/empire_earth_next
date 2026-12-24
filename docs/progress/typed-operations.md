@@ -529,3 +529,14 @@ December 24, on `rust-units-category`.
 - The numbers stay in the db tables, the saved scenarios' units (`offline_units`), the checksums, the hash of the land map, the table of the unit roles (`ee_data`, below the enum) and the recordings. `the_categories_keep_their_numbers` pins them. A saved unit with a number of no category is refused, as before.
 - Where a missing class had category 0 and that number was looked up in a rule (the elevation bonus, a role), `unwrap_or_default` keeps the answer.
 - Not a unit's category, and unchanged: the continent's category in `astar`, the powers' category of a civilization, and those of sounds and palettes.
+
+## Twenty-second round: two small sets of flags of a unit
+
+December 24, on `rust-units-small`.
+
+| Was | Now |
+| --- | --- |
+| The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/hidden.rs`) |
+| Six yes-or-no fields of the commands' copy of a unit (`EeUnitRecord`) as `u8`, one with its own constants for 0 and 1 | `bool` |
+
+- `the_flags_keep_their_bits` pins the bits of `HiddenFlags`: the checksum of the state and the drawing's recordings hold them.

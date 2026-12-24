@@ -483,8 +483,8 @@ impl UnitArchive {
                     let mut idle =
                         Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?, complete_turn)?;
                     idle.status.ghost = ghost && !retired;
-                    if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
-                        != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
+                    if u.hidden_flags.get()
+                        != idle.worker.as_deref().map_or_else(Default::default, worker::Worker::hidden_flags)
                     {
                         return Err("unsupported unit visibility flags");
                     }
@@ -1001,10 +1001,7 @@ impl Row {
         u.physical_model.scale = self.scale;
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
-            u.hidden_flags.store(
-                idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            u.hidden_flags.set(idle.worker.as_deref().map_or_else(Default::default, worker::Worker::hidden_flags));
             let patrol = u.complex.mPatrolGroup;
             let group = u.complex.mActiveGroup;
             u.complex = idle.fields(command);
