@@ -516,3 +516,16 @@ December 24, on `rust-units-consts-3`.
 | `CIV_FAILED`, which no caller read | gone |
 
 - Still numbers: `ResearchNode.kind` in `research.rs` and three buttons of the status box. They hold kinds 2, 5, 6, 8 and 10 of a table that `EETechKind` has no names for.
+
+## Twenty-first round: a unit's category
+
+December 24, on `rust-units-category`.
+
+| Was | Now |
+| --- | --- |
+| `mCategory` as a number, with 35 numbers copied as constants (`CATEGORY_*`, `CAT_*`) in most files of `units/`, `cp/`, `ai/` and `astar/`, and as bare numbers in tests | `EEUnitCategory` |
+| The category of a unit without a class: 0, which is also the ambient class, or -1, or `u32::MAX` | `Option<EEUnitCategory>` |
+
+- The numbers stay in the db tables, the saved scenarios' units (`offline_units`), the checksums, the hash of the land map, the table of the unit roles (`ee_data`, below the enum) and the recordings. `the_categories_keep_their_numbers` pins them. A saved unit with a number of no category is refused, as before.
+- Where a missing class had category 0 and that number was looked up in a rule (the elevation bonus, a role), `unwrap_or_default` keeps the answer.
+- Not a unit's category, and unchanged: the continent's category in `astar`, the powers' category of a civilization, and those of sounds and palettes.

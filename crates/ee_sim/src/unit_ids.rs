@@ -1578,6 +1578,19 @@ pub enum EEUnitGoalKind {
 mod tests {
     use super::Domains;
 
+    /// The db tables, the saved scenarios' units, the checksums and the recordings hold them.
+    #[test]
+    fn the_categories_keep_their_numbers() {
+        use EEUnitCategory::*;
+        let some = [kUnitCategoryAmbient, kUnitCategoryLandCitizen, kUnitCategoryNavalCitizen, kUnitCategoryGate];
+        assert_eq!(some.map(|c| c as u32), [0, 6, 0x16, 0x19]);
+        for number in 0..0x23 {
+            assert_eq!(EEUnitCategory::from_id(number).map(|c| c as u32), Some(number));
+        }
+        assert_eq!([0x23, 64, u32::MAX].map(EEUnitCategory::from_id), [None; 3]);
+        assert_eq!(EEUnitCategory::default(), kUnitCategoryAmbient);
+    }
+
     /// The recordings, the path hash and the triggers' unit lists hold them.
     #[test]
     fn the_domains_keep_their_numbers() {
