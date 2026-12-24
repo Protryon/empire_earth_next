@@ -13,15 +13,13 @@ use crate::cp_engine::EECPEngineKind;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::{self, Error, FsFile as _, FsWrite as _, GameFile};
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
+use ee_sim::app::options::GameOptions;
 use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
 
-use super::P;
 use crate::physics;
-use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
 /// Local seat and load progress for a player roster.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -186,8 +184,8 @@ fn load_player(
     let kind = file.read_i32()?;
     // an unknown player type (a corrupt save) makes no player: the load fails
     let player = match kind {
-        0 => super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world),
-        1 => super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, 0, 0, sim_world),
+        0 => super::player_alloc::new(owner, super::player_alloc::NewKind::Human, None, sim_world),
+        1 => super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, None, sim_world),
         3 => {
             verify(false, 251, c"false");
             return Err(Error::Failed);
@@ -361,76 +359,50 @@ pub struct EeGameSaveHeaderFields {
     pub chunk_types: Vec<i32>,
 }
 
-/// Header fields and media share a lock.
-struct HeaderPart {
-    fields: EeGameSaveHeaderFields,
-    media: [WideText; 7],
-}
-
-impl Default for HeaderPart {
-    /// The media names are empty, not null: a null [`WideText`] would drop what is written to it.
-    fn default() -> Self {
-        Self { fields: Default::default(), media: std::array::from_fn(|_| WideText::new()) }
-    }
-}
-
-/// An owned header. The game options have their own lock and need a stable
-/// address even when the header moves. The strings and tags are Rust values.
+/// A saved game's header with the options it holds.
 pub(crate) struct Header {
-    part: std::sync::Mutex<HeaderPart>,
-    options: super::OwnedPtr,
+    pub(crate) fields: EeGameSaveHeaderFields,
+    pub(crate) media: [WideText; 7],
+    options: GameOptions,
 }
 
 impl Header {
     pub(crate) fn new(sim_world: &ee_sim::World) -> Self {
-        let options =
-            super::OwnedPtr::new(super::global_objects::new_options(), super::global_objects::delete_game_options);
-        super::options::init(sim_world.tech().epoch_count(), options.0);
-        let mut part = HeaderPart::default();
-        part.fields.name.assign_bytes(b"Load game name");
-        part.fields.description.assign_bytes(b"Load game description");
-        part.fields.minor_version = 1;
-        part.fields.num_players = 3;
-        Self { part: std::sync::Mutex::new(part), options }
+        let options = super::options::constructed(sim_world.tech().epoch_count());
+        let mut fields = EeGameSaveHeaderFields { minor_version: 1, num_players: 3, ..Default::default() };
+        fields.name.assign_bytes(b"Load game name");
+        fields.description.assign_bytes(b"Load game description");
+        // The media names are empty, not null: a null [`WideText`] would drop what is written to it.
+        Self { fields, media: std::array::from_fn(|_| WideText::new()), options }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HeaderPart> {
-        self.part.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// The version the file was written with.
+    pub(crate) fn version(&self) -> (u32, u32) {
+        (self.fields.major_version, self.fields.minor_version)
     }
 
-    pub(crate) fn read<R>(&self, f: impl FnOnce(&EeGameSaveHeaderFields) -> R) -> R {
-        f(&self.lock().fields)
+    pub(crate) fn options(&self) -> &GameOptions {
+        &self.options
     }
 
-    pub(crate) fn edit<R>(&self, f: impl FnOnce(&mut EeGameSaveHeaderFields) -> R) -> R {
-        f(&mut self.lock().fields)
-    }
-
-    pub(crate) fn tags(&self) -> Vec<i32> {
-        self.read(|f| f.chunk_types.clone())
-    }
-
-    pub(crate) fn options(&self) -> P {
-        self.options.0
-    }
-
-    pub(crate) fn media<T>(&self, f: impl FnOnce(&mut [WideText; 7]) -> T) -> T {
-        f(&mut self.lock().media)
+    pub(crate) fn options_mut(&mut self) -> &mut GameOptions {
+        &mut self.options
     }
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
 pub(crate) fn load_save_header(
-    header: &Header,
+    header: &mut Header,
     memory: &mut super::persistent::MemFile,
     sim_world: &ee_sim::World,
 ) -> fs::Result<()> {
     use ee_base::fs::TextDecoding;
     // The name and description precede the version and have always been auto-detected.
     memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
-    header.edit(|f| load_header_fields(f, memory.file()))?;
-    if !header.read(|f| ee_sim::save_versions::EESaveTextIsUtf8(f.major_version, f.minor_version)) {
+    load_header_fields(&mut header.fields, memory.file())?;
+    let (major, minor) = header.version();
+    if !ee_sim::save_versions::EESaveTextIsUtf8(major, minor) {
         memory.with_state(|s| s.set_text_decoding(TextDecoding::Windows1252));
     }
     // The save version governs all chunks, including preview scans. Their
@@ -455,56 +427,41 @@ fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs
 }
 
 /// `mMediaStrings.Load` / `Save` (ee_scenario entry.rs): the header's seven strings through a scenario media
-/// record (copied in, and back after a load).
-fn media_io(header: &Header, file: &mut GameFile, save: bool) -> fs::Result<()> {
+/// record; what the record holds after it.
+fn media_io(strings: &[WideText; 7], file: &mut GameFile, save: bool) -> fs::Result<[WideText; 7]> {
     #[cfg(not(test))]
     {
         let mut media = ee_sim::scenario::elements::EESMMediaStrings::new();
-        header.media(|strings| {
-            for (k, src) in strings.iter().enumerate() {
-                *media.string(k) = src.clone();
-            }
-        });
-        let status = ee_sim::scenario::entry::media_strings_io(&mut media, file, save);
-        if !save {
-            header.media(|strings| {
-                for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {
-                    dst.assign_bytes(src.bytes());
-                }
-            });
+        for (k, src) in strings.iter().enumerate() {
+            *media.string(k) = src.clone();
         }
-        Error::check(status)
+        let status = ee_sim::scenario::entry::media_strings_io(&mut media, file, save);
+        Error::check(status)?;
+        Ok(media.as_array().map(|text| WideText::from_bytes(text.bytes())))
     }
     #[cfg(test)]
     {
-        let _ = (header, file, save);
-        Ok(())
+        let _ = (file, save);
+        Ok(strings.clone())
     }
 }
 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
-fn load_body(header: &Header, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
-    header.edit(|f| {
-        f.player_names.load(file)?;
-        f.date.load(file)?;
-        f.l4e4 = file.read_u32()?;
-        Ok::<(), Error>(())
-    })?;
-    let (major, minor) = header.read(|f| (f.major_version, f.minor_version));
-    Error::check(super::options::load(header.options(), major, minor, file, sim_world))?;
-    header.edit(|f| {
-        f.num_players = file.read_u32()?;
-        f.chunk_types.clear();
-        for _ in 0..file.read_i32()? {
-            f.chunk_types.push(file.read_i32()?);
-        }
-        Ok::<(), Error>(())
-    })?;
-    media_io(header, file, false)?;
-    header.edit(|f| {
-        f.checksum = file.read_u32()?;
-        load_rows(f, file)
-    })
+fn load_body(header: &mut Header, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
+    let version = header.version();
+    let f = &mut header.fields;
+    f.player_names.load(file)?;
+    f.date.load(file)?;
+    f.l4e4 = file.read_u32()?;
+    Error::check(super::options::load(&mut header.options, version, file, sim_world.tech().epoch_count()))?;
+    f.num_players = file.read_u32()?;
+    f.chunk_types.clear();
+    for _ in 0..file.read_i32()? {
+        f.chunk_types.push(file.read_i32()?);
+    }
+    header.media = media_io(&header.media, file, false)?;
+    f.checksum = file.read_u32()?;
+    load_rows(f, file)
 }
 
 fn load_rows(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs::Result<()> {
@@ -520,7 +477,7 @@ fn load_rows(f: &mut EeGameSaveHeaderFields, file: &mut GameFile) -> fs::Result<
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
-pub(crate) fn load_header_file(header: &Header, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
+pub(crate) fn load_header_file(header: &mut Header, file: &mut GameFile, sim_world: &ee_sim::World) -> fs::Result<()> {
     let mut memory = super::persistent::MemFile::new(1000, 1);
     file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read)?;
     memory.load(file)?;
@@ -532,29 +489,25 @@ pub(crate) fn load_header_file(header: &Header, file: &mut GameFile, sim_world: 
 
 /// `EEPSaveGameHeader::Save`: the name and version part, then the body; the first write error.
 pub(super) fn save_header(header: &Header, file: &mut GameFile) -> fs::Result<()> {
-    header.read(|f| {
-        // the header part
-        save_wide_text(file, &f.name)?;
-        save_wide_text(file, &f.description)?;
-        file.write_u32(f.major_version)?;
-        file.write_u32(f.minor_version)?;
-        // the body
-        save_wide_text(file, &f.player_names)?;
-        save_wide_text(file, &f.date)?;
-        file.write_u32(f.l4e4)
-    })?;
+    let f = &header.fields;
+    // the header part
+    save_wide_text(file, &f.name)?;
+    save_wide_text(file, &f.description)?;
+    file.write_u32(f.major_version)?;
+    file.write_u32(f.minor_version)?;
+    // the body
+    save_wide_text(file, &f.player_names)?;
+    save_wide_text(file, &f.date)?;
+    file.write_u32(f.l4e4)?;
     Error::check(super::options::save(header.options(), file))?;
-    header.read(|f| file.write_u32(f.num_players))?;
-    let tags = header.tags();
-    file.write_i32(tags.len() as i32)?;
-    for tag in tags {
+    file.write_u32(f.num_players)?;
+    file.write_i32(f.chunk_types.len() as i32)?;
+    for &tag in &f.chunk_types {
         file.write_i32(tag)?;
     }
-    media_io(header, file, true)?;
-    header.read(|f| {
-        file.write_u32(f.checksum)?;
-        save_wide_text(file, f.rows.to_text().as_bytes())
-    })
+    media_io(&header.media, file, true)?;
+    file.write_u32(f.checksum)?;
+    save_wide_text(file, f.rows.to_text().as_bytes())
 }
 
 // ---------------------------------------------------------------------------------------------- the multiplayer state
@@ -576,9 +529,11 @@ pub(super) fn pmh_load(
     if super::net::present() {
         let comms = super::net::global();
         if comms.is_server() {
-            comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
-        } else if let Some(client) = &comms.client {
-            client.set_current_physics_tick(v[2] as u32).ok();
+            if let Some(server) = &comms.server {
+                server.set_current_physics_tick(v[7] as u32).ok();
+            }
+        } else if comms.is_client() {
+            super::session_objs::with_current_client(|t| t.current_physics_tick = v[2] as u32);
         }
     }
     Ok(())
@@ -598,19 +553,22 @@ pub(super) fn pmh_save(
     }
     let mut v: [u32; 8] = [0; 8];
     let comms = super::net::global();
-    v[3] = comms.get(EeNetCommsField::CtsProcessed) as u32;
-    // GetLastTickReceived: the field's `long` (-2 before the connection, -1 none) as an unsigned long
-    v[4] = comms.get(EeNetCommsField::LastTickReceived) as i32 as i32 as u32;
+    v[3] = comms.cts_processed();
+    // the last tick received: -2 before the connection
+    v[4] = comms.next_tick().map_or(-2i32 as u32, |next| next.wrapping_sub(1));
     if let Some(server) = &comms.server {
-        v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
+        // (a freed server: 0; one before its first tick: the original's -1)
+        v[5] = server.last_ct_message_id().map_or(0, |id| id.unwrap_or(u32::MAX));
         v[6] = comms.current_ct() as u32;
-        v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
+        v[7] = server.current_physics_tick().unwrap_or(0);
         // (a freed server: no message numbered yet)
         v[0] = server.message_manager_current_number().unwrap_or(0);
     } else {
         v[1] = comms.current_ct() as u32;
-        // (no live client: the tick a game starts at)
-        v[2] = comms.client.as_ref().and_then(|c| c.current_physics_tick()).unwrap_or(0);
+        // (no client: the tick a game starts at)
+        if comms.is_client() {
+            v[2] = super::session_objs::with_current_client(|t| t.current_physics_tick);
+        }
     }
     let Some(worker) = worker else { return Err(Error::Failed) };
     Error::check(physics::physics_save(worker.worker(), file, sim_world))?;
@@ -799,7 +757,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_base::fs::{FsFile, TextDecoding};
         for (minor, player) in [(254_u32, "\u{c3}\u{a9}"), (255, "é")] {
-            let header = Header::new(sim_world);
+            let mut header = Header::new(sim_world);
             let mut memory = super::super::persistent::MemFile::new(64, 1);
             let text = [3, 0, 0, 0, 0xc3, 0xa9, 0];
             memory.with_state(|file| {
@@ -812,12 +770,11 @@ mod tests {
                 file.set_text_decoding(TextDecoding::Windows1252);
             });
             // Stop before the date to exercise the failed header cleanup.
-            assert_eq!(load_save_header(&header, &mut memory, sim_world), Err(Error::EndOfFile));
-            header.read(|f| {
-                assert_eq!(f.name.bytes(), "é".as_bytes());
-                assert_eq!(f.description.bytes(), "é".as_bytes());
-                assert_eq!(f.player_names.bytes(), player.as_bytes());
-            });
+            assert_eq!(load_save_header(&mut header, &mut memory, sim_world), Err(Error::EndOfFile));
+            let f = &header.fields;
+            assert_eq!(f.name.bytes(), "é".as_bytes());
+            assert_eq!(f.description.bytes(), "é".as_bytes());
+            assert_eq!(f.player_names.bytes(), player.as_bytes());
             assert_eq!(memory.with_state(|s| s.text_decoding()), TextDecoding::Auto);
         }
     }
@@ -825,34 +782,31 @@ mod tests {
     #[test]
     fn new_headers_own_distinct_names_media_and_chunk_lists() {
         let sim_world = &mut ee_sim::World::new();
-        let a = Header::new(sim_world);
+        let mut a = Header::new(sim_world);
         let b = Header::new(sim_world);
-        a.read(|f| {
-            assert_eq!(f.name.bytes(), b"Load game name");
-            assert_eq!(f.num_players, 3);
-            assert_eq!(f.minor_version, 1);
-        });
-        a.edit(|f| f.name.assign_bytes(b"First"));
-        a.media(|media| media[6].assign_str("intro"));
-        a.edit(|f| f.chunk_types.push(77));
-        assert_eq!(a.tags(), [77]);
+        assert_eq!(a.fields.name.bytes(), b"Load game name");
+        assert_eq!(a.fields.num_players, 3);
+        assert_eq!(a.version(), (0, 1));
+        a.fields.name.assign_bytes(b"First");
+        a.media[6].assign_str("intro");
+        a.fields.chunk_types.push(77);
+        assert_eq!(a.fields.chunk_types, [77]);
         drop(a);
-        assert_eq!(b.read(|f| f.name.bytes().to_vec()), b"Load game name");
-        assert_eq!(b.media(|media| media[6].length()), 0);
-        assert!(b.tags().is_empty());
+        assert_eq!(b.fields.name.bytes(), b"Load game name");
+        assert_eq!(b.media[6].length(), 0);
+        assert!(b.fields.chunk_types.is_empty());
     }
 
     /// The texts as a save holds them: the byte count with the terminator, the bytes as they are, a NUL.
     #[test]
     fn the_header_starts_with_its_texts_and_version() {
-        let header = Header::new(&ee_sim::World::new());
-        header.edit(|f| {
-            f.name.assign_bytes(b"Ch\xe9teau\0rest");
-            f.description.assign_bytes(b"");
-            (f.major_version, f.minor_version, f.l4e4) = (0, 293, 9);
-            f.player_names.assign_bytes("Zo\u{eb} Al".as_bytes());
-            f.date.assign_bytes(b"Sun\n");
-        });
+        let mut header = Header::new(&ee_sim::World::new());
+        let f = &mut header.fields;
+        f.name.assign_bytes(b"Ch\xe9teau\0rest");
+        f.description.assign_bytes(b"");
+        (f.major_version, f.minor_version, f.l4e4) = (0, 293, 9);
+        f.player_names.assign_bytes("Zo\u{eb} Al".as_bytes());
+        f.date.assign_bytes(b"Sun\n");
         let mut memory = super::super::persistent::MemFile::new(64, 1);
         assert_eq!(save_header(&header, memory.file()), Ok(()));
         let want = [
@@ -865,50 +819,6 @@ mod tests {
         ]
         .concat();
         memory.with_state(|file| assert_eq!(file.contents()[..want.len()], want));
-    }
-
-    #[test]
-    fn moving_the_header_preserves_the_options_record() {
-        let world = ee_sim::World::new();
-        let header = Header::new(&world);
-        let options = header.options();
-        let moved = Box::new(header);
-        assert_eq!(moved.options(), options);
-        assert_ne!(moved.options(), Header::new(&world).options());
-    }
-
-    #[test]
-    fn a_header_is_borrowed_through_its_lock_from_two_threads() {
-        let sim_world = &mut ee_sim::World::new();
-        let header = Header::new(sim_world);
-        let h = &header;
-        // Each edit is the only reference while it runs: another thread waits for it.
-        std::thread::scope(|scope| {
-            for t in 0..2 {
-                scope.spawn(move || {
-                    for i in 0..200 {
-                        h.edit(|f| {
-                            let before = f.chunk_types.len();
-                            f.chunk_types.push(t * 1000 + i);
-                            f.checksum = f.checksum.wrapping_add(1);
-                            assert_eq!(f.chunk_types.len(), before + 1);
-                        });
-                    }
-                });
-            }
-        });
-        h.read(|f| {
-            assert_eq!(f.chunk_types.len(), 400);
-            assert_eq!(f.checksum, 400);
-        });
-        // The options are outside the part's lock: reachable while it is held, and not inside it.
-        let options = h.options();
-        h.read(|_| assert_ne!(options, 0));
-        assert!(!h.part.is_poisoned());
-        // A copy outlives the borrow; nothing hands out a reference past the closure.
-        let tags = h.tags();
-        h.edit(|f| f.chunk_types.clear());
-        assert_eq!(tags.len(), 400);
     }
 
     #[test]

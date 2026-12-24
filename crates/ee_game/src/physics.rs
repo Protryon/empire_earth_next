@@ -36,7 +36,6 @@ use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use crate::gamecpp as gc;
 use crate::lle::nemsg::{self, NetMessage};
 use crate::sim_world::WorldScope;
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::view::{Header, WorldView};
 
 /// The saves asked for, run between ticks. A worker takes them from when it is ready until it is retired.
@@ -315,8 +314,6 @@ fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> NetMess
     crate::gamecpp::mrecord::new_record(kind as u8, &values)
 }
 
-use crate::gamecpp::records::world_handle;
-
 // ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs)
 
 /// The physics thread holds the world for each entry. Only the published
@@ -360,7 +357,7 @@ fn client_has_left() -> bool {
 fn send_auto_save(name: &[u8]) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let net = gc::net::global();
-    let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
+    let cts = net.cts_processed() as i64;
     let values = [
         V::integer(0),
         V::integer(1),
@@ -407,34 +404,24 @@ const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
 
 /// A string of the resource file as a chat log line.
 fn chat(id: i64) {
-    let text = gc::str_new();
-    gc::wstr::resource(text, id as i32 as i64);
-    gc::wstr::add_chat(text);
-    gc::str_free(text);
+    gc::wstr::add_chat_text(&gc::wstr::text(id as i32));
 }
 
 /// The campaign texts as bytes: the campaign progress's user (`gCampaignUser`, "default"), the game's campaign (1) or
 /// scenario (2) name.
 fn campaign_text(which: i64, sim_world: &ee_sim::World) -> Vec<u8> {
-    let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::world_handle(&sim_world.shared));
     match which {
         0 => b"default".to_vec(),
-        1 => crate::gamecpp::wstr::bytes(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME),
-        _ => crate::gamecpp::wstr::bytes(options + crate::gamecpp::global_objects::OPT_SCENARIO_NAME),
+        1 => sim_world.game_options.campaign_name.bytes_vec(),
+        _ => sim_world.game_options.scenario_name.bytes_vec(),
     }
-}
-
-/// `gWorld.game_options.campaign_name.GetLength()`
-fn campaign_name_length(world: usize) -> i64 {
-    let options = crate::gamecpp::records::world_options_ptr(world);
-    crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME)
 }
 
 /// EndGame's won campaign scenario: the user's progress loaded, the scenario saved as completed.
 fn campaign_win(sim_world: &mut ee_sim::World) {
     let (user, campaign, scenario) =
         (campaign_text(0, sim_world), campaign_text(1, sim_world), campaign_text(2, sim_world));
-    let checksum = crate::gamecpp::records::world_options(world_handle(&sim_world.shared)).campaign_checksum;
+    let checksum = sim_world.game_options.fields.campaign_checksum;
     let mut progress = crate::campaign::EeCampaignProgress::default();
     if progress.load(&user, &campaign, checksum, true, sim_world) == 0 {
         progress.save_completed_scenario(&user, &campaign, &scenario, checksum, sim_world);
@@ -636,10 +623,7 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
 }
 
 fn show_local_result(frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
-    if campaign_name_length(world_handle(&sim_world.shared)) > 0
-        && crate::gamecpp::records::world_options(world_handle(&sim_world.shared)).campaign_checksum > 0
-        && frame.current_result(sim_world) == 1
-    {
+    if sim_world.game_options.is_campaign() && frame.current_result(sim_world) == 1 {
         campaign_win(sim_world);
     }
     if frame.current_result(sim_world) != 0 {
@@ -1012,7 +996,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
             saved = p.saved(sim_world);
         }
         if saved.ticks_to_process != 0
-            || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
+            || gc::net::global().is_paused()
             || saved.game_over
             || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world).is_none()
         {
@@ -1178,14 +1162,15 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
         sim_world.end_mods_tick(over);
     });
     if game_started {
-        let (options, has_points) = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        let (chosen_civilization, has_points) = frame.owner.inspect(std::panic::Location::caller(), |world| {
             let view = frame.view(world);
             let points = |pl: ee_sim::world::PlayerView<'_>| pl.player().civilization.available_points > 0;
-            (*view.game_options().get(), view.in_arena(world).current_player().is_some_and(points))
+            (
+                world.game_options.is_campaign() || world.game_options.fields.is_scenario_game,
+                view.in_arena(world).current_player().is_some_and(points),
+            )
         });
-        if (campaign_name_length(world_handle(&p.shared)) > 0 && options.campaign_checksum > 0)
-            || options.is_scenario_game
-        {
+        if chosen_civilization {
             if has_points {
                 frame
                     .owner
@@ -1259,8 +1244,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             let dump = ne_get(&message, 3, 1) != 0;
             let checksum = out_of_synch_checksum(p, dump, 1, frame, sim_world);
             if !dump {
-                let tick =
-                    i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+                let tick = i64::from(crate::gamecpp::net::global().cts_processed());
                 let slot = frame.current_slot(sim_world);
                 if gc::net::global().is_client() {
                     // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
@@ -1270,9 +1254,9 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                     );
                     nemsg::set_originating_slot(&mut response, slot);
                     gc::net::global().local_input(response, None).ok();
-                } else if let Some(s) = gc::net::global().server {
+                } else if let (Some(s), Some(slot)) = (gc::net::global().server, slot) {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
-                    s.log_checksum_response(tick as u32, checksum as u32, NetSlot::to_wire(slot)).ok();
+                    s.log_checksum_response(tick as u32, checksum as u32, slot).ok();
                 }
             }
         }
@@ -1283,7 +1267,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             world.admit_live_batch(ticks)
         };
         let net = gc::net::global();
-        net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
+        net.set_average_physics_update(advance.average_update_ms);
         let divisor = ne_get(&message, 4, 1) as u8;
         set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor), sim_world);
         let inputs = ne_get(&message, 0, 4) as u32;

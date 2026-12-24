@@ -84,14 +84,13 @@ pub fn fill(m: &mut EETestComms, fields: Option<[u32; 4]>) {
 pub extern "C" fn EETestCommsRefresh() {
     #[cfg(not(test))]
     {
-        use ee_net::net::ffi_comms::EeNetCommsField as F;
         if crate::ui_runtime::ui_objects::manager().is_none() {
             return;
         }
         let net = crate::gamecpp::net::global();
-        let fields = net.comms.is_some().then(|| {
-            let get = |f| net.get(f);
-            [get(F::LastTickReceived), get(F::CtsProcessed), get(F::IsGamePaused), get(F::IsMultiplayerSession)]
+        let fields = net.comms.as_ref().map(|c| {
+            let last_tick = c.next_tick().map_or(-2i32 as u32, |next| next.wrapping_sub(1));
+            [last_tick, c.cts_processed(), c.is_paused().into(), c.is_multiplayer().into()]
         });
         gEETestComms.store(fields);
     }

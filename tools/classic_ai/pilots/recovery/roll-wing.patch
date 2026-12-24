@@ -1,0 +1,93 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -454,7 +454,7 @@
+     return dx, dy
+ end
+
+-local function forward_tower(view, memory, class, g, tx, ty, old_x, old_y)
++local function forward_tower(view, memory, class, g, tx, ty, old_x, old_y, partner)
+     if view.era < ERA.copper or memory.t.deathmatch or memory.t.island or memory.t.planets
+         or class ~= T.tower_class(view.era) or d2(g.x, g.y, tx, ty) > 30*30 then return end
+     local dx, dy = wall_normal(g, tx, ty)
+@@ -473,10 +473,12 @@
+         for _, offset in ipairs(diag and {1, -1, 2, -2} or {2, -2, 3, -3}) do
+             local x, y = g.x + f*dx - offset*dy, g.y + f*dy + offset*dx
+             if x >= 0 and y >= 0 and d2(x, y, g.x, g.y) <= range * range
++                and (not partner or d2(x, y, partner.x, partner.y) <= range * range)
+                 and not M.tower_near(view, x, y, 9)
+                 and #ai.seen{enemy = true, armed = true, near = {x, y, 7}, limit = 1} == 0
+                 and #ai.memory{buildings = true, armed = true, near = {x, y, 10}, limit = 1} == 0
+                 and ai.reach(tx, ty, x, y) and ai.find_site(class, x, y, {max = 0, margin = true}) then
++                if partner then return x, y end
+                 print(string.format("classic_lua fort.face gate=%d,%d home=%d,%d normal=%d,%d old=%d,%d site=%d,%d",
+                     g.x, g.y, tx, ty, dx, dy, old_x, old_y, x, y))
+                 return x, y
+@@ -1208,6 +1210,60 @@
+     end
+ end
+
++-- One fresh tower can cover a battered gate tower during the
++-- lull after a raid. Don't pull another crew across the map.
++local function second_tower(view, memory, bm)
++    if view.era < ERA.bronze or memory.t.deathmatch or memory.t.island or memory.t.planets
++        or not memory.walls or memory.walls.gate_x == 0 or view.time < (bm.second_time or 0) then return end
++    bm.second_time = view.time + 15000
++    local tx, ty = R.town(view)
++    if not tx then return end
++    local class = T.tower_class(view.era)
++    local posts = ai.units{type = class, near = {tx, ty, 35}}
++    local pending = bm.second
++    if pending and view.time > pending.until_t then pending = nil; bm.second = nil end
++    for _, id in ipairs(posts) do
++        local u = R.unit(id)
++        if u and u.built and u.hp_max and u.hp*5 < u.hp_max*4 then
++            for _, b in ipairs(ai.units{category = "building", built = true, near = {u.x, u.y, 6}}) do
++                local gate = R.unit(b)
++                if gate and gate.type:find("^b_gate_") then
++                    pending = {post = id, gate = b, hp = u.hp, maximum = u.hp_max, at = view.time,
++                               until_t = view.time + 180000}
++                    bm.second = pending
++                    break
++                end
++            end
++        end
++    end
++    if not pending then return end
++    local p, g = R.unit(pending.post), R.unit(pending.gate)
++    if not p or not p.built or p.player ~= memory.me or p.type ~= class or not g or g.player ~= memory.me
++        or not g.built or not g.type:find("^b_gate_") then bm.second = nil; return end
++    for _, id in ipairs(posts) do
++        local t = R.unit(id)
++        if id ~= p.id and t and (d2(t.x, t.y, p.x, p.y) <= 36 or d2(t.x, t.y, g.x, g.y) <= 36) then return end
++    end
++    local t = U().class_tech(view, class)
++    local cost = U().cost(class)
++    if not t or not t.producible or ai.stock().stone < 2*(cost.stone or 0)
++        or not U().can_afford(view, memory, cost, 1, class) then return end
++    local x, y = forward_tower(view, memory, class, g, tx, ty, -1, -1, p)
++    if not x then return end
++    local w = M.find_builder(memory, x, y, class)
++    if not w or d2(x, y, w.x, w.y) > 12*12 then return end
++    local now = ai.unit(w.id)
++    if not now or now.inside or (now.action ~= "idle" and now.action ~= "gather") then return end
++    local code = ai.build({w.id}, class, x, y)
++    if code ~= "ok" then return end
++    used(w.id)
++    bm.second_time, bm.second = view.time + 600000, nil
++    print(string.format("classic_lua fort.wing post=%d at=%d,%d gate=%d,%d hp=%d/%d when=%d worker=%d from=%d,%d site=%d,%d",
++        p.id, p.x, p.y, g.x, g.y, pending.hp, pending.maximum, pending.at, w.id, w.x, w.y, x, y))
++    print(string.format("classic_lua fort.start class=%s at=%d,%d builder=%d guard=0 town=%d,%d",
++        class, x, y, w.id, view.town_x, view.town_y))
++end
++
+ function M.update(view, memory)
+     local bm = M.state(memory)
+     if view.time <= bm.next_update then
+@@ -1266,6 +1322,7 @@
+             end
+         end
+     end
++    if not started then second_tower(view, memory, bm) end
+     if view.time > bm.next_builder_check then
+         if bm.next_builder_check > 0 then
+             assign_builders(view, memory)

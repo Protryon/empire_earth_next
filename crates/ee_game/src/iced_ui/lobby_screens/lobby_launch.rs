@@ -158,7 +158,7 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 }
 
 /// Once a pump (the UI thread): the next step of the launch.
-pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
+pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
     let next = match LAUNCH.with(|launch| launch.phase.take()) {
         Phase::Opening { making, opened } => match opened.try_recv() {
             Ok(Ok(relay)) => match ee_net::net::protocol::current() {

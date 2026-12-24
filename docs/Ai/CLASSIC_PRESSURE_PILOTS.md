@@ -6,6 +6,10 @@ gap before replacements. This test asks whether a single allowance
 for replacements can keep up with losses. **It bought time in some
 positions. It did not keep a force in the field consistently.**
 
+The [follow-up](CLASSIC_REARM.md) varies the size and timing of
+the budget, then checks the field army before either AI pays for
+the next age.
+
 ## Within the same game
 
 Start from Prehistoric with Classic on both sides. Use the

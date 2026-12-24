@@ -48,16 +48,6 @@ use EeCampaignCpp as O;
 /// The error text an operation leaves for its caller. None keeps the text the caller shows already.
 pub type ErrorText = Option<Vec<u8>>;
 
-/// Run a campaign operation, then put the error text it left in the wide string `out`.
-pub(crate) fn with_error(out: usize, run: impl FnOnce(&mut ErrorText) -> bool) -> bool {
-    let mut error = None;
-    let result = run(&mut error);
-    if let Some(text) = error {
-        crate::gamecpp::wstr::assign(out, &text);
-    }
-    result
-}
-
 #[cfg(test)]
 fn h_impl(op: O<'_>, _: &mut Vec<u8>, _sim_world: &mut ee_sim::World) -> i64 {
     panic!("campaign host unavailable in tests ({op:?})")
@@ -909,11 +899,12 @@ fn list_scenario_media(
     let mut result = false;
     let mut media_failed = false;
     if let Some(mut spec) = find_data(file) {
-        let header = crate::gamecpp::persist_parts::Header::new(sim_world);
-        let loaded = crate::gamecpp::persist_parts::load_header_file(&header, GameFile::of_temp(&mut spec), sim_world);
+        let mut header = crate::gamecpp::persist_parts::Header::new(sim_world);
+        let loaded =
+            crate::gamecpp::persist_parts::load_header_file(&mut header, GameFile::of_temp(&mut spec), sim_world);
         if loaded.is_ok() {
             // Copy just the sound and map names, releasing the header before looking up files.
-            let names = header.media(|src| [src[4].bytes().to_vec(), src[6].bytes().to_vec()]);
+            let names = [4, 6].map(|k: usize| header.media[k].bytes().to_vec());
             let prefix = prefixed.then(|| text(O::ScenarioPrefix, sim_world));
             match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
                 Ok(media) => {

@@ -419,7 +419,7 @@ pub trait MsgHost {
     fn unit_command(&mut self, unit: Option<UnitHandle>, command: UnitCommand);
     fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut crate::World);
     fn world_command(&mut self, command: WorldCommand, sim_world: &mut crate::World);
-    fn option(&mut self, option: LobbyOption, value: i64);
+    fn option(&mut self, option: LobbyOption, value: i64, world: &mut crate::World);
     #[cfg(test)]
     fn order(&mut self, player: Option<PlayerHandle>, group: Option<GroupId>, order: Order) -> OrderResult;
 }
@@ -1630,7 +1630,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::GAME_OPTIONS => {
             let (k, v) = (b.m.i32(1) as i64, b.m.u32(2) as i64);
             if let Some(option) = LobbyOption::from_number(k) {
-                b.h.option(option, if option.is_flag() { (v > 0) as i64 } else { v });
+                b.h.option(option, if option.is_flag() { (v > 0) as i64 } else { v }, sim_world);
             }
             b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
@@ -1662,10 +1662,10 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                     _ if option.is_flag() => b.m.bool(member) as i64,
                     _ => b.m.i32(member) as i64,
                 };
-                b.h.option(option, v);
+                b.h.option(option, v, sim_world);
             }
             // port: Lock Difficulty (member 20: after the original's)
-            b.h.option(LobbyOption::LockDifficulty, b.m.bool(20) as i64);
+            b.h.option(LobbyOption::LockDifficulty, b.m.bool(20) as i64, sim_world);
             b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
         t::PLAYER_INFORMATION => {
@@ -2261,7 +2261,7 @@ mod tests {
         fn world_command(&mut self, command: WorldCommand, _sim_world: &mut crate::World) {
             self.world.push(command);
         }
-        fn option(&mut self, option: LobbyOption, value: i64) {
+        fn option(&mut self, option: LobbyOption, value: i64, _: &mut crate::World) {
             self.options.push((option, value));
         }
         fn order(&mut self, player: Option<PlayerHandle>, group: Option<GroupId>, order: Order) -> OrderResult {

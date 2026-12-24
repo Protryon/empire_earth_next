@@ -186,7 +186,7 @@ impl MenuHost for Driver {
             MenuEffect::LastOptions => self.line("lastoptions".into()),
         }
     }
-    fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &mut ee_sim::World) {
         assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
         self.lobby_mp = false;
     }

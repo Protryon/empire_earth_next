@@ -46,6 +46,7 @@ R.unit = function(id) assert(id == site.id) return unit end
 R.memo = function(_, calculate) return calculate() end
 ai = {
     time = function() return view.time end,
+    players = function() return {{id = 1, enemy = true, alive = true}, {id = 3, me = true, alive = true}} end,
     unit = function(id) return id == worker and builder or {action = "gather"} end,
     keys = function(t)
         local keys = {}
@@ -114,7 +115,7 @@ end
 local function group(id, n)
     local units = {}
     for i = 1, n do units[i] = i end
-    local g = {id = id, role = "army", phase = "task", mission = 1,
+    local g = {id = id, role = "army", phase = "task", mission = 1, enemy = 1,
                x = 39, y = 93, state = "arrived", units = units}
     memory.army.groups[id] = g
     return g
