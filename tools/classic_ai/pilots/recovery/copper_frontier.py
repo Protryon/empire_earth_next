@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from pathlib import Path
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -105,6 +106,23 @@ def decisions(lines, seat, arm, names):
         yield dict(ms=ms, label=label) | d
 
 
+def package_changes(original, trial, seat, first):
+    """A canceled aid package with no troops changes the army report but can leave every order intact."""
+    notice = f" p{seat} next next.print classic_lua aid.empty "
+    report = re.compile(rf"(EE-AI (\d+) p{seat} next next\.print classic_lua army "
+                        r"groups=\d+ units=0 slots=\d+ packages=)(\d+)( .*)")
+    count = 0
+    for a, b in zip(original, (row for row in trial if notice not in row), strict=True):
+        if a == b:
+            continue
+        left, right = report.fullmatch(a.rstrip("\n")), report.fullmatch(b.rstrip("\n"))
+        if (not left or not right or int(left[2]) < first or left[1] != right[1]
+                or left[4] != right[4] or int(right[3]) >= int(left[3])):
+            raise ValueError(f"unexpected event change: {a!r} to {b!r}")
+        count += 1
+    return count
+
+
 def score(root, seeds, arm, offsets, seconds=9000, seat=None):
     costs = confirm.battles.exchange.prices()
     ships = confirm.battles.classes(confirm.battles.exchange.TREE.with_name("dbobjects.csv"))
@@ -133,7 +151,13 @@ def score(root, seeds, arm, offsets, seconds=9000, seat=None):
                             first is not None and (not g.roll_ms or first < g.roll_ms)):
                         raise ValueError("guard trial changed the opening")
                 delta = audit.compare(g, a, earliest=before) if g is b else {}
-                if g is b and delta["order_ms"] is None:
+                if g is b and delta["order_ms"] is None and events and arm in ("postcare", "postgoal"):
+                    if (g.path/"ticks").read_bytes() != (a.path/"ticks").read_bytes():
+                        raise ValueError("ticks changed without an order")
+                    delta["empty_reports"] = package_changes(audit.extension_rows.events(a.path),
+                                                             audit.extension_rows.events(g.path),
+                                                             g.seat, first)
+                elif g is b and delta["order_ms"] is None:
                     audit.check_replay(g, a.path, observation=MESSAGES[arm])
                 if g is b and delta["order_ms"] is not None and not events:
                     raise ValueError("changed without a decision")

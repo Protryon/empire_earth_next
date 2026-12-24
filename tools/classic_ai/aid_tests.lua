@@ -1,0 +1,168 @@
+-- Run with stock Classic, or pass a prepared classic_lua directory.
+package.path = "data/ai/?.lua;" .. package.path
+local Army = dofile((arg[1] or "data/ai/classic_lua") .. "/army.lua")
+local R = require("classic_lua.resource")
+local ERA = require("lib.era")
+
+-- The public manager normally runs every army task. Exercise its private
+-- dispatch paths with a real town cluster and a single known threat.
+local functions = {}
+local function visit(fn)
+    if functions[fn] then return end
+    functions[fn] = true
+    for i = 1, math.huge do
+        local key, value = debug.getupvalue(fn, i)
+        if not key then break end
+        if type(value) == "function" then
+            functions[key] = value
+            visit(value)
+        end
+    end
+end
+for _, fn in pairs(Army) do
+    if type(fn) == "function" then visit(fn) end
+end
+local function stub(fn, name, impl)
+    for i = 1, math.huge do
+        local key = debug.getupvalue(fn, i)
+        assert(key, "missing " .. name)
+        if key == name then
+            debug.setupvalue(fn, i, impl)
+            return
+        end
+    end
+end
+
+local site = {id = 50348276, cx = 104, cy = 93, value = 1}
+local unit = {built = false}
+local worker, other = 103, 105
+local crew = {}
+local builder = {action = "build", target = site.id}
+local view = {time = 600000, town_x = 39, town_y = 93, era = ERA.copper}
+local memory = {t = {behavior = {aid_threat_threshold_k = 1}}, army = {packages = {}, groups = {}}}
+local wanted = assert(functions.defense_site)
+local dispatch = assert(functions.assign_subgroups)
+R.unit = function(id) assert(id == site.id) return unit end
+R.memo = function(_, calculate) return calculate() end
+ai = {
+    time = function() return view.time end,
+    unit = function(id) return id == worker and builder or {action = "gather"} end,
+    keys = function(t)
+        local keys = {}
+        for k in pairs(t) do keys[#keys + 1] = k end
+        table.sort(keys)
+        return keys
+    end,
+    units = function(filter)
+        if filter.category == "building" then return {site.id} end
+        assert(filter.category == "citizen" and table.concat(filter.near, ",") == "104,93,12")
+        return crew
+    end,
+    get = function(ids)
+        if ids[1] ~= site.id then return {crosses_forest = {false}} end
+        assert(#ids == 1 and ids[1] == site.id)
+        return {x = {104}, y = {93}, type = {"b_barracks"}}
+    end
+}
+
+-- Retain every other town, including an allied project and one on
+-- the boundary of home coverage.
+assert(wanted(view, memory, nil) == nil)
+local function keeps(t) assert(wanted(view, memory, t) == t) end
+site.ally = 2
+keeps(site)
+site.ally, site.value = nil, 2
+keeps(site)
+site.value, view.era = 1, ERA.stone
+keeps(site)
+view.era, memory.t.deathmatch = ERA.copper, true
+keeps(site)
+memory.t.deathmatch, view.town_x = false, -1
+keeps(site)
+view.town_x = 80
+keeps(site)
+view.town_x = 39
+unit.built = true
+keeps(site)
+unit.built = false
+assert(not wanted(view, memory, site))
+crew = {worker}
+keeps(site)
+-- A worker heading home remains outside the crew for the entire
+-- move, even once a short militia cooldown has expired.
+builder = {action = "move", tx = 39, ty = 93}
+assert(not wanted(view, memory, site))
+view.time = view.time + 13338
+assert(not wanted(view, memory, site))
+crew = {worker, other}
+keeps(site)
+crew = {worker}
+for _, order in ipairs({
+    {action = "move", tx = 92, ty = 93},
+    {action = "move", tx = -1, ty = -1},
+    {action = "move"},
+    {action = "idle"},
+    {action = "repair", tx = 44, ty = 55},
+    {action = "attack"}
+}) do
+    builder = order
+    keeps(site)
+end
+
+-- Group 51 is available to be retasked. Group 63 would be created on
+-- demand. Neither should be sent to a withdrawing builder.
+local function group(id, n)
+    local units = {}
+    for i = 1, n do units[i] = i end
+    local g = {id = id, role = "army", phase = "task", mission = 1,
+               x = 39, y = 93, state = "arrived", units = units}
+    memory.army.groups[id] = g
+    return g
+end
+local pk = {town = site.id, groups = {}, player = 1, threat = 9, next_update = 0}
+memory.army.packages[site.id] = pk
+local old = group(51, 27)
+local calls = 0
+stub(functions.send_best, "worst_threats", function() return 0, {} end)
+stub(functions.counter_attack, "unit_allowance", function() return 21 end)
+stub(functions.counter_attack, "create_group", function(_, _, kind, mission, foe, why)
+    calls = calls + 1
+    assert(kind == 1 and mission == 3 and foe == pk.player and why == "counter")
+    local g = group(63, 21)
+    g.mission = mission
+    return g
+end)
+builder = {action = "move", tx = 39, ty = 93}
+assert(not dispatch(view, memory, pk, false))
+assert(not dispatch(view, memory, pk, true))
+assert(calls == 0 and old.x == 39 and #pk.groups == 0)
+
+-- With an active crew both routes work. Once the crew flees, a due
+-- package releases its members without issuing new orders in combat.
+crew = {worker, other}
+assert(dispatch(view, memory, pk, false))
+assert(old.x == site.cx and old.mission == 3 and old.pkg == site.id)
+assert(dispatch(view, memory, pk, true))
+local fresh = memory.army.groups[63]
+assert(calls == 1 and fresh.task_town == site.id and #pk.groups == 2)
+
+-- A fresh group may wait for its recruits before getting a destination.
+-- Check both its original task and the normal town patrol fallback.
+memory.t.behavior.guard_town_percentage_k = 1000
+require("classic_lua.tune").random_k = function() return 0 end
+ai.random = function(a, b) assert(a == b) return a end
+ai.tile = function() return {} end
+stub(functions.defence_task, "continent_point", function() return nil end)
+functions.assign_task(view, memory, fresh)
+assert(fresh.x == site.cx and fresh.y == site.cy)
+crew = {worker}
+functions.assign_task(view, memory, fresh)
+assert(fresh.x == view.town_x and fresh.y == view.town_y)
+local patrol = group(66, 3)
+assert(not functions.defence_task(view, memory, patrol))
+assert(patrol.mission == 1 and #pk.groups == 2)
+
+functions.update_packages(view, memory)
+assert(not memory.army.packages[site.id] and old.pkg == nil and fresh.pkg == nil)
+assert(old.mission == 1 and fresh.mission == 1 and old.x == site.cx)
+print("Frontier defense checks passed")
