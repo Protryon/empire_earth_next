@@ -33,7 +33,9 @@ impl StormRecord {
     pub(super) fn read(&mut self, file: &mut impl FileIo, path_limit: usize) -> Result<()> {
         let state = &mut self.state;
         let count = file.read_u32()?;
-        if count as usize > path_limit {
+        // (a tile is two numbers)
+        let left = file.bytes_left().map_or(path_limit, |left| path_limit.min(left / 8));
+        if count as usize > left {
             return Err(Error::Failed);
         }
         state.path.resize(count as usize, [0, 0]);
@@ -92,6 +94,10 @@ impl StormRecord {
 /// registers even a partially read storm before continuing with its fields.
 pub fn load_storms(file: &mut impl FileIo) -> Result<impl Iterator<Item = StormRecord> + '_> {
     let count = file.read_u32()?;
+    // (a storm has at least the count of its path)
+    if file.bytes_left().is_some_and(|left| count as usize > left / 4) {
+        return Err(Error::EndOfFile);
+    }
     Ok((0..count).map(move |_| {
         let state = StormState { fields: new_fields(None), ..Default::default() };
         let mut record = StormRecord { state, effect: 0 };

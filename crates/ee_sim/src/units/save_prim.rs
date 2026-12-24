@@ -123,7 +123,7 @@ impl SaveIo for NativeFields<'_> {
 impl SaveIo for GameFile {
     /// A live game loads from memory.
     fn remaining_bytes(&self) -> Option<usize> {
-        Some(self.as_memory()?.state().remaining())
+        ee_base::fs::FsFile::bytes_left(self)
     }
 
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
