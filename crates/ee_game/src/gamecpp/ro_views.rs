@@ -149,6 +149,8 @@ fn gs_effects(g: &mut System) {
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
+    shadows.reserve(frame.object_maps[Layer::Shadow as usize].len());
+    units.reserve(frame.unit_maps[Layer::Shadow as usize].len());
     for pair in frame.object_maps[Layer::Shadow as usize].iter() {
         let Some(s) = frame.object(pair.slot) else { continue };
         shadows.push(EeGfxShadow {
