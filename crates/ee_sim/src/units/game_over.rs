@@ -187,7 +187,8 @@ pub struct OfflineVictory {
 }
 
 impl World {
-    pub(crate) fn bind_offline_round(&mut self, victory: Option<OfflineVictory>) {
+    /// The scenario whose cinematic the rounds to come play, if any.
+    pub fn bind_offline_round(&mut self, victory: Option<OfflineVictory>) {
         self.standalone_cinematic = victory.filter(|v| v.cinematic).map(|v| v.manager);
     }
 }

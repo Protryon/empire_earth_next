@@ -2,7 +2,7 @@
 //! with two players' units, then played for some rounds.
 
 use super::orders::{small_world, unit_id, CLASSES};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerId, ScenarioElementId};
 use ee_sim::save_versions::LoadSource;
 use ee_sim::scenario::kinds::{
     Comparison, ComputerAction, ConditionKind, EffectAction, GameAction, Join, MediaKind, ObjectAction, PlayerAction,
@@ -10,6 +10,7 @@ use ee_sim::scenario::kinds::{
 };
 use ee_sim::scenario::lists::ScenarioElementKind::{self, Areas, Conditions, Effects, Objects, Triggers};
 use ee_sim::scenario::round::OfflineRound;
+use ee_sim::scenario::store::{ScenarioElement, ScenarioStore};
 use ee_sim::scenario::stream::{manager_load_bytes, manager_save_bytes, new_offline_manager};
 use ee_sim::scenario::trigger_members::TriggerList;
 use ee_sim::units::game_over::OfflineVictory;
@@ -53,6 +54,10 @@ fn actions() -> Vec<EffectAction> {
     all
 }
 
+fn element(store: &mut ScenarioStore, id: ScenarioElementId) -> &mut ScenarioElement {
+    store.element_mut(id).expect("a new element")
+}
+
 /// One trigger with this condition and this effect, both about the units of player 1 and the area around them.
 fn scenario(condition: ConditionKind, action: EffectAction) -> Vec<u8> {
     let mut world = World::new();
@@ -68,18 +73,17 @@ fn scenario(condition: ConditionKind, action: EffectAction) -> Vec<u8> {
     let [in_area, of_object, if_test, then_effect, of_trigger] =
         [Areas, Objects, Conditions, Effects, Triggers].map(index);
 
-    let mut element = |id| store.element_mut(id).expect("a new element");
-    let place = &mut element(area).as_area_mut().expect("an area").fields;
+    let place = &mut element(store, area).as_area_mut().expect("an area").fields;
     let mut saved = place.save_record();
     (saved.left, saved.top, saved.right, saved.bottom, saved.has_rectangle) = (4., 4., 24., 24., true);
     place.store_save_record(&saved);
-    let units = element(object).as_object_mut().expect("an object");
+    let units = element(store, object).as_object_mut().expect("an object");
     (units.fields.owner, units.fields.max_count, units.fields.is_select_on_map) = (1, 9, true);
     units.units.items = (1..=CLASSES.len() as u32).map(|n| unit_id(PlayerId::new(1).expect("a seat"), n)).collect();
-    let fields = &mut element(test).as_condition_mut().expect("a condition").fields;
+    let fields = &mut element(store, test).as_condition_mut().expect("a condition").fields;
     (fields.kind, fields.operator) = (condition.code(), Comparison::GreaterOrEqual.code());
     (fields.object_index, fields.trigger, fields.player, fields.other_player) = (of_object, of_trigger, 1, 2);
-    let fields = &mut element(effect).as_effect_mut().expect("an effect").fields;
+    let fields = &mut element(store, effect).as_effect_mut().expect("an effect").fields;
     fields.set_action(action);
     (fields.object, fields.target_object, fields.task_object, fields.place_object) = (of_object, 1, 1, 1);
     (fields.target_area, fields.task_area, fields.place_area, fields.location_area) =
@@ -88,8 +92,8 @@ fn scenario(condition: ConditionKind, action: EffectAction) -> Vec<u8> {
     (fields.uses_place_area, fields.uses_target_area, fields.uses_location_area) = (true, true, true);
     (fields.technology, fields.float_value, fields.int_value1, fields.int_value2) = (117, 1., 1, 2);
     (fields.attribute_unit_type, fields.attribute_unit, fields.attribute_amount) = (CLASSES[0].0.into(), 1, 5);
-    element(effect).id_list_mut().expect("an effect's objects").items = vec![of_object];
-    let fields = &mut element(trigger).as_trigger_mut().expect("a trigger").fields;
+    element(store, effect).id_list_mut().expect("an effect's objects").items = vec![of_object];
+    let fields = &mut element(store, trigger).as_trigger_mut().expect("a trigger").fields;
     (fields.is_on, fields.is_looping) = (true, true);
     let mut entries = store.trigger_entries(trigger);
     entries.set_condition(0, false, 0);
