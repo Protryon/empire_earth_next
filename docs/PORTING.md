@@ -156,6 +156,14 @@ error[E0560]: struct `LoadedGraphic` has no field named `mModel`
   targets it does not see the names in code for other systems and takes away some that are still needed.
   It says `0 names` when the crate's own fields are all renamed; it still repairs the uses.
 
+### The functions' new names
+
+Functions such as `ee_units_map_load` lose the `ee_` and the old crate's word: `map_load`. The names are in
+`tools/port/ee_functions.txt`, and each crate's commit is listed in `snake_fields.txt` like the fields', so `follow` takes
+a branch over both. After an ordinary merge run `snake_fields.py functions CRATE`, with the two targets as above, for each
+crate whose functions the merge renamed. It stops when a file of the branch has something else with the new name:
+rename that by hand.
+
 ### Rules
 
 - **Don't merge a rename by hand with `-s ours`.** It drops whatever else is in the merged commit, without a word.
