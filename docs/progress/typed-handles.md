@@ -829,6 +829,28 @@ A team is a list of `PlayerId` (`app/teams.rs`), and so is a player in everythin
 | A saved team with a member past the 17 seats | The number stayed in the team for the whole game | Left out of the team |
 | `ai.diplomacy` for a player past the 17 seats | An order that found no player, and `bad_argument` | `bad_argument`, no order |
 
+### The players of civilizations, towns and patrols
+
+- `Roster::Slot` and `order_player` take a `PlayerId`. So do the effects of a bought civilization upgrade (`CivHost`, `PreparedUpgrade`, the replay after a load), the towns that a load keeps for each player (`PendingTowns`), a carrier's own fighters, and who a new point of a patrol route belongs to.
+- "No player there" was read as player 0 in patrols and carriers. It is `PlayerId::GAIA` by name now, with the same result.
+- The creation of a unit (`create_unit` and the functions under it) still takes a number.
+
+| Integers for a player, files of the change | Before | After |
+|---|---:|---:|
+| `app/teams.rs`, `app/teams_ffi.rs`, `gamecpp/teams.rs` | 9 | 0 |
+| `tech/civ_{apply,session,replay}.rs` | 28 | 0 |
+| `units/town_{save,split}.rs` (what is left counts towns) | 20 | 8 |
+| `units/patrol_group.rs` | 8 | 2 |
+
+```
+git grep -hE '\b(player|player_index|player_id|other|index|slot|sender|target)s?: (Option<|Vec<|&\[)?(i32|u32|usize|i64)\b' <commit> -- <files> | wc -l
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A saved list of towns for a player past the 17 seats | Kept until the first tick, for a player who does not exist. A native save was refused | Read and left out |
+| A purchase by a player whose own number is no seat | Paid for, with no effect | Refused |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
