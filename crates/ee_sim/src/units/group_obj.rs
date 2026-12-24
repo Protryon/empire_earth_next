@@ -4585,16 +4585,12 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     simple.unit.mUnitClass = Some(id);
     simple.unit.mComplexUnit = Some(link);
     let (_, s) = w.units_mut().insert(simple, false);
-    let g = w.groups_mut().alloc(Group {
-        formation: f,
-        units: UnitHandle::known([c, s, c]).to_vec(),
-        ..Default::default()
-    });
+    let g = w.groups_mut().alloc(Group { formation: f, units: [c, s, c].to_vec(), ..Default::default() });
     let layout = Arrange { group: g, center: [8., 9., 0.], facing: super::ag::FormationFacing::Current }
         .apply_in(&mut w)
         .unwrap();
     assert_eq!(layout.slots.len(), 3);
-    assert_eq!(layout.members.iter().map(|m| m.unit).collect::<Vec<_>>(), UnitHandle::known([c, s, c]));
+    assert_eq!(layout.members.iter().map(|m| m.unit).collect::<Vec<_>>(), [c, s, c]);
     assert_eq!(layout.members[0].position[0], 6.25);
     assert_eq!(layout.members[1].position, [3.5, 4.5, 0.0]);
     assert_eq!(layout.members[1].location[0], 6.25);

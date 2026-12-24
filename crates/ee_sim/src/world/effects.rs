@@ -299,7 +299,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut source = Box::new(crate::world::Unit::new(true));
         source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (id, unit) = world.units_mut().insert_unit(source, false);
+        let (id, unit) = world.units_mut().insert(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
@@ -316,7 +316,7 @@ mod tests {
         let retained = world.create_effect(request).handle;
         assert_eq!(retained, EffectHandle(1));
         let source = world.units_mut().remove(id).unwrap().unit;
-        let (replacement, reused) = world.units_mut().insert_unit(source, false);
+        let (replacement, reused) = world.units_mut().insert(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
         let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };

@@ -488,7 +488,102 @@ December 23, on `rust-lobby-consts`.
 - The menus' events are given to the game by number (the live tests, the simulation driver), but only tests ask an event for its number now.
 - Numbers that stay: the setup's control ids, which are keys of `dbuicontrols`, of the recording and of the live tests' commands; the string ids; and the recorded calls' numbers, which only tests have.
 
-## Nineteenth round: units and the computer player's economy
+## Seventeenth round: names for the numbers of the forms and the HUD
+
+December 23, on `rust-ops2-next4`. Numbered constants in `hud`, `menu`, `ui_runtime` and `input` that are not numbers of recorded cases: 375 before, 86 after.
+
+| Was | Now |
+| --- | --- |
+| The controls of the settings, campaign editor, campaign, scenario intro, loading, save and diplomacy forms by their numbers | an enum for each form (`SettingsId`, `campaign_editor::Control`, `CampaignControl`, `IntroControl`, `splash::Control`, `FileList`, `diplomacy::Control`). `number()` and `from_number()` are where the model's rows and the fixture's commands meet them |
+| 67 copies of text ids | `ee_base::string_ids` |
+| 58 key numbers of the main form, the cinematic and the options menu | `KeyCode`. A hot key without a modifier has `None` |
+| Copies of unit categories, families, improvements and world constants | `EEUnitCategory`, `EEUnitFamily`, `EEImprovementKind`, `EEWorldConstant` |
+| The HUD's button numbers in two or three files | the constants of `iced_ui/hud.rs`; `Behavior::button` |
+
+- No number that a mod, a key binding or the fixture's commands use has changed. `every_control_that_can_be_set_has_a_name` and `the_hot_keys_keep_their_scan_codes` hold the settings form and the main form's keys to that.
+- Three tests that compared the HUD's copies with the headers went with the copies. The check of the control types stays.
+- The 86 that are left are listed under "The constants that are left".
+
+## Eighteenth round: ui_host's thread locals
+
+`tools/port/game_statics.py` counted eight `thread_local!` blocks in `ui_host` with fifteen statics; one is left, the
+recorder's thread number in `sgvw.rs`. `input` lost one block with two statics.
+
+- **Results of the call that finds them.** The picked point, the tile's height, the line of view, the hot key's target
+  and the two flags of a conversion lay in `scratch/geometry.rs` between two calls of one function. So did the campaign
+  folders' search paths and file lists, and the debug sound panel's unit and sound.
+- **The lobby form's state** has the chosen save's header and the random map's copy of the options.
+- **The main menu's civilization** is made when it is read: nothing bought, every point to spend. Nothing else was ever
+  written to it.
+- **The orders given with Shift held** (airport, rally) are the main game form's. They used to outlive the game: a game
+  left with such an order open made the next game's first airport or rally mode end at once.
+
+`the_lobby_keeps_its_last_save` stood in a file that tests do not compile, so it had never run. It is in
+`lobby_form.rs` now.
+
+What is left in `menu`, `lobby`, `editor`, `iced_ui` and `input/camera_ffi.rs` is state of the UI thread kept by the
+module that uses it, as the forms and the hot keys are since the interface step.
+
+## Nineteenth round: what outlives a game
+
+December 23, on `rust-ops2-next6`. All 31 `thread_local!` blocks that `game_statics.py` counts, read for one question:
+does a value survive the end of a game, a load or the lobby, and is that meant? From reading the code; the three fixes
+have tests.
+
+| State | Lives | Meant |
+| --- | --- | --- |
+| The orders given with Shift (`input`, now in the main form) | outlived the game | No. Fixed in the eighteenth round, tested in this one |
+| The settings' music (`menu/settings_form_ffi.rs` and its model) | silent in a game; the end of a game closed the form without the Cancel or OK that undoes it | No. Each opening starts with the form's music |
+| The launch of a lobby game (`lobby_launch.rs`) | went on after the player left the lobby or its game room | No. Leaving gives it up, with its session and its relay |
+| The settings' "opened in a game" | until the next opening is done | Yes. Nothing reads it while the form is closed or opening |
+| The game a lobby launched (`lobby_launch.rs`) | until the lobby is back | Yes. It is how the player leaves that game |
+| The lobby's shell | reset when the lobby opens and when it closes | Yes |
+| The lobby form's chosen save, its random map options, the load type for Cancel | the program | Yes. Each is written before the step that reads it |
+| The lobby form's menus and colours | written again when the form opens and shows a player | Yes |
+| Options menu's Play Scenario, the save screen's "saved", the intro's sound, the campaign editor's model | reset by their screen's opening | Yes |
+| The campaign screen's descriptions and first scenarios | read again at each opening; when a file does not load, the text says so and the last first scenario stays | Yes. The same file gave it |
+| World forms, hot keys, scenario editors, camera grabs | end with their owner: the manager's reset, the form, the editor | Yes |
+| The editor's technology lists | filled again for each editor | Yes |
+| The db compiler's content (`db_text.rs`) | the program | Yes. Tables are read at the start, and a change of mods needs a restart |
+| The lobby services, the archives, the iced runtime, the random stream of the interface, a thread's number | the program | Yes |
+| Counters and guards of a call in progress (`sim_world.rs`, `gamecpp/mod.rs`, `net.rs`, `map_capture.rs`, `mods/running.rs`) | the call | Yes. A guard's drop ends them |
+| `picker.rs`, `hud_views.rs`, `hotkeyobj_tests.rs`, `lobby_form/golden.rs`, `sed_run.rs` | tests and EE-SIM only | Yes |
+
+The launch was the serious one. The player could leave the lobby or dissolve the game while the relay opened or the
+players connected (up to 90 s). A launch whose game room was left went on at once. After Back it went on at the next
+visit: it started the game he had left, or deleted the session of that moment when its time was up. A relay that opened
+after he had left carried the next session, a single player's too.
+
+`relay_host::install` is split for it: `open` on the launch's thread, `OpenRelay::install` on the user interface thread
+when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays it.
+
+### The constants that are left
+
+44 in `hud`, `menu`, `ui_runtime` and `input`, without the numbers of recorded cases and tests.
+
+| Constants | Number | Why they stay |
+| --- | --- | --- |
+| Limits and sizes: chat lines, icons of a bar, characters of a name, rows of a form, sound channels, events a call may run | 9 | They are amounts |
+| Control numbers and places of rows: name boxes, the first row of the diplomacy form, the trades, the saved groups, the formations, the bars of the loading screen, the statistics' labels | 11 | Each stands beside the one function that turns it into a number of `dbuicontrols` |
+| Columns of a table or a file: the statistics' series, the files of an intro, the slot of a key | 12 | They are indexes |
+| Cells of a frame and colours of the mini map | 8 | Indexes into a picture and a palette |
+| The settings' "Custom", any checksum, a line for help only, the first event of the main game | 4 | One value with a meaning of its own |
+
+## Twentieth round: the last 42 that could go
+
+- The settings' controls that the port adds stand in one table (`ADDED_CONTROLS`) with what the game reads of them. The
+  toolkit's places and the lobby form's engine column are in the replay of the C++ manager.
+- "No technology" (100000), "no icon" (100) and "no slot" (255) are `Option`s and a flag.
+- The selections of the settings' combo and list boxes are `Option<u32>`. The table reads of the hot keys and of the HUD's
+  form return the file system's `Result`. The unit hack's test lost one case, a list box's code 7: a list box gives a
+  line or none.
+- The camera's modes, the physics' timer and the load percent message have a type or the queue's own name; the volcano is
+  `known::tech::ZZZVOLCANO`; the hot keys compare with the simulation's actions and goals.
+- The epoch's background media went with its number: the form looked the picture up and nobody drew it. So did the
+  message for it (0x403) that a scenario's effect and a change of player posted. The recorded traces of the form still ask
+  the test host for all of it; the recorded message 0x403 joins those that nothing posts.
+
+## Twenty-first round: units and the computer player's economy
 
 December 24, on `rust-units-consts-2`.
 
@@ -503,7 +598,7 @@ December 24, on `rust-units-consts-2`.
 - The kinds of goals (`EE_GOAL_KIND_*`) and their table had no reader left and are gone. So is a second copy of the research queries, which only its own test used.
 - `Domains::from_bits` is only for recordings and for the record queries, which answer every field as an `i64` (`Query::Class(ClassField::Domains)`). `the_domains_keep_their_numbers` pins the four bits.
 
-## Twentieth round: what a technology is, and a unit in a spell
+## Twenty-second round: what a technology is, and a unit in a spell
 
 December 24, on `rust-units-consts-3`.
 
@@ -517,7 +612,7 @@ December 24, on `rust-units-consts-3`.
 
 - Still numbers: `ResearchNode.kind` in `research.rs` and three buttons of the status box. They hold kinds 2, 5, 6, 8 and 10 of a table that `EETechKind` has no names for.
 
-## Twenty-first round: a unit's category
+## Twenty-third round: a unit's category
 
 December 24, on `rust-units-category`.
 
@@ -530,7 +625,7 @@ December 24, on `rust-units-category`.
 - Where a missing class had category 0 and that number was looked up in a rule (the elevation bonus, a role), `unwrap_or_default` keeps the answer.
 - Not a unit's category, and unchanged: the continent's category in `astar`, the powers' category of a civilization, and those of sounds and palettes.
 
-## Twenty-second round: three small sets of flags of a unit, and its line
+## Twenty-fourth round: three small sets of flags of a unit, and its line
 
 December 24, on `rust-units-small`.
 

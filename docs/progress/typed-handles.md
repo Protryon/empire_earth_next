@@ -73,7 +73,7 @@ The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4
 - An active group is `Option<GroupId>`, not the number of its handle.
 - At a border to code that still uses `u64`, convert in the call: `UnitHandle::from_u64(x)` on the way in, `.raw_u64()` or `UnitHandle::opt_u64(x)` on the way out. Do not give the other side a second version of its function.
 - `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
-- Tests take a handle from `units_mut().insert_unit(..)`, or an unissued one from `UnitHandle::fixture(n)`.
+- Tests take a handle from `units_mut().insert(..)`, or an unissued one from `UnitHandle::fixture(n)`.
 
 To delete at the end:
 
@@ -135,7 +135,7 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - An action on a goal takes a `GoalArgs`. It was two `u64`, and each action read its own meaning into them: a unit, a pair, an event, a save's version, a place in a list. Each form has a name now, and an action that needs a unit and gets none does nothing.
 - `Cast::new` takes the caster and the target one by one.
 - A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
-- `Units::insert` still gives a `u64`. `Units::insert_unit` gives the `UnitHandle`.
+- `Units::insert` gives the `UnitHandle`; the form that gave a `u64` is gone.
 - Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`; 147 with the typed player lists, `rust-paths1` and `rust-handles2`.
 
 ### Patrols, the player's bookkeeping, hits, images and models

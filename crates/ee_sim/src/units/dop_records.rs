@@ -410,7 +410,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mIsValid = true;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (uid, handle) = w.units_mut().insert_unit(unit, false);
+        let (uid, handle) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
         let live = NewImage::Live.apply(&mut w, Some(handle));
         assert_eq!((live.tile, live.complex), (None, Some(handle)));
@@ -435,7 +435,7 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.complex.mIsBuilt = false;
         unit.complex.mIsFoundation = false;
-        let (_, handle) = world.units_mut().insert_unit(unit, false);
+        let (_, handle) = world.units_mut().insert(unit, false);
         RecordEdit::Scale { saved: 2.0, source: LoadSource::Scenario }.apply(&mut world, handle);
         RecordEdit::LauncherClass(3).apply(&mut world, handle);
         RecordEdit::FinishFractions { legacy: false }.apply(&mut world, handle);
@@ -490,7 +490,7 @@ mod tests {
         let mut target = Box::new(Unit::new(true));
         target.rts.mIsValid = true;
         target.rts.mUnitID = u32::MAX - 1;
-        let (id, _) = w.units_mut().insert_unit(target, false);
+        let (id, _) = w.units_mut().insert(target, false);
         let mut u = Box::new(Unit::new(true));
         u.complex.mCitizenBuildQueue = vec![Some(id), None];
         u.complex.mNumTurretAngles = 2;
@@ -503,7 +503,7 @@ mod tests {
             mTime: 33,
         });
         u.complex.mTurretAngles = vec![1.0, -3.25];
-        let (_, h) = w.units_mut().insert_unit(u, false);
+        let (_, h) = w.units_mut().insert(u, false);
         let saved = rec::unit_in(&w, h).unwrap();
         assert_eq!(saved.complex.mTurretAngles[1], -3.25);
         assert_eq!(crate::units::dop_save::citizen_id(&w, saved.complex.mCitizenBuildQueue[0]), Some(u32::MAX - 1));
@@ -517,7 +517,7 @@ mod tests {
     fn live_fields_stay_on_the_target_and_fraction_repair_uses_class_defaults() {
         use UnitEdit::*;
         let mut w = World::new();
-        let (_, h) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (_, h) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         let half = 0.5_f32.to_bits() as i32;
         for e in [
             Patrol(None),
@@ -577,7 +577,7 @@ mod tests {
         u.physical_model.frame = 11;
         u.physical_model.scale = 1.25;
         u.complex.mAnimation = 48;
-        let (_, source) = w.units_mut().insert_unit(u, false);
+        let (_, source) = w.units_mut().insert(u, false);
         let id = w.register_doppelganger(Default::default());
         let cid = crate::ids::ClassId::new(3);
         let mut cls = crate::world::unit_class::UnitClass::new();

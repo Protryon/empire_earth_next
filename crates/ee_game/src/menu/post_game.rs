@@ -230,7 +230,7 @@ pub trait PostGameHost {
     fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint];
 }
 
-const EPOCHS: u32 = 12;
+pub(super) const EPOCHS: u32 = 12;
 const MILITARY: u32 = 13;
 const CITIZENS: u32 = 14;
 const POPULATION: u32 = 23;

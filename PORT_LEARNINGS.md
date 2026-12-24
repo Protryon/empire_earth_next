@@ -49070,3 +49070,15 @@ first, its stack walk can fault again before ASan can resolve the original acces
   them.
 - **When a script deletes or inserts an item,** treat the attributes and the doc comment above it as part of it, and
   compare the number of tests before and after.
+
+## Rewriting 700 calls by the compiler's messages: what looked done and was not (2026-12-24)
+
+- **Seen:** `Units::insert` gave a number, and `insert_unit` beside it the handle. One function was left, and a script
+  rewrote its callers from rustc's JSON messages, round after round, in about 290 files.
+- **A killed compiler looks like a clean tree.** It writes no error message, so a script that counts errors reads
+  zero. Look at the `build-finished` line too: no line, or no success without an error, means the compile has to run
+  again.
+- **One round does not show every place.** rustc names one element of an array at a time, and it checks a crate only
+  when the crates below it compile.
+- **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
+  changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.

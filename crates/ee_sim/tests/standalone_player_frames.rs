@@ -69,7 +69,7 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             unit.rts.mPlayer = Some(player(seat));
             unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mUnitClass = Some(class);
-            let (id, handle) = world.units_mut().insert_unit(unit, false);
+            let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             // A rejected selection ID clears the sender's active group.
             // The group's reference must be distinct from the arena holder.
@@ -304,7 +304,7 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
         let mut target = Box::new(Unit::new(true));
         target.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         target.unit.mHitPoints = 100;
-        let (id, unit) = world.units_mut().insert_unit(target, false);
+        let (id, unit) = world.units_mut().insert(target, false);
         (world.scenario_mut().new_manager(), id, unit)
     });
     let scene =

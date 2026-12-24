@@ -144,7 +144,7 @@ fn ordinary_source_and_orphaned_image_use_only_their_own_records() {
     unit.rts.mUnitID = 47;
     unit.rts.mIsValid = true;
     unit.rts.mTileX = 3;
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     let info = world.source(handle);
     assert_eq!((info.at.0, info.complex, info.previous, info.next), (3, None, None, None));
     assert!(!info.cloaked);

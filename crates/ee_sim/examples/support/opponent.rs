@@ -64,9 +64,9 @@ fn install_unit(world: &mut ee_sim::World) {
     let seat = world.player_mut(slot()).unwrap();
     seat.rts.mUnitCount = 1;
     seat.rts.mNextUniqueID = 2;
-    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
+    seat.objects.mFirstUnit = Some(head);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
-    seat.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(head);
+    seat.buckets[1].first = Some(head);
     seat.buckets[1].count = 1;
 }
 

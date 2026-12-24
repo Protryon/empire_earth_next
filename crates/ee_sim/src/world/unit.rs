@@ -767,14 +767,15 @@ impl Units {
     }
 
     /// Give `unit` the handle it will have in this arena, for a record that links to it before it is inserted.
-    pub fn name(&mut self, unit: &mut Unit) -> u64 {
-        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains(key)));
-        unit.as_handle()
+    pub fn name(&mut self, unit: &mut Unit) -> UnitHandle {
+        let key = self.keys.admit(unit.key, |key| self.by_handle.contains(key));
+        unit.key = Some(key);
+        key
     }
 
     /// Inserts an owned `Box<Unit>` into the arena with `life = UnitLife::Live` and `holders = 1`.
-    /// Returns its generational [`UnitId`] and `u64` handle.
-    pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, u64) {
+    /// Returns its generational [`UnitId`] and its handle.
+    pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, UnitHandle) {
         unit.reference_count = 1;
         let pool_slot = if pooled && unit.is_complex_alloc() {
             let (slot, loc) = self.contact_loc_pool.alloc();
@@ -784,12 +785,9 @@ impl Units {
             None
         };
         let handle = self.name(&mut unit);
-        let key = unit.key;
         let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None, pool_slot };
         let id = self.arena.insert(entry);
-        if let Some(key) = key {
-            self.by_handle.insert(key, id);
-        }
+        self.by_handle.insert(handle, id);
         (id, handle)
     }
 
@@ -918,12 +916,6 @@ impl Units {
             }
         }
         Some(entry)
-    }
-
-    /// [`Self::insert`] with the unit named by its typed handle.
-    pub fn insert_unit(&mut self, unit: Box<Unit>, pooled: bool) -> (UnitId, UnitHandle) {
-        let (id, _) = self.insert(unit, pooled);
-        (id, self.key_of(id).expect("just inserted"))
     }
 
     /// Looks up the [`UnitId`] of a unit handle.
@@ -1102,7 +1094,7 @@ mod tests {
         let mut vehicle = Box::new(Unit::new(true));
         vehicle.complex.mCargo = vec![None, Some(id)];
         let (_, carrier) = world.units_mut().insert(vehicle, false);
-        let carrier = UnitHandle::from_u64(carrier);
+        let carrier = Some(carrier);
         let key = UnitKey::Cargo { carrier, index: 1 };
         assert_eq!(key.resolve(&world).unwrap().0, id);
         for index in [0, 2] {
@@ -1118,13 +1110,13 @@ mod tests {
         let mut units = Units::default();
         let (id, handle) = units.insert(Box::new(Unit::new(true)), false);
         let (_, other) = units.insert(Box::new(Unit::new(true)), false);
-        let resolved = UnitRef { handle: UnitHandle::from_u64(handle), id: Some(id) };
+        let resolved = UnitRef { handle: Some(handle), id: Some(id) };
         assert_eq!((resolved.id_in(&units), UnitRef::from(handle).id_in(&units)), (Some(id), Some(id)));
         units.remove(id);
         units.insert(Box::new(Unit::new(true)), false);
         assert!(resolved.get_in(&units).is_none());
         // The id decides, even when the handle names a live unit.
-        assert!(UnitRef { handle: UnitHandle::from_u64(other), id: Some(id) }.get_in(&units).is_none());
+        assert!(UnitRef { handle: Some(other), id: Some(id) }.get_in(&units).is_none());
         assert!(UnitRef::from(other).get_in(&units).is_some());
     }
 
@@ -1132,7 +1124,7 @@ mod tests {
     fn image_selection_checks_the_image_generation_and_the_source_unit() {
         use crate::units::obj_fields::{DoppelgangerObj, ImageLink};
         let mut world = crate::World::new();
-        let (unit, handle) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (unit, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let mut image = DoppelgangerObj::default();
         image.base.mUnit = ImageLink::Live(handle);
         let id = world.register_doppelganger(image);
@@ -1185,7 +1177,7 @@ mod tests {
         assert_eq!(units.life(id), Some(UnitLife::Live));
         assert_eq!(units.holders(id), Some(1));
         assert_eq!(units.id_of_handle(handle), Some(id));
-        assert_eq!(units.key_of(id), UnitHandle::from_u64(handle));
+        assert_eq!(units.key_of(id), Some(handle));
 
         // Second holder (e.g. goal or effect) references the unit.
         assert_eq!(units.add_holder(id), Some(2));
@@ -1332,9 +1324,9 @@ mod tests {
     #[test]
     fn leak_reporting_keeps_heap_units_and_clears_both_reference_counts() {
         let mut units = Units::new();
-        let (first, first_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
+        let (first, first_handle) = units.insert(Box::new(Unit::new(true)), true);
         let (heap, _) = units.insert(Box::new(Unit::new(true)), false);
-        let (last, last_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
+        let (last, last_handle) = units.insert(Box::new(Unit::new(true)), true);
         units.add_holder(last);
         assert_eq!(units.pooled_handles(), [first_handle, last_handle]);
         units.clear_pooled_holders();

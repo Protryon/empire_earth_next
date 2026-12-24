@@ -1513,10 +1513,10 @@ mod tests {
             42 => Some(b),
             _ => None,
         };
-        assert_eq!(selection.next_in(&mut world, resolve), UnitHandle::from_u64(first));
+        assert_eq!(selection.next_in(&mut world, resolve), Some(first));
         assert!(player.units_in(&world).unwrap().held.is_empty());
         world.ai_units_states_mut().get_mut(key).unwrap().ids2 = vec![-1, 41, 42, 41];
-        assert_eq!(selection.next_in(&mut world, resolve), UnitHandle::from_u64(second));
+        assert_eq!(selection.next_in(&mut world, resolve), Some(second));
         assert!(player.units_in(&world).unwrap().held.contains(&41));
         assert!(!player.units_in(&world).unwrap().held.contains(&42));
         assert_eq!(selection.next_in(&mut world, resolve), None);

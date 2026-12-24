@@ -1,5 +1,6 @@
 //! In-game chat and log controllers.
 
+use ee_base::string_ids;
 use ee_sim::World;
 
 use crate::iced_ui::{chat_input::Recipient, nav::HotKey};
@@ -43,7 +44,18 @@ pub const EE_SCREENS_OP_CH_MOUSE_INSIDE: u32 = 0x24a; // -> the form's rectangle
 #[cfg(test)]
 pub const EE_SCREENS_GAME_CL_UNPAUSE: u32 = 0x250; // gWorld.UnpauseGame()
 
-const IDS_NO_CHAT_MESSAGES: u32 = 31707;
+/// The longest chat line sent, in bytes: its message has to fit into a tick, and into a client's packet.
+const LONGEST_LINE: usize = 400;
+
+/// The start of a line that one message carries, whole characters only.
+fn sent_part(line: &[u8]) -> &[u8] {
+    let follows = |at: usize| line.get(at).is_some_and(|byte| byte & 0xc0 == 0x80);
+    let mut end = line.len().min(LONGEST_LINE);
+    while end > 0 && follows(end) {
+        end -= 1;
+    }
+    &line[..end]
+}
 
 impl Recipient {
     /// The number the player's chat type has in the game and in its message.
@@ -194,7 +206,7 @@ fn open_log(h: &mut impl ChatLogHost, world: &mut World) {
     }
     if entries.is_empty() {
         h.center();
-        let mut text = h.string(IDS_NO_CHAT_MESSAGES, world);
+        let mut text = h.string(string_ids::IDS_NO_CHAT_MESSAGES, world);
         text.push(b'\n');
         h.append(&text);
     }
@@ -219,7 +231,7 @@ pub(crate) fn input_event(h: &mut impl ChatInputHost, event: ChatEvent, world: &
                 if h.cheats_enabled(world) {
                     h.send_cheat(&text, world);
                 }
-                h.send_chat(&text);
+                h.send_chat(sent_part(&text));
             }
             return h.close();
         }

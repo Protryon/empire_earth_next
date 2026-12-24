@@ -1,0 +1,100 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1049,4 +1049,50 @@
+ end
+
++-- A foundation can still look clear when the approach is being raided.
++-- Remember an accepted job for the length of one builder check.
++local PLOT_MS = 120000
++local function plot(f)
++    return f.type == C.farm or f.type == C.robotic_farm
++end
++
++function M.plot_wait(memory, f)
++    local rest = memory.rm and memory.rm.plot_rest
++    if not rest or not plot(f) then return false end
++    for _, area in ipairs(rest) do
++        if sStep.time < area.until_ms and area.id == f.id then
++            print(string.format("classic_lua field.pause site=%d at=%d,%d source=%d until_ms=%d",
++                f.id, f.x, f.y, area.id, area.until_ms))
++            return true
++        end
++    end
++    return false
++end
++
++function M.assign_plot(view, memory, worker, f)
++    local code = ai.repair({worker.id}, f.id)
++    local rm = M.state(memory)
++    if code ~= "ok" then return end
++    if rm.to_plot then rm.to_plot[worker.id] = nil end
++    if not plot(f) or view.era < ERA.copper or not require("classic_lua.units").hire_for_jobs(memory) then return end
++    rm.to_plot = rm.to_plot or {}
++    rm.to_plot[worker.id] = {id = f.id, time = view.time}
++end
++
++function M.plot_loss(rm, id, killer, time)
++    local trip = rm.to_plot[id]
++    if not trip then return end
++    rm.to_plot[id] = nil
++    if not killer or time - trip.time > PLOT_MS then return end
++    local f = ai.unit(trip.id)
++    if not f or f.built or not plot(f) then return end
++    local zones = rm.plot_rest or {}
++    rm.plot_rest = zones
++    for k = #zones, 1, -1 do
++        if zones[k].until_ms <= time or zones[k].id == trip.id then table.remove(zones, k) end
++    end
++    zones[#zones + 1] = {id = trip.id, x = f.x, y = f.y, until_ms = time + PLOT_MS}
++    print(string.format("classic_lua field.loss id=%d site=%d at=%d,%d sent=%d", id, f.id, f.x, f.y, trip.time))
++end
++
+ local function field_status(memory, u, assigned)
+     if u.built and (assigned or M.gatherers(u.id)) > 0 then return "staffed" end
+@@ -1141,4 +1187,5 @@
+         return false
+     end
++    if rm.to_plot then rm.to_plot[id] = nil end
+     if res.kind == "wood" and memory.t and not memory.t.deathmatch then
+         rm.cutting = rm.cutting or {}
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -750,4 +750,11 @@
+     memory.tower_hits = memory.tower_hits or {}
+     for _, e in ipairs(events) do
++        if memory.rm and memory.rm.to_plot then
++            if e.kind == "died" then
++                R.plot_loss(memory.rm, e.unit, e.killer, time)
++            elseif e.kind == "swapped" or e.kind == "converted" then
++                memory.rm.to_plot[e.unit] = nil
++            end
++        end
+         if memory.rm and memory.rm.cutting then
+             if e.kind == "died" then
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -980,9 +980,10 @@
+     for _, id in ipairs(ai.units{category = "building", built = false}) do
+         local b = R.unit(id)
+-        if b ~= nil and not b.pending and not building[id] and not R.enemy_near(b.x, b.y) then
++        if b ~= nil and not b.pending and not building[id] and not R.enemy_near(b.x, b.y)
++            and not R.plot_wait(memory, b) then
+             local w = M.find_builder(memory, b.x, b.y, b.type)
+             if w ~= nil then
+                 used(w.id)
+-                ai.repair({w.id}, id)
++                R.assign_plot(view, memory, w, b)
+                 building[id] = true
+             end
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1121,7 +1121,7 @@
+                             local u = idle[1]
+                             if u == nil then break end
+-                            if not R.tower_risk(memory, u, f) then
++                            if not R.tower_risk(memory, u, f) and not R.plot_wait(memory, f) then
+                                 take()
+-                                ai.repair({u.id}, f.id)
++                                R.assign_plot(view, memory, u, f)
+                                 wanted = wanted - 1
+                             end

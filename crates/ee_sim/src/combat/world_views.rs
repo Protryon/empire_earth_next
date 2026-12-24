@@ -177,23 +177,18 @@ mod tests {
         shooter.rts.mObjectKind.mValue = 2;
         shooter.unit.mUnitClass = Some(class_id);
         let (_, handle) = w.units_mut().insert(Box::new(shooter), true);
-        let unit = UnitHandle::from_u64(handle);
+        let unit = Some(handle);
         let target = UnitHandle::from_raw(456);
-        impact_sparks(&mut w, Obstruction::Unit(unit.unwrap()));
+        impact_sparks(&mut w, Obstruction::Unit(handle));
         w.unit_classes_mut().by_handle_mut(class).unwrap().links.mImpactSparksEffect = GraphicEffectId::from_handle(0);
-        impact_sparks(&mut w, Obstruction::Unit(unit.unwrap()));
+        impact_sparks(&mut w, Obstruction::Unit(handle));
         flash(&mut w, Some(class), unit);
         shot_effect(&mut w, Some(class), unit, target, [0.; 3]);
         special_effect(&mut w, Some(class), unit, target);
         shot_effect(&mut w, Some(class), unit, None, [3., 4., 5.]);
-        let at_unit =
-            EffectPlace::Unit { unit: UnitHandle::from_u64(handle), keeps_unit: false, tag_point: 0, goal_index: 0 };
-        let between = EffectPlace::BetweenUnits { from: UnitHandle::from_u64(handle), to: UnitHandle::from_u64(456) };
-        let at_point = EffectPlace::UnitToPoint {
-            unit: UnitHandle::from_u64(handle),
-            at: Ge3DPoint::new(3., 4., 5.),
-            goal_index: 0,
-        };
+        let at_unit = EffectPlace::Unit { unit: Some(handle), keeps_unit: false, tag_point: 0, goal_index: 0 };
+        let between = EffectPlace::BetweenUnits { from: Some(handle), to: UnitHandle::from_u64(456) };
+        let at_point = EffectPlace::UnitToPoint { unit: Some(handle), at: Ge3DPoint::new(3., 4., 5.), goal_index: 0 };
         assert_eq!(
             w.take_outputs().unwrap(),
             [effect(31, at_unit), effect(32, at_unit), effect(33, between), effect(34, between), effect(33, at_point)]

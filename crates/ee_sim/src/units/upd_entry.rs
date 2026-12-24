@@ -94,7 +94,7 @@ mod tests {
         unit.rts.mUnitID = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit.handle, crate::ids::UnitHandle::from_u64(handle));
+        assert_eq!(target.unit.handle, Some(handle));
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]

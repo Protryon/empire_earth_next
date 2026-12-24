@@ -1,0 +1,41 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1049,4 +1049,16 @@
+ end
+
++function M.observe_plot(memory, source, worker, f)
++    if not f or (f.type ~= C.farm and f.type ~= C.robotic_farm) then return end
++    local busy = 0
++    for _, id in ipairs(ai.units{category = "citizen"}) do
++        local u = M.unit(id)
++        if u and u.action == "build" and u.target == f.id then busy = busy + 1 end
++    end
++    print(string.format("classic_lua field.dispatch via=%s id=%d from=%d,%d to=%d at=%d,%d hp=%d enemy=%d recent=%d busy=%d",
++        source, worker.id, worker.x, worker.y, f.id, f.x, f.y, f.hp, M.enemy_near(f.x, f.y) and 1 or 0,
++        M.danger_at(memory, f.x, f.y) and 1 or 0, busy))
++end
++
+ local function field_status(memory, u, assigned)
+     if u.built and (assigned or M.gatherers(u.id)) > 0 then return "staffed" end
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -952,4 +952,5 @@
+         used(w.id)
+         if fid ~= nil then
++            R.observe_plot(memory, "queue", w, R.unit(fid))
+             ai.repair({w.id}, fid)
+         else
+@@ -984,4 +985,5 @@
+             if w ~= nil then
+                 used(w.id)
++                R.observe_plot(memory, "builder", w, b)
+                 ai.repair({w.id}, id)
+                 building[id] = true
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1123,4 +1123,5 @@
+                             if not R.tower_risk(memory, u, f) then
+                                 take()
++                                R.observe_plot(memory, "food", u, f)
+                                 ai.repair({u.id}, f.id)
+                                 wanted = wanted - 1

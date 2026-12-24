@@ -465,7 +465,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         w.by_id.insert(k.id, w.unit_ids.len());
         let (uid, handle) = w.sim_world.units_mut().insert(u, true);
         w.unit_ids.push(uid);
-        w.unit_handles.push(handle);
+        w.unit_handles.push(handle.raw_u64());
     }
     // the pointers between units: a complex unit is its own, its parts, its cargo
     let handles: Vec<usize> = w.unit_handles.iter().map(|&h| h as usize).collect();

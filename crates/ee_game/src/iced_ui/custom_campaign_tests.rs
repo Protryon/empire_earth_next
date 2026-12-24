@@ -33,7 +33,7 @@ fn simulator(s: &CustomCampaignDialog) -> Simulator<'_, Message, Theme, Cpu> {
 #[test]
 fn selection_fires_once_before_confirmation() {
     let mut model = super::super::nav::Model::default();
-    let list = CTL_CAMPAIGN_LIST;
+    let list = Control::Campaigns.number();
     model.list_append(list, b"First");
     model.list_append(list, b"Second");
     model.set_selection_event(list, Command::SelectionChanged);
@@ -59,10 +59,10 @@ fn update_dispatches_select_ok_and_cancel() {
 #[test]
 fn snapshot_read_populates_campaigns_and_description() {
     let mut model = crate::iced_ui::nav::Model::default();
-    model.list_append(CTL_CAMPAIGN_LIST, b"Alpha");
-    model.list_append(CTL_CAMPAIGN_LIST, b"Beta");
-    model.list_select(CTL_CAMPAIGN_LIST, 1, false);
-    model.set_label(CC_DESCRIPTION, b"Beta campaign desc");
+    model.list_append(Control::Campaigns.number(), b"Alpha");
+    model.list_append(Control::Campaigns.number(), b"Beta");
+    model.list_select(Control::Campaigns.number(), 1, false);
+    model.set_label(Control::Description.number(), b"Beta campaign desc");
     let mut snap = Snapshot::localized(|id| format!("S{id}"));
     snap.read_model(&model);
     assert_eq!(snap.title, "S7071");

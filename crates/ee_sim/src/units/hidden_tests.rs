@@ -195,12 +195,12 @@ fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
     item.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     item.unit.mUnitClass = Some(class);
     item.complex.mCanBeHidden = false;
-    let (_, moving) = world.units_mut().insert_unit(item, false);
+    let (_, moving) = world.units_mut().insert(item, false);
     let mut blocker = Box::new(Unit::new(true));
     blocker.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     blocker.complex.mCanBeHidden = true;
     blocker.unit.mHitPoints = 5;
-    let (key, other) = world.units_mut().insert_unit(blocker, false);
+    let (key, other) = world.units_mut().insert(blocker, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let mut map = Box::new(Map::new(1.));
     map.rts.mSize = 3;

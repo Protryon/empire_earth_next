@@ -869,7 +869,7 @@ mod tests {
         computer.objects.placement =
             Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1))));
         p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
-        let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         p.objects.mFirstUnit = Some(unit);
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
@@ -900,7 +900,7 @@ mod tests {
         let mut w = crate::World::new();
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
-        let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         p.objects.mFirstUnit = Some(unit);
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
@@ -969,7 +969,7 @@ mod tests {
         passenger.fields.mUnitType = 0x20;
         w.unit_classes_mut().insert(class, passenger);
         let insert = |world: &mut crate::World| {
-            let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+            let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let u = world.units_mut().get_mut(id).unwrap();
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.unit.mComplexUnit = Some(id);
@@ -995,10 +995,10 @@ mod tests {
         let mut site = crate::world::UnitClass::new();
         site.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
         w.unit_classes_mut().insert(class, site);
-        let (id, a) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
-        let (other, b) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(other).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         let gone = UnitHandle::fixture(usize::MAX);
         let pairs = [(gone, gone), (gone, a), (gone, a), (gone, b), (gone, b)];
@@ -1027,7 +1027,7 @@ mod tests {
         let insert_complex = |w: &mut crate::World| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (id, handle) = w.units_mut().insert_unit(u, false);
+            let (id, handle) = w.units_mut().insert(u, false);
             w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             (id, handle)
         };
@@ -1096,7 +1096,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         ReturnToBase { unit: handle, queued: false }.apply_in(&mut world);
         assert!(!empty_load_goal(&world, handle, Some(id)));
         assert_eq!(world.units().get(id).unwrap().complex.mAIState, 290008);
@@ -1249,7 +1249,7 @@ mod tests {
             u.rts.mTileX = x;
             u.rts.mTileY = 4;
             u.rts.mUnitID = x as u32;
-            w.units_mut().insert_unit(u, false)
+            w.units_mut().insert(u, false)
         };
         let (first, a) = insert(33, Some(class));
         let (missing, _) = insert(8, None);

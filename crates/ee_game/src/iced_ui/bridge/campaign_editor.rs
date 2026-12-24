@@ -2,11 +2,13 @@
 //! controls held is the screen's model (`nav::Model`, the screen stack's entry for form 24), which the reader copies
 //! and the executor writes; its events run on the formless host.
 
-use super::super::campaign_editor::{self, Action};
+#[cfg(not(test))]
+use super::super::campaign_editor;
+use super::super::campaign_editor::Action;
 use super::super::nav::Model;
 #[cfg(not(test))]
 use super::super::ScreenId;
-use crate::menu::campaign_editor::{CampaignEditorEvent, EditorControls};
+use crate::menu::campaign_editor::{CampaignEditorEvent, Control, EditorControls};
 use crate::menu::menu_event::MenuEvent;
 
 /// The editor's model as the screen reads it, with the game's strings and the editor's lock state.
@@ -24,36 +26,37 @@ impl campaign_editor::CampaignEditorUiHost for ModelHost {
         crate::hud::hud_direct::resource_string(id as i64).map(|b| text(b.to_vec())).unwrap_or_default()
     }
 
-    fn edit_text(&mut self, control: u32) -> String {
-        text(self.0.edit_text(control))
+    fn edit_text(&mut self, control: Control) -> String {
+        text(self.0.edit_text(control.number()))
     }
 
-    fn label(&mut self, control: u32) -> String {
-        text(self.0.label(control))
+    fn label(&mut self, control: Control) -> String {
+        text(self.0.label(control.number()))
     }
 
-    fn list_lines(&mut self, control: u32) -> Vec<String> {
-        self.0.list_lines(control).into_iter().map(text).collect()
+    fn list_lines(&mut self, control: Control) -> Vec<String> {
+        self.0.list_lines(control.number()).into_iter().map(text).collect()
     }
 
-    fn list_selected(&mut self, control: u32) -> Option<usize> {
-        let selected = self.0.list_selection_checked(control).filter(|_| self.0.list_count(control) > 0);
+    fn list_selected(&mut self, control: Control) -> Option<usize> {
+        let selected =
+            self.0.list_selection_checked(control.number()).filter(|_| self.0.list_count(control.number()) > 0);
         selected.map(|s| s as usize)
     }
 
-    fn combo_lines(&mut self, control: u32) -> Vec<String> {
-        self.0.combo_lines(control).into_iter().map(text).collect()
+    fn combo_lines(&mut self, control: Control) -> Vec<String> {
+        self.0.combo_lines(control.number()).into_iter().map(text).collect()
     }
 
-    fn combo_selected(&mut self, control: u32) -> Option<usize> {
-        self.0.combo_selection_checked(control).map(|s| s as usize)
+    fn combo_selected(&mut self, control: Control) -> Option<usize> {
+        self.0.combo_selection_checked(control.number()).map(|s| s as usize)
     }
 
     fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
         crate::menu::campaign_model_ffi::unlocked()
     }
     fn description_top(&mut self) -> Option<u32> {
-        Some(self.0.edit_top(campaign_editor::CTL_DESCRIPTION_EDIT))
+        Some(self.0.edit_top(Control::Description.number()))
     }
 }
 
@@ -66,7 +69,7 @@ pub(crate) fn read_campaign_editor_snapshot(sim_world: &mut ee_sim::World) -> ca
 
 /// Both fixture and mouse selection go through the model's change trigger.
 fn register_selection(model: &mut Model) {
-    model.set_selection_event(campaign_editor::CTL_FILE_LIST, CampaignEditorEvent::SelectCampaign);
+    model.set_selection_event(Control::Campaigns.number(), CampaignEditorEvent::SelectCampaign);
 }
 
 #[cfg(not(test))]
@@ -82,12 +85,12 @@ fn model_action(model: &mut Model, action: Action) -> Option<MenuEvent> {
         Action::SetEditText { control, text } => {
             EditorControls::set_edit_text(model, control, text.as_bytes());
         }
-        Action::SelectListLine { control, line } => return model.list_select(control, line, true),
+        Action::SelectListLine { control, line } => return model.list_select(control.number(), line, true),
         Action::SelectComboLine { control, line } => {
-            model.combo_select(control, line);
+            model.combo_select(control.number(), line);
         }
         Action::Event(event) => return Some(event.into()),
-        Action::DescriptionTop(top) => model.set_edit_top(campaign_editor::CTL_DESCRIPTION_EDIT, top),
+        Action::DescriptionTop(top) => model.set_edit_top(Control::Description.number(), top),
     }
     None
 }
@@ -107,16 +110,16 @@ mod tests {
     fn only_a_changed_campaign_row_loads_a_campaign() {
         let mut model = Model::default();
         register_selection(&mut model);
-        for control in [campaign_editor::CTL_FILE_LIST, campaign_editor::CTL_AVAILABLE_LIST] {
-            model.list_append(control, b"one");
-            model.list_append(control, b"two");
+        for control in [Control::Campaigns, Control::Available] {
+            model.list_append(control.number(), b"one");
+            model.list_append(control.number(), b"two");
         }
         let select = |control, line| Action::SelectListLine { control, line };
-        let list = campaign_editor::CTL_FILE_LIST;
+        let list = Control::Campaigns;
         assert_eq!(model_action(&mut model, select(list, 0)), Some(CampaignEditorEvent::SelectCampaign.into()));
         assert_eq!(model_action(&mut model, select(list, 0)), None);
-        assert_eq!(model_action(&mut model, select(campaign_editor::CTL_AVAILABLE_LIST, 1)), None);
+        assert_eq!(model_action(&mut model, select(Control::Available, 1)), None);
         assert_eq!(model_action(&mut model, select(list, 1)), Some(CampaignEditorEvent::SelectCampaign.into()));
-        assert_eq!(model.list_selection_checked(list), Some(1));
+        assert_eq!(model.list_selection_checked(list.number()), Some(1));
     }
 }

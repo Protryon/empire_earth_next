@@ -24,6 +24,10 @@ pub enum KeyCode {
     Digit7 = 0x08,
     /// DirectInput 7 dinput.h DIK_8 = 0x09
     Digit8 = 0x09,
+    /// DirectInput 7 dinput.h DIK_9 = 0x0a
+    Digit9 = 0x0a,
+    /// DirectInput 7 dinput.h DIK_0 = 0x0b
+    Digit0 = 0x0b,
     /// DirectInput 7 dinput.h DIK_BACK = 0x0e
     Back = 0x0e,
     /// DirectInput 7 dinput.h DIK_TAB = 0x0f

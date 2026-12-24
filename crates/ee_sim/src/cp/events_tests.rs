@@ -261,7 +261,7 @@ fn transport_avoidance_requires_a_live_citizen_in_every_slot() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(class_id);
-        world.units_mut().insert_unit(unit, false)
+        world.units_mut().insert(unit, false)
     };
     let (boat_id, boat) = insert(1, kUnitCategoryLandTransport);
     let (citizen_id, citizen) = insert(2, EEUnitCategory::kUnitCategoryLandCitizen);
@@ -291,7 +291,7 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
     unit.unit.mUnitClass = Some(class_id);
     unit.unit.mHitPoints = 10;
     unit.complex.mCurrentResearch = CP_TECH_NONE;
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     player.objects.mFirstUnit = Some(handle);
     assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
@@ -338,7 +338,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     unit.rts.mPlayer = Some(slot);
     unit.unit.mHitPoints = 10;
     unit.unit.mUnitClass = Some(class);
-    let (key, handle) = world.units_mut().insert_unit(unit, false);
+    let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let mut player = Box::new(Player::new_computer());
     player.kind.mKind = EeUnitsPlayerKindTag::Computer;

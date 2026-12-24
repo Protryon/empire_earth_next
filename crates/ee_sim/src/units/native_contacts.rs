@@ -51,7 +51,7 @@ mod tests {
         unit.rts.mUnitID = id;
         unit.rts.mIsValid = true;
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle);
         (key, handle)

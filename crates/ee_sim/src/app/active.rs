@@ -939,13 +939,13 @@ mod swap_tests {
     #[test]
     fn a_removed_handle_is_not_classified_against_the_reused_slot() {
         let mut world = crate::World::new();
-        let (id, old) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
-        let (_, new) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (id, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (_, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.active_lists.swaps.push([old, new]);
         assert_eq!(swap_kind(&world, old), 1);
         assert_eq!(swap_kind(&world, new), 3);
         let removed = world.units_mut().remove(id).unwrap();
-        let (_, replacement) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         assert_eq!(swap_kind(&world, old), 0);
         assert_eq!(swap_kind(&world, replacement), 0);
         drop(removed);
@@ -992,7 +992,7 @@ mod swap_tests {
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             world.units_mut().chain_first = Some(key);
-            next = crate::ids::UnitHandle::from_u64(handle);
+            next = Some(handle);
             keys.push(key);
         }
         world.collision_settings.set_unit(7);
@@ -1015,7 +1015,7 @@ mod swap_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = id;
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(id, UnitHandle::from_u64(handle));
+        world.unit_ids.register(id, Some(handle));
         assert!(world.units_mut().set_holders(key, holders));
         key
     }
@@ -1154,7 +1154,7 @@ mod swap_tests {
         let units = [u32::MAX, u32::MAX, 8].map(|id| {
             let mut unit = crate::world::Unit::new(true);
             unit.rts.mUnitID = id;
-            world.units_mut().insert_unit(Box::new(unit), false).1
+            world.units_mut().insert(Box::new(unit), false).1
         });
         world.active_lists.unborn.extend(units);
         let mut pending = Transfers::default();
@@ -1187,7 +1187,7 @@ mod swap_tests {
     #[test]
     fn a_queued_swap_retains_every_occurrence_in_the_same_arena() {
         let mut w = crate::World::new();
-        let (key, handle) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (key, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         assert!(w.queue_unit_swap(UnitSwap { old: key, new: key }));
         assert_eq!(w.units().holders(key), Some(3));
         w.set_player(crate::ids::PlayerId::new(3).unwrap(), Box::default());
@@ -1210,7 +1210,7 @@ mod swap_tests {
         use crate::world::outputs::Output;
         let mut w = crate::World::new();
         let [(old, a), (new, b)] =
-            [(); 2].map(|_| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+            [(); 2].map(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         w.active_lists.swaps.push([a, b]);
         w.units_mut().set_holders(new, 2);
         let mut cursor = SwapCursor::default();
@@ -1232,7 +1232,7 @@ mod swap_tests {
     fn notifications_and_unit_releases_may_enqueue_during_flush() {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
-        let ids = [0; 4].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+        let ids = [0; 4].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         let [a, b, c, d] = ids.map(|(_, handle)| handle);
         let [first, second, third, fourth] = ids.map(|(key, _)| key);
         assert!(world.queue_unit_swap(UnitSwap { old: first, new: second }));

@@ -1,6 +1,7 @@
 //! The loading screen's lines, the device lists, the campaigns' files and progress and the lobby's names, each made of
 //! several of the one-statement calls of [`Cpp`] (`game_cpp.rs`).
 
+use crate::menu::campaign_model::Directory;
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out};
 use ee_base::ustring::until_nul;
@@ -56,12 +57,7 @@ pub(crate) fn campaign_progress<C: Cpp + ?Sized>(c: &mut C, completed: usize, sc
 
 /// The files of data\Campaigns with the campaign extension.
 pub(crate) fn campaign_files<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
-    c.tt_cf_files_clear();
-    c.tt_cf_path_new();
-    c.tt_cf_path_add();
-    c.tt_cf_list_campaigns();
-    c.tt_cf_path_dereference();
-    (0..c.tt_lines_count()).map(|i| out_text(|o| c.tt_line(i, o))).collect()
+    c.files_in(Directory::Campaigns)
 }
 
 /// The loading screen's "registered to" line.
@@ -140,8 +136,9 @@ mod tests {
         assert_eq!((devices.len(), devices[0].as_slice()), (16, &b"Speakers"[..]));
         assert_eq!(output_devices(vec!["x".repeat(200)])[0].len(), 127);
         let mut f = Fake::default();
-        f.answer("tt_lines_count", &[1]).text("tt_line", b"x.eec");
-        assert_eq!(campaign_files(&mut f), [b"x.eec"]);
+        f.text("files_in", b"x.eec").text("files_in", b"y.eec");
+        assert_eq!(campaign_files(&mut f), [b"x.eec", b"y.eec"]);
+        assert_eq!(f.calls(), "files_in(Campaigns)");
         let mut f = Fake::default();
         // (an empty name keeps its place)
         f.text("tt_cs_completed", b"First\0\0");

@@ -21,8 +21,9 @@ fn the_files() {
     let mut f = CampaignFiles(Fake::default());
     f.0.answer("cem_delete", &[1]);
     assert!(f.delete(b"c.eec"));
-    f.files(Directory::Scenarios);
-    assert_eq!(f.0.calls(), "cem_delete(\"c.eec\")\ncem_path_add(1)\ncem_list_scenario_files()\ncem_file_count()");
+    f.0.text("files_in", b"a.scn").text("files_in", b"b.scn");
+    assert_eq!(f.files(Directory::Scenarios), [b"a.scn", b"b.scn"]);
+    assert_eq!(f.0.calls(), "cem_delete(\"c.eec\")\nfiles_in(Scenarios)");
 }
 
 #[test]

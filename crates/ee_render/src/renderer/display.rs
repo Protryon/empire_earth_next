@@ -319,7 +319,7 @@ impl Display {
     pub(crate) fn make_frame(&mut self, window_size: (u32, u32), depth: bool) -> bool {
         let Some(gpu) = &self.gpu else { return false };
         let settings = &self.settings;
-        let Some((mode, full_screen)) = settings.with_screen(|s| (s.current_mode().size(), s.full_screen)) else {
+        let Some((mode, full_screen)) = settings.with_screen(|s| (s.mode.size(), s.full_screen)) else {
             return false;
         };
         let size = if full_screen { mode } else { window_size };

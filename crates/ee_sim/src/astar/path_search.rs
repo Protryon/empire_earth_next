@@ -1964,7 +1964,7 @@ mod tests {
     #[test]
     fn last_bounded_walker_releases_its_slot_before_the_callback() {
         let mut world = crate::World::new();
-        let (_, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut machine = PathSearch::new(true, TYPE_BOUNDED, None);
         machine.goal.unit = Some(unit);
         let original = world.tile_searches.insert(machine);
@@ -1992,7 +1992,7 @@ mod tests {
     #[test]
     fn retirement_keeps_the_last_walker_bound_until_detached_release() {
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut machine = PathSearch::new(false, 1, None);
         machine.goal.unit = Some(unit);
         machine.m.found = true;

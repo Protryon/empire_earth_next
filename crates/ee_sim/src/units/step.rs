@@ -455,7 +455,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut seat = Box::new(crate::world::Player::new());
         let slot = saved as usize & 127;
-        seat.buckets[slot].first = crate::ids::UnitHandle::from_u64(handle);
+        seat.buckets[slot].first = Some(handle);
         seat.buckets[slot].count = 1;
         world.set_player(player, seat);
         let walker = || StepUnit::Saved(saved);
@@ -484,7 +484,7 @@ mod tests {
     fn saved_effect_cannot_retain_a_live_id_outside_the_player_bucket() {
         let mut world = crate::World::new();
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        world.unit_ids.register(10, UnitHandle::from_u64(handle));
+        world.unit_ids.register(10, Some(handle));
         let holders = world.units().holders(key);
         {
             let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(10));
@@ -505,12 +505,12 @@ mod tests {
         site.unit.mComplexUnit = Some(key);
         let (_, mine) = world.units_mut().insert(site, false);
         {
-            let step = UnitStep::resolve(&mut world, StepUnit::ComplexOf(UnitHandle::from_u64(mine)));
+            let step = UnitStep::resolve(&mut world, StepUnit::ComplexOf(Some(mine)));
 
-            assert_eq!((step.key, step.handle), (Some(key), crate::ids::UnitHandle::from_u64(handle)));
+            assert_eq!((step.key, step.handle), (Some(key), Some(handle)));
             step.world.units_mut().remove(key).unwrap();
         }
-        assert_eq!(UnitStep::resolve(&mut world, StepUnit::ComplexOf(UnitHandle::from_u64(mine))).handle, None);
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::ComplexOf(Some(mine))).handle, None);
     }
 
     #[test]

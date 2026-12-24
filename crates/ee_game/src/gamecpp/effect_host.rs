@@ -741,7 +741,6 @@ pub(super) fn doppelganger(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::ids::UnitHandle;
 
     #[test]
     fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
@@ -772,9 +771,7 @@ mod tests {
         worker.push_owned_goal_queue(Box::default());
         worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
         let (key, handle) = world.units_mut().insert(worker, false);
-        let group = world
-            .groups_mut()
-            .alloc(ee_sim::world::Group { units: vec![UnitHandle::from_u64(handle).unwrap()], ..Default::default() });
+        let group = world.groups_mut().alloc(ee_sim::world::Group { units: vec![handle], ..Default::default() });
         let segment = |world: &ee_sim::World, goal: u32| {
             let step = Markers.goal(
                 group,
@@ -816,10 +813,9 @@ mod tests {
             unit.unit.mUnitClass = Some(key);
             world.units_mut().insert(unit, false).1
         });
-        let group = world.groups_mut().alloc(ee_sim::world::Group {
-            units: units.map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()).to_vec(),
-            ..Default::default()
-        });
+        let group = world
+            .groups_mut()
+            .alloc(ee_sim::world::Group { units: units.map(|unit| unit).to_vec(), ..Default::default() });
         assert_eq!(Markers.unit(group, 0, &world).unit_type, 1);
         world.groups_mut().get_mut(group).unwrap().units.swap(0, 1);
         assert_eq!(Markers.unit(group, 0, &world).unit_type, 2);
@@ -856,7 +852,7 @@ mod tests {
             links[1].1
         });
         assert_eq!(
-            owner.update(|sim_world| gate_posts(UnitHandle::from_u64(source), sim_world)),
+            owner.update(|sim_world| gate_posts(Some(source), sim_world)),
             Some((Ge3DPoint::new(4., 8., 2.), Ge3DPoint::new(5., 8., 2.)))
         );
     }

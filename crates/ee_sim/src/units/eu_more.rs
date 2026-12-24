@@ -141,7 +141,7 @@ fn publish(
         prepare_complex(&mut record);
     }
     let pooled = complex && w.units().pools_complex_units();
-    let (id, unit) = w.units_mut().insert_unit(record, pooled);
+    let (id, unit) = w.units_mut().insert(record, pooled);
     if run_constructors {
         reset_base(w.units_mut().get_mut(id).expect("new unit"));
         w.units_mut().set_holders(id, 0);

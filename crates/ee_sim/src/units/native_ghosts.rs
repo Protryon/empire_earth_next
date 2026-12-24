@@ -177,7 +177,7 @@ mod tests {
         world.player_mut(resource.player().unwrap()).unwrap().rts.mNextUniqueID = 10;
         let mut citizen = Box::new(Unit::new(true));
         citizen.pending_load_refs_mut().last_resource = resource.raw();
-        let (id, _) = world.units_mut().insert_unit(citizen, false);
+        let (id, _) = world.units_mut().insert(citizen, false);
         Resource::Last.stage(&mut world, id).unwrap();
         let last = world.units().get(id).unwrap().complex.mLastResource.expect("the exhausted resource");
         let tree = world.units().get(last).unwrap();
@@ -200,7 +200,7 @@ mod tests {
         let mut live = Box::new(Unit::new(true));
         live.rts.mUnitID = attacker.raw();
         live.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert_unit(live, false);
+        let (key, handle) = world.units_mut().insert(live, false);
         world.units_mut().register_saved_id(attacker, key);
         assert_eq!(native_target(&mut world, attacker, true), Ok(handle));
         assert!(take_ghost_references(&mut world).is_empty());

@@ -14,9 +14,10 @@ use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
-use crate::ui_runtime::{ui_objects, world_stack};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
+use ee_base::lle_enums::KeyCode;
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -81,7 +82,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn text(&mut self) -> Vec<u8> {
         self.rec.text.bytes().to_vec()
     }
-    fn hold_string(&mut self, id: i64) {
+    fn hold_string(&mut self, id: u32) {
         crate::hud::hud_direct::hold_string(self.rec, id);
     }
     fn hold_game_time(&mut self) {
@@ -207,9 +208,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_main_panel(&mut self, panel: MainPanel) {
         self.write(|r| r.mCurrentGroup = panel);
     }
-    fn set_media_id(&mut self, media: i32) {
-        self.write(|r| r.mMediaID = media);
-    }
     fn set_b5f0(&mut self, value: bool) {
         self.write(|r| r.mB5F0 = value);
     }
@@ -239,12 +237,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn update_cursor(&mut self, world: &mut World) {
         self.c.mf_update_cursor(self.rec, world);
-    }
-    fn is_current(&mut self) -> bool {
-        world_stack::current_key() == self.form()
-    }
-    fn is_visible(&mut self) -> bool {
-        world_stack::is_visible(self.form())
     }
     fn force_ui_update(&mut self) {
         ui_objects::request_input_update();
@@ -525,9 +517,9 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
         let events = key.events.map(|event| event.map(|event| self.c.screen_event_new(event)));
-        let [m1, m2, m3] = key.modifiers.map(u32::from);
+        let [m1, m2] = key.modifiers.map(|modifier| modifier.unwrap_or(KeyCode::NoKey) as u32);
         // (every one of the form's own keys is in the first group)
-        self.c.mf_add_hot_key(self.rec, key.key.into(), m1, m2, m3, events, 0, key.always);
+        self.c.mf_add_hot_key(self.rec, key.key as u32, m1, m2, KeyCode::NoKey as u32, events, 0, key.always);
     }
     #[cfg_attr(test, allow(unused_variables))]
     fn enable_hot_keys(&mut self, group: usize, enabled: bool) {
@@ -671,23 +663,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn blink_briefing(&mut self, blinking: bool) {
         crate::ui_host::game_calls::blink_briefing(self.c, blinking);
     }
-    fn hold_old_media(&mut self) -> bool {
-        self.c.mf_media_old_load(self.rec);
-        self.c.mf_has_media_old(self.rec)
-    }
-    fn player_media(&mut self, world: &mut World) -> i32 {
-        self.c.mf_player_media_id(world) as i32
-    }
-    fn uses_carbon(&mut self, world: &mut World) -> bool {
-        self.c.mf_using_carbon(world)
-    }
-    fn hold_media(&mut self, media: i32) -> bool {
-        self.c.mf_media_get(self.rec, media.into());
-        self.c.mf_has_media(self.rec)
-    }
-    // The HUD draws its own backgrounds.
-    fn load_media(&mut self) {}
-    fn unload_old_media(&mut self) {}
 }
 
 impl<C: Cpp> MouseHost for Host<'_, '_, C> {
@@ -714,7 +689,14 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn shift(&mut self) -> i32 {
         self.c.map_shift_value()
     }
-    fn key(&mut self, code: u32) -> Option<KeyState> {
+    fn shift_orders(&mut self) -> ShiftOrders {
+        self.read(|r| r.shift_orders)
+    }
+    fn edit_shift_orders(&mut self, edit: impl FnOnce(&mut ShiftOrders)) {
+        self.write(|r| edit(&mut r.shift_orders));
+    }
+    fn key(&mut self, key: KeyCode) -> Option<KeyState> {
+        let code = key as u32;
         self.c
             .key_exists(code)
             .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
@@ -763,9 +745,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.c.md_in_game_view(self.rec, x, y)
     }
     fn point(&mut self, [x, y]: [f32; 2], world: &mut World) -> (bool, [f32; 3]) {
-        self.c.md_point_reset();
-        let found = self.c.md_point(self.rec, x, y, world);
-        (found, [self.c.md_point_x(), self.c.md_point_y(), self.c.md_point_z()])
+        let (found, point) = self.c.md_point(self.rec, x, y, world);
+        (found, [point.x, point.y, point.z])
     }
     fn point_tile(&mut self, [x, y]: [f32; 2], world: &mut World) -> (bool, [i64; 2]) {
         let (mut tile_x, mut tile_y) = (-10000, -10000);
@@ -851,9 +832,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.c.md_is_caster(self.rec, world)
     }
     fn can_convert(&mut self, unit: u32, in_range: bool, world: &mut World) -> ConversionCheck {
-        self.c.md_in_range_set(in_range);
-        let converts = self.c.md_can_convert(self.rec, unit.into(), world);
-        ConversionCheck { converts, in_range: self.c.md_in_range() }
+        let (converts, answer) = self.c.md_can_convert(self.rec, unit.into(), world);
+        ConversionCheck { converts, in_range: answer.unwrap_or(in_range) }
     }
 
     // ---- the orders
@@ -891,8 +871,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             OrderTarget::Ground | OrderTarget::PickedComplex => self.c.md_order_at_none(x, y, world),
         }
     }
-    fn add_event(&mut self, [x, y]: [i64; 2], message: i32, world: &mut World) {
-        self.c.player_add_event(x, y, message, world);
+    fn add_event(&mut self, [x, y]: [i64; 2], message: u32, world: &mut World) {
+        self.c.player_add_event(x, y, message as i32, world);
     }
 
     // ---- the ghosts, the building and the calamity

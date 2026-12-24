@@ -99,6 +99,30 @@ fn the_key_names_come_from_the_strings_and_a_missing_one_repeats() {
     assert!(key_names(60000).iter().all(|n| n.is_empty()));
 }
 
+/// The window without the focus: the device drops a click, and `is_suspended` says so.
+#[test]
+fn a_suspended_mouse_drops_a_click_and_says_so() {
+    let _g = test_system();
+    initialize(false, None, 250);
+    let click = |down| handle_event(DeviceEvent::MouseButton { button: 3, down, shift: false });
+    let mouse = mouse().unwrap();
+    for (suspended, seen) in [(false, 1), (true, 0), (false, 1)] {
+        if suspended {
+            mouse.suspend();
+        } else {
+            mouse.resume();
+        }
+        assert_eq!(mouse.is_suspended(), suspended);
+        click(true);
+        mouse.refresh_at(0);
+        assert_eq!(with_mouse(|m| m.button_changes(4).len()), Some(seen), "suspended {suspended}");
+        click(false);
+        mouse.refresh_at(0);
+    }
+    shutdown();
+    assert!(!mouse.is_suspended(), "no mouse");
+}
+
 #[test]
 fn headless_input_never_changes_window_capture() {
     let _guard = test_system();

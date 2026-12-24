@@ -88,7 +88,6 @@ pub(crate) enum UiSignal {
     HideMessages,
     RefreshGroup,
     SavedGroup(i64),
-    BackgroundMedia,
     IconBar,
     /// Release the poster that waits until the queue was handled up to here.
     QueueDone,

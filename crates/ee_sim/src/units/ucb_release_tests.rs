@@ -492,14 +492,14 @@ fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
     let mut base = Box::new(Unit::new(true));
     base.complex.mCargo.extend([None, Some(damaged), Some(plane_id)]);
     let (_, base) = world.units_mut().insert(base, true);
-    let choice = (&world).choose(UnitHandle::from_u64(base), false).unwrap();
-    assert_eq!(choice.cargo, UnitHandle::from_u64(plane));
+    let choice = (&world).choose(Some(base), false).unwrap();
+    assert_eq!(choice.cargo, Some(plane));
     assert_eq!(choice.rally, Some(Rally::Explore));
-    assert!(RallyOrder::read(&world, UnitHandle::from_u64(plane), (1, 0)).unwrap().last);
+    assert!(RallyOrder::read(&world, Some(plane), (1, 0)).unwrap().last);
     world.units_mut().get_mut(plane_id).unwrap().owned_goal_queue_mut(1).unwrap().goals.insert(0, None);
-    assert!(!RallyOrder::read(&world, UnitHandle::from_u64(plane), (1, 0)).unwrap().last);
-    assert!((&world).choose(UnitHandle::from_u64(base), false).is_none());
-    assert_eq!(RallyOrder::read(&world, UnitHandle::from_u64(plane), (1, 1)).unwrap().rally, Rally::Explore);
+    assert!(!RallyOrder::read(&world, Some(plane), (1, 0)).unwrap().last);
+    assert!((&world).choose(Some(base), false).is_none());
+    assert_eq!(RallyOrder::read(&world, Some(plane), (1, 1)).unwrap().rally, Rally::Explore);
 }
 
 #[test]
@@ -517,27 +517,18 @@ fn release_rechecks_goals_after_the_passenger_has_been_unloaded() {
     let mut base = Box::new(Unit::new(true));
     base.complex.mCargo.push(Some(key));
     let (base_key, unit) = world.units_mut().insert(base, true);
-    assert_eq!(
-        reserve_departure(&mut world, UnitHandle::from_u64(unit), false).unwrap().cargo,
-        UnitHandle::from_u64(cargo)
-    );
+    assert_eq!(reserve_departure(&mut world, Some(unit), false).unwrap().cargo, Some(cargo));
     assert_eq!(world.units().get(base_key).unwrap().complex.mExitingUnitID, 52);
     world.units_mut().get_mut(base_key).unwrap().complex.mCargo.clear();
-    assert!(matches!(
-        ReleaseOrders::landed(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(cargo), 0.5),
-        ReleaseOrders::Takeoff
-    ));
+    assert!(matches!(ReleaseOrders::landed(&mut world, Some(unit), Some(cargo), 0.5), ReleaseOrders::Takeoff));
     let passenger = world.units().get(key).unwrap();
     assert_eq!(passenger.complex.mPlanetID, 1);
     assert!((passenger.complex.mOrientation.yaw - 0.5).abs() < 1e-5);
     world.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
-    assert!(matches!(
-        ReleaseOrders::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(cargo)),
-        ReleaseOrders::Return
-    ));
+    assert!(matches!(ReleaseOrders::read(&world, Some(unit), Some(cargo)), ReleaseOrders::Return));
     world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
     assert!(matches!(
-        ReleaseOrders::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(cargo)),
+        ReleaseOrders::read(&world, Some(unit), Some(cargo)),
         ReleaseOrders::Own(RallyOrder { rally: Rally::Explore, .. })
     ));
 }
@@ -576,11 +567,11 @@ fn passenger_projection_uses_the_current_manifest_and_passenger_frame() {
     let mut building = Box::new(crate::world::Unit::new(true));
     building.complex.mCargo.push(Some(id));
     let (base, unit) = world.units_mut().insert(building, true);
-    let exit = PassengerExit::read(&world, UnitHandle::from_u64(unit), 19).unwrap();
-    assert_eq!((exit.cargo, exit.frame), (UnitHandle::from_u64(handle), 8));
+    let exit = PassengerExit::read(&world, Some(unit), 19).unwrap();
+    assert_eq!((exit.cargo, exit.frame), (Some(handle), 8));
     assert!(exit.carrier_scale.is_none() && exit.flight.is_none());
     world.units_mut().get_mut(base).unwrap().complex.mCargo.clear();
-    assert!(PassengerExit::read(&world, UnitHandle::from_u64(unit), 19).is_none());
+    assert!(PassengerExit::read(&world, Some(unit), 19).is_none());
 }
 
 #[test]
@@ -619,14 +610,10 @@ fn rally_tile_follows_target_health_and_retains_the_issued_goal_id() {
     let (id, target) = world.units_mut().insert(unit, false);
     let kind = EEUnitGoalKind::kGoalAttackUnit as u8;
     let goal = world.goals_mut().alloc(kind, false, 0);
-    let attack =
-        crate::combat::goal_attack::EeCombatAttackGoal { target: UnitHandle::from_u64(target), ..Default::default() };
+    let attack = crate::combat::goal_attack::EeCombatAttackGoal { target: Some(target), ..Default::default() };
     world.goals_mut().set_kind_state(goal, crate::world::GoalKind::AttackUnit(attack));
     world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
-    assert_eq!(
-        crate::units::uc_rest::flight_origin(&world, UnitHandle::from_u64(target)),
-        ([4., 0., 0.], Some(goal), kind)
-    );
+    assert_eq!(crate::units::uc_rest::flight_origin(&world, Some(target)), ([4., 0., 0.], Some(goal), kind));
     assert_eq!(attack_destination(&world, Some(goal), true), None);
     assert_eq!(attack_destination(&world, Some(goal), false), Some([9, 3]));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;

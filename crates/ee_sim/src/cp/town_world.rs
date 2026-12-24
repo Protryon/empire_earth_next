@@ -415,7 +415,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         unit.unit.mUnitClass = Some(class);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
         world.units_mut().remove(id);
         assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
@@ -455,7 +455,7 @@ mod tests {
             part.rts.mPlayer = Some(owner);
             part.unit.mUnitClass = Some(class_id);
             part.unit.mComplexUnit = Some(id);
-            tile.add_unit_raw(UnitHandle::from_u64(w.units_mut().insert(part, false).1).unwrap());
+            tile.add_unit_raw(w.units_mut().insert(part, false).1);
         }
         tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         w.install_map(map);

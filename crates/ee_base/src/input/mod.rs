@@ -32,15 +32,6 @@ pub enum InputError {
     BeyondEnd,
 }
 
-impl InputError {
-    /// The engine's error code (`kErrorBeyondEnd`), for the hot-key database's load status.
-    pub const fn code(self) -> i32 {
-        match self {
-            InputError::BeyondEnd => 0xa,
-        }
-    }
-}
-
 impl std::fmt::Display for InputError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

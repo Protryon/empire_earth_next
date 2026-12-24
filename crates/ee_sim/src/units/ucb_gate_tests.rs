@@ -416,12 +416,12 @@ fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
     unit.unit.mUnitClass = Some(id);
     unit.unit.mHitPoints = 1;
     let (key, handle) = world.units_mut().insert(unit, true);
-    assert!(targetable_building(&world, UnitHandle::from_u64(handle)));
+    assert!(targetable_building(&world, Some(handle)));
     // A targetable unit without a published tile is not a ring candidate.
-    assert_eq!(nearest_target_building(&world, UnitHandle::from_u64(handle)), None);
-    assert!(!targetable_building(&crate::World::new(), UnitHandle::from_u64(handle)));
+    assert_eq!(nearest_target_building(&world, Some(handle)), None);
+    assert!(!targetable_building(&crate::World::new(), Some(handle)));
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    assert!(!targetable_building(&world, UnitHandle::from_u64(handle)));
+    assert!(!targetable_building(&world, Some(handle)));
 }
 
 #[test]

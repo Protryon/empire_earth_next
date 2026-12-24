@@ -25,15 +25,13 @@ struct Fake {
     classes: Vec<Class>,
     log: Vec<String>,
     combo_selection: u32,
-    lists: [(i32, u32); 3],
-    second_player_code: Option<i32>,
+    lists: [Option<u32>; 3],
     keys: [i32; 2],
     tile: bool,
     skipped: Vec<i32>,
     in_view: bool,
     buttons: [bool; 2],
     point: Option<[f32; 2]>,
-    list_calls: u32,
 }
 
 impl Fake {
@@ -68,20 +66,11 @@ impl UnitHackHost for Fake {
     fn combo_selection(&mut self) -> Option<u32> {
         (self.combo_selection != u32::MAX).then_some(self.combo_selection)
     }
-    fn list_selection(&mut self, list: HackList, selection: &mut u32) -> i32 {
-        self.list_calls += 1;
-        let index = match list {
-            HackList::Objects => 1,
-            HackList::Players => 2,
-        };
-        let (code, chosen) = self.lists[index];
-        *selection = chosen;
-        if list == HackList::Players && self.list_calls > 1 {
-            if let Some(second) = self.second_player_code {
-                return second;
-            }
+    fn list_selection(&mut self, list: HackList) -> Option<u32> {
+        match list {
+            HackList::Objects => self.lists[1],
+            HackList::Players => self.lists[2],
         }
-        code
     }
     fn has_tile(&mut self, point: [f32; 2], _sim_world: &ee_sim::World) -> bool {
         self.log.push(format!("tile {} {}", point[0], point[1]));
@@ -197,7 +186,7 @@ fn placement_in_mode_1() {
     let mut h = world();
     let mut hack = h.hack();
     hack.mode = 1;
-    h.lists[1] = (0, 1);
+    h.lists[1] = Some(1);
     // neither key: nothing
     hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // Shift: the local player
@@ -205,35 +194,18 @@ fn placement_in_mode_1() {
     hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // Ctrl with the player list's third entry (index 2): the third player past the empty slots and the local player
     h.keys = [0, 1];
-    h.lists[2] = (0, 2);
+    h.lists[2] = Some(2);
     h.skipped = vec![1, 3];
     hack.place_unit(&mut h, [2.0, 2.0], sim_world);
-    // the list's error code 0xd on the second call counts too
-    h.list_calls = 0;
-    h.lists[2] = (5, 0);
-    h.second_player_code = Some(0xd);
-    hack.place_unit(&mut h, [2.0, 2.0], sim_world);
-    // another code: the local player
-    h.list_calls = 0;
-    h.second_player_code = Some(7);
+    // no selection: the first entry
+    h.lists[2] = None;
     hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // no tile: nothing
     h.tile = false;
     hack.place_unit(&mut h, [9.0, 9.0], sim_world);
     assert_eq!(
         h.log,
-        [
-            "tile 2 2",
-            "tile 2 2",
-            "place 2 2 2 1",
-            "tile 2 2",
-            "place 2 2 2 5",
-            "tile 2 2",
-            "place 2 2 2 2",
-            "tile 2 2",
-            "place 2 2 2 1",
-            "tile 9 9",
-        ]
+        ["tile 2 2", "tile 2 2", "place 2 2 2 1", "tile 2 2", "place 2 2 2 5", "tile 2 2", "place 2 2 2 2", "tile 9 9",]
     );
 }
 

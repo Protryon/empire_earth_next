@@ -163,10 +163,10 @@ mod tests {
     #[test]
     fn return_tints_the_current_generation_before_placement_even_when_its_class_is_missing() {
         let mut world = terrain();
-        let (key, complex) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (key, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(key);
-        let (_, part) = world.units_mut().insert_unit(part, false);
+        let (_, part) = world.units_mut().insert(part, false);
         let class = ClassSnapshot::default();
         let tile = EeCalamityTile { mX: 4, mY: 7 };
         let target = rec::UnitKey::ComplexOf(Some(part));
@@ -189,10 +189,10 @@ mod tests {
         let mut t = placement(5.);
         t.set_orientation(RotationOrder::Ypr, 1., 0., 0.);
         unit.physical_model.location = t;
-        let (id, complex) = world.units_mut().insert_unit(unit, false);
+        let (id, complex) = world.units_mut().insert(unit, false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let owner = TestOwner(std::sync::Mutex::new(world));
         let depart =
             |owner: &TestOwner, unit| super::depart(&mut owner.0.lock().unwrap(), rec::UnitKey::ComplexOf(unit));

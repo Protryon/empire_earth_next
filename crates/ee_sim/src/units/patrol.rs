@@ -797,7 +797,7 @@ mod tests {
     fn checkpoint_rebinds_a_route_and_current_point_only_on_fresh_install() {
         use crate::units::patrol_group::EeUnitsPatrolGroup;
         let mut world = crate::World::new();
-        let (key, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![target]));
         let before = world.units().holders(key).unwrap();
         let patrol = Patrol::from_checkpoint(&mut world, route, Some(key), false, true);
@@ -826,7 +826,7 @@ mod tests {
     #[test]
     fn changing_routes_preserves_the_existing_point_reference() {
         let mut world = crate::World::new();
-        let (key, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_PATROL, false, 0);
         let before = world.units().holders(key).unwrap();
         let mut patrol = Patrol { group: Held::None, target: Held::Object(target), forward: false };
@@ -857,7 +857,7 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let mut point = Box::new(crate::world::Unit::new(true));
         point.rts.mUnitID = u32::MAX - 1;
-        let (key, unit) = world.units_mut().insert_unit(point, false);
+        let (key, unit) = world.units_mut().insert(point, false);
         let group =
             world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![unit]));
         let id = world.patrol_groups().get(group).unwrap().id() as i32;
@@ -906,8 +906,8 @@ mod tests {
     fn town_patrol_and_its_clone_retain_the_last_and_previous_points_in_the_same_world() {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
-        let (a, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
-        let (b, last) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (b, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let group = world
             .patrol_groups_mut()
             .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test([first, last].map(|p| p).to_vec()));
@@ -935,9 +935,9 @@ mod tests {
             actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             actor.complex.mCommand =
                 Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
-            let (_, unit) = world.units_mut().insert_unit(actor, true);
-            let (first_id, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), true);
-            let (last_id, last) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), true);
+            let (_, unit) = world.units_mut().insert(actor, true);
+            let (first_id, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
+            let (last_id, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
             let group = world
                 .patrol_groups_mut()
                 .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test([first, last].map(|p| p).to_vec()));
@@ -976,12 +976,12 @@ mod tests {
         actor.complex.mCommand =
             Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
         actor.rts.mTileX = 12;
-        let (_, mover) = world.units_mut().insert_unit(actor, true);
+        let (_, mover) = world.units_mut().insert(actor, true);
         let point = |world: &mut crate::World, x| {
             let mut p = Box::new(crate::world::Unit::new(true));
             p.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             p.rts.mTileX = x;
-            world.units_mut().insert_unit(p, true).1
+            world.units_mut().insert(p, true).1
         };
         let first = point(&mut world, 8);
         let last = point(&mut world, 12);
@@ -1204,7 +1204,7 @@ mod tests {
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(pid);
-        let (key, handle) = world.units_mut().insert_unit(unit, true);
+        let (key, handle) = world.units_mut().insert(unit, true);
         world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle)], false);
         let group = super::super::patrol_group::new_group_in(world.patrol_groups_mut());
         let route = world.patrol_groups().get(group).unwrap().id();

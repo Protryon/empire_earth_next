@@ -44,9 +44,27 @@ pub enum ZoomSource {
     Wheel,
 }
 
-/// The camera's modes: 2 free, 3 the zoom's own (the zoom events return it to 0 outside a cinematic).
-const MODE_FREE: u32 = 2;
-const MODE_ZOOM: u32 = 3;
+/// The camera's modes, as far as the input events tell them apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraMode {
+    /// The game's own views: the zoom gives the pitch.
+    Zoomed,
+    /// Turned by hand (the renderer's mode 2).
+    Turned,
+    /// The renderer's free camera (its mode 3). Outside a cinematic a zoom event returns it to the first mode.
+    Free,
+}
+
+impl CameraMode {
+    pub fn from_number(mode: i32) -> Self {
+        match mode {
+            2 => Self::Turned,
+            ee_render::gfx::camera::MODE_FREE => Self::Free,
+            _ => Self::Zoomed,
+        }
+    }
+}
+
 const HALF_DEGREE: f32 = 0.008726646;
 const KEYBOARD_SCROLL_FACTOR: f32 = 0.05;
 const GRAB_SCROLL_FACTOR: f32 = 0.07;
@@ -115,7 +133,7 @@ pub trait CameraHost {
     fn cosine(&self, angle: f32) -> f32 {
         ee_base::math::um::um_cos(angle)
     }
-    fn mode(&self, world: &ee_sim::World) -> u32;
+    fn mode(&self, world: &ee_sim::World) -> CameraMode;
     fn reset_mode(&mut self, world: &mut ee_sim::World);
     #[cfg(test)]
     fn record_grab(&mut self, form: usize, grabbing: bool);
@@ -137,9 +155,9 @@ fn min(a: f32, b: f32) -> f32 {
     }
 }
 
-/// Mode 3 outside a cinematic: the camera back to mode 0 at the default zoom (the zoom events' first step).
-fn leave_zoom_mode<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
-    if !h.cinematic(sim_world) && h.mode(sim_world) == MODE_ZOOM {
+/// The free camera outside a cinematic: the camera back to mode 0 at the default zoom (the zoom events' first step).
+fn leave_free_mode<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    if !h.cinematic(sim_world) && h.mode(sim_world) == CameraMode::Free {
         h.reset_mode(sim_world);
         h.reset_zoom(sim_world);
         h.set_changed();
@@ -163,7 +181,7 @@ fn turn<H: CameraHost + ?Sized>(h: &mut H, revolve: bool, sim_world: &mut ee_sim
         ax = -ax;
         ay = -ay;
     }
-    if h.mode(sim_world) == MODE_FREE && h.free() {
+    if h.mode(sim_world) == CameraMode::Turned && h.free() {
         if revolve {
             h.revolve(ax, ay, sim_world);
         } else {
@@ -193,7 +211,7 @@ fn hot_key_zoom<H: CameraHost + ?Sized>(h: &mut H, out: bool, sim_world: &mut ee
     let angle = zoom * HALF_PI;
     let cos = h.cosine(HALF_PI - angle);
     let mut step = min(max(cos, 0.0), 1.0);
-    if !h.zoom_enabled(ZoomSource::Keys) || leave_zoom_mode(h, sim_world) {
+    if !h.zoom_enabled(ZoomSource::Keys) || leave_free_mode(h, sim_world) {
         return;
     }
     step = step * ZOOM_STEP_SCALE + ZOOM_STEP_MINIMUM;
@@ -206,7 +224,7 @@ fn hot_key_zoom<H: CameraHost + ?Sized>(h: &mut H, out: bool, sim_world: &mut ee
 /// camera's mode left instead; nothing with the zoom off or no wheel.
 fn wheel_zoom<H: CameraHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let mut zoom = h.zoom();
-    if !h.zoom_enabled(ZoomSource::Wheel) || !h.present(Axis::Wheel) || leave_zoom_mode(h, sim_world) {
+    if !h.zoom_enabled(ZoomSource::Wheel) || !h.present(Axis::Wheel) || leave_free_mode(h, sim_world) {
         return;
     }
     zoom -= h.wheel_delta() as f32 * WHEEL_ZOOM_STEP;
@@ -266,7 +284,7 @@ pub fn dispatch<H: CameraHost + ?Sized>(
 ) {
     match event {
         CameraEvent::Freeze(frozen) => {
-            if h.mode(sim_world) == MODE_FREE {
+            if h.mode(sim_world) == CameraMode::Turned {
                 h.freeze(frozen);
             }
         }

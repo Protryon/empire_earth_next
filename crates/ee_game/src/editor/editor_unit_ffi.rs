@@ -118,6 +118,7 @@ impl<'a> Host<'a> {
     fn preview_wall(&mut self, sim_world: &mut ee_sim::World) {
         let mouse = self.mouse_tile(sim_world);
         let wall = self.tools.wall.snapshot();
+        let Some(technology) = wall.technology else { return };
         let start = match wall.state {
             0 => None,
             1 => Some(Ge2DPoint { x: wall.start.x, y: wall.start.y }),
@@ -129,7 +130,7 @@ impl<'a> Host<'a> {
             self.owner,
             self.session,
             &tiles,
-            wall.technology,
+            technology,
             wall.player,
             sim_world,
         );
@@ -166,19 +167,15 @@ impl<'a> Host<'a> {
 impl UnitHost for Host<'_> {
     fn place_wall(&mut self, player: PlayerId) {
         let tool = self.tools.wall.snapshot();
-        let wall = SewWall {
-            start: (tool.start.x, tool.start.y),
-            end: (tool.end.x, tool.end.y),
-            player,
-            technology: tool.technology,
-        };
+        let Some(technology) = tool.technology else { return };
+        let wall = SewWall { start: (tool.start.x, tool.start.y), end: (tool.end.x, tool.end.y), player, technology };
         self.placements.wall.place_wall(wall);
     }
 
     fn place_gate(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
         let tool = self.tools.gate.snapshot();
-        let gate =
-            SewGate { x: tool.tile_x, y: tool.tile_y, player, technology: tool.technology, direction: tool.direction };
+        let Some(technology) = tool.technology else { return };
+        let gate = SewGate { x: tool.tile_x, y: tool.tile_y, player, technology, direction: tool.direction };
         self.placements.gate.place_gate(gate, self.placement(), sim_world);
     }
 
@@ -236,14 +233,14 @@ impl UnitHost for Host<'_> {
             match tool {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
-                    wall.set(|wall| wall.technology = technology);
+                    wall.set(|wall| wall.technology = Some(technology));
                     ee_screens_wall_initialize(wall, player_id);
                 }
                 BuildTool::Gate => {
                     let gate = &self.tools.gate;
                     let wall_type = crate::tech_tree::objects::unit_class(node, 0, world);
                     gate.set(|gate| {
-                        gate.technology = technology;
+                        gate.technology = Some(technology);
                         gate.wall_type = wall_type;
                         gate.unit_class = class;
                     });
@@ -285,7 +282,7 @@ impl UnitHost for Host<'_> {
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
             if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.mTechnology, world) {
-                gate.set(|tool| tool.technology = technology);
+                gate.set(|tool| tool.technology = Some(technology));
                 let player = owner_of(unit, world);
                 if player.is_some() {
                     let node = get(player_tree(player, world), technology, world).expect("the tree's tech node");

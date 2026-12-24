@@ -43,6 +43,9 @@ pub(in super::super) fn read_lobby_staging_snapshot() -> ws::Snapshot {
 }
 
 pub(in super::super) fn dispatch_lobby_staging_action(action: ws::Action) {
+    if matches!(action, ws::Action::LeaveGame) {
+        super::lobby_launch::give_up();
+    }
     if super::protocol_live::active() {
         return super::protocol_live::staging_action(action);
     }

@@ -7,7 +7,7 @@ use crate::world::unit::Unit;
 use crate::world::unit_class::UnitClass;
 use crate::world::unit_class_upgrade::UnitClassUpgrade;
 
-fn insert_unit(world: &mut crate::World, id: u32, kind: u8) -> (UnitId, u64) {
+fn insert_unit(world: &mut crate::World, id: u32, kind: u8) -> (UnitId, UnitHandle) {
     let mut u = Box::new(Unit::new(kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT));
     u.rts.mUnitID = id;
     u.rts.mObjectKind.mValue = kind;
@@ -112,7 +112,7 @@ fn sections_write_with_the_original_overloads() {
             crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 8, mFlag: 0 },
         ];
         for contact in [b_h, a_h] {
-            u.add_contact_head(crate::ids::UnitHandle::from_u64(contact).unwrap());
+            u.add_contact_head(contact);
         }
     }
     let view = UnitView::from_world_id(&world, u_id).unwrap();
@@ -173,17 +173,14 @@ fn release_uses_the_retained_generation_and_skips_absent_links() {
     let (unit, handle) = insert_unit(&mut world, 10, 2);
     let (owner, owner_handle) = insert_unit(&mut world, 11, 2);
     world.units_mut().get_mut(unit).unwrap().complex.mOwner = Some(owner);
-    assert_eq!(RetainedLink::LastAttacker.retained_in(&world, UnitHandle::from_u64(handle).unwrap()), None);
-    assert_eq!(
-        RetainedLink::Owner.retained_in(&world, UnitHandle::from_u64(handle).unwrap()),
-        Some(UnitHandle::from_u64(owner_handle))
-    );
+    assert_eq!(RetainedLink::LastAttacker.retained_in(&world, handle), None);
+    assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(Some(owner_handle)));
     world.units_mut().remove(owner).unwrap();
     let (replacement, _) = insert_unit(&mut world, 11, 2);
     assert_ne!(owner, replacement);
-    assert_eq!(RetainedLink::Owner.retained_in(&world, UnitHandle::from_u64(handle).unwrap()), Some(None));
+    assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(None));
     assert!(world.units_mut().set_holders(replacement, 2));
-    assert!(RetainedLink::Owner.apply(&mut world, UnitHandle::from_u64(handle).unwrap()).is_none());
+    assert!(RetainedLink::Owner.apply(&mut world, handle).is_none());
     assert_eq!(world.units().get(unit).unwrap().complex.mOwner, None);
     assert_eq!(world.units().get(replacement).unwrap().reference_count, 2);
 }
@@ -197,10 +194,10 @@ fn only_last_holder_needs_the_retained_link_during_destruction() {
     let cx = &mut world.units_mut().get_mut(unit).unwrap().complex;
     cx.mLastAttacker = Some(target);
     cx.mOwner = Some(target);
-    assert!(RetainedLink::LastAttacker.apply(&mut world, UnitHandle::from_u64(handle).unwrap()).is_none());
+    assert!(RetainedLink::LastAttacker.apply(&mut world, handle).is_none());
     assert_eq!(world.units().get(unit).unwrap().complex.mLastAttacker, None);
     assert_eq!(world.units().get(target).unwrap().reference_count, 1);
-    let last = RetainedLink::Owner.apply(&mut world, UnitHandle::from_u64(handle).unwrap()).unwrap();
-    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(other));
+    let last = RetainedLink::Owner.apply(&mut world, handle).unwrap();
+    assert_eq!(last.unit, Some(other));
     assert_eq!(world.units().get(unit).unwrap().complex.mOwner, Some(target));
 }

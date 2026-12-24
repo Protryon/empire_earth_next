@@ -585,7 +585,7 @@ mod tests {
                 unit.rts.mUnitID = id;
                 unit.rts.mTileX = 2;
                 unit.rts.mTileY = 3;
-                world.units_mut().insert_unit(unit, true).1
+                world.units_mut().insert(unit, true).1
             });
             world.groups_mut().get_mut(slot).unwrap().units.extend(expected);
             (slot, selection, expected)
@@ -649,11 +649,11 @@ mod tests {
     fn reset_paths_keeps_the_original_builders_but_resumes_the_current_queue() {
         use crate::units::group_obj::ResetPaths;
         let mut world = World::new();
-        let (a, first) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (b, second) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (c, late) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (target, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (held, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (c, late) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (held, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         world.units_mut().set_holders(held, 3);
         for key in [a, b, c] {
             let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
@@ -703,7 +703,7 @@ mod tests {
         owner.update(|world| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = 117;
-            let (_, handle) = world.units_mut().insert_unit(unit, true);
+            let (_, handle) = world.units_mut().insert(unit, true);
             world.groups_mut().get_mut(group).unwrap().units = vec![handle];
             assert!(OrderEnd::Clear.retire(world, group, Some(released)).is_none());
             assert!(world.goals().get(goal).is_none());
@@ -781,7 +781,7 @@ mod tests {
             unit.rts.mIsValid = true;
             unit.unit.mHitPoints = 0;
             unit.unit.mUnitClass = Some(class);
-            let (id, unit) = world.units_mut().insert_unit(unit, true);
+            let (id, unit) = world.units_mut().insert(unit, true);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let parent = group_obj::new_active_group(world, None);
             (parent, unit, id)
@@ -850,7 +850,7 @@ mod tests {
                     u.rts.mPlayer = Some(slot);
                     u.unit.mHitPoints = 50;
                     u.unit.mUnitClass = Some(cid);
-                    let (id, handle) = w.units_mut().insert_unit(u, true);
+                    let (id, handle) = w.units_mut().insert(u, true);
                     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
                     (id, handle)
                 };

@@ -18,7 +18,7 @@ fn player(upgrade: Option<StatsHandle>) -> Box<Player> {
     p
 }
 
-fn stats(unit: u64) -> Option<StatsHandle> {
+fn stats(unit: UnitHandle) -> Option<StatsHandle> {
     with_world(|w| crate::units::rec::unit_in(w, unit).unwrap().unit.mStats)
 }
 
@@ -46,13 +46,10 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
     });
     assert_eq!(with_world(|w| w.player_handle(id)), with_world(|w| w.player(id).unwrap().as_handle()));
 
-    assert_eq!(
-        with_world_mut(|w| assign_stats_in(w, UnitHandle::from_u64(unit).unwrap(), Some(loaded_handle))),
-        Some(())
-    );
+    assert_eq!(with_world_mut(|w| assign_stats_in(w, unit, Some(loaded_handle))), Some(()));
     assert_eq!(stats(unit), NEW_UPGRADE);
     // without a player given: the unit's own player (the id's)
-    assert_eq!(with_world_mut(|w| assign_stats_in(w, UnitHandle::from_u64(unit).unwrap(), None)), Some(()));
+    assert_eq!(with_world_mut(|w| assign_stats_in(w, unit, None)), Some(()));
     assert_eq!(stats(unit), OLD_UPGRADE);
     with_world_mut(|w| {
         let _ = w.take_player_by_addr(loaded_handle);
@@ -76,7 +73,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     upgrade.fields.mLaunchSpeed = 17.5;
     owner.objects.upgrades[1] = Some(w.register_upgrade(upgrade));
     w.set_player(id, owner);
-    let (uid, handle) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (uid, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     let u = w.units_mut().get_mut(uid).unwrap();
     u.rts.mPlayer = Some(id);
     u.unit.mUnitClass = Some(normal);
@@ -187,7 +184,7 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     let source_id = ClassId::new(3);
     let class = world.unit_classes_mut().insert(source_id, source);
     let made = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
-    let (uid, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (uid, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let unit = world.units_mut().get_mut(uid).unwrap();
     unit.rts.mPlayer = Some(pid);
     unit.unit.mUnitClass = Some(source_id);
@@ -269,10 +266,10 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         u.complex.mLauncherClass = Some(launcher);
         (w.units_mut().insert(u, false).1, weapon, base)
     });
-    assert_eq!(with_world(|w| max_hit_points_in(w, UnitHandle::from_u64(unit).unwrap())), Some(164));
-    assert_eq!(with_world(|w| launcher_in(w, UnitHandle::from_u64(unit).unwrap()).unwrap().speed), Some(25.5));
+    assert_eq!(with_world(|w| max_hit_points_in(w, unit)), Some(164));
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), Some(25.5));
     with_world_mut(|w| drop(w.remove_upgrade(weapon)));
-    assert_eq!(with_world(|w| launcher_in(w, UnitHandle::from_u64(unit).unwrap()).unwrap().speed), None);
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), None);
     with_world_mut(|w| {
         w.clear();
         drop(w.remove_upgrade(base));

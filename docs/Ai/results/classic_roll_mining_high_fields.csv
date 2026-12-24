@@ -1,0 +1,5 @@
+seed,seat,offset,policy,sample_ms,ticks,citizens_killed,queue,queue_enemy,queue_recent,queue_busy,queue_after_loss,queue_deaths,queue_enemy_deaths,food,food_enemy,food_recent,food_busy,food_after_loss,food_deaths,food_enemy_deaths,builder,builder_enemy,builder_recent,builder_busy,builder_after_loss,builder_deaths,builder_enemy_deaths
+1323416794,2,0,home,9000017,10544,97,6,5,0,2,0,0,0,97,0,0,66,0,0,0,51,0,0,0,0,3,0
+1323416794,2,5,home,9000017,10544,119,3,3,0,1,0,0,0,228,0,0,83,179,33,0,77,0,1,0,23,5,0
+1323416794,2,0,mining,9000017,10544,132,6,5,0,2,0,0,0,186,0,0,87,73,27,0,91,0,0,0,25,15,0
+1323416794,2,5,mining,9000017,10544,161,3,3,0,1,0,0,0,302,0,0,151,248,65,0,65,0,0,0,26,3,0

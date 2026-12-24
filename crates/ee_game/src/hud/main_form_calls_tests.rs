@@ -57,8 +57,8 @@ fn the_mouse_and_the_keys() {
     assert_eq!(f.log.len(), 6);
     let mut f = Fake::default();
     f.answer("key_exists", &[1]).answer("key_just_pressed", &[1]);
-    assert_eq!(run(&mut f, |h, _| h.key(42)), Some(KeyState { held: false, just_pressed: true }));
-    assert_eq!(run(&mut f, |h, _| h.key(42)), None);
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: false, just_pressed: true }));
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), None);
     let mut f = Fake::default();
     f.answer("mf_mouse_x", &[5]);
     // (a form that is gone has the normal mode)
@@ -89,16 +89,19 @@ fn the_mouse_modes_reads() {
     assert_eq!(run(&mut f, |h, world| h.ghost_tile(1, world)), [9, -2]);
     // the point: the map point, or the tile (from -10000)
     let mut f = Fake::default();
-    f.answer("md_point", &[1]).answer("md_point_x", &[5]).answer("md_point_z", &[2]);
+    f.answer("md_point", &[1, 5, 0, 2]);
     assert_eq!(run(&mut f, |h, world| h.point(AT, world)), (true, [5.0, 0.0, 2.0]));
-    assert!(f.calls().starts_with("md_point_reset()\nmd_point(form, 1.0, 2.0)"));
+    assert_eq!(f.calls(), "md_point(form, 1.0, 2.0)");
     let mut f = Fake::default();
     assert_eq!(run(&mut f, |h, world| h.point_tile(AT, world)), (false, [0, 0]));
     assert_eq!(f.calls(), "md_point_xy(form, 1.0, 2.0, out, out)");
     let mut f = Fake::default();
-    f.answer("md_can_convert", &[1]).answer("md_in_range", &[1]);
+    f.answer("md_can_convert", &[1, 0, 0, 1]);
+    // (the flag keeps its value when the conversion never asks for the range)
     let check = run(&mut f, |h, world| h.can_convert(2, true, world));
     assert_eq!(check, ConversionCheck { converts: true, in_range: true });
+    let check = run(&mut f, |h, world| h.can_convert(2, true, world));
+    assert_eq!(check, ConversionCheck { converts: false, in_range: false });
     let mut f = Fake::default();
     f.answer("md_damage", &[2]);
     assert_eq!(run(&mut f, |h, world| h.damage_factor(1, 2, world)), 2.0);
@@ -179,12 +182,16 @@ fn a_hot_key_makes_an_event_for_each_code() {
     let mut f = Fake::default();
     f.answer("screen_event_new", &[50, 51]);
     let [first, second] = [ScreenEvent::Screen(3.into()), ScreenEvent::Camera(CameraEvent::Rotate)];
-    let key =
-        FormHotKey { key: 1, modifiers: [2, 3, 4], events: [None, Some(first), Some(second), None], always: true };
+    let key = FormHotKey {
+        key: KeyCode::Escape,
+        modifiers: [Some(KeyCode::Digit1), None],
+        events: [None, Some(first), Some(second), None],
+        always: true,
+    };
     run(&mut f, |h, _| h.add_hot_key(&key));
     assert_eq!(
         f.calls(),
-        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
+        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 32767, 32767, \
          [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
     );
 }
@@ -258,8 +265,6 @@ fn the_rest_of_the_form() {
             calls(|h, world| h.color_label(HudControl::WonderCountdown(0), 2, world)),
         ),
         ("mf_play_sound(kSoundButton1)", calls(|h, _| h.play_sound(EESoundID::kSoundButton1))),
-        ("mf_media_get(form, 1)\nmf_has_media(form)", calls(|h, _| h.hold_media(1))),
-        ("mf_media_old_load(form)\nmf_has_media_old(form)", calls(|h, _| h.hold_old_media())),
         ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, world| h.hold_calamity(1, world))),
         ("sc_mg_show_dialog()", calls(|h, _| h.post_show_dialog())),
         ("hud_icon_bar_update()", calls(|h, world| h.update_icon_bar(world))),

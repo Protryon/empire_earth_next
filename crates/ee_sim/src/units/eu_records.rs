@@ -173,8 +173,8 @@ mod eu_world_tests {
     #[test]
     fn resource_copy_supports_self_missing_and_foreign_handles() {
         let mut w = crate::World::new();
-        let (_, src) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
-        let (_, dst) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (_, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (_, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         ResourceAmount(i32::MIN).apply_in(&mut w, src);
         TakeResource(1).apply_in(&mut w, src);
         for handle in [src, dst] {

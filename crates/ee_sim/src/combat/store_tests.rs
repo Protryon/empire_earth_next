@@ -335,7 +335,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let (uid2, u2_handle) = w.units_mut().insert(unit2, false);
     w.units_mut().get_mut(uid2).unwrap().unit.mComplexUnit = Some(uid2);
 
-    let r1 = unit_of_in(&w, UnitHandle::from_u64(u1_handle)).expect("u1 record");
+    let r1 = unit_of_in(&w, Some(u1_handle)).expect("u1 record");
     assert_eq!((r1.id, r1.player, r1.goal_kind, r1.crusader), (101, p1_handle, 2, 1));
     assert_eq!(
         (r1.category, r1.unit_type, r1.family, r1.cloak_radius),
@@ -345,30 +345,22 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     assert_eq!(player_of_in(&w, p2_handle).unwrap().id, 2);
     assert!(at_war_in(&w, p1_handle, 2));
     assert!(!at_war_in(&w, p2_handle, 1));
-    assert_eq!(unit_stats_in(&w, UnitHandle::from_u64(u1_handle)).unwrap().max_hit_points, 300);
+    assert_eq!(unit_stats_in(&w, Some(u1_handle)).unwrap().max_hit_points, 300);
 
     let mut cond = EeCombatConditionIn::default();
-    fill_condition(
-        &w,
-        &mut cond,
-        2,
-        UnitHandle::from_u64(u1_handle),
-        4,
-        UnitHandle::from_u64(u2_handle),
-        UnitHandle::from_u64(u2_handle),
-    );
+    fill_condition(&w, &mut cond, 2, Some(u1_handle), 4, Some(u2_handle), Some(u2_handle));
     assert_eq!((cond.unit_id, cond.target_id, cond.target_enemy, cond.target_enemy_of), (101, 202, 1, 0));
     assert_eq!((cond.range, cond.target_max_hp, cond.crusader), (8.5, 300, 1));
 
     // A snapshot must see a subsequent upgrade, and a removed upgrade must not be dereferenced.
     w.upgrade_mut(stats_handle).unwrap().fields.mMaxHitPoints = 400;
-    assert_eq!(unit_stats_in(&w, UnitHandle::from_u64(u1_handle)).unwrap().max_hit_points, 400);
+    assert_eq!(unit_stats_in(&w, Some(u1_handle)).unwrap().max_hit_points, 400);
     let live_unit = crate::world::UnitView::from_world_handle(&w, u1_handle).unwrap();
     assert_eq!(crate::combat::world_views::stats_in(&w, &live_unit).unwrap().max_hit_points(), 400);
     drop(w.remove_upgrade(stats_handle));
     let live_unit = crate::world::UnitView::from_world_handle(&w, u1_handle).unwrap();
     assert!(crate::combat::world_views::stats_in(&w, &live_unit).is_none());
-    assert_eq!(unit_stats_in(&w, UnitHandle::from_u64(u1_handle)), None);
+    assert_eq!(unit_stats_in(&w, Some(u1_handle)), None);
 }
 
 #[test]

@@ -200,7 +200,7 @@ fn repeating_a_disable_preserves_the_original_reason() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((UnitHandle::from_u64(unit), 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((Some(unit), 0)));
     assert_eq!(UnitStep::for_tick(&mut world, unit).disable(28), None);
     let fields = &world.units().get(id).unwrap().complex;
     assert!(fields.mIsDisabled);
@@ -358,11 +358,11 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mGatheredResource = Some(id);
     let (worker, handle) = world.units_mut().insert(unit, true);
-    for (command, search) in [(None, 0), (wait, 0), (idle, target)] {
+    for (command, search) in [(None, None), (wait, None), (idle, Some(target))] {
         world.units_mut().get_mut(worker).unwrap().complex.mCommand = command;
         world.units_mut().set_gathering(handle, true);
         assert_eq!(world.units_mut().resource_users(target), 1);
-        assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(UnitHandle::from_u64(search)));
+        assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(search));
         assert_eq!(world.units_mut().resource_users(target), 0);
     }
     world.units_mut().get_mut(id).unwrap().rts.mIsValid = false;
@@ -378,10 +378,10 @@ fn stale_waiting_candidates_leave_the_current_resource_ready_to_detach() {
     let mut world = crate::World::new();
     let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(resource));
+    UnitStep::new(&mut world, handle, false).acquire_resource(Some(resource));
     world.units_mut().set_gathering(handle, false);
     let search = WaitingSearch {
-        old: UnitHandle::from_u64(resource),
+        old: Some(resource),
         units: vec![UnitHandle::fixture(1), UnitHandle::from_u64(u64::MAX).unwrap()],
         sample: 0.7,
     };
@@ -400,7 +400,7 @@ fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
     let mut world = crate::World::new();
     let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(resource));
+    UnitStep::new(&mut world, handle, false).acquire_resource(Some(resource));
     assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(id));
     assert_eq!(world.units().holders(id), Some(2));
     assert_eq!(world.units_mut().resource_users(resource), 1);
@@ -419,20 +419,20 @@ fn relinking_parts_preserves_links_until_their_last_release() {
         let (a, old) = insert();
         let (b, new) = insert();
         let (piece, unit) = insert();
-        attach_part(&mut UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(old));
+        attach_part(&mut UnitStep::for_tick(&mut world, unit), Some(old));
         let mut link = PartLink::Detach;
         if last {
             world.units_mut().release_holder(a).unwrap();
             world.units_mut().release_holder(piece).unwrap();
-            let next = link.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(new), false).unwrap();
-            assert_eq!(next.unit, UnitHandle::from_u64(unit));
+            let next = link.advance(UnitStep::for_tick(&mut world, unit), Some(new), false).unwrap();
+            assert_eq!(next.unit, Some(unit));
             assert_eq!(world.units().get(a).unwrap().complex.mNextPart, Some(piece));
-            let prev = link.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(new), false).unwrap();
-            assert_eq!(prev.unit, UnitHandle::from_u64(old));
+            let prev = link.advance(UnitStep::for_tick(&mut world, unit), Some(new), false).unwrap();
+            assert_eq!(prev.unit, Some(old));
             assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
             assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(a));
         }
-        assert!(link.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(new), false).is_none());
+        assert!(link.advance(UnitStep::for_tick(&mut world, unit), Some(new), false).is_none());
         assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
         assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(b));
         assert_eq!(world.units().get(b).unwrap().complex.mNextPart, Some(piece));
@@ -451,7 +451,7 @@ fn linked_parts_retain_both_generations_before_the_first_deactivation() {
     piece.rts.mUnitID = 77;
     let (id, unit) = world.units_mut().insert(Box::new(piece), false);
     let step = crate::units::step::UnitStep::new(&mut world, unit, false);
-    assert!(PartLink::Detach.advance(step, UnitHandle::from_u64(previous), true).is_none());
+    assert!(PartLink::Detach.advance(step, Some(previous), true).is_none());
     assert_eq!(world.units().get(id).unwrap().complex.mPreviousPart, Some(previous_id));
     assert_eq!(world.units().get(previous_id).unwrap().complex.mNextPart, Some(id));
     assert_eq!(world.units().holders(previous_id), Some(2));
@@ -471,20 +471,20 @@ fn replacing_a_resource_keeps_the_link_through_the_last_release() {
         world.units_mut().get_mut(old).unwrap().rts.mUnitID = 7;
         world.units_mut().get_mut(new).unwrap().rts.mUnitID = 8;
         let (worker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(previous));
+        UnitStep::new(&mut world, handle, false).acquire_resource(Some(previous));
         if last {
             assert_eq!(world.units_mut().release_holder(old), Some(1));
         }
         let mut step = UnitStep::new(&mut world, handle, false);
         assert_eq!(step.release_resource(), Some(None));
-        let release = step.detach_resource(UnitHandle::from_u64(next));
+        let release = step.detach_resource(Some(next));
         assert_eq!(release.is_some(), last);
         assert_eq!(world.units_mut().resource_users(previous), 0);
         if last {
             assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(old));
             assert_eq!(world.units().holders(new), Some(1));
             world.units_mut().remove(old);
-            UnitStep::new(&mut world, handle, false).install_resource(UnitHandle::from_u64(next));
+            UnitStep::new(&mut world, handle, false).install_resource(Some(next));
         } else {
             assert_eq!(world.units().holders(old), Some(1));
         }
@@ -515,13 +515,11 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
     let next = |stage: &mut Cleanup, world: &mut crate::World| {
         stage.advance(UnitStep::for_tick(world, unit), CleanupEnd::Detached)
     };
-    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Deselect(part) if part==UnitHandle::from_u64(unit)));
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Deselect(part) if part==Some(unit)));
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
     // Deselect can move the part. The retained height is the new one.
     world.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = 10.;
-    assert!(
-        matches!(next(&mut departure,&mut world),CleanupCall::Move(part,z) if part==UnitHandle::from_u64(unit) && z==10.)
-    );
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Move(part,z) if part==Some(unit) && z==10.));
     assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
@@ -556,7 +554,7 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .lists
         .get_or_insert_with(Default::default)
         .off_map
-        .push(EeUnitsOffMapInfo { mUnit: ImageLink::to(UnitHandle::from_u64(unit)), ..Default::default() });
+        .push(EeUnitsOffMapInfo { mUnit: ImageLink::to(Some(unit)), ..Default::default() });
     world.set_player(owner, player);
     for (destination, reason) in
         [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: None, method: Stow::Garrison }, 7)]

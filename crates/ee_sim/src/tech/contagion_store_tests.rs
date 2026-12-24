@@ -9,13 +9,13 @@ fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
     let mut world = crate::World::new();
     let pid = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(pid, Box::new(crate::world::Player::new()));
-    let (id, owner) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, owner) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut part = Box::new(crate::world::Unit::new(false));
     part.rts.mUnitID = 27;
     part.rts.mPlayer = Some(pid);
     part.unit.mHitPoints = 1;
     part.unit.mComplexUnit = Some(id);
-    let (part_id, unit) = world.units_mut().insert_unit(part, false);
+    let (part_id, unit) = world.units_mut().insert(part, false);
     let snapshot = unit_in(&world, Some(unit));
     assert_eq!(snapshot, ContagionUnit { alive: true, complex: Some(owner), id: 27, player: world.player_key(pid) });
     world.units_mut().get_mut(part_id).unwrap().unit.mHitPoints = 0;
@@ -200,7 +200,7 @@ fn world() -> (WorldStore, [UnitHandle; 4]) {
         unit.rts.mUnitID = index * 0x11;
         unit.rts.mPlayer = crate::ids::PlayerId::new(if index <= 2 { 1 } else { 2 });
         unit.unit.mHitPoints = i32::from(index != 3);
-        let (id, handle) = w.units_mut().insert_unit(unit, false);
+        let (id, handle) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         handle
     });
@@ -268,7 +268,7 @@ fn swaps_transfer_holders_and_flags_after_camera_before_effects() {
     let mut insert = |alive| {
         let mut unit = Unit::new(true);
         unit.unit.mHitPoints = i32::from(alive);
-        let (id, handle) = active.units_mut().insert_unit(Box::new(unit), false);
+        let (id, handle) = active.units_mut().insert(Box::new(unit), false);
         let record = active.units_mut().get_mut(id).unwrap();
         record.unit.mComplexUnit = Some(id);
         record.complex.mCalamityFlags = 0x80;
@@ -542,7 +542,7 @@ fn held_distance_uses_the_complex_link_and_handles_missing_units() {
     let [source, held, near] = [99., 3., 7.].map(|x| {
         let mut u = Box::new(crate::world::unit::Unit::new(true));
         u.physical_model.location.m[0][3] = x;
-        world.units_mut().insert_unit(u, true)
+        world.units_mut().insert(u, true)
     });
     world.units_mut().get_mut(source.0).unwrap().unit.mComplexUnit = Some(held.0);
     assert_eq!(held_distance_in(&world, Some(source.1), near.1), 16.);

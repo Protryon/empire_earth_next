@@ -410,7 +410,6 @@ world_query! {
     pub(crate) fn loading_saved_game() -> bool = false, |w| w.loading_saved_game();
     pub(crate) fn game_screen_active() -> bool = false, |w| w.game_screen_active();
     pub(crate) fn mf_user_paused() -> bool = false, |w| w.user_paused();
-    pub(crate) fn mf_using_carbon() -> bool = false, |w| w.using_carbon();
     /// `(int32_t)gWorld.mNumberOfWondersToWin` (the statistics panel).
     pub(crate) fn group_wonders_to_win() -> i32 = 0, |w| w.wonders_to_win() as i32;
 }
@@ -467,12 +466,6 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
 }
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
     rec.o.mCalamity.is_some()
-}
-pub(crate) fn mf_has_media_old(rec: &FormCallHead) -> bool {
-    rec.o.mOldMedia.is_some()
-}
-pub(crate) fn mf_has_media(rec: &FormCallHead) -> bool {
-    rec.o.mMedia.is_some()
 }
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
 pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
@@ -625,10 +618,10 @@ pub(crate) fn mf_wall_start_y(rec: &FormCallHead) -> f32 {
     form_wall(call_form(rec)).get(|w| w.start.y)
 }
 pub(crate) fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) {
-    form_wall(call_form(rec)).set(|w| w.technology = technology)
+    form_wall(call_form(rec)).set(|w| w.technology = Some(technology))
 }
 pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
-    form_gate(call_form(rec)).set(|g| g.technology = technology)
+    form_gate(call_form(rec)).set(|g| g.technology = Some(technology))
 }
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead, sim_world: &ee_sim::World) {
