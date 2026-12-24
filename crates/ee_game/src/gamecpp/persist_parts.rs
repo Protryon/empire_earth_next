@@ -14,7 +14,7 @@ use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::{self, Error, FsFile as _, FsWrite as _, GameFile};
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::app::options::GameOptions;
-use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
@@ -120,6 +120,7 @@ struct StagedPlayer {
 
 impl PlayerChunk {
     /// The number of players in the file, the slot count and the local player's index; 0 players for a save's chunk.
+    /// More players or slots than a world has are an error.
     fn load_counts(&mut self, file: &mut GameFile) -> fs::Result<u32> {
         if !self.fields.is_for_loading {
             return Ok(0);
@@ -127,6 +128,9 @@ impl PlayerChunk {
         let count = file.read_u32()?;
         self.fields.max_players = file.read_u32()?;
         self.fields.local_player_index = file.read_u32()?;
+        if count.max(self.fields.max_players) as usize > PlayerId::MAX_SLOTS {
+            return Err(Error::Failed);
+        }
         Ok(count)
     }
 
@@ -1052,6 +1056,23 @@ mod tests {
                 assert_eq!(lists.allies, [other]);
             }
         });
+    }
+
+    #[test]
+    fn a_roster_has_no_more_players_or_slots_than_a_world() {
+        let read = |count, slots| {
+            let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+            let file = memory.file();
+            for number in [count, slots, 1] {
+                assert_eq!(file.write_u32(number), Ok(()));
+            }
+            crate::gamecpp::mem_file_rewind(file);
+            PlayerChunk::for_loading().load_counts(file)
+        };
+        assert_eq!((read(4, 4), read(17, 17), read(2, 3)), (Ok(4), Ok(17), Ok(2)));
+        for (count, slots) in [(18, 4), (4, 18), (4, u32::MAX), (u32::MAX, 4)] {
+            assert_eq!(read(count, slots), Err(Error::Failed), "{count} {slots}");
+        }
     }
 
     #[test]
