@@ -4,7 +4,7 @@
 
 use crate::scenario::fields::*;
 use crate::scenario::ftol;
-use crate::scenario::kinds::{EffectAction, MediaKind, PlayerAction};
+use crate::scenario::kinds::{EffectAction, Join, MediaKind, PlayerAction};
 use crate::scenario::stream::{EeScenarioEntry, SavedText, Seq, Stream};
 use crate::scenario::trigger_members::TriggerList;
 use ee_base::fs::ResultCode as _;
@@ -342,7 +342,7 @@ pub fn object_save<S: Stream>(s: &mut S, f: &EeScenarioObjectFields, minor: u32)
 
 /// `EESMTrigger::Load`: the settings, then the condition entries and the effect entries (each as `SetX` and
 /// `SetXOperator` do: a non-end operator on the last entry appends one); an id of -1 becomes 0. The entries' locals
-/// carry over from one entry to the next, as the original's.
+/// carry over from one entry to the next, as the original's. An entry after the one that ends its list is an error.
 pub fn trigger_load<S: Stream>(s: &mut S, f: &mut EeScenarioTriggerFields) -> i32 {
     let mut not = false;
     let mut count: u32 = 0;
@@ -363,8 +363,12 @@ pub fn trigger_load<S: Stream>(s: &mut S, f: &mut EeScenarioTriggerFields) -> i3
     if !q.ok() {
         return q.r;
     }
+    let ended = |i: u32, op: u32| i > 0 && Join::from_code(op as i32) == Join::End;
     let mut i: u32 = 0;
     while i < count {
+        if ended(i, op) {
+            return ee_base::fs::Error::Failed.code();
+        }
         let mut r = q.s.read_bool(&mut not);
         if r == 0 {
             r = q.s.read_ulong(&mut op);
@@ -385,6 +389,9 @@ pub fn trigger_load<S: Stream>(s: &mut S, f: &mut EeScenarioTriggerFields) -> i3
     if r == 0 {
         let mut i: u32 = 0;
         while i < count {
+            if ended(i, op) {
+                return ee_base::fs::Error::Failed.code();
+            }
             r = q.s.read_ulong(&mut delay);
             if r == 0 {
                 r = q.s.read_ulong(&mut op);
