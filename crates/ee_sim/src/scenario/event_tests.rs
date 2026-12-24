@@ -873,8 +873,7 @@ fn event_edits_use_the_owned_class_and_projectile_and_preserve_the_last_name() {
 fn terrain_changes_the_mask_and_walks_the_set() {
     let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
-    h.effects =
-        vec![EeScenarioEvEffect { value: 1.0, terrain_type: TerrainType::new(3), unit_set: 4, ..effect(2, 42) }];
+    h.effects = vec![EeScenarioEvEffect { value: 1.0, terrain_type: 3, unit_set: 4, ..effect(2, 42) }];
     h.events = vec![vec![0]];
     trigger(&mut h, 0, 1, 0, Some(PLAYER), None, sim_world);
     assert_eq!(h.upgrade.terrain_mask as u32, effects::terrain_mask(0, TerrainType::new(3), true));
