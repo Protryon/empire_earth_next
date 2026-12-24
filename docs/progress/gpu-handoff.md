@@ -222,17 +222,39 @@ encoder is `intel_tex_2` in place of the sample's bc7enc: on the sample's textur
 
 `RESULT PASS` for the tour (without `--input-check`, which macOS lacks) and the editor with the pack, no wgpu error, and no AddressSanitizer error in `crowd.ees`.
 GPU and processor time a frame stay within these runs' spread. The picture, over 8 levels off below row 360: 1,450 of 6.5 million
-pixels at zoom 200, 4,722 at zoom 70. The next step for the memory is the interface's pictures, not more BC7. The pack is not
+pixels at zoom 200, 4,722 at zoom 70. The pack is not
 released. A game without this change finds no PNG for the compressed names and draws the originals, so it must not go out under
 the tag prefix `open-textures-4x-` before the branch is merged.
+
+**The interface's pictures** (2026-12-25). `malloc_history` on `battle` showed what the 4x pack held beside the world: four
+full-screen backgrounds of closed screens, 50 MB each (splash, main menu, single player, load game), and on the device iced's
+atlas, which only grows, with the buffers its pictures were uploaded through. Now a screen gives its background up when it closes
+(`Runtime::arrange`), and the overlay makes its renderer anew, on the same engine, once 16 MB of uploaded pictures are gone
+(`ee_iced::overlay`). `battle`, 3456x2234, 4x, two runs each, the BC7 pack:
+
+| | before | now |
+|---|---|---|
+| GPU memory (Metal's HUD; 314 MB with the original textures) | 574 MB | 347 MB |
+| the whole process (`footprint`) | 1.42 to 1.51 GB | 1.18 to 1.19 GB |
+| large allocations in use | 242 MB | 48 MB |
+| reading a background's 12 tiles | 150 to 168 ms, once a screen | 14 to 15 ms, each opening |
+
+- The new renderer takes 1 to 2 ms and the background's upload 10 to 13 ms (it was uploaded at each opening before, too).
+- macOS keeps freed blocks for the process and counts them: "MALLOC_LARGE (empty)" went from 157 to 264 MB, so about half of what
+  the backgrounds held does not show in the process's number. The game uses these blocks again.
+- Load time and frame times are unchanged. The main menu, single player, random map and in-game settings pictures are
+  those of the build before, but for the build number and 2 pixels one level off.
+- `RESULT PASS`: every screen (menus, save), the editor, the tour (without `--input-check`); no wgpu error, and no AddressSanitizer
+  error in the menus' run.
+- What is left on the processor's side: about 109 MB of compressed world textures that are loaded and not drawn yet, and 35 MB of the
+  HUD's pictures.
 
 **Not checked:** full screen, a minimized, resized or moved window, the menus' and a restarted match's pictures, anything
 that needs Xcode's tools (load and store actions, overdraw, bandwidth).
 
 ## Not done; in the order I would try them
 
-- **The interface's pictures at 4x.** The larger part of the 4x pack's memory; see "Texture memory". (The world's textures are
-  BC7 now.)
+- **World textures loaded and never drawn.** About 109 MB (BC7) or four times that (PNG) wait in memory for their first draw.
 - **Pipelines and textures at first use.** Textures, meshes and iced's own pipelines are still made when first drawn.
 - **Memoryless depth.** The depth is never loaded or stored now, so on Metal it could live in tile memory alone. We
   found no usage flag for it in wgpu 27.
