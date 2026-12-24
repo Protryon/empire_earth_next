@@ -537,7 +537,8 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
                     return Some(complex.location_in(world));
                 }
                 let tile = world.map()?.tile_at_pos(target.rts.tile?)?;
-                Some([target.rts.tile_x as f32 + 0.5, target.rts.tile_y as f32 + 0.5, tile.height()])
+                let [x, y] = target.rts.tile_or_far().map(|v| v as f32 + 0.5);
+                Some([x, y, tile.height()])
             });
             Some(at.unwrap_or_default())
         }
@@ -765,7 +766,7 @@ mod tests {
         world.install_map(map);
         let mut target = Box::new(Unit::new(false));
         target.rts.tile = Some(crate::ids::TilePos::new(1, 0));
-        target.rts.tile_x = 1;
+        target.rts.tile_xy.get_or_insert_default()[0] = 1;
         let (id, handle) = world.units_mut().insert(target, false);
         world.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {

@@ -166,8 +166,13 @@ impl SearchHost for World {
     fn target(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> EeCombatSearchTarget {
         self.unit(unit).target
     }
-    fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, _sim_world: &mut crate::World) -> f32 {
-        self.log.push(format!("distance {} {x} {y}", UnitHandle::opt_raw(unit)));
+    fn hit_distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        center: Option<[f32; 2]>,
+        _sim_world: &mut crate::World,
+    ) -> f32 {
+        self.log.push(format!("distance {} {center:?}", UnitHandle::opt_raw(unit)));
         self.unit(unit).distance
     }
     fn attack_factor(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
@@ -260,7 +265,7 @@ fn search_target_scores_and_keeps_the_best() {
     );
     assert_eq!(out, EeCombatSearchOut { best: weak, score: 167, done: 0 });
     // the unit is on the search tile: the distance from it
-    assert!(w.log.contains(&format!("distance {} -10000 -10000", UnitHandle::opt_raw(weak))));
+    assert!(w.log.contains(&format!("distance {} None", UnitHandle::opt_raw(weak))));
 }
 
 #[test]
@@ -287,7 +292,7 @@ fn search_target_rejects_ignores_and_stops_at_the_preferred_type() {
         ]
     );
     assert!(w.log.contains(&format!("ignore {}", UnitHandle::opt_raw(unreachable))));
-    assert!(w.log.contains(&format!("distance {} 6.5 5.5", UnitHandle::opt_raw(blocked))));
+    assert!(w.log.contains(&format!("distance {} Some([6.5, 5.5])", UnitHandle::opt_raw(blocked))));
     assert_eq!(out, EeCombatSearchOut { best: preferred, score: 0, done: 1 });
 }
 

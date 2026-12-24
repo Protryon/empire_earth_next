@@ -2,7 +2,7 @@
 
 use super::events::*;
 use super::fields::EeCpFields;
-use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
+use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
@@ -162,7 +162,7 @@ fn population_cap_scales_and_respects_exemptions() {
 
 #[test]
 fn group_resources_uses_ring_majority_and_counts_only_productive_fish() {
-    let mut h = Fake { town: [1, 1], ..Default::default() };
+    let mut h = Fake { town: Some([1, 1]), ..Default::default() };
     let near = h.add(known::unit::RES_FORAGE_BUSH, [9, 5], false);
     h.add(known::unit::RES_FORAGE_BUSH, [10, 5], false);
     h.set([9, 5], super::placement_tests::WATER);
@@ -177,21 +177,21 @@ fn group_resources_uses_ring_majority_and_counts_only_productive_fish() {
 
 #[test]
 fn regroup_uses_the_scanned_fishing_threshold_even_if_the_roster_changed() {
-    let mut h = Fake { town: [1, 1], ..Default::default() };
+    let mut h = Fake { town: Some([1, 1]), ..Default::default() };
     let mut layout = h.layout();
     layout.map_flags = Some(CP_MAP_ISLANDS);
     for (fish, expected) in [(10, true), (9, false)] {
-        regroup(&mut h, Resources { layout, units: vec![], fish });
+        regroup(&mut h, Resources { layout, town: [1, 1], units: vec![], fish });
         assert_eq!(h.rec.uses_fishing, expected);
     }
     layout.has_gaia = false;
-    regroup(&mut h, Resources { layout, units: vec![], fish: 10 });
+    regroup(&mut h, Resources { layout, town: [1, 1], units: vec![], fish: 10 });
     assert!(!h.rec.uses_fishing);
 }
 
 #[test]
 fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
-    let mut layout = Fake { town: [1, 2], ..Default::default() }.layout();
+    let mut layout = Fake { town: Some([1, 2]), ..Default::default() }.layout();
     let forage = EeCpUnitInfo { unit_type: known::unit::RES_FORAGE_BUSH, resource_amount: 10, ..Default::default() };
     let gold = EeCpUnitInfo { resource_type: ResourceType::GOLD, ..forage };
     let [seven, three, two] = [7, 3, 2].map(UnitHandle::fixture);
@@ -209,7 +209,7 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
         let Resources { units, .. } = resources_near_town(layout, resources, |_, _, _| panic!("water map")).unwrap();
         assert_eq!(units, [seven, two]);
     }
-    layout.center = Some([CP_NO_TILE, 4]);
+    layout.town = None;
     assert!(resources_near_town(layout, resources, |_, _, _| panic!("unplaced town")).is_none());
 }
 

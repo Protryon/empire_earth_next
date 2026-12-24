@@ -30,7 +30,10 @@ impl Regrowth {
             return None;
         }
 
-        let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| TilePoint { x: u.rts.tile_x, y: u.rts.tile_y });
+        let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| {
+            let [x, y] = u.rts.tile_or_far();
+            TilePoint { x, y }
+        });
         let citizen = rec::unit_and_class_in(world, by).and_then(|(_, c)| c).is_some_and(|c| {
             matches!(
                 c.fields.category,
@@ -105,8 +108,7 @@ mod tests {
             tables[Table::Forests as usize] = vec![None, Some(forest)];
         }
         let mut tree = Box::new(Unit::new(false));
-        tree.rts.tile_x = 3;
-        tree.rts.tile_y = 3;
+        tree.rts.tile_xy = Some([3, 3]);
         let (_, unit) = world.units_mut().insert(tree, false);
         world.restore_gameplay_seed(1);
         (world, forest, Some(unit))

@@ -88,7 +88,7 @@ pub(crate) fn mouse_shift_off(owner: &crate::sim_world::WorldCell) {
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {
-    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_running())
+    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_on())
 }
 
 // Resolve technology IDs in the node store. Unit reads use the arena key directly.
@@ -138,10 +138,16 @@ pub(crate) fn mf_picked_is_wall(rec: &FormCallHead, sim_world: &ee_sim::World) -
         .unwrap_or(false)
 }
 pub(crate) fn mf_picked_tile_x(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_x as i64), sim_world)).unwrap_or(0)
+    rec.o
+        .picked
+        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[0] as i64), sim_world))
+        .unwrap_or(0)
 }
 pub(crate) fn mf_picked_tile_y(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_y as i64), sim_world)).unwrap_or(0)
+    rec.o
+        .picked
+        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[1] as i64), sim_world))
+        .unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
     records::try_with_unit_in(complex, |u| u.complex.is_built, sim_world).unwrap_or(false)

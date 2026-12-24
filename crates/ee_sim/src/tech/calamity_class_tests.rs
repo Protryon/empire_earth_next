@@ -416,8 +416,7 @@ fn the_resets() {
     assert_eq!(r.int1, 0);
     let mut r = EeCalamityReset {
         has_target: true,
-        target_tile_x: 4,
-        target_tile_y: 6,
+        target_tile: Some([4, 6]),
         target_hit_points: 10,
         bool1: true,
         float1: 3.0,
@@ -425,8 +424,7 @@ fn the_resets() {
     };
     reset(Calamity::kCalamityTimeWarp, &mut r);
     assert_eq!((r.tile_x, r.tile_y, r.bool1, r.bool2, r.float1), (4, 6, false, false, 0.0));
-    let mut r =
-        EeCalamityReset { has_target: true, target_tile_x: -10000, target_hit_points: 10, ..Default::default() };
+    let mut r = EeCalamityReset { has_target: true, target_tile: None, target_hit_points: 10, ..Default::default() };
     reset(Calamity::kCalamityTimeWarp, &mut r);
     assert_eq!((r.int2, r.bool1, r.bool2), (-1, true, true));
     let mut r = EeCalamityReset { float1: 2.0, ..Default::default() };

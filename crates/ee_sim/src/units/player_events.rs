@@ -506,7 +506,7 @@ pub(super) enum UnitAlert {
 
 impl UnitAlert {
     fn prepare(self, world: &crate::World, unit: &crate::world::Unit) -> Option<DeferredAdd> {
-        let coords = |u: &crate::world::Unit| (u.rts.tile_x, u.rts.tile_y);
+        let coords = |u: &crate::world::Unit| u.rts.tile_or_far().into();
         let tile = coords(unit);
         let (from, kind, text) = match self {
             Self::Text(text) => ((-10000, -10000), 2, text),
@@ -514,9 +514,7 @@ impl UnitAlert {
             // when a coordinate is negative.
             Self::Conversion(converter) => (coords(world.units().get_by_handle(converter)?), 1, -1),
             Self::Attack(attacker) => {
-                if i64::from(tile.0) == crate::units::eu_body::OFF_MAP {
-                    return None;
-                }
+                unit.rts.tile_xy?;
                 let other = crate::units::rec::unit_in(world, attacker);
                 let owner = other
                     .filter(|o| o.rts.tile_node.is_some())
@@ -950,7 +948,7 @@ impl EventBatch {
         target: Option<crate::ids::UnitHandle>,
         repair: bool,
     ) -> Self {
-        let tile = crate::units::rec::unit_in(world, target).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+        let tile = crate::units::rec::unit_in(world, target).map_or((0, 0), |u| u.rts.tile_or_far().into());
         Self::message(player, tile, if repair { 0x7c42 } else { 0x273a })
     }
 
@@ -960,9 +958,12 @@ impl EventBatch {
     }
 }
 
-/// `GetNextEvent`'s source tile, or `None` without an event.
-pub fn events_next(events: &mut EeUnitsPlayerEvents) -> Option<(i32, i32)> {
-    events.next_event().map(|e| (e.source_x, e.source_y))
+/// `GetNextEvent`'s source tile, or `None` without an event and for an event of a unit off the map.
+pub fn events_next(events: &mut EeUnitsPlayerEvents) -> Option<[i32; 2]> {
+    events
+        .next_event()
+        .map(|e| [e.source_x, e.source_y])
+        .filter(|tile| !tile.contains(&crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP))
 }
 
 pub fn events_file(list: &mut EeUnitsPlayerEventList, prim: &mut impl SaveIo, save_it: bool) -> i32 {

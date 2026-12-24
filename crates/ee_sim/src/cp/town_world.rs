@@ -491,8 +491,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(false));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         unit.rts.tile = Some(TilePos::new(0, 0));
-        unit.rts.tile_x = 0;
-        unit.rts.tile_y = 0;
+        unit.rts.tile_xy = Some([0, 0]);
         unit.rts.player = Some(owner);
         unit.unit.unit_class = Some(class);
         let (_, handle) = w.units_mut().insert(unit, false);

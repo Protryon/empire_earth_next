@@ -257,7 +257,7 @@ fn worker_and_target() -> (crate::World, [(crate::ids::UnitId, Option<UnitHandle
     let mut world = crate::World::new();
     let ids = [[5, 7], [8, 9]].map(|[x, y]| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        [unit.rts.tile_x, unit.rts.tile_y] = [x, y];
+        unit.rts.tile_xy = Some([x, y]);
         let (id, handle) = world.units_mut().insert(unit, true);
         (id, Some(handle))
     });
@@ -316,7 +316,11 @@ fn a_worker_faces_its_target_only_when_a_turn_would_change_nothing() {
     };
     assert_eq!(turns(|_, _| {}), (false, false), "the first turn");
     assert_eq!(turns(|_, _| {}), (true, true));
-    assert_eq!(turns(|_, target| target.rts.tile_x = 2), (false, false), "the target went elsewhere");
+    assert_eq!(
+        turns(|_, target| target.rts.tile_xy.get_or_insert_default()[0] = 2),
+        (false, false),
+        "the target went elsewhere"
+    );
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[0][3] = 5.5), (false, false), "a step aside");
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[1][0] = 0.), (false, false), "turned by others");
     assert_eq!(turns(|worker, _| worker.physical_model.location.m[2][3] = 9.), (true, true), "only lifted");
@@ -332,7 +336,7 @@ fn a_moved_walking_or_swimming_worker_takes_the_full_placement() {
     assert_eq!(way(|u| u.complex.animation = 2), None);
     assert_eq!(way(|u| u.complex.animation = 0xd), None);
     assert!(way(|u| u.complex.animation = 7).is_some());
-    assert_eq!(way(|u| u.rts.tile_x = 4), None);
+    assert_eq!(way(|u| u.rts.tile_xy.get_or_insert_default()[0] = 4), None);
 }
 
 #[test]

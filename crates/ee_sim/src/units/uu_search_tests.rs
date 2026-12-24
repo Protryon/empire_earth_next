@@ -169,11 +169,10 @@ impl SrHost for Mock {
         &mut self,
         unit: Option<UnitHandle>,
         t: Option<UnitHandle>,
-        x: f32,
-        y: f32,
+        center: Option<[f32; 2]>,
         _sim_world: &mut crate::World,
     ) -> f32 {
-        assert_eq!((unit, t, x, y), (Some(UNIT), Some(UnitHandle::fixture(5)), 1., 2.));
+        assert_eq!((unit, t, center), (Some(UNIT), Some(UnitHandle::fixture(5)), Some([1., 2.])));
         2.5
     }
     fn attack_factor(&mut self, _uni_t: Option<UnitHandle>, _t: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
@@ -350,7 +349,7 @@ fn callbacks_marshal_their_outputs() {
     let mut m = Mock::default();
     m.complex.insert(u(5), u(55));
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
-    assert_eq!(s.hit_distance_squared(Some(UnitHandle::fixture(5)), 1.0, 2.0, sim_world), 2.5);
+    assert_eq!(s.hit_distance_squared(Some(UnitHandle::fixture(5)), Some([1.0, 2.0]), sim_world), 2.5);
     s.reachable(Some(UnitHandle::fixture(5)), sim_world);
     s.reachable(Some(UnitHandle::fixture(5)), sim_world);
     s.ignore(Some(UnitHandle::fixture(5)), sim_world);
@@ -526,8 +525,7 @@ fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.unit_id = 91;
-    unit.rts.tile_x = 3;
-    unit.rts.tile_y = 2;
+    unit.rts.tile_xy = Some([3, 2]);
     unit.unit.hit_points = 14;
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut area = EeCombatFindTargetIn { left: 1, top: 1, right: 2, bottom: 2 };

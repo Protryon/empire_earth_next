@@ -1060,7 +1060,7 @@ impl PlacementMap {
         use crate::units::rec::MapSource;
         let Some(unit) = world.units().get_by_handle(request.unit) else { return false };
         let Some(class) = world.unit_classes().by_handle(request.class) else { return false };
-        let at = [unit.rts.tile_x, unit.rts.tile_y];
+        let at = unit.rts.tile_or_far();
         let map = match self {
             Self::Published => MapSource::Published.select(world),
             Self::Active => world.map(),

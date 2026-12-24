@@ -605,7 +605,7 @@ pub(super) fn flare_tile(world: &crate::World, handle: impl UnitHandleKey) -> Op
         None => unit,
     };
     target.tile_in(world)?;
-    let (x, y) = target.tile_xy();
+    let (x, y) = target.tile_or_far();
     Some((x as i32, y as i32))
 }
 
@@ -658,7 +658,6 @@ pub(super) fn effect_unit_in(
     let class = u.class_in(world);
     let player = u.player_in(world);
     let container = complex.and_then(|c| UnitView::from_world_id(world, c.container_id()?));
-    let (x, y) = u.tile_xy();
     Some(EffectUnit {
         id: u.id(),
         complex_handle: complex.map(|c| c.key()),
@@ -669,7 +668,7 @@ pub(super) fn effect_unit_in(
             .is_some_and(|unit| crate::units::pm_flight::rates_in(world, unit).angular.max > 0.),
         hit_points: u.unit_fields().hit_points,
         damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
-        tile: (x as i32, y as i32),
+        tile: u.rts_fields().tile_xy.map(Into::into),
         on_tile: u.tile_in(world).is_some(),
         player: player.map_or(-1, |p| p.id() as i32),
         player_index: match view {
@@ -916,8 +915,8 @@ pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
     (r.l195610 as i32, r.l195614 as i32)
 }
 
-pub(super) fn unit_tile(world: &crate::World, handle: impl UnitHandleKey) -> (i32, i32) {
-    world.units().get_by_handle(handle).map(|u| (u.rts.tile_x as i32, u.rts.tile_y as i32)).unwrap_or_default()
+pub(super) fn unit_tile(world: &crate::World, handle: impl UnitHandleKey) -> Option<(i32, i32)> {
+    world.units().get_by_handle(handle).map_or(Some((0, 0)), |u| u.rts.tile_xy.map(Into::into))
 }
 
 pub(super) fn line_of_sight(world: &crate::World, handle: impl UnitHandleKey) -> f32 {
@@ -942,7 +941,7 @@ pub(super) fn placement_source(
     if unit.hit_points() as i32 <= 0 {
         return PlacementSource::Reuse;
     }
-    let (x, y) = unit.tile_xy();
+    let (x, y) = unit.tile_or_far();
     let (x, y) = (x as i32, y as i32);
     match mode {
         0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
@@ -2224,7 +2223,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
             variables: f.unit_variables.clone(),
         })
     });
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     let stats = u.unit_fields().stats;
     CaptureUnit {
         name: w.upgrade(stats).map(|upgrade| upgrade.name().bytes_vec()).unwrap_or_default(),

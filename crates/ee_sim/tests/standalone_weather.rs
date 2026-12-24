@@ -3,7 +3,7 @@ use ee_base::fs::MemoryBuffer;
 use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
 use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState};
-use ee_sim::astar::kinds::{ContinentCategory, TileKind};
+use ee_sim::astar::kinds::{ContinentCategory, MachineType, TileKind};
 use ee_sim::ids::{EnvironmentHandle, PathRequestId};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -1122,7 +1122,7 @@ fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> PathRequestId {
                 to: goal,
                 player: 1,
                 flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                kind: 1,
+                kind: MachineType::LAND,
                 revs: 500,
                 modifier: None,
                 unlimited: false,

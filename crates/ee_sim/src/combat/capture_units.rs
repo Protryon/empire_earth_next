@@ -214,7 +214,7 @@ pub(super) mod facts {
             id: u.id(),
             hit_points: u.hit_points() as u32,
             resource_amount: u.resource_amount() as u32,
-            tile_x: u.tile_xy().0 as u32,
+            tile_x: u.tile_or_far().0 as u32,
             ..Default::default()
         };
         if !u.is_complex() {
@@ -434,8 +434,7 @@ mod tests {
         let pair = [1007, 1100].map(|id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.unit_id = id;
-            unit.rts.tile_x = 1;
-            unit.rts.tile_y = 2;
+            unit.rts.tile_xy = Some([1, 2]);
             world.units_mut().insert(unit, false).1
         });
         let [unit, target] = pair;
@@ -448,7 +447,7 @@ mod tests {
         }
         assert_eq!(ignored_words(&world, pair.map(Some), IgnoreChange::Remember), [2, 1007, 1100, 0, 0, 1, hash]);
         assert!(is_target_ignored(&mut world, Some(unit), Some(target), false));
-        world.units_mut().get_by_handle_mut(target).unwrap().rts.tile_x = 7;
+        world.units_mut().get_by_handle_mut(target).unwrap().rts.tile_xy.get_or_insert_default()[0] = 7;
         let result = is_target_ignored(&mut world, Some(unit), Some(target), true);
         assert!(!result);
         assert_eq!(

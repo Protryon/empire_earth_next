@@ -382,7 +382,7 @@ pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2], sim_world
 /// tile.
 pub(super) fn nearest_target_building(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
     use super::rec;
-    let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+    let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| u.rts.tile_or_far());
     let map = rec::MapSource::Active(None).select(world);
     search_rings(|radius| {
         #[cfg(test)]
@@ -812,7 +812,7 @@ pub mod game {
             self.inspect_unit(
                 unit,
                 |_, u| {
-                    let (x, y) = u.tile_xy();
+                    let (x, y) = u.tile_or_far();
                     [x as i32, y as i32]
                 },
                 sim_world,

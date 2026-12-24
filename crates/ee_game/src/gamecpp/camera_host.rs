@@ -32,7 +32,8 @@ enum Focus {
 
 fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option<Focus> {
     let Some(complex) = unit.unit.complex_unit.and_then(|id| world.units().get(id)) else {
-        return Some(Focus::Tile(unit.rts.tile_x, unit.rts.tile_y));
+        let [x, y] = unit.rts.tile_or_far();
+        return Some(Focus::Tile(x, y));
     };
     let pm = &complex.physical_model;
     let stats = world.upgrade(unit.unit.stats)?;
