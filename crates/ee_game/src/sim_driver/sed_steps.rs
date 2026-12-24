@@ -747,7 +747,7 @@ fn with_command(
                 start: (f(3), f(4)),
                 end: (f(5), f(6)),
                 player: player_slot(l(1)),
-                technology: l(2),
+                technology: ee_sim::ids::TechnologyId::new(l(2)),
             });
             #[cfg(test)]
             let _ = a;
@@ -757,7 +757,13 @@ fn with_command(
             let a = sea_new(SewKind::PlaceGate { gates: Vec::new() }, sim_world);
             #[cfg(not(test))]
             a.place_gate(
-                SewGate { x: l(3), y: l(4), player: player_slot(l(1)), technology: l(2), direction: l(5) },
+                SewGate {
+                    x: l(3),
+                    y: l(4),
+                    player: player_slot(l(1)),
+                    technology: ee_sim::ids::TechnologyId::new(l(2)),
+                    direction: l(5),
+                },
                 placement(),
                 sim_world,
             );

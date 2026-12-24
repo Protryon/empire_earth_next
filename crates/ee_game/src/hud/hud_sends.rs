@@ -150,10 +150,10 @@ pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> 
     let id = int(i64::from(unit.raw()));
     match action {
         Cancellation::Research(technology) => {
-            Msg { kind: message::REMOVE_TECHNOLOGY, values: vec![id, long(technology.into()), flag(1), flag(0)] }
+            Msg { kind: message::REMOVE_TECHNOLOGY, values: vec![id, long(technology.raw().into()), flag(1), flag(0)] }
         }
         Cancellation::Improvement(attribute) => {
-            Msg { kind: message::REMOVE_IMPROVEMENT, values: vec![id, long(attribute.into())] }
+            Msg { kind: message::REMOVE_IMPROVEMENT, values: vec![id, long(attribute as i64)] }
         }
     }
 }

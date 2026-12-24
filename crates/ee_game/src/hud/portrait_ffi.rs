@@ -5,7 +5,8 @@ use crate::hud::{
 };
 use crate::ui_host::{str_direct::PortraitHelp, tech_direct, ui15a_direct};
 use crate::ui_runtime::{uit_direct, uit_lobby, uit_sound};
-use ee_sim::ids::{TechNodeId, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{TechNodeId, TechnologyId, UnitHandle};
 
 struct HudPortrait<'a> {
     world: &'a ee_sim::World,
@@ -64,10 +65,10 @@ impl PortraitHost for HudPortrait<'_> {
     fn production(&mut self, unit: UnitHandle) -> i32 {
         hud_views::portrait_production(unit, self.world)
     }
-    fn research(&mut self, unit: UnitHandle) -> Option<i32> {
+    fn research(&mut self, unit: UnitHandle) -> Option<TechnologyId> {
         hud_views::portrait_research(unit, self.world)
     }
-    fn improvement(&mut self, unit: UnitHandle) -> Option<u32> {
+    fn improvement(&mut self, unit: UnitHandle) -> Option<EEImprovementKind> {
         hud_views::portrait_queue(unit, self.world).0
     }
     fn cost(&mut self, unit: UnitHandle) -> u32 {
@@ -76,8 +77,8 @@ impl PortraitHost for HudPortrait<'_> {
     fn max_points(&mut self) -> u32 {
         uit_lobby::pt_points_max()
     }
-    fn node(&mut self, technology: i32) -> Option<TechNodeId> {
-        tech_direct::up_node(technology.into(), self.world)
+    fn node(&mut self, technology: TechnologyId) -> Option<TechNodeId> {
+        tech_direct::up_node(technology, self.world)
     }
     fn build_scale(&mut self, node: TechNodeId) -> Option<f32> {
         uit_direct::portrait_build_scale(self.unit, node, self.world)
@@ -85,7 +86,7 @@ impl PortraitHost for HudPortrait<'_> {
     fn build_time(&mut self, node: TechNodeId) -> i32 {
         ee_sim::tech::tree_objects::build_time(self.world, node)
     }
-    fn improvement_time(&mut self, unit: UnitHandle, improvement: u32) -> i32 {
+    fn improvement_time(&mut self, unit: UnitHandle, improvement: EEImprovementKind) -> i32 {
         ui15a_direct::pt_improvement_time(unit, improvement, self.world)
     }
     fn progress(&mut self, unit: UnitHandle) -> f32 {

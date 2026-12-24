@@ -1,8 +1,6 @@
 //! The live host of the game actions (`game_actions.rs`), and the entry points of the game and the editor for them.
 //! Each call borrows the action record through dispatch.
 
-use core::num::NonZeroUsize;
-
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
@@ -11,8 +9,8 @@ use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GON
 use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
+use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
@@ -122,12 +120,12 @@ fn active_group(world: &World) -> Option<ee_sim::ids::GroupId> {
 
 /// The technology's node in the current player's tree.
 fn with_technology<R>(
-    technology: i32,
+    technology: TechnologyId,
     world: &World,
     read: impl FnOnce(&ee_sim::tech::store::TechNodeData) -> R,
 ) -> Option<R> {
     let tree = current_player(world)?.player().objects.technologies.expect("a live tech tree");
-    let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
+    let node = world.tech().tree_get(tree, technology.raw()).expect("the tree's tech node");
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
@@ -449,18 +447,18 @@ impl OrderHost for CommandContext<'_> {
 }
 
 impl CalamityHost for CommandContext<'_> {
-    fn can_produce(&mut self, technology: i32, world: &mut World) -> bool {
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (technology, 0x20, 1);
+        let order = (technology.raw(), 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
-    fn tile_size(&mut self, technology: i32, world: &World) -> Option<i64> {
+    fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {
         let class = with_technology(technology, world, |data| usize::try_from(data.fields.unit_class).ok())??;
         Some(ClassView::from_class(ee_sim::units::rec::ClassRef::at(class)?.resolve(world)?).tile_size())
     }
-    fn technology_has_type(&mut self, technology: i32, unit_type: i64, world: &World) -> bool {
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, world: &World) -> bool {
         with_technology(technology, world, |data| data.contains_class(unit_type as i32)).unwrap_or(false)
     }
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
@@ -469,8 +467,7 @@ impl CalamityHost for CommandContext<'_> {
         let at = world.rts().get().transformation.apply_point(Ge3DPoint { x: at[0], y: at[1], z: at[2] });
         [at.x, at.y, at.z]
     }
-    fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32 {
-        let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
+    fn default_target(&mut self, class: Option<CalamityClassHandle>, world: &mut World) -> i32 {
         let class = *records::calamity_class(class, world);
         crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_default_target(self.action_owner(), &class, world)
     }
@@ -486,12 +483,11 @@ impl CalamityHost for CommandContext<'_> {
         };
         crate::gamecpp::utilities::order_at_cursor(owner, session, &Ge2DPoint { x, y }, unit, world);
     }
-    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, world: &World) -> i32 {
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> i32 {
         use ee_sim::tech::calamity_cast_world::Cast;
         let checked = || {
             self.owner?;
             world.units().get_by_handle(cast.caster)?;
-            let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
             let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
             Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit))
         };
@@ -887,19 +883,19 @@ impl EditorHost for CommandContext<'_> {
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
         crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit).expect("live unit").rts)
     }
-    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: EEImprovementKind, world: &World) -> i32 {
         let level = || {
             let unit = world.units().get_by_handle(unit)?;
             let stats = unit.unit.stats;
-            world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
+            world.upgrade(stats)?.levels().get(improvement as usize).copied()
         };
         level().unwrap_or(0)
     }
-    fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World) {
+    fn improve(&mut self, unit: UnitHandle, improvement: EEImprovementKind, lower: bool, world: &mut World) {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
-            refs.apply_improvement(unit_type as i32, improvement, lower, world);
+            refs.apply_improvement(unit_type as i32, improvement as i32, lower, world);
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);
@@ -1136,14 +1132,14 @@ pub fn select_in_rectangle(
 pub(crate) fn post_upgrade(
     owner: &'static crate::sim_world::WorldCell,
     unit: UnitHandle,
-    improvement: i32,
+    improvement: EEImprovementKind,
     raise: bool,
     in_game: bool,
     sim_world: &mut ee_sim::World,
 ) {
     let mut upgrade = GameAction::new_with(ActionKind::Upgrade, |r| {
         r.data.upgrade_owner = Some(crate::gamecpp::game_actions_cpp_host::UpgradeOwner(owner));
-        r.improvement = improvement;
+        r.improvement = Some(improvement);
         r.raise = raise;
         r.is_in_game = in_game;
     });

@@ -17,7 +17,7 @@
 
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::ids::{CalamityClassHandle, CastHandle};
+use ee_sim::ids::{CalamityClassHandle, CalamityId, CastHandle};
 use ee_sim::tech::calamity_class::{
     self as cc, CalamityClassRecord, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData,
 };
@@ -139,9 +139,9 @@ fn calamity_set_sound(c: CastHandle, node: Option<Node>, secondary: bool, sim_wo
 
 use ee_sim::tech::calamity_record::CalamityClasses;
 
-/// `GetCalamityClass`: the class of the enum, NULL out of range.
-pub fn ee_gamecpp_calamity_class_of(index: &CalamityClasses, class_enum: u32) -> Option<CalamityClassHandle> {
-    index.class(cc::ClassKey::Index(class_enum))?.handle
+/// The class of a calamity, none for a row without one.
+pub fn ee_gamecpp_calamity_class_of(index: &CalamityClasses, calamity: CalamityId) -> Option<CalamityClassHandle> {
+    index.class(cc::ClassKey::Index(calamity.raw().into()))?.handle
 }
 
 /// Stop every active order before releasing the unit references and media.

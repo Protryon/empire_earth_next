@@ -6,8 +6,10 @@
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
+use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{
-    ButtonHandle, ClassId, PlayerHandle, PlayerKey, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
+    ButtonHandle, CalamityId, ClassId, PlayerHandle, PlayerKey, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle,
+    UnitHandleKey,
 };
 
 /// `form->GetMouseLocation()` for the other direct modules.
@@ -219,8 +221,8 @@ pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Op
 }
 
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
-pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.node.map_or(0, |node| sbt_node_calamity(node, sim_world))
+pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<CalamityId> {
+    sbt_node_calamity(rec.o.node?, sim_world)
 }
 pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
     node_data(node, sim_world).map_or(0, |d| d.kind) as i64
@@ -233,8 +235,8 @@ pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> Opt
 pub(crate) fn sbt_node_makes_unit(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
     node_data(node, sim_world).is_some_and(|d| d.makes_unit)
 }
-pub(crate) fn sbt_node_calamity(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.calamity) as i64
+pub(crate) fn sbt_node_calamity(node: TechNodeId, sim_world: &ee_sim::World) -> Option<CalamityId> {
+    CalamityId::of_technology(node_data(node, sim_world)?.calamity as i32)
 }
 pub(crate) fn sbt_node_name_id(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
     node_data(node, sim_world).map_or(0, |d| d.name_id) as i64
@@ -524,25 +526,28 @@ pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId, sim_w
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
 fn up_factor(
-    attribute: i32,
+    attribute: EEImprovementKind,
     unit: UnitHandle,
     sim_world: &ee_sim::World,
 ) -> Option<ee_data::tables::EeDataUpgradeFactor> {
-    let attribute = usize::try_from(attribute).ok()?;
     read_unit_in(
         UnitKey::of(unit),
         |world, record| {
             let class = world.class(record.unit.unit_class?)?;
             let improvements = class.links.improvements?.fields(world.data())?;
-            improvements.factors.get(attribute).copied()
+            improvements.factors.get(attribute as usize).copied()
         },
         sim_world,
     )
 }
-pub(crate) fn improvement_step(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
+pub(crate) fn improvement_step(unit: UnitHandle, attribute: EEImprovementKind, sim_world: &ee_sim::World) -> f32 {
     up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.offset)
 }
-pub(crate) fn improvement_cost_factor(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
+pub(crate) fn improvement_cost_factor(
+    unit: UnitHandle,
+    attribute: EEImprovementKind,
+    sim_world: &ee_sim::World,
+) -> f32 {
     up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.scale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
@@ -615,10 +620,10 @@ pub(crate) fn mf_wall_start_x(rec: &FormCallHead) -> f32 {
 pub(crate) fn mf_wall_start_y(rec: &FormCallHead) -> f32 {
     form_wall(call_form(rec)).get(|w| w.start.y)
 }
-pub(crate) fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) {
+pub(crate) fn mf_wall_set_technology(rec: &FormCallHead, technology: TechnologyId) {
     form_wall(call_form(rec)).set(|w| w.technology = Some(technology))
 }
-pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
+pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: TechnologyId) {
     form_gate(call_form(rec)).set(|g| g.technology = Some(technology))
 }
 /// The gate to build is the form's node's class (none without a node or a class).

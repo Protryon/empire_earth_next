@@ -4,16 +4,17 @@
 //! scenario editor and the saved games ([`EditorHost`]). [`GaHost`] is all of them. The live host is
 //! `game_actions_ffi.rs`; the pure parts of its longer methods are here, where the tests reach them.
 
-use core::num::NonZeroUsize;
-
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_net::msgid::NESlot;
-use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{ClassId, DoppelgangerId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
+use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::{
+    CalamityClassHandle, ClassId, DoppelgangerId, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle,
+    UnitHandle,
+};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
@@ -168,17 +169,17 @@ pub struct PointedTile {
 /// Building, and casting a calamity.
 pub trait CalamityHost: OrderHost {
     /// Whether the current player can produce the technology now.
-    fn can_produce(&mut self, technology: i32, world: &mut World) -> bool;
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool;
     /// The tiles a side of the technology's unit class (`None`: it makes none).
-    fn tile_size(&mut self, technology: i32, world: &World) -> Option<i64>;
+    fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64>;
     /// Whether the technology of the current player is one of this unit type's.
-    fn technology_has_type(&mut self, technology: i32, unit_type: i64, world: &World) -> bool;
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, world: &World) -> bool;
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3];
     /// The id of the unit the class would strike at the mouse (-1: none, or it strikes a place).
-    fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32;
+    fn default_target(&mut self, class: Option<CalamityClassHandle>, world: &mut World) -> i32;
     fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, world: &mut World);
     /// Whether (nonzero) the caster can cast it there.
-    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, world: &World) -> i32;
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> i32;
     fn active_group_size(&mut self, world: &World) -> usize;
     fn active_group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
 }
@@ -351,9 +352,9 @@ pub trait EditorHost {
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle>;
     /// The id that holds a unit (`EEUnitHandleID`).
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32;
-    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32;
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: EEImprovementKind, world: &World) -> i32;
     /// The improvement raised (or lowered) for the unit's owner, and the unit tab refreshed.
-    fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World);
+    fn improve(&mut self, unit: UnitHandle, improvement: EEImprovementKind, lower: bool, world: &mut World);
     fn button_sound(&mut self, sound: EESoundID);
 
     /// The player's civilization file applied.

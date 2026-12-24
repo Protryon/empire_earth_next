@@ -602,6 +602,28 @@ The places themselves stay numbers: the selection, `ListEdit`, and the condition
 |---|---|---|
 | A row's button with no trigger selected | Wrote nothing, but could move the first shown row | Does nothing |
 
+### Technologies, improvements and calamities in the HUD and the commands
+
+The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:
+
+- A technology is a `TechnologyId`, and "none" (`kTechNone` in the records) is `None`, read with `TechnologyId::from_record`.
+- An improvement is an `EEImprovementKind`. It was a number in the HUD and is one in `ee_sim`'s economy, where the call converts.
+- A calamity is a `CalamityId`, its row in dbcalamity. `CalamityId::of_technology` reads a technology's number, where 0 names none. This is not `EECalamityEnum`: that is the kind of a calamity, and several rows can share one.
+- An action and the form's call hold the calamity's class as a `CalamityClassHandle`. It was a `NonZeroUsize`.
+
+Lines that hold one of the three as a number, tests included, went from 101 to 8. What is left is the technology tree's own screen (`sh_tree_*`):
+
+```
+cd crates/ee_game/src
+grep -rnE '\b(\w+_)?(technology|tech|improvement|calamity)(_id|_type)?: *&?(Option<)?(i32|u32|i64|u64|usize|u16)\b' hud commands ui_host ui_runtime iced_ui input editor
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A queued improvement whose number has no name (13, or past 15; none can be bought) | The portrait showed its bar | No bar |
+| A build, wall, gate or cast action without a technology (the game always sets one) | Asked whether the player can produce number 0 or 100000, or cast it | Does nothing |
+| An upgrade action without an improvement (the game always sets one) | Sent number 0, the area effect | Does nothing |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.

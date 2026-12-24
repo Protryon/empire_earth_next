@@ -7,7 +7,7 @@ pub(crate) fn node(c: &mut impl Cpp, unit: UnitHandle, sim_world: &ee_sim::World
     if !c.up_class_exists(unit_type, sim_world) {
         return None;
     }
-    let technology = c.up_class_technology(unit_type, sim_world);
+    let technology = c.up_class_technology(unit_type, sim_world)?;
     c.up_node(technology, sim_world)
 }
 
@@ -31,6 +31,6 @@ mod tests {
         let mut f = Fake::default();
         f.answer("up_class_exists", &[1]).answer("up_class_technology", &[55]);
         assert_eq!(node(&mut f, unit, sim_world), None);
-        assert!(f.calls().ends_with("up_class_technology(0)\nup_node(55)"));
+        assert!(f.calls().ends_with("up_class_technology(0)\nup_node(TechnologyId(55))"));
     }
 }

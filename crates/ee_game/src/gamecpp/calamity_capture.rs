@@ -19,7 +19,7 @@ use ee_base::fs::GameFile;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 
 use crate::gamecpp::calamity_io::contagion;
-use ee_sim::ids::{CalamityClassHandle, CastHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, CalamityId, CastHandle, UnitHandle};
 use ee_sim::tech::calamity_class::{self as cc, CalamityClassRecord};
 use ee_sim::tech::contagion_functor::ContagionFunctor;
 use ee_sim::tech::contagion_store::{ContagionSnapshot, EeContagionHelper, EeContagionManager};
@@ -264,7 +264,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
     }
     let n = db.class_count();
     for i in 0..n {
-        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, i);
+        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, CalamityId::new(i as u16));
         let mut r = Record::default();
         r.u32(i as u32);
         r.u32(kl.is_some() as u32);

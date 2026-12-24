@@ -3,6 +3,7 @@
 //! Every simulation family has its own strongly typed id newtype:
 //! - [`ClassId`]: a unit type, the fixed unit-class table index (`u16`), no generation.
 //! - [`TechnologyId`]: a technology by its `id` in the data.
+//! - [`CalamityId`]: a calamity by its row in the data.
 //! - [`PlayerId`]: fixed player slot (`0..17`), no generation.
 //! - [`TilePos`]: map tile coordinates (`x: u16, y: u16`).
 //! - [`UnitId`], [`GoalId`], [`GroupId`], [`AreaId`], [`EffectId`]: generational `{ index: u32, gen: u32 }` arena keys
@@ -12,7 +13,7 @@
 //! Ids are `Copy`, `Clone`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, `Hash`, `Debug`, and never convert to or from raw
 //! pointers.
 
-pub use ee_data::ids::{ClassId, TechnologyId};
+pub use ee_data::ids::{CalamityId, ClassId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;
