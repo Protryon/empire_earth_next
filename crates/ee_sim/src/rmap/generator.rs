@@ -1,13 +1,11 @@
 //! The steps of the generator (`CMU Map Generator.cpp`): start positions, land and water, flat areas, forests,
 //! resources and shallows.
 
+use super::map::{is_cell_set, Circle, Map, Player, Ring, Team};
 use crate::rmap::clumps::Clumps;
 use crate::rmap::fractal;
 use crate::rmap::grid::is_square_open;
-use crate::rmap::map::{
-    is_cell_set, Circle, Map, Player, Ring, Team, CHARACTERISTIC_EARTH_OR_MARS, OBJECT_COUNT, OBJECT_TREE,
-    TEAM_INNER_NEUTRAL, TEAM_MOON, TEAM_OUTER_NEUTRAL,
-};
+use crate::rmap::kinds::{LandTeam, MapCharacteristics, MapObject};
 use crate::rmap::math::{lrintf, sqrt, sqrt_u32, um_arctan2, um_cos, um_sin, Point, Rotation, Vector, HALF_PI, TWO_PI};
 use crate::rmap::points::{find_closest_point, place_point_on_ring, place_points_on_ring, relax_points, spread_points};
 use crate::rmap::resources::{
@@ -693,7 +691,7 @@ pub fn create_trees(map: &mut Map) {
                 let point = place_point_on_ring(&mut map.random, &ring, &mut angle);
                 let x = lrintf(point.x) as u32;
                 let y = lrintf(point.y) as u32;
-                if is_cell_set(&map.valid_tiles, x, y) && can_place_resource(map, OBJECT_TREE, x, y) {
+                if is_cell_set(&map.valid_tiles, x, y) && can_place_resource(map, MapObject::Tree, x, y) {
                     center = Some(Point::new(x as f32, y as f32));
                 }
                 n += 1;
@@ -732,7 +730,7 @@ pub fn generate_neutral_positions(map: &mut Map) {
                 index: i as u32,
                 is_neutral: true,
                 is_outer: true,
-                team: TEAM_OUTER_NEUTRAL,
+                team: LandTeam::OuterNeutral,
                 position: *position,
                 ..Player::default()
             });
@@ -760,7 +758,7 @@ pub fn generate_neutral_positions(map: &mut Map) {
             map.players.push(Player {
                 index: (i as u32).wrapping_add(outer),
                 is_neutral: true,
-                team: TEAM_INNER_NEUTRAL,
+                team: LandTeam::InnerNeutral,
                 position: *position,
                 ..Player::default()
             });
@@ -789,7 +787,7 @@ pub fn generate_neutral_positions(map: &mut Map) {
                 is_neutral: true,
                 is_outer: true,
                 is_moon: true,
-                team: TEAM_MOON,
+                team: LandTeam::Moon,
                 position: *position,
                 ..Player::default()
             });
@@ -880,7 +878,7 @@ fn assign_team_positions(map: &mut Map, positions: &[Point]) {
     for i in 0..team_count {
         for j in 0..map.teams[i].players.len() {
             let number = map.teams[i].players[j];
-            map.players[(number - 1) as usize].team = i as i32;
+            map.players[(number - 1) as usize].team = LandTeam::Of(i as u32);
         }
     }
 }
@@ -963,7 +961,7 @@ fn spread_teams(teams: &mut [Team], ring: &Ring, spread: f32) {
 /// usable square around it.
 fn adjust_positions(map: &mut Map) {
     let mut border = (map.s.minimum_start_position_to_map_edge.wrapping_add(map.s.water_border)) as u32;
-    if map.s.map_characteristics & CHARACTERISTIC_EARTH_OR_MARS != 0 {
+    if map.s.map_characteristics.has_any(MapCharacteristics::EARTH_OR_MARS) {
         border = border.wrapping_sub(map.s.water_border as u32);
     }
     let center = Point::new(map.s.maximum_x as f32 * 0.5, map.s.maximum_y as f32 * 0.5);
@@ -1019,7 +1017,7 @@ fn adjust_positions(map: &mut Map) {
 pub fn generate_resources(map: &mut Map) {
     let mut sites: Vec<Vec<Point>> = map.players.iter().map(|p| vec![p.position]).collect();
     place_player_objects(map);
-    for kind in 0..OBJECT_COUNT {
+    for kind in MapObject::ALL {
         place_objects(map, &mut sites, kind);
     }
     place_spaced_objects(map, &mut sites);
@@ -1249,8 +1247,8 @@ mod tests {
         assert_eq!(map.players[0].index, 1);
         assert_eq!(map.players[1].index, 2);
         assert!(map.players.iter().all(|p| p.is_placed && !p.is_neutral));
-        assert_eq!(map.players[0].team, 0);
-        assert_eq!(map.players[1].team, 1);
+        assert_eq!(map.players[0].team, LandTeam::Of(0));
+        assert_eq!(map.players[1].team, LandTeam::Of(1));
     }
 
     #[test]
@@ -1263,9 +1261,9 @@ mod tests {
         map.s.moon_ring = map.s.ring;
         generate_neutral_positions(&mut map);
         assert_eq!(map.players.len(), 3);
-        assert_eq!(map.players[0].team, TEAM_OUTER_NEUTRAL);
-        assert_eq!((map.players[1].team, map.players[1].index), (TEAM_INNER_NEUTRAL, 1));
-        assert_eq!((map.players[2].team, map.players[2].index), (TEAM_MOON, 2));
+        assert_eq!(map.players[0].team, LandTeam::OuterNeutral);
+        assert_eq!((map.players[1].team, map.players[1].index), (LandTeam::InnerNeutral, 1));
+        assert_eq!((map.players[2].team, map.players[2].index), (LandTeam::Moon, 2));
         assert!(map.players[2].is_moon && map.players[2].is_outer);
     }
 

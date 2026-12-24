@@ -14,6 +14,7 @@ pub mod generator;
 #[cfg(test)]
 mod golden;
 pub mod grid;
+pub mod kinds;
 pub mod map;
 pub mod math;
 pub mod object;

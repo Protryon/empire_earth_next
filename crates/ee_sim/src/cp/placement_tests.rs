@@ -3,6 +3,7 @@
 
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 use ee_data::unit_roles::Role;
@@ -135,7 +136,7 @@ impl PlaceHost for Fake {
             drop_off_distance: 6,
             tower_spacing: 1.0,
             center: Some(self.town),
-            map_flags: Some(0),
+            map_flags: Some(MapCharacteristics::NONE),
         }
     }
     fn building(&mut self, class: i32) -> Building {
@@ -445,7 +446,7 @@ fn strict_area_checks_preserve_order_and_map_exemptions() {
     use crate::astar::cm_queries::CmArea::{ChokePoint, Hill};
     let mut queried = Vec::new();
     assert_eq!(
-        strict_site(0, |kind| {
+        strict_site(MapCharacteristics::NONE, |kind| {
             queried.push(kind);
             true
         }),
@@ -454,14 +455,14 @@ fn strict_area_checks_preserve_order_and_map_exemptions() {
     assert_eq!(queried, [ChokePoint]);
     queried.clear();
     assert_eq!(
-        strict_site(0, |kind| {
+        strict_site(MapCharacteristics::NONE, |kind| {
             queried.push(kind);
             false
         }),
         SiteSafety::Clear
     );
     assert_eq!(queried, [ChokePoint, Hill]);
-    for flags in [CP_MAP_ISLANDS, CP_MAP_PLANETS] {
+    for flags in [MapCharacteristics::ISLANDS, MapCharacteristics::PLANETS] {
         queried.clear();
         assert_eq!(
             strict_site(flags, |kind| {

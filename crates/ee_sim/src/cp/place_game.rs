@@ -18,6 +18,7 @@ use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::units::player::PlayerMutation;
 use ee_data::known;
 use ee_data::unit_roles::Role;
@@ -166,7 +167,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
             return SiteSafety::Blocked;
         }
         let Some(class) = self.strict_class else { return SiteSafety::Clear };
-        let flags = world.map().map_or(0, |m| m.fields.map_characteristics);
+        let flags = world.map().map_or(MapCharacteristics::NONE, |m| m.fields.map_characteristics);
         let regions = Regions.select_in(world).expect("live continent manager");
         let [x, y] = self.tile;
         let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }).is_some());

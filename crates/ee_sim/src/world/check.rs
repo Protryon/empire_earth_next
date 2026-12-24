@@ -164,7 +164,7 @@ fn map(f: &mut Fold, world: &crate::World, m: &MapView) -> u32 {
     f.word(m.player_count() as u32);
     f.word(mp.rts.l195610 as u32);
     f.word(mp.rts.l195614 as u32);
-    f.word(mp.fields.map_characteristics as u32);
+    f.word(mp.fields.map_characteristics.bits());
     let words = m.visibility_words();
     let mut tiles = 0u32;
     for y in 0..size {

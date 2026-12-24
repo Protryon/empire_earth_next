@@ -24,8 +24,8 @@ use ee_data::era::Era;
 
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::player_ops::Domain;
+use crate::rmap::kinds::MapCharacteristics;
 
 pub(crate) mod names {
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
@@ -148,8 +148,8 @@ pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     best.map_or(0, |b| b.0)
 }
 
-fn water_map(flags: u32) -> bool {
-    flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
+fn water_map(flags: MapCharacteristics) -> bool {
+    flags.has_any(MapCharacteristics::ISLANDS_OR_PLANETS)
 }
 
 /// Only the selected handles and layout cross the centre callbacks.
@@ -244,7 +244,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
             && (!water || h.citizen_connected(center, CitizenTarget::Tile(town)));
         h.center_set_active(c, active);
     }
-    let fishing = count >= 10 && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;
+    let fishing = count >= 10 && flags.has_any(MapCharacteristics::ISLANDS);
     rec_mut(h, |f| f.uses_fishing = fishing);
 }
 

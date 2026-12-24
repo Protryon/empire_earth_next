@@ -11,6 +11,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::era::Era;
@@ -33,8 +34,6 @@ use crate::astar::kinds::ContinentCategory;
 pub(crate) mod names {
 
     pub(crate) const CP_FAMILY_FISH: i32 = 0x12;
-    pub(crate) const CP_MAP_ISLANDS: u32 = 1;
-    pub(crate) const CP_MAP_PLANETS: u32 = 4;
 
     /// `kNextDockReach`, `kNextDockSpacing` (tiles)
     pub(crate) const CP_NEXT_DOCK_REACH: i64 = 30;
@@ -271,11 +270,11 @@ pub(super) fn collect_site_tiles(
 /// The original's area walk short-circuits on a choke point. Island and
 /// planet maps skip choke points and gates, but hills still block the site.
 pub(super) fn strict_site(
-    flags: u32,
+    flags: MapCharacteristics,
     mut occupied: impl FnMut(crate::astar::cm_queries::CmArea) -> bool,
 ) -> SiteSafety {
     use crate::astar::cm_queries::CmArea;
-    let open = flags & (CP_MAP_ISLANDS | CP_MAP_PLANETS) != 0;
+    let open = flags.has_any(MapCharacteristics::ISLANDS_OR_PLANETS);
     if (!open && occupied(CmArea::ChokePoint)) || occupied(CmArea::Hill) {
         SiteSafety::Blocked
     } else if open {
@@ -867,7 +866,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     let town = layout.town();
     let mut sites: Vec<Tile> = Vec::new();
     if class == known::unit::B_SPACE_TURRET {
-        if layout.map_flags.is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
+        if layout.map_flags.is_some_and(|f| f.has_any(MapCharacteristics::PLANETS)) {
             let mut towns = CandidateAreas::new(town);
             while let Some((center, mut tiles)) = h.next_town_shore(&mut towns) {
                 sort_by_key(h, &mut tiles, |t| distance_squared(center, *t));
@@ -952,7 +951,7 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     }
     let radius = building.range * 1.5;
     let range = radius * radius;
-    if flags.is_some_and(|f| f & CP_MAP_ISLANDS == CP_MAP_ISLANDS) {
+    if flags.is_some_and(|f| f.has_any(MapCharacteristics::ISLANDS)) {
         let mut towns = CandidateAreas::new(town);
         while !result {
             let Some((hull, mut tiles)) = h.next_town_shore(&mut towns) else { break };

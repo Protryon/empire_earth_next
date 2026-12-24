@@ -14,6 +14,7 @@
 
 use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{ClassId, MapHandle, PlayerHandle, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, Domains};
 use ee_data::known;
@@ -777,7 +778,7 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let state = StateRef::charged(l, me_handle, COST_CALL + 40 * COST_RECORD / 10);
     let Some(g) = input.command_seat(l) else { return 0 };
     let mut tu = EeAiUnitsTuning::default();
-    let Some((kind, difficulty, behavior)) = state.read(|w, _| {
+    let Some((map, difficulty, behavior)) = state.read(|w, _| {
         let me = g.me.view(w)?;
         let cp = &me.player().computer()?.fields;
         Some((host_ops::tuning(w, input.view(w), me, &mut tu)?, cp.difficulty, tuning_behavior(&g, cp)))
@@ -793,9 +794,9 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_int(l, c"era_start", tu.era_start);
     set_int(l, c"era_end", tu.era_end);
     set_int(l, c"epoch_count", tu.epoch_count);
-    set_bool(l, c"island", (kind & 0x1) != 0);
-    set_bool(l, c"planets", (kind & 0x4) != 0);
-    set_bool(l, c"waterless", (kind & 0x2) != 0);
+    set_bool(l, c"island", map.has_any(MapCharacteristics::ISLANDS));
+    set_bool(l, c"planets", map.has_any(MapCharacteristics::PLANETS));
+    set_bool(l, c"waterless", map.has_any(MapCharacteristics::WATERLESS));
     set_bool(l, c"space", tu.space);
     set_int(l, c"water_tiles", tu.water_tiles);
     set_int(l, c"land_tiles", tu.land_tiles);

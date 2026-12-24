@@ -9,6 +9,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_tiles;
@@ -308,7 +309,7 @@ pub struct Layout {
     pub drop_off_distance: i32,
     pub tower_spacing: f32,
     pub center: Option<Tile>,
-    pub map_flags: Option<u32>,
+    pub map_flags: Option<MapCharacteristics>,
 }
 
 impl Layout {

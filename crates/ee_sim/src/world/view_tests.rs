@@ -10,6 +10,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitCategory;
 use std::rc::Rc;
 
@@ -122,7 +123,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     map.rts.u19561c = 3;
     map.rts.l195610 = 7;
     map.rts.l195614 = 8;
-    map.fields.map_characteristics = 0x40;
+    map.fields.map_characteristics = MapCharacteristics::from_bits(0x40);
     crate::world::game_hooks::with_world_mut(|w| w.name_map(&mut map));
     map.reserve_tiles(3);
     map.reset_grid(4);

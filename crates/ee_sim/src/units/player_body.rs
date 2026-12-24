@@ -5,6 +5,7 @@
 
 use crate::ids::TechnologyId;
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitActionID;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use crate::units::player_areas::{AreaKind, OwnedArea};
@@ -1159,7 +1160,7 @@ impl MapRules for crate::World {
     }
     fn restrict_docks(&mut self, player: PlayerHandle, dock: Dock) -> bool {
         let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
-            Dock::Water => map.fields().get().map_characteristics & 2 == 2,
+            Dock::Water => map.fields().get().map_characteristics.has_any(MapCharacteristics::WATERLESS),
             Dock::Space => !map.as_map().terrain.is_space_map(),
         });
         if forbidden {
@@ -2624,7 +2625,8 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
     for (waterless, space) in [(true, false), (false, true), (true, true), (false, false)] {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.fields.map_characteristics = if waterless { 2 } else { 0 };
+        map.fields.map_characteristics =
+            if waterless { MapCharacteristics::WATERLESS } else { MapCharacteristics::NONE };
         map.terrain.create_flat_mesh(4, 4);
         if space {
             map.terrain.set_is_space(1, 2, true);

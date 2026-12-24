@@ -94,6 +94,7 @@ known! {
     PARACHUTE_BOMB = 213, "parachute_bomb";
     PROPHET = 216, "prophet";
     PATHPOINT = 223, "pathpoint";
+    RES_IRON = 224, "res_iron";
     CAV07_ROYAL_CUIRASSIER_SWORD = 236, "cav07_royal_cuirassier_sword";
     TREE_01_MAPLE = 238, "tree_01_maple";
     TREE_02_MAPLE = 239, "tree_02_maple";

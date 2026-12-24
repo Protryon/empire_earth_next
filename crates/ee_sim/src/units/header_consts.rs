@@ -126,7 +126,6 @@ mod tests {
         let files = [
             "crates/ee_sim/src/unit_ids.rs",
             "crates/ee_sim/src/game_ids.rs",
-            "crates/ee_sim/src/rmap_ids.rs",
             "crates/ee_data/src/world_constants.rs",
             "crates/ee_sim/src/tech_consts.rs",
             "crates/ee_sim/src/message_ids.rs",
