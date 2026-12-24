@@ -18,8 +18,9 @@ use super::persistent::Pf;
 use super::P;
 use ee_base::fs::ResultCode as _;
 use ee_render::gfx::effect_obj::{self, EffectLink, EffectRef};
-use ee_render::gfx::effect_state::EeGfxEffectRecord;
+use ee_render::gfx::effect_state::EffectState;
 use ee_render::gfx::effect_storm::ArchivedStorm;
+use ee_render::gfx::effect_storm::EeGfxEffectStorm;
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
 /// `kGraphicEffectRain`, `kGraphicEffectSnow`.
@@ -40,7 +41,7 @@ fn visual(effect: Option<EffectLink>, sustained: Option<bool>) -> Option<Arc<dyn
     let link = effect?;
     link.get().reference();
     if let Some(value) = sustained {
-        with_visual(link.get(), |record| record.storm.sustained = value);
+        with_visual(link.get(), |storm| storm.sustained = value);
     }
     Some(Arc::new(StormEffect(link)))
 }
@@ -50,20 +51,24 @@ impl StormVisual for StormEffect {
         publish_move(world, self.0.get(), state);
     }
     fn set_intensity(&self, intensity: f32) {
-        with_visual(self.0.get(), |record| record.storm.intensity = intensity);
+        with_visual(self.0.get(), |storm| storm.intensity = intensity);
     }
     fn end(&self) {
-        with_visual(self.0.get(), |record| record.storm.elapsed = record.storm.duration as f32);
+        with_visual(self.0.get(), |storm| storm.elapsed = storm.duration as f32);
     }
     fn release(&self, world: &mut ee_sim::World) {
-        with_visual(self.0.get(), |record| record.storm.sustained = false);
+        with_visual(self.0.get(), |storm| storm.sustained = false);
         self.end();
         self.0.get().release(world);
     }
 }
 
-fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectRecord)) {
-    effect_obj::with_record(e, edit).expect("a referenced storm visual");
+fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectStorm)) {
+    effect_obj::with_record(e, |record| match &mut record.own {
+        EffectState::Storm(storm) => edit(storm),
+        _ => {}
+    })
+    .expect("a referenced storm visual");
 }
 
 /// The two save chunks can arrive in either order. Decode the footprint
@@ -79,9 +84,9 @@ pub(super) fn restore_geometry(
     for storm in sim_world.storms.storms_mut(manager) {
         let archived = source.as_ref().and_then(|m| m.visual(storm.handle as u32));
         let footprint = archived.and_then(|archived| {
-            ee_render::gfx::effect_obj::with_record(archived.get(), |record| {
-                ee_render::gfx::effect_weather::is_weather(record.kind)
-                    .then(|| ([record.storm.center_x, record.storm.center_y], record.storm_tiles().to_vec()))
+            ee_render::gfx::effect_obj::with_record(archived.get(), |record| match &record.own {
+                EffectState::Storm(storm) => Some(([storm.center_x, storm.center_y], storm.tiles().to_vec())),
+                _ => None,
             })
             .flatten()
         });
@@ -133,12 +138,11 @@ pub(super) fn missing_storms(
 fn publish_move(sim_world: &ee_sim::World, e: EffectRef<'_>, state: &StormState) {
     let bounds = state.area.bounds();
     let [x, y] = state.center;
-    with_visual(e, |record| {
-        record.init_storm(&state.tiles);
-        record.storm.center_x = x;
-        record.storm.center_y = y;
-        record.bounding_radius = radius(bounds);
+    with_visual(e, |storm| {
+        storm.set_tiles(&state.tiles);
+        (storm.center_x, storm.center_y) = (x, y);
     });
+    effect_obj::with_record(e, |record| record.base.bounding_radius = radius(bounds));
     let mut t = ee_base::math::types::GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;

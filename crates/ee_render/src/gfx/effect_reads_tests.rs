@@ -3,6 +3,7 @@
 //! "no list" path (the unit's own location or position), as the C++ did for a model without such points.
 
 use super::*;
+use crate::gfx::effect_record::own;
 
 /// The fixtures' loaded model `n` (its index the fixture's number).
 fn ge(n: u32) -> EeGfxModel {
@@ -363,9 +364,9 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     let mut moved_to = false;
     let mut rec = EeGfxEffectRecord::new(EffectKind(0x1a));
     let sim_world = &mut *owner.0.lock().unwrap();
-    a.follow(&mut rec, |_, _| moved_to = true, sim_world);
+    a.follow(&mut rec.base, |_, _| moved_to = true, sim_world);
     assert!(moved_to);
-    assert_eq!(rec.transformation.m, moved(10.0, 20.0, 1.0));
+    assert_eq!(rec.base.transformation.m, moved(10.0, 20.0, 1.0));
     let seed = w.session.effect_random.random_seed();
     assert_eq!(a.spawn_point(TagKind::VENT, sim_world), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(w.session.effect_random.random_seed(), seed, "no random draw without points");
@@ -541,7 +542,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         sim_world,
     );
     assert!(projectile.is_some());
-    let tracer = effect_obj::with_record(beam, |r| r.tracer).unwrap();
+    let tracer = effect_obj::with_record(beam, |r| own!(r, Tracer).tracer).unwrap();
     beam.release(sim_world);
 
     assert_eq!(tracer.weapon_tag_point, 7);

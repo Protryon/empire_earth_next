@@ -11,6 +11,7 @@
 
 use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_record::HurricaneState;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::um::lrintf;
@@ -18,7 +19,7 @@ use ee_base::math::um::lrintf;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectRandom, OpResult, Stop};
+use crate::gfx::effect_state::{identity, EffectOf, EffectRandom, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DHurricane`.
@@ -28,45 +29,41 @@ pub const EE_GFX_EFFECT_KIND_HURRICANE: EffectKind = EffectKind(0x24);
 const LEAST: f32 = 0.1;
 
 /// The hurricane's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn hurricane<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, HurricaneState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         EeGfxEffect3DOp::SetUp => {
             let media = h.load_media();
             let animation = h.animation();
             {
-                let o = &mut r.orbit;
+                let o = &mut r.own.orbit;
                 o.frame = animation.start;
                 o.time = 0.0;
                 o.spawn_time = 0.0;
                 o.draw_frame = 0;
                 o.scale = LEAST;
-                copy_orbitals(r, h, false);
+                copy_orbitals(&mut r.own.orbit, h, false);
             }
             let location = h.unit_location();
-            r.transformation = location;
-            h.move_to_transformation(r);
-            r.bounding_radius = g.size;
+            r.base.transformation = location;
+            h.move_to_transformation(r.base);
+            r.base.bounding_radius = g.size;
             Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             {
-                let o = &mut r.orbit;
+                let o = &mut r.own.orbit;
                 o.draw_frame = o.frame;
                 o.draw_scale = o.scale;
-                let t = r.transformation;
-                r.aged.location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-                keep_angles(r);
+                let t = r.base.transformation;
+                r.own.location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                keep_angles(&mut r.own.orbit);
             }
             h.queue(4);
             Ok(())
@@ -78,18 +75,14 @@ pub(crate) fn hurricane<H: Effect3DHost>(
 }
 
 /// The step: 7 once its unit is dead and it has shrunk to a tenth, else 0 or the linked effect's placement result.
-///
-/// # Safety
-/// As `hurricane`.
-fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
-    // SAFETY (every access below): the function's contract
-    let (old, mut time) = (r.orbit.frame, r.orbit.time);
+fn step<H: Effect3DHost>(r: &mut EffectOf<'_, HurricaneState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+    let (old, mut time) = (r.own.orbit.frame, r.own.orbit.time);
     let mut frame = old;
     let elapsed = g.tick_time;
     let animation = h.animation();
     let start = frame == animation.start && time == 0.0;
     if g.unit_hit_points == 0 {
-        let o = &mut r.orbit;
+        let o = &mut r.own.orbit;
         if o.scale <= LEAST {
             return Err(Stop::Ended);
         }
@@ -98,9 +91,9 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         return Ok(());
     }
     {
-        r.aged.age += elapsed / g.duration as f32;
-        let o = &mut r.orbit;
-        if r.aged.age < 0.3 {
+        r.own.age += elapsed / g.duration as f32;
+        let o = &mut r.own.orbit;
+        if r.own.age < 0.3 {
             let grown = elapsed / 2000.0 + o.scale;
             o.scale = if 1.0 < grown { 1.0 } else { grown };
         } else {
@@ -108,12 +101,12 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         }
     }
     let location = h.unit_location();
-    r.transformation = location;
-    h.move_to_transformation(r);
+    r.base.transformation = location;
+    h.move_to_transformation(r.base);
     time = elapsed + time;
     let spawn = {
-        r.orbit.spawn_time -= elapsed;
-        r.orbit.spawn_time
+        r.own.orbit.spawn_time -= elapsed;
+        r.own.orbit.spawn_time
     };
     let mut placed = Ok(());
     if spawn <= 0.0 && g.has_linked1 {
@@ -121,7 +114,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         let point = spawn_point(h, old, &rng);
         placed = h.spawn(&point);
         let spread = (0.5 - rng.random()) * g.int_param2 as f32 + g.int_param1 as f32;
-        r.orbit.spawn_time = spread;
+        r.own.orbit.spawn_time = spread;
     }
     let frame_time = animation.frame_time as f32;
     if time >= frame_time {
@@ -131,9 +124,9 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         frame = frame.wrapping_add(old).checked_rem(animation.frame_count).unwrap_or(0);
     }
     {
-        r.orbit.time = time;
-        r.orbit.frame = frame;
-        update_orbitals(r, g.tick_seconds);
+        r.own.orbit.time = time;
+        r.own.orbit.frame = frame;
+        update_orbitals(&mut r.own.orbit, g.tick_seconds);
     }
     h.animation_sound(frame, start || frame != old);
     placed
@@ -154,10 +147,12 @@ fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32, rng: &EffectRandom) -> ee
 }
 
 /// The pass-6 draw.
-///
-/// # Safety
-/// As `hurricane`.
-fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> OpResult {
+fn draw<H: Effect3DHost>(
+    r: &mut EffectOf<'_, HurricaneState>,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+    x: &mut DrawList,
+) -> OpResult {
     let model = h.model();
     let culling = x.get_culling();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -166,8 +161,7 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::Unit);
-    // SAFETY (every access below): the function's contract
-    let (location, draw_frame, draw_scale) = (r.aged.location, r.orbit.draw_frame, r.orbit.draw_scale);
+    let (location, draw_frame, draw_scale) = (r.own.location, r.own.orbit.draw_frame, r.own.orbit.draw_scale);
     let mut t = identity();
     t.m[0][3] = location.x;
     t.m[1][3] = location.y;
@@ -175,7 +169,7 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.model_transform(model, &t);
     x.model_frame(model, draw_frame);
     x.model_scale(model, g.size * draw_scale);
-    turn_orbitals(r, h, x);
+    turn_orbitals(&mut r.own.orbit, h, x);
     let texture = h.texture();
     x.model_own_texture(model, texture);
     x.model_draw(model, 1.0);
@@ -185,32 +179,29 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
 
 /// `Load` after the base's (ignored): the media and the orbitals (both results ignored), then the time, frame, spawn
 /// timer, age and scale; the first read error.
-///
-/// # Safety
-/// `r` is a live record.
 pub(crate) fn load_hurricane<H: Effect3DHost, F: FileIo>(
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, HurricaneState>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     let _ = h.load_media();
-    copy_orbitals(r, h, false);
-    let o = &mut r.orbit;
+    copy_orbitals(&mut r.own.orbit, h, false);
+    let o = &mut r.own.orbit;
     o.time = f.read_f32()?;
     o.frame = f.read_u32()?;
     o.spawn_time = f.read_f32()?;
-    r.aged.age = f.read_f32()?;
+    r.own.age = f.read_f32()?;
     o.scale = f.read_f32()?;
     Ok(())
 }
 
 /// `Save` after the base's (ignored): the time, frame, spawn timer, age and scale; the first write error.
-pub(crate) fn save_hurricane<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let o = &r.orbit;
+pub(crate) fn save_hurricane<F: FileIo>(r: &EffectOf<'_, HurricaneState>, f: &mut F) -> Result<()> {
+    let o = &r.own.orbit;
     f.write_f32(o.time)?;
     f.write_u32(o.frame)?;
     f.write_f32(o.spawn_time)?;
-    f.write_f32(r.aged.age)?;
+    f.write_f32(r.own.age)?;
     f.write_f32(o.scale)
 }
 

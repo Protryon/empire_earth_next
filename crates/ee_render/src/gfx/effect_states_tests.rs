@@ -90,8 +90,11 @@ fn object() -> Gobj {
 fn queued(kind: EffectKind) -> QueuedEffect {
     let built = EeGfxModel::test_loaded(4);
     let mut record = EeGfxEffectRecord::new(kind);
-    record.quake.model = built;
-    record.volcano.model = built;
+    match &mut record.own {
+        EffectState::Quake(own) => own.model = built,
+        EffectState::Volcano(own) => own.model = built,
+        _ => {}
+    }
     QueuedEffect {
         effect: EffectId::pack(0, 0),
         is_2d: kind.is_2d(),

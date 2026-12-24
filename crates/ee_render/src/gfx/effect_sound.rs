@@ -9,7 +9,8 @@ use ee_sim::world::UnitView;
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{EeGfxEffectAsk, SoundNode};
 use crate::gfx::effect_reads::{physical, EffectScope};
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectOf;
+use crate::gfx::effect_storm::EeGfxEffectStorm;
 use crate::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,
@@ -80,9 +81,15 @@ pub(super) fn part(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32, changed: boo
 /// The rain's sounds (EEE3DRain::StartSounds, 0xf8195): the loop at the start or after a load, the thunder `rumble`
 /// (1 or 2: the record's `storm.sounds[rumble]`), then both levels from the camera's distance. A sound without its media
 /// leaves the old one alone; one that does not play clears it.
-pub(super) fn rain(ask: &EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rumble: i32, world: &ee_sim::World) {
+pub(super) fn rain(
+    ask: &EeGfxEffectAsk,
+    r: &EffectOf<'_, EeGfxEffectStorm>,
+    start: bool,
+    rumble: i32,
+    world: &ee_sim::World,
+) {
     let game = ask.effect.game();
-    let ids = r.storm.sounds;
+    let ids = r.own.sounds;
     if start {
         if let Ok(node) = game.play_sound(ids[0]) {
             keep_sound(ask, node);
@@ -103,16 +110,16 @@ pub(super) fn rain(ask: &EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rum
 /// `volume` and by 0.4 in the first 6.5 s (`EESetRainSoundLevel`, EEE3DRain::SetSoundLevel 0xf80e8).
 fn rain_level(
     game: &dyn EffectGame,
-    r: &EeGfxEffectRecord,
+    r: &EffectOf<'_, EeGfxEffectStorm>,
     sound: Option<SoundNode>,
     volume: f32,
     world: &ee_sim::World,
 ) {
     let Some(sound) = sound else { return };
-    let at = &r.transformation;
+    let at = &r.base.transformation;
     let [mut v, pan, pitch] = compute_sound_in(1.0, [at.x(), at.y(), at.z()], world);
     v *= volume;
-    if r.storm.elapsed < EE_GFX_RAIN_FADE_TIME {
+    if r.own.elapsed < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
     game.set_sound_level(sound, v, pan, pitch);

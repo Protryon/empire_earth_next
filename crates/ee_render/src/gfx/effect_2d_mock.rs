@@ -34,7 +34,7 @@ impl Effect2DHost for Host {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         self.random.clone()
     }
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EffectBase) -> OpResult {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
     }
@@ -47,7 +47,7 @@ impl Effect2DHost for Host {
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {

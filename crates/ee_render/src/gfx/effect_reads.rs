@@ -28,7 +28,7 @@ use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_particles::EeGfxEmitterUnit;
 use crate::gfx::effect_smoke::EeGfxSmokeUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
 use crate::gfx::effect_world::unit_object;
@@ -624,8 +624,8 @@ impl Ask<'_> {
     /// `move_to`
     pub fn follow(
         &self,
-        r: &mut EeGfxEffectRecord,
-        move_to: impl FnOnce(&mut EeGfxEffectRecord, Ge3DPoint),
+        r: &mut EffectBase,
+        move_to: impl FnOnce(&mut EffectBase, Ge3DPoint),
         sim_world: &ee_sim::World,
     ) {
         let (handle, p, a) =

@@ -10,6 +10,7 @@ use std::sync::{Mutex, MutexGuard};
 use super::*;
 use crate::gfx::effect_game::{EffectVisibility, NoMedia};
 use crate::gfx::effect_reads::tests::push_loaded;
+use crate::gfx::effect_record::own_mut;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::geffect_table::TestEffect;
 use crate::gfx::gobj_media::LoadedGraphic;
@@ -204,7 +205,7 @@ fn fx<R>(e: EffectRef<'_>, f: impl FnOnce(&mut Effect) -> R) -> R {
 
 /// The base queue of the effect (`in_view`: the 3D kinds' tests too).
 fn base_queue(token: EffectScope<'_>, e: EffectRef<'_>, in_view: bool, sim_world: &ee_sim::World) -> OpResult {
-    with_ask(e, EeGfxEffect3DOp::Queue, |ask, r| r.base_queue(token, ask, in_view, sim_world))
+    with_ask(e, EeGfxEffect3DOp::Queue, |ask, r| r.base.base_queue(token, ask, in_view, sim_world))
 }
 
 /// The effect's facts for an operation.
@@ -215,7 +216,9 @@ fn facts(
     sim_world: &ee_sim::World,
 ) -> EeGfxGraphicFacts {
     let tick = effect_world::tick(token, sim_world);
-    fx(e, |o| facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.kind, op, tick, sim_world))
+    fx(e, |o| {
+        facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.base.kind, op, tick, sim_world)
+    })
 }
 
 /// The effect queued on queue `index` under `texture` (as its queue operation would).
@@ -275,7 +278,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let g = TestEffect::new(&table, Default::default(), object);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     assert_eq!(
-        (fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)),
+        (fx(e, |o| o.head.references), fx(e, |o| o.record.base.kind), fx(e, |o| o.record.base.tile_x)),
         (1, EffectKind(0), -1)
     );
     e.attach(token, unit(0x77), g.id(), EffectKind(0x24), true, sim_world);
@@ -285,7 +288,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert_eq!(take(), ["unit+ 77"]);
     assert!(table.read(handle, |_| ()).is_some());
     assert_eq!(
-        (fx(e, |o| o.record.kind), fx(e, |o| o.record.keeps_unit), fx(e, |o| o.head.is_2d)),
+        (fx(e, |o| o.record.base.kind), fx(e, |o| o.record.base.keeps_unit), fx(e, |o| o.head.is_2d)),
         (EffectKind(0x24), true, false)
     );
     e.reference();
@@ -308,10 +311,10 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     let storm = built.create(ModelCounts { polygons: 1, vertices: 3 }, "drop", true);
     built.reference(storm);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(kind::RAIN);
+    e.begin(crate::gfx::effect_storm::EE_GFX_EFFECT_KIND_RAIN);
     fx(e, |o| o.head.sound = sound(0x51));
     fx(e, |o| o.head.rumble = sound(0x52));
-    fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Built(storm));
+    fx(e, |o| own_mut!(o.record, Storm).model = crate::gfx::raster::EeGfxModel::Built(storm));
     // SAFETY: the last reference
     e.release(sim_world);
     let _ = graphics.media().built_counts.apply(&mut built);
@@ -330,8 +333,8 @@ fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system(
     let model = built.create(ModelCounts { polygons: 2, vertices: 4 }, "volcano model", true);
     built.reference(model);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(kind::VOLCANO);
-    fx(e, |o| o.record.volcano.model = crate::gfx::raster::EeGfxModel::Built(model));
+    e.begin(crate::gfx::effect_volcano::EE_GFX_EFFECT_KIND_VOLCANO);
+    fx(e, |o| own_mut!(o.record, Volcano).model = crate::gfx::raster::EeGfxModel::Built(model));
     e.release(sim_world);
     assert!(built.contains(model), "the renderer has not run yet");
     let _ = graphics.media().built_counts.apply(&mut built);
@@ -350,7 +353,7 @@ fn an_effect_joins_and_leaves_the_region_under_it() {
     t.m[0][3] = 15.0;
     t.m[1][3] = 27.0;
     e.set_transformation(t);
-    assert_eq!((fx(e, |o| o.record.tile_x), fx(e, |o| o.record.tile_y)), (1, 2));
+    assert_eq!((fx(e, |o| o.record.base.tile_x), fx(e, |o| o.record.base.tile_y)), (1, 2));
     assert_eq!(region(graphics, 1, 2), vec![e.id()]);
     t.m[0][3] = 39.9;
     e.set_transformation(t);
@@ -359,7 +362,7 @@ fn an_effect_joins_and_leaves_the_region_under_it() {
     // off the grid: the region changes, no list holds it
     t.m[0][3] = 55.0;
     e.set_transformation(t);
-    assert_eq!((fx(e, |o| o.record.tile_x), region(graphics, 3, 2).len()), (5, 0));
+    assert_eq!((fx(e, |o| o.record.base.tile_x), region(graphics, 3, 2).len()), (5, 0));
     // SAFETY: the last reference
     e.release(sim_world);
 }
@@ -381,9 +384,9 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(kind::MARCHING_LINE);
-    fx(e, |o| o.record.march.to = Ge3DPoint { x: 35.0, y: 5.0, z: 0.0 });
+    fx(e, |o| own_mut!(o.record, March).to = Ge3DPoint { x: 35.0, y: 5.0, z: 0.0 });
     e.move_to_point(Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 });
-    assert_eq!((fx(e, |o| o.record.tile_x), fx(e, |o| o.record.tile_y)), (0, 0));
+    assert_eq!((fx(e, |o| o.record.base.tile_x), fx(e, |o| o.record.base.tile_y)), (0, 0));
     assert_eq!(fx(e, |o| o.regions.clone()), vec![(2, 0), (1, 0)]);
     assert_eq!(
         (region(graphics, 0, 0), region(graphics, 1, 0), region(graphics, 2, 0), region(graphics, 3, 0).len()),
@@ -423,7 +426,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
             (kind::FARM, 0, 37),
             (kind::TRACER_BEAM, 0, 0),
         ] {
-            fx(e, |o| o.record.kind = k);
+            fx(e, |o| o.record.set_kind(k));
             assert_eq!(facts(token, e, EeGfxEffect3DOp::SetUp, sim_world).unit_hit_points, setup_hp);
             assert_eq!(facts(token, e, EeGfxEffect3DOp::Queue, sim_world).unit_hit_points, queue_hp);
             assert_eq!(facts(token, e, EeGfxEffect3DOp::Step, sim_world).unit_hit_points, 37);
@@ -549,25 +552,25 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
-    fx(e, |o| o.record.local_only = true);
-    fx(e, |o| o.record.player = 1);
+    fx(e, |o| o.record.base.local_only = true);
+    fx(e, |o| o.record.base.player = 1);
     assert_eq!(base_queue(token, e, false, sim_world), Err(Stop::Unseen), "a different viewer");
     fx(e, |effect| {
         let frame = EeGfxEffectTick { viewer: 1, ..Default::default() };
-        let ask = lend(e, effect, EeGfxEffect3DOp::Queue, EffectArg::None, Some(frame));
+        let ask = lend(e, effect, EeGfxEffect3DOp::Queue, Some(frame));
         assert_eq!(
-            effect.record.base_queue(token, &ask, false, sim_world),
+            effect.record.base.base_queue(token, &ask, false, sim_world),
             Ok(()),
             "the frame viewer wins over a later sample"
         );
         restore(effect, ask);
     });
-    fx(e, |o| o.record.player = 0);
+    fx(e, |o| o.record.base.player = 0);
     assert_eq!(base_queue(token, e, false, sim_world), Ok(()));
-    fx(e, |o| o.record.local_only = false);
+    fx(e, |o| o.record.base.local_only = false);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
-    fx(e, |o| o.record.transformation = t);
+    fx(e, |o| o.record.base.transformation = t);
     assert_eq!(base_queue(token, e, true, sim_world), Ok(()));
     see_all(sim_world, false);
     assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "an unseen tile without a free camera");
@@ -575,9 +578,9 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     assert_eq!(base_queue(token, e, true, sim_world), Ok(()), "the session's free camera can see unseen tiles");
     token.session.camera.set_free(false);
     see_all(sim_world, true);
-    fx(e, |o| o.record.bounding_radius = 200.0);
+    fx(e, |o| o.record.base.bounding_radius = 200.0);
     assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "out of view");
-    fx(e, |o| o.record.transformation.m[0][3] = -3.0);
+    fx(e, |o| o.record.base.transformation.m[0][3] = -3.0);
     assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "off the map");
     // SAFETY: the last reference
     e.release(sim_world);
@@ -597,7 +600,7 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     assert_eq!(fx(e, |o| o.head.target.id()), fx(e, |o| o.head.unit.id()));
     assert_eq!(take(), vec!["unit- 10", "unit+ 20", "unit- 10", "unit+ 20"]);
     assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (unit(0x20), unit(0x20)));
-    fx(e, |o| o.record.keeps_unit = true);
+    fx(e, |o| o.record.base.keeps_unit = true);
     e.replace_unit(unit(0x20).unwrap(), unit(0x30).unwrap(), sim_world);
     assert!(take().is_empty());
     fx(e, |o| o.head.unit = EffectUnitSlot::Empty);
@@ -728,9 +731,12 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             e.set_transformation(t);
         }
         fx(e, |fx| {
-            fx.record.particle.draw_position = origin;
-            fx.record.particle.velocity.x = 40.0;
-            fx.record.particle.duration = 1000.0;
+            let (EffectState::Particle2d(own) | EffectState::Particle3d(own)) = &mut fx.record.own else {
+                panic!("not a particle")
+            };
+            own.particle.draw_position = origin;
+            own.particle.velocity.x = 40.0;
+            own.particle.duration = 1000.0;
         });
         let save = |sim_world: &mut ee_sim::World| {
             let mut f = file();
@@ -743,10 +749,13 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             for _ in 0..2 {
                 // the queue pass's way: in the held system, which nothing may lock again
                 let queued = crate::renderer::system::Graphics::new(Default::default())
-                    .access(|g| call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, tick, Some(g), sim_world).0);
+                    .access(|g| call_at(token, e, EeGfxEffect3DOp::Queue, tick, Some(g), sim_world).0);
                 assert_eq!(queued, Ok(()));
                 let snapshot = Arc::clone(&effects(graphics).queues.lock()[4].groups[0].1[0]);
-                assert_eq!(snapshot.record.particle.draw_position.x, 2.0 + 10.0 * i as f32);
+                let (EffectState::Particle2d(own) | EffectState::Particle3d(own)) = &snapshot.record.own else {
+                    panic!("not a particle")
+                };
+                assert_eq!(own.particle.draw_position.x, 2.0 + 10.0 * i as f32);
                 assert_eq!(save(sim_world), hidden);
                 effects(graphics).clear_queues(None, sim_world);
             }
@@ -792,10 +801,14 @@ fn a_plain_step_matches_the_whole_operation() {
         let [plain, whole] = [(); 2].map(|()| {
             let e = EffectRef::new(regions(), &MockUnits, graphics);
             e.attach(token, None, GraphicEffectId::from_handle(graphic), k, false, sim_world);
-            fx(e, |fx| {
-                fx.record.particle.duration = 1000.0;
-                fx.record.aged.transformation = GeTransformation::IDENTITY;
-                fx.record.aged.transformation.m[0][3] = x;
+            fx(e, |fx| match &mut fx.record.own {
+                EffectState::Particle2d(own) | EffectState::Particle3d(own) => own.particle.duration = 1000.0,
+                EffectState::Ripple(own) => {
+                    own.transformation = GeTransformation::IDENTITY;
+                    own.transformation.m[0][3] = x;
+                }
+                EffectState::Decal(_) | EffectState::Plume(_) => {}
+                other => panic!("not a plain kind: {other:?}"),
             });
             e
         });
@@ -815,7 +828,7 @@ fn a_plain_step_matches_the_whole_operation() {
                 ..Default::default()
             };
             let short = fx(plain, |fx| plain_step(token, fx, &tick, sim_world)).expect("a plain kind");
-            let long = call_at(token, whole, EeGfxEffect3DOp::Step, EffectArg::None, tick, None, sim_world);
+            let long = call_at(token, whole, EeGfxEffect3DOp::Step, tick, None, sim_world);
             assert_eq!((short, None), long, "{k:?} step {steps}");
             assert_eq!(save(plain, sim_world), save(whole, sim_world), "{k:?} step {steps}");
             if short.is_err() {
@@ -903,7 +916,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
             done: true,
         })
     });
-    fx(e, |o| o.record.handle = 12);
+    fx(e, |o| o.record.base.handle = 12);
     take();
     let mut f = file();
     assert_eq!(e.save(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
@@ -923,7 +936,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     assert_eq!(copy.load(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
     let len = f.length();
     assert!(len != 0 && f.position() == len as i64, "every byte read back");
-    assert_eq!(fx(copy, |o| o.record.handle), 12);
+    assert_eq!(fx(copy, |o| o.record.base.handle), 12);
     assert!(matches!(fx(copy, |o| o.head.unit), EffectUnitSlot::Saved(_)));
     assert_eq!(fx(copy, |o| o.head.graphic_effect), crate::gfx::effect_reads::GraphicEffectId::from_handle(restored));
     let p = fx(copy, |o| o.parts[0]);
@@ -1079,7 +1092,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     let (_l, g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.attach(token, None, g.id(), kind::EXPLOSION, false, sim_world);
-    fx(e, |o| o.record.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
+    fx(e, |o| o.record.base.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
         x.parts.push(Part {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
@@ -1094,11 +1107,11 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     queue_push(token, 4, AnimatedTextureId::from_raw(0x500), e, sim_world);
 
     // Mutate live effect state as physics `Step` does concurrently with Pass 2/3 draw.
-    fx(e, |o| o.record.position = Ge3DPoint { x: 99.0, y: 99.0, z: 99.0 });
+    fx(e, |o| o.record.base.position = Ge3DPoint { x: 99.0, y: 99.0, z: 99.0 });
     fx(e, |o| o.parts.clear());
 
     let snap = Arc::clone(&effects(graphics).queues.lock()[4].groups[0].1[0]);
-    assert_eq!(snap.record.position, Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
+    assert_eq!(snap.record.base.position, Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     assert_eq!(snap.parts.len(), 1);
     assert_eq!(snap.parts[0].0.draw_frame, 2);
 
@@ -1123,10 +1136,10 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         let e = EffectRef::new(regions(), &MockUnits, graphics);
         e.reference();
         fx(e, |fx| {
-            fx.record.kind = kind::TRACER_BEAM;
-            fx.record.position.x = 12.0;
-            fx.record.tile_x = 1;
-            fx.record.tile_y = 1;
+            fx.record.set_kind(kind::TRACER_BEAM);
+            fx.record.base.position.x = 12.0;
+            fx.record.base.tile_x = 1;
+            fx.record.base.tile_y = 1;
             fx.head.sound = sound(0x55);
             fx.head.unit = EffectUnitSlot::held(unit(0x10), Some(UnitId::from_parts(0x10, 3)));
             fx.head.target = EffectUnitSlot::held(unit(0x20), Some(UnitId::from_parts(0x20, 3)));
@@ -1146,11 +1159,11 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         let retired = take();
         assert_eq!(e.is_live(), delayed);
         assert!(region(graphics, 1, 1).is_empty());
-        assert_eq!(call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, sim_world), Err(Stop::Ended));
+        assert_eq!(call_op(token, e, EeGfxEffect3DOp::Queue, sim_world), Err(Stop::Ended));
         if delayed {
             assert_eq!(retired, ["unit- 20", "unit- 10"]);
             assert_eq!(fx(e, |x| (x.head.target, x.head.unit)), (EffectUnitSlot::Empty, EffectUnitSlot::Empty));
-            assert_eq!(effects(graphics).queues.lock()[2].groups[0].1[0].record.position.x, 12.0);
+            assert_eq!(effects(graphics).queues.lock()[2].groups[0].1[0].record.base.position.x, 12.0);
             effects(graphics).clear_queues(None, sim_world);
             assert_eq!(take(), ["sound- 55"]);
             assert!(!e.is_live());
@@ -1208,7 +1221,7 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     let (_lock, _g, _o) = setup();
     for selected in [false, true] {
         let e = EffectRef::new(regions(), &MockUnits, graphics);
-        fx(e, |fx| fx.record.kind = effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
+        fx(e, |fx| fx.record.set_kind(effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS));
         e.set_position(Ge3DPoint { x: 11.0, y: 12.0, z: 0.0 });
         let mut h = Host::default();
         h.location.m[0][3] = 25.0;
@@ -1222,22 +1235,22 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
             let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {
                 let mut f = TypedFile::default();
                 let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
-                assert_eq!(effect_state::save_base(r, &mut f, 42, 2), Ok(()));
-                assert_eq!(effect_state::save_2d(r, &mut f, &mut parts), Ok(()));
+                assert_eq!(effect_state::save_base(&r.base, &mut f, 42, 2), Ok(()));
+                assert_eq!(effect_state::save_2d(&r.base, &mut f, &mut parts), Ok(()));
                 assert_eq!(
                     effect_2d::effect2d_file(EeGfxEffect3DOp::Save, r, &mut f, SaveVersion::default(), h),
                     Ok(())
                 );
                 f.items
             };
-            let create = EeGfxEffect3DOp::Create;
+            let create = EeGfxEffect3DOp::Create(None);
             let _ = x.drawn(create.draws(), |l| effect_2d::effect2d(create, r, &g, &mut h, l));
             let before = save(r, &mut h);
             let step = EeGfxEffect3DOp::Step;
             let _ = x.drawn(step.draws(), |l| effect_2d::effect2d(step, r, &g, &mut h, l));
             if selected {
-                let at = r.display_position(r.position);
-                move_to_region(e, r, at.x, at.y);
+                let at = r.base.display_position(r.base.position);
+                move_to_region(e, &mut r.base, at.x, at.y);
             }
             assert_eq!(save(r, &mut h), before);
         });

@@ -59,7 +59,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());
     assert_ne!(first, second);
     assert_eq!((m.first(), m.next(second)), (Some(second), Some(first)));
-    let refs = m.effect(first).with(|fx| (fx.head.references, fx.record.handle));
+    let refs = m.effect(first).with(|fx| (fx.head.references, fx.record.base.handle));
     assert_eq!(refs, (2, 1), "the store's reference");
     m.destroy(1);
     assert_eq!(m.count(true), 1);

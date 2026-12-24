@@ -3,7 +3,10 @@
 
 use super::*;
 use crate::gfx::effect_file_mock::WordFile;
+use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
@@ -24,11 +27,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
     fn queue(&mut self, index: u32) {
@@ -44,7 +47,7 @@ impl Effect3DHost for Host {
     fn texture(&mut self) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
-    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
+    fn follow_unit(&mut self, _r: &mut EffectBase) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -86,9 +89,8 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 
 fn made(h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CITIZEN_BEAM);
-    r.shot.end = Ge3DPoint { x: 1.0, y: 5.0, z: -2.0 };
-    r.shot.active = true;
-    let _ = run(EeGfxEffect3DOp::Create, &mut r, &facts(), h);
+    own_mut!(r, Beam).active = true;
+    let _ = run(EeGfxEffect3DOp::CreateAt(Ge3DPoint { x: 1.0, y: 5.0, z: -2.0 }), &mut r, &facts(), h);
     r
 }
 
@@ -96,11 +98,11 @@ fn made(h: &mut Host) -> EeGfxEffectRecord {
 fn made_it_is_off_with_its_end_raised() {
     let mut h = Host::default();
     let mut r = made(&mut h);
-    assert_eq!((r.shot.end, r.shot.active), (Ge3DPoint { x: 1.0, y: 5.0, z: 1.0 }, false));
+    assert_eq!((own!(r, Beam).end, own!(r, Beam).active), (Ge3DPoint { x: 1.0, y: 5.0, z: 1.0 }, false));
     // unaimed, its line is GE3DLine()'s: from the origin along +x (saved so)
-    assert_eq!((r.shot.path.start, r.shot.path.direction.x), (Ge3DPoint::default(), 1.0));
+    assert_eq!((own!(r, Beam).path.start, own!(r, Beam).path.direction.x), (Ge3DPoint::default(), 1.0));
     assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!((r.bounding_radius, h.calls.as_slice()), (2.0, &["media".to_string()][..]));
+    assert_eq!((r.base.bounding_radius, h.calls.as_slice()), (2.0, &["media".to_string()][..]));
 }
 
 #[test]
@@ -110,10 +112,13 @@ fn it_turns_on_in_the_animation_window_aiming_once() {
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     // from (1, 1, 1) to (1, 5, 1): a quarter out at y 1.25, the middle at 1.5, the line unnormalized
     assert_eq!(h.calls, ["hidden?", "start", "move", "place 1 1.5 1"]);
-    assert_eq!((r.shot.path.direction, r.transformation.m[1][3]), (GeVector { x: 0.0, y: 4.0, z: 0.0 }, 1.25));
+    assert_eq!(
+        (own!(r, Beam).path.direction, r.base.transformation.m[1][3]),
+        (GeVector { x: 0.0, y: 4.0, z: 0.0 }, 1.25)
+    );
     // 1234 & 7 = 2: 1 - 0.06
-    assert!(r.shot.active);
-    assert_eq!(r.shot.scale, (1.0 - 2.0 * 0.03) * 2.0);
+    assert!(own!(r, Beam).active);
+    assert_eq!(own!(r, Beam).scale, (1.0 - 2.0 * 0.03) * 2.0);
     // already on: no new aim
     h.calls.clear();
     let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
@@ -125,28 +130,28 @@ fn it_turns_on_in_the_animation_window_aiming_once() {
         EeGfxBeamUnit { complex: false, animation: 4, frame: 12 },
     ] {
         h.unit = u;
-        r.shot.active = true;
+        own_mut!(r, Beam).active = true;
         let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
-        assert!(!r.shot.active);
+        assert!(!own!(r, Beam).active);
     }
     // a hidden enemy's: off, not aimed
     h.unit = EeGfxBeamUnit { complex: true, animation: 4, frame: 19 };
     h.hidden = true;
     h.calls.clear();
     let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
-    assert_eq!((r.shot.active, h.calls.as_slice()), (false, &["hidden?".to_string()][..]));
+    assert_eq!((own!(r, Beam).active, h.calls.as_slice()), (false, &["hidden?".to_string()][..]));
 }
 
 #[test]
 fn queued_on_it_draws_additively() {
     let mut h = Host::default();
     let mut r = made(&mut h);
-    r.transformation.m[0][3] = 7.0;
-    r.shot.scale = 1.5;
+    r.base.transformation.m[0][3] = 7.0;
+    own_mut!(r, Beam).scale = 1.5;
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
-    assert_eq!((r.shot.draw_active, r.shot.location.x), (false, 7.0));
+    assert_eq!((own!(r, Beam).draw_active, own!(r, Beam).location.x), (false, 7.0));
     assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.calls.len(), 0);
-    r.shot.active = true;
+    own_mut!(r, Beam).active = true;
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
     let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
     assert_eq!(
@@ -175,7 +180,7 @@ fn it_saves_and_loads_its_end_line_middle_and_flag() {
     let mut r = made(&mut h);
     let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
     let mut m = WordFile::default();
-    assert_eq!(save_beam(&r, &mut m), Ok(()));
+    assert_eq!(save_beam(of!(r, Beam), &mut m), Ok(()));
     assert_eq!(m.items.len(), 1 + 3 + 6 + 3 + 1);
     // the base's error stops the save
     let mut none = WordFile::default();
@@ -185,8 +190,8 @@ fn it_saves_and_loads_its_end_line_middle_and_flag() {
     );
     assert!(none.items.is_empty());
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CITIZEN_BEAM);
-    assert_eq!(load_beam(&mut back, &mut WordFile::new(m.items.clone())), Ok(()));
-    let (s, t) = (back.shot, r.shot);
+    assert_eq!(load_beam(of!(back, Beam), &mut WordFile::new(m.items.clone())), Ok(()));
+    let (s, t) = (*own!(back, Beam), *own!(r, Beam));
     assert_eq!((s.end, s.path, s.middle, s.active), (t.end, t.path, t.middle, true));
     // the media's error stops the load before any read
     let mut f = WordFile::new(m.items);

@@ -6,18 +6,9 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::effect_state::{
-    self, DamagedHost, EeGfxAmbientNew, EeGfxDamagedTick, EeGfxEffectLists, EeGfxEffectRecord, ParticleGround,
+    self, DamagedHost, EeGfxDamagedTick, EeGfxEffectDamaged, EeGfxEffectLists, EffectOf, ParticleGround,
 };
-use crate::gfx::effect_storm::{self, EeGfxStormDraw, EeGfxStormLists};
-
-/// The damage controller's lists taken out of the record for `f` (empty when it has none yet), then put back (made
-/// on first use).
-fn with_lists<T>(r: &mut EeGfxEffectRecord, f: impl FnOnce(&mut bool, &mut EeGfxEffectLists) -> T) -> T {
-    let mut lists = r.damaged.lists.as_deref_mut().map(std::mem::take).unwrap_or_default();
-    let res = f(&mut r.damaged.finished, &mut lists);
-    **r.damaged.lists.get_or_insert_with(Box::default) = lists;
-    res
-}
+use crate::gfx::effect_storm::{self, EeGfxEffectStorm, EeGfxStormLists};
 
 /// The terrain a bouncing particle asks (`gWorld.mMap->mTerrainMesh`).
 pub enum EeGfxParticleGround<'a> {
@@ -70,92 +61,55 @@ impl ParticleGround for Ground<'_> {
     }
 }
 
-impl EeGfxEffectRecord {
-    /// `EEE2DBattlefieldAmbient`'s constructor at a point (its draws and the terrain's corners).
-    pub fn init_ambient(
-        &mut self,
-        rng: &effect_state::EffectRandom,
-        at: Ge3DPoint,
-        n: &EeGfxAmbientNew,
-        ground: &EeGfxParticleGround,
-    ) {
-        effect_state::ambient_new(rng, self, at, n, &mut Ground(ground));
+impl EeGfxEffectDamaged {
+    /// The finished flag and the children's handles (made on first use).
+    fn parts(&mut self) -> (&mut bool, &mut EeGfxEffectLists) {
+        (&mut self.finished, self.lists.get_or_insert_with(Box::default))
     }
-}
 
-/// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the host creates and destroys.
-pub fn damaged_step(r: &mut EeGfxEffectRecord, tick: &EeGfxDamagedTick, host: &mut impl DamagedHost) -> OpResult {
-    with_lists(r, |finished, lists| effect_state::damaged_step(finished, lists, tick, host))
-}
+    /// `EEEDamagedEffect::Step`: 7 when it ends.
+    pub fn step(&mut self, tick: &EeGfxDamagedTick, host: &mut impl DamagedHost) -> OpResult {
+        let (finished, lists) = self.parts();
+        effect_state::damaged_step(finished, lists, tick, host)
+    }
 
-/// `EEEDamagedEffect::Load`'s own reads.
-pub fn load_damaged(r: &mut EeGfxEffectRecord, file: &mut impl FileIo, version: SaveVersion) -> Result<()> {
-    with_lists(r, |finished, lists| effect_state::load_damaged(finished, lists, file, version))
-}
+    /// `EEEDamagedEffect::Load`'s own reads.
+    pub fn load(&mut self, file: &mut impl FileIo, version: SaveVersion) -> Result<()> {
+        let (finished, lists) = self.parts();
+        effect_state::load_damaged(finished, lists, file, version)
+    }
 
-/// `EEEDamagedEffect::Save`'s own writes (`has_linked2`: the graphic effect's linked effect 2 is set).
-pub fn save_damaged(r: &mut EeGfxEffectRecord, file: &mut impl FileIo, has_linked2: bool) -> Result<()> {
-    with_lists(r, |finished, lists| effect_state::save_damaged(*finished, lists, file, has_linked2))
+    /// `EEEDamagedEffect::Save`'s own writes (`has_linked2`: the graphic effect's linked effect 2 is set).
+    pub fn save(&mut self, file: &mut impl FileIo, has_linked2: bool) -> Result<()> {
+        let (finished, lists) = self.parts();
+        effect_state::save_damaged(*finished, lists, file, has_linked2)
+    }
 }
 
 // ---- the weather storms (effect_storm.rs)
 
-/// Runs `f` on the record and the storm's lists taken out of it (empty when it has none yet), then puts them back
-/// (made on first use).
+/// Runs `f` on the storm and its lists taken out of it (empty when it has none yet), then puts them back (made on
+/// first use).
 pub(crate) fn with_storm<T>(
-    r: &mut EeGfxEffectRecord,
-    f: impl FnOnce(&mut EeGfxEffectRecord, &mut EeGfxStormLists) -> T,
+    r: &mut EffectOf<'_, EeGfxEffectStorm>,
+    f: impl FnOnce(&mut EffectOf<'_, EeGfxEffectStorm>, &mut EeGfxStormLists) -> T,
 ) -> T {
-    let mut lists = r.storm.lists.as_deref_mut().map(std::mem::take).unwrap_or_default();
+    let mut lists = r.own.lists.as_deref_mut().map(std::mem::take).unwrap_or_default();
     let res = f(r, &mut lists);
-    **r.storm.lists.get_or_insert_with(Box::default) = lists;
+    **r.own.lists.get_or_insert_with(Box::default) = lists;
     res
 }
 
-/// The lists of a record, read only (none when it has none).
-fn storm_lists(r: &EeGfxEffectRecord) -> Option<&EeGfxStormLists> {
-    r.storm.lists.as_deref()
-}
-
-impl EeGfxEffectRecord {
+impl EeGfxEffectStorm {
     /// `EEE3DStorm`'s constructor: the storm over `tiles`.
-    pub fn init_storm(&mut self, tiles: &[[i32; 2]]) {
-        with_storm(self, |_, l| effect_storm::storm_new(l, tiles))
-    }
-
-    /// `EEE3DRain`'s constructor: the first thunder's delay.
-    pub fn init_rain(&mut self, rng: &effect_state::EffectRandom) {
-        effect_storm::rain_new(rng, self);
+    pub fn set_tiles(&mut self, tiles: &[[i32; 2]]) {
+        effect_storm::storm_new(self.lists.get_or_insert_with(Box::default), tiles)
     }
 
     /// The legacy effect archive carries the weather manager's ordered tiles.
     /// Borrow them only while reconnecting the saved storm.
-    pub fn storm_tiles(&self) -> &[[i32; 2]] {
-        storm_lists(self).map_or(&[], |l| l.tiles.as_slice())
-    }
-
-    /// The storm's number of tiles (`mTiles.size()`).
-    pub fn storm_tile_count(&self) -> u32 {
-        storm_lists(self).map_or(0, |l| l.tiles.len() as u32)
-    }
-
-    /// The storm's number of drops or flakes (`mDrops.size()`, `mFlakes.size()`).
-    pub fn storm_drop_count(&self) -> u32 {
-        storm_lists(self).map_or(0, |l| l.drops.len() as u32)
-    }
-
-    /// `Queue`'s copy of the drops into `out`.
-    pub fn storm_draws(&self, out: &mut [EeGfxStormDraw]) {
-        if let Some(l) = storm_lists(self) {
-            if !out.is_empty() {
-                effect_storm::storm_draws(l, out);
-            }
-        }
-    }
-
-    /// The rain's thunder timer: 0, or the rumble sound (1 or 2) to play.
-    pub fn rain_rumble(&mut self, rng: &effect_state::EffectRandom, tick_time: f32) -> i32 {
-        effect_storm::rain_rumble(rng, self, tick_time)
+    pub fn tiles(&self) -> &[[i32; 2]] {
+        self.lists.as_deref().map_or(&[], |l| l.tiles.as_slice())
     }
 }
 
@@ -163,33 +117,29 @@ impl EeGfxEffectRecord {
 mod tests {
     use super::*;
     use crate::gfx::effect_kinds::EffectKind;
+    use crate::gfx::effect_state::EffectBase;
 
     #[test]
-    fn storms_own_their_tiles_through_the_interface() {
-        let mut r = EeGfxEffectRecord::new(effect_storm::EE_GFX_EFFECT_KIND_SNOW);
-        assert_eq!(r.storm_tile_count(), 0);
-        assert!(r.storm_tiles().is_empty());
+    fn storms_own_their_tiles() {
+        let mut storm = EeGfxEffectStorm::default();
+        assert!(storm.tiles().is_empty());
         let tiles = [[1, 2], [3, 4]];
-        r.init_storm(&tiles);
-        assert_eq!(r.storm_tile_count(), 2);
-        assert_eq!(r.storm_tiles(), tiles);
-        r.init_storm(&[[2, 2], [4, 4]]);
-        assert_eq!(r.storm_tiles(), [[2, 2], [4, 4]]);
-        assert_eq!(r.storm_drop_count(), 0);
-        r.storm_draws(&mut []);
+        storm.set_tiles(&tiles);
+        assert_eq!(storm.tiles(), tiles);
+        storm.set_tiles(&[[2, 2], [4, 4]]);
+        assert_eq!(storm.tiles(), [[2, 2], [4, 4]]);
+        assert!(storm.lists.expect("made with the tiles").drops.is_empty());
     }
 
     #[test]
     fn records_are_made_changed_and_reset() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x2b));
+        let mut r = EffectBase::new(EffectKind(0x2b));
         r.tile_x = 4;
         r.handle = 9;
-        assert_eq!(EeGfxEffectRecord::region_of(40.5, 3.0, 8), (5, 0));
-        assert_eq!(EeGfxEffectRecord::region_of(47.9, 7.9, 8), (5, 0));
+        assert_eq!(EffectBase::region_of(40.5, 3.0, 8), (5, 0));
+        assert_eq!(EffectBase::region_of(47.9, 7.9, 8), (5, 0));
         r.transformation.m[0][0] = 3.0;
         r.init();
         assert_eq!((r.handle, r.tile_x, r.transformation.m[0][0]), (0, -1, 3.0));
-        r.init_transformation();
-        assert_eq!(r.transformation.m[0][0], 1.0);
     }
 }

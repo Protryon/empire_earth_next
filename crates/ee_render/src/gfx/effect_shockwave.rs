@@ -14,52 +14,49 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::EeGfxEffectAged;
+use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// The shockwave's virtuals.
-///
-/// # Safety
-/// As `effect_2d::effect2d`.
 pub fn shockwave<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0xe6192 on a unit
-        EeGfxEffect3DOp::Create => {
-            r.aged.draw_age = 0.0;
+        EeGfxEffect3DOp::Create(_) => {
+            r.own.draw_age = 0.0;
             Ok(())
         }
-        // 0xe61e2 at a point (the C++ put it in the record's `sprite.start`): `SetPosition`
-        EeGfxEffect3DOp::CreateAt => {
+        // 0xe61e2 at a point: `SetPosition`
+        EeGfxEffect3DOp::CreateAt(at) => {
             {
-                r.aged.draw_age = 0.0;
-                r.position = r.sprite.start;
+                r.own.draw_age = 0.0;
+                r.base.position = at;
             }
-            h.move_to_position(r);
+            h.move_to_position(r.base);
             Ok(())
         }
         // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
         EeGfxEffect3DOp::SetUp => {
             if g.has_unit {
                 let p = h.spawn_point(TagKind::SHOCKWAVE);
-                r.position = p;
-                h.move_to_position(r);
+                r.base.position = p;
+                h.move_to_position(r.base);
             }
-            r.bounding_radius = g.size;
+            r.base.bounding_radius = g.size;
             Ok(h.object_media()?)
         }
         // `EEEffect2D::Queue`, then the draw copy and render queue 4
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            r.aged.draw_age = r.aged.age;
+            h.base_queue(r.base)?;
+            r.own.draw_age = r.own.age;
             h.queue(4);
             Ok(())
         }
@@ -68,7 +65,7 @@ pub fn shockwave<H: Effect2DHost>(
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
-            let age = r.aged.draw_age;
+            let age = r.own.draw_age;
             let fade = (1.0 - age) * (1.0 - age);
             let factor = if g.flag1 { fade * fade } else { 1.0 - fade * fade };
             x.set_zbuffer(ZBufferMode::TestOnly);
@@ -79,7 +76,7 @@ pub fn shockwave<H: Effect2DHost>(
             x.model_texture(model, texture);
             let mut t = GeTransformation::default();
             t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
-            let p: Ge3DPoint = r.position;
+            let p: Ge3DPoint = r.base.position;
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
@@ -108,7 +105,7 @@ pub fn shockwave<H: Effect2DHost>(
 /// ignore: the age.
 pub fn shockwave_file<H: Effect2DHost, F: FileIo>(
     load: bool,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectAged>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {

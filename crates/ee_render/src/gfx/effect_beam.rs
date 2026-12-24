@@ -13,8 +13,8 @@ use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult};
+use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
+use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -32,39 +32,36 @@ pub struct EeGfxBeamUnit {
 }
 
 /// The beam's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn beam<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept
     match op {
-        EeGfxEffect3DOp::Create => {
-            // the C++ put the target in the end; the line is the original member's default (`GE3DLine()`: from
-            // the origin along +x) until the beam aims, and an unaimed beam saves it so
-            {
-                let s = &mut r.shot;
-                s.end.z = g.param1 + s.end.z;
-                s.path.direction = ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 };
-                s.active = false;
+        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) => {
+            // the line is the original member's default (`GE3DLine()`: from the origin along +x) until the beam aims,
+            // and an unaimed beam saves it so
+            let s = &mut *r.own;
+            if let EeGfxEffect3DOp::CreateAt(target) = op {
+                s.end = target;
             }
+            s.end.z = g.param1 + s.end.z;
+            s.path.direction = ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 };
+            s.active = false;
             Ok(())
         }
         EeGfxEffect3DOp::SetUp => {
             let media = h.load_media();
-            r.bounding_radius = g.size;
+            r.base.bounding_radius = g.size;
             Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             {
-                let t = r.transformation;
-                let s = &mut r.shot;
+                let t = r.base.transformation;
+                let s = &mut *r.own;
                 s.draw_active = s.active;
                 s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
@@ -72,7 +69,7 @@ pub(crate) fn beam<H: Effect3DHost>(
             Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => {
-            let (mut t, s) = (r.transformation, r.shot);
+            let (mut t, s) = (r.base.transformation, *r.own);
             let model = h.model();
             if !s.draw_active {
                 return Ok(());
@@ -104,14 +101,14 @@ pub(crate) fn beam<H: Effect3DHost>(
                 active = true;
                 if h.beam_hidden() {
                     active = false;
-                } else if !r.shot.active {
+                } else if !r.own.active {
                     aim(r, h);
-                    let middle = r.shot.middle;
+                    let middle = r.own.middle;
                     h.place_linked(&middle);
                 }
             }
             {
-                let s = &mut r.shot;
+                let s = &mut *r.own;
                 s.active = active;
                 if active {
                     s.scale = (1.0 - (g.game_time_bits & 7) as f32 * 0.03) * g.size;
@@ -125,18 +122,12 @@ pub(crate) fn beam<H: Effect3DHost>(
 
 /// `Aim`: the line from the unit's first tag point to the end, the transformation a quarter unit out along it
 /// facing along it, the middle half a unit out.
-///
-/// # Safety
-/// As `beam`.
-fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
+fn aim<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectShot>, h: &mut H) {
     let start = h.beam_start();
-    // SAFETY: the function's contract
-    let end = r.shot.end;
+    let end = r.own.end;
     let mut d = ee_base::math::types::GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
-    {
-        r.shot.path.start = start;
-        r.shot.path.direction = d;
-    }
+    r.own.path.start = start;
+    r.own.path.direction = d;
     d.normalize();
     let yaw = um_arctan2(-d.x, d.y);
     let pitch = um_arccos(-d.z) - 1.5707964;
@@ -145,17 +136,15 @@ fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
     t.m[1][3] = d.y * 0.25 + start.y;
     t.m[2][3] = d.z * 0.25 + start.z;
     t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
-    r.transformation = t;
-    h.move_to_transformation(r);
-    {
-        r.shot.middle = Ge3DPoint { x: d.x * 0.5 + start.x, y: d.y * 0.5 + start.y, z: d.z * 0.5 + start.z };
-    }
+    r.base.transformation = t;
+    h.move_to_transformation(r.base);
+    r.own.middle = Ge3DPoint { x: d.x * 0.5 + start.x, y: d.y * 0.5 + start.y, z: d.z * 0.5 + start.z };
 }
 
 /// The beam's own Load after the base's (ignored) and the media load (whose result stops it): the unused float,
 /// the end, the line, the middle and the active flag; the first error.
-pub fn load_beam<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let s = &mut r.shot;
+pub fn load_beam<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+    let s = &mut *r.own;
     s.unused = f.read_f32()?;
     s.end = load_point(f)?;
     load_line(f, &mut s.path)?;
@@ -165,8 +154,8 @@ pub fn load_beam<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> 
 }
 
 /// The beam's own Save after the base's (whose result stops it).
-pub fn save_beam<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let s = &r.shot;
+pub fn save_beam<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+    let s = &*r.own;
     f.write_f32(s.unused)?;
     save_point(f, &s.end)?;
     save_line(f, &s.path)?;

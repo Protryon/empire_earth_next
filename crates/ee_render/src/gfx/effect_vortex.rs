@@ -5,6 +5,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_record::VortexState;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -12,66 +13,50 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_orbit::EeGfxOrbitals;
+use crate::gfx::effect_orbit::orbitals;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect2DVortex`.
 pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
 
-/// The record's orbitals (made on first use).
-///
-/// # Safety
-/// As `sp`.
-fn orbitals(r: &mut EeGfxEffectRecord) -> &mut EeGfxOrbitals {
-    r.orbit.orbitals.get_or_insert_with(Box::default)
-}
-
 /// The vortex's virtuals.
-///
-/// # Safety
-/// As `effect_2d::effect2d`.
 pub fn vortex<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, VortexState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
-        // 0xe777f at the point (the C++ put it in `start`): age 0, frame 0, no orbitals
-        EeGfxEffect3DOp::CreateAt => {
-            {
-                let p = r.sprite.start;
-                r.sprite.start = Ge3DPoint::default();
-                r.position = p;
-            }
-            h.move_to_position(r);
+        // 0xe777f at the point: age 0, frame 0, no orbitals
+        EeGfxEffect3DOp::CreateAt(at) => {
+            r.base.position = at;
+            h.move_to_position(r.base);
             Ok(())
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
         EeGfxEffect3DOp::SetUp => {
             let media = h.object_media();
             {
-                let s = &mut r.sprite;
+                let s = &mut r.own.sprite;
                 s.age = 0.0;
                 s.angle = 0.1;
                 s.draw_angle = 0.1;
-                r.bounding_radius = g.size;
+                r.base.bounding_radius = g.size;
             }
             Ok(media?)
         }
         // 0xe787e: the frame, age, spin and position for the draw, render queue 3
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             {
-                let s = &mut r.sprite;
+                let s = &mut r.own.sprite;
                 s.draw_frame = s.frame;
                 s.draw_age = s.age;
                 s.draw_angle = s.angle;
-                s.draw_position = r.position;
+                s.draw_position = r.base.position;
             }
             h.queue(3);
             Ok(())
@@ -84,7 +69,7 @@ pub fn vortex<H: Effect2DHost>(
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::Unit);
-            let s = r.sprite;
+            let s = r.own.sprite;
             let mut t = GeTransformation::IDENTITY;
             t.m[0][3] = s.draw_position.x;
             t.m[1][3] = s.draw_position.y;
@@ -92,9 +77,9 @@ pub fn vortex<H: Effect2DHost>(
             x.model_transform(model, &t);
             x.model_frame(model, s.draw_frame);
             x.model_scale(model, g.size);
-            let count = r.orbit.count;
+            let count = r.own.orbit.count;
             for i in 0..count.max(0) as usize {
-                let angle = orbitals(r).angles[i];
+                let angle = orbitals(&mut r.own.orbit).angles[i];
                 let mut turn = GeTransformation::IDENTITY;
                 turn.set_orientation(RotationOrder::Ypr, angle, 0.0, 0.0);
                 x.model_pre_transform(h.orbital_model(i as u32), &turn);
@@ -110,7 +95,7 @@ pub fn vortex<H: Effect2DHost>(
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
         EeGfxEffect3DOp::Step => {
             let age = {
-                let s = &mut r.sprite;
+                let s = &mut r.own.sprite;
                 s.age += g.tick_time / g.duration as f32;
                 s.angle += g.param1 * g.tick_time;
                 if s.angle > 1.0 {
@@ -123,12 +108,12 @@ pub fn vortex<H: Effect2DHost>(
             }
             if g.has_unit && h.has_complex() {
                 let l = h.unit_location();
-                r.position = Ge3DPoint { x: l.m[0][3], y: l.m[1][3], z: l.m[2][3] };
-                h.move_to_position(r);
+                r.base.position = Ge3DPoint { x: l.m[0][3], y: l.m[1][3], z: l.m[2][3] };
+                h.move_to_position(r.base);
             }
-            let count = r.orbit.count;
+            let count = r.own.orbit.count;
             for i in 0..count.max(0) as usize {
-                orbitals(r).list[i].update(g.tick_seconds);
+                orbitals(&mut r.own.orbit).list[i].update(g.tick_seconds);
             }
             Ok(())
         }
@@ -140,25 +125,25 @@ pub fn vortex<H: Effect2DHost>(
 /// `EEEffect2D`'s.
 pub fn vortex_file<H: Effect2DHost, F: FileIo>(
     load: bool,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, VortexState>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
     if load {
         let _ = h.object_media();
         let count = h.orbital_count();
-        r.orbit.count = count as i32;
-        let o = orbitals(r);
+        r.own.orbit.count = count as i32;
+        let o = orbitals(&mut r.own.orbit);
         o.angles.resize(count as usize, 0.0);
         for i in 0..count {
             o.list.push(h.orbital(i));
         }
-        r.sprite.age = f.read_f32()?;
-        r.sprite.angle = f.read_f32()?;
+        r.own.sprite.age = f.read_f32()?;
+        r.own.sprite.angle = f.read_f32()?;
         Ok(())
     } else {
-        f.write_f32(r.sprite.age)?;
-        f.write_f32(r.sprite.angle)
+        f.write_f32(r.own.sprite.age)?;
+        f.write_f32(r.own.sprite.angle)
     }
 }
 

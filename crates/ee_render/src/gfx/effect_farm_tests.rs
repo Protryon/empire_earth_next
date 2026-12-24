@@ -3,8 +3,10 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_file_mock::WordFile;
+use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
@@ -62,11 +64,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
     fn queue(&mut self, index: u32) {
@@ -85,7 +87,7 @@ impl Effect3DHost for Host {
     fn texture(&mut self) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
-    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
+    fn follow_unit(&mut self, _r: &mut EffectBase) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -175,7 +177,7 @@ fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
     let mut h = Host::default();
     let mut x = LogRaster::default();
-    assert_eq!(call(EeGfxEffect3DOp::Create, &mut r, &mut h, &mut x), Ok(()));
+    assert_eq!(call(EeGfxEffect3DOp::Create(None), &mut r, &mut h, &mut x), Ok(()));
     assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut x), Ok(()));
     (r, h, x)
 }
@@ -185,7 +187,7 @@ fn the_field_covers_the_units_tiles() {
     let (mut r, mut h, mut x) = made();
     assert!(x.made.is_empty(), "the simulation builds no model");
     shown(&mut r, &mut h, &mut x);
-    let a = &r.farm;
+    let a = &own!(r, Farm);
     assert_eq!((a.area.left, a.area.top, a.area.right, a.area.bottom), (10.0, 20.0, 11.0, 21.0));
     assert_eq!((a.area.center.x, a.area.center.y), (11.0, 21.0));
     assert_eq!(a.row_length, 3);
@@ -196,7 +198,7 @@ fn the_field_covers_the_units_tiles() {
     assert_eq!(x.model(a.ground).name, "graphics farm ground model");
     assert_eq!(x.model(a.ground).points.len(), 9);
     assert_eq!(x.model(a.ground).triangles.len(), 8);
-    assert_eq!(r.bounding_radius, 2.0 * ee_base::math::um::sqrt(0.5));
+    assert_eq!(r.base.bounding_radius, 2.0 * ee_base::math::um::sqrt(0.5));
 }
 
 #[test]
@@ -210,7 +212,7 @@ fn a_field_is_shown_once_its_textures_can_be_read() {
     assert!(h.calls.is_empty() && x.made.is_empty());
     h.loading = false;
     shown(&mut r, &mut h, &mut x);
-    assert_eq!(x.made, [r.farm.ground, r.farm.crops]);
+    assert_eq!(x.made, [own!(r, Farm).ground, own!(r, Farm).crops]);
     assert!(["texture 0", "texture 13", "queue 0"].iter().all(|call| h.calls.iter().any(|c| c == call)));
     // Nothing changes until the crops sway again.
     x.calls.clear();
@@ -228,7 +230,7 @@ fn the_variant_comes_from_the_first_drop_site() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
     let mut h = Host { drop_site: Some((6, 2)), ..Host::default() };
     let mut x = LogRaster::default();
-    let _ = call(EeGfxEffect3DOp::Create, &mut r, &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::Create(None), &mut r, &mut h, &mut x);
     let _ = call(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut x);
     // (6 >> 1) & 3 = 3, (2 >> 1) & 3 = 1: variant 0, the ground texture 0
     assert_eq!(h.unit.cloaked, 0);
@@ -247,14 +249,14 @@ fn a_built_farm_grows_and_sways_its_crops() {
     let (mut r, mut h, mut x) = made();
     h.unit.built = true;
     assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x), Ok(()));
-    assert!(!r.farm.rebuild);
-    assert!(r.farm.has_crops);
+    assert!(!own!(r, Farm).rebuild);
+    assert!(own!(r, Farm).has_crops);
     shown(&mut r, &mut h, &mut x);
-    let crops = r.farm.crops;
+    let crops = own!(r, Farm).crops;
     // 2 tiles x 3 vertices x 2 rows x 2
     assert_eq!(x.model(crops).points.len(), 24);
     // 125 / 100 per tick: past 1 on the first step
-    assert_eq!(r.farm.sway.frame, Some(1));
+    assert_eq!(own!(r, Farm).sway.frame, Some(1));
     let after = x.model(crops).points.clone();
     let _ = call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
     // only a drawn field shows the simulation's pose
@@ -269,7 +271,7 @@ fn a_built_farm_grows_and_sways_its_crops() {
     assert_eq!(mesh.crops().vertex_arrays[0], moved);
     // LogRaster records Bounds without executing it. Check the submitted
     // vertices directly and the radius of this flat unit square.
-    let ground = &x.model(r.farm.ground).points;
+    let ground = &x.model(own!(r, Farm).ground).points;
     assert_eq!(&mesh.ground.vertex_arrays[0], ground);
     let radius = ee_base::math::um::sqrt(0.5);
     assert!(h.calls.contains(&format!("scaled {:?}", Some(radius))));
@@ -294,8 +296,8 @@ fn the_queue_stores_the_field_and_the_draw_follows_it() {
     h.doppelganger = Some(false);
     x.calls.clear();
     assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), Ok(()));
-    assert!(r.farm.doppelganger && !r.farm.draw_crops && r.farm.draw_shown);
-    assert_eq!(r.farm.draw_opacity, 0.5);
+    assert!(own!(r, Farm).doppelganger && !own!(r, Farm).draw_crops && own!(r, Farm).draw_shown);
+    assert_eq!(own!(r, Farm).draw_opacity, 0.5);
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("store")).count(), 2);
     x.calls.clear();
     let _ = call(EeGfxEffect3DOp::DrawPass2, &mut r, &mut h, &mut x);
@@ -312,18 +314,18 @@ fn the_queue_stores_the_field_and_the_draw_follows_it() {
 #[test]
 fn a_saved_farm_loads_and_repairs() {
     let (mut r, mut h, mut x) = made();
-    r.farm.bb4 = true;
+    own_mut!(r, Farm).bb4 = true;
     let mut f = WordFile::default();
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut l, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
-    assert_eq!(l.farm.area, r.farm.area);
-    assert!(l.farm.rebuild && !l.farm.bb4);
+    assert_eq!(own!(l, Farm).area, own!(r, Farm).area);
+    assert!(own!(l, Farm).rebuild && !own!(l, Farm).bb4);
     h.unit.built = true;
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut l, &mut h, &mut x), Ok(()));
-    assert!(!l.farm.rebuild && l.farm.has_crops);
+    assert!(!own!(l, Farm).rebuild && own!(l, Farm).has_crops);
     shown(&mut l, &mut h, &mut x);
-    assert!(!l.farm.ground.is_null() && !l.farm.crops.is_null());
+    assert!(!own!(l, Farm).ground.is_null() && !own!(l, Farm).crops.is_null());
 }
 
 #[test]
@@ -353,7 +355,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
     fn points(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> Vec<Ge3DPoint> {
         let collision = h.field().crops().vertex_arrays[0].clone();
         shown(r, h, x);
-        assert_eq!(collision, x.model(r.farm.crops).points);
+        assert_eq!(collision, x.model(own!(r, Farm).crops).points);
         collision
     }
     let version = SaveVersion::minor(289);
@@ -364,7 +366,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         for _ in 0..steps {
             step(&mut r, &mut h, &mut x);
         }
-        assert_eq!(r.farm.sway.frame, frame);
+        assert_eq!(own!(r, Farm).sway.frame, frame);
         let mut f = WordFile::default();
         assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, version, &mut h), Ok(()));
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
@@ -375,7 +377,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         assert_eq!(f.at, f.items.len());
         assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), Ok(()));
         for _ in 0..5 {
-            assert_eq!(back.farm.sway, r.farm.sway);
+            assert_eq!(own!(back, Farm).sway, own!(r, Farm).sway);
             assert_eq!(points(&mut r, &mut h, &mut x), points(&mut back, &mut other, &mut y));
             step(&mut r, &mut h, &mut x);
             step(&mut back, &mut other, &mut y);
@@ -404,23 +406,23 @@ fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
         for minor in [292, 293] {
             let version = SaveVersion::minor(minor);
             let mut f = WordFile::default();
-            assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), Ok(()));
+            assert_eq!(farm_file(false, of!(r, Farm), &mut f, version, &mut h), Ok(()));
             let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
             let mut other = Host { unit: h.unit, ..Host::default() };
             let mut y = LogRaster::default();
-            assert_eq!(farm_file(true, &mut back, &mut f, version, &mut other), Ok(()));
+            assert_eq!(farm_file(true, of!(back, Farm), &mut f, version, &mut other), Ok(()));
             assert_eq!(f.at, f.items.len());
             assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), Ok(()));
-            assert!(back.farm.pending_heights.is_none());
+            assert!(own!(back, Farm).pending_heights.is_none());
             if minor == 292 {
                 assert_ne!(before, models(&other));
                 continue;
             }
             assert_eq!(before, models(&other));
             shown(&mut back, &mut other, &mut y);
-            assert_eq!(before[0], y.model(back.farm.ground).points);
+            assert_eq!(before[0], y.model(own!(back, Farm).ground).points);
             if built {
-                assert_eq!(before[1], y.model(back.farm.crops).points);
+                assert_eq!(before[1], y.model(own!(back, Farm).crops).points);
             }
             // Finishing the field after a reload must use the new terrain.
             h.unit.built = true;
@@ -446,24 +448,24 @@ fn farm_height_records_reject_truncation_nonfinite_data_and_wrong_layouts() {
     h.unit.built = true;
     let _ = call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
     let mut old = WordFile::default();
-    assert_eq!(farm_file(false, &mut r, &mut old, SaveVersion::minor(292), &mut h), Ok(()));
+    assert_eq!(farm_file(false, of!(r, Farm), &mut old, SaveVersion::minor(292), &mut h), Ok(()));
     let mut f = WordFile::default();
-    assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), Ok(()));
+    assert_eq!(farm_file(false, of!(r, Farm), &mut f, version, &mut h), Ok(()));
     let start = old.items.len();
     assert_eq!(old.items, f.items[..start]);
     for end in start..f.items.len() {
         let mut short = WordFile { items: f.items[..end].to_vec(), at: 0 };
-        assert_ne!(farm_file(true, &mut r, &mut short, version, &mut h), Ok(()));
+        assert_ne!(farm_file(true, of!(r, Farm), &mut short, version, &mut h), Ok(()));
     }
     for (index, value) in
         [(start, u32::MAX), (start + 1, f32::INFINITY.to_bits()), (f.items.len() - 1, f32::NAN.to_bits())]
     {
         let mut broken = WordFile { items: f.items.clone(), at: 0 };
         broken.items[index] = value;
-        assert_ne!(farm_file(true, &mut r, &mut broken, version, &mut h), Ok(()));
+        assert_ne!(farm_file(true, of!(r, Farm), &mut broken, version, &mut h), Ok(()));
     }
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
-    assert_eq!(farm_file(true, &mut back, &mut f, version, &mut h), Ok(()));
+    assert_eq!(farm_file(true, of!(back, Farm), &mut f, version, &mut h), Ok(()));
     h.unit.tile_size = 3;
     assert_ne!(call(EeGfxEffect3DOp::Repair, &mut back, &mut h, &mut x), Ok(()));
 }
@@ -475,18 +477,18 @@ fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
     let _ = call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
     let mut f = WordFile::default();
     let legacy = SaveVersion::minor(288);
-    assert_eq!(farm_file(false, &mut r, &mut f, legacy, &mut h), Ok(()));
+    assert_eq!(farm_file(false, of!(r, Farm), &mut f, legacy, &mut h), Ok(()));
     let fields = f.items.len();
     f.items.push(0xdeadbeef);
-    assert_eq!(farm_file(true, &mut r, &mut f, legacy, &mut h), Ok(()));
+    assert_eq!(farm_file(true, of!(r, Farm), &mut f, legacy, &mut h), Ok(()));
     assert_eq!(f.at, fields);
-    assert_eq!(r.farm.sway, farm::Sway::default());
+    assert_eq!(own!(r, Farm).sway, farm::Sway::default());
     let current = SaveVersion::minor(289);
     for extra in [&[][..], &[0], &[0, 64], &[0, (-2i32) as u32], &[f32::NAN.to_bits(), 0]] {
         f.at = 0;
         f.items.truncate(fields);
         f.items.extend_from_slice(extra);
-        assert_ne!(farm_file(true, &mut r, &mut f, current, &mut h), Ok(()));
+        assert_ne!(farm_file(true, of!(r, Farm), &mut f, current, &mut h), Ok(()));
     }
 }
 
@@ -494,8 +496,8 @@ fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
 fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
     fn saved(r: &mut EeGfxEffectRecord, h: &mut Host) -> Vec<u32> {
         let mut file = WordFile::default();
-        assert_eq!(crate::gfx::effect_state::save_base(r, &mut file, 3, 4), Ok(()));
-        assert_eq!(crate::gfx::effect_state::save_3d(r, &mut file), Ok(()));
+        assert_eq!(crate::gfx::effect_state::save_base(&r.base, &mut file, 3, 4), Ok(()));
+        assert_eq!(crate::gfx::effect_state::save_3d(&r.base, &mut file), Ok(()));
         assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), r, &mut file, SaveVersion::new(1, 0), h), Ok(()));
         file.items
     }
@@ -505,7 +507,7 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         h.unit.built = true;
         let _ = call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
         let before = saved(&mut r, &mut h);
-        let original = r.transformation;
+        let original = r.base.transformation;
         shown(&mut r, &mut h, &mut x);
         h.unit.tile_x = 14;
         h.drop_site = Some((0, 2));
@@ -514,20 +516,20 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         for _ in 0..frames {
             let op = EeGfxEffect3DOp::Queue;
             assert_eq!(x.drawn(op.draws(), |l| effect3d(op, &mut r, &g, &mut h, l)), Ok(()));
-            assert_eq!(r.farm.preview, Some((14, 20, true)));
+            assert_eq!(own!(r, Farm).preview, Some((14, 20, true)));
             assert_eq!(saved(&mut r, &mut h), before);
-            assert_eq!(r.transformation, original);
+            assert_eq!(r.base.transformation, original);
             assert_eq!(h.unit.cloaked, 0);
         }
         assert!(h.calls.iter().all(|call| call == "queue 0"));
         h.calls.clear();
         let _ = call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
-        assert_ne!(r.transformation, original);
-        assert_eq!(r.farm.area.left, 14.0);
-        assert_eq!(r.farm.preview, None);
+        assert_ne!(r.base.transformation, original);
+        assert_eq!(own!(r, Farm).area.left, 14.0);
+        assert_eq!(own!(r, Farm).preview, None);
         assert_eq!(h.unit.cloaked, 1);
         assert!(h.calls.iter().all(|call| call != "media"));
-        (saved(&mut r, &mut h), r.farm.sway, h.calls)
+        (saved(&mut r, &mut h), own!(r, Farm).sway, h.calls)
     }
 
     assert_eq!(moved(3), moved(0));
@@ -543,7 +545,7 @@ fn a_field_moved_back_is_shown_as_before_the_preview() {
         let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
         let op = EeGfxEffect3DOp::Queue;
         assert_eq!(x.drawn(op.draws(), |l| effect3d(op, &mut r, &g, h, l)), Ok(()));
-        [r.farm.ground, r.farm.crops].map(|model| x.model(model).points)
+        [own!(r, Farm).ground, own!(r, Farm).crops].map(|model| x.model(model).points)
     };
     let field = frame(&mut h);
     h.terrain.0 = 0.5;

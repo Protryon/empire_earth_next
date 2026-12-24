@@ -22,7 +22,7 @@ use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
 use crate::gfx::effect_reads::{terrain, EffectScope};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
@@ -90,13 +90,13 @@ impl Default for EeGfxEffectVolcano {
 }
 
 /// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
-fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> OpResult {
-    let n = sizes(r.volcano.area.right - r.volcano.area.left).vertices.max(0) as usize;
-    let mut m = r.volcano.mesh.take().unwrap_or_default();
+fn build<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectVolcano>, h: &mut H) -> OpResult {
+    let n = sizes(r.own.area.right - r.own.area.left).vertices.max(0) as usize;
+    let mut m = r.own.mesh.take().unwrap_or_default();
     m.points.resize(n, Ge3DPoint::default());
     m.heights.resize(n, 0.0);
-    let built = h.volcano_build(r, &mut m);
-    r.volcano.mesh = Some(m);
+    let built = h.volcano_build(r.base, &mut r.own.area, &mut m);
+    r.own.mesh = Some(m);
     built
 }
 
@@ -130,16 +130,15 @@ fn store<H: Effect3DHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawLis
 /// The volcano's virtuals.
 pub fn volcano<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectVolcano>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xfe596: the 6 x 6 area around the point, its centre one tile up in y
-        EeGfxEffect3DOp::CreateAt => {
-            let p = r.aged.location;
-            let v = &mut r.volcano;
+        EeGfxEffect3DOp::CreateAt(p) => {
+            let v = &mut *r.own;
             v.area.left = p.x - 3.0;
             v.area.top = p.y + 3.0;
             v.area.right = p.x + 3.0;
@@ -162,14 +161,14 @@ pub fn volcano<H: Effect3DHost>(
         EeGfxEffect3DOp::Repair => build(r, h),
         // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), render queue 2
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            if !store(&mut r.volcano, h, x) {
+            h.base_queue(r.base)?;
+            if !store(&mut r.own, h, x) {
                 return Err(Stop::Unseen);
             }
-            if !r.volcano.done {
-                let model = r.volcano.model;
-                let mut random = r.frame_random(g.game_time_bits);
-                let v = &mut r.volcano;
+            if !r.own.done {
+                let model = r.own.model;
+                let mut random = r.base.frame_random(g.game_time_bits);
+                let v = &mut *r.own;
                 let mut m = v.mesh.take().unwrap_or_default();
                 let growth = v.growth;
                 if v.time.wrapping_sub(m.last_jitter) > g.time2 {
@@ -224,14 +223,14 @@ pub fn volcano<H: Effect3DHost>(
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(ShadingSource::Vertex);
             x.lighting(EeGfxLighting::Terrain);
-            x.model_draw(r.volcano.model, 1.0);
+            x.model_draw(r.own.model, 1.0);
             x.depth_range(0.0, 1.0);
             x.set_zbuffer(ZBufferMode::TestAndWrite);
             Ok(())
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
         EeGfxEffect3DOp::Step => {
-            let v = &mut r.volcano;
+            let v = &mut *r.own;
             let mut elapsed = float_to_long(g.tick_time);
             if elapsed <= 0 {
                 elapsed = 1;
@@ -288,11 +287,11 @@ pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &EeGfxVolcanoArea) -> Result<()
 /// the mesh for reshaping.
 pub fn volcano_file<H: Effect3DHost, F: FileIo>(
     load: bool,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectVolcano>,
     f: &mut F,
     h: &mut H,
 ) -> Result<()> {
-    let v = &mut r.volcano;
+    let v = &mut *r.own;
     if load {
         let _ = h.load_media();
         v.done = false;
@@ -349,12 +348,11 @@ impl VolcanoTerrain for MapTerrain<'_> {
 pub(crate) fn shape_on_map(
     token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
-    record: &mut EeGfxEffectRecord,
+    (base, area): (&mut EffectBase, &mut EeGfxVolcanoArea),
     mesh: &mut EeGfxVolcanoMesh,
     world: &ee_sim::World,
 ) -> OpResult {
     let height_scale = token.graphic(ask.head().graphic_effect).fields().mSize;
-    let area = record.volcano.area;
     let sizes = volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
     let row = volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
@@ -367,26 +365,26 @@ pub(crate) fn shape_on_map(
     let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
     let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
     let built = volcano::build(
-        &area,
+        area,
         &colors,
         &mut MapTerrain { terrain: terrain(world), game: ask.effect.game() },
         &mut mesh.points,
         &mut mesh.heights,
         &mut Mesh::new(&mut vertices, &mut triangles),
     );
-    record.volcano.area.center.z = built.center_z;
+    area.center.z = built.center_z;
     let points: Vec<Ge3DPoint> = vertices.iter().map(|v| v.point).collect();
     let center = bounds::center(&[bounds::frame_box(&points)]);
     let mut transformation = GeTransformation::IDENTITY;
     (transformation.m[0][3], transformation.m[1][3], transformation.m[2][3]) = (center.x, center.y, center.z);
-    set_transformation_in(ask.effect, record, transformation);
+    set_transformation_in(ask.effect, base, transformation);
     let top = Ge3DPoint::new(center.x, center.y, height_scale + built.maximum);
     let mut radius = center.distance_to(top);
     let bound = bounds::radius(center, &points);
     if radius <= bound {
         radius = bound;
     }
-    record.bounding_radius = radius;
+    base.bounding_radius = radius;
     mesh.due = Some(EeGfxVolcanoShape { vertices, triangles, textured: result.is_ok() });
     result
 }

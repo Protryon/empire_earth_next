@@ -10,11 +10,12 @@
 //! generator): RUST_PLAN 2.1.
 
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::EeGfxEffectSmoke;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{
-    identity, smoke_set_up, smoke_step, EeGfxEffectRecord, EeGfxSmokeSetUp, EeGfxSmokeTick, OpResult, SmokeHost, Stop,
+    identity, smoke_set_up, smoke_step, EeGfxSmokeSetUp, EeGfxSmokeTick, EffectOf, OpResult, SmokeHost, Stop,
     EE_GFX_EFFECT_KIND_DAMAGE_SMOKE, EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE, EE_GFX_EFFECT_KIND_SMOKE_GENERATOR,
 };
 
@@ -56,33 +57,28 @@ impl<H: Effect3DHost> SmokeHost for Smoke<'_, H> {
 }
 
 /// The smoke generators' virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub fn smoke<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectSmoke>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
-        // 0x4f98b4: at a fixed point (the C++ put it in the record's `aged.location`)
-        EeGfxEffect3DOp::CreateAt => {
+        // 0x4f98b4: at a fixed point
+        EeGfxEffect3DOp::CreateAt(p) => {
             {
-                let p = r.aged.location;
                 let mut t = identity();
                 t.m[0][3] = p.x;
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
-                r.transformation = t;
+                r.base.transformation = t;
             }
-            h.move_to_transformation(r);
+            h.move_to_transformation(r.base);
             Ok(())
         }
         // 0x4ebc56: the destruction smoke's lines; the others set up nothing
         EeGfxEffect3DOp::SetUp => {
-            if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
+            if r.base.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
                 return Ok(());
             }
             let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
@@ -90,7 +86,7 @@ pub fn smoke<H: Effect3DHost>(
         }
         // 0x4f9a1b: the puffs (the damage smoke's 0xea75c at its unit's tag points)
         EeGfxEffect3DOp::Step => {
-            let u = h.smoke_unit(r.kind);
+            let u = h.smoke_unit(r.base.kind);
             let t = EeGfxSmokeTick {
                 tick_seconds: g.tick_seconds,
                 tick_time: g.tick_time,
@@ -119,7 +115,10 @@ pub fn smoke<H: Effect3DHost>(
 mod tests {
     use super::*;
     use crate::gfx::effect_beam::EeGfxBeamUnit;
+    use crate::gfx::effect_record::{own, own_mut};
     use crate::gfx::effect_rising::effect3d;
+    use crate::gfx::effect_state::EeGfxEffectRecord;
+    use crate::gfx::effect_state::EffectBase;
     use crate::gfx::effect_state::EffectRandom;
     use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
     use ee_base::fs::Result;
@@ -141,13 +140,13 @@ mod tests {
         fn model_height(&mut self) -> f32 {
             0.0
         }
-        fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+        fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
             self.calls.push("move".into());
         }
         fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, l: u32) {
             self.calls.push(format!("line {} {} {} {l}", s.x, d.x, d.y));
         }
-        fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
             Ok(())
         }
         fn queue(&mut self, _index: u32) {}
@@ -160,7 +159,7 @@ mod tests {
         fn texture(&mut self) -> EeGfxTexture {
             EeGfxTexture::NONE
         }
-        fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
+        fn follow_unit(&mut self, _r: &mut EffectBase) {}
         fn model_at(&mut self, _index: u32) -> EeGfxModel {
             EeGfxModel::NULL
         }
@@ -194,11 +193,11 @@ mod tests {
     #[test]
     fn a_placed_smoke_stands_at_its_point_and_draws_nothing() {
         let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_GENERATOR);
-        r.aged.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
+        let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let mut h = Host::default();
         let g = EeGfxGraphicFacts::default();
-        assert_eq!(call(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h), Ok(()));
-        assert_eq!((r.transformation.m[0][3], r.transformation.m[2][3]), (1.0, 3.0));
+        assert_eq!(call(EeGfxEffect3DOp::CreateAt(at), &mut r, &g, &mut h), Ok(()));
+        assert_eq!((r.base.transformation.m[0][3], r.base.transformation.m[2][3]), (1.0, 3.0));
         assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
         assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
         assert_eq!(h.calls, vec!["move"]);
@@ -211,7 +210,7 @@ mod tests {
             Host { unit: EeGfxSmokeUnit { has_unit: true, command: 3, ..Default::default() }, ..Default::default() };
         let g = EeGfxGraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
         assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
-        assert_eq!(r.smoke.time, 125.0);
+        assert_eq!(own!(r, Smoke).time, 125.0);
         h.unit.command = crate::gfx::effect_state::EE_GFX_EFFECT_ACTION_DEAD;
         assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
@@ -219,7 +218,7 @@ mod tests {
     #[test]
     fn the_destruction_smoke_launches_lines() {
         let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
-        r.smoke.radius = 2.0;
+        own_mut!(r, Smoke).radius = 2.0;
         let mut h = Host::default();
         let g = EeGfxGraphicFacts { param1: 1.0, param2: 0.5, int_param1: 2, ..Default::default() };
         assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));

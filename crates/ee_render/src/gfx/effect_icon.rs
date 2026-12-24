@@ -8,6 +8,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_record::IconState;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
@@ -17,7 +18,7 @@ use ee_base::math::um;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -98,8 +99,8 @@ pub struct EeGfxIconTick {
 }
 
 /// `EEE3DIcon::Clear`'s part: the age, scale, animation and frame (the C++ drops the orbitals and the graphic).
-pub fn icon_clear(r: &mut EeGfxEffectRecord) {
-    let i = &mut r.icon;
+pub fn icon_clear(r: &mut EffectOf<'_, IconState>) {
+    let i = &mut r.own.icon;
     i.age = 0.0;
     i.scale = 0.0;
     i.growing = false;
@@ -112,8 +113,8 @@ pub fn icon_clear(r: &mut EeGfxEffectRecord) {
 
 /// `EEE3DIcon::Step`'s part: the age (7 once a set duration is up), the scale pulsing between the start size and the
 /// size, the scroll, the frame. The C++ then updates the orbitals, sets the radius to the scale and places the icon.
-pub fn icon_step(r: &mut EeGfxEffectRecord, t: &EeGfxIconTick) -> OpResult {
-    let i = &mut r.icon;
+pub fn icon_step(r: &mut EffectOf<'_, IconState>, t: &EeGfxIconTick) -> OpResult {
+    let i = &mut r.own.icon;
     let mut time = i.time;
     let mut frame = i.frame;
     i.age += t.tick_time;
@@ -163,8 +164,8 @@ pub fn icon_step(r: &mut EeGfxEffectRecord, t: &EeGfxIconTick) -> OpResult {
 
 /// `EEE3DIcon::Queue`'s opacity (the graphic effect's `GetParam8()`, faded in from `GetParam9()` over a positive
 /// `GetParam10()` ms) and fractional frame.
-pub fn icon_queue(r: &mut EeGfxEffectRecord, param8: f32, param9: f32, param10: f32) {
-    let i = &mut r.icon;
+pub fn icon_queue(r: &mut EffectOf<'_, IconState>, param8: f32, param9: f32, param10: f32) {
+    let i = &mut r.own.icon;
     i.opacity = param8;
     if param10 > 0.0 && param10 > i.age {
         i.opacity = (param8 - param9) * (i.age / param10) + param9;
@@ -174,53 +175,46 @@ pub fn icon_queue(r: &mut EeGfxEffectRecord, param8: f32, param9: f32, param10: 
 
 /// `EEE3DIcon::Load`'s own reads after `EEEffect3D::Load`'s: the age, the follow flag, a fixed icon's location (and
 /// `EEE3DGoal::Load`'s time left); the first error.
-pub fn load_icon<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let i = &mut r.icon;
+pub fn load_icon<F: FileIo>(r: &mut EffectOf<'_, IconState>, f: &mut F) -> Result<()> {
+    let i = &mut r.own.icon;
     i.age = f.read_f32()?;
     i.follow_unit = f.read_bool()?;
     if !i.follow_unit {
         i.location = load_point(f)?;
     }
-    if r.kind == EE_GFX_EFFECT_KIND_GOAL {
+    if r.base.kind == EE_GFX_EFFECT_KIND_GOAL {
         i.time_left = f.read_u32()?;
     }
     Ok(())
 }
 
 /// `EEE3DIcon::Save`'s own writes after `EEEffect3D::Save`'s.
-pub fn save_icon<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let i = &r.icon;
+pub fn save_icon<F: FileIo>(r: &EffectOf<'_, IconState>, f: &mut F) -> Result<()> {
+    let i = &r.own.icon;
     f.write_f32(i.age)?;
     f.write_bool(i.follow_unit)?;
     if !i.follow_unit {
         save_point(f, &i.location)?;
     }
-    if r.kind == EE_GFX_EFFECT_KIND_GOAL {
+    if r.base.kind == EE_GFX_EFFECT_KIND_GOAL {
         f.write_u32(i.time_left)?;
     }
     Ok(())
 }
 
 /// `EEE3DIcon::Clear`: `icon_clear` and the orbitals dropped (their angles kept, as the original's `mAngles`).
-///
-/// # Safety
-/// `r` is a live record.
-fn clear(r: &mut EeGfxEffectRecord) {
+fn clear(r: &mut EffectOf<'_, IconState>) {
     icon_clear(r);
-    if let Some(o) = r.orbit.orbitals.as_mut() {
+    if let Some(o) = r.own.orbit.orbitals.as_mut() {
         o.list.clear();
     }
-    r.orbit.count = 0;
+    r.own.orbit.count = 0;
 }
 
 /// `UpdatePosition`: at the unit (raised by its effect height while on the map and alive; the origin without one)
 /// or the fixed location, plus the graphic effect's offset (params 1..3).
-///
-/// # Safety
-/// `r` is a live record, not referenced across the host's calls.
-fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
-    // SAFETY (every access below): the function's contract
-    let mut at = if r.icon.follow_unit { h.unit_raised_position() } else { r.icon.location };
+fn place<H: Effect3DHost>(r: &mut EffectOf<'_, IconState>, g: &EeGfxGraphicFacts, h: &mut H) {
+    let mut at = if r.own.icon.follow_unit { h.unit_raised_position() } else { r.own.icon.location };
     at.x += g.param1;
     at.y += g.param2;
     at.z += g.param3;
@@ -228,19 +222,15 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
-    r.transformation = t;
-    h.move_to_transformation(r);
+    r.base.transformation = t;
+    h.move_to_transformation(r.base);
 }
 
 /// Animation 13 of the kept graphic object restarted (`mFrame`, `mFrameCount`, `mFrameTime`, `mTime`).
-///
-/// # Safety
-/// As `place`.
-fn restart<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
+fn restart<H: Effect3DHost>(r: &mut EffectOf<'_, IconState>, h: &mut H) {
     let a = h.animation();
-    // SAFETY: the function's contract
     {
-        let i = &mut r.icon;
+        let i = &mut r.own.icon;
         i.frame = a.start;
         i.frame_count = a.frame_count;
         i.frame_time = a.frame_time;
@@ -249,35 +239,30 @@ fn restart<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
 }
 
 /// The icon's and goal's virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn icon<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, IconState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // on a unit: it follows the unit
-        EeGfxEffect3DOp::Create => {
+        EeGfxEffect3DOp::Create(_) => {
             {
-                r.icon.follow_unit = true;
-                r.icon.growing = false;
-                r.icon.scroll = 0.0;
+                r.own.icon.follow_unit = true;
+                r.own.icon.growing = false;
+                r.own.icon.scroll = 0.0;
             }
             Ok(())
         }
-        // at the point the constructor left in `aged.location`
-        EeGfxEffect3DOp::CreateAt => {
+        // at a point
+        EeGfxEffect3DOp::CreateAt(at) => {
             {
-                r.icon.follow_unit = false;
-                r.icon.location = r.aged.location;
-                r.aged.location = Ge3DPoint::default();
-                r.icon.growing = false;
-                r.icon.scroll = 0.0;
+                r.own.icon.follow_unit = false;
+                r.own.icon.location = at;
+                r.own.icon.growing = false;
+                r.own.icon.scroll = 0.0;
             }
             Ok(())
         }
@@ -286,10 +271,10 @@ pub(crate) fn icon<H: Effect3DHost>(
             let _ = h.reload_media();
             {
                 restart(r, h);
-                copy_orbitals(r, h, false);
-                r.bounding_radius = g.size;
+                copy_orbitals(&mut r.own.orbit, h, false);
+                r.base.bounding_radius = g.size;
                 place(r, g, h);
-                r.icon.scale = g.size;
+                r.own.icon.scale = g.size;
             }
             Ok(())
         }
@@ -297,9 +282,9 @@ pub(crate) fn icon<H: Effect3DHost>(
             let media = h.load_media();
             {
                 if g.has_effect {
-                    r.icon.scale = g.size;
+                    r.own.icon.scale = g.size;
                 }
-                copy_orbitals(r, h, false);
+                copy_orbitals(&mut r.own.orbit, h, false);
                 restart(r, h);
             }
             Ok(media?)
@@ -317,24 +302,24 @@ pub(crate) fn icon<H: Effect3DHost>(
             };
             {
                 let result = icon_step(r, &t);
-                update_orbitals(r, g.tick_seconds);
-                r.bounding_radius = r.icon.scale;
+                update_orbitals(&mut r.own.orbit, g.tick_seconds);
+                r.base.bounding_radius = r.own.icon.scale;
                 place(r, g, h);
                 result
             }
         }
         EeGfxEffect3DOp::Queue => {
             if !g.flag2 {
-                h.base_queue(r)?;
+                h.base_queue(r.base)?;
             }
             if h.market_unbuilt() {
                 return Err(Stop::Unseen);
             }
             {
-                let i = &mut r.icon;
-                i.draw_transformation = r.transformation;
-                keep_angles(r);
-                let i = &mut r.icon;
+                let i = &mut r.own.icon;
+                i.draw_transformation = r.base.transformation;
+                keep_angles(&mut r.own.orbit);
+                let i = &mut r.own.icon;
                 i.draw_frame = i.frame;
                 i.draw_scroll = i.scroll;
                 icon_queue(r, g.param8, g.param9, g.param10);
@@ -342,8 +327,8 @@ pub(crate) fn icon<H: Effect3DHost>(
             h.queue_screen(4);
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass3 if r.kind == EE_GFX_EFFECT_KIND_GOAL => {
-            let (left, location) = (r.icon.time_left, r.icon.location);
+        EeGfxEffect3DOp::DrawPass3 if r.base.kind == EE_GFX_EFFECT_KIND_GOAL => {
+            let (left, location) = (r.own.icon.time_left, r.own.icon.location);
             if left > 0 {
                 draw_label(x, left, &location);
             }
@@ -370,12 +355,13 @@ fn draw_label(x: &mut DrawList, left: u32, location: &Ge3DPoint) {
 /// writes and prelit (flag 1), else one-one blended over the z buffer, white lit and dimmed by the fog at its place,
 /// facing the camera; its orbitals turned and textured, the texture's u scrolled for the draw when `mIntParam2` is
 /// positive; the fog restored.
-///
-/// # Safety
-/// As `icon`.
-fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> OpResult {
-    // SAFETY (every access below): the function's contract
-    let i = r.icon;
+fn draw<H: Effect3DHost>(
+    r: &mut EffectOf<'_, IconState>,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+    x: &mut DrawList,
+) -> OpResult {
+    let i = r.own.icon;
     let mut t = i.draw_transformation;
     let model = h.model_at(g.int_param1 as u32);
     let fog = x.get_fog();
@@ -403,9 +389,10 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.model_transform(model, &t);
     x.model_scale(model, i.scale);
     x.model_opacity(model, i.opacity);
-    let count = r.orbit.count;
+    let count = r.own.orbit.count;
     if count > 0 {
-        let o = r.orbit.orbitals.as_deref().expect("the icon's orbitals are copied before its orbital count is set");
+        let o =
+            r.own.orbit.orbitals.as_deref().expect("the icon's orbitals are copied before its orbital count is set");
         let mut turn = identity();
         for k in 0..count as usize {
             turn.set_orientation(RotationOrder::Ypr, o.angles[k], 0.0, 0.0);
@@ -430,6 +417,8 @@ mod virtual_tests;
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
+    use crate::gfx::effect_record::{of, own, own_mut};
+    use crate::gfx::effect_state::EeGfxEffectRecord;
     use ee_base::fs::Error;
 
     fn tick() -> EeGfxIconTick {
@@ -447,122 +436,125 @@ mod tests {
 
     #[test]
     fn age_ends_only_with_a_duration() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
-        r.icon.frame_time = 1000;
-        r.icon.frame_count = 4;
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        own_mut!(r, Icon).icon.frame_time = 1000;
+        own_mut!(r, Icon).icon.frame_count = 4;
         let mut t = tick();
         for _ in 0..30 {
-            assert_eq!(icon_step(&mut r, &t), Ok(()));
+            assert_eq!(icon_step(of!(r, Icon), &t), Ok(()));
         }
         t.duration = 3500;
-        assert_eq!(icon_step(&mut r, &t), Ok(()));
-        assert_eq!(r.icon.age, 3100.0);
+        assert_eq!(icon_step(of!(r, Icon), &t), Ok(()));
+        assert_eq!(own!(r, Icon).icon.age, 3100.0);
         for _ in 0..3 {
-            let _ = icon_step(&mut r, &t);
+            let _ = icon_step(of!(r, Icon), &t);
         }
-        assert_eq!(icon_step(&mut r, &t), Err(Stop::Ended));
+        assert_eq!(icon_step(of!(r, Icon), &t), Err(Stop::Ended));
     }
 
     #[test]
     fn scale_pulses_between_start_size_and_size() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
-        r.icon.frame_time = 1000;
-        r.icon.frame_count = 1;
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        own_mut!(r, Icon).icon.frame_time = 1000;
+        own_mut!(r, Icon).icon.frame_count = 1;
         let t = tick();
-        r.icon.scale = 1.5;
+        own_mut!(r, Icon).icon.scale = 1.5;
         // shrinking: 1.25, then 1.0 reaches the start size and turns
-        let _ = icon_step(&mut r, &t);
-        assert_eq!((r.icon.scale, r.icon.growing), (1.25, false));
-        let _ = icon_step(&mut r, &t);
-        assert_eq!((r.icon.scale, r.icon.growing), (1.0, true));
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!((own!(r, Icon).icon.scale, own!(r, Icon).icon.growing), (1.25, false));
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!((own!(r, Icon).icon.scale, own!(r, Icon).icon.growing), (1.0, true));
         for _ in 0..3 {
-            let _ = icon_step(&mut r, &t);
+            let _ = icon_step(of!(r, Icon), &t);
         }
-        assert_eq!((r.icon.scale, r.icon.growing), (1.75, true));
-        let _ = icon_step(&mut r, &t);
-        assert_eq!((r.icon.scale, r.icon.growing), (2.0, false));
+        assert_eq!((own!(r, Icon).icon.scale, own!(r, Icon).icon.growing), (1.75, true));
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!((own!(r, Icon).icon.scale, own!(r, Icon).icon.growing), (2.0, false));
     }
 
     #[test]
     fn frames_advance_by_the_speed_and_wrap() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
-        r.icon.frame_time = 30;
-        r.icon.frame_count = 4;
-        r.icon.frame = 3;
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        own_mut!(r, Icon).icon.frame_time = 30;
+        own_mut!(r, Icon).icon.frame_count = 4;
+        own_mut!(r, Icon).icon.frame = 3;
         let mut t = tick();
         t.speed = 0.1;
         // 100 ms: lrintf(100 / 30) = 3 frames, 10 ms left
-        let _ = icon_step(&mut r, &t);
-        assert_eq!((r.icon.frame, r.icon.time), (2, 10.0));
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!((own!(r, Icon).icon.frame, own!(r, Icon).icon.time), (2, 10.0));
         // 110 ms: lrintf(3.67) = 4 frames, 110 - 120 = -10 ms left
-        let _ = icon_step(&mut r, &t);
-        assert_eq!((r.icon.frame, r.icon.time), (2, -10.0));
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!((own!(r, Icon).icon.frame, own!(r, Icon).icon.time), (2, -10.0));
         // no frames: the time grows, the frame stays
-        r.icon.frame_count = 0;
-        let _ = icon_step(&mut r, &t);
-        assert_eq!(r.icon.frame, 2);
+        own_mut!(r, Icon).icon.frame_count = 0;
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!(own!(r, Icon).icon.frame, 2);
     }
 
     #[test]
     fn scroll_wraps_into_zero_to_one() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
-        r.icon.frame_time = 1000;
-        r.icon.frame_count = 1;
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        own_mut!(r, Icon).icon.frame_time = 1000;
+        own_mut!(r, Icon).icon.frame_count = 1;
         let mut t = tick();
         t.int_param2 = 1;
         t.param11 = 6.0;
-        let _ = icon_step(&mut r, &t);
-        assert_eq!(r.icon.scroll, 0.6);
-        let _ = icon_step(&mut r, &t);
-        assert_eq!(r.icon.scroll, 0.6f32 + 0.6 - 1.0);
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!(own!(r, Icon).icon.scroll, 0.6);
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!(own!(r, Icon).icon.scroll, 0.6f32 + 0.6 - 1.0);
         t.param11 = -12.0;
-        r.icon.scroll = 0.5;
-        let _ = icon_step(&mut r, &t);
-        assert_eq!(r.icon.scroll, 0.5f32 - 1.2 + 1.0);
+        own_mut!(r, Icon).icon.scroll = 0.5;
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!(own!(r, Icon).icon.scroll, 0.5f32 - 1.2 + 1.0);
         t.int_param2 = 0;
-        let s = r.icon.scroll;
-        let _ = icon_step(&mut r, &t);
-        assert_eq!(r.icon.scroll, s);
+        let s = own!(r, Icon).icon.scroll;
+        let _ = icon_step(of!(r, Icon), &t);
+        assert_eq!(own!(r, Icon).icon.scroll, s);
     }
 
     #[test]
     fn queue_fades_in_and_takes_the_fraction() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
-        r.icon.age = 250.0;
-        r.icon.time = 15.0;
-        r.icon.frame_time = 30;
-        r.icon.frame_count = 2;
-        icon_queue(&mut r, 1.0, 0.2, 1000.0);
-        assert_eq!(r.icon.opacity, (1.0f32 - 0.2) * 0.25 + 0.2);
-        assert_eq!(r.icon.fraction, 0.5);
-        icon_queue(&mut r, 0.75, 0.2, 0.0);
-        assert_eq!(r.icon.opacity, 0.75);
-        r.icon.frame_time = 0;
-        icon_queue(&mut r, 0.75, 0.2, 100.0);
-        assert_eq!((r.icon.opacity, r.icon.fraction), (0.75, 0.0));
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        own_mut!(r, Icon).icon.age = 250.0;
+        own_mut!(r, Icon).icon.time = 15.0;
+        own_mut!(r, Icon).icon.frame_time = 30;
+        own_mut!(r, Icon).icon.frame_count = 2;
+        icon_queue(of!(r, Icon), 1.0, 0.2, 1000.0);
+        assert_eq!(own!(r, Icon).icon.opacity, (1.0f32 - 0.2) * 0.25 + 0.2);
+        assert_eq!(own!(r, Icon).icon.fraction, 0.5);
+        icon_queue(of!(r, Icon), 0.75, 0.2, 0.0);
+        assert_eq!(own!(r, Icon).icon.opacity, 0.75);
+        own_mut!(r, Icon).icon.frame_time = 0;
+        icon_queue(of!(r, Icon), 0.75, 0.2, 100.0);
+        assert_eq!((own!(r, Icon).icon.opacity, own!(r, Icon).icon.fraction), (0.75, 0.0));
     }
 
     #[test]
     fn save_and_load_keep_a_fixed_location_only() {
-        let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
-        r.icon.age = 12.5;
-        r.icon.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        own_mut!(r, Icon).icon.age = 12.5;
+        own_mut!(r, Icon).icon.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let mut m = TypedFile::default();
-        assert_eq!(save_icon(&r, &mut m), Ok(()));
+        assert_eq!(save_icon(of!(r, Icon), &mut m), Ok(()));
         assert_eq!(m.items.len(), 5);
-        let mut back = EeGfxEffectRecord::new(EffectKind(0x31));
-        assert_eq!(load_icon(&mut back, &mut m), Ok(()));
-        assert_eq!((back.icon.age, back.icon.follow_unit, back.icon.location), (12.5, false, r.icon.location));
-        r.icon.follow_unit = true;
+        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        assert_eq!(load_icon(of!(back, Icon), &mut m), Ok(()));
+        assert_eq!(
+            (own!(back, Icon).icon.age, own!(back, Icon).icon.follow_unit, own!(back, Icon).icon.location),
+            (12.5, false, own!(r, Icon).icon.location)
+        );
+        own_mut!(r, Icon).icon.follow_unit = true;
         let mut m = TypedFile::default();
-        assert_eq!(save_icon(&r, &mut m), Ok(()));
+        assert_eq!(save_icon(of!(r, Icon), &mut m), Ok(()));
         assert_eq!(m.items.len(), 2);
-        let mut back = EeGfxEffectRecord::new(EffectKind(0x31));
-        assert_eq!(load_icon(&mut back, &mut m), Ok(()));
-        assert!(back.icon.follow_unit);
-        assert_eq!(back.icon.location, Ge3DPoint::default());
+        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
+        assert_eq!(load_icon(of!(back, Icon), &mut m), Ok(()));
+        assert!(own!(back, Icon).icon.follow_unit);
+        assert_eq!(own!(back, Icon).icon.location, Ge3DPoint::default());
         // a short file: the first error
         let mut short = TypedFile { items: vec![('f', 0)], ..TypedFile::default() };
-        assert_eq!(load_icon(&mut back, &mut short), Err(Error::EndOfFile));
+        assert_eq!(load_icon(of!(back, Icon), &mut short), Err(Error::EndOfFile));
     }
 }

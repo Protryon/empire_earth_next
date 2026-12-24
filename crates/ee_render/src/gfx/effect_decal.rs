@@ -14,10 +14,11 @@ use ee_base::math::types::Ge3DPoint;
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_common::Ground;
+use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
-    save_particle, EeGfxEffectRecord, EeGfxParticleSetUp,
+    save_particle, EeGfxEffectAmbient, EeGfxParticleSetUp, EffectOf,
 };
 use crate::gfx::effects::EeGfxColor;
 
@@ -35,38 +36,30 @@ fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
 }
 
 /// The decal's and the particle's virtuals.
-///
-/// # Safety
-/// As `effect_2d::effect2d`.
 pub fn decal<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectAmbient>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY: the function's contract
-    if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_2D {
-        return particle(op, r, g, h, x);
-    }
-    // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
         // 0xdeb58: the media, the effect at its transformation's position, the effect's size as its radius
         EeGfxEffect3DOp::SetUp => {
             let media = h.object_media();
             {
-                let t = r.ambient.transformation;
-                r.position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+                let t = r.own.transformation;
+                r.base.position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.move_to_position(r);
-            r.bounding_radius = g.size;
+            h.move_to_position(r.base);
+            r.base.bounding_radius = g.size;
             Ok(media?)
         }
         // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), render queue 0
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             {
-                let a = &mut r.ambient;
+                let a = &mut *r.own;
                 a.draw_age = a.age;
                 a.draw_size = if g.flag2 && a.age < 0.1 { (a.age * 10.0) * a.size } else { a.size };
             }
@@ -75,7 +68,7 @@ pub fn decal<H: Effect2DHost>(
         }
         // 0xdebba: flat on the ground, fading over the last fifth of life; nothing while hidden
         EeGfxEffect3DOp::DrawPass2 => {
-            let a = r.ambient;
+            let a = *r.own;
             if a.hidden != 0.0 {
                 return Ok(());
             }
@@ -93,31 +86,27 @@ pub fn decal<H: Effect2DHost>(
 }
 
 /// The particle's virtuals.
-///
-/// # Safety
-/// As `decal`.
-fn particle<H: Effect2DHost>(
+pub(crate) fn particle<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
         // 0xe4b47: the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
         EeGfxEffect3DOp::SetUp => {
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
             {
-                r.bounding_radius = g.size;
+                r.base.bounding_radius = g.size;
                 particle_set_up(&h.effect_random(), r, &s);
             }
             Ok(h.object_media()?)
         }
         // 0xe4833: moved by the game time since the last move (`Update`), then render queue 4; 7 once it dies
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            let tick = h.particle_tick(r.display_position(r.position));
+            h.base_queue(r.base)?;
+            let tick = h.particle_tick(r.base.display_position(r.base.position));
             let ground = h.particle_ground();
             particle_update(r, &tick, &mut Ground(&ground))?;
             h.queue(4);
@@ -126,7 +115,7 @@ fn particle<H: Effect2DHost>(
         // 0xe5078: a sprite in the effect's colour from the start size to the size, fading with age (flag 1: glowing,
         // else blended)
         EeGfxEffect3DOp::DrawPass6 => {
-            let p = r.display_particle();
+            let p = r.own.display();
             let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
             let size = (g.size - g.start_size) * p.draw_age + g.start_size;
             let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
@@ -144,9 +133,9 @@ fn particle<H: Effect2DHost>(
         }
         // 0xe520d: 7 once its duration is over; else at the position the move left
         EeGfxEffect3DOp::Step => {
-            let now = h.particle_tick(r.position).now;
+            let now = h.particle_tick(r.base.position).now;
             if let Some(at) = particle_step(r, now)? {
-                h.move_to_point(r, at);
+                h.move_to_point(r.base, at);
             }
             Ok(())
         }
@@ -154,33 +143,40 @@ fn particle<H: Effect2DHost>(
     }
 }
 
-/// `Load` (`load`) or `Save` of a decal or particle after `EEEffect2D`'s (whose result each ignores): a load's media
-/// (its result ignored), then the record's own reads or writes; a loaded particle is drawn where it is, for its
-/// graphic effect's duration.
+/// `Load` or `Save` of the decal after `EEEffect2D`'s and the media's (their results ignored).
 pub fn decal_file<H: Effect2DHost, F: FileIo>(
     load: bool,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectAmbient>,
     f: &mut F,
-    version: SaveVersion,
     h: &mut H,
 ) -> Result<()> {
     if load {
         let _ = h.object_media();
+        load_ambient(r, f)
+    } else {
+        save_ambient(r, f)
     }
-    match (r.kind == EE_GFX_EFFECT_KIND_PARTICLE_2D, load) {
-        (true, true) => {
-            let mut loaded = false;
-            let result = load_particle(r, f, version, &mut loaded);
-            if loaded {
-                r.particle.draw_position = r.position;
-                r.particle.duration = h.particle_tick(r.position).duration as i32 as f32;
-            }
-            result
-        }
-        (true, false) => save_particle(r, f),
-        (false, true) => load_ambient(r, f),
-        (false, false) => save_ambient(r, f),
+}
+
+/// `Load` or `Save` of the 2D particle after `EEEffect2D`'s and the media's (their results ignored).
+pub(crate) fn particle_file<H: Effect2DHost, F: FileIo>(
+    load: bool,
+    r: &mut EffectOf<'_, ParticleState>,
+    f: &mut F,
+    version: SaveVersion,
+    h: &mut H,
+) -> Result<()> {
+    if !load {
+        return save_particle(r, f);
     }
+    let _ = h.object_media();
+    let mut loaded = false;
+    let result = load_particle(r, f, version, &mut loaded);
+    if loaded {
+        r.own.particle.draw_position = r.base.position;
+        r.own.particle.duration = h.particle_tick(r.base.position).duration as i32 as f32;
+    }
+    result
 }
 
 #[cfg(test)]

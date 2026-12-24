@@ -2,8 +2,11 @@
 
 use super::*;
 use crate::gfx::effect_file_mock::WordFile;
+use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_rising::effect3d;
+use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EeGfxEffectShield;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::Stop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
@@ -20,11 +23,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
     fn queue(&mut self, index: u32) {
@@ -40,7 +43,7 @@ impl Effect3DHost for Host {
     fn texture(&mut self) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
-    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {
+    fn follow_unit(&mut self, _r: &mut EffectBase) {
         self.calls.push("follow".into());
     }
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
@@ -86,13 +89,13 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 fn the_blast_wave_grows_ages_and_dims() {
     let mut h = Host::default();
     let mut b = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_BLAST_WAVE);
-    b.aged.location = Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 };
-    let _ = run(EeGfxEffect3DOp::CreateAt, &mut b, &facts(), &mut h);
-    assert_eq!((b.transformation.m[1][3], b.aged.aging, b.bounding_radius), (5.0, true, 2.0));
-    assert_eq!(b.aged.location, Ge3DPoint::default());
+    let at = Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 };
+    let _ = run(EeGfxEffect3DOp::CreateAt(at), &mut b, &facts(), &mut h);
+    assert_eq!((b.base.transformation.m[1][3], own!(b, Follow).aged.aging, b.base.bounding_radius), (5.0, true, 2.0));
+    assert_eq!(own!(b, Follow).aged.location, Ge3DPoint::default());
     let _ = run(EeGfxEffect3DOp::SetUp, &mut b, &facts(), &mut h);
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut b, &facts(), &mut h).0, Ok(()));
-    assert_eq!(b.aged.age, 0.25);
+    assert_eq!(own!(b, Follow).aged.age, 0.25);
     assert_eq!(h.calls, ["move", "media", "follow", "follow"]);
     let _ = run(EeGfxEffect3DOp::Queue, &mut b, &facts(), &mut h);
     assert_eq!(h.calls.last().map(String::as_str), Some("queue 4"));
@@ -104,7 +107,7 @@ fn the_blast_wave_grows_ages_and_dims() {
     assert!(x.calls.contains(&"ambient 0.5 0.5 0.5".to_string()));
     assert_eq!(x.calls.last().map(String::as_str), Some("fog 1"));
     // shrinking (flag 1) at its end: the smallest scale; past half its light dims
-    b.aged.draw_age = 1.0;
+    own_mut!(b, Follow).aged.draw_age = 1.0;
     let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut b, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
     assert!(x.calls.contains(&"scale 0.1".to_string()) && x.calls.contains(&"ambient 0 0 0".to_string()));
     // an empty draw pass
@@ -116,25 +119,35 @@ fn the_shield_scrolls_flashes_and_fades() {
     let mut h = Host::default();
     let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
     let _ = run(EeGfxEffect3DOp::SetUp, &mut s, &facts(), &mut h);
-    assert_eq!((s.shield.opacity, s.shield.hit_points, s.bounding_radius), (0.3, 50, 2.0));
+    assert_eq!(
+        (own!(s, Follow).shield.opacity, own!(s, Follow).shield.hit_points, s.base.bounding_radius),
+        (0.3, 50, 2.0)
+    );
     // up by param 1 a ms until past param 3, then down until below param 2
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, Ok(()));
-    assert_eq!((s.shield.scroll, s.aged.age), (0.25, 0.25));
+    assert_eq!((own!(s, Follow).shield.scroll, own!(s, Follow).aged.age), (0.25, 0.25));
     let _ = run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h);
     let _ = run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h);
-    assert!(!s.shield.scrolling_down && s.shield.scroll == 0.75 && s.shield.opacity == 0.3);
+    assert!(
+        !own!(s, Follow).shield.scrolling_down
+            && own!(s, Follow).shield.scroll == 0.75
+            && own!(s, Follow).shield.opacity == 0.3
+    );
     // a hit flashes it to param 6; past param 3 it turns down
     let _ = run(EeGfxEffect3DOp::Step, &mut s, &EeGfxGraphicFacts { unit_hit_points: 40, ..facts() }, &mut h);
-    assert_eq!((s.shield.opacity, s.shield.hit_points), (0.9, 40));
-    assert!(s.shield.scrolling_down && s.shield.scroll == 0.5);
+    assert_eq!((own!(s, Follow).shield.opacity, own!(s, Follow).shield.hit_points), (0.9, 40));
+    assert!(own!(s, Follow).shield.scrolling_down && own!(s, Follow).shield.scroll == 0.5);
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!(
         run(EeGfxEffect3DOp::Step, &mut s, &EeGfxGraphicFacts { unit_hit_points: 0, ..facts() }, &mut h).0,
         Err(Stop::Ended)
     );
     let _ = run(EeGfxEffect3DOp::Queue, &mut s, &facts(), &mut h);
-    assert_eq!((s.shield.draw_scroll, h.calls.last().map(String::as_str)), (s.shield.scroll, Some("queue 3")));
-    s.aged.draw_age = 0.95;
+    assert_eq!(
+        (own!(s, Follow).shield.draw_scroll, h.calls.last().map(String::as_str)),
+        (own!(s, Follow).shield.scroll, Some("queue 3"))
+    );
+    own_mut!(s, Follow).aged.draw_age = 0.95;
     let (_, x) = run(EeGfxEffect3DOp::DrawPass5, &mut s, &facts(), &mut h);
     assert_eq!(x.calls[4], "lighting Unit");
     assert!(x.calls.contains(&format!("opacity {}", (1.0f32 - 0.95) * 10.0)));
@@ -144,18 +157,18 @@ fn the_shield_scrolls_flashes_and_fades() {
 #[test]
 fn the_shield_saves_and_loads_by_version() {
     let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
-    s.aged.age = 0.5;
-    s.shield =
+    own_mut!(s, Follow).aged.age = 0.5;
+    own_mut!(s, Follow).shield =
         EeGfxEffectShield { scroll: 0.25, opacity: 0.75, hit_points: 9, scrolling_down: true, ..Default::default() };
     let mut m = WordFile::default();
-    assert_eq!(save_shield(&s, &mut m), Ok(()));
+    assert_eq!(save_shield(of!(s, Follow), &mut m), Ok(()));
     assert_eq!(m.items.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
-    assert_eq!(load_shield(&mut back, &mut WordFile::new(m.items.clone()), SaveVersion::minor(0xb4)), Ok(()));
-    assert_eq!((back.aged.age, back.shield), (0.5, s.shield));
+    assert_eq!(load_shield(of!(back, Follow), &mut WordFile::new(m.items.clone()), SaveVersion::minor(0xb4)), Ok(()));
+    assert_eq!((own!(back, Follow).aged.age, own!(back, Follow).shield), (0.5, own!(s, Follow).shield));
     // before 0.180 the direction was not saved
     let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
     let mut f = WordFile::new(m.items[..4].to_vec());
-    assert_eq!(load_shield(&mut old, &mut f, SaveVersion::minor(0xb3)), Ok(()));
-    assert!(!old.shield.scrolling_down && f.at == 4);
+    assert_eq!(load_shield(of!(old, Follow), &mut f, SaveVersion::minor(0xb3)), Ok(()));
+    assert!(!own!(old, Follow).shield.scrolling_down && f.at == 4);
 }

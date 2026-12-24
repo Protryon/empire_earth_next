@@ -4,7 +4,10 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_file_mock::WordFile;
+use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
@@ -32,11 +35,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.base.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
@@ -51,7 +54,7 @@ impl Effect3DHost for Host {
     fn texture(&mut self) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
-    fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
+    fn follow_unit(&mut self, _r: &mut EffectBase) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -74,7 +77,7 @@ impl Effect3DHost for Host {
     fn storm_ripple(&mut self, x: f32, y: f32) {
         self.calls.push(format!("ripple {x} {y}"));
     }
-    fn rain_sounds(&mut self, _r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
+    fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32) {
         self.calls.push(format!("sounds {start} {rumble}"));
     }
 }
@@ -83,8 +86,8 @@ impl Effect3DHost for Host {
 fn storm(kind: EffectKind, h: &mut Host) -> Box<EeGfxEffectRecord> {
     let mut r = Box::new(EeGfxEffectRecord::new(kind));
     let tiles = [[2, 3], [3, 3], [4, 3], [5, 3]];
-    r.init_storm(&tiles);
-    let _ = call(EeGfxEffect3DOp::Create, &mut r, &facts(), h, &mut LogRaster::default());
+    own_mut!(r, Storm).set_tiles(&tiles);
+    let _ = call(EeGfxEffect3DOp::Create(None), &mut r, &facts(), h, &mut LogRaster::default());
     r
 }
 
@@ -135,9 +138,9 @@ fn a_rain_stands_at_its_tiles_mean_and_waits_for_its_first_thunder() {
     let mut h = Host::default();
     h.rng.set_random_seed(5);
     let r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
-    let s = &r.storm;
+    let s = &own!(r, Storm);
     assert_eq!((s.center_x, s.center_y), (3, 3));
-    let t = r.transformation;
+    let t = r.base.transformation;
     assert_eq!((t.m[0][3], t.m[1][3], t.m[2][3]), (3.0, 3.0, 6.0));
     assert!(s.rumble_delay >= 0.0 && s.rumble_delay < 2250.0, "{}", s.rumble_delay);
     assert_eq!(h.calls, vec!["move"]);
@@ -150,14 +153,14 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     h.calls.clear();
     let mut x = LogRaster::default();
     assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x), Ok(()));
-    let s = r.storm.clone();
+    let s = own!(r, Storm).clone();
     assert_eq!((s.fall_speed, s.spawn_height, s.density, s.duration), (2.0, 8.0, 1.0, 1000));
     assert_eq!(s.sounds, [11, 12, 13]);
     assert!(s.model.is_null() && x.calls.is_empty(), "the simulation builds no model");
-    assert_eq!(r.bounding_radius, 1.5);
+    assert_eq!(r.base.bounding_radius, 1.5);
     assert_eq!(h.calls, vec!["move"]);
     assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x), Ok(()));
-    assert_eq!(crate::gfx::raster::log_id(r.storm.model), 1);
+    assert_eq!(crate::gfx::raster::log_id(own!(r, Storm).model), 1);
     assert_eq!(
         x.calls,
         vec![
@@ -193,12 +196,12 @@ fn the_snowflake_is_a_quad_without_a_tint_or_sounds() {
     assert!(x.calls.contains(&"material opacity 0.8".to_string()));
     assert!(!x.calls.iter().any(|c| c.starts_with("color")));
     assert_eq!(x.model(x.made[0]).triangles, vec![[0, 1, 2], [0, 2, 3]]);
-    assert_eq!(r.storm.sounds, [0; 3]);
+    assert_eq!(own!(r, Storm).sounds, [0; 3]);
 }
 
 /// Puts drops into the storm's lists.
 fn drops(r: &mut EeGfxEffectRecord, n: usize) {
-    with_storm(r, |_, l| {
+    with_storm(of!(r, Storm), |_, l| {
         for i in 0..n {
             l.drops.push(EeGfxStormDrop {
                 position: Ge3DPoint { x: i as f32, y: 1.0, z: 2.0 },
@@ -259,7 +262,7 @@ fn the_rain_starts_its_sound_then_steps_its_drops() {
     h.calls.clear();
     assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, &mut LogRaster::default()), Ok(()));
     assert!(h.calls[0].starts_with("sounds true"), "{:?}", h.calls);
-    assert_eq!(r.storm.elapsed, 100.0);
+    assert_eq!(own!(r, Storm).elapsed, 100.0);
     h.calls.clear();
     let _ = call(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, &mut LogRaster::default());
     assert!(h.calls[0].starts_with("sounds false"), "{:?}", h.calls);
@@ -280,7 +283,6 @@ fn a_storm_saves_and_loads_after_its_base() {
     let mut l = Box::new(EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SNOW));
     let lr = &mut *l;
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), lr, &mut f, SaveVersion::default(), &mut h), Ok(()));
-    assert_eq!((lr.storm.center_x, lr.storm.center_y), (3, 3));
-    // SAFETY: both live
-    assert_eq!(l.storm_tile_count(), 4);
+    assert_eq!((own!(lr, Storm).center_x, own!(lr, Storm).center_y), (3, 3));
+    assert_eq!(own!(l, Storm).tiles().len(), 4);
 }

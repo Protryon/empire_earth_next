@@ -16,28 +16,22 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::EeGfxParticleGround;
-use crate::gfx::effect_confirm::{
-    confirm, EeGfxConfirmGoal, EeGfxConfirmUnit, EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION,
-};
-use crate::gfx::effect_decal::{decal, decal_file, EE_GFX_EFFECT_KIND_DECAL, EE_GFX_EFFECT_KIND_PARTICLE_2D};
-use crate::gfx::effect_glow::{
-    glow, glow_file, EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp, EE_GFX_EFFECT_KIND_LIGHT_GLOW,
-};
+use crate::gfx::effect_confirm::{confirm, EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::gfx::effect_decal::{decal, decal_file, particle, particle_file};
+use crate::gfx::effect_glow::{glow, glow_file, EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::{marching, marching_file, EeGfxIconUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
-use crate::gfx::effect_parts::{is_parts, parts, parts_file, EeGfx2DPart, EeGfx2DPlace};
+use crate::gfx::effect_parts::{parts, parts_file, plume, plume_file, EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_reads::TagKind;
+use crate::gfx::effect_record::EffectState as S;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_shockwave::{shockwave, shockwave_file};
-use crate::gfx::effect_sprite::{sprite, sprite_file, EeGfx2DPoint};
-use crate::gfx::effect_state::{
-    EeGfxEffectRecord, EeGfxParticleTick, EE_GFX_EFFECT_KIND_CIRCULAR_ICONS, EE_GFX_EFFECT_KIND_SHOCKWAVE,
-    EE_GFX_EFFECT_KIND_SQUARE_ICONS,
-};
-use crate::gfx::effect_trail::{is_trail, trail, trail_file};
+use crate::gfx::effect_sprite::{ripple, ripple_file, sprite, sprite_file, EeGfx2DPoint};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EeGfxParticleTick, EffectBase, EffectOf};
+use crate::gfx::effect_trail::{trail, trail_file};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_views;
-use crate::gfx::effect_vortex::{vortex, vortex_file, EE_GFX_EFFECT_KIND_VORTEX};
+use crate::gfx::effect_vortex::{vortex, vortex_file};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 
 /// The C++'s answers for an `EEE2DRust`.
@@ -56,15 +50,20 @@ pub trait Effect2DHost {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         panic!("test host has no effect sequence")
     }
-    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult;
+    fn base_queue(&mut self, r: &mut EffectBase) -> OpResult;
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> Result<()>;
     fn frames(&mut self, index: u32) -> EeGfxFrames;
     /// `MoveToPoint(at)`: the effect's region under `at` (the second half of `SetPosition`)
-    fn move_to_point(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint);
+    fn move_to_point(&mut self, r: &mut EffectBase, at: Ge3DPoint);
     /// `MoveToPoint(mPosition)`
-    fn move_to_position(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
+    fn move_to_position(&mut self, r: &mut EffectBase) {
         let at = r.position;
+        self.move_to_point(r, at);
+    }
+    /// `SetPosition(at)`
+    fn set_position(&mut self, r: &mut EffectBase, at: Ge3DPoint) {
+        r.position = at;
         self.move_to_point(r, at);
     }
     fn model(&mut self) -> EeGfxModel;
@@ -201,7 +200,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         self.unit.token.session.effect_random.clone()
     }
-    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+    fn base_queue(&mut self, r: &mut EffectBase) -> OpResult {
         r.base_queue(self.unit.token, self.call, !self.is_confirm, self.world)
     }
     fn queue(&mut self, index: u32) {
@@ -214,7 +213,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)
     }
-    fn move_to_point(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint) {
+    fn move_to_point(&mut self, r: &mut EffectBase, at: Ge3DPoint) {
         crate::gfx::effect_obj::move_to_region(self.call.effect, r, at.x, at.y)
     }
     fn model(&mut self) -> EeGfxModel {
@@ -375,26 +374,33 @@ pub fn effect2d<H: Effect2DHost>(
     h: &mut H,
     l: &mut DrawList,
 ) -> OpResult {
-    let result = match r.kind {
-        EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION => confirm(op, r, g, h, l),
+    let EeGfxEffectRecord { base, own } = r;
+    let kind = base.kind;
+    let result = match own {
         // the damage controller draws nothing (its queue's 10, 0x1020dc) and sets up nothing; its tick is the C++'s
-        crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED => {
+        S::Damaged(_) => {
             if op == EeGfxEffect3DOp::Queue {
                 Err(Stop::Unseen)
             } else {
                 Ok(())
             }
         }
-        EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave(op, r, g, h, l),
-        k if is_parts(k) => parts(op, r, g, h, l),
-        k if is_trail(k) => trail(op, r, g, h, l),
-        EE_GFX_EFFECT_KIND_VORTEX => vortex(op, r, g, h, l),
-        EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => marching(op, r, g, h, l),
-        EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow(op, r, g, h, l),
-        EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => decal(op, r, g, h, l),
-        _ => sprite(op, r, g, h, l),
+        S::Confirm(own) => confirm(op, &mut EffectOf { base, own }, g, h, l),
+        S::Shockwave(own) => shockwave(op, &mut EffectOf { base, own }, g, h, l),
+        S::Parts(own) => parts(op, &mut EffectOf { base, own }, g, h, l),
+        S::Plume(own) => plume(op, &mut EffectOf { base, own }, g, h, l),
+        S::Trail(own) => trail(op, &mut EffectOf { base, own }, g, h, l),
+        S::Vortex(own) => vortex(op, &mut EffectOf { base, own }, g, h, l),
+        S::Marching(own) => marching(op, &mut EffectOf { base, own }, g, h, l),
+        S::Glow(own) => glow(op, &mut EffectOf { base, own }, g, h, l),
+        S::Decal(own) => decal(op, &mut EffectOf { base, own }, g, h, l),
+        S::Particle2d(own) => particle(op, &mut EffectOf { base, own }, g, h, l),
+        S::Ripple(own) => ripple(op, &mut EffectOf { base, own }, g, h, l),
+        S::Sprite(own) => sprite(op, &mut EffectOf { base, own }, g, h, l),
+        // the 3D kinds and those no class runs
+        _ => Ok(()),
     };
-    debug_assert!(op.has_renderer() || l.items().is_empty(), "effect {:?} built or drew in {op:?}", r.kind);
+    debug_assert!(op.has_renderer() || l.items().is_empty(), "effect {kind:?} built or drew in {op:?}");
     result
 }
 
@@ -407,14 +413,20 @@ pub fn effect2d_file<H: Effect2DHost, F: FileIo>(
     h: &mut H,
 ) -> Result<()> {
     let load = op == EeGfxEffect3DOp::Load;
-    match r.kind {
-        EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave_file(load, r, f, h),
-        k if is_parts(k) => parts_file(load, r, f, h),
-        k if is_trail(k) => trail_file(load, r, f, h),
-        EE_GFX_EFFECT_KIND_VORTEX => vortex_file(load, r, f, h),
-        EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => marching_file(load, r, f, h),
-        EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow_file(load, r, f),
-        EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => decal_file(load, r, f, version, h),
-        _ => sprite_file(load, r, f, version, h),
+    let EeGfxEffectRecord { base, own } = r;
+    match own {
+        S::Shockwave(own) => shockwave_file(load, &mut EffectOf { base, own }, f, h),
+        S::Parts(own) => parts_file(load, &mut EffectOf { base, own }, f, h),
+        S::Plume(own) => plume_file(load, &mut EffectOf { base, own }, f, h),
+        S::Trail(own) => trail_file(load, &mut EffectOf { base, own }, f, h),
+        S::Vortex(own) => vortex_file(load, &mut EffectOf { base, own }, f, h),
+        S::Marching(own) => marching_file(load, &mut EffectOf { base, own }, f, h),
+        S::Glow(own) => glow_file(load, &mut EffectOf { base, own }, f),
+        S::Decal(own) => decal_file(load, &mut EffectOf { base, own }, f, h),
+        S::Particle2d(own) => particle_file(load, &mut EffectOf { base, own }, f, version, h),
+        S::Ripple(own) => ripple_file(load, &mut EffectOf { base, own }, f, h),
+        S::Sprite(own) => sprite_file(load, &mut EffectOf { base, own }, f, version, h),
+        // the damage controller's are its own (`effect_common`); the 3D kinds never come here
+        _ => Ok(()),
     }
 }

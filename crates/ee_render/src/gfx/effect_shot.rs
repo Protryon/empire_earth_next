@@ -16,7 +16,7 @@ use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep}
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -59,32 +59,28 @@ pub fn is_shot(kind: EffectKind) -> bool {
 }
 
 /// The shots' virtuals.
-///
-/// # Safety
-/// As `effect_rising::effect3d`.
 pub(crate) fn shot<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference to the record is kept
-    let kind = r.kind;
+    let kind = r.base.kind;
     let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
     match op {
-        EeGfxEffect3DOp::Create => {
+        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateBetween { .. } => {
             // A shot's native save must use the simulation's exact line
             // and flight speed. Only the visual pulse ball uses two points.
-            let start = r.shot.path.start;
-            if ball {
-                let end = r.shot.location;
-                r.shot.path.direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
+            if let EeGfxEffect3DOp::CreateBetween { from, to } = op {
+                let direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+                r.own.path = Ge3DLine { start: from, direction };
             }
-            r.shot.location = Ge3DPoint::default();
-            r.shot.position = 0.0;
-            r.shot.draw_position = 0.0;
-            let mut direction = r.shot.path.direction;
+            let start = r.own.path.start;
+            r.own.location = Ge3DPoint::default();
+            r.own.position = 0.0;
+            r.own.draw_position = 0.0;
+            let mut direction = r.own.path.direction;
             direction.normalize();
             let yaw = um_arctan2(-direction.x, direction.y);
             let mut pitch = um_arccos(-direction.z);
@@ -94,11 +90,11 @@ pub(crate) fn shot<H: Effect3DHost>(
             t.m[1][3] = start.y;
             t.m[2][3] = start.z;
             t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
-            r.transformation = t;
-            h.move_to_transformation(r);
+            r.base.transformation = t;
+            h.move_to_transformation(r.base);
             {
-                r.bounding_radius = g.size;
-                let s = &mut r.shot;
+                r.base.bounding_radius = g.size;
+                let s = &mut *r.own;
                 if ball {
                     s.speed = ShotFlight::launch(&s.path, g.duration).speed;
                     s.glow_scale = 0.1;
@@ -109,10 +105,10 @@ pub(crate) fn shot<H: Effect3DHost>(
         }
         EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
+            h.base_queue(r.base)?;
             {
-                let t = r.transformation;
-                let s = &mut r.shot;
+                let t = r.base.transformation;
+                let s = &mut *r.own;
                 s.draw_position = s.position;
                 if ball {
                     s.draw_scale = s.scale;
@@ -124,7 +120,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => {
-            let (mut t, s) = (r.transformation, r.shot);
+            let (mut t, s) = (r.base.transformation, *r.own);
             let mut glow_t = t;
             let model = h.model();
             let glow = if ball { h.model_at(1) } else { crate::gfx::raster::EeGfxModel::NULL };
@@ -169,7 +165,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             Ok(())
         }
         EeGfxEffect3DOp::DrawPass5 if kind == EE_GFX_EFFECT_KIND_SHELLS => {
-            let (mut t, s) = (r.transformation, r.shot);
+            let (mut t, s) = (r.base.transformation, *r.own);
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBufferMode::TestOnly);
@@ -188,7 +184,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             Ok(())
         }
         EeGfxEffect3DOp::Step => {
-            let s = &mut r.shot;
+            let s = &mut *r.own;
             let step = if let Some(ProjectileFrame::Shot(frame)) = g.projectile {
                 s.position = frame.position;
                 frame.project(&s.path)
@@ -201,17 +197,17 @@ pub(crate) fn shot<H: Effect3DHost>(
             };
             match step {
                 ShotStep::Travel(point) => {
-                    r.transformation.m[0][3] = point.x;
-                    r.transformation.m[1][3] = point.y;
-                    r.transformation.m[2][3] = point.z;
-                    h.move_to_transformation(r);
+                    r.base.transformation.m[0][3] = point.x;
+                    r.base.transformation.m[1][3] = point.y;
+                    r.base.transformation.m[2][3] = point.z;
+                    h.move_to_transformation(r.base);
                     if ball {
-                        pulse(&mut r.shot);
+                        pulse(r.own);
                     }
                     Ok(())
                 }
                 ShotStep::Expand => {
-                    explode(&mut r.shot);
+                    explode(r.own);
                     Ok(())
                 }
                 ShotStep::Hit(_) | ShotStep::Finished => Err(Stop::Ended),
@@ -285,12 +281,12 @@ pub(crate) fn save_line<F: FileIo>(f: &mut F, line: &Ge3DLine) -> Result<()> {
 
 /// A shot's own Load after the base's and the media load (both ignored): the position, speed, path and, the ball's,
 /// both scales; the first error.
-pub fn load_shot<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let s = &mut r.shot;
+pub fn load_shot<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+    let s = &mut *r.own;
     s.position = f.read_f32()?;
     s.speed = f.read_f32()?;
     load_line(f, &mut s.path)?;
-    if r.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+    if r.base.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
         s.scale = f.read_f32()?;
         s.glow_scale = f.read_f32()?;
     }
@@ -298,12 +294,12 @@ pub fn load_shot<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> 
 }
 
 /// A shot's own Save after the base's (ignored).
-pub fn save_shot<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
-    let s = &r.shot;
+pub fn save_shot<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Result<()> {
+    let s = &*r.own;
     f.write_f32(s.position)?;
     f.write_f32(s.speed)?;
     save_line(f, &s.path)?;
-    if r.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+    if r.base.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
         f.write_f32(s.scale)?;
         f.write_f32(s.glow_scale)?;
     }
