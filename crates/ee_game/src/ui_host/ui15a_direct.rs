@@ -1041,8 +1041,7 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: CalamityId, sim_world: &ee_sim::World) {
-    call.o.calamity =
-        crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity);
+    call.o.calamity = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity);
 }
 
 /// Whether the point hits the map, and where.
