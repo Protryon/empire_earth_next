@@ -22,6 +22,9 @@ sounds, and a tick could wait for a load. The simulation's models come from the 
   `graphic media: NAME loaded at its first drawing in N ms`.
 - **Sounds**: a thread loads every sample after the sound table, about 24 MB. A sample stays as wide as in its file
   (`Wave` in `ee_audio::mixer`): 8 bits, 16 bits, or floats where neither gives the same values back.
+- **The menus' music** is decoded on the thread that loads the samples. A screen says which track it wants and goes on.
+  The track starts when it is ready, unless the screen has wanted another one, or none, by then. Decoding a track takes
+  110 to 145 ms of one core, which the screens used to wait for.
 - **A texture's decoded levels** go once the device has them (`renderer::textures::Pixels`). Another quality is another
   entry of the library, so nobody needs them again.
 - **EE-SIM** loads a graphic when it is drawn, in the capture that draws it: a picture must not depend on a thread.
