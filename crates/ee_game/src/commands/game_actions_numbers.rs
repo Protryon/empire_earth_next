@@ -7,7 +7,7 @@
 use core::num::NonZeroUsize;
 
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
-use ee_net::msgid::NESlot;
+use ee_net::net::Seat;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
@@ -631,8 +631,8 @@ impl<T: Numbered> SessionHost for T {
     fn clear_selections(&mut self, _: &mut World) {
         self.net(&[34]);
     }
-    fn set_player_slot(&mut self, index: usize, slot: NESlot, _: &mut World) {
-        self.net(&[35, index as i64, slot as i64]);
+    fn set_player_seat(&mut self, index: usize, seat: Option<Seat>, _: &mut World) {
+        self.net(&[35, index as i64, Seat::byte_of(seat).into()]);
     }
     fn player_name(&mut self, index: usize, _: &World) -> Vec<u8> {
         self.net(&[36, index as i64, 0]);

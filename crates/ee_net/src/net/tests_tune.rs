@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 
 use crate::net::tune::*;
+use crate::net::Seat;
 
 const GOLDEN: &str = include_str!("golden_tune.txt");
 
@@ -18,8 +19,8 @@ const GOLDEN: &str = include_str!("golden_tune.txt");
 fn recorded(number: Option<u32>) -> u32 {
     number.unwrap_or(u32::MAX)
 }
-fn slot(answer: i64) -> Option<u8> {
-    Some(answer as u8).filter(|&slot| slot != 0xff)
+fn slot(answer: i64) -> Option<Seat> {
+    Seat::from_byte(answer as u8)
 }
 
 struct Replay {
@@ -66,37 +67,37 @@ impl TuneHost for Replay {
     fn mm_resend(&self, number: Option<u32>) {
         self.op(format!("7 {}", recorded(number)));
     }
-    fn mm_who(&self, number: Option<u32>) -> Option<u8> {
+    fn mm_who(&self, number: Option<u32>) -> Option<Seat> {
         slot(self.op(format!("8 {}", recorded(number))))
     }
-    fn mm_who_next(&self, previous: u8, number: Option<u32>) -> Option<u8> {
-        slot(self.op(format!("9 {previous} {}", recorded(number))))
+    fn mm_who_next(&self, previous: Seat, number: Option<u32>) -> Option<Seat> {
+        slot(self.op(format!("9 {} {}", previous.byte(), recorded(number))))
     }
-    fn mm_slowest_responder(&self) -> Option<u8> {
+    fn mm_slowest_responder(&self) -> Option<Seat> {
         slot(self.op("11".into()))
     }
-    fn mm_slowest_client_cpu(&self) -> Option<u8> {
+    fn mm_slowest_client_cpu(&self) -> Option<Seat> {
         slot(self.op("12".into()))
     }
     fn mm_set_force_ct(&self, on: bool) {
         self.op(format!("13 {}", on as u32));
     }
-    fn unregister_slot(&self, slot: u8) {
-        self.op(format!("14 {slot}"));
+    fn unregister_slot(&self, slot: Seat) {
+        self.op(format!("14 {}", slot.byte()));
     }
     fn before_removing_players(&self) {
         self.op("15".into());
     }
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
-        self.op(format!("16 {slot} {} {}", was_booted as u32, game_is_exiting as u32));
+    fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool) {
+        self.op(format!("16 {} {} {}", slot.byte(), was_booted as u32, game_is_exiting as u32));
     }
-    fn report_laggers(&self, slots: &[u8], warning: bool) {
+    fn report_laggers(&self, slots: &[Seat], warning: bool) {
         let hex: String =
-            if slots.is_empty() { "-".into() } else { slots.iter().map(|b| format!("{b:02x}")).collect() };
+            if slots.is_empty() { "-".into() } else { slots.iter().map(|b| format!("{:02x}", b.byte())).collect() };
         self.op(format!("17 {hex} {}", warning as u32));
     }
-    fn remove_player_input(&self, slot: u8) {
-        self.op(format!("18 {slot}"));
+    fn remove_player_input(&self, slot: Seat) {
+        self.op(format!("18 {}", slot.byte()));
     }
 }
 
@@ -131,7 +132,7 @@ fn replay(lines: Vec<String>) {
                 t.boot_the_slowest_client_cpu();
                 0
             }
-            _ => t.slowest_client_cpu().unwrap_or(0xff) as i64,
+            _ => Seat::byte_of(t.slowest_client_cpu()).into(),
         };
         let ret = t.host.pop();
         assert_eq!(ret, format!("ret {r}"), "the call's answer");
@@ -215,24 +216,24 @@ impl TuneHost for Pace {
         0
     }
     fn mm_resend(&self, _: Option<u32>) {}
-    fn mm_who(&self, _: Option<u32>) -> Option<u8> {
+    fn mm_who(&self, _: Option<u32>) -> Option<Seat> {
         None
     }
-    fn mm_who_next(&self, _: u8, _: Option<u32>) -> Option<u8> {
+    fn mm_who_next(&self, _: Seat, _: Option<u32>) -> Option<Seat> {
         None
     }
-    fn mm_slowest_responder(&self) -> Option<u8> {
+    fn mm_slowest_responder(&self) -> Option<Seat> {
         None
     }
-    fn mm_slowest_client_cpu(&self) -> Option<u8> {
+    fn mm_slowest_client_cpu(&self) -> Option<Seat> {
         None
     }
     fn mm_set_force_ct(&self, _: bool) {}
-    fn unregister_slot(&self, _: u8) {}
+    fn unregister_slot(&self, _: Seat) {}
     fn before_removing_players(&self) {}
-    fn boot_player(&self, _: u8, _: bool, _: bool) {}
-    fn report_laggers(&self, _: &[u8], _: bool) {}
-    fn remove_player_input(&self, _: u8) {}
+    fn boot_player(&self, _: Seat, _: bool, _: bool) {}
+    fn report_laggers(&self, _: &[Seat], _: bool) {}
+    fn remove_player_input(&self, _: Seat) {}
 }
 
 /// The PTs a second and a communications tick the CPU tuning sets for an average physics tick of `cpu` ms.

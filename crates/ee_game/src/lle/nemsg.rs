@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use super::netrecord::EngineMessage;
 use crate::gamecpp::mrecord::GameMessage;
-use ee_net::msgid::{NEMessageID, NESlot};
+use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi::MessageIo;
 use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_net::net::Seat;
 use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
@@ -122,7 +123,12 @@ pub(crate) struct MessageHeader {
 
 impl MessageHeader {
     pub(crate) fn new(message_type: u8) -> Self {
-        Self { message_type, for_specific_slot: 0xff, originating_slot: 0xff, reserved: 0 }
+        Self {
+            message_type,
+            for_specific_slot: Seat::byte_of(None),
+            originating_slot: Seat::byte_of(None),
+            reserved: 0,
+        }
     }
 
     pub(crate) fn import(&mut self, bytes: [u8; 4]) {
@@ -158,19 +164,24 @@ pub fn set_originating_slot(m: &mut NetMessage, slot: u8) {
     m.header_mut().originating_slot = slot;
 }
 
-/// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`.
-pub(crate) fn set_slot(m: &mut NetMessage, originating: bool, slot: u8) {
-    if originating {
-        set_originating_slot(m, slot);
-    } else {
-        m.header_mut().for_specific_slot = slot;
-    }
+/// Whom the message is from.
+pub(crate) fn sender(m: &NetMessage) -> Option<Seat> {
+    Seat::from_byte(originating_slot(m))
 }
 
-/// The message came over the connection `slot`: what it says itself of its sender and of who runs it is not read.
-pub(crate) fn set_from_client(m: &mut NetMessage, slot: u8) {
+pub(crate) fn set_sender(m: &mut NetMessage, seat: Option<Seat>) {
+    set_originating_slot(m, Seat::byte_of(seat));
+}
+
+/// Whom the message is for: `None` for everybody.
+pub(crate) fn set_receiver(m: &mut NetMessage, seat: Option<Seat>) {
+    m.header_mut().for_specific_slot = Seat::byte_of(seat);
+}
+
+/// The message came over the connection of `client`: what it says itself of its sender and of who runs it is not read.
+pub(crate) fn set_from_client(m: &mut NetMessage, client: Seat) {
     let header = m.header_mut();
-    header.originating_slot = slot;
+    header.originating_slot = client.byte();
     header.for_specific_slot = ee_sim::netmsg::session::client_destination(header.message_type);
 }
 
@@ -346,7 +357,7 @@ pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind
         };
         make_fixed(t as u8, &[sent])
     };
-    set_originating_slot(&mut response, NESlot::kSlotServer as u8);
+    set_sender(&mut response, Some(Seat::Host));
     response
 }
 
@@ -375,15 +386,15 @@ mod tests {
     fn a_client_s_message_names_neither_its_sender_nor_who_runs_it() {
         for (message_type, runs) in [(0x4d, 0xff), (0x7d, 0xff), (0x39, 0xff), (0x7e, 0xfe), (0x98, 0xfe), (0x9a, 0xfe)]
         {
-            for named in [0xfe, 0xff, 0, 1, 5] {
+            for named in [0xfe, 0xff, 0, 1, 5].map(Seat::from_byte) {
                 // (the engine's own request to pause, and the game's messages)
                 let mut m = match message_type {
                     0x39 => (queue().io.make_fixed)(message_type, &[]),
                     _ => crate::gamecpp::mrecord::new_record(message_type, &[]),
                 };
-                set_slot(&mut m, true, named);
-                set_slot(&mut m, false, named);
-                set_from_client(&mut m, 2);
+                set_sender(&mut m, named);
+                set_receiver(&mut m, named);
+                set_from_client(&mut m, Seat::Client(2));
                 assert_eq!((originating_slot(&m), for_specific_slot(&m)), (2, runs), "{message_type:#x}");
             }
         }

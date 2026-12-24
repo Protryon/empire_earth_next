@@ -71,7 +71,7 @@ fn long(v: i64) -> V<'static> {
 fn point(x: f32, y: f32) -> V<'static> {
     V { floats: [x, y, 0.0], is_float: true, ..V::integer(0) }
 }
-/// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}), kSlotNone)`.
+/// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}))`.
 fn send(kind: M, values: &[V]) {
     es_direct::send_local(new_record(kind as u8, values));
 }
@@ -972,7 +972,7 @@ pub(crate) fn client_start_threads() {
         c.start_threads().ok();
     }
 }
-/// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
+/// `gCommunications->ProcessLocalUserInput(message)`.
 pub(crate) fn ib_send(message: crate::lle::nemsg::NetMessage) {
     es_direct::send_local(message);
 }

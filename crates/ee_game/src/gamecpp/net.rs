@@ -11,7 +11,7 @@ use ee_net::net::comms::Comms;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvEvent, EeNetSvGet, EeNetSvSet};
 use ee_net::net::server::STATE_CLOSED;
-use ee_net::net::NetError;
+use ee_net::net::{NetError, Seat};
 use std::sync::Arc;
 
 pub type ServerHandle = ee_net::net::ffi_server::ServerHandle<NetMessage>;
@@ -30,8 +30,8 @@ pub struct Net {
 enum Input {
     #[cfg(test)]
     Probe(Box<dyn FnOnce()>),
-    Local(Net, NetMessage, u8, bool),
-    Response(ServerHandle, NetMessage, u8, bool),
+    Local(Net, NetMessage, Option<Seat>, bool),
+    Response(ServerHandle, NetMessage, Seat, bool),
     LagStatus(ServerHandle, NetMessage),
     Pause(ServerHandle, bool),
 }
@@ -45,8 +45,8 @@ fn enqueue(input: Input) -> Result<(), Input> {
     })
 }
 
-pub(super) fn connection_response(server: ServerHandle, message: NetMessage, slot: u8, unregister: bool) {
-    if let Err(input) = enqueue(Input::Response(server, message, slot, unregister)) {
+pub(super) fn connection_response(server: ServerHandle, message: NetMessage, seat: Seat, unregister: bool) {
+    if let Err(input) = enqueue(Input::Response(server, message, seat, unregister)) {
         input.deliver().ok();
     }
 }
@@ -73,11 +73,11 @@ impl Input {
                 probe();
                 Ok(())
             }
-            Self::Local(net, message, player, guaranteed) => {
+            Self::Local(net, message, receiver, guaranteed) => {
                 let starts = nemsg::message_type(&message) == NEMessageID::kNetMessageStartGame as u8;
                 match (&net.server, &net.client) {
                     (Some(s), _) => {
-                        let result = s.process_local_user_input(message, player);
+                        let result = s.process_local_user_input(message, receiver);
                         // The headless simulation's lobby and loading do not wait for the next send interval. An
                         // input made while the game starts waits for the game's own first tick, as in any game.
                         let before_play = starts || net.sv_get(EeNetSvGet::GameState) <= u32::from(STATE_CLOSED);
@@ -86,16 +86,16 @@ impl Input {
                         }
                         result
                     }
-                    (None, Some(c)) => c.process_user_input(message, player, guaranteed),
+                    (None, Some(c)) => c.process_user_input(message, receiver, guaranteed),
                     (None, None) => Err(NetError::Gone),
                 }
             }
             Self::Pause(server, pause) => server.pause_game(pause),
             Self::LagStatus(server, message) => server.send_message_to_all(&message, false).map(drop),
-            Self::Response(server, message, slot, unregister) => {
-                server.send_message_to(slot, &message, true).ok();
+            Self::Response(server, message, seat, unregister) => {
+                server.send_message_to(seat, &message, true).ok();
                 if unregister {
-                    server.unregister_slot(slot).ok();
+                    server.unregister_slot(seat).ok();
                 }
                 Ok(())
             }
@@ -205,21 +205,21 @@ impl Net {
         // A freed server or client has no tick left to set.
         set.ok();
     }
-    /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed);
+    /// The player's own `message` for `receiver` (`None`: for everybody), through the server or the client;
     /// [`NetError::Gone`] with no session to send through (the input dropped).
-    pub fn local_input(&self, message: NetMessage, player: u8) -> Result<(), NetError> {
-        self.send_input(message, player, false)
+    pub fn local_input(&self, message: NetMessage, receiver: Option<Seat>) -> Result<(), NetError> {
+        self.send_input(message, receiver, false)
     }
-    /// `ProcessGuaranteedLocalUserInput(message, player)`: the server's (its local input) or the client's.
-    pub fn guaranteed_local_input(&self, message: NetMessage, player: u8) -> Result<(), NetError> {
-        self.send_input(message, player, true)
+    /// The same, and a client's message is sure to arrive: it goes with the answer to the next tick.
+    pub fn guaranteed_local_input(&self, message: NetMessage, receiver: Option<Seat>) -> Result<(), NetError> {
+        self.send_input(message, receiver, true)
     }
 
-    fn send_input(&self, message: NetMessage, player: u8, guaranteed: bool) -> Result<(), NetError> {
+    fn send_input(&self, message: NetMessage, receiver: Option<Seat>, guaranteed: bool) -> Result<(), NetError> {
         if self.server.is_none() && self.client.is_none() {
             return Err(NetError::Gone);
         }
-        match enqueue(Input::Local(self.clone(), message, player, guaranteed)) {
+        match enqueue(Input::Local(self.clone(), message, receiver, guaranteed)) {
             Ok(()) => Ok(()),
             Err(input) => input.deliver(),
         }

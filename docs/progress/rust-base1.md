@@ -152,13 +152,13 @@ The bytes of the messages left are unchanged. The goldens lost only what the tra
 
 ### The locks of ee_net and ee_net_tcp
 
-Read from the code, outside tests. Nothing was changed; "later" names what is worth a look.
+Read from the code, outside tests; "later" names what is worth a look.
 
 | Lock | Guards | Taken by | Verdict |
 |---|---|---|---|
 | Server `sct_lock` | one tick at a time; holds the last ping's time and the ticks a second (`Ticking`) | send thread, main thread, whoever joins or leaves; the simulation when headless | belongs; comes before the World |
-| Server `s2aw_lock` + `s2aw` (2) | messages that wait for all answers | the send thread for a whole tick; anyone appends with the inner one | later: a message queue would fit |
-| Server `inputs_lock` + `inputs` (2) | orders for the next tick | main and send thread, saves | belongs; the outer one keeps the references alive during calls out |
+| Server `s2aw` | messages that wait for all answers | anyone, for one access | belongs; the tick looks once whether answers are awaited, so the lock around the whole tick is gone |
+| Server `inputs_lock` + `inputs` (2) | orders for the next tick | main and send thread, saves | belongs; the outer one spans a tick that takes the orders out and puts some back, so that a save of the waiting orders misses none |
 | Server `awaited` | the message whose answers are awaited | a tick writes it, the main thread reads it | belongs; it was four atomics |
 | Server `checks`, `send_to_slot` (2) | checksum answers; player to slot | main and send thread, session code | belongs |
 | Client `incoming_lock` + `incoming` (2) | received messages | receive and main thread | belongs; the outer one keeps the order during calls out |
@@ -186,11 +186,11 @@ Counted outside the tests, 2026-12-24 (two files' test modules are in the first 
 | `panic!`, `assert!`, `unreachable!` | 54 | tests; outside them 1 |
 | Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
 | Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
-| Locks | 30 | the table above |
-| Atomics (fields) | 12, before 56 | below |
+| Locks | 29 | the table above |
+| Atomics (fields) | 11, before 56 | below |
 | `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
 | Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
-| 0, -1 or 0xff for "none" | `SLOT_NONE` where the game gives or gets a slot, `NO_TICKS` for the send interval, the last tick's -1 and -2, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs`, `comms.rs` |
+| 0, -1 or 0xff for "none" | `NO_TICKS` for the send interval, the last tick's -1 and -2, `u32::MAX` in the stored number of the last tick's message | `server.rs`, `client.rs`, `comms.rs` |
 | `unsafe` | 0 | |
 
 The atomics that are left. Each is one number or flag that is read alone, so none needs a lock:
@@ -206,13 +206,17 @@ The atomics that are left. Each is one number or flag that is read alone, so non
 | Server `ping` | two: the game stops the pings while it loads, a tick reads it |
 | Client `current_communications_tick` | two: the main thread counts, the receive thread and the game read it |
 | Client `my_send_to_slot` | two: the main thread sets it, every thread that sends reads it |
-| Client `current_physics_tick` | one, the game's: `ee_net` never reads it, so it belongs into `ee_game`; later |
 | `Comms.fields` (an array of 7) | four: the clock of the game, the physics, the server and the client |
 | Plug-in `adapter_index` | two: a connect sets it, the statistics after a game read it |
 
 (`takes_from_all` in the server exists in tests only.) Gone since the count of 34: eight with the lag simulator, seven of
 the server that a lock already covered or that only one thread used, the number of players that nothing set, the client's
-two counts of tries and its last awaited tick, and three of the sockets. `published` is a plain flag now.
+two counts of tries and its last awaited tick, and three of the sockets. `published` is a plain flag now. The client's
+physics tick, which `ee_net` never read, is a field of the game's session (`EeClientFields`).
+
+A seat is `Seat`, the host or a client by its number, and `Option<Seat>` where there may be none (it was a byte with 0xfe
+and 0xff). It stays a byte in the messages, in a player's saved record (`rts.slot`) and in `ee_sim`, which does not know
+`ee_net`; `Seat::from_byte` and `Seat::byte` stand at these edges.
 
 **Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
 of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's
@@ -272,8 +276,12 @@ Proposed order:
   af3cab7d63 did. Its test of a join with lost answers drops the packets itself now.
 - **The vote on edicts.** In the C++ too, nothing proposed an edict and nothing set the number of players that the votes
   were compared with. Its five message numbers (0x41, 0x42, 0x43, 0x46, 0x47) stay reserved, and a packet with one is
-  dropped like any other of no known type. The sweep of the message capture (`NMSW`) has 45 records less, so the goldens in
-  `tools/sim_capture` have another count and digest for that tag; every other payload is as before.
+  dropped like any other of no known type.
+  - The reference files of `tools/sim_capture` have new `NMSW` lines: the sweep of the message capture has 45 records less
+    (five types, nine patterns each), 1,599 for 1,644. Compared in two whole captures (seeds 2 and 3) of the last commit
+    with the vote and one without it: all 110 kinds of record are there with the same count and digest but `NMSW`, and
+    that one is the old sweep without the five types, byte for byte. The sweep draws the random bytes of the five types
+    all the same, so what follows them is unchanged.
 
 ### The engine's search for games on the LAN is gone
 

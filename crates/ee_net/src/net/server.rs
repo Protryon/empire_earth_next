@@ -25,9 +25,9 @@ use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
 use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr};
-pub use crate::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use crate::net::qhost::*;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneEvent, TuneHost};
+use crate::net::Seat;
 use parking_lot::ReentrantMutex;
 
 /// The lock outlives a server lookup, including removal during a callback.
@@ -123,7 +123,7 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     /// `AllowNewConnections(server, allow)`
     fn allow_new_connections(&self, allow: bool);
     /// `NEServer::SendTo(slot, data, size)`
-    fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError>;
+    fn server_send_to(&self, slot: Seat, data: &mut [u8]) -> Result<(), ProtocolError>;
     /// `NEServer::ReceiveFrom(size, buffer, size out, index out)`: the packet's size and its client's number
     fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError>;
     /// `NEServer::Close()`
@@ -131,13 +131,16 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
 
     fn msg_type(&self, m: &Self::Msg) -> u8;
     /// `SetForSpecificSlot` (false) or `SetOriginatingSlot` (true)
-    fn msg_set_slot(&self, m: &mut Self::Msg, originating: bool, slot: u8);
+    /// Whom the message is from.
+    fn msg_set_sender(&self, m: &mut Self::Msg, seat: Option<Seat>);
+    /// Whom the message is for: `None` for everybody.
+    fn msg_set_receiver(&self, m: &mut Self::Msg, seat: Option<Seat>);
     /// The message came over the connection `slot`: that is its sender, and its type says who runs it. What the
     /// message itself says of either is not read.
-    fn msg_from_client(&self, m: &mut Self::Msg, slot: u8);
+    fn msg_from_client(&self, m: &mut Self::Msg, slot: Seat);
     fn msg_flag(&self, m: &Self::Msg, f: MsgFlag) -> bool;
     /// `GetOriginatingSlot()` (any message)
-    fn msg_slot(&self, m: &Self::Msg) -> u8;
+    fn msg_slot(&self, m: &Self::Msg) -> Option<Seat>;
     /// an engine message's member `i` (`NEMRecord`'s numbering): its value, the players' inputs' count for the inputs
     fn msg_get(&self, m: &Self::Msg, i: u32) -> u32;
     /// a new engine message of a type (`new NEMRecord(type, values)`): its fixed members in record order
@@ -154,19 +157,19 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn bytes_free(&self) {}
 
     // the C++ class's virtual members (the game's EEServer)
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
+    fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool);
     fn server_slot28(&self) -> bool;
     fn is_migrating(&self) -> bool;
     fn before_removing_players(&self);
     fn handle_reconnect_wait_timed_out(&self);
-    fn player_send_to_slot(&self, player: u8) -> u8;
+    fn player_send_to_slot(&self, player: u8) -> Option<Seat>;
     /// Whether the input goes with the next tick; the game did what is to do with any other.
     fn filter_player_input(&self, m: &Self::Msg) -> bool;
     /// Notes a player's message that is not taken in the game log.
     fn refuse_player_input(&self, m: &Self::Msg);
     fn prepare_local_input(&self, m: &mut Self::Msg);
     fn is_player_present(&self, player: u8) -> bool;
-    fn report_laggers(&self, slots: &[u8], warning: bool);
+    fn report_laggers(&self, slots: &[Seat], warning: bool);
     fn process_system_message(&self, m: &Self::Msg);
 
     /// TEST ONLY (the test profile's fixture, `commhold`): the physics tick the communications ticks are to let the
@@ -185,9 +188,9 @@ pub trait ManagerHost {
     /// `sent->IsResponse(resp)`
     fn msg_is_response(&self, sent: &Self::Msg, resp: &Self::Msg) -> bool;
     /// `GetOriginatingSlot()`
-    fn msg_slot(&self, m: &Self::Msg) -> u8;
+    fn msg_slot(&self, m: &Self::Msg) -> Option<Seat>;
     /// The message exported and sent to `slot` by the protocol server's `SendTo`: its result
-    fn msg_send_to(&self, slot: u8, m: &Self::Msg) -> Result<(), ProtocolError>;
+    fn msg_send_to(&self, slot: Seat, m: &Self::Msg) -> Result<(), ProtocolError>;
     /// `GetCurrentCommunicationsTick()`
     fn msg_tick(&self, m: &Self::Msg) -> u32;
     /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot
@@ -195,7 +198,7 @@ pub trait ManagerHost {
     /// `ProcessSystemMessage(m)`
     fn process_system_message(&self, m: &Self::Msg);
     /// `ResetClientConnection(slot)`
-    fn reset_client_connection(&self, slot: u8);
+    fn reset_client_connection(&self, slot: Seat);
 }
 
 /// A weak pointer back to the server for the objects it owns (it frees them first)
@@ -218,10 +221,10 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     fn msg_is_response(&self, sent: &H::Msg, resp: &H::Msg) -> bool {
         self.s().host.manager().msg_is_response(sent, resp)
     }
-    fn msg_slot(&self, m: &H::Msg) -> u8 {
+    fn msg_slot(&self, m: &H::Msg) -> Option<Seat> {
         self.s().host.manager().msg_slot(m)
     }
-    fn msg_send_to(&self, slot: u8, m: &H::Msg) -> Result<(), ProtocolError> {
+    fn msg_send_to(&self, slot: Seat, m: &H::Msg) -> Result<(), ProtocolError> {
         self.s().host.manager().msg_send_to(slot, m)
     }
     fn msg_tick(&self, m: &H::Msg) -> u32 {
@@ -261,7 +264,7 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     fn time(&self) -> u32 {
         self.s().host.real_time()
     }
-    fn reset_client_connection(&self, slot: u8) {
+    fn reset_client_connection(&self, slot: Seat) {
         self.s().host.manager().reset_client_connection(slot)
     }
 }
@@ -322,38 +325,38 @@ impl<H: ServerHost> TuneHost for Back<H> {
             self.s().mm().resend(number);
         }
     }
-    fn mm_who(&self, number: Option<u32>) -> Option<u8> {
+    fn mm_who(&self, number: Option<u32>) -> Option<Seat> {
         self.s().mm().who_has_not_responded(number?)
     }
-    fn mm_who_next(&self, slot: u8, number: Option<u32>) -> Option<u8> {
+    fn mm_who_next(&self, slot: Seat, number: Option<u32>) -> Option<Seat> {
         self.s().mm().who_has_not_responded_next(slot, number?)
     }
-    fn mm_slowest_responder(&self) -> Option<u8> {
+    fn mm_slowest_responder(&self) -> Option<Seat> {
         self.s().mm().slowest_responder()
     }
-    fn mm_slowest_client_cpu(&self) -> Option<u8> {
+    fn mm_slowest_client_cpu(&self) -> Option<Seat> {
         self.s().mm().slowest_client_cpu()
     }
     fn mm_set_force_ct(&self, on: bool) {
         self.s().mm().set_force_ct(on)
     }
-    fn unregister_slot(&self, slot: u8) {
+    fn unregister_slot(&self, slot: Seat) {
         self.s().unregister_slot(slot)
     }
     fn before_removing_players(&self) {
         self.s().host.before_removing_players()
     }
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
+    fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool) {
         self.s().host.boot_player(slot, was_booted, game_is_exiting)
     }
-    fn report_laggers(&self, slots: &[u8], warning: bool) {
+    fn report_laggers(&self, slots: &[Seat], warning: bool) {
         self.s().host.report_laggers(slots, warning)
     }
-    fn remove_player_input(&self, slot: u8) {
+    fn remove_player_input(&self, slot: Seat) {
         let s = self.s();
         // the player; not out of sync, not exiting, booted
-        let m = s.host.msg_new(MSG_REMOVE_PLAYER, &[slot as u32, 0, 0, 1]);
-        s.process_local_user_input(m, SLOT_NONE);
+        let m = s.host.msg_new(MSG_REMOVE_PLAYER, &[slot.byte().into(), 0, 0, 1]);
+        s.process_local_user_input(m, None);
     }
 }
 
@@ -421,14 +424,14 @@ pub struct ServerArgs {
 /// The checksums of each tick: (checksum, slot) in a `std::multimap`'s order (by checksum, equal ones as they came)
 #[derive(Default)]
 struct Checks {
-    responses: BTreeMap<u32, Vec<(u32, u8)>>,
-    oos_slots: Vec<u8>,
+    responses: BTreeMap<u32, Vec<(u32, Seat)>>,
+    oos_slots: Vec<Seat>,
     /// The checksums of a tick differed; the next tick removes the players of `oos_slots`.
     is_oos: bool,
 }
 
 impl Checks {
-    fn insert(&mut self, tick: u32, checksum: u32, slot: u8) {
+    fn insert(&mut self, tick: u32, checksum: u32, slot: Seat) {
         let list = self.responses.entry(tick).or_default();
         let at = list.partition_point(|e| e.0 <= checksum);
         list.insert(at, (checksum, slot));
@@ -508,13 +511,12 @@ pub struct Server<H: ServerHost> {
     checks: Mutex<Checks>,
     inputs_lock: ReentrantMutex<()>,
     inputs: Mutex<PlayerInputs<H::Msg>>,
-    s2aw_lock: ReentrantMutex<()>,
     s2aw: Mutex<Vec<S2aw<H::Msg>>>,
     /// Set by a tick before it signals the main thread, which ends it: until then no other such message goes out.
     awaited: Mutex<Option<Awaited>>,
     /// One tick at a time.
     sct_lock: Arc<ReentrantMutex<Ticking>>,
-    send_to_slot: Mutex<BTreeMap<u8, u8>>,
+    send_to_slot: Mutex<BTreeMap<u8, Seat>>,
     main_thread: ThreadSlot<H::Thread>,
     send_thread: ThreadSlot<H::Thread>,
     events: Events<H::Event>,
@@ -555,7 +557,6 @@ impl<H: ServerHost> Server<H> {
             checks: Mutex::new(Checks::default()),
             inputs_lock: ReentrantMutex::new(()),
             inputs: Mutex::default(),
-            s2aw_lock: ReentrantMutex::new(()),
             s2aw: Mutex::new(Vec::new()),
             awaited: Mutex::new(None),
             sct_lock: Arc::new(ReentrantMutex::new(Ticking {
@@ -591,7 +592,7 @@ impl<H: ServerHost> Server<H> {
         let me = Arc::downgrade(&s);
         let mm = MsgMgr::new(Back { srv: me.clone() });
         let _ = s.mm.set(mm);
-        s.mm().register_slot(SLOT_SERVER);
+        s.mm().register_slot(Seat::Host);
         let tune = Tune::new(Back { srv: me }, a.send_interval_decrement);
         let _ = s.tune.set(tune);
         s
@@ -629,11 +630,10 @@ impl<H: ServerHost> Server<H> {
         if !self.published {
             return;
         }
-        let slot = self.msg_slot(&m);
-        if slot == SLOT_SERVER {
-            self.process_local_user_input2(m);
-        } else {
-            self.process_pending_player_inputs2(m, slot);
+        match self.msg_slot(&m) {
+            Some(Seat::Host) => self.process_local_user_input2(m),
+            Some(client) => self.process_pending_player_inputs2(m, client),
+            None => self.host.refuse_player_input(&m),
         }
     }
     fn with_inputs<R>(&self, f: impl FnOnce(&mut PlayerInputs<H::Msg>) -> R) -> R {
@@ -657,13 +657,13 @@ impl<H: ServerHost> Server<H> {
     fn checks(&self) -> MutexGuard<'_, Checks> {
         self.checks.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn slots(&self) -> MutexGuard<'_, BTreeMap<u8, u8>> {
+    fn slots(&self) -> MutexGuard<'_, BTreeMap<u8, Seat>> {
         self.send_to_slot.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// A message from the server's slot (the original's `new X; SetOriginatingSlot(server); ...`)
     fn new_server_message(&self, message_type: u8, values: &[u32]) -> H::Msg {
         let mut m = self.host.msg_new(message_type, values);
-        self.host.msg_set_slot(&mut m, true, SLOT_SERVER);
+        self.host.msg_set_sender(&mut m, Some(Seat::Host));
         m
     }
 
@@ -708,11 +708,11 @@ impl<H: ServerHost> Server<H> {
         self.slots().clear();
     }
     /// SetSendToSlotForPlayer: a player's slot, unless it has one (std::map::insert)
-    pub fn set_send_to_slot_for_player(&self, player: u8, slot: u8) {
+    pub fn set_send_to_slot_for_player(&self, player: u8, slot: Seat) {
         self.slots().entry(player).or_insert(slot);
     }
-    pub fn send_to_slot_for_player(&self, player: u8) -> u8 {
-        self.slots().get(&player).copied().unwrap_or(0xff)
+    pub fn send_to_slot_for_player(&self, player: u8) -> Option<Seat> {
+        self.slots().get(&player).copied()
     }
     pub fn set_send_interval(&self, interval: u32) {
         self.send_interval.store(interval, SeqCst);
@@ -762,8 +762,8 @@ impl<H: ServerHost> Server<H> {
                 return Ok(());
             }
             match self.host.player_send_to_slot(player) {
-                SLOT_NONE => Ok(()),
-                slot => self.host.server_send_to(slot, &mut data),
+                None => Ok(()),
+                Some(slot) => self.host.server_send_to(slot, &mut data),
             }
         });
         self.host.bytes_free();
@@ -778,7 +778,7 @@ impl<H: ServerHost> Server<H> {
     /// checksums differ names its out-of-sync slots (two humans: every client; more: the slots off the most common
     /// checksum, the server's winning a tie, the server's slot first) and the server is out of sync. The ticks before
     /// it are forgotten (the tick itself is kept, as the original's erase left it).
-    pub fn log_checksum_response(&self, tick: u32, checksum: u32, slot: u8) {
+    pub fn log_checksum_response(&self, tick: u32, checksum: u32, slot: Seat) {
         let num_players = self.comms.get(BaseField::NumHumanPlayers) as u8;
         let mut c = self.checks();
         if tick == 0 || num_players <= 1 {
@@ -801,12 +801,12 @@ impl<H: ServerHost> Server<H> {
             // (the field read again under the lock, as the original did; a getter, no call back)
             if self.comms.get(BaseField::NumHumanPlayers) as u8 == 2 {
                 for e in &list {
-                    if e.1 != SLOT_SERVER {
+                    if e.1 != Seat::Host {
                         c.oos_slots.push(e.1);
                     }
                 }
             } else {
-                let servers = list.iter().find(|e| e.1 == SLOT_SERVER).map_or(0, |e| e.0);
+                let servers = list.iter().find(|e| e.1 == Seat::Host).map_or(0, |e| e.0);
                 let mut highest = 0u32;
                 let mut most_common = 0u32;
                 for (&k, &n) in &counts {
@@ -823,7 +823,7 @@ impl<H: ServerHost> Server<H> {
                 if c.oos_slots.len() > 1 {
                     // std::sort with "the server's slot before any other" over a few slots: an insertion sort, so
                     // the others keep their order
-                    c.oos_slots.sort_by_key(|&s| s != SLOT_SERVER);
+                    c.oos_slots.sort_by_key(|&s| s != Seat::Host);
                 }
             }
             c.is_oos = true;
@@ -843,32 +843,31 @@ impl<H: ServerHost> Server<H> {
     }
 
     /// ProcessCommunicationsTickResponse: a client's inputs replayed, its response time and answer logged
-    fn process_communications_tick_response(&self, m: &H::Msg) {
+    fn process_communications_tick_response(&self, m: &H::Msg, client: Seat) {
         let mut i = 0;
         while i < self.host.msg_get(m, TICK_RESPONSE_INPUTS) {
             if let Some(mut input) = self.host.msg_tick_response_input(m, i) {
-                self.host.msg_from_client(&mut input, self.msg_slot(m));
+                self.host.msg_from_client(&mut input, client);
                 self.take_in(input);
             }
             i += 1;
         }
-        let slot = self.msg_slot(m);
         let ct = self.host.msg_get(m, TICK_RESPONSE_LAST_CT);
         let cpu = self.host.msg_get(m, TICK_RESPONSE_PHYSICS_TIME);
-        self.mm().log_response_time(slot, ct, cpu as u16);
+        self.mm().log_response_time(client, ct, cpu as u16);
         self.mm().log_response(m);
     }
 
     /// ProcessLocalUserInput: the server's player's input, unless paused in a multiplayer game (or not to be sent),
     /// taken in
-    pub fn process_local_user_input(&self, mut m: H::Msg, player: u8) {
+    pub fn process_local_user_input(&self, mut m: H::Msg, receiver: Option<Seat>) {
         let send = (!self.multiplayer()
             || self.comms.get(BaseField::IsGamePaused) == 0
             || self.host.msg_flag(&m, MsgFlag::CanSendWhilePaused))
             && self.host.msg_flag(&m, MsgFlag::IsAvailableToSend);
         if send {
-            self.host.msg_set_slot(&mut m, true, SLOT_SERVER);
-            self.host.msg_set_slot(&mut m, false, player);
+            self.host.msg_set_sender(&mut m, Some(Seat::Host));
+            self.host.msg_set_receiver(&mut m, receiver);
             self.host.prepare_local_input(&mut m);
             self.take_in(m);
         }
@@ -882,7 +881,7 @@ impl<H: ServerHost> Server<H> {
                 && self.multiplayer()
                 && !self.host.msg_flag(&m, MsgFlag::IsAvailableToSend));
         if !dropped {
-            self.host.msg_set_slot(&mut m, true, SLOT_SERVER);
+            self.host.msg_set_sender(&mut m, Some(Seat::Host));
             self.queue_input(m);
         }
     }
@@ -922,7 +921,7 @@ impl<H: ServerHost> Server<H> {
         let Ok((size, index)) = self.host.server_receive_from(&mut buf) else { return };
         let m = buf.get(..size).and_then(|data| self.host.msg_from_bytes(data));
         if let Some(mut m) = m {
-            self.host.msg_from_client(&mut m, index as u8);
+            self.host.msg_from_client(&mut m, Seat::Client(index as u8));
             self.take_in(m);
         }
     }
@@ -930,14 +929,14 @@ impl<H: ServerHost> Server<H> {
     /// ProcessPendingPlayerInputs2 (a client's message): connection and reconnection
     /// requests, tick responses, checksums and pause answers handled; any other input queued. Only a request counts
     /// from a connection that has no seat, or has lost it.
-    fn process_pending_player_inputs2(&self, m: H::Msg, connection: u8) {
+    fn process_pending_player_inputs2(&self, m: H::Msg, client: Seat) {
         let message_type = self.host.msg_type(&m);
         let request = matches!(message_type, MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_RECONNECTION_REQUEST);
         #[cfg(not(test))]
         let takes_from_all = false;
         #[cfg(test)]
         let takes_from_all = self.takes_from_all.load(SeqCst);
-        if !request && !takes_from_all && !self.mm().is_registered(connection) {
+        if !request && !takes_from_all && !self.mm().is_registered(client) {
             self.host.refuse_player_input(&m);
             return;
         }
@@ -950,7 +949,7 @@ impl<H: ServerHost> Server<H> {
                 self.with_communications_tick(|| {
                     // (one that has its seat asks again when the answer was lost: nothing else repeats it)
                     if self.game_state.load(SeqCst) == STATE_OPEN {
-                        self.mm().register_slot(self.msg_slot(&m));
+                        self.mm().register_slot(client);
                         self.host.process_system_message(&m);
                     }
                 });
@@ -960,30 +959,29 @@ impl<H: ServerHost> Server<H> {
                 let _tick = self.sct_lock.lock();
                 self.host.process_system_message(&m);
             }
-            MSG_COMMUNICATIONS_TICK_RESPONSE => self.process_communications_tick_response(&m),
+            MSG_COMMUNICATIONS_TICK_RESPONSE => self.process_communications_tick_response(&m, client),
             MSG_PLAYER_CONNECTION_CHECK_RESPONSE => self.host.process_system_message(&m),
             MSG_WORLD_DATABASE_CHECKSUM_RESPONSE => {
                 let tick = self.host.msg_get(&m, CHECKSUM_RESPONSE_TICK);
                 let checksum = self.host.msg_get(&m, CHECKSUM_RESPONSE_CHECKSUM);
-                self.log_checksum_response(tick, checksum, self.msg_slot(&m));
+                self.log_checksum_response(tick, checksum, client);
             }
             MSG_PAUSE_GAME_RESPONSE | MSG_UNPAUSE_GAME_RESPONSE => self.mm().log_response(&m),
             MSG_CLIENT_RECONNECTION_REQUEST => {
                 let _l = self.sct_lock.lock();
                 if self.reconnects().are_missing()
                     && self.game_state.load(SeqCst) == STATE_OPEN
-                    && (takes_from_all || !self.mm().is_registered(connection))
+                    && (takes_from_all || !self.mm().is_registered(client))
                 {
-                    self.mm().register_slot(self.msg_slot(&m));
-                    let slot = self.msg_slot(&m);
+                    self.mm().register_slot(client);
                     // the error, the new send-to slot, the tick
-                    let values = [0, self.msg_slot(&m) as u32, self.current_ct.load(SeqCst)];
+                    let values = [0, client.byte().into(), self.current_ct.load(SeqCst)];
                     let response = self.host.msg_new(MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE, &values);
                     // (one that could not be sent is dropped)
-                    let _ = self.mm().send_to(&response, slot, true);
+                    let _ = self.mm().send_to(&response, client, true);
                     self.host.process_system_message(&m);
                     // the game took the seat away again: it was not the player's to have
-                    if !self.mm().is_registered(slot) {
+                    if !self.mm().is_registered(client) {
                         return;
                     }
                     let Reconnects { came, expected } = {
@@ -1001,29 +999,35 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    fn msg_slot(&self, m: &H::Msg) -> u8 {
+    fn msg_slot(&self, m: &H::Msg) -> Option<Seat> {
         self.host.msg_slot(m)
     }
 
-    pub fn register_slot(&self, slot: u8) {
+    pub fn register_slot(&self, slot: Seat) {
         self.mm().register_slot(slot);
     }
 
     /// RemovePlayerFromGameInProgress: the player whose send slot is `slot` (the server's slot: its own player 0xfe)
     /// is announced removed; a booted client's slot is unregistered and counted out of the humans
-    pub fn remove_player_from_game_in_progress(&self, slot: u8, was_booted: bool, is_oos: bool, game_is_exiting: bool) {
-        let mut player: u8 = SLOT_SERVER;
+    pub fn remove_player_from_game_in_progress(
+        &self,
+        slot: Seat,
+        was_booted: bool,
+        is_oos: bool,
+        game_is_exiting: bool,
+    ) {
+        let mut player = Seat::Host.byte();
         let mut found = true;
-        if slot != SLOT_SERVER {
+        if slot != Seat::Host {
             found = false;
             player = 1;
             while player < self.max_players {
                 self.host.player_send_to_slot(player);
-                if !self.host.is_player_present(player) || self.host.player_send_to_slot(player) != slot {
+                if !self.host.is_player_present(player) || self.host.player_send_to_slot(player) != Some(slot) {
                     player = player.wrapping_add(1);
                     continue;
                 }
-                if player != SLOT_SERVER && was_booted {
+                if was_booted {
                     self.unregister_slot(slot);
                     let n = self.comms.get(BaseField::NumHumanPlayers) as u8;
                     self.comms.set(BaseField::NumHumanPlayers, n.wrapping_sub(1) as u32);
@@ -1037,7 +1041,7 @@ impl<H: ServerHost> Server<H> {
         }
         let values = [player as u32, is_oos as u32, game_is_exiting as u32, was_booted as u32];
         let m = self.host.msg_new(MSG_REMOVE_PLAYER, &values);
-        self.process_local_user_input(m, SLOT_NONE);
+        self.process_local_user_input(m, None);
     }
 
     /// SendCommunicationsTick: the next tick to every client with the inputs queued since the last (a keep-alive
@@ -1045,31 +1049,33 @@ impl<H: ServerHost> Server<H> {
     /// physics until its answers come; out of sync, the out-of-sync players are removed after the tick
     pub fn send_communications_tick(&self, generate_checksum: bool, tune: bool) {
         let ticking = self.sct_lock.lock();
-        let _s = self.s2aw_lock.lock();
         if !self.is_oos() && tune && !self.tune().tune_server() {
             let m = self.new_server_message(MSG_SERVER_IS_ALIVE, &[]);
             self.mm().send(&m, false);
             return;
         }
-        if self.awaited().is_none() {
+        // One look for the whole tick: the main thread may see the last answer come in while the tick is made.
+        let mut awaits = self.awaited().is_some();
+        if !awaits {
             // (it stays in the queue until it is sent)
             let next = self.with_s2aw(|q| q.first().map(|r| (r.m.clone(), r.timeout, r.retries)));
             if let Some((mut m, timeout, retries)) = next {
                 self.host.msg_set_s2aw_id(&mut m, self.current_ct.load(SeqCst));
-                self.mm().send_to_all_and_wait(&m, timeout, retries);
+                awaits = self.mm().send_to_all_and_wait(&m, timeout, retries).is_some();
                 drop(self.with_s2aw(|q| q.remove(0)));
             }
         }
         let pts: u8;
-        if self.game_state.load(SeqCst) != STATE_RUNNING {
-            pts = if self.game_state.load(SeqCst) == STATE_PAUSED || self.awaited().is_some() { 0 } else { 0xff };
+        let game_state = self.game_state.load(SeqCst);
+        if game_state != STATE_RUNNING {
+            pts = if game_state == STATE_PAUSED || awaits { 0 } else { 0xff };
             if self.ping.load(SeqCst) && self.host.real_time().wrapping_sub(ticking.last_ping_time.get()) > 3000 {
                 let now = self.host.real_time();
                 ticking.last_ping_time.set(now);
                 let m = self.host.msg_new(MSG_PLAYER_CONNECTION_CHECK, &[now]);
-                self.process_local_user_input(m, SLOT_NONE);
+                self.process_local_user_input(m, None);
             }
-        } else if !self.is_oos() && self.awaited().is_none() && (!self.host.server_slot28() || !self.multiplayer()) {
+        } else if !self.is_oos() && !awaits && (!self.host.server_slot28() || !self.multiplayer()) {
             let now = self.current_physics_tick.load(SeqCst);
             pts = match self.host.test_physics_tick_hold(now) {
                 Some(hold) => self.pts_per_ct.load(SeqCst).min(hold.saturating_sub(now).min(0xff) as u8),
@@ -1086,12 +1092,12 @@ impl<H: ServerHost> Server<H> {
         let mut tick = self.host.msg_new(MSG_COMMUNICATIONS_TICK, &values);
         let empty = self.host.msg_export_size(&tick);
         let mut size = empty;
-        if self.awaited().is_none() {
+        if !awaits {
             let _i = self.inputs_lock.lock();
             let restored = self.with_inputs(|q| q.resume(pts));
             if !restored.is_empty() && !self.multiplayer() {
                 for message in restored {
-                    self.process_local_user_input(message, SLOT_NONE);
+                    self.process_local_user_input(message, None);
                 }
             }
             while let Some(input) = self.with_inputs(|q| q.queued.front().cloned()) {
@@ -1111,7 +1117,7 @@ impl<H: ServerHost> Server<H> {
                 size = size.wrapping_add(self.host.msg_export_size(&input));
             }
         }
-        self.host.msg_set_slot(&mut tick, true, SLOT_SERVER);
+        self.host.msg_set_sender(&mut tick, Some(Seat::Host));
         let id = self.mm().send(&tick, true);
         self.last_ct_message_id.store(id.unwrap_or(u32::MAX), SeqCst);
         self.current_ct.fetch_add(1, SeqCst);
@@ -1155,7 +1161,7 @@ impl<H: ServerHost> Server<H> {
         self.send_communications_tick(false, false);
     }
 
-    pub fn send_message_to(&self, slot: u8, m: &H::Msg, guaranteed: bool) -> Result<u32, NetError> {
+    pub fn send_message_to(&self, slot: Seat, m: &H::Msg, guaranteed: bool) -> Result<u32, NetError> {
         self.mm().send_to(m, slot, guaranteed)
     }
     pub fn send_message_to_all(&self, m: &H::Msg, guaranteed: bool) -> Option<u32> {
@@ -1164,9 +1170,9 @@ impl<H: ServerHost> Server<H> {
 
     /// SendToAllAndWait: queued for the next tick, with its answers' timeout and retries
     ///
-    /// The queue's own lock is enough to append. The send thread holds `s2aw_lock` for a whole tick, in which it can
-    /// wait for the world (the lag report, an input's filter): a caller that holds the world, as a save from the UI
-    /// does, must not wait for it here. The tick takes only the queue's first entry, so an append cannot disturb it.
+    /// A tick can wait for the world (the lag report, an input's filter): a caller that holds the world, as a save from
+    /// the UI does, must not wait for the tick here. The tick takes only the queue's first entry, so an append cannot
+    /// disturb it.
     pub fn send_to_all_and_wait(&self, m: H::Msg, timeout: u32, retries: u32) {
         self.with_s2aw(|q| q.push(S2aw { m, timeout, retries }));
     }
@@ -1216,8 +1222,8 @@ impl<H: ServerHost> Server<H> {
     }
 
     /// UnregisterSlot: a client's slot (never the server's or none) out of the message manager
-    pub fn unregister_slot(&self, slot: u8) {
-        if slot != SLOT_SERVER && slot != SLOT_NONE {
+    pub fn unregister_slot(&self, slot: Seat) {
+        if slot != Seat::Host {
             self.mm().unregister_slot(slot);
         }
     }
@@ -1274,7 +1280,7 @@ impl<H: ServerHost> Server<H> {
                     self.host.event_clear(&self.events.stop_game);
                     if wait_state != 2 {
                         let mut m = self.host.msg_new(MSG_STOP_GAME, &[]);
-                        self.host.msg_set_slot(&mut m, true, SLOT_SERVER);
+                        self.host.msg_set_sender(&mut m, Some(Seat::Host));
                         self.mm().send(&m, true);
                         self.game_state.store(STATE_OPEN, SeqCst);
                         self.send_interval.store(NO_TICKS, SeqCst);
@@ -1334,7 +1340,6 @@ impl<H: ServerHost> Server<H> {
                 match (wait_state, self.awaited()) {
                     (1, Some(Awaited { number, kind, timeout: patience, retries: most })) => {
                         if self.mm().outstanding(number) == 0 {
-                            let _l = self.s2aw_lock.lock();
                             match kind {
                                 MSG_PAUSE_GAME if self.game_state.load(SeqCst) != STATE_PAUSED => {
                                     self.host.event_set(&self.events.pause_game);
@@ -1434,9 +1439,9 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    /// `f` while another thread holds `s2aw_lock`, as a tick does: it must not wait for it.
+    /// `f` while another thread is in a tick: it must not wait for it.
     #[cfg(test)]
-    pub(crate) fn while_a_tick_holds_the_queue<R>(&self, f: impl FnOnce() -> R) -> R
+    pub(crate) fn while_a_tick_is_made<R>(&self, f: impl FnOnce() -> R) -> R
     where
         Self: Sync,
     {
@@ -1444,7 +1449,7 @@ impl<H: ServerHost> Server<H> {
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
             scope.spawn(move || {
-                let _tick = self.s2aw_lock.lock();
+                let _tick = self.sct_lock.lock();
                 held.send(()).unwrap();
                 finished.recv_timeout(std::time::Duration::from_secs(5)).expect("the call waited for the tick");
             });
@@ -1461,10 +1466,7 @@ impl<H: ServerHost> Server<H> {
             let _l = self.inputs_lock.lock();
             self.with_inputs(|q| q.queued.len())
         };
-        let s = {
-            let _l = self.s2aw_lock.lock();
-            self.with_s2aw(|q| q.len())
-        };
+        let s = self.with_s2aw(|q| q.len());
         (i, s)
     }
 }

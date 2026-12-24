@@ -367,7 +367,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
-        super::net::global().local_input(message, 0xff).ok();
+        super::net::global().local_input(message, None).ok();
     } else {
         start_client(None, owner);
     }

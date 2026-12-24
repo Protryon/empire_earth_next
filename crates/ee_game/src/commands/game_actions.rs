@@ -13,7 +13,7 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_base::string_ids::{
     IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
 };
-use ee_net::msgid::NESlot;
+use ee_net::net::Seat;
 use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, PlayerHandle, UnitHandle};
@@ -1547,13 +1547,13 @@ impl<H: SessionHost> Ga<'_, H> {
                 }
                 let hosts = !found && (!p.behind_firewall || !human_available);
                 if p.slot == MigrationSlot::Server {
-                    self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                    self.h.set_player_seat(k, None, world);
                     old_host = self.h.player_name(k, world);
                 } else if p.current {
                     if hosts {
                         is_host = true;
                         found = true;
-                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                        self.h.set_player_seat(k, Some(Seat::Host), world);
                     }
                     count += 1;
                 } else if p.slot == MigrationSlot::Client {
@@ -1561,9 +1561,9 @@ impl<H: SessionHost> Ga<'_, H> {
                         is_host = false;
                         found = true;
                         new_host = self.h.new_host(k, world);
-                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                        self.h.set_player_seat(k, Some(Seat::Host), world);
                     } else {
-                        self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                        self.h.set_player_seat(k, None, world);
                     }
                     count += 1;
                 }

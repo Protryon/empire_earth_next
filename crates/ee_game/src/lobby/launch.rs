@@ -420,7 +420,7 @@ pub(crate) mod session {
             delete_communications();
             return false;
         }
-        net.local_input(request(&plan.name), 0xff).ok();
+        net.local_input(request(&plan.name), None).ok();
         if let Some(peers) = held {
             peers.admit();
         }
@@ -454,7 +454,7 @@ pub(crate) mod session {
         client.send_start_connect_message(request.clone()).ok();
         let net = crate::gamecpp::net::global();
         if net.is_client() {
-            net.local_input(request, 0xff).ok();
+            net.local_input(request, None).ok();
         }
         true
     }

@@ -8,6 +8,7 @@ use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::world_stack;
+use ee_net::net::Seat;
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
 // Use the same platform comparisons on bounded slices.
@@ -59,15 +60,17 @@ pub(crate) fn new_slot_info(
     address: &[u8],
 ) -> NetMessage {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
-    let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
+    let firewalled = Seat::from_byte(slot)
+        .and_then(|client| super::session_objs::with_seats(server, |seats| seats.firewalled(client)))
+        .unwrap_or(false);
     let values =
         [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(address)];
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 
 /// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.
-pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8) -> Option<Vec<u8>> {
-    super::session_objs::handles(server).server?.client_address(slot)
+pub(crate) fn client_address(server: super::session_objs::SessionId, seat: Seat) -> Option<Vec<u8>> {
+    super::session_objs::handles(server).server?.client_address(seat)
 }
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.

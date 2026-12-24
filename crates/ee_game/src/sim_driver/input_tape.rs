@@ -222,6 +222,7 @@ impl Extra {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_net::net::Seat;
     use ee_sim::units::tick_driver::offline::RestoredBatch;
 
     #[test]
@@ -231,7 +232,7 @@ mod tests {
         let snapshot = |kind: Kind, values: &[V<'_>]| {
             let mut m = mrecord::new_record(kind as u8, values);
             nemsg::set_originating_slot(&mut m, 8);
-            nemsg::set_slot(&mut m, false, 4);
+            nemsg::set_receiver(&mut m, Some(Seat::Client(4)));
             mrecord::set_fast_id(&mut m, 0xf1);
             Input::snapshot(&m, nemsg::for_specific_slot(&m), nemsg::message_type(&m), sim_world)
         };

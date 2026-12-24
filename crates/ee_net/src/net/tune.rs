@@ -16,7 +16,7 @@
 use std::sync::{Mutex, PoisonError};
 
 pub use crate::net::ffi_tune::EeNetTuField as Field;
-use crate::net::msgmgr::SLOT_SERVER;
+use crate::net::Seat;
 
 pub const STATE_OPEN: u8 = 0;
 pub const STATE_CLOSED: u8 = 1;
@@ -44,18 +44,18 @@ pub trait TuneHost {
     fn mm_highest_cpu(&self) -> u16;
     fn mm_lowest_ct(&self) -> u32;
     fn mm_resend(&self, number: Option<u32>);
-    fn mm_who(&self, number: Option<u32>) -> Option<u8>;
-    fn mm_who_next(&self, slot: u8, number: Option<u32>) -> Option<u8>;
-    fn mm_slowest_responder(&self) -> Option<u8>;
-    fn mm_slowest_client_cpu(&self) -> Option<u8>;
+    fn mm_who(&self, number: Option<u32>) -> Option<Seat>;
+    fn mm_who_next(&self, slot: Seat, number: Option<u32>) -> Option<Seat>;
+    fn mm_slowest_responder(&self) -> Option<Seat>;
+    fn mm_slowest_client_cpu(&self) -> Option<Seat>;
     fn mm_set_force_ct(&self, on: bool);
     // the server's members and the game's callbacks
-    fn unregister_slot(&self, slot: u8);
+    fn unregister_slot(&self, slot: Seat);
     fn before_removing_players(&self);
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
-    fn report_laggers(&self, slots: &[u8], warning: bool);
-    /// `ProcessLocalUserInput(new NEMRemovePlayer(slot, true, false, false), kSlotNone)`
-    fn remove_player_input(&self, slot: u8);
+    fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool);
+    fn report_laggers(&self, slots: &[Seat], warning: bool);
+    /// `ProcessLocalUserInput(new NEMRemovePlayer(slot, true, false, false))` for everybody
+    fn remove_player_input(&self, slot: Seat);
 }
 
 /// `(unsigned char)` of a float: x86-64's 32-bit truncation, the low byte kept
@@ -84,7 +84,7 @@ pub struct Tuning {
     lag_warning: bool,
     lag_report_active: bool,
     /// The laggers to report (`mSlotsD0`)
-    pub laggers: Vec<u8>,
+    pub laggers: Vec<Seat>,
 }
 
 pub struct Tune<H: TuneHost> {
@@ -141,12 +141,12 @@ impl<H: TuneHost> Tune<H> {
     }
 
     /// `GetSlowestClientCPU`
-    pub fn slowest_client_cpu(&self) -> Option<u8> {
+    pub fn slowest_client_cpu(&self) -> Option<Seat> {
         self.host.mm_slowest_client_cpu()
     }
 
     /// The clients that have not answered the message.
-    fn laggers(&self, number: Option<u32>) -> Vec<u8> {
+    fn laggers(&self, number: Option<u32>) -> Vec<Seat> {
         std::iter::successors(self.host.mm_who(number), |&slot| self.host.mm_who_next(slot, number)).collect()
     }
 
@@ -169,7 +169,7 @@ impl<H: TuneHost> Tune<H> {
         if self.host.get(Field::IsMultiplayerSession) == 0 {
             return;
         }
-        if let Some(slot) = self.slowest_client_cpu().filter(|&slot| slot != SLOT_SERVER) {
+        if let Some(slot) = self.slowest_client_cpu().filter(|&slot| slot != Seat::Host) {
             self.host.unregister_slot(slot);
             self.host.remove_player_input(slot);
         }

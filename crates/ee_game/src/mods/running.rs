@@ -125,7 +125,7 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
     }
     let mut message = mrecord::new_record(MOD_COMMAND, &[]);
     mrecord::list_assign_slice(&mut message, &bytes);
-    Ok(net.local_input(message, u8::MAX).is_ok())
+    Ok(net.local_input(message, None).is_ok())
 }
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.

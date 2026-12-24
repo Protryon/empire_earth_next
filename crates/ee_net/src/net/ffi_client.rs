@@ -13,6 +13,7 @@ use crate::net::handles::{NetError, Slot};
 use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::{Message, QHost, ThreadBody, Wait, WaitAny};
+use crate::net::Seat;
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -31,8 +32,10 @@ pub trait ClientServices<M>: Send + Sync {
     fn msg_type(&self, m: &M) -> u8;
     /// One of the message's virtual flags
     fn msg_flag(&self, m: &M, flag: MsgFlag) -> bool;
-    /// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`
-    fn msg_set_slot(&self, m: &mut M, originating: bool, slot: u8);
+    /// Whom the message is from
+    fn msg_set_sender(&self, m: &mut M, seat: Option<Seat>);
+    /// Whom the message is for: `None` for everybody
+    fn msg_set_receiver(&self, m: &mut M, seat: Option<Seat>);
     /// An engine message's member `i` (`NEMRecord`'s numbering)
     fn msg_get(&self, m: &M, i: u32) -> usize;
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
@@ -141,8 +144,11 @@ impl<M: Message> ClientHost for ClFfiHost<M> {
     fn msg_flag(&self, m: &M, f: MsgFlag) -> bool {
         self.services.msg_flag(m, f)
     }
-    fn msg_set_slot(&self, m: &mut M, originating: bool, slot: u8) {
-        self.services.msg_set_slot(m, originating, slot)
+    fn msg_set_sender(&self, m: &mut M, seat: Option<Seat>) {
+        self.services.msg_set_sender(m, seat)
+    }
+    fn msg_set_receiver(&self, m: &mut M, seat: Option<Seat>) {
+        self.services.msg_set_receiver(m, seat)
     }
     fn msg_s2aw_id(&self, m: &M) -> Option<u32> {
         (self.q.io.wait_id)(m)
@@ -193,7 +199,7 @@ impl<M: Message> ClientHost for ClFfiHost<M> {
         self.services.handle_connection_timeout_warning(remaining)
     }
     /// Never reached: the game's client makes its local inputs itself ([`ClientHost::native`]).
-    fn process_local_user_input(&self, _m: M, _player: u8) -> Result<(), NetError> {
+    fn process_local_user_input(&self, _m: M, _: Option<Seat>) -> Result<(), NetError> {
         Ok(())
     }
     fn native(&self) -> bool {
@@ -266,8 +272,8 @@ impl<M: Message> ClientHandle<M> {
         self.live().ok_or(NetError::Gone)?.disconnect()
     }
     /// `ProcessUserInput`: [`NetError::Engine`] for an input throttled or not sendable (7) or a failed send.
-    pub fn process_user_input(&self, msg: M, player: u8, guaranteed: bool) -> Result<(), NetError> {
-        self.live().ok_or(NetError::Gone)?.process_user_input(msg, player, guaranteed)
+    pub fn process_user_input(&self, msg: M, receiver: Option<Seat>, guaranteed: bool) -> Result<(), NetError> {
+        self.live().ok_or(NetError::Gone)?.process_user_input(msg, receiver, guaranteed)
     }
     /// Whether a connection to a server is open (`GetConnection() != NULL`).
     pub fn is_connected(&self) -> bool {
@@ -279,17 +285,11 @@ impl<M: Message> ClientHandle<M> {
     pub fn set_current_communications_tick(&self, tick: u32) -> Result<(), NetError> {
         self.op(|client| client.set_current_communications_tick(tick))
     }
-    pub fn current_physics_tick(&self) -> Option<u32> {
-        self.live().map(|client| client.current_physics_tick())
+    pub fn my_send_to_slot(&self) -> Option<Seat> {
+        self.live().and_then(|client| client.my_send_to_slot())
     }
-    pub fn set_current_physics_tick(&self, tick: u32) -> Result<(), NetError> {
-        self.op(|client| client.set_current_physics_tick(tick))
-    }
-    pub fn my_send_to_slot(&self) -> Option<u8> {
-        self.live().map(|client| client.my_send_to_slot())
-    }
-    pub fn set_my_send_to_slot(&self, slot: u8) -> Result<(), NetError> {
-        self.op(|client| client.set_my_send_to_slot(slot))
+    pub fn set_my_send_to_slot(&self, seat: Option<Seat>) -> Result<(), NetError> {
+        self.op(|client| client.set_my_send_to_slot(seat))
     }
     pub fn num_connection_trys(&self) -> Option<u32> {
         self.live().map(|client| client.num_connection_trys())
@@ -313,7 +313,8 @@ mod tests {
     enum Call {
         Type(usize),
         Flag(usize, MsgFlag),
-        SetSlot(usize, bool, u8),
+        SetSender(usize, Option<Seat>),
+        SetReceiver(usize, Option<Seat>),
         Get(usize, u32),
         AddInput(usize, usize),
         Migrating,
@@ -348,8 +349,11 @@ mod tests {
             self.push(Call::Flag(*m, flag));
             flag == MsgFlag::CanSendWhilePaused
         }
-        fn msg_set_slot(&self, m: &mut usize, originating: bool, slot: u8) {
-            self.push(Call::SetSlot(*m, originating, slot));
+        fn msg_set_sender(&self, m: &mut usize, seat: Option<Seat>) {
+            self.push(Call::SetSender(*m, seat));
+        }
+        fn msg_set_receiver(&self, m: &mut usize, seat: Option<Seat>) {
+            self.push(Call::SetReceiver(*m, seat));
         }
         fn msg_get(&self, m: &usize, i: u32) -> usize {
             self.push(Call::Get(*m, i));
@@ -409,10 +413,9 @@ mod tests {
         let gone = ClientHandle::<usize>::closed();
         assert_eq!(gone.connect(b"n"), Err(NetError::Gone));
         assert_eq!(gone.disconnect(), Err(NetError::Gone));
-        assert_eq!(gone.process_user_input(5, 0, true), Err(NetError::Gone));
+        assert_eq!(gone.process_user_input(5, None, true), Err(NetError::Gone));
         assert!(!gone.is_connected());
         assert_eq!(gone.current_communications_tick(), None);
-        assert_eq!(gone.current_physics_tick(), None);
         assert_eq!(gone.my_send_to_slot(), None);
         assert_eq!(gone.num_connection_trys(), None);
         assert!(gone.downgrade().upgrade().is_none());
@@ -420,8 +423,7 @@ mod tests {
         assert_eq!(gone.stop_threads(), Err(NetError::Gone));
         assert_eq!(gone.send_start_connect_message(5), Err(NetError::Gone));
         assert_eq!(gone.set_current_communications_tick(1), Err(NetError::Gone));
-        assert_eq!(gone.set_current_physics_tick(1), Err(NetError::Gone));
-        assert_eq!(gone.set_my_send_to_slot(1), Err(NetError::Gone));
+        assert_eq!(gone.set_my_send_to_slot(None), Err(NetError::Gone));
         assert_eq!(gone.set_max_num_connection_trys(1), Err(NetError::Gone));
         gone.free();
         assert_eq!(NetError::Gone.code(), 3);
@@ -436,8 +438,8 @@ mod tests {
         assert!(h.msg_flag(&4, MsgFlag::CanSendWhilePaused));
         assert!(!h.msg_flag(&4, MsgFlag::IsAvailableToSend));
         assert!(!h.msg_flag(&4, MsgFlag::CountsTowardsPlayerInputThrottle));
-        h.msg_set_slot(&mut 4, true, 3);
-        h.msg_set_slot(&mut 4, false, 0xfe);
+        h.msg_set_sender(&mut 4, Some(Seat::Client(3)));
+        h.msg_set_receiver(&mut 4, Some(Seat::Host));
         assert_eq!(h.msg_get(&4, 2), 402);
         assert!(h.msg_add_input(&mut 4, &9));
         assert!(!h.msg_add_input(&mut 4, &8));
@@ -461,8 +463,8 @@ mod tests {
                 Flag(4, MsgFlag::CanSendWhilePaused),
                 Flag(4, MsgFlag::IsAvailableToSend),
                 Flag(4, MsgFlag::CountsTowardsPlayerInputThrottle),
-                SetSlot(4, true, 3),
-                SetSlot(4, false, 0xfe),
+                SetSender(4, Some(Seat::Client(3))),
+                SetReceiver(4, Some(Seat::Host)),
                 Get(4, 2),
                 AddInput(4, 9),
                 AddInput(4, 8),
@@ -488,7 +490,7 @@ mod tests {
     fn engine_calls_stay_with_the_engine() {
         let (h, log) = host();
         assert!(h.native());
-        assert_eq!(h.process_local_user_input(5, 1), Ok(()));
+        assert_eq!(h.process_local_user_input(5, None), Ok(()));
         assert_eq!(h.msg_export_bytes(&5), [5, 5, 5]);
         assert!(log.0.lock().unwrap().is_empty());
     }
@@ -508,7 +510,8 @@ mod tests {
         fn msg_flag(&self, _: &Vec<u8>, _: MsgFlag) -> bool {
             true
         }
-        fn msg_set_slot(&self, _: &mut Vec<u8>, _: bool, _: u8) {}
+        fn msg_set_sender(&self, _: &mut Vec<u8>, _: Option<Seat>) {}
+        fn msg_set_receiver(&self, _: &mut Vec<u8>, _: Option<Seat>) {}
         fn msg_get(&self, m: &Vec<u8>, _: u32) -> usize {
             m[4].into()
         }
@@ -580,7 +583,7 @@ mod tests {
         let client = ClientHandle::new(plugin, Box::new(game.clone()), messages, comms.clone());
         assert_eq!(client.start_threads(), Ok(()));
         assert_eq!(client.connect(b"127.0.0.1"), Ok(()));
-        assert_eq!(client.process_user_input(vec![0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff], 0xff, false), Ok(()));
+        assert_eq!(client.process_user_input(vec![0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff], None, false), Ok(()));
         let (request, number) = receive();
         assert_eq!(request[1], MSG_CLIENT_CONNECTION_REQUEST);
         // the server took the player in: the next tick is the first
@@ -589,7 +592,7 @@ mod tests {
             let tens = if number == TOO_LONG { 60 } else { 12 };
             let mut input = vec![0; usize::from(tens) * 10];
             input[..6].copy_from_slice(&[0, INPUT, 0xff, 0xff, number, tens]);
-            assert_eq!(client.process_user_input(input, 0xff, true), Ok(()));
+            assert_eq!(client.process_user_input(input, None, true), Ok(()));
         }
 
         let mut came = Vec::new();
