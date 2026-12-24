@@ -39,21 +39,25 @@ impl crate::units::player::PlayerMutation for GiveTribute {
     }
 }
 
-/// PLCE's methods (ee/EECPPlaceCapture.h kPlce*)
+/// What stands in a wall line.
 #[derive(Clone, Copy)]
 pub(super) enum Fortification {
-    Gate = 43,
-    Wall = 45,
+    Gate,
+    Wall,
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Fortification) -> ClassId {
-    use crate::cp::Selection;
+    use crate::cp::{place_capture::PlacementCall, Selection};
+    let call = match kind {
+        Fortification::Gate => PlacementCall::GateClass,
+        Fortification::Wall => PlacementCall::WallClass,
+    };
     let scope = crate::cp::place_capture::placement_in(
         world,
         &g.me.view(world).expect("registered player").player().ai_session().recording,
         g.me_handle.0,
-        kind as u32,
+        call,
     );
     let epoch = g
         .me_handle
