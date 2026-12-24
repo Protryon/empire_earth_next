@@ -35,8 +35,8 @@ pub trait ContagionFile {
 pub trait ManagerLoad: ContagionFile {
     /// Every helper deleted and the calamity indexes cleared.
     fn clear(&mut self, sim_world: &mut crate::World);
-    /// A new helper loaded by its own `Load` (its result ignored) and kept with its calamity index.
-    fn load_helper(&mut self, calamity_index: u32);
+    /// A new helper loaded by its own `Load` and kept with its calamity index; the first error of the reads.
+    fn load_helper(&mut self, calamity_index: u32) -> i32;
 }
 
 /// The ordered archive used by [`manager_save`].
@@ -138,7 +138,7 @@ pub fn manager_load<H: ManagerLoad>(h: &mut H, next_id: &mut i32, counter: bool,
             let mut index: u32 = 0;
             result = read_ulong(h, &mut index);
             if result == 0 {
-                h.load_helper(index);
+                result = h.load_helper(index);
             }
             i += 1;
         }
