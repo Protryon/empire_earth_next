@@ -49230,3 +49230,16 @@ A single run says little about a race. Thirty rounds of the same few steps in on
   compares can both be of the panel shown before `tab 0`; the new panel had no widget 26.
 - **Fix:** a rejected click has done nothing, so `click_widget` reads the listing again and tries up to three times. A
   widget that stays rejected fails the run as before.
+
+## A scenario's message closed by the clock of the screen (2026-12-24)
+
+- **Symptom:** a scenario loaded with EE-SIM's `--load-save` gave another checksum in some runs, from one tick on. In 9
+  runs under load there were three results. The random numbers differed too, but only from that tick on.
+- **Cause:** an effect may end a cinematic "after the dialogue": it waits until the message on the screen is closed.
+  The HUD closes a message by the wall clock, so the effect ran at another tick each time. EE-SIM closes the messages
+  itself, one a communications tick, but did so only for `--scenario` and `--campaign`.
+- **Fix:** `Options::answers_dialogs` also holds for a loaded game. Checksums of old runs with `--load-save` of a
+  scenario that shows messages do not compare with new ones.
+- **Finding it:** `--checksum-trace` gives the first tick that differs, `--dump-tick` before and after it with
+  `xtask world-diff` the fields, and `--input-tape` holds what came from outside: here the tick at which the message
+  was closed, the one thing that sorted the runs by their result.
