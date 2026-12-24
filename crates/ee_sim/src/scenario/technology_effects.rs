@@ -492,7 +492,7 @@ mod tests {
             change_technology(
                 scene,
                 Some(source),
-                1,
+                PlayerId::new(1).unwrap(),
                 TechnologyChange::Grant,
                 |_, _, _sim_world| panic!("grant replaced a queued unit"),
                 sim_world,
@@ -509,7 +509,7 @@ mod tests {
             change_technology(
                 scene,
                 Some(source),
-                1,
+                PlayerId::new(1).unwrap(),
                 TechnologyChange::Remove,
                 |handle, queued, _sim_world| {
                     assert_eq!((handle, queued), (player, Some(class)));

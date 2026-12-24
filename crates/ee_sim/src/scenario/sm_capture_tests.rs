@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::capture_record::Record;
 use crate::game_ids::ResourceType;
+use crate::ids::PlayerId;
 use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };

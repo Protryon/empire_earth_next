@@ -397,7 +397,7 @@ mod live {
     use crate::scenario::{host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
-    use super::{RenameResult, RenameTarget};
+    use super::{PlayerId, RenameResult, RenameTarget};
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
     struct FaceGround([f32; 3]);
 
@@ -496,7 +496,7 @@ mod live {
                 crate::units::uu_body::game::convert(
                     self.scene.owner(),
                     self.scene.records(|records| records.saved(id).handle, sim_world),
-                    player.into(),
+                    player.raw().into(),
                     false,
                     sim_world,
                 );
@@ -1069,7 +1069,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
                 scene.view(world),
                 &obj.fields,
                 &obj.units.items,
-                &[0],
+                &[PlayerId::GAIA],
                 world
             ),
             [saved, saved]
@@ -1079,7 +1079,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
             scene.view(world),
             &obj.fields,
             &obj.units.items,
-            &[1],
+            &[PlayerId::new(1).unwrap()],
             world
         )
         .is_empty());

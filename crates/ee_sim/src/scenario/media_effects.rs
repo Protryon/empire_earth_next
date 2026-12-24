@@ -73,8 +73,8 @@ pub trait MediaEffects {
     );
 }
 
-use super::effect_trace::Trace;
 #[cfg(test)]
+use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> MediaEffects for T {
     fn flare(&mut self, player: PlayerId, target: FlareTarget, sim_world: &mut crate::World) {

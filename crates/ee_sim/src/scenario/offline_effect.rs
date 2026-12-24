@@ -671,7 +671,7 @@ struct Entrance {
 struct Players {
     action: SeatAction,
     trigger: OfflineTrigger,
-    targets: std::vec::IntoIter<i32>,
+    targets: std::vec::IntoIter<PlayerId>,
     drawn: Option<(PlayerId, SetAttribute)>,
 }
 

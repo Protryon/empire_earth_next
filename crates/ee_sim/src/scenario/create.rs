@@ -821,7 +821,7 @@ mod tests {
             }
         }
         fn create_unit(&mut self, player: PlayerId, unit_type: ClassId, _sim_world: &mut crate::World) {
-            self.log.push(format!("unit {player} {}", unit_type.raw()));
+            self.log.push(format!("unit {} {}", player.raw(), unit_type.raw()));
         }
     }
 
@@ -847,15 +847,15 @@ mod tests {
     #[test]
     fn copies_refresh_the_owner_and_ignore_new_members() {
         let mut scan = Copies { next: 0, count: 3 };
-        let dead = Some(Source { player: 2, class: ClassId::new(11), alive: false });
-        let live = Some(Source { player: 3, class: ClassId::new(12), alive: true });
+        let dead = Some(Source { player: PlayerId::new(2).unwrap(), class: ClassId::new(11), alive: false });
+        let live = Some(Source { player: PlayerId::new(3).unwrap(), class: ClassId::new(12), alive: true });
         assert_eq!(
             scan.next([dead, live, live].into_iter()),
-            Some(CopyUnit { index: 1, player: 2, class: ClassId::new(12) })
+            Some(CopyUnit { index: 1, player: PlayerId::new(2).unwrap(), class: ClassId::new(12) })
         );
         assert_eq!(
             scan.next([None, live, live].into_iter()),
-            Some(CopyUnit { index: 2, player: 3, class: ClassId::new(12) })
+            Some(CopyUnit { index: 2, player: PlayerId::new(3).unwrap(), class: ClassId::new(12) })
         );
         assert_eq!(scan.next([None, live, live, live].into_iter()), None);
     }

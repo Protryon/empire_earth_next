@@ -664,7 +664,7 @@ mod tests {
         let mut w = world(EeScenarioObjectFields { parent: 6, owner: 4, ..fields() });
         assert!(evaluate(&mut w, false, sim_world));
         assert_eq!(w.log[0], "parent 6 0");
-        assert_eq!(w.list, vec![PlayerId::new(1).unwrap()]);
+        assert_eq!(w.list, vec![1]);
     }
 
     #[test]
