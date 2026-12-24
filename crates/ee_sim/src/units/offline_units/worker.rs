@@ -295,9 +295,7 @@ impl Worker {
             EEUnitCategory::kUnitCategoryGate => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing]
-                            .iter()
-                            .any(|&action| action == kind)
+                        [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing].contains(&kind)
                     })
             }
             EEUnitCategory::kUnitCategoryAirAnimal => {
@@ -327,8 +325,7 @@ impl Worker {
                                 kActionLookForEnemies,
                                 kActionTurnToUnitFacing,
                             ]
-                            .iter()
-                            .any(|&action| action == kind))
+                            .contains(&kind))
                             || (category == EEUnitCategory::kUnitCategoryLand
                                 && kind == kActionShouldIReturnToInitialContactLocation)
                             || (category == EEUnitCategory::kUnitCategoryLandTransport

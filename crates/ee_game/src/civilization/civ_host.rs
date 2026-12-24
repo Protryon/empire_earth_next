@@ -83,7 +83,7 @@ impl<C: Cpp> CivCatalog for Host<C> {
         LangString { error, text }
     }
     fn percent(&mut self, value: f32) -> Vec<u8> {
-        let format = self.string(string_ids::IDS_FORMAT_PERCENT_6_2G as u32).text;
+        let format = self.string(string_ids::IDS_FORMAT_PERCENT_6_2G).text;
         format_label(&format, LabelValue::Percent(value))
     }
     fn level(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<LevelValues> {
@@ -120,7 +120,7 @@ impl<C: Cpp> CivGame for Host<C> {
             file.eq_ignore_ascii_case(name)
         });
         reserved.then(|| {
-            let format = self.string(string_ids::IDS_FILE_NAME_YOU_SPECIFIED_IS_RESERVED as u32).text;
+            let format = self.string(string_ids::IDS_FILE_NAME_YOU_SPECIFIED_IS_RESERVED).text;
             format_label(&format, LabelValue::FileName(name))
         })
     }

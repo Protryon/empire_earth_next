@@ -850,7 +850,7 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
         // needs a fresh command after both the inspection and guard end.
         super::net::before_local_delivery(|| {
             self.1.inspect_until(&self.2, |sim_world| {
-                ee_sim::netmsg::session::report_laggers(&mut Frame::new(self.0, true), &slots, warning, sim_world);
+                ee_sim::netmsg::session::report_laggers(&mut Frame::new(self.0, true), slots, warning, sim_world);
             });
         })
     }
