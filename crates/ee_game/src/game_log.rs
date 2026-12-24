@@ -118,9 +118,31 @@ fn wide_text(member: P) -> String {
     String::from_utf8_lossy(&crate::gamecpp::preferences::get_text(member, true)).into_owned()
 }
 
-/// The log's file name in local time: "/game-%Y%m%d-%H%M%S.log".
+/// The log's file name in local time, without its ".log": "game-%Y%m%d-%H%M%S".
 pub fn file_name(t: &ee_base::plat_core::time::DateTime) -> String {
-    format!("/game-{:04}{:02}{:02}-{:02}{:02}{:02}.log", t.year, t.month, t.day, t.hour, t.minute, t.second)
+    format!("game-{:04}{:02}{:02}-{:02}{:02}{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second)
+}
+
+/// A new file in `dir` (in the game's form) and its path. Where another game took the name in the same second, the
+/// process' number follows it: two games never write to one log.
+fn create(dir: &str, name: &str) -> Result<(String, std::fs::File), String> {
+    let process = std::process::id();
+    let mut path = format!("{dir}/{name}.log");
+    let mut again = 0;
+    loop {
+        let file = native(&path).ok_or_else(|| format!("{path}: not a path"))?;
+        match std::fs::File::create_new(file) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{path}: {e}")),
+        }
+        again += 1;
+        path = if again == 1 {
+            format!("{dir}/{name}-{process}.log")
+        } else {
+            format!("{dir}/{name}-{process}-{again}.log")
+        };
+    }
 }
 
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
@@ -227,14 +249,10 @@ fn open(l: &mut Writer<'_>) {
         let _ = std::fs::create_dir(d);
     }
     let now = ee_base::plat_core::time::local_time();
-    let path = format!("{dir}{}", file_name(&now));
-    let opened = native(&path)
-        .ok_or_else(|| "not a path".to_string())
-        .and_then(|n| std::fs::File::create(n).map_err(|e| e.to_string()));
-    let file = match opened {
-        Ok(f) => f,
+    let (path, file) = match create(&dir, &file_name(&now)) {
+        Ok(made) => made,
         Err(e) => {
-            crate::fixture::host::stderr(&format!("EE-GAME: cannot write the game log {path}: {e}\n"));
+            crate::fixture::host::stderr(&format!("EE-GAME: cannot write the game log {e}\n"));
             return;
         }
     };
@@ -688,7 +706,22 @@ mod tests {
             second: 4,
             ..Default::default()
         };
-        assert_eq!(file_name(&t), "/game-20260309-070504.log");
+        assert_eq!(file_name(&t), "game-20260309-070504");
+    }
+
+    #[test]
+    fn games_of_the_same_second_write_to_logs_of_their_own() {
+        let process = std::process::id();
+        let folder = std::env::temp_dir().join(format!("ee_game_log_{process}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for text in ["one", "two", "three"] {
+            create(folder.to_str().unwrap(), "game-20260309-070504").unwrap().1.write_all(text.as_bytes()).unwrap();
+        }
+        let read = |end: &str| std::fs::read_to_string(folder.join(format!("game-20260309-070504{end}.log"))).unwrap();
+        let logs = [read(""), read(&format!("-{process}")), read(&format!("-{process}-2"))];
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(logs, ["one", "two", "three"]);
+        assert!(create(folder.to_str().unwrap(), "game").is_err(), "without its folder");
     }
 
     #[test]
