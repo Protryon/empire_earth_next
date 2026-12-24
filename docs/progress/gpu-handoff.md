@@ -298,5 +298,8 @@ to the base, and 12 differ by one level in the same 213 pixels of the interface.
   too: its script's fault, not the renderer's.
 - The test `every_waiter_on_the_queue_waits_for_its_own_request` (`ee_game`) hung once on a very busy machine and passed
   every other time. Its order of two threads probably depends on 50 ms being enough.
-- On Metal: see "Results on Metal". The Windows gates have not run on the commits made there.
+- On Metal: see "Results on Metal". On Windows the branch `rust-render-cpu` holds them, up to
+  `af34295bc6`, with the processor's round: at `ca75ceda0b` 3,289 tests of `ee_render`, `ee_game` and `ee_iced`, the pictures of
+  the core and procmodels sets and `tools/gates.sh` pass. `tools/gates.sh --iced` fails, in the same 22 screens and the
+  same lobby timeout before the round (`39e365a3cb`) and after it. The BC7 pack itself was not run on Windows.
 - The branch is not merged into `rust`.
