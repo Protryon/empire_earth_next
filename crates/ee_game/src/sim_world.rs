@@ -1186,7 +1186,7 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::ScenarioFade { visible, duration_ms } => {
                     use crate::rts::graphics::{post, Request};
-                    use ee_render::gfx::game_scene::SceneChange;
+                    use ee_render::frame::game_scene::SceneChange;
                     post(Request::Scene(SceneChange::LightFade { down: !visible, frames: duration_ms }));
                 }
                 Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),
@@ -1552,7 +1552,7 @@ mod tests {
         let _w = WorldScope::write_if(true);
         with_world_mut(World::clear);
         let (goal_id, group_id) = with_world_mut(|w| {
-            let gid = w.goals_mut().alloc(6, true, 500);
+            let gid = w.goals_mut().alloc(ee_sim::unit_ids::EEUnitGoalKind::kGoalGather, true, 500);
             let grid = w.groups_mut().alloc(ee_sim::world::Group {
                 units: [42, 99].map(|unit| ee_sim::ids::UnitHandle::from_raw(unit).unwrap()).to_vec(),
                 ..Default::default()
@@ -1560,7 +1560,7 @@ mod tests {
             (gid, grid)
         });
         with_world(|w| {
-            assert_eq!(w.goal_kind(goal_id), Some(6));
+            assert_eq!(w.goal_kind(goal_id), Some(ee_sim::unit_ids::EEUnitGoalKind::kGoalGather));
             assert_eq!(w.group_len(group_id), Some(2));
         });
         with_world_mut(World::clear);

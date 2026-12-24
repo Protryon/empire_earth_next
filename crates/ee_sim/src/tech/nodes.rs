@@ -1967,16 +1967,10 @@ const MEDIA_KINDS: [EETechEffectKind; 7] = [
 ];
 
 /// One unit type's entry: per media kind the techs whose research event changes it, the technology that upgrades it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitClassInfo {
     pub techs: [Vec<TechnologyId>; 7],
     pub technology: Option<TechnologyId>,
-}
-
-impl Default for UnitClassInfo {
-    fn default() -> Self {
-        UnitClassInfo { techs: Default::default(), technology: None }
-    }
 }
 
 type UnitClassTable = std::collections::BTreeMap<i32, UnitClassInfo>;

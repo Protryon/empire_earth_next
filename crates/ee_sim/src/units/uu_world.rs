@@ -18,6 +18,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -52,7 +53,6 @@ pub enum WallPlacement<'a> {
 /// The values the bodies test (the C++ enums').
 pub mod k2 {
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
 }
 use k2::*;
 
@@ -863,8 +863,7 @@ impl WallCrew {
         _sim_world: &crate::World,
     ) -> Option<UnitHandle> {
         let unit = reader.group_unit(self.group, index);
-        let kind = reader.goal(unit);
-        if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
+        if reader.goal(unit).is_some_and(|kind| kind != Some(EEUnitGoalKind::kGoalBuildRepair)) {
             restart.insert(reader.id(unit), unit);
         }
         reader.record_assignment(unit, piece);

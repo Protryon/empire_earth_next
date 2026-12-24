@@ -7,6 +7,7 @@
 use super::*;
 use crate::cp::player_game::Cp;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
 use ee_data::known;
 
@@ -179,7 +180,7 @@ impl PlayerMutation for CitizenHit<'_> {
             if !rm_soldier(world, &u)
                 || disabled(&c)
                 || detached(&c)
-                || c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_ATTACK_UNIT)
+                || c.active_goal_in(world).is_some_and(|(kind, _)| kind == Some(EEUnitGoalKind::kGoalAttackUnit))
             {
                 continue;
             }
@@ -289,7 +290,7 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                     attack_sum += attack_f(&u);
                 } else if rm_soldier(world, &u)
                     && rm_near(&u, x, y, DEFEND_RANGE)
-                    && c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_ATTACK_UNIT)
+                    && c.active_goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalAttackUnit))
                 {
                     soldiers.push(Fighter::sample(world, &c));
                     hp_sum += hp(&u) as f32;
@@ -652,7 +653,7 @@ pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Op
         if c.class_in(world).map(|k| k.category()) != Some(EEUnitCategory::kUnitCategoryLandCitizen)
             || disabled(&c)
             || hp(&u) <= 0
-            || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
+            || c.active_goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalGather))
             || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
         {
             continue;

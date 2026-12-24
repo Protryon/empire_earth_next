@@ -440,7 +440,7 @@ fn hud_reads_over_the_views() {
     // the hot keys' snapshot: the citizen (alive, on a tile, selected, carried, with a goal) then a dead unit
     // without a complex unit; the aircraft's distance from the target
     let goal = ee_sim::world::game_hooks::with_world_mut(|w| {
-        let g = ee_sim::units::goal_obj::goal_new_in(w, 7, false, 0);
+        let g = ee_sim::units::goal_obj::goal_new_in(w, ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadTransport, false, 0);
         ee_sim::units::goal_obj::goal_set_id_in(w, g, 3);
         g
     });
@@ -503,7 +503,12 @@ fn hud_reads_over_the_views() {
     assert!(!u.c_on_tile && !u.c_disabled && !u.c_has_previous_part);
     assert_eq!(
         (u.max_velocity, u.c_goal_kind, u.c_max_hit_points, u.command),
-        (2.5, Some(7), 40, ee_sim::unit_ids::EEUnitActionID::kActionFly)
+        (
+            2.5,
+            Some(Some(ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadTransport)),
+            40,
+            ee_sim::unit_ids::EEUnitActionID::kActionFly
+        )
     );
     assert_eq!(u.distance, 9.0 + 16.0);
     assert_eq!(units[1], EeScreensHotKeyUnit { unit_id: 88, ..Default::default() });

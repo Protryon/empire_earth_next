@@ -2644,7 +2644,7 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let id = crate::units::rec::unit_in(world, unit)?.complex.goal_state?;
         let goal = world.goals().get(id)?;
-        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8 {
+        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair {
             return None;
         }
         Some(match &goal.state {

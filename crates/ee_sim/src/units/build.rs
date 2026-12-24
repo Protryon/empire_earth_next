@@ -9,6 +9,7 @@ use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
@@ -22,9 +23,6 @@ use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsBuildUnit, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 use crate::world::ui_posts::IconRefresh;
-
-/// `kGoalBuildRepair`
-pub const GOAL_BUILD_REPAIR: u8 = 4;
 
 /// the save version from which the goal keeps its own site (`EESaveHasLiveState`: 0.254)
 const VERSION_LIVE_STATE: u32 = 254;
@@ -92,7 +90,7 @@ pub(crate) fn active_target_in<'w>(
     worker: &crate::world::UnitView<'_>,
 ) -> Option<crate::world::UnitView<'w>> {
     let goal = world.goals().get(worker.active_goal_id()?)?;
-    let (GOAL_BUILD_REPAIR, GoalKind::Build(build)) = (goal.kind, &goal.state) else { return None };
+    let (EEUnitGoalKind::kGoalBuildRepair, GoalKind::Build(build)) = (goal.kind, &goal.state) else { return None };
     crate::world::UnitView::from_world_handle(world, build.target()?)
 }
 
@@ -1246,7 +1244,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim_world:
                 let site = host.nearest_site(unit, sim_world);
                 if site.is_some() {
                     let player = host.build_unit(site, sim_world).player;
-                    let copy = host.new_goal(GOAL_BUILD_REPAIR, false, sim_world);
+                    let copy = host.new_goal(EEUnitGoalKind::kGoalBuildRepair, false, sim_world);
                     create(copy, player, site, host, sim_world);
                     host.set_goal(unit, copy, 0, 0, sim_world);
                     host.start_action(unit, EEUnitActionID::kActionMoveToRepairSite, sim_world);
@@ -1804,7 +1802,7 @@ impl BuildRead {
     ) -> i64 {
         match self {
             Self::Clone => {
-                let copy = host.new_goal(GOAL_BUILD_REPAIR, args.copy(), sim_world);
+                let copy = host.new_goal(EEUnitGoalKind::kGoalBuildRepair, args.copy(), sim_world);
                 create(copy, s.player, s.target.object(), host, sim_world);
                 io.goal = Some(copy);
             }
@@ -1988,8 +1986,8 @@ pub(crate) mod tests {
         fn drop_path(&mut self, u: UnitHandle) {
             self.log.push(format!("drop path {u:x}"));
         }
-        fn new_goal(&mut self, kind: u8, arg: bool, _sim_world: &mut crate::World) -> GoalId {
-            self.log.push(format!("new goal {kind} {arg}"));
+        fn new_goal(&mut self, kind: EEUnitGoalKind, arg: bool, _sim_world: &mut crate::World) -> GoalId {
+            self.log.push(format!("new goal {} {arg}", kind as u8));
             self.fresh_goal()
         }
         fn file_open(&mut self) -> bool {
@@ -2374,7 +2372,7 @@ pub(crate) mod tests {
         world.units_mut().get_mut(key).unwrap().rts.player = Some(id);
         let goal = new_order(&mut world);
         assert_eq!(state_in(&world, goal).player, world.player_key(id));
-        assert_eq!(world.goals().kind_id(goal).0, crate::units::build::GOAL_BUILD_REPAIR);
+        assert_eq!(world.goals().kind(goal), Some(EEUnitGoalKind::kGoalBuildRepair));
     }
 
     #[test]
@@ -2402,7 +2400,7 @@ pub(crate) mod tests {
         assert_eq!(world.units().holders(key), Some(2));
         assert!(world.unit_ids.unregister(10, Some(target)));
         for minor in [76, 254] {
-            let goal = GoalSeed::Bare(GOAL_BUILD_REPAIR).insert_in(&mut world, false).unwrap();
+            let goal = GoalSeed::Bare(EEUnitGoalKind::kGoalBuildRepair).insert_in(&mut world, false).unwrap();
             let saved =
                 Build { target: Held::Saved(10), worker_counted: true, location: [20., 30., 1.], ..Build::empty() };
             world.goals_mut().set_kind_state(goal, GoalKind::Build(saved));
@@ -2427,7 +2425,7 @@ pub(crate) mod tests {
         let (key, target) = world.units_mut().insert(site, true);
         world.units_mut().add_holder(key);
         let mut goal = || {
-            let id = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 1);
+            let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 1);
             let state = Build { worker_counted: true, target: Held::Object(target), ..Build::empty() };
             world.goals_mut().set_kind_state(id, GoalKind::Build(state));
             id
@@ -2609,7 +2607,7 @@ pub(crate) mod tests {
         building.complex.is_built = true;
         building.complex.num_builders = 1;
         world.units_mut().get_mut(target_id).unwrap().unit.complex_unit = Some(id);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let b = Build { target: Held::Object(target), repair: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(b));
         let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
@@ -2703,7 +2701,7 @@ pub(crate) mod tests {
         farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         farm.unit.hit_points = 1;
         let (_, outer) = world.units_mut().insert(farm, true);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let state = Build {
             target_type: known::unit::B_FARM,
             target: Held::Object(outer),
@@ -2748,7 +2746,7 @@ pub(crate) mod tests {
         let (id, outer) = world.units_mut().insert(mine, false);
         world.units_mut().get_mut(part_key).unwrap().unit.complex_unit = Some(id);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let mut state = Build { target: Held::Object(target), worker_counted: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
         assert!(ReadySite::read(GoalRecord::in_world(&world, goal), worker).is_none());
@@ -2782,7 +2780,7 @@ pub(crate) mod tests {
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.unit_id = 62;
         let (key, outer) = world.units_mut().insert(building, true);
-        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         let state = Build { target: Held::Object(outer), ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
         let expected = i64::from(TechnologyId::to_record(None) + 62);

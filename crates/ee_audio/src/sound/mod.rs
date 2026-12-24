@@ -29,6 +29,8 @@ pub mod objects;
 pub mod sys;
 
 #[cfg(test)]
+mod codes;
+#[cfg(test)]
 mod fake;
 #[cfg(test)]
 mod golden;

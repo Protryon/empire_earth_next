@@ -184,7 +184,10 @@ pub fn is_attacked_by(world: &crate::World, unit: Option<UnitHandle>, target: Op
     let Some(record) = super::store::unit_of_in(world, target) else { return false };
     let complex = super::reads::complex_in(world, target, record.complex);
     complex.is_some()
-        && class_value(world, complex, true, |u, _| u.goal_in(world).is_some_and(|g| g.0 == 2)).unwrap_or(false)
+        && class_value(world, complex, true, |u, _| {
+            u.goal_in(world).is_some_and(|g| g.0 == Some(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit))
+        })
+        .unwrap_or(false)
         && super::cg_query::shot_target_in(world, complex) == unit
 }
 
@@ -734,7 +737,7 @@ impl DropPlan {
                     u.class_in(world)?;
                     u.active_goal_in(world)
                 })
-                .and_then(|g| EEUnitGoalKind::from_id(g.0.into()));
+                .and_then(|g| g.0);
             if kind != Some(EEUnitGoalKind::kGoalAttackUnit) {
                 return Self::Goal(goal);
             }

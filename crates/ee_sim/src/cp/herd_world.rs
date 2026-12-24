@@ -7,6 +7,7 @@
 use crate::ids::{AreaRef, ClassId, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::known;
 
@@ -673,7 +674,7 @@ fn exit_state_in(world: &crate::World, unit: Option<UnitHandle>) -> super::herd:
     let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
         q.goals.iter().rev().any(|&goal| {
             if goal.is_none()
-                || crate::units::goal_obj::goal_kind_at_in(world, goal) != crate::units::location::GOAL_LOCATION
+                || crate::units::goal_obj::goal_kind_at_in(world, goal) != Some(EEUnitGoalKind::kGoalLocation)
             {
                 return false;
             }
@@ -1883,7 +1884,7 @@ mod tests {
     #[test]
     fn leaving_checks_the_live_queue_and_floors_negative_coordinates() {
         use crate::cp::herd::ExitState;
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         let mut w = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.size = 1;
@@ -1895,8 +1896,8 @@ mod tests {
         animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         animal.physical_model.location.m[0][3] = 0.5;
         animal.physical_model.location.m[1][3] = 0.5;
-        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
-        let other = w.goals_mut().alloc(2, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        let other = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         animal.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![Some(goal), None, Some(other)],
             ..Default::default()

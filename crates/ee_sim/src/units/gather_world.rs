@@ -691,7 +691,7 @@ mod tests {
         assert_eq!(gatherer, worker);
         let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
         assert_eq!(world.units().holders(key), Some(2));
-        assert_eq!(world.goals().get(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);
+        assert_eq!(world.goals().get(goal).unwrap().kind, crate::unit_ids::EEUnitGoalKind::kGoalGather);
         world.player_mut(pid).unwrap().fields.mining_limit = 1;
         world.units_mut().get_by_handle_mut(h).unwrap().rts.player = Some(pid);
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(2)));

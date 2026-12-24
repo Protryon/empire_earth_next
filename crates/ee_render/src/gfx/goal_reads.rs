@@ -88,8 +88,7 @@ fn goal_step(world: &World, unit: &Unit, segment: GoalSegment) -> Option<EeGfxGo
     use ee_sim::units::goal_calls;
     let queue = unit.owned_goal_queue(segment.queue as usize)?;
     let goal = queue.goal(segment.goal as usize).flatten();
-    let kind = world.goals().get(goal).map_or(0, |r| i64::from(r.kind));
-    let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), ..Default::default() };
+    let mut step = EeGfxGoalStep { kind: GoalKind::of(world.goals().kind(goal)), ..Default::default() };
     if step.kind == GoalKind::Location && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
         step.auto_waypoint = true;
         return Some(step);

@@ -135,7 +135,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         let complex = unit.complex_unit_in(world).unwrap();
         assert!(complex.container_id().is_some());
         assert_eq!(unit.class_in(world).unwrap().category(), EEUnitCategory::kUnitCategoryLandCitizen);
-        assert_eq!(complex.goal_in(world).unwrap().0, 11);
+        assert_eq!(complex.goal_in(world).unwrap().0, Some(EEUnitGoalKind::kGoalCastCalamity));
     });
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(None).records(
@@ -143,7 +143,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
                 let soldier = f.soldier_addr;
                 let (container, goal) = records.load_target(Some(soldier).into());
                 assert_eq!(container, Some(soldier));
-                assert_eq!(goal, Some((11, f.goal.unwrap())));
+                assert_eq!(goal, Some((EEUnitGoalKind::kGoalCastCalamity, f.goal.unwrap())));
                 assert_eq!(records.member_id(container), SOLDIER as u32);
                 assert_eq!(records.member_id(None::<crate::ids::UnitHandle>), u32::MAX);
                 assert_eq!(records.complex_handle(u32::MAX), None);
@@ -455,10 +455,10 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let sim_world = &mut crate::World::new();
     let _f = fixture(sim_world);
-    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, 0x2a, false, 0));
+    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, EEUnitGoalKind::kGoalHealUnit, false, 0));
     let kind = read_world(|world| capture_goal_kind(world, Some(goal)));
     write_world(|w| crate::units::goal_obj::dealloc_in(w, goal));
-    assert_eq!(kind, 0x2a);
+    assert_eq!(kind, 15);
     assert_eq!(read_world(|world| capture_goal_kind(world, None)), -1);
     assert_eq!(read_world(|world| capture_goal_kind(world, Some(goal))), 0);
 }

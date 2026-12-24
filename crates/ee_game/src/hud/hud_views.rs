@@ -547,7 +547,7 @@ pub(crate) fn hot_key_units(
                     r.c_contained = c.container_id().is_some();
                     r.c_disabled = c.complex_fields().is_disabled;
                     r.c_has_previous_part = c.previous_part_key().is_some();
-                    r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
+                    r.c_goal_kind = c.goal().map(|(kind, _)| kind);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
                     r.c_type = cc.map_or(0, |k| k.unit_type().raw() as i32);

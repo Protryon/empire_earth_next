@@ -13,7 +13,7 @@ use crate::gfx::effect_reads::EffectScope;
 use crate::gfx::{effect_world, goal_reads};
 use ee_data::known;
 use ee_sim::ids::ClassId;
-use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ee_base::math::types::Ge3DPoint;
@@ -50,8 +50,7 @@ impl std::fmt::Display for MarkerType {
     }
 }
 
-/// The goal kinds `Rebuild` tells apart (`EEUnitGoal.h`'s `kGoalLocation` 1, `kGoalAttackUnit` 2,
-/// `kGoalLoadGarrison` 12); any other is `Other`.
+/// The goal kinds `Rebuild` tells apart; any other, or a goal that is gone, is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GoalKind {
     Location,
@@ -62,12 +61,12 @@ pub enum GoalKind {
 }
 
 impl GoalKind {
-    /// The kind of a goal record's `kind`.
-    pub fn of(raw: i64) -> GoalKind {
-        match raw {
-            1 => GoalKind::Location,
-            2 => GoalKind::AttackUnit,
-            12 => GoalKind::LoadGarrison,
+    /// What a goal of this kind is to the markers.
+    pub fn of(kind: Option<EEUnitGoalKind>) -> GoalKind {
+        match kind {
+            Some(EEUnitGoalKind::kGoalLocation) => GoalKind::Location,
+            Some(EEUnitGoalKind::kGoalAttackUnit) => GoalKind::AttackUnit,
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => GoalKind::LoadGarrison,
             _ => GoalKind::Other,
         }
     }

@@ -1,18 +1,8 @@
-//! The game's Graphics Thread and camera (docs/RUST_PLAN.md R4.4), moving to Rust leaf by leaf behind their C++
-//! classes as plans and values the C++ executes: it keeps every engine call, the render objects, the locks and the
-//! world. So far: the camera's math (`camera.rs`, `EECameraControl.cpp`), the pointer's (`mouse.rs`,
-//! `RTSMouse.cpp`), the units' screen point, bars and selection rings (`units.rs`, `EEROUnits.cpp`), the picker's
-//! ray and ranking (`pick.rs`, `EEUnitPicker.cpp`), the mini map's transforms and view trapezoid (`minimap.rs`,
-//! `EEMiniMap.cpp`), the effects' frustum test and the buildings' near fade (`view.rs`) and the units' ring
-//! models (`models.rs`, `EEROUnits::LoadMedia`) and the sky's colours, the sky, star and cloud models' points
-//! and the grid mode (`terrain.rs`, `EEROTerrain.cpp`), the earthquake's crack (`quake.rs`), the tracer beam's
-//! aim and stretch (`beam.rs`) and the farm's and the volcano's meshes (`farm.rs`, `volcano.rs`, over `mesh.rs`) and the
-//! effect manager's containers (`effect_store.rs`) and algorithms (`effect_manager.rs`), the capture's fade, letterbox,
-//! clocks and time-of-day light blend (`scene.rs`) and its per-object arithmetic (`capture.rs`), the effects' records, their base classes' Load and Save, their random
-//! generator and the smoke generators (`effect_state.rs`).
+//! The 3D scene as draws for the renderer: the effects (`effect_*`, `manager_obj.rs`), the units, map objects, shadows,
+//! sky and clouds (`ro_*`, `shadows.rs`, `terrain.rs`), the meshes that are built for them, and the list of draws they
+//! are put into (`draw_list.rs`). What is reckoned before is in `frame` and `view`.
 //!
-//! The camera's `Update` also runs in the simulation tick, so its math is deterministic code under RUST_PLAN 2.1;
-//! the tests replay golden values from the unmodified C++ (`golden_camera.txt`).
+//! The tests replay golden values from the original's C++ (`golden_*.txt`).
 // the C++'s shapes are kept on purpose: its constants as written, its comparisons, its nested tests
 #![allow(
     clippy::approx_constant,
@@ -24,8 +14,6 @@
 )]
 
 pub mod beam;
-pub mod camera;
-pub mod capture;
 pub mod draw_list;
 pub mod effect_2d;
 #[cfg(test)]
@@ -82,8 +70,6 @@ pub mod effects;
 pub mod farm;
 pub mod ffi_mesh;
 pub mod ffi_scene;
-pub mod fill;
-pub mod game_scene;
 #[cfg(test)]
 pub(crate) mod geffect_table;
 pub mod goal_markers;
@@ -92,29 +78,13 @@ pub mod gobj_media;
 #[cfg(test)]
 mod golden_beam;
 #[cfg(test)]
-mod golden_camera;
-#[cfg(test)]
-mod golden_center;
-#[cfg(test)]
 mod golden_farm;
-#[cfg(test)]
-mod golden_fill;
-#[cfg(test)]
-mod golden_fill_replay;
 #[cfg(test)]
 mod golden_lighting;
 #[cfg(test)]
 mod golden_media;
 #[cfg(test)]
-mod golden_minimap;
-#[cfg(test)]
-mod golden_mouse;
-#[cfg(test)]
-mod golden_picker;
-#[cfg(test)]
 mod golden_placement;
-#[cfg(test)]
-mod golden_press;
 #[cfg(test)]
 mod golden_quads;
 #[cfg(test)]
@@ -124,35 +94,19 @@ mod golden_rings;
 #[cfg(test)]
 mod golden_rounits;
 #[cfg(test)]
-mod golden_scene;
-#[cfg(test)]
-mod golden_select;
-#[cfg(test)]
 mod golden_sky;
 #[cfg(test)]
-mod golden_view;
-#[cfg(test)]
 mod golden_volcano;
-#[cfg(test)]
-mod golden_walk;
-pub mod input_views;
 pub mod lighting;
 pub mod manager_obj;
 pub mod mesh;
-pub mod minimap;
 pub mod models;
-pub mod mouse;
-pub mod pick;
-pub mod pick_walk;
 pub mod quake;
 pub mod raster;
 pub mod raster_direct;
-pub mod render_lists;
 pub mod ro_media;
 pub mod ro_terrain;
 pub mod ro_units;
-pub mod scene;
-pub mod select;
 pub mod shadows;
 pub mod sim_effects;
 #[cfg(test)]
@@ -160,7 +114,4 @@ mod sim_effects_tests;
 pub mod tags;
 pub mod terrain;
 pub mod units;
-pub mod units_lists;
-pub mod view;
 pub mod volcano;
-pub mod walk;

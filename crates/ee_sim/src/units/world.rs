@@ -956,7 +956,7 @@ mod gathering_tests {
     fn only_the_first_work_timer_stops_motion_and_resets_path_attempts() {
         use crate::units::step::UnitStep;
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0);
+        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, false, 0);
         world.goals_mut().get_mut(goal).unwrap().path_attempts = 4;
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -1127,7 +1127,8 @@ mod gathering_tests {
             gather, goal_obj,
             rust_goal::{Held, TEST_GOAL_OWNER},
         };
-        let goal = TEST_GOAL_OWNER.update(|sim_world| goal_obj::goal_new(gather::GOAL_GATHER, false, sim_world));
+        let goal = TEST_GOAL_OWNER
+            .update(|sim_world| goal_obj::goal_new(crate::unit_ids::EEUnitGoalKind::kGoalGather, false, sim_world));
         assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (0, None));
         TEST_GOAL_OWNER.update(|world| gather::Edit::Resource(Held::Object(R)).apply_in(world.goals_mut(), goal));
         assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (2, None));

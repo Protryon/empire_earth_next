@@ -1,6 +1,6 @@
-//! TEST ONLY: every constant of this crate that copies one of the original's (an action, goal, category,
+//! TEST ONLY: every constant of this crate that copies one of the original's (an action, category,
 //! family or tech) is checked against the enum it copies by name. A constant written from
-//! memory was wrong once (the heal goal's kind 13 for `kGoalHealUnit` 15): this test reads every `const` of `src/*.rs`, maps its
+//! memory was wrong once (the heal goal's kind 13 for 15; the goal kinds are an enum now): this test reads every `const` of `src/*.rs`, maps its
 //! name to the header's (`ACTION_GET_NEXT_MOVE_WAYPOINT` -> `kActionGetNextMoveWaypoint`),
 //! evaluates both sides and fails on a value that differs or a name the headers do not define.
 
@@ -17,13 +17,6 @@ mod tests {
         ("CATEGORY_", "kUnitCategory"),
         ("ACTION_", "kAction"),
         ("FAMILY_", "kUnitFamily"),
-        ("GOAL_", "kGoal"),
-    ];
-
-    /// copies with no header constant, and why
-    const NO_HEADER: &[&str] = &[
-        // no goal: the hosts' -1 for a NULL goal_state
-        "GOAL_NONE",
     ];
 
     fn camel(rest: &str) -> String {
@@ -233,9 +226,6 @@ mod tests {
         let mut checked = 0;
         let mut errors = Vec::new();
         for (file, name, expr) in rust_constants() {
-            if NO_HEADER.contains(&name.as_str()) {
-                continue;
-            }
             let Some(cpp) = header_name(&name) else { continue };
             let Some(rust) = rust_value(&defs, &cpp, &expr) else {
                 errors.push(format!("{file}: {name} = {expr}: not an integer expression"));
@@ -266,7 +256,6 @@ mod tests {
         assert_eq!(rust_value(&defs, "kGoalHealUnit", typed), Some(15));
         assert_eq!(rust_value(&defs, "kGoalAttackUnit", typed), None);
         assert_eq!(header_value(&defs, "kGoalHealUnit", 0), vec![15]);
-        assert_eq!(header_name("GOAL_HEAL_UNIT").as_deref(), Some("kGoalHealUnit"));
         assert_eq!(header_name("EE_ACTION_MOVE_TO_STORAGE").as_deref(), Some("kActionMoveToStorage"));
         assert_eq!(eval("4 | 8", &|_| None), Some(12));
         assert_eq!(eval("0xffff_ffff", &|_| None), Some(0xffff_ffff));

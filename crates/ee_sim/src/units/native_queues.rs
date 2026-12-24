@@ -3,17 +3,14 @@
 //! destructor, retain a target, refresh the active links or start an action.
 
 use super::{NativeComplex, NativeOrder};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
-    combat::goal_dispatch::GOAL_ATTACK_UNIT,
     ids::{SavedUnitId, UnitId},
     units::{
-        build::GOAL_BUILD_REPAIR,
         dop_records::RecordUpdate,
         dop_repair::Repaired,
-        gather::GOAL_GATHER,
         goals::{self, EeUnitsGoalQueue},
-        location::GOAL_LOCATION,
-        rust_goal::{GoalUpdate, Held, GOAL_EXPLORE},
+        rust_goal::{GoalUpdate, Held},
     },
     world::GoalKind,
     World,
@@ -39,13 +36,13 @@ impl NativeOrder {
         }
     }
 
-    fn saved_body(&self) -> (u8, GoalKind) {
+    fn saved_body(&self) -> (EEUnitGoalKind, GoalKind) {
         match self {
-            Self::Location(g) => (GOAL_LOCATION, GoalKind::Location(*g)),
-            Self::Explore(g) => (GOAL_EXPLORE, GoalKind::Explore(g.clone())),
-            Self::Attack(g) => (GOAL_ATTACK_UNIT, GoalKind::AttackUnit(*g)),
-            Self::Build(g) => (GOAL_BUILD_REPAIR, GoalKind::Build(*g)),
-            Self::Gather(g) => (GOAL_GATHER, GoalKind::Gather(*g)),
+            Self::Location(g) => (EEUnitGoalKind::kGoalLocation, GoalKind::Location(*g)),
+            Self::Explore(g) => (EEUnitGoalKind::kGoalExplore, GoalKind::Explore(g.clone())),
+            Self::Attack(g) => (EEUnitGoalKind::kGoalAttackUnit, GoalKind::AttackUnit(*g)),
+            Self::Build(g) => (EEUnitGoalKind::kGoalBuildRepair, GoalKind::Build(*g)),
+            Self::Gather(g) => (EEUnitGoalKind::kGoalGather, GoalKind::Gather(*g)),
         }
     }
 }
@@ -130,13 +127,14 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
     let goal = goal.ok_or("missing native order")?;
     let record = world.goals().get(goal).ok_or("missing native order")?;
     match (record.kind, &record.state) {
-        (GOAL_LOCATION, GoalKind::Location(_)) | (GOAL_EXPLORE, GoalKind::Explore(_)) => {}
-        (GOAL_BUILD_REPAIR, GoalKind::Build(order)) => {
+        (EEUnitGoalKind::kGoalLocation, GoalKind::Location(_))
+        | (EEUnitGoalKind::kGoalExplore, GoalKind::Explore(_)) => {}
+        (EEUnitGoalKind::kGoalBuildRepair, GoalKind::Build(order)) => {
             if !matches!(order.target, Held::Saved(_)) || crate::units::build::restore(world, goal, version) != 0 {
                 return Err("unresolved native construction site");
             }
         }
-        (GOAL_ATTACK_UNIT, GoalKind::AttackUnit(order)) => {
+        (EEUnitGoalKind::kGoalAttackUnit, GoalKind::AttackUnit(order)) => {
             let mut attack = *order;
             let target = attack.saved.map(|saved| saved.target).filter(|&id| id != u32::MAX);
             let target = target.ok_or("missing native attack target")?;
@@ -149,7 +147,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
                 return Err("unresolved native attack target");
             }
         }
-        (GOAL_GATHER, GoalKind::Gather(order)) => {
+        (EEUnitGoalKind::kGoalGather, GoalKind::Gather(order)) => {
             let (Held::Saved(resource), Held::Saved(storage)) = (order.resource, order.storage) else {
                 return Err("invalid native gather links");
             };

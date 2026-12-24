@@ -35,7 +35,7 @@ pub(crate) fn hud_target(
         return None;
     }
     let local = Ge2DPoint { x: event.u.clamp(0.0, 1.0) * w, y: event.v.clamp(0.0, 1.0) * h };
-    let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
+    let scale = ee_render::view::minimap::map_scale(width, height, w, h);
     let order = event.button == ee_iced::MinimapButton::Right;
     if !order && c.mm_pointer() == PointerShape::Flare {
         if event.drag {
@@ -50,9 +50,9 @@ pub(crate) fn hud_target(
     }
     let origin = Ge2DPoint { x: border, y: border };
     let point = if order {
-        ee_render::gfx::minimap::press_point_scaled(local, origin, scale, bounds)
+        ee_render::view::minimap::press_point_scaled(local, origin, scale, bounds)
     } else {
-        ee_render::gfx::minimap::center_point_scaled(local, origin, scale, bounds)
+        ee_render::view::minimap::center_point_scaled(local, origin, scale, bounds)
     };
     Some(HudTarget::Queued(if order {
         let modifiers = u32::from(event.shift) | (u32::from(event.ctrl) << 1) | (u32::from(event.alt) << 2);
@@ -76,8 +76,8 @@ pub(crate) mod ffi {
             return;
         }
         let map = crate::ui_runtime::uit_direct::map_dimensions(sim_world);
-        let extent = ee_render::gfx::minimap::MapExtent { height: map.height, width: map.width, size: map.size };
-        let transforms = ee_render::gfx::minimap::transforms(extent);
+        let extent = ee_render::view::minimap::MapExtent { height: map.height, width: map.width, size: map.size };
+        let transforms = ee_render::view::minimap::transforms(extent);
         let [left, top, right, bottom] = super::update_bounds(map, &transforms.map_to_pixel);
         let bounds = ee_base::math::types::GeRectangle { left, top, right, bottom };
         minimap.set_layout(crate::rts::minimap::Layout { pixel_to_map: transforms.pixel_to_map, bounds });

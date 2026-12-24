@@ -773,7 +773,7 @@ impl Query {
                 // A stale state still requires going idle. Only a live cast
                 // of this technology continues off map.
                 !world.goals().get(id).is_some_and(|g| {
-                    g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8
+                    g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity
                         && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == known::tech::TELEPORT)
                 })
             })),

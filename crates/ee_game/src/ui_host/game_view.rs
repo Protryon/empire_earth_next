@@ -4,8 +4,8 @@
 //! A read asks only the objects it needs, and a missing object answers with zero or an empty text: the session's
 //! reads without a session, a player's without the player.
 
-use ee_audio::sound::conductorobj::{self, ConductorId};
-use ee_audio::sound::managerobj::{self, InstanceId, SoundManagerId};
+use ee_audio::sound::conductorobj::ConductorId;
+use ee_audio::sound::managerobj::{InstanceId, SoundManagerId};
 use ee_base::ustring::until_nul;
 use ee_sim::ids::{LobbySeat, PlayerId};
 use ee_sim::World;
@@ -227,7 +227,7 @@ pub(crate) fn intro_flags<C: Cpp + ?Sized>(c: &mut C) -> IntroFlags {
     })
 }
 
-// ---- the sound (nothing is done without its object; a destroyed one answers with the engine's error code)
+// ---- the sound (nothing is done without its object; a destroyed one refuses, which nobody asks)
 
 fn conductor<C: Cpp + ?Sized>(c: &mut C) -> Option<ConductorId> {
     if !c.gv_has_conductor() {
@@ -239,10 +239,11 @@ fn sound_manager<C: Cpp + ?Sized>(c: &mut C) -> Option<SoundManagerId> {
     c.sound_manager()
 }
 
-/// The music's volume set: the engine's code.
-pub(crate) fn set_conductor_volume<C: Cpp + ?Sized>(c: &mut C, volume: f32) -> i32 {
+pub(crate) fn set_conductor_volume<C: Cpp + ?Sized>(c: &mut C, volume: f32) {
     value("set_conductor_volume", volume.to_bits(), || {
-        conductor(c).map_or(0, |conductor| conductorobj::result_code(conductor.set_volume(volume)))
+        if let Some(conductor) = conductor(c) {
+            let _ = conductor.set_volume(volume);
+        }
     })
 }
 pub(crate) fn conductor_volume<C: Cpp + ?Sized>(c: &mut C) -> f32 {
@@ -262,10 +263,12 @@ pub(crate) fn set_conductor_enabled<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
 pub(crate) fn conductor_enabled<C: Cpp + ?Sized>(c: &mut C) -> bool {
     value("conductor_state", 0, || conductor(c).is_some_and(|conductor| conductor.fields().unwrap_or_default().running))
 }
-/// The sounds' volume set: the engine's code.
-pub(crate) fn set_master_volume<C: Cpp + ?Sized>(c: &mut C, volume: f32) -> i32 {
+/// The sounds' volume.
+pub(crate) fn set_master_volume<C: Cpp + ?Sized>(c: &mut C, volume: f32) {
     value("set_master_volume", volume.to_bits(), || {
-        sound_manager(c).map_or(0, |manager| managerobj::result_code(manager.set_master_volume(volume)))
+        if let Some(manager) = sound_manager(c) {
+            let _ = manager.set_master_volume(volume);
+        }
     })
 }
 pub(crate) fn master_volume<C: Cpp + ?Sized>(c: &mut C) -> f32 {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::UnitHandle;
 use ee_data::known;
+use crate::unit_ids::EEUnitGoalKind;
 
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
@@ -424,11 +425,7 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
 
 #[test]
 fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
-    use crate::units::{
-        build::{Build, GOAL_BUILD_REPAIR},
-        goals::EeUnitsGoalQueue,
-        rust_goal::Held,
-    };
+    use crate::units::{build::Build, goals::EeUnitsGoalQueue, rust_goal::Held};
     for deferred in [false, true] {
         let mut world = crate::World::new();
         let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -436,8 +433,8 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
         let (old, interrupted) = add();
         let (_, target) = add();
         let goals = world.goals_mut();
-        let linked = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
-        let current = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
+        let linked = goals.alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
+        let current = goals.alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
         goals.get_mut(linked).unwrap().state =
             crate::world::GoalKind::Build(Build { target: Held::Object(interrupted), ..Build::empty() });
         let record = world.units_mut().get_mut(worker).unwrap();

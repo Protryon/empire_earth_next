@@ -5,15 +5,12 @@
 //! gathering), the creation sound and effect.
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 use ee_data::known;
 
 const FAMILY_HELICOPTER: i64 = 0x10;
-const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
-const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
-const GOAL_BUILD_REPAIR: u8 = crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8;
-const GOAL_LOAD_GARRISON: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8;
 /// `k447AFC` (the location's rings per outer sphere)
 const RINGS_PER_SPHERE: f32 = 10.0;
 
@@ -150,7 +147,7 @@ impl Orientation {
         let Some(first) = first else { return Self::None };
         let airport =
             world.unit_classes().by_handle(class).is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
-        if !airport || super::goal_obj::goal_kind_at_in(world, first) != GOAL_ATTACK_UNIT {
+        if !airport || super::goal_obj::goal_kind_at_in(world, first) != Some(EEUnitGoalKind::kGoalAttackUnit) {
             return Self::Goal { first, face: !airport };
         }
         let Some(crate::world::GoalKind::AttackUnit(attack)) = world.goals().kind_state(first) else {
@@ -266,11 +263,11 @@ impl Inheritance {
     fn suitable(world: &crate::World, queued: Option<GoalId>, created: Option<UnitHandle>) -> Self {
         let Some(order) = world.goals().get(queued) else { return Self::Copy(queued) };
         match order.kind {
-            GOAL_BUILD_REPAIR => Self::Build(match &order.state {
+            EEUnitGoalKind::kGoalBuildRepair => Self::Build(match &order.state {
                 crate::world::GoalKind::Build(build) => build.target(),
                 _ => None,
             }),
-            GOAL_LOAD_GARRISON => {
+            EEUnitGoalKind::kGoalLoadGarrison => {
                 if crate::units::rec::unit_and_class_in(world, created)
                     .is_some_and(|(_, class)| class.is_some_and(|c| c.fields.can_garrison))
                 {
@@ -640,12 +637,14 @@ pub(crate) mod game {
 
     fn active_load(world: &crate::World, queued: Option<GoalId>) -> Option<goal_obj::GoalCall> {
         let source = world.goals().get(queued)?;
-        let (GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state) else {
+        let (EEUnitGoalKind::kGoalLoadGarrison, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state)
+        else {
             return None;
         };
         let active = rec::unit_in(world, manifest.container())?.complex.active_goal?;
         let order = goal_obj::GoalRecord::in_world(world, active);
-        (order.base?.kind == GOAL_LOAD_GARRISON).then(|| order.prepare(Some(active), GoalAction::LoadAddUnit).2)
+        (order.base?.kind == EEUnitGoalKind::kGoalLoadGarrison)
+            .then(|| order.prepare(Some(active), GoalAction::LoadAddUnit).2)
     }
 
     fn gather_target(
@@ -849,7 +848,7 @@ pub(crate) mod game {
                             let order = goal_obj::GoalRecord::in_world(world, copy);
                             if matches!(
                                 order.base.map(|base| base.kind),
-                                Some(crate::units::load::GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)
+                                Some(EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison)
                             ) {
                                 return Some(order.prepare(copy, GoalAction::AddCreatedUnit).2);
                             }
@@ -889,10 +888,10 @@ pub(crate) mod game {
                     };
                     let order = goal_obj::GoalRecord::in_world(world, goal);
                     match order.base.map(|g| g.kind) {
-                        Some(GOAL_LOCATION) => {
+                        Some(EEUnitGoalKind::kGoalLocation) => {
                             (seed.map(|point| (point, order.prepare(goal, GoalAction::Location).2)), None)
                         }
-                        Some(GOAL_ATTACK_UNIT) => {
+                        Some(EEUnitGoalKind::kGoalAttackUnit) => {
                             let gather = gather_target(world, created, order).map(|resource| {
                                 goal_obj::GoalSeed::Gather { resource, storage: None }
                                     .insert_in(world, true)

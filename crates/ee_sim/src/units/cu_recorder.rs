@@ -3,6 +3,7 @@ use super::{CuHost, UnitActions, UnitProperties, UnitServices};
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
@@ -522,8 +523,15 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_player(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<PlayerHandle> {
         PlayerHandle::from_u64(self.record(Trace::UnitPlayer, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64)
     }
-    fn goal_kind_of(&mut self, unit: Option<UnitHandle>, goal: Option<GoalId>, sim_world: &mut crate::World) -> u8 {
-        self.record(Trace::GoalKindOf, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world) as u8
+    fn goal_kind_of(
+        &mut self,
+        unit: Option<UnitHandle>,
+        goal: Option<GoalId>,
+        sim_world: &mut crate::World,
+    ) -> Option<EEUnitGoalKind> {
+        EEUnitGoalKind::from_id(
+            self.record(Trace::GoalKindOf, unit, GoalId::tag(goal), 0, 0, &mut [0.0; 4], sim_world) as u32
+        )
     }
     fn in_reach(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
         self.record(Trace::InReach, unit, UnitHandle::opt_u64(target), 0, 0, &mut [0.0; 4], sim_world) != 0

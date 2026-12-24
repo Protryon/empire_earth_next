@@ -452,7 +452,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
         u.unit.unit_class = Some(class);
         world.units_mut().insert(u, false)
     });
-    let goal = world.goals_mut().alloc(2, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));
@@ -707,7 +707,7 @@ fn plain_reads_come_from_the_unit_store() {
         target_search_timer: 250,
         wall: true,
         melee: true,
-        goal_kind: -1,
+        goal_kind: None,
         reload_timer: 40,
         domains: Domains::LAND | Domains::SEA,
         container: 1,
@@ -728,7 +728,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(store::unit_of_in(&world, Some(UnitHandle::fixture(61))).unwrap().target_search_timer, 250);
         assert_eq!(h.unit_id(Some(UnitHandle::fixture(61))), 900_061);
         assert!(h.is_wall(Some(UnitHandle::fixture(61))) && h.is_melee(Some(UnitHandle::fixture(61))));
-        assert_eq!(h.goal_kind(Some(UnitHandle::fixture(61))), u32::MAX);
+        assert_eq!(h.goal_kind(Some(UnitHandle::fixture(61))), None);
         assert_eq!(h.reload_timer(Some(UnitHandle::fixture(61))) as u32, 40);
         assert_eq!(h.domains(Some(UnitHandle::fixture(61))), 6);
         assert_eq!(u32::from(h.has_container(Some(UnitHandle::fixture(61)))), 1);
@@ -882,7 +882,7 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
         u.physical_model.scale = 0.5;
         world.units_mut().insert(u, false)
     });
-    let goal = world.goals_mut().alloc(2, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(part), ..Default::default() }));

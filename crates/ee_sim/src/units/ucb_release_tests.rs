@@ -492,7 +492,7 @@ fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
     use crate::units::goals::grow_unit_goal_queues;
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(K::kGoalExplore as u8, false, 0);
+    let goal = world.goals_mut().alloc(K::kGoalExplore, false, 0);
     let mut damaged = Box::new(Unit::new(true));
     damaged.unit.hit_points = 1;
     let (damaged, _) = world.units_mut().insert(damaged, true);
@@ -522,7 +522,7 @@ fn release_rechecks_goals_after_the_passenger_has_been_unloaded() {
     let mut plane = Box::new(Unit::new(true));
     plane.rts.unit_id = 52;
     plane.unit.hit_points = 0;
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8, false, 0);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore, false, 0);
     plane.complex.goal_state = Some(goal);
     world.units_mut().name(&mut plane);
     crate::units::goals::grow_unit_goal_queues(&mut plane, 2);
@@ -625,12 +625,12 @@ fn rally_tile_follows_target_health_and_retains_the_issued_goal_id() {
     unit.unit.hit_points = 1;
     unit.physical_model.location.m[0][3] = 4.;
     let (id, target) = world.units_mut().insert(unit, false);
-    let kind = EEUnitGoalKind::kGoalAttackUnit as u8;
+    let kind = EEUnitGoalKind::kGoalAttackUnit;
     let goal = world.goals_mut().alloc(kind, false, 0);
     let attack = crate::combat::goal_attack::EeCombatAttackGoal { target: Some(target), ..Default::default() };
     world.goals_mut().set_kind_state(goal, crate::world::GoalKind::AttackUnit(attack));
     world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
-    assert_eq!(crate::units::uc_rest::flight_origin(&world, Some(target)), ([4., 0., 0.], Some(goal), kind));
+    assert_eq!(crate::units::uc_rest::flight_origin(&world, Some(target)), ([4., 0., 0.], Some(goal), Some(kind)));
     assert_eq!(attack_destination(&world, Some(goal), true), None);
     assert_eq!(attack_destination(&world, Some(goal), false), Some([9, 3]));
     world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;

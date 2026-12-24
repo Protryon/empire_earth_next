@@ -9,8 +9,8 @@
 //! lines from `models.rs` and the unit's colours and compares the digests.
 
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::golden_mouse::{digest, Log};
 use crate::gfx::models::{area_effect_ring, selection_model};
+use crate::view::golden_mouse::{digest, Log};
 use ee_base::math::types::Ge3DPoint;
 
 const GOLDEN: &str = include_str!("golden_media.txt");

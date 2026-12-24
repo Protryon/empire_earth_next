@@ -23,7 +23,7 @@ fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
         world.units_mut().insert(site, false).0
     });
     world.units_mut().get_mut(dead).unwrap().rts.is_valid = false;
-    let active = world.goals_mut().alloc(1, false, 0);
+    let active = world.goals_mut().alloc(ee_sim::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
     world.goals_mut().set_kind_state(
         active,
         ee_sim::world::GoalKind::Location(EeUnitsLocationGoal { location: [3., 4., 0.], ..Default::default() }),

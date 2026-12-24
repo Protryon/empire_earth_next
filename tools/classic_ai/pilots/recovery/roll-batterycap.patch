@@ -1,0 +1,30 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1282,8 +1282,26 @@
+                 local got
+                 got, numLand = counter_slots(memory, byKind, weights, list, numLand, ai.random(2, 6),
+                     (b.siege_weapon_percentage_k * numLand + 999) // 1000)
++                -- A counter can draw the same free Catapult for every
++                -- pick. Keep room for the escort in that case.
++                local guns, limit = 0, #got
++                if view.era >= ERA.bronze and kind == 0 and U.hire_for_jobs(memory) then
++                    limit = math.min(3, (numLand+#got+11)//12)
++                    for _, u in ipairs(held) do
++                        if TAC.SIEGE[u.type] then limit = math.max(0, limit-1) end
++                    end
++                end
+                 for _, name in ipairs(got) do
+-                    slots[#slots + 1] = name
++                    if TAC.SIEGE[name] then guns = guns + 1 end
++                    if guns > limit and TAC.SIEGE[name] then
++                        numLand = numLand + 1
++                    else
++                        slots[#slots + 1] = name
++                    end
++                end
++                if guns > limit then
++                    print(string.format("classic_lua fort.mix why=limit first=%s ready=0 picks=%d guns=%d limit=%d",
++                        got[1], #got, limit, limit))
+                 end
+             end
+         end

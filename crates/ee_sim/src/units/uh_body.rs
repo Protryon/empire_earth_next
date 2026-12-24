@@ -11,11 +11,11 @@
 use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::LoadTraits;
 use ee_data::known;
 
 const NONE: u32 = u32::MAX;
-const GOAL_LOAD_GARRISON: u8 = 12;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
@@ -39,9 +39,9 @@ impl super::player::PlayerQuery for ResearchOptions {
     type Output = Option<ResearchProperties>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         player?;
-        let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0.raw()), world, player)?;
+        let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
         let mut properties = ResearchProperties::from_node(world, node);
-        properties.epoch = world.tech().is_epoch_id(self.0.raw());
+        properties.epoch = world.tech().is_epoch_id(self.0);
         Some(properties)
     }
 }
@@ -128,7 +128,7 @@ pub trait UhHost: PlacementServices + UnitOrders {
     fn pg_dereference(&mut self, group: PatrolGroupId, sim_world: &mut crate::World);
     fn new_load(
         &mut self,
-        kind: u8,
+        kind: EEUnitGoalKind,
         carrier: u32,
         passengers: &[u32],
         arg: bool,
@@ -317,9 +317,10 @@ impl Target<'_> {
     }
 
     /// Garrison orders use the queued state. Transports use the active goal.
-    pub(super) fn load_goal(&self, kind: u8) -> Option<GoalId> {
+    pub(super) fn load_goal(&self, kind: EEUnitGoalKind) -> Option<GoalId> {
         let unit = self.unit()?;
-        let goal = if kind == GOAL_LOAD_GARRISON { unit.complex.goal_state } else { unit.complex.active_goal };
+        let goal =
+            if kind == EEUnitGoalKind::kGoalLoadGarrison { unit.complex.goal_state } else { unit.complex.active_goal };
         goal.filter(|&id| self.world.goals().get(id).is_some_and(|goal| goal.kind == kind))
     }
 }
@@ -506,7 +507,7 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(
     garrison: u32,
     sim_world: &mut crate::World,
 ) -> Option<GoalId> {
-    let load = h.new_load(GOAL_LOAD_GARRISON, garrison, &[], true, sim_world);
+    let load = h.new_load(EEUnitGoalKind::kGoalLoadGarrison, garrison, &[], true, sim_world);
     if !h.load_valid(load, sim_world) {
         h.delete_goal(load, sim_world);
         return None;
@@ -572,7 +573,7 @@ pub(crate) mod game {
             sim_world: &crate::World,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
             use crate::units::player::PlayerQuery;
-            crate::units::tech_cases::TechnologyCalamity(technology.raw()).read(sim_world, Some(player?))?.1
+            crate::units::tech_cases::TechnologyCalamity(technology).read(sim_world, Some(player?))?.1
         }
 
         fn create_on_ground(
@@ -608,7 +609,7 @@ pub(crate) mod game {
         }
         fn new_load(
             &mut self,
-            kind: u8,
+            kind: EEUnitGoalKind,
             carrier: u32,
             passengers: &[u32],
             arg: bool,

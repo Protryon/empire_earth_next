@@ -8,6 +8,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -46,7 +47,7 @@ impl ag::AgRecords for crate::World {
             self.groups().get(g).map(|group| (group.fields, group.goal, group.units.len() as u32)).unwrap_or_default();
         EeUnitsAgGroup {
             goal,
-            goal_kind: if goal.is_none() { -1 } else { i32::from(crate::units::goal_obj::goal_kind_at_in(self, goal)) },
+            goal_kind: self.goals().kind(goal),
             action: f.action,
             count,
             speed: f.speed,
@@ -130,7 +131,7 @@ impl ag::AgRecords for crate::World {
     }
     fn gather_targets(&self, goal: Option<GoalId>) -> Option<(Option<UnitHandle>, Option<UnitHandle>)> {
         let record = self.goals().get(goal?)?;
-        if i32::from(record.kind) != ag::GOAL_GATHER {
+        if record.kind != EEUnitGoalKind::kGoalGather {
             return None;
         }
         Some(match &record.state {

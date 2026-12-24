@@ -1,0 +1,34 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -961,11 +961,11 @@
+
+ -- Keep the infantry back even after a move finishes. They can
+ -- reacquire the tower automatically before the next strategy step.
+-local function screen(line, recs, target)
++local function screen(line, recs, target, fresh)
+     local pull = {}
+     for _, u in ipairs(recs) do
+         if not G.committed[u.id] and not weapon[u.type]
+-                and (u.action == "attack" or not near(u.x, u.y, line.hx, line.hy, 4)
++                and (fresh or u.action == "attack" or not near(u.x, u.y, line.hx, line.hy, 4)
+                     or (target.armed and near(u.x, u.y, target.x, target.y, (target.range or 0)//100+1)))
+                 and not (u.action == "move" and u.tx and near(u.tx, u.ty, line.hx, line.hy, 2)) then
+             pull[#pull+1] = u.id
+@@ -1156,7 +1156,8 @@
+             or escorts*3 < #recs) then return end
+     local t = tower or wall
+     if not t or not ai.can_hurt(guns[1].type, t.type) then return end
+-    if not line or line.id ~= t.id then
++    local fresh = not line or line.id ~= t.id
++    if fresh then
+         line = {id=t.id, x=t.x, y=t.y, task=g.task, gx=g.x, gy=g.y,
+                 wall=not tower, hp=t.hp, last=now, gun=guns[1].id}
+         g.line, g.aims = line, {}
+@@ -1177,6 +1178,6 @@
+     line.hx, line.hy = sx+round((sx-t.x)*back/dist), sy+round((sy-t.y)*back/dist)
+     line.firing, line.gun = now, guns[1].id
+     if guard then intercept(recs, guard, sx, sy) end
+-    screen(line, recs, t)
++    screen(line, recs, t, fresh)
+     return "hold"
+ end

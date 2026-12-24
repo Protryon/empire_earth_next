@@ -29,19 +29,9 @@ pub enum MixerRefusal {
     BadParameter,
     /// The sample is on another channel.
     SampleOnOtherChannel,
-}
-
-impl MixerRefusal {
-    /// The plug-in's code of the original (`SPIM*`), which a few callers pass on.
-    pub const fn code(self) -> i32 {
-        match self {
-            MixerRefusal::ChannelBusy => 2,
-            MixerRefusal::NoSample => 3,
-            MixerRefusal::ChannelPlaying => 5,
-            MixerRefusal::BadParameter => 10,
-            MixerRefusal::SampleOnOtherChannel => 13,
-        }
-    }
+    /// An answer of the recorded mixer, by its number.
+    #[cfg(test)]
+    Recorded(i32),
 }
 
 /// What a channel does.

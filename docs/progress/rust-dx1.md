@@ -298,7 +298,7 @@ that runs the tick, "UI" the UI thread, "loaders" the threads that load a sessio
 | `GameCamera`'s viewport and projection, `RwLock` with a number each; `zoom`, `AtomicU32` | graphics | sim, UI | The sim refreshes its copy only when the number has changed |
 | `GameWindow` and its size (`window.rs`), `Mutex` and `AtomicU64` | the main thread, UI | graphics, UI | winit's events and the frames are on two threads |
 | `DisplaySettings` (`renderer/settings.rs`), atomics and one `Mutex` for the screen mode | UI | graphics | Settings changed while frames are drawn |
-| `MouseSignals` (`gfx/input_views.rs`), atomics and one `Mutex` for the motion | the main thread, input | graphics, input | The pointer moves while a frame is drawn |
+| `MouseSignals` (`view/cursor.rs`), atomics and one `Mutex` for the motion | the main thread, input | graphics, input | The pointer moves while a frame is drawn |
 | `done` flags (`renderer/present.rs`, `renderer/display.rs`) | wgpu's callbacks | graphics | wgpu calls back on a thread of its choice |
 | `LEVEL`, `PACK`, `SEEN` (`renderer/texture_pack_log.rs`), statics | the texture loader, the interface's theme | the same | The texture pack's report, off by default. The theme and the fallback pictures report without an owner to ask; passing one to them only for a diagnostic is not worth it |
 
@@ -398,6 +398,8 @@ what is drawn already and writes the depth, so what comes later behind it stays 
   when it is researched, a few at their first drawing, and a second match may reuse freed ids. So the same scene can
   show the building or the ground behind such a texel. It is the original's rule, and only the picture is concerned.
 - The remedy, for the new renderer: draw the half-transparent parts after the opaque ones, by depth.
+- Models that are seen through as a whole (a cheat, a cloaked unit) are drawn after the others, from far to near, since
+  "Blend what is seen through from far to near". That doesn't help a half-transparent texel of a solid model.
 
 ## Next: the old style inside `gfx/`
 
@@ -421,16 +423,23 @@ pictures, and each commit says what a mod could do or no longer do after it.
      drawn before them had left, and which that was is not known. They now say it: the material's colour, as the
      other effects of their pass.
    - What is drawn after a volcano in its pass keeps the pass's depth range. The volcano left its own there.
-6. The units, objects and shadows (`ro_units`, `units_lists`, `units`, `models`, `shadows`): each becomes a value with its
-   whole state. First the units, then bars, rings, ghosts and labels, then, as a commit of its own because it changes
-   pictures, the half-transparent parts after the opaque ones.
-7. The sky, clouds and stars (`ro_terrain`, `terrain`) the same way, into the sky pass.
-8. The replay, the shared `SceneState` and the raster files go: nothing sets a state from now on any more.
-9. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
-10. The fill writes the units' values directly. Done before it: the recorder of the fill (`EE_RENDER_CAPTURE`, RFIL,
-    `tools/rfil.py`) is gone. It compared the fill with the C++ one, which no longer exists, and nothing called it. The
-    lists it read are `gfx/render_lists.rs`.
-11. What reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`.
+6. Done. A draw of a unit, an object, a ghost, a ring or a shadow is one value, `PosedModel`: the model with its whole
+   pose and states (`renderer/posed_models.rs`). The bars are rectangles with their own colours. Two faults ended with
+   it: a foundation, a ghost or a remembered building showed the turret's turn or the gate's slide of the last building
+   of its model, and the scene lost its fog from the outline of a building being placed until the end of the frame.
+7. The sky, clouds and stars were the renderer's already.
+8. Done. Each pass of the 3D scene starts from its own states (`renderer/scene_pass.rs`). The shared `SceneState`, the
+   model operations of the draw list and what gave a model back after a draw are gone.
+9. Done. An effect is what all have (`EffectBase`) and its kind's own state (`EffectState`, one variant for each family
+   of kinds). The save format is the same.
+10. Done. The fill makes a value for each unit and object of the frame (`RenderUnit`, `RenderObject`, `RenderGhost` in
+    `frame/render_lists.rs`) and the drawing takes it as it is, without the World or the table of graphics. The pools,
+    whose entries kept what an earlier frame had left, are gone: a remembered building stood in the scaffolding of
+    another player. The recorder of the fill (`EE_RENDER_CAPTURE`, RFIL, `tools/rfil.py`) went before: it compared the
+    fill with the C++ one, which no longer exists.
+11. Done. What reckons without drawing is out of `gfx/`: the camera's math, sight, picking, the selection box, the pointer
+    and the mini map in `view/`; the scene's clocks and environment, the walk over the tiles and the fill of the units
+    in `frame/`. Files moved, nothing else.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
@@ -487,3 +496,19 @@ along with one in sight. The copy now takes the unit's angles when it is made (`
 carry them from version 0.303 on. In an older save it stands in the rest position until the building is seen again. The
 angles are the simulation's own, the same on every machine. The checksums compare which units a tile remembers, not how
 they look.
+
+### The mods' textures, the fill, the values and the order
+
+The second and third group, against the first, paced, on the same base:
+
+- `effects`: 42 of 42 pictures are the same. `core`: 26 of 27; `stone-volcano-later` differs by 1 level in 351 pixels,
+  where runs of one program differ too (above). `buildings` 6 of 6, `remembered` 4 of 4.
+- `remembered` with a mod that changes a player's textures: three pictures differ on purpose. A remembered building keeps
+  the mod's texture now.
+- `seen-through`: only `seen-through-mid` differs (9694 pixels, at most 50 levels), on purpose: what is far is blended
+  first. The owner has seen the pair of pictures and said yes.
+- The scaffolding of a remembered building shows in no picture; it rests on its unit test.
+
+The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
+without ground under every rally flag"). Both sides had the fault, and a comparison shows only what changed. So a new
+session needs a look at its pictures, not only a comparison: `effects-turning` shows the flags and the swirl now.

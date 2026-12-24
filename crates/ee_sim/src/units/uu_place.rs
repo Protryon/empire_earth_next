@@ -8,6 +8,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uu::{
     can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
     StandingCheck, UuClassView, UuView,
@@ -20,7 +21,6 @@ use ee_data::known;
 
 const CONTINENT_WATER: u8 = 2;
 const CONTINENT_SPACE: u8 = 4;
-const GOAL_ATTACK_UNIT: i32 = 2;
 const FAMILY_FISH: u32 = 0x12;
 const TWO_PI: f32 = 6.283_185_5;
 const HALF_PI: f32 = 1.570_796_4;
@@ -202,7 +202,7 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: Option<UnitHandle>, 
             if i <= 4 || skipped > 3 || !super::waypoints::straight_through(path, i as usize) {
                 break 'test true;
             }
-            if h.goal(unit) == GOAL_ATTACK_UNIT && count as f32 - h.range(unit) > i as f32 {
+            if h.goal(unit) == Some(Some(EEUnitGoalKind::kGoalAttackUnit)) && count as f32 - h.range(unit) > i as f32 {
                 break 'test true;
             }
             let y = floor(path[i as usize][1]);

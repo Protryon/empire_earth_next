@@ -12,6 +12,7 @@
 use crate::ids::{ClassId, PlayerHandle, SavedUnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::ag::CommandMarker;
 use crate::units::group::unit_type;
 use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
@@ -20,8 +21,6 @@ use ee_data::known;
 
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
-/// `kGoalLoadGarrison` (ee/EEUnitGoal.h)
-const GOAL_LOAD_GARRISON: i32 = 12;
 
 /// the airport commands' and rally points' timed queues: 60 s
 const QUEUE_TIME_MS: i64 = 60000;
@@ -284,7 +283,7 @@ fn rally_goal(
         && target.hit_points > 0
     {
         let garrison = host.unit_complex_id(target.id, sim_world);
-        if host.unit(garrison, sim_world).is_some_and(|g| g.goal_kind == GOAL_LOAD_GARRISON) {
+        if host.unit(garrison, sim_world).is_some_and(|g| g.goal_kind == Some(EEUnitGoalKind::kGoalLoadGarrison)) {
             host.unit_goal_clone(garrison, sim_world)
         } else {
             // a new load goal the garrison takes; its clone is the rally goal (an invalid one gives none: return)
@@ -542,7 +541,7 @@ mod tests {
             category: Some(category),
             hit_points: 100,
             built: true,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         }
     }
@@ -810,7 +809,7 @@ mod tests {
         assert!(h.calls.contains(&Call::StartAction(plane, EEUnitActionID::kActionTakeoff)));
         h.groups.insert(S, vec![airport, plane]);
         // the tower already loading: its goal's clone
-        h.units.get_mut(&tower).unwrap().goal_kind = GOAL_LOAD_GARRISON;
+        h.units.get_mut(&tower).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalLoadGarrison);
         h.calls.clear();
         set_rally_goal(
             &mut h,

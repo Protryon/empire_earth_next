@@ -76,7 +76,8 @@ fn a_world_without_players_has_no_current_one() {
 #[test]
 fn the_sounds_do_nothing_without_their_objects() {
     let mut f = Fake::default();
-    assert_eq!((set_conductor_volume(&mut f, 0.5), set_master_volume(&mut f, 0.5)), (0, 0));
+    set_conductor_volume(&mut f, 0.5);
+    set_master_volume(&mut f, 0.5);
     assert_eq!((conductor_volume(&mut f), master_volume(&mut f), max_channels(&mut f)), (0., 0., 0));
     set_reverb(&mut f, true);
     set_conductor_enabled(&mut f, true);

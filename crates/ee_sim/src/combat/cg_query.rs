@@ -228,7 +228,7 @@ pub fn faces_point<F: Facing + ?Sized>(
 /// `EECombatShotTarget(unit)`: the attack goal's target (none without an attack-unit goal).
 pub(crate) fn shot_target_in(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
     let goal = world.units().get_by_handle(unit)?.complex.goal_state?;
-    if world.goals().get(goal)?.kind != EEUnitGoalKind::kGoalAttackUnit as u8 {
+    if world.goals().get(goal)?.kind != EEUnitGoalKind::kGoalAttackUnit {
         return None;
     }
     super::goal_objects::GoalRecord::in_world(world, goal).attack().target
@@ -971,7 +971,7 @@ mod tests {
             w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             handle
         });
-        let goal = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 0);
         let attack = |target| {
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() })
         };
@@ -1100,7 +1100,7 @@ mod tests {
     #[test]
     fn the_shot_target_is_an_attack_unit_goals_target() {
         let (mut world, [unit, target]) = measured_units();
-        let goal = world.goals_mut().alloc(2, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         world.units_mut().get_by_handle_mut(unit).unwrap().complex.goal_state = Some(goal);
         world.goals_mut().set_kind_state(
             goal,
@@ -1117,7 +1117,7 @@ mod tests {
         }
         assert_eq!(class_call.target(CombatGoal::AttackGround, unit), None);
         assert_eq!(shot_target_in(&world, unit), target);
-        world.goals_mut().get_mut(goal).unwrap().kind = 4;
+        world.goals_mut().get_mut(goal).unwrap().kind = EEUnitGoalKind::kGoalBuildRepair;
         assert_eq!(shot_target_in(&world, unit), None);
         world.goals_mut().remove(goal);
         assert_eq!(shot_target_in(&world, unit), None);

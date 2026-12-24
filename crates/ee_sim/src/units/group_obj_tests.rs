@@ -15,6 +15,7 @@ use crate::ids::GroupId;
 use crate::ids::{
     ClassId, GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey,
 };
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitActionID, EEUnitCategory, UnitKinds};
 use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
@@ -967,7 +968,7 @@ fn clusters_split_by_continent_air_and_distance() {
 
 #[test]
 fn path_requests_borrow_location_goals_but_resample_tiles_after_dispatch() {
-    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::units::location::EeUnitsLocationGoal;
     let mut w = World { immediate: true, ..Default::default() };
     let unit = w.unit(UnitHandle::fixture(0x10), 1, 7, 0);
     let group = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, Some(PLAYER), 0, sim_world));
@@ -975,7 +976,7 @@ fn path_requests_borrow_location_goals_but_resample_tiles_after_dispatch() {
     w.move_on_goal = Some((group, unit));
     let goal = w.update_world(|world| {
         let goals = world.goals_mut();
-        let id = goals.alloc(GOAL_LOCATION, false, 0);
+        let id = goals.alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         goals.get_mut(id).unwrap().state =
             crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [12.75, 16.5, 1.], ..Default::default() });
         id

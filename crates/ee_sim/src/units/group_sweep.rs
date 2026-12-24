@@ -588,16 +588,9 @@ fn run_body(
             sim_world,
         ),
         SWEEP_UNLOAD_TRANSPORT => group::unload_transport(host, player, selection, x as i64, y as i64, sim_world),
-        SWEEP_BUILD_UNIT => commands::build_unit(
-            host,
-            player,
-            selection,
-            c.technology,
-            x as i64,
-            y as i64,
-            c.queued,
-            sim_world,
-        ),
+        SWEEP_BUILD_UNIT => {
+            commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
+        }
         SWEEP_SMART_FARMERS => {
             commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
@@ -876,13 +869,7 @@ impl GroupSweep {
             let player = Some(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
-                host.research(
-                    player,
-                    SavedUnitId::new(c.target as u32),
-                    c.technology,
-                    c.queued,
-                    sim_world,
-                );
+                host.research(player, SavedUnitId::new(c.target as u32), c.technology, c.queued, sim_world);
             } else {
                 run_body(c, player, &mut host, sim_world);
             }

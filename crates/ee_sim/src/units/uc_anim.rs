@@ -7,6 +7,7 @@
 
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::rec::UnitRef;
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
@@ -16,10 +17,6 @@ use ee_base::math::types::GeTransformation;
 use ee_base::math::um::um_arctan2;
 use ee_data::known;
 
-const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
-const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;
-const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
-const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 /// the horse breath's tag point kind and the ripples'
 #[cfg(not(test))]
 pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;
@@ -438,7 +435,7 @@ impl TurretAim {
             return Self::Rest;
         };
         match goal.kind {
-            GOAL_ATTACK_UNIT => {
+            EEUnitGoalKind::kGoalAttackUnit => {
                 let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
                     return Self::Point([0.; 2]);
                 };
@@ -454,7 +451,9 @@ impl TurretAim {
                     )
                 }
             }
-            GOAL_ATTACK_GROUND | GOAL_CAST_CALAMITY | GOAL_HEAL_UNIT => Self::Location(id),
+            EEUnitGoalKind::kGoalAttackGround | EEUnitGoalKind::kGoalCastCalamity | EEUnitGoalKind::kGoalHealUnit => {
+                Self::Location(id)
+            }
             _ => Self::Rest,
         }
     }
@@ -811,7 +810,7 @@ impl HealingPass {
                     {
                         super::ucp_people::game::heal_search(world, unit);
                         let goal = super::unit_queries::UnitQueries { class, unit }.resolve(world).current_goal();
-                        if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit) {
+                        if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
                             return Some(HealingPause::Work(goal.prepare(super::rust_goal::GoalAction::Work)));
                         }
                     }

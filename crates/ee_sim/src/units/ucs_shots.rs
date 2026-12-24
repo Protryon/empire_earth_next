@@ -2,6 +2,7 @@
 //! The simulation reads the launcher upgrade before applying the launch edits.
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -245,7 +246,6 @@ pub(crate) trait ShotHost: PlacementHost {
     fn footprint(&mut self, unit: Option<UnitHandle>) -> Footprint;
 }
 
-const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 /// the flight animation
 const ANIMATION_FLIGHT: u32 = 0xd;
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
@@ -364,7 +364,7 @@ impl BombBlink {
             return None;
         }
         let goal = world.goals().get(unit.complex.goal_state?)?;
-        if goal.kind != GOAL_ATTACK_UNIT {
+        if goal.kind != EEUnitGoalKind::kGoalAttackUnit {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {

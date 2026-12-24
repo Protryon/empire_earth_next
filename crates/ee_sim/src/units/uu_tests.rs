@@ -520,8 +520,12 @@ impl UuHost for Mock {
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
         crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
     }
-    fn goal_kind(&mut self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
-        -1
+    fn goal_kind(
+        &mut self,
+        _unit: Option<UnitHandle>,
+        _sim_world: &crate::World,
+    ) -> Option<Option<crate::unit_ids::EEUnitGoalKind>> {
+        None
     }
     fn stats_range(&mut self, _unit: Option<UnitHandle>) -> f32 {
         0.0

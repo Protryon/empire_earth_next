@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -95,7 +96,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     let mut table = GraphicTable::default();
     let handle = table.push_with_layout(row, layout);
     world.install_graphics(table);
-    let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
     let mut unit = Box::new(Unit::new(true));
     unit.complex.goal_state = Some(goal);
     let mut stats = UnitClassUpgrade::new(None);
@@ -115,7 +116,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     simple.rts.tile_x = 3;
     simple.rts.tile_y = 7;
     let (_, target) = world.units_mut().insert(simple, false);
-    let id = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.goals_mut().set_kind_state(
         id,
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
@@ -126,7 +127,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     let mut unit = crate::world::Unit::new(true);
     unit.complex.goal_state = Some(id);
     assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Point([3., 7.]));
-    let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    let heal = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
     unit.complex.goal_state = Some(heal);
     assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal));
 }

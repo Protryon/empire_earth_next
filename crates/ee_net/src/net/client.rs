@@ -17,6 +17,13 @@ use std::time::Duration;
 
 use ee_net_tcp::plugin::ProtocolError;
 
+use crate::msgid::{
+    MSG_CLIENT_CONNECTION_REQUEST_RESPONSE, MSG_CLIENT_DISCONNECTION_NOTIFICATION, MSG_CLIENT_RECONNECTION_REQUEST,
+    MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE, MSG_CLIENT_REQUEST_PAUSE, MSG_COMMUNICATIONS_TICK,
+    MSG_COMMUNICATIONS_TICK_RESPONSE, MSG_PAUSE_GAME, MSG_PAUSE_GAME_RESPONSE, MSG_SERVER_IS_ALIVE, MSG_START_GAME,
+    MSG_START_GAME_RESPONSE, MSG_STOP_GAME, MSG_STOP_GAME_RESPONSE, MSG_UNPAUSE_GAME, MSG_UNPAUSE_GAME_RESPONSE,
+    MSG_WORLD_DATABASE_CHECKSUM,
+};
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server;
@@ -32,26 +39,6 @@ pub const CONNECTION_ACCEPTED: i32 = 1;
 /// The threads this object starts (`QHost::thread_new`), as the record tells them apart
 pub const THREAD_CL_MAIN: u32 = 4;
 pub const THREAD_CL_RECEIVE: u32 = 5;
-
-// message types (msgid.rs)
-pub const MSG_CLIENT_CONNECTION_REQUEST_RESPONSE: u8 = 0x23;
-pub const MSG_CLIENT_DISCONNECTION_NOTIFICATION: u8 = 0x24;
-pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
-pub const MSG_START_GAME: u8 = 0x2d;
-pub const MSG_STOP_GAME: u8 = 0x2f;
-pub const MSG_WORLD_DATABASE_CHECKSUM: u8 = 0x31;
-pub const MSG_PAUSE_GAME: u8 = 0x33;
-pub const MSG_UNPAUSE_GAME: u8 = 0x35;
-pub const MSG_CLIENT_RECONNECTION_REQUEST: u8 = 0x37;
-pub const MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE: u8 = 0x38;
-pub const MSG_CLIENT_REQUEST_PAUSE: u8 = 0x39;
-pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;
-// the messages the client makes
-pub const MSG_COMMUNICATIONS_TICK_RESPONSE: u8 = 0x27;
-pub const MSG_START_GAME_RESPONSE: u8 = 0x2e;
-pub const MSG_STOP_GAME_RESPONSE: u8 = 0x30;
-pub const MSG_PAUSE_GAME_RESPONSE: u8 = 0x34;
-pub const MSG_UNPAUSE_GAME_RESPONSE: u8 = 0x36;
 
 // the members the client reads (NEMRecord's numbering: ee_netmsg engine.rs's wire order)
 /// the tick's tick; the tick response's servers' tick; the start game's offset start time
@@ -69,7 +56,14 @@ const RECONNECTION_CT: u32 = 2;
 const PAUSE_UNIQUE_ID: u32 = 0;
 
 pub use crate::net::comms::Comms;
-pub use crate::net::ffi_client::EeNetClMsgFlag as MsgFlag;
+
+/// What a message's type says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsgFlag {
+    CountsTowardsPlayerInputThrottle,
+    CanSendWhilePaused,
+    IsAvailableToSend,
+}
 
 /// How far a client's connect to its server is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
