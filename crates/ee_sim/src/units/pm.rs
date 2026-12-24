@@ -282,7 +282,7 @@ impl StepTile {
     pub(super) fn read(world: &crate::World, map: &crate::world::Map, obj: UnitHandle, [x, y]: [i32; 2]) -> Self {
         let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { return Self::Missing };
         let Some(unit) = world.units().get_by_handle(obj) else { return Self::Blocked };
-        if unit.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_some_and(|old| old.as_handle() == tile.as_handle()) {
+        if unit.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_some_and(|old| old.key() == tile.key()) {
             return Self::Current;
         }
         let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)) else { return Self::Blocked };

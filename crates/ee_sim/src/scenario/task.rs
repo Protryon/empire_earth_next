@@ -14,7 +14,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::kinds::TaskAction;
 use crate::scenario::transport_orders::LoadPreparation;
-use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use crate::tech::calamity_class::TargetKind;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 
@@ -180,7 +180,7 @@ fn object_order<H: EffectHost>(
         return Next::Move;
     }
     if let Some(calamity) = calamity(action) {
-        if h.task_calamity_target(calamity, sim_world) != Some(EE_CALAMITY_TARGET_UNIT) {
+        if h.task_calamity_target(calamity, sim_world) != Some(TargetKind::Unit) {
             return Next::Done;
         }
         cast_group(h, p, TaskTarget::Unit(target as u32), sim_world);
@@ -270,13 +270,10 @@ fn object_order<H: EffectHost>(
     let finish = if destination.land_building && destination.damaged {
         h.group_spread(tx as i32, ty as i32, sim_world);
         GroupFinish::Repair(target as u32)
-    } else if destination.drop_site
-        || target_type == known::unit::B_DOCK as i32
-        || target_type == known::unit::B_NAVY_YARD as i32
-    {
+    } else if destination.drop_site || target_type == known::unit::B_DOCK || target_type == known::unit::B_NAVY_YARD {
         h.group_dropoff(target as u32, sim_world);
         GroupFinish::Dropoff
-    } else if target_type == known::unit::PATHPOINT as i32 {
+    } else if target_type == known::unit::PATHPOINT {
         h.group_patrol_point(target as u32, sim_world);
         GroupFinish::PatrolPoint
     } else {
@@ -363,7 +360,7 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                     );
                 }
                 TaskAction::Calamity(index) => {
-                    if h.task_calamity_target(CalamityIndex(index), sim_world) == Some(EE_CALAMITY_TARGET_LOCATION) {
+                    if h.task_calamity_target(CalamityIndex(index), sim_world) == Some(TargetKind::Location) {
                         cast_group(h, p, TaskTarget::Tile(ix, iy), sim_world);
                     }
                 }

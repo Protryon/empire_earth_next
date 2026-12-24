@@ -37,6 +37,4 @@ pub(crate) mod lobby_calls;
 pub mod lobby_form;
 #[cfg(not(test))]
 pub(crate) mod lobby_form_ffi;
-#[cfg(test)]
-mod ping;
 pub mod players;

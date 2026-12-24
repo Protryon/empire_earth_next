@@ -394,20 +394,20 @@ mod terrain_tests {
         let map = world.install_map(Box::new(Map::new(1.)));
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), None);
         assert!(super::order_map(&world).is_none());
         world.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().key(), Some(map));
         assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
-        assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
+        assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve_key(&world), None);
         assert_eq!(super::order_map(&world).unwrap().key(), Some(map));
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), None);
         assert!(super::order_map(&world).is_none());
     }
 
@@ -465,10 +465,10 @@ mod terrain_tests {
         let order = TileSource::Order(0, 0);
         assert!(a.inspect(|w| order.in_world(w).is_none()));
         a.update(|w| w.set_standalone_rate(10, 1.));
-        assert_eq!(a.inspect(|w| order.in_world(w).unwrap().as_handle()), tile);
+        assert_eq!(a.inspect(|w| order.in_world(w).unwrap().key()), tile);
         assert!(b.inspect(|w| order.in_world(w).is_none()));
-        let src = TileSource::Handle(TileHandle::from_u64(tile));
-        assert_eq!(a.inspect(|w| src.in_world(w).unwrap().as_handle()), tile);
+        let src = TileSource::Handle(tile);
+        assert_eq!(a.inspect(|w| src.in_world(w).unwrap().key()), tile);
         assert!(b.inspect(|w| src.in_world(w).is_none()));
         assert_eq!(a.inspect(|w| src.unit_handles_in(w)), Some(vec![]));
         assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
@@ -492,10 +492,7 @@ mod terrain_tests {
         assert!(b.update(|w| source.select_mut(w).is_none()));
         a.update(|w| source.select_mut(w).unwrap().tile_mut(0, 0).unwrap().set_height(4.0));
         assert_eq!(a.inspect(|w| src.in_world(w).map(|t| t.height())), Some(4.0));
-        assert_eq!(
-            b.inspect(|w| TileSource::Handle(TileHandle::from_u64(other)).in_world(w).map(|t| t.height())),
-            Some(8.0)
-        );
+        assert_eq!(b.inspect(|w| TileSource::Handle(other).in_world(w).map(|t| t.height())), Some(8.0));
     }
 
     #[test]
@@ -562,9 +559,9 @@ mod terrain_tests {
         assert_eq!(named.select(&w).unwrap().key(), first);
         assert_eq!(MapSource::Active(None).select(&w).unwrap().key(), Some(second));
         assert!(MapSource::Active(first).select(&w).is_none());
-        let by_tile = MapSource::ContainingTile(TileHandle::from_u64(tile));
+        let by_tile = MapSource::ContainingTile(tile);
         assert_eq!(by_tile.select(&w).unwrap().key(), first);
-        assert!(MapSource::ContainingTile(TileHandle::from_u64(tile + 1)).select(&w).is_none());
+        assert!(MapSource::ContainingTile(TileHandle::from_u64(tile.unwrap().raw_u64() + 1)).select(&w).is_none());
         w.remove_map(first);
         assert!(by_tile.select(&w).is_none());
         assert!(named.select(&w).is_none());

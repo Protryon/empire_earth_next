@@ -2,6 +2,48 @@
 
 ## Retesting close decisions
 
+The [standalone granary check](CLASSIC_FIELD_REPLAY.md)
+matched eight maps on both sides of the host fix. All 14
+players with granaries had staffed fields. Both checkpoint
+resumes matched the full game.
+
+[Buying a substitute defender](CLASSIC_SUBSTITUTES.md)
+changed only two of 32 games on the next eight maps.
+Both towns lost fewer citizens but more buildings.
+Farms accounted for 27 of 30 net additional completed
+building losses. Check the same rule on sixteen more maps.
+
+[Where the worker died](CLASSIC_MINE_RECOVERY.md) matters.
+The two targeting rules each killed 38 citizens doing metal
+work within three tiles of a mine. Of 26 distinct incidents
+there with prior production and ten minutes of follow-up,
+only three matched their earlier deliveries in minutes six
+through ten. Test whether a party can reach a staffed mine.
+
+[Returning defenders](CLASSIC_GUARD_RETURNS.md) can repeat
+the same move every second. Switching them to the normal
+movement timer removed 4,058 of 4,059 rapid repeats but
+citizen deaths rose by 342. All four tested changes left
+smaller armies. Keep the existing movement rule.
+
+Raids [prioritizing mining crews](CLASSIC_MINER_RAIDS.md)
+killed 17 more metal workers across 64 games. The enemy
+delivered 266 less metal out of 1.42 million and finished
+with the same number of victories. Keep normal targeting.
+
+The [release checks](CLASSIC_ROLL_RELEASE.md) cover guard
+destinations and blocked docks. In Stone, clear the launch
+once after three minutes of stalled production. The second
+boat appeared 25–37 minutes sooner in the eight affected
+openings. Fifteen save and load checks matched across the
+two changes.
+
+[Guard posts near the map edge](CLASSIC_GUARD_POSTS.md)
+could be missing tiles. Keep both random draws and use
+the town centre for a missing destination. In five paired
+incidents 3,410 invalid move attempts fell to zero and all
+five groups reached their new posts within 53 seconds.
+
 [Two spending limits](CLASSIC_TRAINING_LIMITS.md) each saved
 citizens just after an emergency purchase. The rule that
 required a stronger threat saved 43 in the early windows
@@ -64,7 +106,11 @@ On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
 three-minute wait identified three blocked docks. Every
 second boat arrived over 36 minutes earlier. One of the
 three towns still ended with a much smaller army on land.
-Check the other seats and the late training decisions.
+On the [opposite seats](CLASSIC_DOCK_OPPOSITE.md), all
+five additional blocked docks launched a second boat at
+least 25 minutes sooner. Four towns reached Copper by
+minute 75 against two originally. One still fell sooner.
+Check the late training decisions and the losses on 1459.
 
 In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
 the stronger rolls had more workers on 12 of 15 maps.

@@ -19,6 +19,16 @@ pub enum GroupKind {
     Active,
 }
 
+/// The hot-key group a selection remembers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HotKeyLink {
+    #[default]
+    None,
+    Group(GroupId),
+    /// In a loaded game until its pointers are repaired: the group's slot, -1 for none.
+    Slot(i32),
+}
+
 /// Owned unit group stored in [`Groups`].
 #[derive(Debug, Default)]
 pub struct Group {
@@ -28,8 +38,8 @@ pub struct Group {
     pub formation: Option<crate::ids::FormationHandle>,
     /// Or'ed kind flags of the group's units' classes.
     pub kind_flags: i32,
-    /// A selection's hot-key group handle (`usize::MAX` / index during load before `RepairPointers`).
-    pub saved_group: u64,
+    /// The hot-key group a selection was taken from.
+    pub saved_group: HotKeyLink,
     /// A selection's last change timestamp (`TMGetTime()`).
     pub change_time: i32,
     /// Whether a selection needs sorting (`mNeedsSort`).
@@ -77,33 +87,18 @@ impl Groups {
     }
 
     /// Returns a shared reference to the live group for `id`, if present.
-    pub fn get(&self, id: GroupId) -> Option<&Group> {
-        self.arena.get(id)
+    pub fn get(&self, id: impl Into<Option<GroupId>>) -> Option<&Group> {
+        self.arena.get(id.into()?)
     }
 
     /// Returns a mutable reference to the live group for `id`, if present.
-    pub fn get_mut(&mut self, id: GroupId) -> Option<&mut Group> {
-        self.arena.get_mut(id)
-    }
-
-    /// Looks up a live group by its transitional `u64` handle.
-    pub fn get_raw(&self, raw: u64) -> Option<&Group> {
-        self.arena.get(GroupId::from_raw(raw)?)
-    }
-
-    /// Mutably looks up a live group by its transitional `u64` handle.
-    pub fn get_raw_mut(&mut self, raw: u64) -> Option<&mut Group> {
-        self.arena.get_mut(GroupId::from_raw(raw)?)
+    pub fn get_mut(&mut self, id: impl Into<Option<GroupId>>) -> Option<&mut Group> {
+        self.arena.get_mut(id.into()?)
     }
 
     /// Removes and returns the group for `id`, if present.
     pub fn remove(&mut self, id: GroupId) -> Option<Group> {
         self.arena.remove(id)
-    }
-
-    /// Removes a group by its transitional `u64` handle.
-    pub fn remove_raw(&mut self, raw: u64) -> Option<Group> {
-        self.arena.remove(GroupId::from_raw(raw)?)
     }
 
     /// Returns the number of live groups in the arena.
@@ -139,13 +134,11 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(groups.len(), 1);
-        let raw = id.to_raw();
-        assert_ne!(raw, 0);
-        assert_eq!(groups.get_raw(raw).unwrap().units, UnitHandle::known([10, 20]));
+        assert_eq!(groups.get(id).unwrap().units, UnitHandle::known([10, 20]));
         assert_eq!(groups.get(id).unwrap().kind, GroupKind::Active);
         assert!(groups.remove(id).is_some());
         assert!(groups.get(id).is_none());
-        assert!(groups.get_raw(raw).is_none());
+        assert!(groups.get(None).is_none());
     }
 }
 

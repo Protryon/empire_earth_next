@@ -1,6 +1,8 @@
 //! Timed actions for a session with installed player slots and an explicit
 //! manager. Reject unsupported data before selecting a player or drawing RNG.
 use super::{daylight_hour, requested_attribute, trigger_changes};
+#[cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
@@ -223,14 +225,14 @@ fn check_object(
         | ObjectAction::ClassName
         | ObjectAction::Face => {}
         ObjectAction::TaskObject => {
-            use crate::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION};
+            use crate::tech::calamity_class::{target_kind, ClassKey, TargetKind};
             // A location spell aimed at an object still prepares the group.
             // object_order then skips the cast. Unit casts require the caster's tech nodes.
             match task {
                 TaskAction::Normal | TaskAction::Patrol | TaskAction::AttackMove | TaskAction::Load => {}
                 TaskAction::Calamity(index) => {
                     let class = world.calamity_classes.class(ClassKey::Index(index)).ok_or(unsupported)?;
-                    if class.handle.is_none() || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
+                    if class.handle.is_none() || class.kind.map(target_kind) != Some(TargetKind::Location) {
                         return Err(unsupported);
                     }
                 }
@@ -514,17 +516,18 @@ fn check_placement(
     use crate::scenario::{trigger_members::supported_object, world_views::ScenarioRecords};
     let unsupported = unsupported(e);
     if e.action() == Some(EffectAction::Game(GameAction::Calamity)) {
-        use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
+        use crate::tech::calamity_class::ClassKey;
         // Row zero draws a random class, which can require other systems.
         // Do not consume that draw until all possible classes are supported.
         let class = world.calamity_classes.class(ClassKey::Index(e.mPlacedEffect)).ok_or(unsupported)?;
         if e.mPlacedEffect == 0
-            || !matches!(class.kind, kind::PLAGUE | kind::LEPROSY)
+            || !matches!(class.kind, Some(Calamity::kCalamityPlague | Calamity::kCalamityLeprosy))
             || class.handle.is_none()
             || class.functor.is_none()
             || !crate::units::rec::standalone_orders(world)
             || crate::app::unit_sets::set_handle_in(world, class.unit_set as usize).is_none()
-            || (class.kind == kind::LEPROSY && world.map().and_then(|map| map.unit_regions_ref()).is_none())
+            || (class.kind == Some(Calamity::kCalamityLeprosy)
+                && world.map().and_then(|map| map.unit_regions_ref()).is_none())
         {
             return Err(unsupported);
         }
@@ -534,7 +537,7 @@ fn check_placement(
             return Err(unsupported);
         }
         // In a populated catalog an absent graphic row is a defined no-op.
-        if table.get(e.mPlacedEffect) == 0 {
+        if table.id(e.mPlacedEffect).is_none() {
             return Ok(());
         }
     }
@@ -739,10 +742,7 @@ impl TimedEffect {
                 world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
                 let Some((index, player)) = world
                     .players()
-                    .find(|(slot, player)| {
-                        slot.index() >= entrance.next_slot
-                            && player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw) != 0
-                    })
+                    .find(|(slot, player)| slot.index() >= entrance.next_slot && player.objects.mActiveGroup.is_some())
                     .map(|(slot, player)| (slot.index(), player.handle()))
                 else {
                     break;
@@ -983,12 +983,12 @@ impl TimedEffect {
                     // A player with no installed selection groups and no
                     // viewed unit is already clear. Partial pairs are invalid.
                     for (_, p) in world.players().filter(|(slot, _)| slot.index() != 0) {
-                        let active = p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
-                        let selected = p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
-                        if active == 0 && selected == 0 && p.objects.mViewedUnit.is_none() {
+                        let active = p.objects.mActiveGroup;
+                        let selected = p.objects.mSelectedGroup;
+                        if active.is_none() && selected.is_none() && p.objects.mViewedUnit.is_none() {
                             continue;
                         }
-                        if world.groups().get_raw(active).is_none() || world.groups().get_raw(selected).is_none() {
+                        if world.groups().get(active).is_none() || world.groups().get(selected).is_none() {
                             return Err(unsupported);
                         }
                     }

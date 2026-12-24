@@ -322,7 +322,7 @@ fn attack_destination_defers_only_an_on_map_flight() {
     actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (_, unit) = world.units_mut().insert(actor, false);
     let mut other = Box::new(crate::world::Unit::new(true));
-    other.rts.mTileX = W_OFF_MAP;
+    other.rts.mTileX = OFF_MAP;
     other.rts.mTileY = 14;
     other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (key, target) = world.units_mut().insert(other, false);
@@ -611,7 +611,7 @@ impl World {
     fn show(&mut self, unit: Option<UnitHandle>, effect: ShotEvent, sim_world: &mut crate::World) {
         use crate::combat::query_views::QueryReads;
         if matches!(&effect, ShotEvent::Trail { .. })
-            && self.category(unit) == W_CATEGORY_LAND_CITIZEN
+            && self.category(unit) == EEUnitCategory::kUnitCategoryLandCitizen as u32
             && !self.high_tech_tools(sim_world, unit)
         {
             return;
@@ -776,7 +776,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
         graphic_store::{GraphicDefinition, GraphicTable},
         model_info::{self, ModelInfo},
     };
-    use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
+    use crate::world::UnitClassUpgrade;
     let mut world = crate::World::new();
     let (mut source, shared) = model_info::tests::sample();
     source.tag_point_names[0] = b"weapon_mount".to_vec();
@@ -791,14 +791,14 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut stats = UnitClassUpgrade::new(Some(class));
-    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    stats.links.mModel = handle;
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(class);
     unit.unit.mStats = Some(world.register_upgrade(stats));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mAnimation = 1;
     let (id, unit) = world.units_mut().insert(unit, false);
-    assert_eq!(world.graphics().part(handle as u64, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
+    assert_eq!(world.graphics().part(handle, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
     let (tags, index) = weapon_tags(&world, UnitHandle::from_u64(unit));
     assert_eq!((tags, index), (2, 0));
     let end = ShotEnd { tags, uses_ammunition: false };
@@ -806,7 +806,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     assert_eq!(weapon_tags(&world, UnitHandle::from_u64(unit)), (2, 1));
     world.units_mut().get_mut(id).unwrap().complex.mAnimation = 3;
     assert_eq!(weapon_tags(&world, UnitHandle::from_u64(unit)), (0, 1));
-    assert_eq!(world.graphics().weapon_count(handle as u64, 3), None);
+    assert_eq!(world.graphics().weapon_count(handle, 3), None);
 }
 
 #[test]
@@ -996,7 +996,7 @@ fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash, At]);
-    w.set(Field::Category, UNIT, W_CATEGORY_LAND_CITIZEN);
+    w.set(Field::Category, UNIT, EEUnitCategory::kUnitCategoryLandCitizen as u32);
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash]);

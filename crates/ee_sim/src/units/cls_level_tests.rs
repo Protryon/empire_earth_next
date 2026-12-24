@@ -251,6 +251,29 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
     assert_eq!(z, 9.);
 }
 
+/// A unit in the hand lies off the map, so its preview levels the tile it is asked for.
+#[test]
+fn a_preview_levels_the_asked_tile_by_the_class_of_the_complex_unit() {
+    let (_header, mut world, _, mesh) = fixture(0x40, 2);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    (unit.rts.mTileX, unit.rts.mTileY) = (-10000, -10000);
+    unit.unit.mUnitClass = Some(ClassId::new(1));
+    let (complex, _) = world.units_mut().insert(unit, false);
+    let mut part = Box::new(crate::world::Unit::new(false));
+    part.unit.mComplexUnit = Some(complex);
+    let (_, part) = world.units_mut().insert_unit(part, false);
+    world.unit_ids.register(7, part);
+    world.map_mut().unwrap().terrain.set_z(17, 17, 0.25);
+    let mut z = 9.;
+    LevelSite::Preview { id: 8, tile: [16, 16] }.level(&mut world, mesh, &mut z);
+    assert_eq!((z, world.map().unwrap().terrain.z(16, 16)), (9., 1.), "no such unit");
+    LevelSite::Preview { id: 7, tile: [16, 16] }.level(&mut world, mesh, &mut z);
+    assert_eq!(z, 0.25 + BUILDING_Z_OFFSET);
+    let map = world.map().unwrap();
+    assert_eq!([map.terrain.z(16, 16), map.terrain.z(18, 18), map.terrain.z(15, 16)], [0.25, 0.25, 1.]);
+    assert_eq!(map.tile(17, 17).unwrap().height(), 0.25);
+}
+
 #[test]
 fn runway_links_retain_neighbors_once_even_when_rebuilt() {
     let mut world = World::new();

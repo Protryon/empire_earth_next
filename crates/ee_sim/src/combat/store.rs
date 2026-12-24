@@ -16,21 +16,23 @@ pub struct EeCombatStoredUnit {
     pub player: Option<PlayerHandle>,
     /// `RTSUnit::mUnitID`
     pub id: u32,
-    /// ee_units' `EE_OBJECT_*` (`EE_COMBAT_STORED_COMPLEX_UNIT`: an `EEComplexUnit`)
+    /// ee_units' `EE_OBJECT_*`
     pub object_kind: u8,
-    /// `mComplexUnit`: `EE_COMBAT_STORED_COMPLEX_*`
-    pub complex: u8,
+    /// `mComplexUnit`
+    pub complex: StoredComplex,
     pub built: u8,
     /// `mIsCloakable`, `mIsCloaked`, `mHerd != NULL`, `mContainer != NULL`
     pub cloakable: u8,
     pub cloaked: u8,
     pub herd: u8,
     pub container: u8,
-    /// the class's `IsCrusader()`, `mIsParatrooperBomber`, `EE_COMBAT_CLASS_*` flags, `mDomains`, `IsLandBuilding()`
-    /// (0: no class)
+    /// the class's `IsCrusader()`, `mIsParatrooperBomber`, `mIsWall`, `mIsProjectile`, `mIsMelee`, `mDomains`,
+    /// `IsLandBuilding()` (0: no class)
     pub crusader: u8,
     pub paratrooper_bomber: u8,
-    pub class_flags: u8,
+    pub wall: bool,
+    pub projectile: bool,
+    pub melee: bool,
     pub domains: u8,
     pub land_building: u8,
     /// `mGoalState->mKind`, -1 for none
@@ -89,12 +91,16 @@ pub struct EeCombatStoredStats {
     pub can_fire_over_walls: u8,
 }
 
-/// ee_units' `EE_OBJECT_COMPLEX_UNIT`.
-pub const EE_COMBAT_STORED_COMPLEX_UNIT: u8 = 2;
-/// ee_units' `EE_UNIT_COMPLEX_*`: no complex unit, the unit itself, another object.
-pub const EE_COMBAT_STORED_COMPLEX_NONE: u8 = 0;
-pub const EE_COMBAT_STORED_COMPLEX_SELF: u8 = 1;
-pub const EE_COMBAT_STORED_COMPLEX_OTHER: u8 = 2;
+/// What `EEUnit::mComplexUnit` names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StoredComplex {
+    #[default]
+    None,
+    /// The unit itself.
+    Itself,
+    /// Another object, which the units' arena has.
+    Other,
+}
 
 /// A player object's diplomacy table: `mPlayerID` and `mEnemies` (the 17 ids).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,8 +135,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         ..Default::default()
     };
     if object_kind >= crate::units::kinds::EE_OBJECT_UNIT {
-        out.complex =
-            if u.unit.mComplexUnit.is_some() { EE_COMBAT_STORED_COMPLEX_SELF } else { EE_COMBAT_STORED_COMPLEX_NONE };
+        out.complex = if u.unit.mComplexUnit.is_some() { StoredComplex::Itself } else { StoredComplex::None };
         out.hit_points = u.unit.mHitPoints;
         out.resource_amount = u.unit.mResourceAmount;
         out.stats = u.unit.mStats;
@@ -146,10 +151,9 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
             out.crusader = u8::from(cf.is_crusader());
             out.paratrooper_bomber = u8::from(cf.mIsParatrooperBomber);
             out.heal_threshold = cf.mHealThreshold.to_bits();
-            out.class_flags = (if cf.mIsWall { crate::units::store::EE_UNIT_CLASS_WALL } else { 0 })
-                | (if cf.mIsProjectile { crate::units::store::EE_UNIT_CLASS_PROJECTILE } else { 0 })
-                | (if cf.mIsParatrooperBomber { crate::units::store::EE_UNIT_CLASS_PARATROOPER_BOMBER } else { 0 })
-                | (if cf.mIsMelee { crate::units::store::EE_UNIT_CLASS_MELEE } else { 0 });
+            out.wall = cf.mIsWall;
+            out.projectile = cf.mIsProjectile;
+            out.melee = cf.mIsMelee;
         }
     }
     if object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -162,8 +166,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
             None => -1,
             Some(gid) => i32::from(w.goals().get(gid).map_or(0, |g| g.kind)),
         };
-        let cmd = crate::ids::ActionHandle::opt_raw(u.complex.mCommand) as u64;
-        out.command = if cmd == 0 { 0 } else { crate::units::script::action_kind_in(&w.scripts, cmd).unwrap_or(0) };
+        out.command = crate::units::script::command_kind(w, u.complex.mCommand);
         let m = u.physical_model.location.m;
         out.location = [m[0][3].to_bits(), m[1][3].to_bits(), m[2][3].to_bits()];
         out.velocity = u.complex.mVelocity.to_bits();

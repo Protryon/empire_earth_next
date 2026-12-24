@@ -108,7 +108,7 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
         for i in 0..144 {
             let a = from.tile_by_grid_index(i).unwrap();
             let b = map.tile_by_grid_index(i).unwrap();
-            assert_ne!(a.as_handle(), b.as_handle());
+            assert_ne!(a.key(), b.key());
             assert_eq!((a.height(), a.ai_value(), a.terrain_type()), (b.height(), b.ai_value(), b.terrain_type()));
             assert_eq!(a.visibility_words(), b.visibility_words());
         }
@@ -154,7 +154,7 @@ fn add_seat(world: &mut World) -> PlayerId {
 
 fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     use ee_sim::{
-        ids::{SavedUnitId, TileNodeHandle, TilePos},
+        ids::{SavedUnitId, TilePos},
         units::{kinds::EE_OBJECT_UNIT, placement::link_in},
         world::Unit,
     };
@@ -169,7 +169,7 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     unit.rts.mTileY = 2;
     let (key, handle) = world.units_mut().insert(unit, false);
     let u = world.units_mut().get_mut(key).unwrap();
-    u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+    u.rts.mTileNode = Some(key);
     u.tile_node = Some(Default::default());
     link_in(world, UnitHandle::from_u64(handle).unwrap(), ee_sim::world::unit::Before::Head);
     world.units_mut().add_holder(key);
@@ -374,7 +374,7 @@ fn native_diamond_restores_reserved_array_grid_positions_and_column_major_ai() {
                 match (old.tile_by_grid_index(i), map.tile_by_grid_index(i)) {
                     (None, None) => continue,
                     (Some(a), Some(b)) => {
-                        assert_eq!(old.array_index_of_handle(a.as_handle()), map.array_index_of_handle(b.as_handle()));
+                        assert_eq!(old.array_index_of_handle(a.key()), map.array_index_of_handle(b.key()));
                         assert_eq!(a.ai_value(), b.ai_value());
                         assert_eq!(a.terrain_type(), b.terrain_type());
                         assert_eq!(a.visibility_words(), b.visibility_words());
@@ -505,20 +505,20 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
 fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     use ee_sim::{
         geom::graphic_store::GraphicDefinition,
+        ids::GraphicObjectHandle,
         units::obj_fields::{DoppelgangerObj, EeUnitsDopFields, ImageLink},
-        world::unit_class_fields::GraphicObjectHandle,
     };
 
     fn graphic(world: &mut World, media: i32) -> GraphicObjectHandle {
         let mut row = GraphicDefinition::default();
         row.fields.mMediaIndex = media;
         let mut table = world.shared.graphics.next_table();
-        let handle = table.push(row);
+        let handle = table.push(row).unwrap();
         world.install_graphics(table);
         let mut data = (**world.data()).clone();
-        data.media = vec![0, handle];
+        data.media = vec![0, handle.raw()];
         world.install_data(data.into());
-        GraphicObjectHandle::from_raw(handle)
+        handle
     }
 
     let mut world = World::new();
@@ -535,13 +535,13 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
             },
             ..Default::default()
         };
-        image.complex.mModel = GraphicObjectHandle::from_raw(77);
+        image.complex.mModel = ImageLink::to(GraphicObjectHandle::from_raw(77));
         image.complex.mFrame = 21;
         let id = world.register_doppelganger(image);
         world.map_mut().unwrap().tile_by_array_index_mut(9).unwrap().add_doppelganger(id);
         world.units_mut().add_holder(key);
         assert!(TerrainArchive::capture_with_units(world).is_err());
-        world.doppelganger_mut(id).unwrap().complex.mModel = observed;
+        world.doppelganger_mut(id).unwrap().complex.mModel = ImageLink::Live(observed);
         let (bytes, units) = TerrainArchive::capture_with_units(world).unwrap();
         (observed, bytes, units)
     });
@@ -559,7 +559,7 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     decode().install_with_units(&mut target, &units).unwrap();
     let id = target.map().unwrap().tile_by_array_index(9).unwrap().doppelgangers()[0];
     let appearance = &target.doppelganger(id).unwrap().complex;
-    assert_eq!(appearance.mModel, local);
+    assert_eq!(appearance.mModel, ImageLink::Live(local));
     assert_eq!(appearance.mFrame, 21);
     assert_eq!(TerrainArchive::save_with_units(&target, &units).unwrap(), bytes);
     assert!(TerrainArchive::decode_with_units(&bytes[..bytes.len() - 1], &units).is_err());

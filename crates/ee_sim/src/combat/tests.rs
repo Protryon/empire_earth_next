@@ -4,7 +4,7 @@ use ee_base::math::um::{um_arccos, um_arctan, um_cos, HALF_PI};
 
 fn rules() -> EeCombatDamageIn {
     EeCombatDamageIn {
-        form: DAMAGE_DIRECT,
+        form: EEDamageForm::kDamageDirect,
         attack: 10.0,
         attack_factor: 1.0,
         weapon_factor: 1.0,
@@ -76,7 +76,7 @@ fn a_direct_hit_is_to_hit_times_attack_less_armour() {
     assert_eq!(amount(&EeCombatDamageIn { armor: 6.5, ..rules() }), Some(4));
     // a fanatic doubles the attack before the armour
     assert_eq!(amount(&EeCombatDamageIn { fanatic: 1, ..rules() }), Some(18));
-    assert_eq!(amount(&EeCombatDamageIn { fanatic: 1, form: DAMAGE_SPLASH, ..rules() }), Some(8));
+    assert_eq!(amount(&EeCombatDamageIn { fanatic: 1, form: EEDamageForm::kDamageSplash, ..rules() }), Some(8));
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn own_and_allied_units_take_the_ally_share_of_a_direct_hit() {
     assert_eq!(amount(&EeCombatDamageIn { allied: 1, herd: 1, ..rules() }), Some(1));
     assert_eq!(amount(&EeCombatDamageIn { allied: 1, herd: 1, armor: -10.0, ..rules() }), Some(2));
     // splash: the friendly factor on the own player's units, no ally share
-    let splash = EeCombatDamageIn { form: DAMAGE_SPLASH, ..rules() };
+    let splash = EeCombatDamageIn { form: EEDamageForm::kDamageSplash, ..rules() };
     assert_eq!(amount(&splash), Some(8));
     assert_eq!(amount(&EeCombatDamageIn { same_player: 1, ..splash }), Some(4));
     assert_eq!(amount(&EeCombatDamageIn { allied: 1, ..splash }), Some(8));
@@ -105,7 +105,8 @@ fn own_and_allied_units_take_the_ally_share_of_a_direct_hit() {
 
 #[test]
 fn a_trample_does_its_fixed_damage_over_the_threshold() {
-    let trample = EeCombatDamageIn { form: DAMAGE_TRAMPLE, attack: 5.0, armor: 2.5, trample_damage: 7, ..rules() };
+    let trample =
+        EeCombatDamageIn { form: EEDamageForm::kDamageTrample, attack: 5.0, armor: 2.5, trample_damage: 7, ..rules() };
     // the armour is rounded (2.5 -> 2): 1 x 3 > 1
     assert_eq!(amount(&trample), Some(7));
     assert_eq!(amount(&EeCombatDamageIn { armor: 4.0, ..trample }), None);

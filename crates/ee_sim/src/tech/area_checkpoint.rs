@@ -3,9 +3,10 @@
 //! owner-list indices cannot identify that effect, so this section assigns
 //! slots in first-use order, including effects held solely by the manager.
 
-use super::{ae, AreaEffectHandle, AreaOwnerHandle};
+use super::{ae, AreaEffectHandle};
 use crate::ids::SavedUnitId;
 use crate::tech::area_effect_save::EeAreaEffectSavedOwn;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::world::unit::{SavedUnitError, UnitsById};
 use crate::World;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, FsWrite, MemoryBuffer};
@@ -85,7 +86,7 @@ impl AreaCheckpoint {
         for (_, unit) in world.units().iter() {
             let c = &unit.complex;
             if !c.mAreaEffects.is_empty() || !c.mAffectingAreaEffects.is_empty() {
-                units.insert(ids.saved(world, unit.as_handle())?, c);
+                units.insert(ids.saved(world, unit.key())?, c);
             }
         }
         let mut checkpoint = Self { elapsed_ms: world.saved_physics().mAreaEffectsClock, ..Self::default() };
@@ -100,7 +101,7 @@ impl AreaCheckpoint {
                     let record = records.effects.objects.get(&handle).ok_or(Error::InvalidReference)?;
                     let f = record.fields;
                     let template = record.template.as_ref().map(|t| t.read(Arc::clone));
-                    let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?.raw_u64())?;
+                    let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?)?;
                     let template = template.ok_or(Error::InvalidTemplate)?;
                     let index = world
                         .area_templates
@@ -114,7 +115,7 @@ impl AreaCheckpoint {
                         owner,
                         template: length(index)?,
                         template_id,
-                        kind: f.mKind,
+                        kind: ae::kind_number(f.mKind),
                         player: f.mPlayer,
                         max: f.mMax,
                         state: EeAreaEffectSavedOwn::capture(&f),
@@ -151,7 +152,7 @@ impl AreaCheckpoint {
         }
         for e in &self.effects {
             if !ae::known_kind(e.kind)
-                || e.state.mIsMorale != (e.kind == ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS)
+                || e.state.mIsMorale != (e.kind == EEAreaEffectKind::kAreaEffectMoraleFromBuildings as i32)
                 || !e.state.mX.is_finite()
                 || !e.state.mY.is_finite()
                 || e.owner.raw() == u32::MAX
@@ -225,7 +226,7 @@ impl AreaCheckpoint {
             let template = world.area_template(e.template).ok_or(Error::InvalidTemplate)?;
             let fields = template.fields;
             let start = u32::try_from(Arc::strong_count(template)).map_err(|_| Error::HolderOverflow)?;
-            if fields.mKind != e.kind || fields.mID != e.template_id || start == 0 {
+            if ae::kind_number(fields.mKind) != e.kind || fields.mID != e.template_id || start == 0 {
                 return Err(Error::InvalidTemplate);
             }
             let count = template_counts.entry(e.template).or_insert(start);
@@ -236,7 +237,7 @@ impl AreaCheckpoint {
             let template = world.area_template(e.template).cloned();
             let handle = world.area_effects.construct(template, || 0).expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
-            let unit = AreaOwnerHandle::from_raw(world.units().key_of(owner).unwrap().raw());
+            let unit = world.units().key_of(owner);
             world.area_effects.effects.update(handle, |r| {
                 r.count.mReferenceCount = count;
                 let f = &mut r.fields;

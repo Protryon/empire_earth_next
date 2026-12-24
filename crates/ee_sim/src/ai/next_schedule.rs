@@ -298,7 +298,7 @@ impl Tick {
             } else if scheduled || (micro && view.is_some()) {
                 let published =
                     view.filter(|v| slot.index() < v.num_players() as usize).and_then(|v| v.player(slot.index()));
-                if published.is_none_or(|p| p.handle() != player.handle().raw_u64()) {
+                if published.is_none_or(|p| p.key() != player.handle()) {
                     return Err("AI replay player is not published");
                 }
             }

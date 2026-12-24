@@ -416,8 +416,6 @@ macro_rules! define_opaque_handle {
 }
 
 define_opaque_handle! {
-    /// Non-zero handle to a unit's tile-chain link node (`RTSUnitLink`).
-    TileNodeHandle;
     /// A unit, from its insertion in the arena on. Saves use [`SavedUnitId`].
     UnitHandle = Unit;
     /// A player, installed in a slot or not.
@@ -430,14 +428,12 @@ define_opaque_handle! {
     UnitClassHandle = UnitClass;
     /// Non-zero handle to a player's unit-class upgrade record (`UnitClassUpgrade`).
     StatsHandle = Upgrade;
+    /// A class's script of unit commands (`EEUnitAction::GetScript`).
+    AiScriptHandle = Script;
     /// Non-zero handle to a unit's active script action (`EEUnitAction`).
     ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle = AreaEffect;
-    /// An area effect's retained complex unit.
-    AreaOwnerHandle;
-    /// A template's graphic effect.
-    AreaGraphicHandle;
     /// A template's sound media.
     AreaMediaHandle;
     /// A calamity cast while it is staged or active.
@@ -464,6 +460,14 @@ define_opaque_handle! {
     FormationHandle;
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
+    /// A row of the sound table.
+    SoundObjectHandle;
+    /// A row of the graphic table. The key of an earlier table names no new row.
+    GraphicObjectHandle = Graphic;
+    /// A row of the button table.
+    ButtonHandle;
+    /// A row of the table of the classes' improvements.
+    UpgradeDataHandle;
 }
 
 impl UnitHandle {
@@ -527,17 +531,11 @@ impl UnitHandleKey for Option<UnitHandle> {
     }
 }
 
+/// Tests alone still name a unit by the integer that `Units::insert` returns. This goes with that integer.
 impl UnitHandleKey for u64 {
     #[inline]
     fn key(self) -> Option<UnitHandle> {
         UnitHandle::from_u64(self)
-    }
-}
-
-impl UnitHandleKey for usize {
-    #[inline]
-    fn key(self) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self)
     }
 }
 

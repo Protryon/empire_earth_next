@@ -282,7 +282,7 @@ pub(crate) fn construct_at_difficulty(
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
     pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.computer = Some(computer);
-    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(player.raw());
+    pl.objects.mComputerPlayer = Some(player);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -884,7 +884,7 @@ pub(crate) enum DamageResponse {
 impl DamageTaken {
     pub(crate) fn begin_in(world: &mut crate::World, unit: UnitHandle, hit: (u32, i32)) -> Option<Self> {
         let (attacker, amount) = (hit.0 as i32, hit.1);
-        let (player, computer) = pk::Recipient::Unit(unit.raw_u64()).select_in(world)?;
+        let (player, computer) = pk::Recipient::Unit(unit).select_in(world)?;
         let Some(computer) = computer else {
             if let Some(player) = player {
                 crate::units::player_body::record_damage(world, player, hit.0 as usize, amount);
@@ -1152,7 +1152,7 @@ impl GoalCallback {
             Self::Return { goal } => {
                 let queued = crate::units::goals::append_and_set_owner_in(
                     owner,
-                    unit.raw_u64(),
+                    unit,
                     crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
                     sim_world,
                 );
@@ -1169,16 +1169,7 @@ impl GoalCallback {
                         sim_world,
                     ) != 0
                     {
-                        let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
-                        crate::units::goal_obj::invoke_io_in(
-                            owner,
-                            g,
-                            crate::units::rust_goal::GoalAction::LoadFields,
-                            crate::units::rust_goal::GoalArgs::None,
-                            &mut data,
-                            sim_world,
-                        );
-                        let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
+                        let [x, y] = crate::units::load::container_tile_in(sim_world, g).map(i64::from);
                         crate::units::cu_cargo::unload_cargo_at_tile(
                             &mut crate::units::cu_body::game::Game::for_owner(owner),
                             Some(unit),
@@ -1192,23 +1183,8 @@ impl GoalCallback {
                 pw::clear_goals(owner, unit, sim_world);
             }
             Self::RetryUnload(g) => {
-                // GetUnloadTransport(&x, &y): the goal's own fields
-                let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
-                crate::units::goal_obj::invoke_io_in(
-                    owner,
-                    g,
-                    crate::units::rust_goal::GoalAction::UnloadFields,
-                    crate::units::rust_goal::GoalArgs::None,
-                    &mut gio,
-                    sim_world,
-                );
-                let new = crate::units::goal_calls::unload_in(
-                    owner,
-                    true,
-                    unit.raw_u64(),
-                    [gio.i[0] as i32, gio.i[1] as i32],
-                    sim_world,
-                );
+                let (_, tile) = crate::units::unload::transport_in(sim_world, g);
+                let new = crate::units::goal_calls::unload_in(owner, true, unit, tile, sim_world);
                 if crate::units::goal_obj::invoke_in(
                     owner,
                     new,
@@ -1219,7 +1195,7 @@ impl GoalCallback {
                 {
                     crate::units::goals::unit_queue_goal_in(
                         owner,
-                        unit.raw_u64(),
+                        unit,
                         crate::units::goals::QueueEntry { index: 0, goal: Some(new) },
                         sim_world,
                     );
@@ -1302,10 +1278,7 @@ impl GoalDone {
         let transport =
             u.class_in(world).is_some_and(|c| c.unit_class().fields.is_transport()) && !held_in(world, owner, uid);
         let seek_base = transport
-            && crate::units::goals::with_queue_in(world, crate::ids::UnitHandle::opt_u64(step.handle), 0, |q| {
-                q.goals.len() == 1
-            })
-            .unwrap_or(false);
+            && crate::units::goals::with_queue_in(world, step.handle, 0, |q| q.goals.len() == 1).unwrap_or(false);
         let action = transport.then(|| IdleTransport::read(world, owner, &u)).flatten();
         let mut scope = pc::event_in(world, &owner.ai_session().recording, player, cpev::UNIT_GOAL_DONE);
         if let Some(note) = scope.as_mut() {
@@ -1359,8 +1332,7 @@ impl GoalDone {
             return Some(GoalCallback::ClearGoals);
         }
         if !std::mem::replace(&mut self.finished, true)
-            && !crate::units::goals::with_queue_in(world, self.unit.raw_u64(), 0, |q| q.goals.len() > 1)
-                .unwrap_or(false)
+            && !crate::units::goals::with_queue_in(world, self.unit, 0, |q| q.goals.len() > 1).unwrap_or(false)
         {
             crate::ai::units_bind::unit_notice(self.player, 5, self.unit).apply_in(world);
             let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, self.uid));
@@ -1440,7 +1412,11 @@ impl EpochReached {
         let s = cp.scope_in(owner, cpev::ENTER_EPOCH, sim_world);
         s.i(self.epoch as i64);
         if let Some(node) = self.node {
-            node.tree.walk_in(owner).research_epoch_kind(node.node, 7, sim_world);
+            node.tree.walk_in(owner).research_epoch_kind(
+                node.node,
+                crate::tech_tree_ids::EETechKind::kTechKindUpgrade,
+                sim_world,
+            );
         }
         choose_favorites(&cp, None, sim_world);
         s.close_in(owner, sim_world);

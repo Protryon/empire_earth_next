@@ -7,41 +7,51 @@
 //! and decides. The C++ applies the outcome: the attack-ground goal, the missile's placement on the ground and its
 //! tile, the shell hole.
 
+use crate::unit_ids::EEUnitGoalKind;
 use ee_base::math::types::Ge3DPoint;
 
-/// `EEUCProjectile::CheckGroundImpact`.
-pub const EE_COMBAT_IMPACT_PROJECTILE_GROUND: i32 = 0;
-/// `EEUCProjectile::CheckWaterImpact`.
-pub const EE_COMBAT_IMPACT_PROJECTILE_WATER: i32 = 1;
+/// The impact test, as its record numbers it.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImpactKind {
+    /// `EEUCProjectile::CheckGroundImpact`.
+    #[default]
+    ProjectileGround = 0,
+    /// `EEUCProjectile::CheckWaterImpact`.
+    ProjectileWater = 1,
+    /// `EEUCMissile::CheckGroundImpact`.
+    MissileGround = 2,
+    /// `EEUCMissile::CheckWaterImpact`.
+    MissileWater = 3,
+    /// `EEUCTorpedo::CheckGroundImpact`.
+    TorpedoGround = 4,
+}
+
+/// The goal an impact gives the shot.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImpactGoal {
+    /// No new goal.
+    #[default]
+    None = 0,
+    /// An attack-ground goal at the ground point (the position's x and y, the ground's height).
+    Ground = 1,
+    /// An attack-ground goal at the position on the water plane (height 0).
+    Water = 2,
+}
+
 /// The unit layer must yield to a goal-location callback exactly when
 /// the ground test reaches that read. CP bases may fly without a goal.
 pub(crate) fn missile_eligible(i: &EeCombatImpactIn) -> bool {
     let base = i.launcher_cp_base != 0;
     let goal = i.has_goal != 0;
     if base {
-        !goal || i.goal_kind == GOAL_ATTACK_GROUND
+        !goal || i.goal_kind == EEUnitGoalKind::kGoalAttackGround as i32
     } else {
         goal
     }
 }
 
-/// `EEUCMissile::CheckGroundImpact`.
-pub const EE_COMBAT_IMPACT_MISSILE_GROUND: i32 = 2;
-/// `EEUCMissile::CheckWaterImpact`.
-pub const EE_COMBAT_IMPACT_MISSILE_WATER: i32 = 3;
-/// `EEUCTorpedo::CheckGroundImpact`.
-pub const EE_COMBAT_IMPACT_TORPEDO_GROUND: i32 = 4;
-
-/// No new goal.
-pub const EE_COMBAT_IMPACT_GOAL_NONE: i32 = 0;
-/// An attack-ground goal at the ground point (the position's x and y, the ground's height).
-pub const EE_COMBAT_IMPACT_GOAL_GROUND: i32 = 1;
-/// An attack-ground goal at the position on the water plane (height 0).
-pub const EE_COMBAT_IMPACT_GOAL_WATER: i32 = 2;
-
-// the goal kinds the tests compare (ee/EEUnitGoal.h)
-const GOAL_ATTACK_UNIT: i32 = 2;
-const GOAL_ATTACK_GROUND: i32 = 3;
 // the original's constants: 0x447338 (a projectile launched below it may hit the ground at once), 0x447230 and
 // 0x447234 (the missile's height over a target it is not on, its proximity to an attack target)
 const PROJECTILE_LOW_HEIGHT: f32 = 3.0;
@@ -52,8 +62,7 @@ const MISSILE_PROXIMITY_SQUARED: f32 = 2.25;
 /// the lazy reads, written by the test.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatImpactIn {
-    /// `EE_COMBAT_IMPACT_*`
-    pub kind: i32,
+    pub kind: ImpactKind,
     /// the class is a bomb's (projectile)
     pub bomb: i32,
     /// `mFlightTime` (projectile: ms flown; missile: the launch delay left)
@@ -104,8 +113,7 @@ pub struct EeCombatImpactOut {
     /// 0 not its goal, 1 boosting or near its target, 2 no goal, 3 above the ground, 4 on the ground; water 0 not yet
     /// (projectile), 1 dry or above, 2 impact; torpedo 1 above, 2 impact
     pub stage: i32,
-    /// `EE_COMBAT_IMPACT_GOAL_*`
-    pub goal: i32,
+    pub goal: ImpactGoal,
     pub goal_point: [f32; 3],
     /// leave a shell hole (projectile: at the ground point; missile: at the position placed on the ground)
     pub decal: i32,
@@ -170,7 +178,7 @@ pub fn projectile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) ->
         return out;
     }
     let mut on_target = false;
-    if i.has_goal != 0 && i.goal_kind == GOAL_ATTACK_UNIT {
+    if i.has_goal != 0 && i.goal_kind == EEUnitGoalKind::kGoalAttackUnit as i32 {
         let t = host.target();
         i.target_building = t.building;
         i.target_tile = t.tile;
@@ -186,7 +194,7 @@ pub fn projectile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) ->
     }
     out.stage = 2;
     if !on_target {
-        out.goal = EE_COMBAT_IMPACT_GOAL_GROUND;
+        out.goal = ImpactGoal::Ground;
         out.goal_point = ground_goal(i, ground);
     }
     out.decal = (ground >= 0.0 && i.shell_hole != 0) as i32;
@@ -204,7 +212,7 @@ fn water(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost, out: &mut EeCombat
         if i.can_move == 0 {
             out.stage = 2;
             out.result = 1;
-            out.goal = EE_COMBAT_IMPACT_GOAL_WATER;
+            out.goal = ImpactGoal::Water;
             out.goal_point = [i.position[0], i.position[1], 0.0];
         }
     }
@@ -233,7 +241,7 @@ pub fn missile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
     let mut out = EeCombatImpactOut::default();
     let base = i.launcher_cp_base != 0;
     let goal = i.has_goal != 0;
-    let attack_ground = i.goal_kind == GOAL_ATTACK_GROUND;
+    let attack_ground = i.goal_kind == EEUnitGoalKind::kGoalAttackGround as i32;
     if !missile_eligible(i) {
         return out;
     }
@@ -253,7 +261,7 @@ pub fn missile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
         return out;
     }
     let mut off_target = false;
-    if i.goal_kind == GOAL_ATTACK_UNIT {
+    if i.goal_kind == EEUnitGoalKind::kGoalAttackUnit as i32 {
         i.on_target_read = 1;
         i.on_target = host.on_target_tiles() as i32;
         off_target = i.on_target == 0;
@@ -286,7 +294,7 @@ pub fn torpedo_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
     if i.position[2] <= i.ground_z && i.ground_z >= 0.0 {
         out.stage = 2;
         out.result = 1;
-        out.goal = EE_COMBAT_IMPACT_GOAL_GROUND;
+        out.goal = ImpactGoal::Ground;
         out.goal_point = ground_goal(i, i.ground_z);
     }
     out
@@ -295,11 +303,11 @@ pub fn torpedo_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
 /// The test of `i.kind`.
 pub fn impact(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> EeCombatImpactOut {
     match i.kind {
-        EE_COMBAT_IMPACT_PROJECTILE_GROUND => projectile_ground(i, host),
-        EE_COMBAT_IMPACT_PROJECTILE_WATER => projectile_water(i, host),
-        EE_COMBAT_IMPACT_MISSILE_GROUND => missile_ground(i, host),
-        EE_COMBAT_IMPACT_MISSILE_WATER => missile_water(i, host),
-        _ => torpedo_ground(i, host),
+        ImpactKind::ProjectileGround => projectile_ground(i, host),
+        ImpactKind::ProjectileWater => projectile_water(i, host),
+        ImpactKind::MissileGround => missile_ground(i, host),
+        ImpactKind::MissileWater => missile_water(i, host),
+        ImpactKind::TorpedoGround => torpedo_ground(i, host),
     }
 }
 
@@ -410,7 +418,7 @@ mod tests {
 
     fn projectile(z: f32) -> EeCombatImpactIn {
         EeCombatImpactIn {
-            kind: EE_COMBAT_IMPACT_PROJECTILE_GROUND,
+            kind: ImpactKind::ProjectileGround,
             flight_time: 1200,
             start_z: 5.0,
             position: [10.5, 20.5, z],
@@ -436,7 +444,10 @@ mod tests {
         // at the ground: attack ground at (x, y, ground), a shell hole on land
         let mut i = EeCombatImpactIn { shell_hole: 1, ..projectile(1.0) };
         let o = projectile_ground(&mut i, &mut h);
-        assert_eq!((o.stage, o.result, o.goal, o.goal_point, o.decal), (2, 1, 1, [10.5, 20.5, 1.0], 1));
+        assert_eq!(
+            (o.stage, o.result, o.goal, o.goal_point, o.decal),
+            (2, 1, ImpactGoal::Ground, [10.5, 20.5, 1.0], 1)
+        );
         // off the map: the unit tile's height, no ground read
         let mut h = Fixed { height: -1.0, ..Default::default() };
         let mut i = EeCombatImpactIn { tile_present: 0, shell_hole: 1, ..projectile(-1.0) };
@@ -449,26 +460,30 @@ mod tests {
     fn projectile_ground_on_its_target_building() {
         let target = EeCombatImpactTarget { building: 1, tile: [10, 20], size: 2, unit_tile: [11, 21] };
         let mut h = Fixed { ground: 1.0, target, ..Default::default() };
-        let mut i = EeCombatImpactIn { has_goal: 1, goal_kind: GOAL_ATTACK_UNIT, ..projectile(0.0) };
+        let mut i =
+            EeCombatImpactIn { has_goal: 1, goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..projectile(0.0) };
         let o = projectile_ground(&mut i, &mut h);
-        assert_eq!((o.result, o.goal), (1, EE_COMBAT_IMPACT_GOAL_NONE));
+        assert_eq!((o.result, o.goal), (1, ImpactGoal::None));
         assert_eq!((i.target_tile, i.unit_tile, i.target_size), ([10, 20], [11, 21], 2));
         // one past the footprint, or not a building: attack the ground
         for t in
             [EeCombatImpactTarget { unit_tile: [12, 21], ..target }, EeCombatImpactTarget { building: 0, ..target }]
         {
             let mut h = Fixed { ground: 1.0, target: t, ..Default::default() };
-            let mut i = EeCombatImpactIn { has_goal: 1, goal_kind: GOAL_ATTACK_UNIT, ..projectile(0.0) };
-            assert_eq!(projectile_ground(&mut i, &mut h).goal, EE_COMBAT_IMPACT_GOAL_GROUND);
+            let mut i =
+                EeCombatImpactIn { has_goal: 1, goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..projectile(0.0) };
+            assert_eq!(projectile_ground(&mut i, &mut h).goal, ImpactGoal::Ground);
         }
         // a dead unit's tile (-10000, unsigned) is never on a target
         let t = EeCombatImpactTarget { unit_tile: [-10000, -10000], ..target };
         let mut h = Fixed { ground: 1.0, target: t, ..Default::default() };
-        let mut i = EeCombatImpactIn { has_goal: 1, goal_kind: GOAL_ATTACK_UNIT, ..projectile(0.0) };
-        assert_eq!(projectile_ground(&mut i, &mut h).goal, EE_COMBAT_IMPACT_GOAL_GROUND);
+        let mut i =
+            EeCombatImpactIn { has_goal: 1, goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..projectile(0.0) };
+        assert_eq!(projectile_ground(&mut i, &mut h).goal, ImpactGoal::Ground);
         // an attack-ground goal reads no target
         let mut h = Fixed { ground: 1.0, ..Default::default() };
-        let mut i = EeCombatImpactIn { has_goal: 1, goal_kind: GOAL_ATTACK_GROUND, ..projectile(0.0) };
+        let mut i =
+            EeCombatImpactIn { has_goal: 1, goal_kind: EEUnitGoalKind::kGoalAttackGround as i32, ..projectile(0.0) };
         projectile_ground(&mut i, &mut h);
         assert_eq!(h.calls, ["ground"]);
     }
@@ -477,7 +492,7 @@ mod tests {
     fn water_tests() {
         let mut h = Fixed::default();
         let mut i = EeCombatImpactIn {
-            kind: EE_COMBAT_IMPACT_PROJECTILE_WATER,
+            kind: ImpactKind::ProjectileWater,
             flight_time: 900,
             position: [1.0, 2.0, -0.5],
             ..Default::default()
@@ -486,23 +501,26 @@ mod tests {
         assert!(h.calls.is_empty());
         i.bomb = 1;
         let o = impact(&mut i, &mut h);
-        assert_eq!((o.stage, o.result, o.goal, o.goal_point, i.move_read), (2, 1, 2, [1.0, 2.0, 0.0], 1));
+        assert_eq!(
+            (o.stage, o.result, o.goal, o.goal_point, i.move_read),
+            (2, 1, ImpactGoal::Water, [1.0, 2.0, 0.0], 1)
+        );
         let mut h = Fixed { movable: true, ..Default::default() };
         let mut i =
-            EeCombatImpactIn { kind: EE_COMBAT_IMPACT_MISSILE_WATER, position: [1.0, 2.0, 0.0], ..Default::default() };
+            EeCombatImpactIn { kind: ImpactKind::MissileWater, position: [1.0, 2.0, 0.0], ..Default::default() };
         let o = impact(&mut i, &mut h);
         assert_eq!((o.stage, o.result, i.can_move), (1, 0, 1));
         // above the water: no terrain test
         let mut h = Fixed::default();
         let mut i =
-            EeCombatImpactIn { kind: EE_COMBAT_IMPACT_MISSILE_WATER, position: [1.0, 2.0, 0.25], ..Default::default() };
+            EeCombatImpactIn { kind: ImpactKind::MissileWater, position: [1.0, 2.0, 0.25], ..Default::default() };
         assert_eq!(impact(&mut i, &mut h).stage, 1);
         assert!(h.calls.is_empty());
     }
 
     fn missile(z: f32, kind: i32) -> EeCombatImpactIn {
         EeCombatImpactIn {
-            kind: EE_COMBAT_IMPACT_MISSILE_GROUND,
+            kind: ImpactKind::MissileGround,
             position: [10.0, 10.0, z],
             has_goal: 1,
             goal_kind: kind,
@@ -518,16 +536,16 @@ mod tests {
         let mut i = EeCombatImpactIn { has_goal: 0, ..missile(0.0, 0) };
         assert_eq!(missile_ground(&mut i, &mut h).stage, 0);
         // a missile base's missile with an attack-unit goal: nothing read
-        let mut i = EeCombatImpactIn { launcher_cp_base: 1, ..missile(0.0, GOAL_ATTACK_UNIT) };
+        let mut i = EeCombatImpactIn { launcher_cp_base: 1, ..missile(0.0, EEUnitGoalKind::kGoalAttackUnit as i32) };
         assert_eq!(missile_ground(&mut i, &mut h).stage, 0);
         assert!(h.calls.is_empty());
         // boosting
         let mut h = Fixed { location: [50.0, 50.0, 0.0], ..Default::default() };
-        let mut i = EeCombatImpactIn { flight_time: 5, ..missile(0.0, GOAL_ATTACK_GROUND) };
+        let mut i = EeCombatImpactIn { flight_time: 5, ..missile(0.0, EEUnitGoalKind::kGoalAttackGround as i32) };
         assert_eq!(missile_ground(&mut i, &mut h).stage, 1);
         // near its attack target (1.5 away: 2.25, not more)
         let mut h = Fixed { location: [10.0, 11.5, 0.0], ..Default::default() };
-        let mut i = missile(0.0, GOAL_ATTACK_UNIT);
+        let mut i = missile(0.0, EEUnitGoalKind::kGoalAttackUnit as i32);
         assert_eq!(missile_ground(&mut i, &mut h).stage, 1);
         assert_eq!(h.calls, ["location"]);
         // a missile base's missile without a goal
@@ -535,30 +553,31 @@ mod tests {
         assert_eq!(missile_ground(&mut i, &mut Fixed::default()).stage, 2);
         // attack ground, under the ground: placed, true, a shell hole
         let mut h = Fixed { ground: 1.0, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = missile(0.5, GOAL_ATTACK_GROUND);
+        let mut i = missile(0.5, EEUnitGoalKind::kGoalAttackGround as i32);
         let o = missile_ground(&mut i, &mut h);
         assert_eq!((o.stage, o.place, o.result, o.decal, o.offset), (4, 1, 1, 1, 0.0));
         assert_eq!(h.calls, ["location", "ground"]);
         // attack unit off its target's tiles: 0.3 up, placed but false
         let mut h = Fixed { ground: 1.0, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = missile(1.2, GOAL_ATTACK_UNIT);
+        let mut i = missile(1.2, EEUnitGoalKind::kGoalAttackUnit as i32);
         let o = missile_ground(&mut i, &mut h);
         assert_eq!((o.stage, o.place, o.result, o.decal, o.offset), (4, 1, 0, 0, 0.3));
         // on them: no offset, above the ground
         let mut h = Fixed { ground: 1.0, on_target: true, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = missile(1.2, GOAL_ATTACK_UNIT);
+        let mut i = missile(1.2, EEUnitGoalKind::kGoalAttackUnit as i32);
         assert_eq!(missile_ground(&mut i, &mut h).stage, 3);
         assert_eq!(h.calls, ["location", "on target", "ground"]);
         // a missile base's attack-ground missile over its own tile: 0.3; a missile base's never lands; under water
         let mut h = Fixed { ground: 1.0, same: true, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = EeCombatImpactIn { launcher_cp_base: 1, ..missile(1.2, GOAL_ATTACK_GROUND) };
+        let mut i = EeCombatImpactIn { launcher_cp_base: 1, ..missile(1.2, EEUnitGoalKind::kGoalAttackGround as i32) };
         assert_eq!(missile_ground(&mut i, &mut h).offset, 0.3);
         assert_eq!(h.calls, ["location", "same tile", "ground"]);
         let mut h = Fixed { ground: 1.0, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = EeCombatImpactIn { launcher_missile_base: 1, ..missile(0.0, GOAL_ATTACK_GROUND) };
+        let mut i =
+            EeCombatImpactIn { launcher_missile_base: 1, ..missile(0.0, EEUnitGoalKind::kGoalAttackGround as i32) };
         assert_eq!(missile_ground(&mut i, &mut h).stage, 3);
         let mut h = Fixed { ground: -1.0, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = missile(-2.0, GOAL_ATTACK_GROUND);
+        let mut i = missile(-2.0, EEUnitGoalKind::kGoalAttackGround as i32);
         assert_eq!(missile_ground(&mut i, &mut h).stage, 3);
     }
 
@@ -566,22 +585,19 @@ mod tests {
     fn torpedo_ground_tests() {
         let mut h = Fixed { ground: 0.5, ..Default::default() };
         let mut i =
-            EeCombatImpactIn { kind: EE_COMBAT_IMPACT_TORPEDO_GROUND, position: [3.0, 4.0, 0.5], ..Default::default() };
+            EeCombatImpactIn { kind: ImpactKind::TorpedoGround, position: [3.0, 4.0, 0.5], ..Default::default() };
         let o = impact(&mut i, &mut h);
-        assert_eq!((o.stage, o.result, o.goal, o.goal_point), (2, 1, 1, [3.0, 4.0, 0.5]));
+        assert_eq!((o.stage, o.result, o.goal, o.goal_point), (2, 1, ImpactGoal::Ground, [3.0, 4.0, 0.5]));
         let mut h = Fixed { ground: -0.5, ..Default::default() };
-        let mut i = EeCombatImpactIn {
-            kind: EE_COMBAT_IMPACT_TORPEDO_GROUND,
-            position: [3.0, 4.0, -1.0],
-            ..Default::default()
-        };
+        let mut i =
+            EeCombatImpactIn { kind: ImpactKind::TorpedoGround, position: [3.0, 4.0, -1.0], ..Default::default() };
         assert_eq!(impact(&mut i, &mut h).stage, 1);
     }
 
     #[test]
     fn replay_restores_the_lazy_reads() {
         let mut h = Fixed { ground: 1.0, on_target: true, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = missile(1.2, GOAL_ATTACK_UNIT);
+        let mut i = missile(1.2, EEUnitGoalKind::kGoalAttackUnit as i32);
         let o = missile_ground(&mut i, &mut h);
         assert_eq!(replay(&i), (i, o));
     }
@@ -590,7 +606,7 @@ mod tests {
     fn the_capture_replays_impacts() {
         use crate::combat::capture::{encode, records, replay as replay_record};
         let mut h = Fixed { ground: 1.0, location: [40.0, 40.0, 0.0], ..Default::default() };
-        let mut i = missile(0.5, GOAL_ATTACK_GROUND);
+        let mut i = missile(0.5, EEUnitGoalKind::kGoalAttackGround as i32);
         let o = missile_ground(&mut i, &mut h);
         let mut file = encode(b"CBGI", &i, &o);
         let r = records(&file).unwrap();
@@ -604,7 +620,7 @@ mod tests {
         file[n - 4] ^= 1;
         assert_eq!(replay_record(&records(&file).unwrap()[0]), Some(Ok(false)));
         let mut w =
-            EeCombatImpactIn { kind: EE_COMBAT_IMPACT_MISSILE_WATER, position: [1.0, 2.0, -1.0], ..Default::default() };
+            EeCombatImpactIn { kind: ImpactKind::MissileWater, position: [1.0, 2.0, -1.0], ..Default::default() };
         let o = missile_water(&mut w, &mut Fixed::default());
         let file = encode(b"CBWI", &w, &o);
         assert_eq!(replay_record(&records(&file).unwrap()[0]), Some(Ok(true)));

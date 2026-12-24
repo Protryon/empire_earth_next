@@ -1,6 +1,6 @@
 //! Script definitions are supplied independently to each simulation.
 use ee_sim::{
-    ids::{ActionHandle, ClassId, PlayerId, SavedUnitId},
+    ids::{ClassId, PlayerId, SavedUnitId},
     unit_ids::{EEUnitActionID, EEUnitCategory},
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, script, step::rot_countdown, tick_driver::offline::UnitArchive},
     world::{Player, Unit, UnitClass},
@@ -32,7 +32,7 @@ fn definitions_after(serial: u32, name: &[u8], kind: u32, trigger: bool) -> Worl
     script.actions.insert(kind as i32, action);
     let mut class = UnitClass::new();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
-    class.links.mAIScript = script.install(&mut world, name);
+    class.links.mAIScript = Some(script.install(&mut world, name));
     world.unit_classes_mut().insert(CLASS, class);
     world
 }
@@ -49,8 +49,7 @@ fn actor_after(serial: u32, name: &[u8], kind: u32, remaining: i32) -> World {
     actor.rts.mIsValid = true;
     actor.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     actor.unit.mUnitClass = Some(CLASS);
-    actor.complex.mCommand =
-        ActionHandle::from_u64(script::class_action(&world, world.class(CLASS).unwrap(), kind as i32));
+    actor.complex.mCommand = script::class_action(&world, world.class(CLASS).unwrap(), kind as i32);
     actor.complex.mRottingAwayTime = remaining;
     let (key, handle) = world.units_mut().insert(actor, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
@@ -155,7 +154,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             class.fields.mIsComplex = 1;
             class.fields.mCategory = category as u32;
             class.fields.mDomains = domain;
-            class.links.mAIScript = script;
+            class.links.mAIScript = Some(script);
             if let Some(model) = model {
                 class.links.mPhysicsModel = Some(model);
             }
@@ -165,7 +164,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         let command = script::class_action(&source, source.class(CLASS).unwrap(), kind as i32);
         let key = source.units().id_by_saved(ID).unwrap();
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
-        cx.mCommand = ActionHandle::from_u64(command);
+        cx.mCommand = command;
         if kind == kActionShouldIReturnToInitialContactLocation as u32 {
             cx.mInitialContactLocation.x = 32.5;
             cx.mInitialContactHeading = 1.25;
@@ -185,7 +184,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         archive.install(&mut destination).unwrap();
         let rebound = destination.units().get_by_saved(ID).unwrap().complex.mCommand;
         assert_eq!(script::registered_command(&destination, rebound), Some(kind));
-        assert_ne!(rebound, ActionHandle::from_u64(command));
+        assert_ne!(rebound, command);
         assert_eq!(UnitArchive::capture(&destination).unwrap().encode().unwrap(), bytes);
 
         let mut mismatch = definitions(b"placeholder", kind, false);

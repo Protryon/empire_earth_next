@@ -44,7 +44,7 @@ fn ai_flags(c: &EeCpFields) -> [bool; 8] {
 
 /// A computer can still be allocated while the editor has detached its AI.
 fn linked(player: &Player) -> bool {
-    player.objects.mComputerPlayer.raw() as u64 == player.as_handle()
+    player.objects.mComputerPlayer == player.key()
 }
 
 // Players are read and changed through the published slot, which includes a staged player during a load.

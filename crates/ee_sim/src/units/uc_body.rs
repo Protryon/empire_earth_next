@@ -5,6 +5,7 @@ use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
@@ -288,7 +289,7 @@ fn emit_trail_if_due(world: &mut crate::World, class: Option<UnitClassHandle>, u
     }
     let Some(class) = world.unit_classes().by_handle(class) else { return false };
     world.emit_effect(EffectRequest {
-        graphic_effect: class.links.mTrailEffect.raw() as u64,
+        graphic_effect: class.links.mTrailEffect,
         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     });
     true
@@ -340,7 +341,7 @@ impl UnitEdit {
                 let part = world.units().get(part)?;
                 let mut t = part.physical_model.location;
                 t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
-                let handle = part.as_handle();
+                let handle = part.key();
                 return Self::Transform(t.m).apply_in(world, handle);
             }
             Self::LandResources(class) => {
@@ -523,7 +524,7 @@ impl UnitEdit {
                 c.mNextFrame = next;
             }
             Self::ResetTrailFrom(class) => {
-                let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect.raw() as u64;
+                let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect;
                 let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().mTime1;
                 world.units_mut().get_mut(id)?.complex.mTrailEffectTimer = duration as i32;
             }
@@ -601,7 +602,7 @@ pub struct DeathSpawn {
 pub struct UnitSound {
     pub class: Option<UnitClassHandle>,
     pub unit: Option<UnitHandle>,
-    pub sound: u64,
+    pub sound: crate::ids::SoundObjectHandle,
 }
 
 /// Placement owns its inputs. Terrain edits resolve the published map again
@@ -760,7 +761,7 @@ fn refresh_phase(id: u32, tick: u32) -> bool {
     id % 3 == tick % 3
 }
 
-fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
+fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<crate::ids::SoundObjectHandle> {
     let u = unit.get_in(world.units())?;
     let current = u.complex.mSound.filter(|_| !world.shared.sounds.unheard())?;
     let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
@@ -774,11 +775,9 @@ fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
     }
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = super::uu_body::linked_graphic(world, u, class);
-    let sounds = world
-        .graphics()
-        .part(graphic.raw() as u64, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count)
-        .sounds;
-    sounds.into_iter().find(|&s| s != 0 && audio.catalog.sample_id(s as usize).unwrap_or(u32::MAX) == sample)
+    let sounds =
+        world.graphics().part(graphic, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count).sounds;
+    sounds.into_iter().flatten().find(|&s| audio.catalog.sample_id(s).unwrap_or(u32::MAX) == sample)
 }
 
 fn refresh_voice(world: &mut crate::World, unit: UnitRef, class: Option<UnitClassHandle>) -> bool {
@@ -952,7 +951,7 @@ pub trait UcHost {
                     let sample = self.playing_sample(&audio);
                     let sounds = self.model_sounds(unit, None);
                     if let Some(sound) =
-                        sounds.into_iter().find(|&s| s != 0 && self.sample_id(&audio.catalog, s) == sample)
+                        sounds.into_iter().flatten().find(|&s| self.sample_id(&audio.catalog, s) == sample)
                     {
                         self.adjust_sound(UnitSound { class, unit, sound }, sim_world);
                     }
@@ -1110,8 +1109,8 @@ pub trait UcHost {
         panic!("unexpected ripple timing for {class:?}, {:?} (projectile={projectile})", unit.handle)
     }
     #[cfg(test)]
-    fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
-        panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
+    fn emit_ripple(&mut self, graphic_effect: GraphicEffectId, at: &ee_base::math::types::GeTransformation) {
+        panic!("unexpected ripple for {graphic_effect:?} at {:?}", at.m);
     }
     #[cfg(test)]
     fn unit_velocity(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
@@ -1138,14 +1137,11 @@ pub trait UcHost {
     fn set_projectile_owner(&mut self, shot: Option<UnitHandle>, owner: Option<UnitHandle>) {
         panic!("unexpected projectile {shot:?} owned by {owner:?}");
     }
-    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<u64> {
+    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<GraphicEffectId> {
         crate::units::rec::with_unit_and_class_in(
             self.action_owner(),
             unit,
-            |_, _, class| {
-                let flash = class?.links.mMuzzleFlashEffect.raw() as u64;
-                (flash != 0).then_some(flash)
-            },
+            |_, _, class| class?.links.mMuzzleFlashEffect,
             sim_world,
         )
         .flatten()
@@ -1161,7 +1157,7 @@ pub trait UcHost {
         crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot, sim_world);
     }
     #[cfg(test)]
-    fn death_sound(&mut self, unit: Option<UnitHandle>) -> crate::units::audio::Cue {
+    fn death_sound(&mut self, unit: Option<UnitHandle>) -> Option<crate::units::audio::Cue> {
         panic!("unexpected death sound for {unit:?}")
     }
     fn play_death_sound(
@@ -1516,7 +1512,11 @@ pub trait UcHost {
     }
 
     #[cfg(test)]
-    fn model_sounds(&self, unit: Option<UnitHandle>, state: Option<usize>) -> [u64; 2] {
+    fn model_sounds(
+        &self,
+        unit: Option<UnitHandle>,
+        state: Option<usize>,
+    ) -> [Option<crate::ids::SoundObjectHandle>; 2] {
         panic!("unexpected model sounds on {unit:?}: {state:?}");
     }
     #[cfg(not(test))]
@@ -1526,7 +1526,7 @@ pub trait UcHost {
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
         sim_world: &mut crate::World,
-    ) -> Option<(u64, crate::units::audio::UnitAudio)>;
+    ) -> Option<(crate::ids::SoundObjectHandle, crate::units::audio::UnitAudio)>;
     #[cfg(test)]
     fn finish_animation(
         &mut self,
@@ -1534,10 +1534,10 @@ pub trait UcHost {
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
         sim_world: &mut crate::World,
-    ) -> Option<(u64, crate::units::audio::UnitAudio)> {
+    ) -> Option<(crate::ids::SoundObjectHandle, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
             1 | 2 => self.model_sounds(unit.handle, Some(input.state as usize))[output.sound as usize - 1],
-            _ => 0,
+            _ => None,
         };
         if !input.paused {
             self.edit_unit(
@@ -1546,14 +1546,14 @@ pub trait UcHost {
                 sim_world,
             );
         }
-        (sound != 0).then(|| (sound, self.unit_audio(unit.handle)))
+        sound.map(|sound| (sound, self.unit_audio(unit.handle)))
     }
     #[cfg(test)]
     fn unit_audio(&self, unit: Option<UnitHandle>) -> crate::units::audio::UnitAudio {
         panic!("unexpected playback source for {unit:?}")
     }
-    fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
-        catalog.sample_id(sound as usize).unwrap_or(u32::MAX)
+    fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: crate::ids::SoundObjectHandle) -> u32 {
+        catalog.sample_id(sound).unwrap_or(u32::MAX)
     }
     fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
         audio.sample().unwrap_or(u32::MAX)
@@ -1619,11 +1619,17 @@ pub trait UcHost {
     fn animation_model(&mut self, _unit: Option<UnitHandle>, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
         panic!("unexpected model lookup")
     }
-    fn attach_effect(&mut self, unit: Option<UnitHandle>, effect: u64, keep: bool, sim_world: &mut crate::World) {
+    fn attach_effect(
+        &mut self,
+        unit: Option<UnitHandle>,
+        effect: GraphicEffectId,
+        keep: bool,
+        sim_world: &mut crate::World,
+    ) {
         #[cfg(not(test))]
-        crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, effect, keep, sim_world);
+        crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, Some(effect), keep, sim_world);
         #[cfg(test)]
-        panic!("unexpected attachment {effect} on {unit:?} (keep={keep})");
+        panic!("unexpected attachment {effect:?} on {unit:?} (keep={keep})");
     }
 
     #[cfg(not(test))]
@@ -1688,7 +1694,7 @@ pub trait UnitActionHost: UcHost {
         unit: Option<UnitHandle>,
         _model: &ee_base::math::types::GeTransformation,
         _tag: crate::geom::graphic::Tag,
-    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, GraphicEffectId)> {
         panic!("unexpected ripple sample for {unit:?}")
     }
     #[cfg(test)]
@@ -1746,7 +1752,7 @@ pub trait UnitActionHost: UcHost {
             )
         }
         #[cfg(test)]
-        panic!("unexpected sound parameters for {class:?} {unit:?} {sound}");
+        panic!("unexpected sound parameters for {class:?} {unit:?} {sound:?}");
     }
     #[cfg(test)]
     fn can_reach_patient(&self, unit: Option<UnitHandle>, goal: Option<GoalId>) -> bool {
@@ -1792,8 +1798,7 @@ impl UnitActionHost for game::SessionGame<'_> {
             return;
         };
         if cold && self.seen_by_current(unit, sim_world) {
-            let graphic_effect =
-                effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32) as u64;
+            let graphic_effect = effects.id(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32);
             self.emit_effect_at(
                 EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: unit, to: unit } },
                 sim_world,
@@ -1832,7 +1837,7 @@ fn replacement_heal_effect(created: EffectCreated, old: EffectHandle) -> Option<
 
 fn heal_request(
     unit: Option<UnitHandle>,
-    (graphic_effect, kind): (u64, u32),
+    (graphic_effect, kind): (GraphicEffectId, u32),
     target: impl FnOnce() -> Option<UnitHandle>,
 ) -> Option<EffectRequest<'static>> {
     let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
@@ -1842,7 +1847,7 @@ fn heal_request(
     } else {
         return None;
     };
-    Some(EffectRequest { graphic_effect, place })
+    Some(EffectRequest { graphic_effect: Some(graphic_effect), place })
 }
 
 impl super::step::UnitStep<'_> {
@@ -1855,10 +1860,7 @@ impl super::step::UnitStep<'_> {
         else {
             return;
         };
-        let graphic = class.links.mHealEffect.raw() as u64;
-        if graphic == 0 {
-            return;
-        }
+        let Some(graphic) = class.links.mHealEffect else { return };
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
             heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
@@ -2160,7 +2162,7 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(
     if let Some(flash) = h.muzzle_flash(created, sim_world) {
         let [x, y, z] = point;
         let at = ee_base::math::types::Ge3DPoint { x, y, z };
-        h.emit_effect_at(EffectRequest { graphic_effect: flash, place: EffectPlace::Placed { at } }, sim_world);
+        h.emit_effect_at(EffectRequest { graphic_effect: Some(flash), place: EffectPlace::Placed { at } }, sim_world);
     }
 }
 
@@ -2545,7 +2547,7 @@ pub(crate) mod game {
             input: &crate::units::animate::EeUnitsAnimateIn,
             output: &crate::units::animate::EeUnitsAnimateOut,
             sim_world: &mut crate::World,
-        ) -> Option<(u64, crate::units::audio::UnitAudio)> {
+        ) -> Option<(crate::ids::SoundObjectHandle, crate::units::audio::UnitAudio)> {
             if input.paused && !matches!(output.sound, 1 | 2) {
                 return None;
             }
@@ -2558,13 +2560,13 @@ pub(crate) mod game {
                             .part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count)
                             .sounds[output.sound as usize - 1]
                     } else {
-                        0
+                        None
                     };
                     if !input.paused {
                         UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction }
                             .apply_in(world, unit);
                     }
-                    (sound != 0).then(|| (sound, crate::units::audio::UnitAudio::read(world, unit)))
+                    sound.map(|sound| (sound, crate::units::audio::UnitAudio::read(world, unit)))
                 },
                 sim_world,
             )

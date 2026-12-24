@@ -224,7 +224,7 @@ impl UnitMutation for Creation {
 #[derive(Default)]
 struct CreatedUnit {
     id: u32,
-    sound: usize,
+    sound: Option<crate::ids::SoundObjectHandle>,
     owner: Option<u32>,
 }
 
@@ -283,7 +283,7 @@ impl<'a> CreationView<'a> {
         crate::tech::nodes::PlayerTechnology(tech)
             .read(world, Some(owner))
             .and_then(|n| world.tech().node_data(n))
-            .is_some_and(|d| d.fields.mKind == 6)
+            .is_some_and(|d| d.fields.kind() == Some(crate::tech_tree_ids::EETechKind::kTechKindWall))
     }
 
     /// Resolve the unit and creation sound immediately unless an attribute
@@ -317,7 +317,7 @@ impl<'a> CreationView<'a> {
     fn created_unit(&self, unit: Option<UnitHandle>) -> CreatedUnit {
         let world = self.0;
         let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
-        let sound = u.unit.mStats.and_then(|h| world.upgrade(h)).map_or(0, |up| up.links.mCreationSound.raw());
+        let sound = u.unit.mStats.and_then(|h| world.upgrade(h)).and_then(|up| up.links.mCreationSound);
         let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
         CreatedUnit { id: u.rts.mUnitID, sound, owner }
     }
@@ -970,13 +970,14 @@ mod live {
                     if !batch {
                         run.state.lists().created.push(id);
                     }
-                    if sound != 0
-                        && owner.is_some_and(|owner| {
+                    let heard = sound.filter(|_| {
+                        owner.is_some_and(|owner| {
                             owner
                                 == crate::scenario::player_effects::PlayerEffects::current_player(host, sim_world)
                                     as u32
                         })
-                    {
+                    });
+                    if let Some(sound) = heard {
                         scene.session().shared.sounds.play(
                             scene.owner(),
                             sound,
@@ -1235,7 +1236,8 @@ mod tests {
             Ok(CreatedUnit { id: 0x0100_0002, .. })
         ));
         super::super::world_views::write_world(|world| {
-            world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode =
+                Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             assert!(matches!(Creation::New.apply(world, UnitHandle::from_u64(handle)),
                 Some(Preparation::FinishBuilding(h)) if h == UnitHandle::from_u64(handle)));
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
@@ -1271,7 +1273,7 @@ mod tests {
             world.units_mut().remove(f.soldier_id);
             assert!(matches!(
                 CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), None),
-                Ok(CreatedUnit { id: 0, sound: 0, owner: None })
+                Ok(CreatedUnit { id: 0, sound: None, owner: None })
             ));
             world.scenario_mut().remove_element(object);
         });

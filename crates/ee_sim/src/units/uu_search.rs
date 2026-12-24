@@ -79,11 +79,7 @@ pub(super) fn candidate(
 }
 
 pub(super) fn neighbors(units: &crate::world::unit::Units, unit: Option<UnitHandle>) -> RtsUnitLink {
-    units
-        .get_by_handle(unit)
-        .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
-        .and_then(|id| units.get(id)?.tile_node)
-        .unwrap_or_default()
+    units.get_by_handle(unit).and_then(|u| units.get(u.rts.mTileNode?)?.tile_node).unwrap_or_default()
 }
 
 /// Keep targeting weights with the rest of the search snapshot, even if the source unit is gone.
@@ -395,12 +391,12 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         let x = self.complex(unit, sim_world);
         self.h.ignore(self.unit, x, sim_world);
     }
-    fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, sim_world: &crate::World) {
+    fn trace(&mut self, unit: Option<UnitHandle>, outcome: CandidateOutcome, score: i32, sim_world: &crate::World) {
         if self.record.is_none() {
             return;
         }
         let id = self.h.read(|data| data.id(unit), sim_world);
-        self.trace.extend([id, code, score]);
+        self.trace.extend([id, outcome as i32, score]);
     }
 }
 
@@ -624,8 +620,7 @@ impl<H: SrHost + ?Sized> TargetHost for NewTarget<'_, H> {
         area: &EeCombatFindTargetIn,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
-        let candidate = UnitHandle::opt_u64(candidate);
-        self.h.screen_unit(self.screen, UnitHandle::from_u64(candidate), area, sim_world)
+        self.h.screen_unit(self.screen, candidate, area, sim_world)
     }
     fn eligible(&mut self, t: Option<UnitHandle>, skip_kind: bool, sim_world: &mut crate::World) -> bool {
         let technology = if skip_kind { TechnologyOwner::Skip } else { TechnologyOwner::Observer };
@@ -686,8 +681,8 @@ pub fn find_new_target<H: SrHost + ?Sized>(
                     r.i32(id);
                 }
                 r.i32(i32::from(choice.is_some()));
-                let chosen = UnitHandle::opt_u64(choice.and_then(|n| units[n]));
-                r.i32(capture_id(data, UnitHandle::from_u64(chosen)));
+                let chosen = choice.and_then(|n| units[n]);
+                r.i32(capture_id(data, chosen));
             },
             sim_world,
         );

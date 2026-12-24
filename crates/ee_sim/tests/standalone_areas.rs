@@ -1,12 +1,14 @@
 //! The active area archive contains saved unit IDs and indices only. A
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, FileHandle, MemoryBuffer};
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{AreaEffectHandle, PlayerId, UnitId},
     tech::{
-        area_effect::{EeAreaEffectData, EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS},
+        area_effect::EeAreaEffectData,
         area_effect_save::{EeAreaEffectRunning, EeAreaEffectSavedRef},
         area_records::AreaVariant,
     },
@@ -124,19 +126,20 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
     }
     let areas = &store.shared().areas;
     let handle = UnitHandle::from_u64(handle).unwrap();
-    let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
-        let graphic = i32::from(kind == EE_AREA_EFFECT_HEALING);
-        let template = areas.make_template(
-            &EeAreaEffectData { mID: 1, mKind: kind, mGraphicEffect: graphic, ..Default::default() },
-            None,
-        );
-        let variant = store.update(|world| {
-            let index = world.area_templates.len() as u32;
-            world.area_templates.push(template);
-            AreaVariant::capture(world, index)
+    let effects =
+        [EEAreaEffectKind::kAreaEffectMoraleFromBuildings, EEAreaEffectKind::kAreaEffectHealing].map(|kind| {
+            let graphic = i32::from(kind == EEAreaEffectKind::kAreaEffectHealing);
+            let template = areas.make_template(
+                &EeAreaEffectData { mID: 1, mKind: kind as i32, mGraphicEffect: graphic, ..Default::default() },
+                None,
+            );
+            let variant = store.update(|world| {
+                let index = world.area_templates.len() as u32;
+                world.area_templates.push(template);
+                AreaVariant::capture(world, index)
+            });
+            store.update(|sim_world| areas.install_generated(&store, handle, variant, sim_world).unwrap())
         });
-        store.update(|sim_world| areas.install_generated(&store, handle, variant, sim_world).unwrap())
-    });
     // A repeated generated effect must resolve to its last index.
     store.update(|world| {
         world.area_effects.effects.retain(effects[1]);
@@ -406,7 +409,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
         },
     };
     let mut missing = Match::new(2., None);
-    let mut queued = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
+    let mut queued = Match::new(2., Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }));
     for game in [&mut missing, &mut queued] {
         game.store.update(|world| world.restore_gameplay_seed(17));
         game.round.victory.cinematic = false;
@@ -443,7 +446,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
     // The renderer can remain disconnected through both intervals and retirement.
     let target = queued.store.inspect(|w| w.units().get(queued.target).unwrap().as_handle());
     let request = EffectRequest {
-        graphic_effect: queued.store.shared().graphic_effects.get(1) as u64,
+        graphic_effect: queued.store.shared().graphic_effects.id(1),
         place: EffectPlace::Unit {
             unit: ee_sim::ids::UnitHandle::from_u64(target),
             keeps_unit: false,
@@ -451,7 +454,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
             goal_index: 0,
         },
     };
-    assert_ne!(request.graphic_effect, 0);
+    assert!(request.graphic_effect.is_some());
     let effects = |game: &Match| {
         game.store
             .update(World::take_outputs)
@@ -557,7 +560,7 @@ fn a_restored_effect_graph_is_complete() {
     use ee_sim::tech::area_records::AreaCheckpoint;
     let source = Match::new(2., None);
     let checkpoint = source.store.inspect(AreaCheckpoint::capture).unwrap();
-    let target = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
+    let target = Match::new(2., Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }));
     target.retire();
     target.store.update(|world| {
         checkpoint.restore(world).unwrap();
@@ -581,7 +584,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
     };
 
     fn fixture(media: bool) -> Match {
-        let row = media.then(|| EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
+        let row = media.then(|| EffectRow { fields: Default::default(), object: None, linked: [0; 3] });
         Match::new(2., row)
     }
 
@@ -638,7 +641,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
         let placements = step.outputs.into_iter().filter(|o| matches!(o, Output::Effect { .. })).collect::<Vec<_>>();
         if media && matches!(n, 4 | 8) {
             let request = EffectRequest {
-                graphic_effect: game.store.shared().graphic_effects.get(1) as u64,
+                graphic_effect: game.store.shared().graphic_effects.id(1),
                 place: EffectPlace::Unit {
                     unit: ee_sim::ids::UnitHandle::from_u64(target),
                     keeps_unit: false,
@@ -699,7 +702,7 @@ mod match_effects {
             world.map_mut().unwrap().init_unit_regions(1, 1);
             let morale = |handle, positive, delay, lifetime| {
                 let fields = EeCalamityClassFields {
-                    mClassEnum: 13,
+                    mClassEnum: Some(Calamity::kCalamityMorale),
                     mPositive: positive,
                     mEffectDuration: delay,
                     mLifeTime: lifetime,
@@ -708,16 +711,20 @@ mod match_effects {
                 Some(ClassSnapshot::read(handle, &fields))
             };
             let plague = EeCalamityClassFields {
-                mClassEnum: 7,
-                mClassFlags: ee_sim::tech::calamity_class::class_flags(7),
+                mClassEnum: Some(Calamity::kCalamityPlague),
+                mClassFlags: ee_sim::tech::calamity_class::class_flags(Calamity::kCalamityPlague),
                 mLifeTime: 10.,
                 mSpreadTime: 1000,
                 ..Default::default()
             };
-            let cloak = EeCalamityClassFields { mClassEnum: 23, mLifeTime: 10., ..Default::default() };
+            let cloak = EeCalamityClassFields {
+                mClassEnum: Some(Calamity::kCalamityCloaking),
+                mLifeTime: 10.,
+                ..Default::default()
+            };
             let template = world.shared.areas.template_from_parts(
                 ee_sim::tech::area_effect::EeAreaEffectTemplateFields {
-                    mKind: ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING,
+                    mKind: Some(EEAreaEffectKind::kAreaEffectCloaking),
                     mRadius: 4.,
                     mShape: 2,
                     mMode: 1,

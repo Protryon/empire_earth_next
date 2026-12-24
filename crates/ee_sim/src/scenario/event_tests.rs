@@ -22,7 +22,7 @@ struct Fake {
     hp: Vec<(u64, i32)>,
     sight: Vec<(u64, bool)>,
     buttons: Vec<(TechNodeId, u32)>,
-    media: Vec<(crate::ids::StatsHandle, MediaSlot, usize)>,
+    media: Vec<(crate::ids::StatsHandle, MediaLink)>,
     groups: Vec<usize>,
     paths: Vec<u32>,
     path_members: Vec<u32>,
@@ -84,8 +84,8 @@ impl EventEffects for Fake {
     fn current_player(&mut self, _: &crate::World) -> Option<PlayerHandle> {
         Some(PLAYER)
     }
-    fn research(&mut self, _target: TreeTarget<TechNodeId>, _sim_world: &mut crate::World) -> i32 {
-        0
+    fn research(&mut self, _target: TreeTarget<TechNodeId>, _sim_world: &mut crate::World) -> ResearchResult {
+        ResearchResult::Researched
     }
     fn make_area_effects(&mut self, _unit: UnitHandle, _sim_world: &mut crate::World) {}
     fn sight(&mut self, unit: UnitHandle, on: bool, _sim_world: &mut crate::World) {
@@ -95,14 +95,8 @@ impl EventEffects for Fake {
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, _sim_world: &mut crate::World) {
         self.hp.push((unit.raw_u64(), value))
     }
-    fn class_media(
-        &mut self,
-        upgrade: crate::ids::StatsHandle,
-        slot: MediaSlot,
-        value: NonZeroUsize,
-        _sim_world: &mut crate::World,
-    ) {
-        self.media.push((upgrade, slot, value.get()))
+    fn class_media(&mut self, upgrade: crate::ids::StatsHandle, link: MediaLink, _sim_world: &mut crate::World) {
+        self.media.push((upgrade, link))
     }
     fn refresh_group(&mut self, group: usize, _: &mut crate::World) {
         self.groups.push(group)
@@ -111,8 +105,8 @@ impl EventEffects for Fake {
     fn swap_graphic(
         &mut self,
         _progress: AnimationProgress,
-        _old: u64,
-        _model: NonZeroUsize,
+        _old: Option<GraphicObjectHandle>,
+        _model: GraphicObjectHandle,
         _sim_world: &mut crate::World,
     ) {
     }
@@ -187,8 +181,8 @@ impl EventRoster for Fake {
     ) -> Option<Option<PlayerHandle>> {
         published
     }
-    fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(self.button)
+    fn button_asset(&self, _index: u32) -> Option<ButtonHandle> {
+        ButtonHandle::from_raw(self.button)
     }
     fn attribute_classes(&self, _: PlayerHandle, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         if e.mUnitClass != -1 {
@@ -239,9 +233,10 @@ impl EventRoster for Fake {
             view: EeTechUnitView {
                 unit_type: 7,
                 hit_points: hp as i32,
-                flags: EE_TECH_UNIT_ON_TILE
-                    | if Some(unit) == self.carried { EE_TECH_UNIT_CARRIED } else { 0 }
-                    | if complex { EE_TECH_UNIT_BUILT | EE_TECH_UNIT_COMPLEX } else { 0 },
+                on_tile: true,
+                carried: Some(unit) == self.carried,
+                complex,
+                built: complex,
                 flight_time: 0,
             },
         }
@@ -270,10 +265,10 @@ impl EventRoster for Fake {
     }
 }
 impl EventEdits for Fake {
-    fn sound_handle(&self, _index: i32) -> Option<NonZeroUsize> {
+    fn sound_handle(&self, _index: i32) -> Option<crate::ids::SoundObjectHandle> {
         None
     }
-    fn queue_sound(&mut self, _: NonZeroUsize) {
+    fn queue_sound(&mut self, _: crate::ids::SoundObjectHandle) {
         panic!("missing sound")
     }
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia> {
@@ -556,8 +551,7 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 2;
     let player = world.register_unplaced_player(player);
-    world.tech_mut().tree_fields_mut(tree).mPlayer =
-        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
+    world.tech_mut().tree_fields_mut(tree).mPlayer = Some(player);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     let pending = PendingEvent::prepare(&mut world, tree, 12, 17, Some(id));
     assert_eq!((pending.key.event, pending.key.id), (12, 17));
@@ -593,7 +587,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
-    player.objects.upgrades = vec![upgrade.raw_u64(), upgrade.raw_u64()];
+    player.objects.upgrades = vec![Some(upgrade), Some(upgrade)];
     world.set_player(slot, player);
     let actor = EventActor::from_tree(&world, tree, None);
     let change = EeScenarioEvEffect { mUnitClass: 0, mNewUnitClass: 1, ..effect(19, 0) };
@@ -619,7 +613,7 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
     let class_handle = world.unit_classes_mut().insert(id, class);
     let handle = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![handle.raw_u64(), handle.raw_u64()];
+    player.objects.upgrades = vec![Some(handle), Some(handle)];
     let player = world.register_unplaced_player(player);
     let source = ClassTarget { player, unit_type: 0 };
     assert_eq!(world.convert_levels(source, 1), (Some(class_handle), 203));
@@ -918,7 +912,7 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
     assert_eq!(h.buttons, [(node, 4)]);
     assert_eq!(h.media.len(), 1);
     assert_eq!(Some(h.media[0].0), UPGRADE);
-    assert_eq!((h.media[0].1, h.media[0].2), (MediaSlot::Button, 0x60));
+    assert_eq!(h.media[0].1, MediaLink::Button(ButtonHandle::fixture(0x60)));
     assert_eq!(h.groups, (1..=20).collect::<Vec<_>>());
     h.button = 0;
     assert_eq!(trigger(&mut h, 0, 1, 0, Some(PLAYER), None, sim_world), 9);
@@ -1146,7 +1140,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![0, 0, upgrade.raw_u64()];
+    player.objects.upgrades = vec![None, None, Some(upgrade)];
     world.set_player(slot, player);
     let handle = world.player_key(slot).unwrap();
     let effect = EeScenarioEvEffect { mUnitClass: 0, mKind: 6, ..Default::default() };
@@ -1157,8 +1151,8 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![171], ..Default::default() }));
     let media = target().read(&world, Some(handle)).unwrap();
     world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![191], ..Default::default() }));
-    assert_eq!(media.model.map(NonZeroUsize::get), Some(171));
-    assert_eq!(target().read(&world, Some(handle)).unwrap().model.map(NonZeroUsize::get), Some(191));
+    assert_eq!(media.model, GraphicObjectHandle::from_raw(171));
+    assert_eq!(target().read(&world, Some(handle)).unwrap().model, GraphicObjectHandle::from_raw(191));
     assert_eq!(media.target.class.handle, class_handle);
     assert_eq!(Some(media.upgrade), Some(upgrade));
     assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
@@ -1175,7 +1169,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(_, m) if m.upgrade == upgrade));
     assert!(matches!(run(&mut world, 6, 0), EventAction::Return(9)));
     assert!(matches!(run(&mut world, 15, 1), EventAction::Return(9)));
-    world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
+    world.player_mut(slot).unwrap().objects.upgrades[2] = None;
     assert!(target().read(&world, Some(handle)).is_none());
 }
 
@@ -1191,7 +1185,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     world.upgrade_mut(stats).unwrap().fields.mAttack = 12.;
     let before = upgrade_bytes(&world.upgrade(stats).unwrap().fields);
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![stats.raw_u64()];
+    player.objects.upgrades = vec![Some(stats)];
     let player = world.register_unplaced_player(player);
     let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
     assert_eq!(world.attribute_classes(PlayerHandle::fixture(1), &effect), [Some(handle)]);
@@ -1209,7 +1203,6 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
 
 #[test]
 fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
-    use crate::world::unit_class_fields::ButtonHandle;
     let mut world = crate::World::new();
     world.install_data(Arc::new(ee_data::tables::SimulationData {
         buttons: vec![None, Some((20, std::sync::Weak::<NoButton>::new()))],
@@ -1221,7 +1214,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     world.unit_classes_mut().insert(id, class);
     let [_, present] = [0, 1].map(|_| world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id))));
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.upgrades = vec![0, present.raw_u64()];
+    player.objects.upgrades = vec![None, Some(present)];
     let player = world.register_unplaced_player(player);
     let store = world.tech_mut();
     let node = store.new_node(false);
@@ -1233,7 +1226,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
 
     let target = world.set_button(node, player, 1).expect("the class it makes");
     assert_eq!(target.active, Some(present));
-    assert_eq!(world.tech().fields(node).mButton.raw(), 20);
+    assert_eq!(world.tech().fields(node).mButton, ButtonHandle::from_raw(20));
 }
 
 struct NoButton;
@@ -1271,7 +1264,9 @@ fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
     use std::sync::Arc;
     let mut world = crate::World::new();
     let row = Arc::new(crate::units::audio::SoundRecord::new(Default::default()));
-    world.shared.sounds.replace([(27, Arc::downgrade(&row), b"event.wav".as_slice())].into_iter());
+    world.shared.sounds.replace(
+        [(crate::ids::SoundObjectHandle::fixture(27), Arc::downgrade(&row), b"event.wav".as_slice())].into_iter(),
+    );
     let step = EventStep { key: 0, effect: Some(effect(11, 0)), enabled: true };
     let run = |world: &mut crate::World, loading| step.prepare(world, EventContext { player: None, loading }, 0).action;
     world.native_restore = true;
@@ -1286,7 +1281,7 @@ fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
     world.shared.sounds.replace(std::iter::empty());
     assert!(matches!(run(&mut world, false), EventAction::Return(9)));
     let outputs = world.take_outputs().unwrap();
-    assert!(matches!(&outputs[..], [Output::ScenarioSound(sound)] if sound.get() == 27));
+    assert!(matches!(&outputs[..], [Output::ScenarioSound(sound)] if sound.raw() == 27));
 }
 
 fn compiled_event(id: u32, indices: &[i32]) -> Vec<u8> {

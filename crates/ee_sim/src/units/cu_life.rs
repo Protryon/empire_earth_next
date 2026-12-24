@@ -7,13 +7,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::GraphicObjectHandle;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
-use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
@@ -48,10 +48,18 @@ pub struct UpgradeLimits {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CopyStep {
     ProjectileStart,
-    State { same_size: bool },
+    State {
+        same_size: bool,
+    },
     Height,
-    Angles { turrets: usize },
-    Scaled { src_upgrade: u64, dst_upgrade: u64, copy_cloakable: bool },
+    Angles {
+        turrets: usize,
+    },
+    Scaled {
+        src_upgrade: Option<crate::ids::StatsHandle>,
+        dst_upgrade: Option<crate::ids::StatsHandle>,
+        copy_cloakable: bool,
+    },
     Movement,
     WaypointsAndBuildQueue,
     Production,
@@ -83,7 +91,7 @@ impl CopyStep {
         }
     }
 
-    fn limits(self, get: impl Fn(u64) -> UpgradeLimits) -> [UpgradeLimits; 2] {
+    fn limits(self, get: impl Fn(Option<crate::ids::StatsHandle>) -> UpgradeLimits) -> [UpgradeLimits; 2] {
         match self {
             Self::Scaled { src_upgrade, dst_upgrade, .. } => [get(src_upgrade), get(dst_upgrade)],
             _ => Default::default(),
@@ -298,7 +306,7 @@ impl CopyPair<'_> {
         super::rec::unit_in(self.destination.world, self.source).map_or(0, |u| i64::from(u.complex.mAnimation as i32))
     }
 
-    fn camouflage(&self) -> u64 {
+    fn camouflage(&self) -> Option<crate::ids::UnitSetHandle> {
         use super::cu_records::RecordQuery;
         CamouflageSet.resolve(self.destination.world, self.destination.handle)
     }
@@ -327,12 +335,9 @@ impl CopyPair<'_> {
         let model = AnimationModel::read(world, unit);
         world.graphics().turret_count(model.handle)
     }
-    fn upgrades(&self) -> [u64; 2] {
-        [self.destination.handle, self.source].map(|handle| {
-            handle
-                .and_then(|unit| super::player_upgrades::class_upgrade_in(self.destination.world, unit, None))
-                .unwrap_or(0)
-        })
+    fn upgrades(&self) -> [Option<crate::ids::StatsHandle>; 2] {
+        [self.destination.handle, self.source]
+            .map(|unit| super::player_upgrades::class_upgrade_in(self.destination.world, unit?, None)?)
     }
 
     fn take_over_load(&mut self) {
@@ -381,7 +386,7 @@ impl CopyPair<'_> {
         if let Some(release) = passenger.and_then(|p| p.advance(step.world)) {
             return Some(release);
         }
-        super::goals::refresh_both_in(step.world, UnitHandle::opt_u64(step.handle));
+        super::goals::refresh_both_in(step.world, step.handle);
         super::eu_more::copy_from(step.world, step.handle?, rts);
         None
     }
@@ -475,7 +480,7 @@ impl CopyPhase {
                 Self::Scaled => {
                     let [stats, other_stats] = pair.upgrades();
                     let camouflage = pair.camouflage();
-                    let copy_cloakable = camouflage != 0
+                    let copy_cloakable = camouflage.is_some()
                         && pair.source(Query::SetHasType(camouflage)) != 0
                         && pair.read(Query::SetHasType(camouflage)) != 0;
                     pair.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
@@ -637,11 +642,12 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn parts(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> usize {
         self.host.unit_model_parts(self.pair[0], unit, sim_world)
     }
-    fn camouflage(&mut self, sim_world: &mut crate::World) -> u64 {
+    fn camouflage(&mut self, sim_world: &mut crate::World) -> Option<crate::ids::UnitSetHandle> {
         self.host.read_record(self.pair[0], CamouflageSet, sim_world)
     }
-    fn upgrades(&mut self, sim_world: &mut crate::World) -> [u64; 2] {
-        self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target, sim_world))
+    fn upgrades(&mut self, sim_world: &mut crate::World) -> [Option<crate::ids::StatsHandle>; 2] {
+        self.pair
+            .map(|target| crate::ids::StatsHandle::from_u64(self.host.unit_upgrade(self.pair[0], target, sim_world)))
     }
 }
 #[cfg(test)]
@@ -692,7 +698,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         }
         // Stop before taking the source voice snapshot. The stop callback
         // may change either unit, including the source in a self-copy.
-        if records.read(Query::Sound, sim_world) != 0 {
+        if records.read(Query::HasSound, sim_world) != 0 {
             records.host.stop_sound(unit, false, sim_world);
         }
     });
@@ -701,7 +707,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let movement = copy_records(s.h, pair, |records| {
         let [stats, other_stats] = records.upgrades(sim_world);
         let camouflage = records.camouflage(sim_world);
-        let copy_cloakable = camouflage != 0
+        let copy_cloakable = camouflage.is_some()
             && records.source(Query::SetHasType(camouflage), sim_world) != 0
             && records.read(Query::SetHasType(camouflage), sim_world) != 0;
         records.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable }, sim_world);
@@ -1022,8 +1028,7 @@ impl UnitReset {
         loop {
             let (unit, pending) = records.records(
                 |world| {
-                    let unit = *handle
-                        .get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world).raw_u64()));
+                    let unit = *handle.get_or_insert_with(|| Some(super::eu_more::publish_complex(world)));
                     (unit, self.advance(world, unit, stage))
                 },
                 sim_world,
@@ -1306,9 +1311,9 @@ impl AnimationProgress {
         })
     }
 
-    fn model(&self, graphic: GraphicObjectHandle) -> AnimationModel {
+    fn model(&self, graphic: Option<GraphicObjectHandle>) -> AnimationModel {
         AnimationModel {
-            handle: graphic.raw() as u64,
+            handle: graphic,
             #[cfg(not(test))]
             graphics: self.graphics.clone(),
         }
@@ -1347,8 +1352,8 @@ type GraphicSwap = ();
 pub(crate) fn swap_graphic<H: CuHost + ?Sized>(
     h: &mut H,
     progress: AnimationProgress,
-    old: GraphicObjectHandle,
-    new: GraphicObjectHandle,
+    old: Option<GraphicObjectHandle>,
+    new: Option<GraphicObjectHandle>,
     sim_world: &mut crate::World,
 ) -> GraphicSwap {
     let unit = progress.unit;

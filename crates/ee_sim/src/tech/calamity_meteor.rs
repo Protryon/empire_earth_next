@@ -69,11 +69,8 @@ fn spawn(
     use crate::units::uck_dispatch;
     use ee_base::math::um::floor;
 
-    let caster = crate::ids::UnitHandle::opt_u64(caster);
     let tile = [floor(start.x), floor(start.y)];
-    let Some(created) =
-        uck_dispatch::game::create_for_gaia(owner, index, crate::ids::UnitHandle::from_u64(caster), tile, sim_world)
-    else {
+    let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, tile, sim_world) else {
         return;
     };
     let Some(part) = created.unit else { return };
@@ -101,7 +98,6 @@ mod tests {
             ids::{ClassId, UnitId},
             world::{
                 game_hooks::{Access, GameWorld, LocalHost, WorldStore},
-                unit_class_fields::GraphicEffectHandle,
                 Unit, UnitClass,
             },
         };
@@ -139,8 +135,7 @@ mod tests {
             let id = ClassId::new(1);
             let mut template = UnitClass::new();
             if visual {
-                template.links.mCreationEffect =
-                    GraphicEffectHandle::from_raw(world.shared.graphic_effects.fixture(Default::default(), 0));
+                template.links.mCreationEffect = Some(world.shared.graphic_effects.fixture(Default::default(), None));
             }
             let class = world.unit_classes_mut().insert(id, template);
             let (parent, meteor) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);

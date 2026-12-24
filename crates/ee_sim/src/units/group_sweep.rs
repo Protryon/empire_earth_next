@@ -618,7 +618,6 @@ const AI_KIND_HERO: u64 = 0x1b;
 const UNIT_TYPE_HOUSE: u64 = ee_data::known::unit::B_HOUSE as u64;
 const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const TECH_TELEPORT: i64 = ee_data::known::tech::TELEPORT as i64;
-const CALAMITY_GROUP_CAST: i32 = 0x12;
 
 fn land_building(c: &ClassView<'_>) -> bool {
     let k = c.category();
@@ -748,7 +747,7 @@ impl PlayerInput {
         let mut slots = [NONE; 3];
         for &(tech, index) in &self.calamity_indices {
             let Some(class) = classes.class(ClassKey::Index(index)).filter(|c| c.handle.is_some()) else { continue };
-            let slot = if class.kind == CALAMITY_GROUP_CAST {
+            let slot = if class.kind == Some(crate::game_ids::EECalamityEnum::kCalamitySpecialAttack) {
                 0
             } else if class.cast_by_all {
                 1

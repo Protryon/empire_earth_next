@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
@@ -32,7 +33,7 @@ struct Mock {
     local: u64,
     cargo: Vec<u64>,
     emptied: Vec<u64>,
-    effects: Vec<(u64, GraphicEffectHandle)>,
+    effects: Vec<(u64, GraphicEffectId)>,
     classes: BTreeMap<Option<UnitClassHandle>, ClassSummary>,
     class_ids: BTreeMap<i64, UnitClassHandle>,
     unit_classes: BTreeMap<u64, Option<UnitClassHandle>>,
@@ -386,13 +387,13 @@ impl UbHost for Mock {
     }
     fn damage_pair(&self, transfer: DamageTransfer, _sim_world: &crate::World) -> Option<DamageEffect> {
         let (source, target) = transfer.sources(|key| self.unit_class(key), |key| self.health(key).built)?;
-        assert_eq!(source.raw(), 81);
+        assert_eq!(source.handle(), 81);
         Some(DamageEffect { graphic: target, threshold: 0.5 })
     }
     fn create_damage_effect(
         &mut self,
         unit: Option<UnitHandle>,
-        effect: GraphicEffectHandle,
+        effect: GraphicEffectId,
         _sim_world: &mut crate::World,
     ) {
         self.effects.push((UnitHandle::opt_u64(unit), effect))
@@ -760,7 +761,8 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
 
 #[test]
 fn recompute_area_effects_skips_the_pending_list() {
-    use crate::tech::area_effect::{EeAreaEffectFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
+    use crate::tech::area_effect::EeAreaEffectFields;
+    use crate::tech_consts::EEAreaEffectKind;
     use crate::units::player_lists::EeUnitsPlayerLists;
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -769,7 +771,10 @@ fn recompute_area_effects_skips_the_pending_list() {
     let effect = world.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
         count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
         template: None,
-        fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
+        fields: EeAreaEffectFields {
+            mKind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
+            ..Default::default()
+        },
     });
     crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(&mut world, handle).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
@@ -926,9 +931,9 @@ fn the_class_graphic_follows_the_tile_size() {
         stats.links.mModel = GraphicObjectHandle::from_raw(index as usize);
         let slot = index as usize;
         if p.objects.upgrades.len() <= slot {
-            p.objects.upgrades.resize(slot + 1, 0);
+            p.objects.upgrades.resize(slot + 1, None);
         }
-        p.objects.upgrades[slot] = w.register_upgrade(stats).raw_u64();
+        p.objects.upgrades[slot] = Some(w.register_upgrade(stats));
     }
     w.set_player(id, p);
     let mut class = crate::world::UnitClass::new();
@@ -936,16 +941,19 @@ fn the_class_graphic_follows_the_tile_size() {
         [(1, FOUNDATION_1), (2, FOUNDATION_2), (3, FOUNDATION_3), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)]
     {
         class.fields.mTileSize = size;
-        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), upgrade as usize);
+        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade as usize));
     }
     class.fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
-    assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), UNIT_TYPE_FOUNDATION_AIRPORT as usize);
-    assert!(foundation_graphic(&w, None, Some(&class)).is_null());
+    assert_eq!(
+        foundation_graphic(&w, Some(id), Some(&class)),
+        GraphicObjectHandle::from_raw(UNIT_TYPE_FOUNDATION_AIRPORT as usize)
+    );
+    assert!(foundation_graphic(&w, None, Some(&class)).is_none());
     class.fields.mUnitType = UNIT_TYPE_ROBOTIC_FARM as u32;
     let mut fallow = crate::world::UnitClass::new();
     fallow.links.mModel = GraphicObjectHandle::from_raw(21);
     w.unit_classes_mut().insert(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16), fallow);
-    assert_eq!(foundation_graphic(&w, None, Some(&class)).raw(), 21);
+    assert_eq!(foundation_graphic(&w, None, Some(&class)), GraphicObjectHandle::from_raw(21));
 }
 
 #[test]
@@ -1105,12 +1113,12 @@ fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
         .with_unit_class(NEW_UNIT, Some(UnitClassHandle::fixture(32)))
         .with_class(ClassSummary {
             handle: Some(CLASS),
-            damage_effect: GraphicEffectHandle::from_raw(81),
+            damage_effect: GraphicEffectId::from_handle(81),
             ..Default::default()
         })
         .with_class(ClassSummary {
             handle: Some(UnitClassHandle::fixture(32)),
-            damage_effect: GraphicEffectHandle::from_raw(82),
+            damage_effect: GraphicEffectId::from_handle(82),
             ..Default::default()
         });
     damage_effect(
@@ -1139,7 +1147,7 @@ fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
         0.49,
         sim_world,
     );
-    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectHandle::from_raw(82))]);
+    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectId::from_handle(82).unwrap())]);
 }
 
 #[test]
@@ -1162,7 +1170,7 @@ fn conversion_clears_only_the_new_queue_even_without_a_source_wall() {
 #[test]
 fn standalone_target_search_builds_influence_when_needed_and_tracks_region_changes() {
     use crate::cp::influence::InfluenceChange;
-    use crate::ids::{ClassId, PlayerId, TileNodeHandle, TilePos};
+    use crate::ids::{ClassId, PlayerId, TilePos, UnitId};
     use crate::world::{Map, Player, Unit, UnitClass};
     let mut world = crate::World::new();
     let other = PlayerId::new(5).unwrap();
@@ -1185,7 +1193,7 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     unit.rts.mIsValid = true;
     unit.rts.mPlayer = Some(other);
     unit.rts.mTile = Some(TilePos::new(2, 2));
-    unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+    unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
     unit.rts.mTileX = 2;
     unit.rts.mTileY = 2;
     unit.unit.mUnitClass = Some(class);

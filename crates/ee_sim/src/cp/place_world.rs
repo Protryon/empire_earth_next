@@ -11,6 +11,8 @@ use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::tech_consts::EEAreaEffectKind;
 
 /// Keep both continent queries and the connectivity record in their
 /// original order. Missing site origins skip the second continent query.
@@ -140,10 +142,6 @@ pub(super) fn open_choke_tiles_in(
     }
     crate::astar::cm_io::area_tile_points_in(world, choke).into_iter().map(|p| [p.x, p.y]).collect()
 }
-
-/// `kAreaEffectMoraleFromBuildings` (ee/EEAreaEffectKindIDs.h)
-#[cfg(not(test))]
-const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
 
 /// The original's `std::sort` of (key, index) pairs by the key (MSVC's, the same order of ties);
 /// the indices in their sorted order.
@@ -426,7 +424,7 @@ mod game {
             .items()
             .iter()
             .copied()
-            .find(|&e| records.fields(e).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
+            .find(|&e| records.fields(e).mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings))
     }
 }
 

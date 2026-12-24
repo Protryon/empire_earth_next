@@ -86,14 +86,14 @@ mod tests {
         let owner = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 1;
-        player.objects.upgrades.resize(5, 0);
+        player.objects.upgrades.resize(5, None);
         for (index, complex) in [(3, true), (4, false)] {
             let mut class = UnitClass::new();
             class.fields.mUnitType = index;
             class.fields.mIsComplex = i32::from(complex);
             let id = ClassId::new(index as u16);
             world.unit_classes_mut().insert(id, class);
-            player.objects.upgrades[id.index()] = world.register_upgrade(UnitClassUpgrade::new(Some(id))).raw_u64();
+            player.objects.upgrades[id.index()] = Some(world.register_upgrade(UnitClassUpgrade::new(Some(id))));
         }
         world.set_player(owner, player);
         let attacker = SavedUnitId::from_parts(owner, 8);

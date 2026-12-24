@@ -378,8 +378,8 @@ pub(crate) fn selected_panel_in(
     if world.player_key(owner) != Some(local) {
         return None;
     }
-    let group = world.player_by_handle(local)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
-    let members = &world.groups().get_raw(group as u64)?.units;
+    let group = world.player_by_handle(local)?.objects.mActiveGroup;
+    let members = &world.groups().get(group)?.units;
     [Some(unit), passenger]
         .into_iter()
         .flatten()
@@ -390,7 +390,7 @@ pub(crate) fn selected_panel_in(
 pub(super) fn counts_death(world: &crate::World, unit: UnitHandle) -> bool {
     crate::world::UnitView::from_world_handle(world, unit)
         .and_then(|u| u.complex_unit_in(world))
-        .is_some_and(|complex| crate::app::active::swap_kind(world, complex.handle()) != 3)
+        .is_some_and(|complex| crate::app::active::swap_kind(world, complex.key()) != 3)
 }
 
 #[cfg(test)]
@@ -776,11 +776,6 @@ impl From<PlayerHandle> for Roster {
 }
 
 impl Roster {
-    /// [`Self::resolve_key`] as an integer, 0 for no player.
-    pub(crate) fn resolve(self, world: &crate::World) -> u64 {
-        PlayerHandle::opt_u64(self.resolve_key(world))
-    }
-
     /// Resolve the published header first. A staged player can occupy the
     /// header slot while the installed arena still refers to another player.
     pub(crate) fn resolve_key(self, world: &crate::World) -> Option<PlayerHandle> {
@@ -2158,7 +2153,7 @@ pub(super) fn update_free_unit_power(
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     Some(order.producer_class),
-                    crate::ids::UnitHandle::from_u64(order.producer),
+                    order.producer,
                     order.product_class,
                     false,
                     sim_world,
@@ -2169,8 +2164,9 @@ pub(super) fn update_free_unit_power(
                 }
             }
             Break(FreeUnitAction::Announce(sounds)) => {
-                let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
-                sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]), sim_world);
+                if let Some(sound) = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32) {
+                    sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]), sim_world);
+                }
                 FreeUnitPower::Extend
             }
         };

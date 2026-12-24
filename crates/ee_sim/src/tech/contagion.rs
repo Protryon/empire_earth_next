@@ -15,16 +15,13 @@ pub struct EeContagionParams {
     pub chance: f32,
     /// `GetRadius()`.
     pub radius: f32,
-    /// `EE_CONTAGION_*` bits.
-    pub flags: u32,
+    /// The functor skips the spread (`SkipsSpread()`: it updates its units instead).
+    pub skips_spread: bool,
+    /// It infects allies only (`InfectsAlliesOnly()`).
+    pub allies_only: bool,
+    /// The calamity's class is blocked by immunity (`mIsBlockedByImmunity`).
+    pub blocked_by_immunity: bool,
 }
-
-/// [`EeContagionParams::flags`]: the functor skips the spread (`SkipsSpread()`: it updates its units instead).
-pub const EE_CONTAGION_SKIPS_SPREAD: u32 = 1;
-/// The functor infects allies only (`InfectsAlliesOnly()`).
-pub const EE_CONTAGION_ALLIES_ONLY: u32 = 2;
-/// The calamity's class is blocked by immunity (`mIsBlockedByImmunity`).
-pub const EE_CONTAGION_BLOCKED_BY_IMMUNITY: u32 = 4;
 
 /// The type and diplomacy tests must pass before advancing the simulation
 /// random stream. Only a passing draw needs a distance calculation.

@@ -1,7 +1,7 @@
 //! The contagion functors (`EEFireFunctor.cpp`, `EELeprosyFunctor.cpp`, `EEPlagueFunctor.cpp`,
 //! `EEAreaEffectFunctor.cpp`, `EEAEExtraDamageFunctor.cpp`, `EEAEMindControlFunctor.cpp`; 0xac7b9..0xacb75 and
 //! 0xb6bd1..0xb70cc) as one record, [`EeContagionFunctorFields`], keyed by the functor's kind (the
-//! `EE_CALAMITY_FUNCTOR_*` the class's `Initialize` made, [`crate::calamity_class::functor_kind`]).
+//! [`FunctorKind`] the class's `Initialize` made, [`crate::tech::calamity_class::functor_kind`]).
 //!
 //! - [`EeContagionFunctorFields::new`]: the numbers each kind's constructor stored, from its class's record (what `Initialize` passed);
 //! - [`EeContagionFunctorFields::params`]: the getters the helper's update reads (`GetSpreadTime`, `GetChance`, `GetRadius`, `SkipsSpread`,
@@ -16,22 +16,16 @@
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::tech::calamity_class::{
-    EeCalamityClassFields, EE_CALAMITY_FUNCTOR_AREA, EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE, EE_CALAMITY_FUNCTOR_FIRE,
-    EE_CALAMITY_FUNCTOR_LEPROSY, EE_CALAMITY_FUNCTOR_MIND_CONTROL, EE_CALAMITY_FUNCTOR_PLAGUE,
-};
-use crate::tech::contagion::{
-    area_damage, leprosy_damage, tick_damage, EeContagionParams, EE_CONTAGION_ALLIES_ONLY,
-    EE_CONTAGION_BLOCKED_BY_IMMUNITY, EE_CONTAGION_SKIPS_SPREAD,
-};
+use crate::tech::calamity_class::{EeCalamityClassFields, FunctorKind};
+use crate::tech::contagion::{area_damage, leprosy_damage, tick_damage, EeContagionParams};
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// A functor's numbers (the six classes' members, each under its C++ name; the plague's `mDamageTime` and the area
 /// effects' `mUpdateTime` are `mSpreadTime`, the area effects' unit set `mValue` is `mUnitSet`, the extra damage's
 /// flag `mFlag`). Its graphic links belong to [`ContagionFunctor`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeContagionFunctorFields {
-    /// The functor's kind (`EE_CALAMITY_FUNCTOR_*`).
-    pub mKind: u32,
+    pub mKind: FunctorKind,
     /// The spread radius (the fire's, the plague's).
     pub mRadius: f32,
     /// The spread chance (the fire's, the plague's).
@@ -66,7 +60,7 @@ impl EeContagionFunctorFields {
     /// The functor of `kind` for the class (`Initialize`'s `new`, its arguments from the class's record; `mode`: 2 when
     /// the class is blocked by immunity, else 3). The mind control and the extra damage pass no damage and no update
     /// time to their area effect base.
-    pub fn new(class: &EeCalamityClassFields, kind: u32) -> Self {
+    pub fn new(class: &EeCalamityClassFields, kind: FunctorKind) -> Self {
         let mut f = EeContagionFunctorFields {
             mKind: kind,
             mUnitSet: class.mUnitSet,
@@ -74,29 +68,29 @@ impl EeContagionFunctorFields {
             ..EeContagionFunctorFields::default()
         };
         match kind {
-            EE_CALAMITY_FUNCTOR_AREA => {
+            FunctorKind::AreaEffect => {
                 f.mDamage = class.mDamageFactor;
                 f.mSpreadTime = class.mSpreadTime as u32;
             }
-            EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => f.mFlag = class.mFunctorFlag,
-            EE_CALAMITY_FUNCTOR_FIRE => {
+            FunctorKind::ExtraDamage => f.mFlag = class.mFunctorFlag,
+            FunctorKind::Fire => {
                 f.mBurn = class.mBurn;
                 f.mRadius = class.mRadius;
                 f.mChance = class.mChance;
                 f.mDamage = class.mDamage;
                 f.mSpreadTime = class.mSpreadTime as u32;
             }
-            EE_CALAMITY_FUNCTOR_LEPROSY => {
+            FunctorKind::Leprosy => {
                 f.mDamage = class.mDamage;
                 f.mSpreadTime = class.mSpreadTime as u32;
             }
-            EE_CALAMITY_FUNCTOR_PLAGUE => {
+            FunctorKind::Plague => {
                 f.mRadius = class.mRadius;
                 f.mChance = class.mChance;
                 f.mDamage = class.mDamage;
                 f.mSpreadTime = class.mSpreadTime as u32;
             }
-            _ => {}
+            FunctorKind::MindControl => {}
         }
         f
     }
@@ -105,25 +99,18 @@ impl EeContagionFunctorFields {
     /// chance and radius; 0 for the others (the base's defaults). The leprosy and the area effects skip the spread; the
     /// plague infects enemies too.
     pub fn params(&self, blocked_by_immunity: bool) -> EeContagionParams {
-        let spreads = matches!(self.mKind, EE_CALAMITY_FUNCTOR_FIRE | EE_CALAMITY_FUNCTOR_PLAGUE);
-        let skips = matches!(
-            self.mKind,
-            EE_CALAMITY_FUNCTOR_LEPROSY
-                | EE_CALAMITY_FUNCTOR_AREA
-                | EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE
-                | EE_CALAMITY_FUNCTOR_MIND_CONTROL
-        );
+        let spreads = matches!(self.mKind, FunctorKind::Fire | FunctorKind::Plague);
         EeContagionParams {
             spread_time: match self.mKind {
-                EE_CALAMITY_FUNCTOR_FIRE => self.mSpreadTime as u32,
-                EE_CALAMITY_FUNCTOR_PLAGUE => 1000,
+                FunctorKind::Fire => self.mSpreadTime as u32,
+                FunctorKind::Plague => 1000,
                 _ => 0,
             },
             chance: if spreads { self.mChance } else { 0.0 },
             radius: if spreads { self.mRadius } else { 0.0 },
-            flags: (if skips { EE_CONTAGION_SKIPS_SPREAD } else { 0 })
-                | (if self.mKind != EE_CALAMITY_FUNCTOR_PLAGUE { EE_CONTAGION_ALLIES_ONLY } else { 0 })
-                | (if blocked_by_immunity { EE_CONTAGION_BLOCKED_BY_IMMUNITY } else { 0 }),
+            skips_spread: !spreads,
+            allies_only: self.mKind != FunctorKind::Plague,
+            blocked_by_immunity,
         }
     }
 
@@ -131,7 +118,7 @@ impl EeContagionFunctorFields {
     /// C++ member's type (the area effects' `long mUpdateTime`, the others' `unsigned long`).
     pub fn discrete_time(&self) -> f32 {
         match self.mKind {
-            EE_CALAMITY_FUNCTOR_AREA | EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE | EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
+            FunctorKind::AreaEffect | FunctorKind::ExtraDamage | FunctorKind::MindControl => {
                 self.mSpreadTime as i32 as f32
             }
             _ => self.mSpreadTime as f32,
@@ -147,11 +134,11 @@ impl EeContagionFunctorFields {
         }
         let (damage, updates) = (self.mDamage as i32, self.mUpdates as u32);
         let damage = match self.mKind {
-            EE_CALAMITY_FUNCTOR_FIRE | EE_CALAMITY_FUNCTOR_PLAGUE => {
+            FunctorKind::Fire | FunctorKind::Plague => {
                 return EeContagionFunctorHit { hits: true, damage: tick_damage(damage, updates) }
             }
-            EE_CALAMITY_FUNCTOR_LEPROSY => leprosy_damage(damage, updates, hit_points),
-            EE_CALAMITY_FUNCTOR_AREA => area_damage(damage, updates, attack),
+            FunctorKind::Leprosy => leprosy_damage(damage, updates, hit_points),
+            FunctorKind::AreaEffect => area_damage(damage, updates, attack),
             _ => 0,
         };
         EeContagionFunctorHit { hits: damage != 0, damage }
@@ -163,7 +150,7 @@ impl EeContagionFunctorFields {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ContagionFunctor {
     pub fields: EeContagionFunctorFields,
-    pub effects: [usize; 3],
+    pub effects: [Option<GraphicEffectId>; 3],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -176,10 +163,10 @@ pub struct Cast {
 impl ContagionFunctor {
     pub fn from_fields(class: &EeCalamityClassFields, fields: EeContagionFunctorFields) -> Self {
         let effects = match fields.mKind {
-            EE_CALAMITY_FUNCTOR_FIRE => [class.mGraphicEffect2, 0, 0],
-            EE_CALAMITY_FUNCTOR_MIND_CONTROL => [class.mGraphicEffect3, 0, 0],
-            EE_CALAMITY_FUNCTOR_AREA => [0, class.mGraphicEffect2, class.mGraphicEffect3],
-            _ => [0; 3],
+            FunctorKind::Fire => [class.mGraphicEffect2, None, None],
+            FunctorKind::MindControl => [class.mGraphicEffect3, None, None],
+            FunctorKind::AreaEffect => [None, class.mGraphicEffect2, class.mGraphicEffect3],
+            _ => [None; 3],
         };
         Self { fields, effects }
     }
@@ -201,10 +188,11 @@ use crate::ids::{UnitHandle, UnitId};
 use crate::units::step::UnitStep;
 use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
+use ee_data::known::calamity;
 
-fn unit_effect(unit: UnitHandle, graphic: usize) -> EffectRequest<'static> {
+fn unit_effect(unit: UnitHandle, graphic: Option<GraphicEffectId>) -> EffectRequest<'static> {
     EffectRequest {
-        graphic_effect: graphic as u64,
+        graphic_effect: graphic,
         place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
     }
 }
@@ -285,13 +273,13 @@ impl ContagionFunctor {
         use ee_base::math::um::floor;
         use AfterEffect::*;
         let kind = self.fields.mKind;
-        let show = |world: &mut World, graphic| {
-            if graphic != 0 {
+        let show = |world: &mut World, graphic: Option<GraphicEffectId>| {
+            if graphic.is_some() {
                 world.emit_effect(unit_effect(unit, graphic));
             }
         };
         match kind {
-            EE_CALAMITY_FUNCTOR_FIRE => {
+            FunctorKind::Fire => {
                 let max_hp = world
                     .units()
                     .get(victim.key)
@@ -304,20 +292,19 @@ impl ContagionFunctor {
                 let reserved = ignite.map(|cx| world.create_effect(unit_effect(cx, self.effects[0])).handle);
                 Fire { damage: crate::tech::contagion::fire_burn(self.fields.mBurn, max_hp), reserved }
             }
-            EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_PLAGUE => {
+            FunctorKind::Leprosy | FunctorKind::Plague => {
                 if let Some(class) = victim.class(world) {
                     let links = &class.links;
-                    let graphic =
-                        if kind == EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect };
-                    show(world, graphic.raw());
+                    let graphic = if kind == FunctorKind::Leprosy { links.mLeprosyEffect } else { links.mPlagueEffect };
+                    show(world, graphic);
                 }
-                if kind == EE_CALAMITY_FUNCTOR_PLAGUE {
+                if kind == FunctorKind::Plague {
                     Plague
                 } else {
                     Done
                 }
             }
-            EE_CALAMITY_FUNCTOR_AREA if self.effects[1] != 0 => {
+            FunctorKind::AreaEffect if self.effects[1].is_some() => {
                 let mut at = cast.target;
                 at.z = world
                     .map()
@@ -327,17 +314,17 @@ impl ContagionFunctor {
                     })
                     .unwrap_or(0.);
                 world.emit_effect(EffectRequest {
-                    graphic_effect: self.effects[1] as u64,
+                    graphic_effect: self.effects[1],
                     place: EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 },
                 });
                 Done
             }
-            EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
+            FunctorKind::ExtraDamage => {
                 let Some(graphic) = self.morale_graphic(world, victim, unit, cast.caster) else { return Done };
                 show(world, graphic);
                 Morale
             }
-            EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
+            FunctorKind::MindControl => {
                 show(world, self.effects[0]);
                 MindControl
             }
@@ -348,12 +335,12 @@ impl ContagionFunctor {
     pub(super) fn apply_step(self, step: UnitStep<'_>) -> Option<Pending> {
         let victim = Victim::resolve(step.world, step.key?)?;
         let tick = self.tick_in(step.world, step.handle?, victim)?;
-        tick.advance(step, self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE)
+        tick.advance(step, self.fields.mKind == FunctorKind::Plague)
     }
 
     fn tick_in(self, world: &mut World, unit: UnitHandle, victim: Victim) -> Option<Tick> {
         let kind = self.fields.mKind;
-        if kind == EE_CALAMITY_FUNCTOR_FIRE {
+        if kind == FunctorKind::Fire {
             if let Some(cx) = victim.complex.and_then(|id| world.units_mut().get_mut(id)) {
                 cx.complex.mIsDeletable = false;
             }
@@ -362,7 +349,7 @@ impl ContagionFunctor {
             }
         }
         let row = world.units().get(victim.key)?;
-        let attack = if kind == EE_CALAMITY_FUNCTOR_AREA {
+        let attack = if kind == FunctorKind::AreaEffect {
             row.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0., |stats| stats.fields.mAttack)
         } else {
             0.
@@ -371,19 +358,20 @@ impl ContagionFunctor {
         if !hit.hits {
             return Some(Tick { victim, after: AfterEffect::Done });
         }
-        if kind == EE_CALAMITY_FUNCTOR_AREA && self.effects[2] != 0 {
+        if kind == FunctorKind::AreaEffect && self.effects[2].is_some() {
             world.emit_effect(unit_effect(unit, self.effects[2]));
         }
         Some(Tick { victim, after: AfterEffect::TickDamage(hit.damage) })
     }
 
+    /// The outer: the victim is an enemy (or nobody cast it); the inner: the graphic its class shows, if any.
     fn morale_graphic(
         self,
         world: &World,
         victim: Victim,
         unit: UnitHandle,
         caster: Option<UnitHandle>,
-    ) -> Option<usize> {
+    ) -> Option<Option<GraphicEffectId>> {
         if let Some(caster) = caster {
             let player = |unit: UnitHandle| {
                 let slot = world.units().get_by_handle(unit)?.rts.mPlayer?;
@@ -396,7 +384,7 @@ impl ContagionFunctor {
             }
         }
         let links = &victim.class(world)?.links;
-        Some(if self.fields.mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect }.raw())
+        Some(if self.fields.mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect })
     }
 }
 
@@ -417,9 +405,9 @@ enum FollowUp {
 
 impl Victim {
     fn carried(self, world: &World) -> bool {
-        self.complex.and_then(|id| world.units().get(id)).is_some_and(|cx| {
-            crate::units::cu_inline::outermost_carrier(world.units(), cx).as_handle() != cx.as_handle()
-        })
+        self.complex
+            .and_then(|id| world.units().get(id))
+            .is_some_and(|cx| crate::units::cu_inline::outermost_carrier(world.units(), cx).key() != cx.key())
     }
 
     /// Resolve the original generation after any effect delivery. Capture
@@ -453,7 +441,7 @@ impl Victim {
             }
             AfterEffect::MindControl => {
                 let cx = complex?.key()?;
-                let change = UnitStep::for_tick(step.world, cx).disable(0x1a);
+                let change = UnitStep::for_tick(step.world, cx).disable(calamity::MIND_CONTROL);
                 return Some(FollowUp::Halt { cx, change });
             }
             #[cfg(not(test))]
@@ -511,7 +499,7 @@ mod live {
                     if let Some(cx) = victim.complex.filter(|_| flags != 0) {
                         crate::tech::contagion_store::mark_complex(step.world.units_mut(), cx, flags, false);
                     }
-                    if matches!(self.fields.mKind, EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_AREA) {
+                    if matches!(self.fields.mKind, FunctorKind::Leprosy | FunctorKind::AreaEffect) {
                         return None;
                     }
                     step.world.contagion_event(ContagionEvent::Cure { id: step.id });
@@ -533,22 +521,22 @@ mod live {
         fn cure_in(self, world: &mut World, victim: Victim) -> Option<(UnitHandle, bool)> {
             let kind = self.fields.mKind;
             match kind {
-                EE_CALAMITY_FUNCTOR_FIRE | EE_CALAMITY_FUNCTOR_PLAGUE => {
+                FunctorKind::Fire | FunctorKind::Plague => {
                     let deletable = victim.class(world)?.fields.mIsDeletable;
                     let cx = world.units_mut().get_mut(victim.complex?)?;
                     cx.complex.mIsDeletable = deletable;
-                    if kind == EE_CALAMITY_FUNCTOR_FIRE {
+                    if kind == FunctorKind::Fire {
                         let handle = std::mem::take(&mut cx.complex.mFireEffect.mValue);
                         if handle != 0 {
                             world.finish_fire(EffectHandle(handle));
                         }
                     }
                 }
-                EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
+                FunctorKind::ExtraDamage => {
                     let cx = &mut world.units_mut().get_mut(victim.complex?)?.complex;
                     cx.mNegativeMorale = cx.mNegativeMorale.wrapping_sub(1);
                 }
-                EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
+                FunctorKind::MindControl => {
                     let cx = world.units().get(victim.complex?)?;
                     return Some((cx.key()?, cx.unit.mHitPoints > 0));
                 }
@@ -601,8 +589,7 @@ mod live {
             match work {
                 Work::Begin(unit, visit) => self.visit_in(UnitStep::for_tick(world, unit), cast, visit),
                 Work::Resume(Pending { victim, pause: Pause::Delivery(after) }) => {
-                    let mark =
-                        self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE && matches!(after, AfterEffect::TickDamage(_));
+                    let mark = self.fields.mKind == FunctorKind::Plague && matches!(after, AfterEffect::TickDamage(_));
                     let command = victim.finish_in(UnitStep::retained(world, victim.key), after);
                     if command.is_none() && mark {
                         // Delivery removed the part but its complex unit can survive.
@@ -628,7 +615,7 @@ mod live {
                                     i64::from(self.fields.mMode),
                                     sim_world,
                                 );
-                                if self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE {
+                                if self.fields.mKind == FunctorKind::Plague {
                                     work =
                                         Work::Resume(Pending { victim, pause: Pause::Delivery(AfterEffect::Plague) });
                                     continue;
@@ -637,7 +624,7 @@ mod live {
                             FollowUp::Halt { cx, change } => {
                                 let mut game = cu_body::game::Game::for_owner(owner);
                                 if let Some(airport) = change {
-                                    cu_misc::finish_disabled(&mut game, airport, 0x1a, sim_world);
+                                    cu_misc::finish_disabled(&mut game, airport, calamity::MIND_CONTROL, sim_world);
                                 }
                                 cu_misc::halt(&mut game, Some(cx), sim_world);
                             }

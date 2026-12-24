@@ -115,7 +115,7 @@ fn rect_hash(map: MapView, terrain: &TerrainField, rect: [i64; 4]) -> (u64, u32)
 pub(crate) struct Scope {
     kind: Sight,
     player: Option<PlayerHandle>,
-    tile: u64,
+    tile: Option<crate::ids::TileHandle>,
     at: [i32; 2],
     value: u32,
     args: [f32; 5],
@@ -135,7 +135,7 @@ pub fn whole(
     world: &mut crate::World,
     run: impl FnOnce(&mut crate::World),
 ) {
-    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(token, owner, world, run)
+    Scope { kind, player, tile: None, at: [-1, -1], value: 0, args: [0.; 5] }.run(token, owner, world, run)
 }
 
 /// Whole-map fog and exploration never reenter. An enclosing sight
@@ -167,11 +167,16 @@ impl Scope {
         let kind = if add { MapAdd } else { MapRemove };
         Self { value: u32::from(shared), ..Self::circle(kind, player, [x, y, 0., 0., radius]) }
     }
-    pub(crate) fn tile(kind: Sight, player: Option<PlayerHandle>, tile: u64, at: [i32; 2]) -> Self {
+    pub(crate) fn tile(
+        kind: Sight,
+        player: Option<PlayerHandle>,
+        tile: Option<crate::ids::TileHandle>,
+        at: [i32; 2],
+    ) -> Self {
         Self { kind, player, tile, at, value: 0, args: [0.; 5] }
     }
     pub(crate) fn circle(kind: Sight, player: Option<PlayerHandle>, args: [f32; 5]) -> Self {
-        Self { kind, player, tile: 0, at: [-1, -1], value: 0, args }
+        Self { kind, player, tile: None, at: [-1, -1], value: 0, args }
     }
     pub(crate) fn run(
         self,
@@ -340,7 +345,9 @@ mod tests {
         map.set_grid_slot(1, 2, Some(idx));
         map.set_player_count(8);
         let map = MapView::from_map(&map);
-        for (tile, index, count) in [(handle, 0i32, 1u32), (0, -1, 0), (u64::MAX, -1, 0)] {
+        for (tile, index, count) in
+            [(handle, 0i32, 1u32), (None, -1, 0), (crate::ids::TileHandle::from_u64(u64::MAX), -1, 0)]
+        {
             let data = Scope::tile(TileAdd, None, tile, [1, 2]).capture_sight(map, 3).0;
             assert_eq!(&data[4..8], &3u32.to_le_bytes());
             assert_eq!(&data[12..16], &index.to_le_bytes());
@@ -350,7 +357,7 @@ mod tests {
 
     #[test]
     fn a_scope_keeps_its_operations_arguments() {
-        let tile = Scope::tile(TileAdd, None, 0, [2, 3]);
+        let tile = Scope::tile(TileAdd, None, None, [2, 3]);
         assert_eq!((tile.kind, tile.at), (TileAdd, [2, 3]));
         let player = Some(PlayerHandle::fixture(4));
         let add = Scope::near(player, [1., 2.], 3., true, true);

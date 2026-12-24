@@ -1365,3 +1365,140 @@ value, target and intermediate point. If the town rectangle
 can name a missing tile, keep both random draws and replace
 only such destinations. Repeat the original case, search
 for independent occurrences and check the guard's arrival.
+
+## Can a town guard actually reach its post?
+
+The [tower-loss audit](CLASSIC_TOWER_LOSSES.md) found 188
+moves without receipts from one 15-soldier guard on 1551.
+Logging the return value showed that every one failed with
+`bad_argument`. A random point inside a town's building
+bounds can be outside the playable map. Draw both
+coordinates as before. Replace only a missing tile with
+the centre of those bounds, falling back to a known
+building of the same town if the centre is missing.
+
+Replay 1551 +5, other assignments near map edges on
+1550 +5, 1553 +10, 1558 +1 and 1559 +1 and +10, and
+1548 +0. Count failed moves, first arrived samples,
+changes of assignment and changes in outcomes. Compare
+the original and new policy before any deployment with
+the ordinary draw across 1545–1560. Recheck the selected
+cases on the newer engine. Include saves around the actual
+intervention on 1551, 1559 and 1550. Use the selected games
+to test whether the groups can reach their assigned posts.
+
+## Why are land defenders repeating their orders?
+
+The six observer replays used for the
+[tower-loss audit](CLASSIC_TOWER_LOSSES.md) include
+3,558 accepted moves for at least three units that repeated
+a destination within 1.6 seconds. In 3,556 of them the
+caller was a land guard or pool group still marked as
+fighting. That state clears the waypoint timer on every
+step. A guard coming back from combat can keep reissuing a
+ten-second order every second.
+
+From Copper, use the existing Classic guard setting for
+ordinary games to resume movement after a fight. Compare
+all army and pool defenders (`march`) and the pool alone
+(`poolstep`). Look for changed command volume and return
+to posts on 1546, 1548, 1549 and 1551, draws 0, 5 and 10.
+No new station changes or emergency funding in either arm.
+Keep pre-Copper play identical. Count military and citizen
+losses, strength, deposits on both sides, ages and outcomes.
+
+On the first three completed maps `march` almost eliminated
+rapid repeats but lost more citizens. The army can treat
+the transition to moving as the cue to assign a new job.
+In `backpost`, require a returning land guard to get back to
+its post before that review. Use the same cases. Extend
+promising versions on the same eight training maps, then
+ask whether another eight maps support them.
+
+## Can we leave a walking guard alone?
+
+The four-map [return experiment](#why-are-land-defenders-repeating-their-orders)
+cut rapid repeats from 4,059 to one. Citizen deaths rose
+from 1,013 to 1,355. Waiting until arrival for task review
+did not recover that loss. The moving state also changes
+the timer from immediate retries to a ten-second wait, even
+when a soldier is idle or engaged.
+
+Test `stride`, a narrower rule. Preserve the state and
+task review. On a post-Copper return, skip only an exact
+repeat to the same waypoint within 2.1 seconds of an
+accepted order when every available member is still moving.
+Let a guard that has stopped, resumed fighting or changed
+direction issue another order immediately. The risk is
+losing control of a straggler. The direct measure is fewer
+rapid repeats without losing arrivals. Compare the same
+four map and seat pairs at 0, 5 and 10 draws. Include both
+sides' positions and the ten-minute loss windows. Hold the
+guard post repair out to isolate this comparison.
+
+## After the miner dies
+
+On 1545–1560 the [crew preference](CLASSIC_MINER_RAIDS.md)
+killed 17 more miners without a material change in enemy metal
+receipts. Check the same games for the speed of replacement.
+This is exploratory. Keep the two policies separate and start
+at each tested player's Copper transition. Identify raid deaths
+by party roster and final hit. Count a victim doing metal work
+or last delivering that metal in the previous five minutes.
+Trace accepted, named gathering orders against mine IDs in the
+victim's reports. Report the share of deaths we can actually
+link to a mine. Do not fill in missing jobs by distance alone.
+
+Track one five-minute interval from the first linked loss on a
+patch. Keep subsequent losses in the same interval and require a
+full five minutes before the shared cutoff for recovery rates.
+Compare workers and shipments with the previous five minutes.
+Look for the first new order after the hit, a worker absent
+from the preceding deliveries making two deliveries from that
+assignment, and a return to the preceding rate. Check other
+sites of the same metal too. Assignment, an active new worker
+and recovered production are different measures. Use receipts
+only for analysis. Neither policy can see the enemy's orders
+or accounting.
+
+## Test the substitute soldier on more towns
+
+After the two original examples, on 1553–1560 only `standin`
+placed new orders, in two games. Both towns lost fewer citizens
+but more completed buildings. Test the unchanged substitute
+rule on 1561–1576 using the same alternating seats, Low
+Continental and 150-minute clock. Use all four offsets and
+share ordinary controls with the guard and gold experiments
+if they reach these maps. Leave the separate 1577–1592
+reservation intact. Count accepted payments, exposure and
+citizen deaths in the first ten minutes, deaths and completed
+building losses through the common clock, military strength,
+iron, ages and the adjusted deposit lead. Repeat one-sided
+timeouts through minute 300. If the trigger remains rare,
+inspect the blocked classes and costs before any wider test.
+
+## Choose a staffed mine before leaving for the next target
+
+The [crew test](CLASSIC_MINER_RAIDS.md) kept the ordinary
+destinations. Enemy receipts appeared to fall much more when
+a raid actually reached a mine. Test a change at the point a
+land raid needs its next destination. Do not change launch,
+retreat, target selection in combat or home defense.
+
+From Copper in a regular game, prefer a reachable gold or iron
+mine with at least three of the intended opponent's visible,
+busy citizens within two tiles. Skip empty patches, the
+previous destination and sites close to known armed buildings.
+Prefer more workers, then a shorter walk as estimated by
+straight-line distance. Keep the ordinary gathering spot or
+town when there is no such mine. The players see no enemy
+ledger, work assignments or hidden citizens.
+
+First use 1545, 1554, 1555 and 1559, all four offsets.
+These maps had repeated losses of miners and are selected for
+diagnosis. Check the number of actual target changes, losses
+within three tiles, enemy metal deposits, military cost and
+citizen losses for both players. If current visibility is too
+rare to steer raids, test a short memory of observed crews.
+Do not pick winners on this sample. Use other maps before any
+decision about defaults.

@@ -13,10 +13,7 @@ mod stubs {
     pub(crate) fn unit_position(_: impl UnitHandleKey, _: &ee_sim::World) -> ee_base::math::types::Ge3DPoint {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn unit_model_in(
-        _: impl UnitHandleKey,
-        _: &ee_sim::World,
-    ) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
+    pub(crate) fn unit_model_in(_: impl UnitHandleKey, _: &ee_sim::World) -> Option<ee_sim::ids::GraphicObjectHandle> {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn verify(_: bool, _: i64) {
@@ -48,28 +45,28 @@ mod stubs {
     pub(crate) fn cx_set_velocity(_: UnitHandle, _: f32, _: &mut ee_sim::World) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn sound_object_get(_: u32) -> ee_sim::world::unit_class_fields::SoundObjectHandle {
+    pub(crate) fn sound_object_get(_: u32) -> Option<ee_sim::ids::SoundObjectHandle> {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn so_play_node(
-        _: ee_sim::world::unit_class_fields::SoundObjectHandle,
+        _: ee_sim::ids::SoundObjectHandle,
         _: [f32; 3],
     ) -> Option<ee_audio::sound::managerobj::Node> {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn so_play(
-        _: ee_sim::world::unit_class_fields::SoundObjectHandle,
+        _: ee_sim::ids::SoundObjectHandle,
         _: [f32; 3],
     ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn so_play_once(
-        _: ee_sim::world::unit_class_fields::SoundObjectHandle,
+        _: ee_sim::ids::SoundObjectHandle,
         _: [f32; 3],
     ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn sound_unload_sample(_: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+    pub(crate) fn sound_unload_sample(_: ee_sim::ids::SoundObjectHandle) {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn sound_stop(_: ee_audio::sound::managerobj::Node) {
@@ -78,7 +75,7 @@ mod stubs {
     pub(crate) fn so_set_params(_: ee_audio::sound::managerobj::Node, _: [f32; 3]) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_volume(_: ee_sim::world::unit_class_fields::SoundObjectHandle) -> f32 {
+    pub(crate) fn so_volume(_: ee_sim::ids::SoundObjectHandle) -> f32 {
         unreachable!("no C++ in the tests")
     }
 }
@@ -87,7 +84,7 @@ mod stubs {
 mod imp {
     use ee_audio::sound::managerobj::Node;
     use ee_base::math::types::Ge3DPoint;
-    use ee_sim::world::unit_class_fields::SoundObjectHandle;
+    use ee_sim::ids::SoundObjectHandle;
 
     use super::super::complex_cast;
     use super::super::records as rec;
@@ -109,18 +106,17 @@ mod imp {
     pub(crate) fn unit_model_in(
         u: impl UnitHandleKey,
         sim_world: &ee_sim::World,
-    ) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
+    ) -> Option<ee_sim::ids::GraphicObjectHandle> {
         let u = u.key();
         if complex_cast(u, sim_world).is_some_and(|cx| rec::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world)) {
             return rec::read_unit_in(
                 rec::UnitKey::of(u),
                 |world, unit| {
                     let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
-                    Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class))
+                    ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class)
                 },
                 sim_world,
-            )
-            .unwrap_or_default();
+            );
         }
         crate::gamecpp::records::with_upgrade(
             crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats, sim_world),
@@ -192,7 +188,7 @@ mod imp {
         let bc = stats.map_or(0.0, |s| rec::with_upgrade(s, |u| u.fields.mBC, sim_world));
         rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, velocity), sim_world);
     }
-    pub(crate) fn sound_object_get(index: u32) -> SoundObjectHandle {
+    pub(crate) fn sound_object_get(index: u32) -> Option<SoundObjectHandle> {
         crate::preload_media::sound_get(index)
     }
     /// The sound started: its node, referenced for the caller.

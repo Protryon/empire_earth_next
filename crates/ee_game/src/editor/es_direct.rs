@@ -9,6 +9,7 @@
 use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use ee_sim::app::options_fields::LobbyOption;
 
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
@@ -423,7 +424,7 @@ pub fn lobby_copy_exists() -> bool {
 }
 
 pub fn sc_dsu_clear() {
-    set_debug_sound(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
+    set_debug_sound(None)
 }
 
 pub fn sc_dsu_unit_clear() {
@@ -431,7 +432,7 @@ pub fn sc_dsu_unit_clear() {
 }
 
 pub fn sc_dsu_has_sound() -> bool {
-    !slots::kept().debug_sound.is_null()
+    slots::kept().debug_sound.is_some()
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
@@ -550,7 +551,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    sim_world.world_record.mScenarioManager != 0
+    sim_world.world_record.mScenarioManager.is_some()
 }
 
 // ---- the mixer's conductor, the rasterizers
@@ -1028,12 +1029,12 @@ pub(crate) fn save_message(name: &[u8]) -> ee_net::net::server::OwnedMessage {
 }
 
 pub(crate) fn sc_send_player_information(PlayerInformation { field, slot, value }: PlayerInformation) {
-    let values = [long(i64::from(value)), long(i64::from(field)), V::float(0.0), long(i64::from(slot))];
+    let values = [long(i64::from(value)), long(field as i64), V::float(0.0), long(i64::from(slot))];
     send_guaranteed(M::kMessagePlayerInformation, &values);
 }
 
-pub fn sc_send_game_option(option: i32, value: i32) {
-    send_guaranteed(M::kMessageGameOptions, &[long(i64::from(option)), long(i64::from(value)), V::string(b"")]);
+pub fn sc_send_game_option(option: LobbyOption, value: i32) {
+    send_guaranteed(M::kMessageGameOptions, &[long(option as i64), long(i64::from(value)), V::string(b"")]);
 }
 
 pub fn sc_send_start_loading(flag: u8, time: i32) {
@@ -1046,7 +1047,7 @@ pub fn tp_ch_chat(text: EeScreensShimText) {
 
 pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     let v = long(i64::from(value));
-    send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, V::string(text.bytes())]);
+    send_guaranteed(M::kMessageGameOptions, &[V::integer(LobbyOption::MapType as i64), v, V::string(text.bytes())]);
 }
 
 /// `(UIManager*)gUIManager`.
@@ -1316,7 +1317,7 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
-fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+fn set_debug_sound(sound: Option<ee_sim::ids::SoundObjectHandle>) {
     slots::keep(|k| k.debug_sound = sound)
 }
 
