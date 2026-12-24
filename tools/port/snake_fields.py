@@ -2,6 +2,7 @@
 
     python -I tools/port/snake_fields.py list CRATE            # the fields and their new names; changes nothing
     python -I tools/port/snake_fields.py rename CRATE [--target TRIPLE ...] [--jobs N]
+    python -I tools/port/snake_fields.py functions CRATE [--target TRIPLE ...] [--jobs N]
     python -I tools/port/snake_fields.py verify NEW            # is the commit NEW nothing but the tool's work?
     python -I tools/port/snake_fields.py follow TRUNK          # a branch that began before the renames takes them over
 
@@ -11,6 +12,10 @@ and for each --target (code for another system is compiled there only). Then the
 are not needed any more, and runs rustfmt. The same tree gives the same result, and a second run changes nothing.
 Texts in quotes stay as they are: the tables' columns, what Lua and mods see, saves, dumps. So do pieces of C++ in
 comments (`mUnit->mPlayer`).
+
+functions: the same for the functions of CRATE that ee_functions.txt lists (ee_units_map_load -> map_load). Each old
+name means one function, so its text is replaced everywhere. The tool refuses a new name that stands by itself in a
+file that uses the function: one of the two would quietly take the other's place.
 
 verify: runs the tool on NEW's parent and compares the trees. It prints NEW's line for snake_fields.txt.
 
@@ -58,6 +63,10 @@ exit 0
 '''
 # The renames that landed, in order: a line for each, `COMMIT CRATE`, printed by `verify`.
 LIST = 'tools/port/snake_fields.txt'
+# `CRATE OLD NEW` for each function that loses its `ee_`.
+FUNCTIONS = 'tools/port/ee_functions.txt'
+FUNCTION = re.compile(r'\bee_\w+')
+
 
 
 def new_name(old):
@@ -71,6 +80,21 @@ def new_name(old):
         return (offset[1] + offset[2]).lower()
     name = re.sub(r'([A-Z]{2,})s(?=[A-Z]|$)', lambda m: m[1][0] + m[1][1:].lower() + 's', name)
     return re.sub(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', '_', name).lower().replace('__', '_')
+
+
+def functions_in(listed):
+    return [line.split() for line in listed.splitlines() if line and not line.startswith('#')]
+
+
+new_functions = {}   # old -> new, of every crate
+
+
+def know_functions(listed):
+    new_functions.update({old: new for _, old, new in functions_in(listed)})
+
+
+if (ROOT / FUNCTIONS).exists():
+    know_functions((ROOT / FUNCTIONS).read_text())
 
 
 def crate_of(path):
@@ -401,6 +425,52 @@ def rename(crate, targets, jobs):
     print('DONE', flush=True)
 
 
+def stands_alone(text, name):
+    """Whether `name` stands in a file's code by itself: not as a method or field, nor as a module (`name::x`), nor
+    behind a path. In a `use` it does behind a path, too."""
+    tokens, in_use = [token for _, token in code_tokens(text)], False
+    for i, token in enumerate(tokens):
+        in_use = token == 'use' or in_use and token != ';'
+        module = tokens[i + 1:i + 3] == [':', ':'] and tokens[i + 3:i + 4] != ['<']
+        if token == name and not module and (in_use or tokens[max(i - 1, 0)] != '.'
+                                             and tokens[max(i - 2, 0):i] != [':', ':']):
+            return True
+    return False
+
+
+def functions(crate, targets, jobs):
+    """Renames the functions of `crate` in the work tree. Exits when it cannot."""
+    files = sources()
+    mine = {old: new for owner, old, new in functions_in((ROOT / FUNCTIONS).read_text())
+            if owner == crate}
+    wrong, changed = [], 0
+    for path, text in files.items():
+        old_ones = {token for _, token in code_tokens(text) if token in mine}
+        for old in sorted(old_ones):
+            if stands_alone(text, old) and stands_alone(text, mine[old]):
+                wrong.append(f'{path}: {old}: there is a {mine[old]} already')
+    if wrong:
+        sys.exit('\n'.join(['NOT DONE: rename one of the two by hand', *wrong]))
+    for path, text in files.items():
+        tokens = (m[0] for m in TOKEN.finditer(text))
+        after = ''.join(FUNCTION.sub(lambda n: mine.get(n[0], n[0]), token) if token.startswith(('//', '/*'))
+                        else mine.get(token, token) for token in tokens)
+        if after != text:
+            write(path, after)
+            changed += 1
+    print(f'{crate}: {len(mine)} functions, {changed} files', flush=True)
+    check = Check(targets, jobs)
+    for target in check.targets:
+        messages, success = check.messages(target)
+        if not success:
+            for message in [m for m in messages if m['level'].startswith('error')][:20]:
+                print(message['rendered'])
+            sys.exit(f'NOT DONE: it does not compile ({target or "here"})')
+        print(f'{target or "here"}: compiles', flush=True)
+    subprocess.run(['cargo', 'fmt', '--all'], cwd=ROOT, check=True)
+    print('DONE', flush=True)
+
+
 def clean():
     if git('status', '--porcelain', '--untracked-files=no'):
         sys.exit('the work tree has changes: commit them first')
@@ -413,12 +483,12 @@ def work_tree():
 
 
 def made_by(commit):
-    """The crate and the targets a rename was made with, from its message."""
-    line = re.search(r'^Made by: python -I tools/port/snake_fields\.py rename (\w+)((?: --target \S+)*)$',
+    """The command, the crate and the targets a rename was made with, from its message."""
+    line = re.search(r'^Made by: python -I tools/port/snake_fields\.py (rename|functions) (\w+)((?: --target \S+)*)$',
                      git('log', '-1', '--format=%B', commit), re.M)
     if not line:
         sys.exit(f'{commit} does not say how it was made')
-    return line[1], line[2].split()[1::2]
+    return line[1], line[2], line[3].split()[1::2]
 
 
 def only_parent(commit):
@@ -430,16 +500,19 @@ def only_parent(commit):
 
 def meaning(text):
     """A Rust file without what the tool may change: old names as their new ones, no allowance of names, no `a: a`,
-    none of the commas and braces that rustfmt moves. All else is kept, the texts in quotes and the comments too."""
+    none of the commas and braces that rustfmt moves, the `use` lines in a fixed order. All else is kept, the texts in
+    quotes and the comments too."""
     text = re.sub(r'(#!?\[allow\([^()\]]*?)\b' + LINT + r'\b,?\s*', r'\1', text)
     text = re.sub(r'#!?\[allow\(\s*\)\]', '', text)
     out = []
     for m in TOKEN.finditer(text):
         token = m[0]
         if token.startswith(('//', '/*')):
-            out += re.sub(r'\b' + OLD.pattern, lambda n: new_name(n[0]), token).split()
+            token = re.sub(r'\b' + OLD.pattern, lambda n: new_name(n[0]), token)
+            out.append(' '.join(FUNCTION.sub(lambda n: new_functions.get(n[0], n[0]), token).split()))
         elif not token.isspace() and token not in ',{}':
-            out.append(new_name(token) if OLD.fullmatch(token) else token)
+            out.append(new_name(token) if OLD.fullmatch(token) else new_functions.get(token, token))
+    out = imports_in_order(out)
     short, i = [], 0
     while i < len(out):
         j = i + 2
@@ -451,6 +524,25 @@ def meaning(text):
         short.append(out[i])
         i += 1
     return short
+
+
+def imports_in_order(tokens):
+    """rustfmt sorts imports by their names: each `use` line's tokens sorted, and the lines that follow each other."""
+    out, run, i = [], [], 0
+    while i < len(tokens):
+        j = i
+        while tokens[j:j + 1] == ['#'] and ']' in tokens[j:]:   # an attribute
+            j = tokens.index(']', j) + 1
+        if tokens[j:j + 1] == ['pub']:
+            j = tokens.index(')', j) + 1 if tokens[j + 1:j + 2] == ['('] else j + 1
+        if tokens[j:j + 1] == ['use'] and tokens[j + 1:j + 2] != ['<']:
+            end = tokens.index(';', j) + 1
+            run.append(tokens[i:j] + sorted(tokens[j:end]))
+            i = end
+            continue
+        out += sum(sorted(run), []) + [tokens[i]]
+        run, i = [], i + 1
+    return out + sum(sorted(run), [])
 
 
 def only_names_differ(old, new):
@@ -473,7 +565,7 @@ def only_names_differ(old, new):
 def verify(commit, jobs):
     clean()
     commit = git('rev-parse', '--verify', commit + '^{commit}')
-    old, (crate, targets) = only_parent(commit), made_by(commit)
+    old, (command, crate, targets) = only_parent(commit), made_by(commit)
     wrong = only_names_differ(old, commit)
     if wrong:
         sys.exit('\n'.join([f'{commit} changes more than names:', *wrong[:20]]))
@@ -481,7 +573,7 @@ def verify(commit, jobs):
     git('checkout', '-q', '--detach', old)
     try:
         # (this file's tool may be newer: OLD's own is what a branch runs)
-        run_own('rename', crate, *sum((['--target', t] for t in targets), []), '--jobs', str(jobs))
+        run_own(command, crate, *sum((['--target', t] for t in targets), []), '--jobs', str(jobs))
         same = work_tree() == git('rev-parse', commit + '^{tree}')
     finally:
         git('checkout', '-q', '-f', here)
@@ -506,6 +598,7 @@ def contains(commit):
 
 def follow(trunk, jobs, trailer):
     listed = git('show', f'{trunk}:{LIST}').splitlines()
+    know_functions(git('show', f'{trunk}:{FUNCTIONS}'))
     renames = [line.split() for line in listed if line.strip() and not line.startswith('#')]
     end = '\n\n' + trailer if trailer else ''
     for commit, crate in renames:
@@ -519,11 +612,11 @@ def follow(trunk, jobs, trailer):
             message = f"Merge {old[:10]} (the trunk before {crate}'s new names){end}"
             if subprocess.run(['git', '-c', 'gc.auto=0', 'merge', '--no-ff', '-m', message, old], cwd=ROOT).returncode:
                 sys.exit('NOT DONE: solve the conflicts, commit the merge, and run the same command again')
-        made, targets = made_by(commit)
+        command, made, targets = made_by(commit)
         if made != crate or only_names_differ(old, commit):
             sys.exit(f'{commit} is not the rename of {crate}')
         before = git('rev-parse', 'HEAD')
-        arguments = ['rename', crate, *sum((['--target', t] for t in targets), []), '--jobs', str(jobs)]
+        arguments = [command, crate, *sum((['--target', t] for t in targets), []), '--jobs', str(jobs)]
         run_own(*arguments)
         first = work_tree()
         run_own(*arguments)   # it compiles the result as well: any error left would end it
@@ -535,9 +628,10 @@ def follow(trunk, jobs, trailer):
         # The rename's tree is OLD's with other names, and this tree is the branch's with other names, both compared
         # above. The branch holds OLD, so nothing of the rename is missing here, and nothing of the branch is lost.
         if first != git('rev-parse', 'HEAD^{tree}'):
-            git('commit', '-q', '-m', f"Give {crate}'s fields Rust's names on this branch{end}")
+            what = {'rename': 'fields', 'functions': 'functions'}[command]
+            git('commit', '-q', '-m', f"Give {crate}'s {what} Rust's names on this branch{end}")
         git('merge', '-q', '--no-ff', '-s', 'ours', '-m',
-            f"Merge {commit[:10]} ({crate}'s fields with Rust's names), which the tool made here too{end}", commit)
+            f"Merge {commit[:10]} ({crate}'s new names), which the tool made here too{end}", commit)
         print(f'{crate}: FOLLOWED', flush=True)
     print('DONE')
 
@@ -545,18 +639,19 @@ def follow(trunk, jobs, trailer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     commands = parser.add_subparsers(dest='command', required=True)
-    for name, what in (('list', 'crate'), ('rename', 'crate'), ('verify', 'commit'), ('follow', 'trunk')):
+    for name, what in (('list', 'crate'), ('rename', 'crate'), ('functions', 'crate'), ('verify', 'commit'),
+                       ('follow', 'trunk')):
         command = commands.add_parser(name)
         command.add_argument(what)
         if name != 'list':
             command.add_argument('--jobs', type=int, default=6)
-        if name == 'rename':
+        if name in ('rename', 'functions'):
             command.add_argument('--target', action='append', default=[],
                                  help='another system to check, too (may be repeated)')
         if name == 'follow':
             command.add_argument('--trailer', default='', help="the last line of the commits' messages")
     a = parser.parse_args()
-    if a.command in ('list', 'rename') and not (ROOT / 'crates' / a.crate).is_dir():
+    if a.command in ('list', 'rename', 'functions') and not (ROOT / 'crates' / a.crate).is_dir():
         parser.error(f'no crate {a.crate}')
     if a.command == 'list':
         found = owners(sources())
@@ -565,6 +660,8 @@ def main():
             print(name, new_name(name), f'(also in {", ".join(others)})' if others else '')
     elif a.command == 'rename':
         rename(a.crate, a.target, a.jobs)
+    elif a.command == 'functions':
+        functions(a.crate, a.target, a.jobs)
     elif a.command == 'verify':
         verify(a.commit, a.jobs)
     else:

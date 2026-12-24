@@ -71,8 +71,8 @@ mod imp {
 
     /// cbindgen:ignore
     mod sys {
-        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_construct;
-        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_destroy;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_construct;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_destroy;
 
         pub(crate) use ee_base::plat_core::message::show_message;
     }
@@ -135,7 +135,7 @@ mod imp {
                 0
             }
             AppCmd::PreloadDelete(preload) => {
-                crate::preload::ee_preload_destruct(preload);
+                crate::preload::preload_destruct(preload);
                 0
             }
             AppCmd::StDeleteEffects(p) => {
@@ -159,7 +159,7 @@ mod imp {
                 if crate::rts::minimap::watched(sim_world) {
                     crate::rts::minimap::install(minimap, sim_world);
                 }
-                super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map, sim_world);
+                super::super::minimap::minimap_set_map(minimap, map, sim_world);
                 0
             }
             AppCmd::CreateGameWindow(x, y, w, h, flags) => {
@@ -210,7 +210,7 @@ mod imp {
         exec(AppCmd::MouseSetWindowBounds, sim_world);
     }
     pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        crate::preload::ee_preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
+        crate::preload::preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
     }
     pub(crate) fn preload_delete(preload: &crate::preload_queue::PreloadQueue, sim_world: &mut ee_sim::World) {
         exec(AppCmd::PreloadDelete(preload), sim_world);
@@ -220,11 +220,11 @@ mod imp {
         generators: ee_sim::rmap::object::GeneratorCatalog,
         session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        sys::ee_screens_ui_construct(owner, generators, session);
+        sys::ui_construct(owner, generators, session);
     }
     pub(crate) fn user_interface_delete(sim_world: &mut ee_sim::World) {
         if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-            sys::ee_screens_ui_destroy(&ui, sim_world);
+            sys::ui_destroy(&ui, sim_world);
         }
     }
     pub(crate) fn st_delete_effects(p: P, sim_world: &mut ee_sim::World) {

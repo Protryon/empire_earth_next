@@ -33,7 +33,7 @@ pub(crate) fn state_clear(world: &mut World, owner: &'static WorldCell) {
     crate::gamecpp::sim_calls::game_state_clear(owner, world);
 }
 pub(crate) fn wait_for_preload(owner: &WorldCell, world: &mut ReleasedWorld<'_>) {
-    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
+    crate::preload::wait_for_queue(&owner.preload, world);
 }
 pub(crate) fn unload_media(owner: &WorldCell) {
     crate::gamecpp::startup::unload_media(&owner.graphics());
@@ -112,7 +112,7 @@ impl LoopHost for GameHost<'_, Ffi> {
     }
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
-        crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.ui.owner, &self.ui.session, world);
+        crate::ui_host::ui_calls_ffi::ui_update_interface(self.ui.owner, &self.ui.session, world);
     }
     fn free_camera(&mut self) -> bool {
         self.ui.session.camera.free()
@@ -125,13 +125,13 @@ impl LoopHost for GameHost<'_, Ffi> {
 }
 
 /// `EEUserInterface::Run` on the live UI object: the UI thread's loop until it quits.
-pub fn ee_screens_ui_run() -> i64 {
+pub fn ui_run() -> i64 {
     let Some(ui) = ui_objects::ui() else { return 0 };
     run(&mut GameHost { c: &mut Ffi, ui: &ui }, ui.owner)
 }
 
 /// Refresh the active game's waiting status.
-pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool, sim_world: &mut ee_sim::World) {
+pub fn ui_show_lag_status(player: u32, lagging: bool, sim_world: &mut ee_sim::World) {
     let main_game = crate::iced_ui::top_world_form() == Some(crate::iced_ui::FORM_MAIN_GAME);
     let lobby = !main_game && crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap);
     let status = lag_status(main_game, lobby, player, lagging);
