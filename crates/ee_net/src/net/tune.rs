@@ -15,12 +15,8 @@
 
 use std::sync::{Mutex, PoisonError};
 
-pub use crate::net::ffi_tune::EeNetTuField as Field;
-use crate::net::msgmgr::SLOT_SERVER;
-
-pub const STATE_OPEN: u8 = 0;
-pub const STATE_CLOSED: u8 = 1;
-pub const STATE_RUNNING: u8 = 3;
+use crate::net::server::GameState;
+use ee_base::net_slot::NetSlot;
 
 /// What the tuning tells the server's threads (the record has the numbers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,10 +27,21 @@ pub enum TuneEvent {
 }
 
 pub trait TuneHost {
-    /// a field of the server (`Field::CostFactor`: the f32's bits; `CurrentCommunicationsTick`: the virtual getter)
-    fn get(&self, f: Field) -> u32;
-    /// SendInterval, PTsPerSecond, PTsPerCt
-    fn set(&self, f: Field, value: u32);
+    // the server's fields; the times are in milliseconds
+    fn send_interval(&self) -> u32;
+    fn set_send_interval(&self, interval: u32);
+    fn send_interval_increment(&self) -> u32;
+    fn max_send_interval(&self) -> u32;
+    fn default_send_interval(&self) -> u32;
+    fn pts_per_second(&self) -> u8;
+    fn set_pts_per_second(&self, pts: u8);
+    fn max_pts_per_second(&self) -> u32;
+    fn min_pts_per_second(&self) -> u32;
+    fn set_pts_per_ct(&self, pts: u8);
+    /// A physics tick's time against the time there is for it.
+    fn cost_factor(&self) -> f32;
+    fn game_state(&self) -> GameState;
+    fn is_multiplayer(&self) -> bool;
     fn signal(&self, which: TuneEvent);
     // the message manager (ee_net msgmgr.rs, through the server's pointer)
     // (no number: no tick was sent yet)
@@ -42,20 +49,19 @@ pub trait TuneHost {
     fn mm_outstanding(&self, number: Option<u32>) -> u8;
     fn mm_highest_response_time(&self) -> u32;
     fn mm_highest_cpu(&self) -> u16;
-    fn mm_lowest_ct(&self) -> u32;
     fn mm_resend(&self, number: Option<u32>);
-    fn mm_who(&self, number: Option<u32>) -> Option<u8>;
-    fn mm_who_next(&self, slot: u8, number: Option<u32>) -> Option<u8>;
-    fn mm_slowest_responder(&self) -> Option<u8>;
-    fn mm_slowest_client_cpu(&self) -> Option<u8>;
+    fn mm_who(&self, number: Option<u32>) -> Option<NetSlot>;
+    fn mm_who_next(&self, slot: NetSlot, number: Option<u32>) -> Option<NetSlot>;
+    fn mm_slowest_responder(&self) -> Option<NetSlot>;
+    fn mm_slowest_client_cpu(&self) -> Option<NetSlot>;
     fn mm_set_force_ct(&self, on: bool);
     // the server's members and the game's callbacks
-    fn unregister_slot(&self, slot: u8);
+    fn unregister_slot(&self, slot: NetSlot);
     fn before_removing_players(&self);
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
-    fn report_laggers(&self, slots: &[u8], warning: bool);
-    /// `ProcessLocalUserInput(new NEMRemovePlayer(slot, true, false, false), kSlotNone)`
-    fn remove_player_input(&self, slot: u8);
+    fn boot_player(&self, slot: NetSlot, was_booted: bool, game_is_exiting: bool);
+    fn report_laggers(&self, slots: &[NetSlot], warning: bool);
+    /// `ProcessLocalUserInput(new NEMRemovePlayer(slot, true, false, false))` for everybody
+    fn remove_player_input(&self, slot: NetSlot);
 }
 
 /// `(unsigned char)` of a float: x86-64's 32-bit truncation, the low byte kept
@@ -70,10 +76,28 @@ pub fn f32_to_u32(x: f32) -> u32 {
     v as u32
 }
 
+/// How the last ticks were answered, as the tuning goes on from it (the record has the numbers).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NetState {
+    /// After a late tick, and at first: a new episode.
+    #[default]
+    Start,
+    /// The ticks are answered in time.
+    Watch,
+    /// The last tick is late.
+    Late,
+    /// The late tick was sent again.
+    Resent,
+    /// Whoever has not answered the late tick has to go.
+    BootLaggers,
+    /// The send interval cannot grow any more: whoever answers slowest has to go.
+    BootSlowest,
+}
+
 /// What the tuning remembers from one tick to the next.
 #[derive(Clone, Debug, Default)]
 pub struct Tuning {
-    pub net_tune_state: u32,
+    pub net_state: NetState,
     consecutive_late: u32,
     resend_count: u32,
     late_episodes: u32,
@@ -84,7 +108,7 @@ pub struct Tuning {
     lag_warning: bool,
     lag_report_active: bool,
     /// The laggers to report (`mSlotsD0`)
-    pub laggers: Vec<u8>,
+    pub laggers: Vec<NetSlot>,
 }
 
 pub struct Tune<H: TuneHost> {
@@ -129,31 +153,31 @@ impl<H: TuneHost> Tune<H> {
 
     /// The PTs per CT of the rate and the send interval (0xfe from 0xff up), set on the server.
     fn set_pts_per_ct(&self) {
-        let pts_per_second = self.host.get(Field::PTsPerSecond) as u8;
-        let interval = self.host.get(Field::SendInterval);
+        let pts_per_second = self.host.pts_per_second();
+        let interval = self.host.send_interval();
         let pts = f32_to_u32(pts_per_second as f32 / (1000.0f32 / interval as f32));
-        self.host.set(Field::PTsPerCt, if pts < 0xff { pts & 0xff } else { 0xfe });
+        self.host.set_pts_per_ct(if pts < 0xff { pts as u8 } else { 0xfe });
     }
 
     fn set_send_interval(&self, interval: u32) {
-        self.host.set(Field::SendInterval, interval);
+        self.host.set_send_interval(interval);
         self.host.signal(TuneEvent::ChangeSendInterval);
     }
 
     /// `GetSlowestClientCPU`
-    pub fn slowest_client_cpu(&self) -> Option<u8> {
+    pub fn slowest_client_cpu(&self) -> Option<NetSlot> {
         self.host.mm_slowest_client_cpu()
     }
 
     /// The clients that have not answered the message.
-    fn laggers(&self, number: Option<u32>) -> Vec<u8> {
+    fn laggers(&self, number: Option<u32>) -> Vec<NetSlot> {
         std::iter::successors(self.host.mm_who(number), |&slot| self.host.mm_who_next(slot, number)).collect()
     }
 
     /// `BootAllLaggers`: every client that has not answered the message booted, the game paused around it when
     /// running.
     pub fn boot_all_laggers(&self, number: Option<u32>) {
-        if self.host.get(Field::GameState) as u8 == STATE_RUNNING {
+        if self.host.game_state() == GameState::Running {
             self.host.signal(TuneEvent::Pause);
             self.host.before_removing_players();
             self.host.signal(TuneEvent::Unpause);
@@ -166,10 +190,10 @@ impl<H: TuneHost> Tune<H> {
     /// `BootTheSlowestClientCPU`: in a multiplayer game, the slowest client's slot unregistered and its removal
     /// announced.
     pub fn boot_the_slowest_client_cpu(&self) {
-        if self.host.get(Field::IsMultiplayerSession) == 0 {
+        if !self.host.is_multiplayer() {
             return;
         }
-        if let Some(slot) = self.slowest_client_cpu().filter(|&slot| slot != SLOT_SERVER) {
+        if let Some(slot) = self.slowest_client_cpu().filter(|&slot| slot != NetSlot::Host) {
             self.host.unregister_slot(slot);
             self.host.remove_player_input(slot);
         }
@@ -177,7 +201,7 @@ impl<H: TuneHost> Tune<H> {
 
     /// `BootTheSlowestResponder`
     pub fn boot_the_slowest_responder(&self) {
-        if self.host.get(Field::GameState) as u8 == STATE_RUNNING {
+        if self.host.game_state() == GameState::Running {
             self.host.signal(TuneEvent::Pause);
             self.host.before_removing_players();
             self.host.signal(TuneEvent::Unpause);
@@ -190,22 +214,20 @@ impl<H: TuneHost> Tune<H> {
     /// `TuneForSlowCPU`: the rate from the slowest CPU within the limits; a client queued as a lagger after repeated
     /// slow ticks; the PTs per CT from the rate.
     fn slow_cpu(&self, t: &mut Tuning) -> bool {
-        self.host.get(Field::CurrentCommunicationsTick);
-        self.host.mm_lowest_ct();
         let mut cpu = self.host.mm_highest_cpu();
         if cpu == 0 {
             cpu = 1;
         }
-        let factor = f32::from_bits(self.host.get(Field::CostFactor));
+        let factor = self.host.cost_factor();
         let mut pts_per_second = f32_to_u8(1000.0f32 / (cpu as i32 as f32 * factor));
-        self.host.set(Field::PTsPerSecond, pts_per_second as u32);
-        let max = self.host.get(Field::MaxPTsPerSecond);
+        self.host.set_pts_per_second(pts_per_second);
+        let max = self.host.max_pts_per_second();
         if pts_per_second as u32 > max {
-            pts_per_second = self.host.get(Field::MaxPTsPerSecond) as u8;
-            self.host.set(Field::PTsPerSecond, pts_per_second as u32);
+            pts_per_second = self.host.max_pts_per_second() as u8;
+            self.host.set_pts_per_second(pts_per_second);
             t.slow_cpu_count = t.slow_cpu_count.saturating_sub(1);
         } else {
-            let min = self.host.get(Field::MinPTsPerSecond);
+            let min = self.host.min_pts_per_second();
             if pts_per_second as u32 <= min {
                 // The cost factor leaves most of a tick's time free. With one fixed rate (min = max) the warning came
                 // as soon as a tick used 30 % of it, though the game kept up. Then warn only about a client that
@@ -216,7 +238,7 @@ impl<H: TuneHost> Tune<H> {
                 } else {
                     t.slow_cpu_count = t.slow_cpu_count.saturating_sub(1);
                 }
-                self.host.set(Field::PTsPerSecond, self.host.get(Field::MinPTsPerSecond) & 0xff);
+                self.host.set_pts_per_second(self.host.min_pts_per_second() as u8);
             }
         }
         if t.slow_cpu_count >= 15 {
@@ -231,9 +253,7 @@ impl<H: TuneHost> Tune<H> {
     /// step that depends on it); a late tick is waited for, resent, warned about, and its laggers or the slowest
     /// responder booted. Answers false while the tick is late.
     fn slow_network(&self, t: &mut Tuning) -> bool {
-        let mut changed = false;
-        let mut result = true;
-        let interval = self.host.get(Field::SendInterval);
+        let interval = self.host.send_interval();
         t.send_interval_decrement = if interval < 500 {
             10
         } else if interval < 1000 {
@@ -241,139 +261,140 @@ impl<H: TuneHost> Tune<H> {
         } else {
             100
         };
-        let last_ct = || self.host.last_ct_message_id();
-        let mut state = t.net_tune_state;
-        if state == 0 {
-            t.late_episodes = t.late_episodes.wrapping_add(1);
-            let episodes = t.late_episodes;
-            t.net_tune_state = 1;
-            if episodes == 2 {
-                result = false;
-                state = u32::MAX; // (break)
-            } else {
-                state = 1; // (falls through)
+        match t.net_state {
+            NetState::Start => {
+                t.late_episodes = t.late_episodes.wrapping_add(1);
+                t.net_state = NetState::Watch;
+                t.late_episodes != 2 && self.watch(t)
+            }
+            NetState::Watch => self.watch(t),
+            NetState::Late => self.resend_the_late_tick(t),
+            NetState::Resent => self.wait_for_the_late_tick(t),
+            NetState::BootLaggers | NetState::BootSlowest => {
+                self.boot(t);
+                false
             }
         }
-        match state {
-            1 => 'case: {
-                if self.host.mm_outstanding(last_ct()) > 0 {
-                    result = false;
-                    t.consecutive_late = t.consecutive_late.wrapping_add(1);
-                    let late = t.consecutive_late;
-                    t.late_count = t.late_count.wrapping_add(1);
-                    if late >= 2 {
-                        t.consecutive_late = 0;
-                        t.net_tune_state = 2;
-                    }
-                    break 'case;
-                }
+    }
+
+    /// Whether a client has not answered the last tick.
+    fn last_tick_is_late(&self) -> bool {
+        self.host.mm_outstanding(self.host.last_ct_message_id()) > 0
+    }
+
+    fn note_laggers(&self, t: &mut Tuning) {
+        t.laggers.extend(self.laggers(self.host.last_ct_message_id()));
+    }
+
+    /// The new send interval, and the physics ticks that fit into it.
+    fn change_pace(&self, interval: u32) {
+        self.set_send_interval(interval);
+        self.set_pts_per_ct();
+    }
+
+    /// Every tick is answered in time so far: the send interval follows the slowest answer.
+    fn watch(&self, t: &mut Tuning) -> bool {
+        if self.last_tick_is_late() {
+            t.consecutive_late = t.consecutive_late.wrapping_add(1);
+            t.late_count = t.late_count.wrapping_add(1);
+            if t.consecutive_late >= 2 {
                 t.consecutive_late = 0;
-                let highest = self.host.mm_highest_response_time();
-                let interval = self.host.get(Field::SendInterval);
-                if highest > interval {
-                    let increment = self.host.get(Field::SendIntervalIncrement);
-                    let max = self.host.get(Field::MaxSendInterval);
-                    if highest.wrapping_add(increment) > max {
-                        if t.at_max_count >= 20 {
-                            t.net_tune_state = 5;
-                            t.at_max_count = 0;
-                        } else {
-                            t.at_max_count = t.at_max_count.wrapping_add(1);
-                            self.set_send_interval(self.host.get(Field::MaxSendInterval));
-                            self.set_pts_per_ct();
-                            changed = true;
-                        }
-                    } else {
-                        self.set_send_interval(highest.wrapping_add(self.host.get(Field::SendIntervalIncrement)));
-                        self.set_pts_per_ct();
-                    }
-                } else if t.late_count >= 10 {
-                    let increment = self.host.get(Field::SendIntervalIncrement);
-                    let interval = self.host.get(Field::SendInterval);
-                    if increment.wrapping_add(interval) > self.host.get(Field::MaxSendInterval) {
-                        t.net_tune_state = 5;
-                    } else {
-                        self.set_send_interval(increment.wrapping_add(interval));
-                        self.set_pts_per_ct();
-                        changed = true;
-                    }
-                } else {
-                    let interval = self.host.get(Field::SendInterval);
-                    let decrement = t.send_interval_decrement;
-                    if interval.wrapping_sub(decrement) > 350 {
-                        if t.at_max_count > 0 {
-                            t.at_max_count -= 1;
-                        }
-                        self.set_send_interval(interval.wrapping_sub(decrement));
-                        self.set_pts_per_ct();
-                    }
-                }
-                t.late_count = 0;
+                t.net_state = NetState::Late;
             }
-            2 => {
-                if self.host.mm_outstanding(last_ct()) > 0 {
-                    self.host.mm_resend(last_ct());
-                    t.resend_count = t.resend_count.wrapping_add(1);
-                    result = false;
-                    t.net_tune_state = 3;
-                } else {
-                    t.resend_count = 0;
-                    t.net_tune_state = 0;
-                    t.late_episodes = 0;
-                }
-            }
-            3 => {
-                if self.host.mm_outstanding(last_ct()) > 0 {
-                    if t.resend_count.is_multiple_of(3) {
-                        t.lag_warning = true;
-                        self.host.mm_resend(last_ct());
-                    }
-                    t.resend_count = t.resend_count.wrapping_add(1);
-                    let resends = t.resend_count;
-                    result = false;
-                    if resends > 10 {
-                        t.resend_count = 0;
-                        t.net_tune_state = 4;
-                    }
-                    let increment = self.host.get(Field::SendIntervalIncrement);
-                    let interval = self.host.get(Field::SendInterval);
-                    if increment.wrapping_add(interval) <= self.host.get(Field::MaxSendInterval) {
-                        t.at_max_count = t.at_max_count.wrapping_add(1);
-                        self.set_send_interval(self.host.get(Field::MaxSendInterval));
-                        self.set_pts_per_ct();
-                    }
-                    changed = true;
-                } else {
-                    t.resend_count = 0;
-                    t.net_tune_state = 0;
-                    t.late_episodes = 0;
-                }
-            }
-            4 | 5 => 'case: {
-                t.net_tune_state = 0;
-                let game_state = self.host.get(Field::GameState) as u8;
-                if t.late_episodes < 2 && game_state != STATE_OPEN && game_state != STATE_CLOSED {
-                    t.lag_warning = true;
-                    result = false;
-                    break 'case;
-                }
-                if state == 4 {
-                    self.boot_all_laggers(last_ct());
-                    self.set_send_interval(self.host.get(Field::DefaultSendInterval));
-                } else {
-                    self.boot_the_slowest_responder();
-                }
-                self.set_send_interval(self.host.get(Field::DefaultSendInterval));
-                t.late_episodes = 0;
-                result = false;
-            }
-            _ => {}
+            return false;
         }
-        if !changed {
-            return result;
+        t.consecutive_late = 0;
+        let highest = self.host.mm_highest_response_time();
+        let interval = self.host.send_interval();
+        if highest > interval {
+            let increment = self.host.send_interval_increment();
+            let max = self.host.max_send_interval();
+            if highest.wrapping_add(increment) <= max {
+                self.change_pace(highest.wrapping_add(self.host.send_interval_increment()));
+            } else if t.at_max_count >= 20 {
+                t.net_state = NetState::BootSlowest;
+                t.at_max_count = 0;
+            } else {
+                t.at_max_count += 1;
+                self.change_pace(self.host.max_send_interval());
+                self.note_laggers(t);
+            }
+        } else if t.late_count >= 10 {
+            let longer = self.host.send_interval_increment().wrapping_add(self.host.send_interval());
+            if longer > self.host.max_send_interval() {
+                t.net_state = NetState::BootSlowest;
+            } else {
+                self.change_pace(longer);
+                self.note_laggers(t);
+            }
+        } else {
+            let shorter = self.host.send_interval().wrapping_sub(t.send_interval_decrement);
+            if shorter > 350 {
+                t.at_max_count = t.at_max_count.saturating_sub(1);
+                self.change_pace(shorter);
+            }
         }
-        t.laggers.extend(self.laggers(last_ct()));
-        result
+        t.late_count = 0;
+        true
+    }
+
+    /// The late tick has come after all.
+    fn caught_up(t: &mut Tuning) -> bool {
+        t.resend_count = 0;
+        t.net_state = NetState::Start;
+        t.late_episodes = 0;
+        true
+    }
+
+    fn resend_the_late_tick(&self, t: &mut Tuning) -> bool {
+        if !self.last_tick_is_late() {
+            return Self::caught_up(t);
+        }
+        self.host.mm_resend(self.host.last_ct_message_id());
+        t.resend_count = t.resend_count.wrapping_add(1);
+        t.net_state = NetState::Resent;
+        false
+    }
+
+    /// The tick was sent again: it is sent once more every third time, and after ten times its laggers have to go.
+    fn wait_for_the_late_tick(&self, t: &mut Tuning) -> bool {
+        if !self.last_tick_is_late() {
+            return Self::caught_up(t);
+        }
+        if t.resend_count.is_multiple_of(3) {
+            t.lag_warning = true;
+            self.host.mm_resend(self.host.last_ct_message_id());
+        }
+        t.resend_count = t.resend_count.wrapping_add(1);
+        if t.resend_count > 10 {
+            t.resend_count = 0;
+            t.net_state = NetState::BootLaggers;
+        }
+        let longer = self.host.send_interval_increment().wrapping_add(self.host.send_interval());
+        if longer <= self.host.max_send_interval() {
+            t.at_max_count = t.at_max_count.wrapping_add(1);
+            self.change_pace(self.host.max_send_interval());
+        }
+        self.note_laggers(t);
+        false
+    }
+
+    /// Who holds the game up goes, but not in the first late episode of a running game: that one warns.
+    fn boot(&self, t: &mut Tuning) {
+        let state = std::mem::take(&mut t.net_state);
+        let game_state = self.host.game_state();
+        if t.late_episodes < 2 && game_state > GameState::Closed {
+            t.lag_warning = true;
+            return;
+        }
+        if state == NetState::BootLaggers {
+            self.boot_all_laggers(self.host.last_ct_message_id());
+            self.set_send_interval(self.host.default_send_interval());
+        } else {
+            self.boot_the_slowest_responder();
+        }
+        self.set_send_interval(self.host.default_send_interval());
+        t.late_episodes = 0;
     }
 
     /// `TuneServer`: the network tuned (a late tick forces the next one), the CPU while the game runs, and the
@@ -383,7 +404,7 @@ impl<H: TuneHost> Tune<H> {
         if !result {
             self.host.mm_set_force_ct(true);
         }
-        if self.host.get(Field::GameState) as u8 == STATE_RUNNING {
+        if self.host.game_state() == GameState::Running {
             if result {
                 result = self.slow_cpu(t);
             } else {

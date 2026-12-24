@@ -426,7 +426,7 @@ pub fn is_response(m: &NetMessage, other: &NetMessage) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    use ee_sim::ids::NetSlot;
     use ee_sim::netmsg::records::{
         EE_NETMSG_RECORD_FIELD_BOOL, EE_NETMSG_RECORD_FIELD_FLOAT, EE_NETMSG_RECORD_FIELD_INTEGER,
     };
@@ -473,7 +473,7 @@ mod tests {
             execute_body(&order, |fields, _| fields.fill(0x3f));
             assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
             // nor does the tick see what the physics' queue writes into the order it holds
-            nemsg::set_originating_slot(&mut order, 5);
+            nemsg::set_originating_slot(&mut order, NetSlot::from_wire(5));
             set_fast_id(&mut order, 6);
             assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
         }
@@ -591,8 +591,8 @@ mod tests {
                 })
                 .collect();
             let mut m = new_record(kind, &values);
-            nemsg::set_slot(&mut m, true, 4);
-            nemsg::set_slot(&mut m, false, 3);
+            nemsg::set_originating_slot(&mut m, Some(NetSlot::Client(4)));
+            nemsg::set_for_specific_slot(&mut m, Some(NetSlot::Client(3)));
             m
         };
         for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
@@ -620,7 +620,7 @@ mod tests {
                 }
                 assert!(netrecord::add_player_input(&mut m, &netrecord::new_filled(0x22, &[1, 42], &[b"one", b"two"])));
             }
-            nemsg::set_slot(&mut m, true, 2);
+            nemsg::set_originating_slot(&mut m, Some(NetSlot::Client(2)));
             add(nemsg::export_msg_bytes(&m));
         }
         assert_eq!((count, digest), (130, 0xf78c_b3a4_d185_a0f0));

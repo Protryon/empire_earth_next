@@ -1,18 +1,16 @@
 //! The live host of the game actions (`game_actions.rs`), and the entry points of the game and the editor for them.
 //! Each call borrows the action record through dispatch.
 
-use core::num::NonZeroUsize;
-
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
-use ee_net::msgid::NESlot;
-use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
+use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
+use ee_sim::ids::{
+    CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
+};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
@@ -122,12 +120,12 @@ fn active_group(world: &World) -> Option<ee_sim::ids::GroupId> {
 
 /// The technology's node in the current player's tree.
 fn with_technology<R>(
-    technology: i32,
+    technology: TechnologyId,
     world: &World,
     read: impl FnOnce(&ee_sim::tech::store::TechNodeData) -> R,
 ) -> Option<R> {
     let tree = current_player(world)?.player().objects.technologies.expect("a live tech tree");
-    let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
+    let node = world.tech().tree_get(tree, technology.raw()).expect("the tree's tech node");
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
@@ -188,7 +186,7 @@ impl OrderHost for CommandContext<'_> {
             given.messages.push(message);
             return;
         }
-        net::global().local_input(message, NESlot::kSlotNone as u8).ok();
+        net::global().local_input(message, None).ok();
     }
     fn reset_saved_group(&mut self, world: &mut World) {
         let player = records::current_player_in(world);
@@ -449,18 +447,18 @@ impl OrderHost for CommandContext<'_> {
 }
 
 impl CalamityHost for CommandContext<'_> {
-    fn can_produce(&mut self, technology: i32, world: &mut World) -> bool {
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (technology, 0x20, 1);
+        let order = (technology.raw(), 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
-    fn tile_size(&mut self, technology: i32, world: &World) -> Option<i64> {
+    fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {
         let class = with_technology(technology, world, |data| usize::try_from(data.fields.unit_class).ok())??;
         Some(ClassView::from_class(ee_sim::units::rec::ClassRef::at(class)?.resolve(world)?).tile_size())
     }
-    fn technology_has_type(&mut self, technology: i32, unit_type: i64, world: &World) -> bool {
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, world: &World) -> bool {
         with_technology(technology, world, |data| data.contains_class(unit_type as i32)).unwrap_or(false)
     }
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
@@ -469,8 +467,7 @@ impl CalamityHost for CommandContext<'_> {
         let at = world.rts().get().transformation.apply_point(Ge3DPoint { x: at[0], y: at[1], z: at[2] });
         [at.x, at.y, at.z]
     }
-    fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32 {
-        let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
+    fn default_target(&mut self, class: Option<CalamityClassHandle>, world: &mut World) -> i32 {
         let class = *records::calamity_class(class, world);
         crate::gamecpp::calamity_objects::calamity_class_default_target(self.action_owner(), &class, world)
     }
@@ -486,12 +483,11 @@ impl CalamityHost for CommandContext<'_> {
         };
         crate::gamecpp::utilities::order_at_cursor(owner, session, &Ge2DPoint { x, y }, unit, world);
     }
-    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, world: &World) -> i32 {
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> i32 {
         use ee_sim::tech::calamity_cast_world::Cast;
         let checked = || {
             self.owner?;
             world.units().get_by_handle(cast.caster)?;
-            let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
             let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
             Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit))
         };
@@ -631,7 +627,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
     fn client_state(&mut self) -> ClientState {
         let physics = WorldView::from_world(self.world).and_then(|world| world.physics());
         ClientState {
-            turns: net::global().get(EeNetCommsField::CtsProcessed),
+            turns: net::global().cts_processed(),
             tick: physics.map_or(0, |physics| physics.current_tick),
             selection: session_objs::with_current_client(|client| client.fast_selection_id),
         }
@@ -645,13 +641,13 @@ impl game_actions_host::Promotion for Promoted<'_> {
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
-        net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
+        net::global().set_multiplayer(true);
         if let Some(server) = net::global().server {
             let player = self.world.world_record.current_player as u8;
-            server.set_send_to_slot_for_player(player, NESlot::kSlotServer as u8).ok();
+            server.set_send_to_slot_for_player(player, NetSlot::Host).ok();
         }
         if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.slot = NESlot::kSlotServer as u8, self.world);
+            records::with_player_mut(player as usize, |p| p.rts.slot = NetSlot::Host.raw(), self.world);
         }
         session_objs::with_current_server(|server| {
             server.fast_selection_id = state.selection;
@@ -676,11 +672,11 @@ impl SessionHost for CommandContext<'_> {
     fn is_server(&mut self) -> bool {
         net::global().is_server()
     }
-    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool) {
-        session_objs::boot(session_objs::current().expect("a current session"), slot.into(), booted, exiting);
+    fn boot_player(&mut self, slot: NetSlot, booted: bool, exiting: bool) {
+        session_objs::boot(session_objs::current().expect("a current session"), slot, booted, exiting);
     }
     fn turns_processed(&mut self) -> bool {
-        net::global().get(EeNetCommsField::CtsProcessed) > 0
+        net::global().cts_processed() > 0
     }
     fn user_paused(&mut self, world: &World) -> bool {
         WorldView::from_world(world).is_some_and(|world| world.user_paused())
@@ -712,9 +708,7 @@ impl SessionHost for CommandContext<'_> {
         start_server_threads();
     }
     fn is_published(&mut self) -> bool {
-        use ee_net::net::ffi_server::EeNetSvGet;
-        let published = net::global().server.and_then(|server| server.get(EeNetSvGet::GameWasPublished));
-        published.is_some_and(|published| published != 0)
+        net::global().is_published()
     }
     fn remember_host(&mut self, player: &[u8], game: &[u8]) {
         global_objects::set_settings_text(|texts| &mut texts.player_name, player);
@@ -741,7 +735,7 @@ impl SessionHost for CommandContext<'_> {
         if let Some(client) = net::global().client.filter(|_| start) {
             client.send_start_connect_message(request.clone()).ok();
         }
-        net::global().local_input(request, NESlot::kSlotNone as u8).ok();
+        net::global().local_input(request, None).ok();
     }
 
     fn begin_migration(&mut self) {
@@ -776,10 +770,10 @@ impl SessionHost for CommandContext<'_> {
         }
         session_objs::reset_client_fast_selection();
     }
-    fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World) {
+    fn set_player_slot(&mut self, index: usize, slot: Option<NetSlot>, world: &mut World) {
         let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
         if let Some(player) = player {
-            records::with_player_mut(player as usize, |player| player.rts.slot = slot as u8, world);
+            records::with_player_mut(player as usize, |player| player.rts.slot = NetSlot::to_wire(slot), world);
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {
@@ -807,15 +801,15 @@ impl SessionHost for CommandContext<'_> {
     }
     fn request_reconnection(&mut self, world: &World) {
         let session = net::global();
-        session.set(EeNetCommsField::LastTickReceived, -2i32 as u32);
+        session.set_next_tick(None);
         if let Some(client) = &session.client {
-            client.set_my_send_to_slot(NESlot::kSlotNone as u8).ok();
+            client.set_my_send_to_slot(None).ok();
         }
-        let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));
+        let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
         let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
-        session.local_input(request, NESlot::kSlotNone as u8).ok();
+        session.local_input(request, None).ok();
     }
     fn clear_lag(&mut self, world: &mut World) {
         world.world_record.lag_status = 0;
@@ -829,7 +823,7 @@ fn scenario_file(file: &[u8]) -> TempSpec {
 
 impl EditorHost for CommandContext<'_> {
     fn game_paused(&mut self) -> bool {
-        net::global().get(EeNetCommsField::IsGamePaused) != 0
+        net::global().is_paused()
     }
     fn pause_server(&mut self, paused: bool) {
         pause_server_game(paused);
@@ -886,19 +880,19 @@ impl EditorHost for CommandContext<'_> {
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
         crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit).expect("live unit").rts)
     }
-    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: EEImprovementKind, world: &World) -> i32 {
         let level = || {
             let unit = world.units().get_by_handle(unit)?;
             let stats = unit.unit.stats;
-            world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
+            world.upgrade(stats)?.levels().get(improvement as usize).copied()
         };
         level().unwrap_or(0)
     }
-    fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World) {
+    fn improve(&mut self, unit: UnitHandle, improvement: EEImprovementKind, lower: bool, world: &mut World) {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
-            refs.apply_improvement(unit_type as i32, improvement, lower, world);
+            refs.apply_improvement(unit_type as i32, improvement as i32, lower, world);
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);
@@ -1135,14 +1129,14 @@ pub fn select_in_rectangle(
 pub(crate) fn post_upgrade(
     owner: &'static crate::sim_world::WorldCell,
     unit: UnitHandle,
-    improvement: i32,
+    improvement: EEImprovementKind,
     raise: bool,
     in_game: bool,
     sim_world: &mut ee_sim::World,
 ) {
     let mut upgrade = GameAction::new_with(ActionKind::Upgrade, |r| {
         r.data.upgrade_owner = Some(crate::gamecpp::game_actions_cpp_host::UpgradeOwner(owner));
-        r.improvement = improvement;
+        r.improvement = Some(improvement);
         r.raise = raise;
         r.is_in_game = in_game;
     });

@@ -16,7 +16,8 @@ use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
-use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{CalamityId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -178,8 +179,7 @@ pub(crate) fn post_player_event() {
 
 /// The host leaves its own lobby: the player in the server's slot is removed.
 pub(crate) fn post_remove_host() {
-    const SERVER_SLOT: u8 = 0xfe;
-    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.player = SERVER_SLOT));
+    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.slot = Some(NetSlot::Host)));
 }
 
 /// This client leaves the game, with a string resource as the reason.
@@ -203,7 +203,7 @@ pub(crate) fn preview_wall_rust(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     tiles: &[[i32; 2]],
-    technology: i32,
+    technology: TechnologyId,
     player: i32,
     sim_world: &mut ee_sim::World,
 ) {
@@ -219,7 +219,7 @@ pub(crate) fn preview_wall_rust(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
         &corners,
-        i64::from(technology),
+        i64::from(technology.raw()),
         world_player,
         0.0,
         sim_world,
@@ -275,7 +275,7 @@ pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::Wor
     crate::campaign::with_error(err, |error| es_direct::load_active_campaign(file, error, sim_world))
 }
 
-/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
+/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let m = server_direct::connection_request(false, shim_bytes(name));
     es_direct::send_local(m);
@@ -289,11 +289,12 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
     }
 }
 
-/// `move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
+/// `move_to_slot(kSlotServer, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
 pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(r::current_player_in(sim_world), sim_world).slot;
-    crate::gamecpp::world::move_to_slot(owner, 0xfe, slot, 1, &server_direct::local_address(), sim_world);
+    let (host, slot) = (Some(NetSlot::Host), NetSlot::from_wire(slot));
+    crate::gamecpp::world::move_to_slot(owner, host, slot, 1, &server_direct::local_address(), sim_world);
 }
 
 /// The unit shown in the command panel.
@@ -530,7 +531,11 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) -> ee_base::math::types::Ge3DLine {
     crate::gamecpp::map::screen_line(Ge2DPoint { x, y })
 }
 
-pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+pub(crate) fn improvement_name(
+    unit: UnitHandle,
+    attr: EEImprovementKind,
+    sim_world: &ee_sim::World,
+) -> Option<Vec<u8>> {
     let fields = r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
@@ -539,10 +544,15 @@ pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::
         },
         sim_world,
     )?;
-    ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
+    ee_sim::units::improve::ee_units_improvement_name(&fields, attr as i32)
 }
 
-pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
+pub(crate) fn improvement_gain(
+    unit: UnitHandle,
+    level: i32,
+    attr: EEImprovementKind,
+    sim_world: &ee_sim::World,
+) -> String {
     r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
@@ -555,7 +565,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
                 &up.fields,
                 up.levels(),
                 level,
-                attr,
+                attr as i32,
             ))
         },
         sim_world,
@@ -567,7 +577,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
 pub(crate) fn begin_improvement(
     owner: &'static crate::sim_world::WorldCell,
     unit: UnitHandle,
-    attribute: i32,
+    attribute: EEImprovementKind,
     buy: bool,
     game: bool,
     sim_world: &mut ee_sim::World,
@@ -594,9 +604,9 @@ pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics)
     })
 }
 /// The time an improvement takes: its first one of the unit's type, or a later one.
-pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: EEImprovementKind, sim_world: &ee_sim::World) -> i32 {
     let level = read_stats(unit, |stats| stats.levels().get(improvement as usize).copied(), sim_world).flatten();
-    let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32 + improvement;
+    let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32 + improvement as u32;
     let times = crate::gamecpp::database::data().entry(row);
     if level == Some(1) {
         times.long_value
@@ -919,9 +929,7 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::Worl
 
 pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
-    let kl = call.o.calamity.map_or(0, core::num::NonZeroUsize::get);
-    let unit_class = crate::gamecpp::records::calamity_class(ee_sim::ids::CalamityClassHandle::from_raw(kl), sim_world)
-        .unit_class_index as i64;
+    let unit_class = crate::gamecpp::records::calamity_class(call.o.calamity, sim_world).unit_class_index as i64;
     let pl = r::current_player_in(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
@@ -1032,9 +1040,8 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
-    let class = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity as u32);
-    call.o.calamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
+pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: CalamityId, sim_world: &ee_sim::World) {
+    call.o.calamity = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity);
 }
 
 /// Whether the point hits the map, and where.
@@ -1606,6 +1613,9 @@ pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::Wor
 }
 
 /// The technologies the unit's class researches.
-pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<i32>, sim_world: &ee_sim::World) {
-    *out = r::try_with_unit_class(unit, |class| class.research_technologies().to_vec(), sim_world).unwrap_or_default();
+pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<TechnologyId>, sim_world: &ee_sim::World) {
+    let technologies = |class: &ee_sim::world::UnitClass| {
+        class.research_technologies().iter().copied().map(TechnologyId::new).collect()
+    };
+    *out = r::try_with_unit_class(unit, technologies, sim_world).unwrap_or_default();
 }

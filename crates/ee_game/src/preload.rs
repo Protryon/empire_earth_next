@@ -5,6 +5,7 @@ use crate::preload_queue::{
     PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
 };
 use crate::sim_world::ReleasedWorld;
+use ee_sim::ids::NetSlot;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
 
 use ee_base::ts::{Event, MessageThread};
@@ -34,9 +35,6 @@ const IDS_NO_NETWORK_PORT: u16 = 33186;
 fn load_game_error_done(_: &[u8]) {
     crate::ui_runtime::ui_objects::UiSignal::LoadErrorDismissed.post();
 }
-
-/// `kSlotNone`
-const SLOT_NONE: u8 = 0xff;
 
 /// `HandleMessage`: a technology's graphics loaded, the game loaded, the queue's end reported.
 fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
@@ -128,7 +126,7 @@ fn load_game(
     drop(scope);
     if launched {
         let net = crate::gamecpp::net::global();
-        if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {
+        if !net.is_multiplayer() {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
         } else {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_WAITING_FOR_PLAYERS);
@@ -137,23 +135,23 @@ fn load_game(
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
-        // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
+        // kMessageStartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
         let slot = if net.is_client() {
-            // (a freed client: slot 0; the response below has no session to go through anyway)
-            net.client.as_ref().and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
+            // (with a client that is gone the response has no session to go through anyway)
+            net.client.as_ref().map_or(0, |c| NetSlot::to_wire(c.my_send_to_slot()))
         } else {
-            0xfe
+            NetSlot::Host.raw()
         };
         let id = owner.command(|sim_world| {
             let player = crate::gamecpp::map::local(sim_world);
             crate::gamecpp::player_id(player, sim_world)
         });
-        let values = [slot, id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
+        let values = [slot.into(), id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response = crate::gamecpp::mrecord::new_record(
             ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,
             &values,
         );
-        net.local_input(response, SLOT_NONE).ok();
+        net.local_input(response, None).ok();
         if net.is_client() {
             crate::gamecpp::session_objs::with_current_client(|t| t.has_loaded = true);
         }

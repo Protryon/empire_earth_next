@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use ee_sim::ids::{PlayerHandle, TechNodeId};
+use ee_sim::ids::{PlayerHandle, TechNodeId, TechnologyId};
 
 use crate::tech_tree::objects::{get, player_tree, tree_data};
 
@@ -28,11 +28,15 @@ pub(crate) fn mf_has_techs(sim_world: &ee_sim::World) -> bool {
 }
 
 /// `player->GetTechTree()->Get(technology)`.
-pub(crate) fn mg_player_node(player: PlayerHandle, technology: i32, sim_world: &ee_sim::World) -> Option<TechNodeId> {
-    get(player_tree(player, sim_world), technology, sim_world)
+pub(crate) fn mg_player_node(
+    player: PlayerHandle,
+    technology: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> Option<TechNodeId> {
+    get(player_tree(player, sim_world), technology.raw(), sim_world)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(technology)` (the upgrade button's and the portrait's).
-pub(crate) fn up_node(technology: i64, sim_world: &ee_sim::World) -> Option<TechNodeId> {
-    get(player_tree(current_player(sim_world), sim_world), technology as i32, sim_world)
+pub(crate) fn up_node(technology: TechnologyId, sim_world: &ee_sim::World) -> Option<TechNodeId> {
+    get(player_tree(current_player(sim_world), sim_world), technology.raw(), sim_world)
 }

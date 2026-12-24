@@ -21,8 +21,6 @@ use ee_sim::wide_text::WideText;
 
 use super::P;
 use crate::physics;
-use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
 /// Local seat and load progress for a player roster.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -577,9 +575,11 @@ pub(super) fn pmh_load(
     if super::net::present() {
         let comms = super::net::global();
         if comms.is_server() {
-            comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
-        } else if let Some(client) = &comms.client {
-            client.set_current_physics_tick(v[2] as u32).ok();
+            if let Some(server) = &comms.server {
+                server.set_current_physics_tick(v[7] as u32).ok();
+            }
+        } else if comms.is_client() {
+            super::session_objs::with_current_client(|t| t.current_physics_tick = v[2] as u32);
         }
     }
     Ok(())
@@ -599,19 +599,22 @@ pub(super) fn pmh_save(
     }
     let mut v: [u32; 8] = [0; 8];
     let comms = super::net::global();
-    v[3] = comms.get(EeNetCommsField::CtsProcessed) as u32;
-    // GetLastTickReceived: the field's `long` (-2 before the connection, -1 none) as an unsigned long
-    v[4] = comms.get(EeNetCommsField::LastTickReceived) as i32 as i32 as u32;
+    v[3] = comms.cts_processed();
+    // the last tick received: -2 before the connection
+    v[4] = comms.next_tick().map_or(-2i32 as u32, |next| next.wrapping_sub(1));
     if let Some(server) = &comms.server {
-        v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
+        // (a freed server: 0; one before its first tick: the original's -1)
+        v[5] = server.last_ct_message_id().map_or(0, |id| id.unwrap_or(u32::MAX));
         v[6] = comms.current_ct() as u32;
-        v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
+        v[7] = server.current_physics_tick().unwrap_or(0);
         // (a freed server: no message numbered yet)
         v[0] = server.message_manager_current_number().unwrap_or(0);
     } else {
         v[1] = comms.current_ct() as u32;
-        // (no live client: the tick a game starts at)
-        v[2] = comms.client.as_ref().and_then(|c| c.current_physics_tick()).unwrap_or(0);
+        // (no client: the tick a game starts at)
+        if comms.is_client() {
+            v[2] = super::session_objs::with_current_client(|t| t.current_physics_tick);
+        }
     }
     let Some(worker) = worker else { return Err(Error::Failed) };
     Error::check(physics::physics_save(worker.worker(), file, sim_world))?;

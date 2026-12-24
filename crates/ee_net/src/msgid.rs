@@ -9,7 +9,7 @@
 pub enum NEConnectionResult {
     /// EEServer::ProcessConnectionRequest posts it locally after registering the new player's slot; EEClient::FnB80EF case 0x23 then PostLobbyUpdateForm + PlayerJoined (provisional name)
     kConnectionPlayerJoined = 0,
-    /// sent when the join succeeds; EEClient opens the lobby form (0x1a), NESynchronousClient takes last_tick_received from its CT (provisional name)
+    /// sent when the join succeeds; EEClient opens the lobby form (0x1a), NESynchronousClient takes its next tick from its CT (provisional name)
     kConnectionAccepted = 1,
     /// sent when a player of the same name exists (_mbsicmp); client shows string 10001 'Player name already exist in game.' (provisional name)
     kConnectionNameInUse = 2,
@@ -88,17 +88,6 @@ pub enum NEMessageID {
     kNetMessageServerIsAlive = 0x3a,
 }
 
-/// Special send-to slot ids (NEMessage originating / for-specific slot, RTSPlayer::mSlot, NEMessageManager slots).
-/// cbindgen:enum-class=false
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NESlot {
-    /// the host's own slot: NESynchronousServer::ProcessLocalUserInput sets SetOriginatingSlot(0xfe) on every server-local message, RegisterSlot(0xfe) registers the server, RTSPlayer::mSlot 0xfe = the hosting player (provisional name)
-    kSlotServer = 0xfe,
-    /// no slot: GetSendToSlot / WhoHasNotRespondedNext return 0xff for none, RTSPlayer::mSlot 0xff = no connection, ForSpecificSlot 0xff = for every slot (EEClient counts inputs with ForSpecificSlot == 0xff or its own) (provisional name)
-    kSlotNone = 0xff,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,8 +98,6 @@ mod tests {
             (NEMessageID::kNetMessageAddPlayer as u32, 0x20),
             (NEMessageID::kNetMessageServerIsAlive as u32, 0x3a),
             (NEConnectionResult::kConnectionGameInProgressAsSent as u32, 0x2751),
-            (NESlot::kSlotServer as u32, 0xfe),
-            (NESlot::kSlotNone as u32, 0xff),
         ] {
             assert_eq!(value, original);
         }

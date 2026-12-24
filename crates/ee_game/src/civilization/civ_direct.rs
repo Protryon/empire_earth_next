@@ -5,7 +5,6 @@
 
 use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::WorldView;
 
@@ -127,7 +126,7 @@ pub(crate) fn request_options(sim_world: &ee_sim::World) -> Option<ee_sim::tech:
 /// `gCommunications->GetIsMultiplayerSession()` (false without communications).
 pub(crate) fn cbh_multiplayer() -> bool {
     let n = crate::gamecpp::net::global();
-    n.comms.is_some() && n.get(EeNetCommsField::IsMultiplayerSession) != 0
+    n.comms.is_some() && n.is_multiplayer()
 }
 
 /// `gSoundManager->Load(name, 0, 1)`.

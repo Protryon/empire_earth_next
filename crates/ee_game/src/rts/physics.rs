@@ -215,7 +215,7 @@ pub(crate) mod rust {
         server.sim_communications_tick().ok();
     }
     pub fn cts_processed() -> u32 {
-        crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed) as u32
+        crate::gamecpp::net::global().cts_processed()
     }
     pub fn current_ct() -> u32 {
         crate::gamecpp::net::global().current_ct() as u32

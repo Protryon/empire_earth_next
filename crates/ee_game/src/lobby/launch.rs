@@ -285,7 +285,6 @@ pub(crate) mod session {
     use crate::gamecpp::records::{edit_options_player, lobby_options_ptr, options_player};
     use crate::lobby::shell::{self, JoinLoad};
     use crate::ui_host::game_cpp::{Cpp, Ffi};
-    use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
     use ee_net::net::relay_host::HeldPeers;
     use ee_sim::app::options_fields::PlayerKind;
 
@@ -428,11 +427,11 @@ pub(crate) mod session {
         if let Some(server) = &net.server {
             server.start_threads().ok();
         }
-        if net.sv_get(EeNetSvGet::GameWasPublished) == 0 {
+        if !net.is_published() {
             delete_communications();
             return false;
         }
-        net.local_input(request(&plan.name), 0xff).ok();
+        net.local_input(request(&plan.name), None).ok();
         if let Some(peers) = held {
             peers.admit();
         }
@@ -466,7 +465,7 @@ pub(crate) mod session {
         client.send_start_connect_message(request.clone()).ok();
         let net = crate::gamecpp::net::global();
         if net.is_client() {
-            net.local_input(request, 0xff).ok();
+            net.local_input(request, None).ok();
         }
         true
     }
@@ -491,14 +490,14 @@ pub(crate) mod session {
         if let Some(server) = &net.server {
             server.allow_new_players(false).ok();
         }
-        net.sv_set(EeNetSvSet::GameState, 2);
+        net.set_game_state(ee_net::net::server::GameState::Loading);
         crate::editor::es_direct::server_set_load_responses(false);
         let humans = (0..super::GAME_PLAYERS as u32)
             .filter(|&index| {
                 matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index)).kind, 1 | 2)
             })
             .count() as u8;
-        net.sv_set(EeNetSvSet::Ping, 0);
+        net.set_ping(false);
         crate::editor::es_direct::server_set_load_state(true);
         if let Some(server) = &net.server {
             server.allow_new_players(false).ok();

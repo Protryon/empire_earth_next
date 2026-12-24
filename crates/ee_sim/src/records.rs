@@ -240,6 +240,8 @@ pub struct EeClientFields {
     pub has_loaded: bool,
     pub server_lost_after_loading: bool,
     pub was_booted: bool,
+    /// how far the host has let this machine's physics go
+    pub current_physics_tick: u32,
 }
 
 /// `EEEnvironmentManager`'s numeric prefix, in the class's order (ee/EEEnvironmentManager.h; the
