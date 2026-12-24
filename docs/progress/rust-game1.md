@@ -9,12 +9,12 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 23 | 40 | 30 | 48 |
-| `gamecpp` | 10 | 3 | 7 | 4 |
+| All of ee_game | 27 | 41 | 31 | 48 |
+| `gamecpp` | 12 | 3 | 7 | 4 |
 | The first seven directories below | 4 | 9 | 9 | 25 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
-atomics). The old way the same tree has 45, 41, 27 and 47: eight of those locks were none.
+atomics). The old way it called eight more of them locks.
 
 The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
