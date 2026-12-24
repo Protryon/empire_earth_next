@@ -887,8 +887,6 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
 }
 
 #[test]
-// c_long is 32 or 64 bits by the data model
-#[allow(clippy::unnecessary_cast)]
 fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
     let _lock = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use crate::frame::fill::unit_drawn_facts;
@@ -908,7 +906,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 let p = PlayerView::from_world_handle(sw, current);
                 assert_eq!(effect_views::unit_scale(u).to_bits(), stats.scale.to_bits());
                 assert_eq!(effect_views::selection_size(sw, u).to_bits(), class.selection.to_bits());
-                assert_eq!(effect_views::max_hit_points(u), stats.max as i32);
+                assert_eq!(effect_views::max_hit_points(u), stats.max);
                 assert_eq!(effect_views::unit_class_scale(sw, u).to_bits(), class.scale.to_bits());
                 assert_eq!(effect_views::has_complex(sw, u), k.complex.is_some());
                 let tile = effect_views::unit_tile(sw, u);
@@ -934,11 +932,8 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     assert_eq!(
                         (farm.tile, farm.tile_size, farm.built),
                         (
-                            ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(
-                                k.tile.0 as i32,
-                                k.tile.1 as i32
-                            ),
-                            class.tile as i32,
+                            ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(k.tile.0, k.tile.1),
+                            class.tile,
                             c.built
                         )
                     );
@@ -969,7 +964,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                         class.category,
                         k.player as i32,
                         class.kind,
-                        class.tile as i32
+                        class.tile
                     )
                 );
                 assert_eq!(

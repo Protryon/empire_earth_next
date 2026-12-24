@@ -12,7 +12,6 @@
 //! class (an effect's step creates other effects and queues destructions, never touches itself by its id).
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_arena::{self as arena, LiveEffects};
 use crate::gfx::effect_reads::{self, EffectScope, EffectUnit, Gobj, GraphicEffectId};
@@ -1306,10 +1305,10 @@ fn facts_at(
             f.flag2 = r.flag2;
             f.param7 = r.param7;
             f.param8 = r.param8;
-            f.duration = r.duration as u32;
-            f.int_param1 = r.int_param1 as i32;
-            f.int_param2 = r.int_param2 as i32;
-            f.int_param3 = r.int_param3 as i32;
+            f.duration = r.duration;
+            f.int_param1 = r.int_param1;
+            f.int_param2 = r.int_param2;
+            f.int_param3 = r.int_param3;
             f.has_linked1 = row.linked[0].is_some();
             f.has_linked3 = row.linked[2].is_some();
             f.alpha = r.alpha;
@@ -1317,8 +1316,8 @@ fn facts_at(
             f.param10 = r.param10;
             f.param11 = r.param11;
             f.has_effect = true;
-            f.time1 = r.time1 as u32;
-            f.time2 = r.time2 as i32;
+            f.time1 = r.time1;
+            f.time2 = r.time2;
             f.ends_with_unit = r.ends_with_unit_or_duration;
             f.emit_spread = r.emit_position_spread;
             f.emit_flat = r.is_emit_flat;
@@ -1406,7 +1405,7 @@ fn plain_step(
 ) -> Option<OpResult> {
     let EeGfxEffectRecord { base, own } = &mut fx.record;
     let g = fx.head.graphic_effect;
-    let duration = || g.map_or(0, |_| token.graphic(g).read(|row| row.fields.duration as u32));
+    let duration = || g.map_or(0, |_| token.graphic(g).read(|row| row.fields.duration));
     Some(match own {
         EffectState::Particle2d(own) | EffectState::Particle3d(own) if own.view.is_none() => {
             effect_particle::particle_step(&mut EffectOf { base, own }, tick.game_clock).map(|_| ())
@@ -1423,8 +1422,8 @@ fn plain_step(
                 tick_seconds: tick.tick_seconds,
                 tick_time: tick.tick_time,
                 wind: tick.wind,
-                duration: row.fields.duration as u32,
-                glide_time: row.fields.int_param1 as i32,
+                duration: row.fields.duration,
+                glide_time: row.fields.int_param1,
                 rise: row.fields.param3,
                 still: row.fields.flag1,
             });

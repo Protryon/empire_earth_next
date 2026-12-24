@@ -2,8 +2,6 @@
 //! and counted, and the animated textures' addressing. The operations are [`RasterTables`]' methods: a draw list hands
 //! them the renderer's tables (live) or its test log's own; no state is the module's.
 
-#![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
-
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::mesh::{MeshTriangle, MeshVertex};

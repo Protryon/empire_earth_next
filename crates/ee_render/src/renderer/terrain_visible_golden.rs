@@ -12,8 +12,7 @@
 //! the same file. The driver's `refs` section (the fake textures' reference counts after each call) is the C++
 //! fill's and is not replayed here.
 
-// `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
-#![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::approx_constant)]
+#![allow(clippy::needless_range_loop, clippy::approx_constant)]
 
 use crate::renderer::terrain_visible::{
     update_visible_terrain, GeTextureSetView, GeVisibleInput, TerrainVertex, TextureOrder, VisiblePlan,
@@ -321,7 +320,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
             }
         }
-        m.sets.push(TextureSet { textures, width: gw as u32, height: gh as u32, coverage: cov as u32 });
+        m.sets.push(TextureSet { textures, width: gw, height: gh, coverage: cov });
     }
     {
         let gw = 1 + r.next() % 3;
@@ -333,7 +332,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
             }
         }
-        m.sets.push(TextureSet { textures, width: gw as u32, height: gh as u32, coverage: cov as u32 });
+        m.sets.push(TextureSet { textures, width: gw, height: gh, coverage: cov });
         m.water_material_count = (gw * gh) as usize;
         let _scale = r.r(0.5, 3.0);
         m.water_grid = water_texture_indices((gh * gw) as i32).into_iter().flatten().collect();
@@ -395,7 +394,7 @@ fn rect(l: f32, t: f32, r: f32, b: f32) -> GeRectangle {
 fn build_viewport(r: &mut Rng, cam: u32, m: &Mesh) -> (GeTransformation, GeViewport, bool) {
     let ty = r.next() % m.tile_rows.len() as u32;
     let row = &m.tile_rows[ty as usize];
-    let tx = row.start as u32 + r.next() % row.count as u32;
+    let tx = row.start + r.next() % row.count;
     let tz = r.r(-2.0, 12.0);
     let yaw = r.r(0.0, 6.2831853);
     let pitch = -r.r(0.06, 1.5);
@@ -513,12 +512,12 @@ fn dump_visible(s: &mut Section, m: &mut Mesh, p: &VisiblePlan) -> Option<String
             s.ou(v as u32);
         }
     }
-    s.ou(p.bottom_left_x as u32);
-    s.ou(p.bottom_left_y as u32);
-    s.ou(p.tile_width as u32);
-    s.ou(p.tile_height as u32);
-    s.ou(p.num_visible_tiles as u32);
-    s.ou(p.visible_poly_count as u32);
+    s.ou(p.bottom_left_x);
+    s.ou(p.bottom_left_y);
+    s.ou(p.tile_width);
+    s.ou(p.tile_height);
+    s.ou(p.num_visible_tiles);
+    s.ou(p.visible_poly_count);
     pack_bits(s, &p.terrain_visible);
     pack_bits(s, &p.water_visible);
     s.ou(p.materials.len() as u32);

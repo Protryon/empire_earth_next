@@ -4,9 +4,6 @@
 //!
 //! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views.
 
-// the C long widths differ by target (LP64): the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -168,10 +165,10 @@ impl Gobj {
     pub fn frames(&self, i: usize) -> EeGfxFrames {
         let f = self.fields();
         EeGfxFrames {
-            start: f.start_frames[i] as u32,
-            time: f.frame_times[i] as u32,
-            count: f.frame_counts[i] as u32,
-            last: f.last_frames[i] as u32,
+            start: f.start_frames[i],
+            time: f.frame_times[i],
+            count: f.frame_counts[i],
+            last: f.last_frames[i],
         }
     }
     /// `mTagPoints[part]` (the weapon mounts)
@@ -511,7 +508,7 @@ impl Ask<'_> {
                 let (x, y) = u.tile_or_far();
                 facts.tree = true;
                 facts.id = u.id() as i32;
-                facts.tile_size = class.unit_class().fields.tile_size as i32;
+                facts.tile_size = class.unit_class().fields.tile_size;
                 facts.tile_x = x as i32;
                 facts.tile_y = y as i32;
             }
@@ -590,10 +587,7 @@ impl Ask<'_> {
 
     /// `mUnit->mComplexUnit`'s frame and animation
     pub fn unit_frame(&self, sim_world: &ee_sim::World) -> EeGfxUnitFrame {
-        self.view_complex(
-            |c| EeGfxUnitFrame { frame: physical(&c).frame as u32, animation: animation(&c) as u32 },
-            sim_world,
-        )
+        self.view_complex(|c| EeGfxUnitFrame { frame: physical(&c).frame, animation: animation(&c) as u32 }, sim_world)
     }
     /// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(unit)`)
     pub fn beam_unit(&self, sim_world: &ee_sim::World) -> EeGfxBeamUnit {
@@ -604,7 +598,7 @@ impl Ask<'_> {
             if !u.is_complex() {
                 return EeGfxBeamUnit::default();
             }
-            EeGfxBeamUnit { complex: true, animation: animation(&u) as i32, frame: physical(&u).frame as i32 as i32 }
+            EeGfxBeamUnit { complex: true, animation: animation(&u) as i32, frame: physical(&u).frame as i32 }
         })
     }
     /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit`: to the unit's first tag point of kind 0x12 in its
@@ -910,7 +904,7 @@ impl Ask<'_> {
             let class = u.class_in(w).expect("the unit's class");
             let mut facts = EeGfxIconUnit {
                 land_building: class.land_building(),
-                tile_size: class.unit_class().fields.tile_size as i32,
+                tile_size: class.unit_class().fields.tile_size,
                 ..Default::default()
             };
             if let Some(owner) = u.player_in(w) {

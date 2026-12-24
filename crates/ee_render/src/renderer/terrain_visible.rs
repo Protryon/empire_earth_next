@@ -5,12 +5,9 @@
 //! passes draw the plan's polygons.
 //!
 //! The graphics thread calls this once a frame; it is not simulation code, but the C++'s `f32` order, its `long` and
-//! `unsigned long` arithmetic (`c_long`, `c_ulong`) and its quirks are kept: a tile layer's texture is chosen by the
+//! `unsigned long` arithmetic (32 bits, wrapping) and its quirks are kept: a tile layer's texture is chosen by the
 //! lowest id (the original compared their addresses), a skirt polygon leaves its slot's texture
 //! coordinates as they were, and a material map entry is the first list entry with that texture.
-
-// `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use std::collections::HashMap;
 
@@ -459,8 +456,8 @@ impl Builder<'_> {
         let bpx = (bx + 0.5) as i32;
         let bpy = (by + 0.5) as i32;
         let (blx, bly) = (self.plan.bottom_left_x, self.plan.bottom_left_y);
-        let a_link = [(apx as u32).wrapping_sub(blx) as u32, (apy as u32).wrapping_sub(bly) as u32];
-        let b_link = [(bpx as u32).wrapping_sub(blx) as u32, (bpy as u32).wrapping_sub(bly) as u32];
+        let a_link = [(apx as u32).wrapping_sub(blx), (apy as u32).wrapping_sub(bly)];
+        let b_link = [(bpx as u32).wrapping_sub(blx), (bpy as u32).wrapping_sub(bly)];
         // SAFETY: the shoreline's end points are corners of a map tile
         let mut z = self.mesh.z(apx, apy) - 0.02;
         let base = self.plan.cliffs.len() as u32;

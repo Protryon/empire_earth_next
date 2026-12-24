@@ -7,7 +7,6 @@
 //! step, a set-up or a load creates and destroys effects in between.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{EffectScope, EffectUnit, GraphicEffectId};
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectState};

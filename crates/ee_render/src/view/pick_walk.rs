@@ -186,8 +186,7 @@ fn entry_in_view<A: Models>(
     if pick::sphere_outside(center, planes, &below, radius) != 0 {
         return false;
     }
-    #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
-    let lod = pick::view_lod(a.lod_count(model) as u32) as u32;
+    let lod = pick::view_lod(a.lod_count(model));
     model_in_view(a, model, &t, frame, lod, planes)
 }
 

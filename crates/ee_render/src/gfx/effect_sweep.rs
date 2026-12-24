@@ -12,7 +12,6 @@
 //! EFST and EFMU are written, and no other thread's records while it runs.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{self, EffectScope, Gobj, GraphicEffectId};
 use crate::gfx::effect_state::{OpResult, Stop};

@@ -3,7 +3,6 @@
 //! destruction queue at the next update, the clear and the free; the sweep's case table.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use super::*;
 use crate::gfx::effect_obj::tests::{setup, take, world_with_a_map};

@@ -3,7 +3,6 @@
 //! classes, stats, owners and physical models are read through `ee_sim::world`'s views and `effect_reads.rs`.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
-#![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_data::known;
@@ -205,8 +204,7 @@ fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: 
     }
     if kind == GraphicKind::DECAL {
         let f = token.graphic(obj::graphic_effect_of(e)).fields();
-        let n =
-            EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1 as i32, flag1: f.flag1 };
+        let n = EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1, flag1: f.flag1 };
         let ground =
             crate::gfx::effect_particle::EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(sim_world));
         edit(e, |r| {
