@@ -186,6 +186,35 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 }
 
 #[test]
+fn the_area_effect_ring_is_coloured_again_only_for_another_strength() {
+    let mut x = LogRaster::default();
+    x.drawn(false, |d| {
+        load_media(d, 0);
+        0
+    });
+    let units = [3, 3, 4, 0, 4, 3].map(|strength| {
+        let mut u = unit();
+        u.area_effect_strength = strength;
+        u
+    });
+    let mut f = Frame::new(units.to_vec());
+    let s = f.scene();
+    let l = s.lists();
+    x.calls.clear();
+    x.drawn(true, |d| {
+        draw_rings(d, &l, 0.0);
+        0
+    });
+    let calls: Vec<_> =
+        x.calls.iter().filter_map(|c| c.split(' ').next()).filter(|c| ["store", "draw"].contains(c)).collect();
+    assert_eq!(calls, ["store", "draw", "draw", "store", "draw", "draw", "store", "draw"]);
+    x.drawn(false, |d| {
+        release_media(d);
+        0
+    });
+}
+
+#[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
     u.object2 = Some(test_object());
