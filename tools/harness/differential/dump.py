@@ -9,7 +9,7 @@ Runs (A = original, B = full link) go in parallel as game_session --instance 29/
 --diff-full-at X-1,X --diff-stop-after X --diff-snapshot-every 0; outputs in build/scratch_round39/hash/dump_<L>/.
 AI objects (computer players, ai_layout.py) are diffed by object path and their members join the writer index.
 Writers: every `mName =`/`op=`/`++`/`--` of the member in src/**/*.cpp, with the enclosing function's definition line
-(the sources no longer carry the original's address markers: tools/strip_markers.py).
+(the sources no longer carry the original's address markers).
 """
 import argparse, json, pathlib, re, subprocess, sys
 
