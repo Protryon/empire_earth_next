@@ -1572,6 +1572,8 @@ mod tests {
         destination: u8,
         origin: u8,
         message_type: u8,
+        /// The message is an order of the game, not one of the engine's.
+        is_game: bool,
         values: [usize; 5],
         version_match: bool,
         multiplayer: bool,
@@ -1768,7 +1770,7 @@ mod tests {
             self.events.push(Event::FastId(*m, id));
         }
         fn is_game(&mut self, _: &u64) -> bool {
-            false
+            self.is_game
         }
         fn local_input(&mut self, _: u64, _: u8) {}
         fn take_request(&mut self, _: &u64) {}
@@ -1892,6 +1894,7 @@ mod tests {
             origin: 0,
             destination: 0,
             message_type: 0,
+            is_game: false,
             values: [0; 5],
             version_match: false,
             multiplayer: false,
@@ -2364,7 +2367,7 @@ mod tests {
     fn an_order_is_stamped_while_a_tick_has_the_world() {
         for server in [false, true] {
             let mut h = script();
-            h.message_type = super::super::bodies::t::PATH_TO;
+            (h.message_type, h.is_game) = (super::super::bodies::t::PATH_TO, true);
             (h.client.mFastSelectionID, h.server.mFastSelectionID) = (4, 7);
             prepare_input(&mut Session::new(&mut h, server), &mut 5, |_| panic!("an order asked for the World"));
             assert_eq!(h.events, [Event::FastId(5, if server { 7 } else { 4 })]);
