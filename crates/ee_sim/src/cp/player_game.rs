@@ -1015,11 +1015,11 @@ impl Spending {
         .then(|| Self { owner: super::Owner::Player(buyer.handle()), before: buyer.saved.resource_caps })
     }
 
-    fn finish(self, world: &crate::World, kind: i32) {
+    fn finish(self, world: &crate::World, bought: crate::ai::trace_stats::Purchase) {
         let buyer = self.owner.select_in(world).expect("payment owner");
         let after = buyer.saved.resource_caps;
         let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
-        crate::ai::trace_stats::trace_spend(world, buyer.raw_id(), kind, &cost);
+        crate::ai::trace_stats::trace_spend(world, buyer.raw_id(), bought, &cost);
     }
 }
 
@@ -1033,7 +1033,7 @@ pub(crate) struct ImprovementPayment {
 impl ImprovementPayment {
     pub(crate) fn finish_event(self, world: &crate::World) {
         if let Some(spending) = self.spending {
-            spending.finish(world, 6); // improve in the spending report
+            spending.finish(world, crate::ai::trace_stats::Purchase::Improvement);
         }
         if let Some(capture) = self.capture {
             capture.finish_event(world);
@@ -1095,7 +1095,7 @@ pub(crate) fn pay_in(
             let military = f.is_attack_unit || f.is_defense_unit;
             (f.category, crate::units::cls_dispatch::is_building(f.category), military)
         });
-    payment.finish(world, ops::pay_kind(epoch, facts));
+    payment.finish(world, ops::purchase(epoch, facts));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

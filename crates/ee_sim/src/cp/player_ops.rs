@@ -10,6 +10,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use super::place_capture::{self, EventCall, PlacementCall};
+use crate::ai::trace_stats::Purchase;
 use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -669,24 +670,18 @@ pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: EEUnitC
         && unit_type != known::unit::PATHPOINT
 }
 
-/// What a payment buys (`Pay`'s spending trace): 4 an epoch, 0 a citizen, 5 a fishing boat, 2 a building, 1 an
-/// attack or defense unit, 7 another unit, 3 none (no class).
-pub(crate) fn pay_kind(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>) -> i32 {
+/// What a payment buys. `class`: the made unit's category, whether it is a building, and whether it fights.
+pub(crate) fn purchase(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>) -> Purchase {
     if epoch {
-        return 4;
+        return Purchase::Epoch;
     }
     match class {
-        None => 3,
-        Some((EEUnitCategory::kUnitCategoryLandCitizen, _, _)) => 0,
-        Some((EEUnitCategory::kUnitCategoryNavalCitizen, _, _)) => 5,
-        Some((_, true, _)) => 2,
-        Some((_, false, military)) => {
-            if military {
-                1
-            } else {
-                7
-            }
-        }
+        None => Purchase::Technology,
+        Some((EEUnitCategory::kUnitCategoryLandCitizen, _, _)) => Purchase::Citizen,
+        Some((EEUnitCategory::kUnitCategoryNavalCitizen, _, _)) => Purchase::Boat,
+        Some((_, true, _)) => Purchase::Building,
+        Some((_, false, true)) => Purchase::Soldier,
+        Some((_, false, false)) => Purchase::Other,
     }
 }
 
@@ -1160,12 +1155,12 @@ mod tests {
         assert!(!hero_walk_counts(true, 0, EEUnitCategory::kUnitCategoryResource, ClassId::new(2)));
         assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryMissile, ClassId::new(2)));
         assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, known::unit::PATHPOINT));
-        assert_eq!(pay_kind(true, None), 4);
-        assert_eq!(pay_kind(false, None), 3);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryNavalCitizen, true, true))), 5);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, true, false))), 2);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, true))), 1);
-        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, false))), 7);
+        assert_eq!(purchase(true, None), Purchase::Epoch);
+        assert_eq!(purchase(false, None), Purchase::Technology);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryNavalCitizen, true, true))), Purchase::Boat);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryResource, true, false))), Purchase::Building);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryResource, false, true))), Purchase::Soldier);
+        assert_eq!(purchase(false, Some((EEUnitCategory::kUnitCategoryResource, false, false))), Purchase::Other);
     }
 
     #[test]
