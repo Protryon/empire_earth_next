@@ -1304,7 +1304,7 @@ fn passability(flags: u32) -> i32 {
 
 /// `GetTeamIndex()`: the first team holding the player's id (0 none).
 pub(crate) fn team_index(world: &crate::World, p: PlayerHandle) -> usize {
-    let id = world.player_by_handle(p).map_or(0, crate::world::Player::raw_id);
+    let Some(id) = world.player_by_handle(p).and_then(crate::world::Player::player_id) else { return 0 };
     world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
 }
 
@@ -2953,7 +2953,9 @@ mod borrowed_player_tests {
         pl.objects.upgrades.resize(known::unit::CITIZEN.index() + 1, None);
         pl.objects.upgrades[known::unit::CITIZEN.index()] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
-        world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
+        world.teams = std::sync::Arc::new(
+            [&[1][..], &[3, 4], &[4]].map(|team| team.iter().map(|&n| PlayerId::new(n).unwrap()).collect()).to_vec(),
+        );
         assert_eq!(team_index(&world, player), 1);
         assert_eq!(citizen_passability_in(&world, player), 14);
         assert_eq!(citizen_passability_in(&world, PlayerHandle::fixture(999)), 0);

@@ -237,7 +237,7 @@ fn player(world: &World, id: PlayerId) -> Option<PlayerView<'_>> {
 }
 
 fn players_of_team(world: &World, team: usize) -> impl Iterator<Item = PlayerId> + '_ {
-    teams_ffi::players_in(world, team).iter().filter_map(|&number| PlayerId::from_index(number as usize))
+    teams_ffi::players_in(world, team).iter().copied()
 }
 
 fn can_train(world: &World, p: PlayerView<'_>) -> bool {
@@ -281,7 +281,7 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
 }
 
 /// The countdown's winning entry, sorted by time and then by player.
-pub fn winning_entry(mut entries: Vec<(u32, u32)>, needed: u32) -> (u32, u32) {
+pub fn winning_entry(mut entries: Vec<(u32, PlayerId)>, needed: u32) -> (u32, PlayerId) {
     entries.sort();
     entries[needed as usize - 1]
 }
@@ -292,7 +292,7 @@ pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
 }
 
 /// Team, winning player and time remaining, in original team order.
-pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize, u32, u32)> {
+pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize, PlayerId, u32)> {
     if needed == 0 {
         return Vec::new();
     }
@@ -302,7 +302,7 @@ pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize
         .into_iter()
         .filter_map(|team| {
             let (built, winner) = winning_entry(team.wonders, needed);
-            player(world, PlayerId::from_index(winner as usize)?)?;
+            player(world, winner)?;
             Some((team.team_index, winner, seconds_left(limit, time_ms, built)))
         })
         .collect()

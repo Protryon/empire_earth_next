@@ -236,11 +236,11 @@ mod tests {
             player.rts.sees_all = false;
             player.statistics.end_time = 91;
             world.set_player(id, player);
-            teams_ffi::append_in(&mut world, vec![vec![2]]);
+            teams_ffi::append_in(&mut world, vec![vec![seat(2)]]);
             for absent in [0, 9, 0xfe, 0xff] {
                 assert!(!Removal::from([absent, 0, 0, 0]).apply_in(&mut world));
             }
-            assert!(teams_ffi::contains_in(&world, 0, 2));
+            assert!(teams_ffi::contains_in(&world, 0, seat(2)));
             assert!(Removal::from([2, 1, 0, 1]).apply_in(&mut world));
             let player = world.player(id).unwrap();
             assert_eq!(player.saved.disconnected, !observer);
@@ -248,7 +248,7 @@ mod tests {
             assert_eq!(player.rts.slot, u8::MAX);
             assert!(!player.rts.sees_all);
             assert_eq!(player.statistics.end_time, 91);
-            assert!(!teams_ffi::contains_in(&world, 0, 2));
+            assert!(!teams_ffi::contains_in(&world, 0, seat(2)));
             assert!(world.take_outputs().is_none());
         }
     }

@@ -13,7 +13,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::game_ids::{EEImprovementKind, ResourceType};
-use crate::ids::{ClassId, MapHandle, PlayerHandle, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, PlayerId, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, Domains};
 use ee_data::known;
@@ -1400,8 +1400,8 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// borrowed. Sight and team callbacks must run only after the edit.
 struct DiplomacyOrder<'t> {
     input: BindingWorld<'t>,
-    sender: u32,
-    other: u32,
+    sender: PlayerId,
+    other: PlayerId,
     ally: bool,
 }
 
@@ -1410,7 +1410,7 @@ impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let me = self.input.player.0;
-        let target = self.input.slot_in(world, self.other as usize)?;
+        let target = self.input.slot_in(world, self.other.index())?;
         if target.key() == me {
             return None;
         }
@@ -1421,7 +1421,7 @@ impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
             // holder, the same population rules as a published match.
             let a = world.player_by_handle(me)?;
             let b = target.player();
-            if target.id() != self.other
+            if target.id() != u32::from(self.other.raw())
                 || (a.rts.save_vis_map && b.rts.save_vis_map && (a.lists.is_none() || b.lists.is_none()))
             {
                 return None;
@@ -1482,7 +1482,10 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !ally && stance != b"enemy" {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let order = DiplomacyOrder { input, sender: g.me.id(), other: other as u32, ally };
+    let (Some(sender), Some(target)) = (g.me.player_id(), PlayerId::from_index(other as usize)) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
+    let order = DiplomacyOrder { input, sender, other: target, ally };
     let changed = {
         let command = s.command();
         let state = command.state();

@@ -18,7 +18,7 @@ use crate::game_ids::ResourceType;
 #[cfg(not(test))]
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{ClassId, GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -318,10 +318,10 @@ pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player,
     crate::ai::next_game::next_income_in(player, resource.stock_index(), amount);
 }
 
-fn rival_has_wonders(world: &crate::World, player_id: u32, rules: Option<PopulationRules>) -> bool {
+fn rival_has_wonders(world: &crate::World, player: Option<PlayerId>, rules: Option<PopulationRules>) -> bool {
     use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in, meets_wonder_goal};
     (0..count_in(world)).any(|team| {
-        !contains_in(world, team, player_id)
+        !player.is_some_and(|player| contains_in(world, team, player))
             && rules.map_or_else(
                 || has_enough_wonders_in(world, team),
                 |r| meets_wonder_goal(world, team, r.wonders_to_win),
@@ -346,7 +346,7 @@ pub(crate) fn can_recount(world: &crate::World, player: &crate::world::Player, r
         || f.active
         || f.population_cap != 0
         || rules.deathmatch
-        || rival_has_wonders(world, player.raw_id(), Some(rules))
+        || rival_has_wonders(world, player.player_id(), Some(rules))
     {
         return true;
     }
@@ -388,7 +388,7 @@ impl PlayerMutation for RecountPopulation<'_> {
                 },
                 |r| r.deathmatch,
             ),
-            || rival_has_wonders(world, ctx.player_id, rules),
+            || rival_has_wonders(world, PlayerId::from_index(ctx.player_id as usize), rules),
             || {
                 super::place_world::human_players_in(
                     world,

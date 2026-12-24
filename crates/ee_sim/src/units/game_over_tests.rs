@@ -31,7 +31,7 @@ fn game() -> World {
         p.kind.kind = if slot == 1 { EeUnitsPlayerKindTag::Human } else { EeUnitsPlayerKindTag::Computer };
         p.saved.end_of_game_count = 3;
         world.set_player(PlayerId::from_index(slot as usize).unwrap(), p);
-        teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
+        teams_ffi::set_team_in(&mut world, slot as usize - 1, &[seat(slot)]);
     }
     world
 }
@@ -72,7 +72,7 @@ fn resignation_publishes_departure_before_result_and_ignores_an_observer() {
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let pending = AcceptedResignation { slot: 7 }.begin(&mut world).unwrap();
     assert_eq!(pending.departed, Some((id(2), sender)));
-    assert_eq!(teams_ffi::all_in(&world), &[vec![1]]);
+    assert_eq!(teams_ffi::all_in(&world), &[vec![seat(1)]]);
     let p = seat(&mut world, 2);
     assert!(p.rts.observer_mode && !p.rts.sees_all);
     assert_eq!(p.saved.game_result, 0);
@@ -96,7 +96,7 @@ fn standalone_resignation_keeps_the_network_slot_and_respects_the_defeat_guard()
     let p = seat(&mut world, 1);
     assert!(p.rts.observer_mode && p.rts.sees_all);
     assert_eq!((p.saved.game_result, p.rts.slot, p.statistics.end_time), (2, 8, 42_000));
-    assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
+    assert_eq!(teams_ffi::all_in(&world), &[vec![seat(2)]]);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn defeat_precedes_chat_then_result_then_last_team_victory() {
     seat(&mut a, 2).saved.end_of_game_count = 0;
     let mut check = VictoryCheck::new(VictoryInput { scenario: true, ..input() });
     assert!(matches!(check.advance(&mut a), VictoryEvent::Departed { id: n, .. } if n == id(2)));
-    assert_eq!(teams_ffi::all_in(&a), &[vec![1]]);
+    assert_eq!(teams_ffi::all_in(&a), &[vec![seat(1)]]);
     let p = seat(&mut a, 2);
     assert!(p.rts.observer_mode && !p.rts.sees_all);
     assert_eq!(p.statistics.end_time, 42_000);
@@ -172,7 +172,7 @@ fn a_wonder_win_precedes_individual_defeats() {
     let winner = seat(&mut world, 2);
     winner.lists.get_or_insert_with(Default::default).wonders.push(handle);
     winner.saved.end_of_game_count = 0;
-    assert_eq!(wonder_countdowns(&world, 1, 41_999), [(1, 2, 1)]);
+    assert_eq!(wonder_countdowns(&world, 1, 41_999), [(1, seat(2), 1)]);
     let mut check = VictoryCheck::new(VictoryInput { wonders: 1, ..input() });
     assert_eq!(finish(&mut check, &mut world), (2, vec![2, 1]));
     assert_eq!(seat(&mut world, 2).saved.game_result, 1);
@@ -213,7 +213,7 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     // Removing the last member retains one empty team. The original
     // sole-team check ends the match even when no player can win.
     assert_eq!(finish(&mut VictoryCheck::new(input()), &mut world), (2, vec![1, 2]));
-    assert_eq!(teams_ffi::all_in(&world), &[Vec::<u32>::new()]);
+    assert_eq!(teams_ffi::all_in(&world), &[Vec::new()]);
     for slot in [1, 2] {
         assert_eq!(seat(&mut world, slot).saved.game_result, LOST as u32);
     }
@@ -248,9 +248,9 @@ fn recovery_uses_the_citizen_price_without_spending_the_players_resources() {
 #[test]
 fn the_winning_wonder_is_the_counts_by_time_then_player() {
     let entries = vec![(5000, 3), (1000, 2), (1000, 1), (9000, 2)];
-    assert_eq!(winning_entry(entries.clone(), 1), (1000, 1));
-    assert_eq!(winning_entry(entries.clone(), 2), (1000, 2));
-    assert_eq!(winning_entry(entries, 3), (5000, 3));
+    assert_eq!(winning_entry(entries.clone(), 1), (1000, seat(1)));
+    assert_eq!(winning_entry(entries.clone(), 2), (1000, seat(2)));
+    assert_eq!(winning_entry(entries, 3), (5000, seat(3)));
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn a_new_scenario_result_starts_one_final_sweep_before_team_clear_and_pause() {
     assert!(matches!(check.advance(&mut world), VictoryEvent::LocalResult));
     assert_eq!(seat(&mut world, 1).saved.game_result, 1);
     assert_eq!(seat(&mut world, 2).saved.game_result, 2);
-    assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
+    assert_eq!(teams_ffi::all_in(&world), &[vec![seat(2)]]);
     assert!(matches!(check.advance(&mut world), VictoryEvent::PauseServer));
     assert_eq!(teams_ffi::count_in(&world), 0);
     assert!(!world.saved_physics().game_over);

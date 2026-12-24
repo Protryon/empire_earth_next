@@ -1471,7 +1471,7 @@ mod tests {
         let cell = WorldCell::isolated();
         let other = WorldCell::isolated();
         let caller = Location::caller();
-        let form = |world: &mut World| ee_sim::app::teams_ffi::set_team_in(world, 0, &[1, 2]);
+        let form = |world: &mut World| ee_sim::app::teams_ffi::set_team_in(world, 0, &[seat(1), seat(2)]);
         let ((), batch) = cell.locked_edit(caller, |world| {
             form(world);
             assert!(!cell.has_teams());
@@ -1885,7 +1885,7 @@ mod tests {
         let _w = WorldScope::write_if(true);
         with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());
-        with_world_mut(|world| ee_sim::app::teams_ffi::append_in(world, vec![vec![1]]));
+        with_world_mut(|world| ee_sim::app::teams_ffi::append_in(world, vec![vec![seat(1)]]));
         assert!(has_teams());
         with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());

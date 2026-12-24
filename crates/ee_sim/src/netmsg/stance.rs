@@ -27,14 +27,13 @@ impl AcceptedStance {
 
     fn participants(&self, world: &World) -> Option<WorldStance> {
         let sender = accepted::sender(world, self.slot)?;
-        let ids = [sender.rts.player_id, self.target];
+        let ids = [sender.player_id()?, PlayerId::from_index(self.target as usize)?];
         let roster = WorldView::from_world(world);
-        let player = |id: u32| {
-            let index = id as usize;
+        let player = |id: PlayerId| {
             if let Some(view) = roster {
-                return Some(view.player(index)?.key());
+                return Some(view.player(id.index())?.key());
             }
-            Some(world.player(PlayerId::from_index(index)?)?.handle())
+            Some(world.player(id)?.handle())
         };
         // Never pass a missing target as zero, which denotes the player
         // itself inside the sight and diplomacy routines.

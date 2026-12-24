@@ -1,6 +1,6 @@
 //! Match rules shared by the staged player economy, production and AI.
 use crate::{
-    app::{options_fields::is_deathmatch, teams_ffi},
+    app::{options_fields::is_deathmatch, teams::Teams, teams_ffi},
     ids::PlayerId,
     units::{player_econ::PopulationRules, player_units, players},
     World,
@@ -17,15 +17,15 @@ pub(super) fn install(
     if seats.len() > PlayerId::MAX_SLOTS || world.has_teams() || world.population_rules.is_some() {
         return Err("invalid native match roster");
     }
+    let mut members: Teams = Vec::with_capacity(teams.len());
     for team in teams {
-        let mut seen = [false; PlayerId::MAX_SLOTS];
-        for &id in team {
-            let slot = id as usize;
-            if slot == 0 || slot >= seen.len() || seen[slot] {
-                return Err("invalid native team member");
-            }
-            seen[slot] = true;
+        let mut seats = Vec::with_capacity(team.len());
+        for &number in team {
+            let seat = PlayerId::from_index(number as usize);
+            let seat = seat.filter(|seat| *seat != PlayerId::GAIA && !seats.contains(seat));
+            seats.push(seat.ok_or("invalid native team member")?);
         }
+        members.push(seats);
     }
 
     // EEPWorldHelper restores the match values over the lobby options.
@@ -45,17 +45,17 @@ pub(super) fn install(
     world.standalone_options = Some(options);
 
     if teams.is_empty() {
-        teams_ffi::rebuild_in(world, seats.len() as u32);
+        teams_ffi::rebuild_in(world, seats.len());
         // StartGame restores Gaia hostility only on the rebuild path.
         // The saved ally lists are installed after these writes.
-        for slot in 1..seats.len() {
+        for slot in (1..seats.len()).filter_map(PlayerId::from_index) {
             players::set_stance(world, gaia, slot, 1);
         }
         for &player in roster {
-            players::set_stance(world, player, 0, 1);
+            players::set_stance(world, player, PlayerId::GAIA, 1);
         }
     } else {
-        teams_ffi::append_in(world, teams.to_vec());
+        teams_ffi::append_in(world, members);
         // Removing a departed slot can merge teams and change their order.
         for id in (seats.len()..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index) {
             teams_ffi::remove_player_in(world, id);
@@ -97,7 +97,7 @@ mod tests {
         let (mut world, seats) = roster();
         let teams = vec![vec![3, 1], vec![], vec![2, 1]];
         install(&mut world, &seats, &teams, 1201, 5).unwrap();
-        assert_eq!(teams_ffi::all_in(&world), &teams);
+        assert_eq!(teams_ffi::all_in(&world), &[vec![seat(3), seat(1)], vec![], vec![seat(2), seat(1)]]);
         assert_eq!(
             world.population_rules,
             Some(PopulationRules { player_limit: 600, deathmatch: true, lobby_difficulty: 2, wonders_to_win: 5 })
@@ -114,7 +114,7 @@ mod tests {
         let (mut world, seats) = roster();
         world.standalone_options.as_mut().unwrap().is_scenario_game = true;
         install(&mut world, &seats, &[], 800, 0).unwrap();
-        assert_eq!(teams_ffi::all_in(&world), &[vec![1]]);
+        assert_eq!(teams_ffi::all_in(&world), &[vec![seat(1)]]);
         assert!(!world.population_rules.unwrap().deathmatch);
         assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.enemies[1..4], [1; 3]);
         for raw in 1..4 {
@@ -131,6 +131,6 @@ mod tests {
             assert!(world.population_rules.is_none());
         }
         install(&mut world, &seats, &[vec![1, 5]], 800, 0).unwrap();
-        assert_eq!(teams_ffi::all_in(&world), &[vec![1]]);
+        assert_eq!(teams_ffi::all_in(&world), &[vec![seat(1)]]);
     }
 }

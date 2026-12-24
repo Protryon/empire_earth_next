@@ -343,9 +343,9 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
     assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
     live.update(|world| {
         for team in 0..32 {
-            teams_ffi::set_team_in(world, team, &[1, 2]);
+            teams_ffi::set_team_in(world, team, &[seat(1), seat(2)]);
         }
-        teams_ffi::set_team_in(world, 32, &[2, 3]);
+        teams_ffi::set_team_in(world, 32, &[seat(2), seat(3)]);
         world.player_mut(id(2)).unwrap().saved.resource_caps[2] = 20;
         world.player_mut(id(2)).unwrap().saved.enemies[3] = 0;
         world.player_mut(id(3)).unwrap().saved.enemies[2] = 0;

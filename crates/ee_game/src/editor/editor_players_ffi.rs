@@ -186,7 +186,7 @@ impl PlayersHost for Host {
     fn set_enemy(&mut self, player: PlayerId, other: PlayerId, enemy: bool, sim_world: &mut ee_sim::World) {
         let stance = i32::from(enemy);
         traced(sim_world, EditorOp::SetStance, [slot(player), slot(other), stance, 0], |world| {
-            crate::gamecpp::world::set_stance(self.0, player.raw().into(), slot(other), stance, world);
+            crate::gamecpp::world::set_stance(self.0, [player, other], enemy.into(), world);
         });
     }
 

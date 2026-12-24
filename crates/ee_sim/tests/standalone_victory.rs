@@ -22,7 +22,7 @@ fn game() -> (World, OfflineVictory) {
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         player.saved.end_of_game_count = 1;
         world.set_player(PlayerId::new(slot).unwrap(), player);
-        teams_ffi::set_team_in(&mut world, team, &[u32::from(slot)]);
+        teams_ffi::set_team_in(&mut world, team, &[seat(u32::from(slot))]);
     }
     let rules = OfflineVictory {
         manager: world.scenario_mut().new_manager(),

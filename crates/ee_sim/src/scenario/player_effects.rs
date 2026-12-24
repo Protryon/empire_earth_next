@@ -227,7 +227,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     }
 
     fn set_stance(&mut self, [player, other]: [PlayerId; 2], stance: u32, sim_world: &mut crate::World) {
-        let ids = [player, other].map(|player| u32::from(player.raw()));
+        let ids = [player, other];
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
         let order = if self.scene.offline.is_some() {
             let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance), sim_world) else {
@@ -237,7 +237,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         } else {
             let Some(view) = self.scene.view(sim_world) else { return };
             // A slot without a player has no stance.
-            let [Some(sender), Some(target)] = ids.map(|id| view.player_key(id as usize)) else { return };
+            let [Some(sender), Some(target)] = ids.map(|id| view.player_key(id.index())) else { return };
             let map = view.map_handle().is_some();
             crate::units::player_diplomacy::WorldStance { ids, players: [sender, target], stance, map }
         };

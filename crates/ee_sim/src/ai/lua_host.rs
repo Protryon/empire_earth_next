@@ -252,7 +252,7 @@ pub(super) fn stage_player_teams(l: LuaCtx<'_>, teams: Option<std::sync::Arc<cra
 #[cfg(not(test))]
 pub(super) fn player_allies(
     l: LuaCtx<'_>,
-    player: u32,
+    player: crate::ids::PlayerId,
     present: &[bool; crate::world::view::EE_WORLD_PLAYER_SLOTS],
     skip: usize,
 ) -> crate::app::teams_ffi::Allies {

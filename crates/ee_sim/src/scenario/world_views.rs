@@ -992,10 +992,10 @@ impl<'a> ScenarioRecords<'a> {
     #[cfg(not(test))]
     pub(super) fn installed_stance(
         &self,
-        ids: [u32; 2],
+        ids: [PlayerId; 2],
         stance: u32,
     ) -> Option<crate::units::player_diplomacy::WorldStance> {
-        let player = |id: u32| self.world.player(crate::ids::PlayerId::from_index(id as usize)?).map(|p| p.handle());
+        let player = |id| self.world.player(id).map(|p| p.handle());
         Some(crate::units::player_diplomacy::WorldStance {
             ids,
             players: [player(ids[0])?, player(ids[1])?],

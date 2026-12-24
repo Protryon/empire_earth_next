@@ -25,7 +25,7 @@ fn roster() -> WorldStore {
         p.rts.save_vis_map = false;
         p.saved.enemies[other] = 1;
         world.set_player(PlayerId::from_index(id as usize).unwrap(), p);
-        teams_ffi::set_team_in(&mut world, id as usize - 1, &[id]);
+        teams_ffi::set_team_in(&mut world, id as usize - 1, &[seat(id)]);
     }
     WorldStore::new(world)
 }
