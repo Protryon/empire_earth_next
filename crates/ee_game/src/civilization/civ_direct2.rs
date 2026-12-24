@@ -258,7 +258,7 @@ pub(crate) fn cbh_set_blink_flag(value: bool) {
 pub(crate) fn cbh_reset_players(players: &[PlayerId]) {
     use crate::gamecpp::game_actions_cpp_host::GameAction;
     let kind = crate::commands::game_actions::ActionKind::ResetPlayers;
-    crate::commands::runtime::post_owned(GameAction::new_with(kind, |action| {
+    crate::commands::runtime::post(GameAction::new_with(kind, |action| {
         action.data.players.extend_from_slice(players);
     }));
 }

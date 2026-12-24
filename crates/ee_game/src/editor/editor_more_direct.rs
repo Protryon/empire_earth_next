@@ -1,29 +1,29 @@
 //! The scenario editor's live build tools, quick actions and unit status.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::commands::game_actions::ActionKind;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 
-/// Quick loads read the scenario from disk. Keep the save's in-memory file
-/// and the load's mode independent even when both requests are queued.
-pub(crate) fn editor_quick_action(load: bool) -> GameAction {
+/// The name of the editor's quick save: the scenarios' extension.
+pub(crate) fn editor_quick_name() -> Vec<u8> {
     let mut extension = Vec::new();
     crate::ui_host::str_direct::scenario_extension(crate::ui_host::game_cpp::EeScreensShimOut::of(&mut extension));
-    named_editor_quick_action(load, &extension)
+    extension
 }
 
-pub(crate) fn named_editor_quick_action(load: bool, name: &[u8]) -> GameAction {
-    GameAction::new_with(crate::commands::game_actions::ActionKind::EditorQuick, |owner| {
-        owner.data.name = name.to_vec();
-        if load {
-            owner.mIsLoad = true;
-        } else {
-            crate::editor::editor_actions::prepare_quick_save(owner);
-        }
+pub(crate) fn editor_quick_save(name: &[u8]) -> GameAction {
+    GameAction::new_with(ActionKind::EditorQuick, |action| {
+        action.data.name = name.to_vec();
+        crate::editor::editor_actions::prepare_quick_save(action);
     })
 }
 
+/// A quick load reads the scenario from disk.
 pub(crate) fn post_editor_quick_load() {
-    crate::commands::runtime::post_owned(editor_quick_action(true));
+    crate::commands::runtime::post(GameAction::new_with(ActionKind::EditorQuick, |action| {
+        action.data.name = editor_quick_name();
+        action.mIsLoad = true;
+    }));
 }
 
 /// Read one selection into a private status model. The call record lives only through Fill.

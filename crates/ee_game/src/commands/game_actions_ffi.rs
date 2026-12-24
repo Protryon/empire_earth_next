@@ -27,6 +27,7 @@ use crate::editor::{
     editor_form, editor_form_ffi, editor_groups::EditorPage, editor_selt::LoadJob, editor_selt_direct,
 };
 use crate::gamecpp::camera_io::CameraIoHost;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::global_objects::{self, NetworkName};
 use crate::gamecpp::{map, msg_direct, net, persist_save, records, session_objs, wstr::add_chat_text};
 use crate::hud::hud_direct::resource_string;
@@ -136,8 +137,7 @@ impl SelectHost for CommandContext<'_> {
             world,
         ))
     }
-    fn post(&mut self, action: usize) {
-        assert_ne!(action, 0, "cannot post a standalone action");
+    fn post(&mut self, action: GameAction) {
         crate::commands::runtime::post(action);
     }
     fn mouse(&mut self) -> [f32; 2] {
@@ -930,8 +930,8 @@ impl EditorHost for CommandContext<'_> {
     fn deselect_at_mouse(&mut self, rotating: bool, world: &mut World) -> Option<MessageRef> {
         MessageRef::new(Selection(self.action_owner()).click_message(rotating, world))
     }
-    fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, world: &mut World) {
-        Selection(self.action_owner()).deselect_in(rectangle, action, world);
+    fn deselect_in(&mut self, rectangle: GeRectangle, world: &mut World) {
+        Selection(self.action_owner()).deselect_in(rectangle, world);
     }
     fn update_object_selection(&mut self, world: &mut World) {
         let tab = editor_form_ffi::current_tab(EditorPage::Triggers);
@@ -948,17 +948,8 @@ impl EditorHost for CommandContext<'_> {
     fn run_paint(&mut self, paint: &PaintRef, world: &mut World) {
         paint.run(self.action_owner(), &self.action_owner().camera, world);
     }
-    fn paint_area(&mut self, paint: &PaintRef, area: [i32; 4], world: &mut World) -> bool {
-        paint.queue_area(area, world)
-    }
-    fn free_paint(&mut self, paint: &PaintRef) {
-        paint.clear();
-    }
     fn run_whole(&mut self, action: &SewActionRef, world: &mut World) {
         action.run(self.action_owner(), world);
-    }
-    fn free_whole(&mut self, action: &SewActionRef, _: &mut World) {
-        drop(action.take());
     }
 }
 
@@ -1140,36 +1131,23 @@ pub fn select_in_rectangle(
     })
 }
 
-/// The editor paint's `SetArea` (left, top, right, bottom, in tiles): whether it queued the area.
-pub fn paint_set_area(
-    r: &mut EeScreensGaFields,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    sim_world: &mut ee_sim::World,
-) -> bool {
-    dispatch(None, crate::sim_world::WorldScope::outputs(sim_world), |h| {
-        Ga::new(r, h).paint_set_area([left, top, right, bottom], sim_world)
-    })
-}
-
-/// The improvement's constructor: the improvement, raise (else lower) and in-game (else the scenario editor's)
-/// flags set, the unit referenced and held, the action posted.
-pub(crate) fn upgrade_begin(
+/// Post an improvement of the unit, raised or lowered, in a game or in the scenario editor. The action holds the unit
+/// until it has run.
+pub(crate) fn post_upgrade(
     owner: &'static crate::sim_world::WorldCell,
-    r: &mut EeScreensGaFields,
     unit: UnitHandle,
     improvement: i32,
     raise: bool,
     in_game: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    r.data.upgrade_owner = Some(crate::gamecpp::game_actions_cpp_host::UpgradeOwner(owner));
-    r.mImprovement = improvement;
-    r.mRaise = raise;
-    r.mIsInGame = in_game;
+    let mut upgrade = GameAction::new_with(ActionKind::Upgrade, |r| {
+        r.data.upgrade_owner = Some(crate::gamecpp::game_actions_cpp_host::UpgradeOwner(owner));
+        r.mImprovement = improvement;
+        r.mRaise = raise;
+        r.mIsInGame = in_game;
+    });
     dispatch(Some(owner), crate::sim_world::WorldScope::outputs(sim_world), |h| {
-        Ga::new(r, h).upgrade_begin(unit, sim_world)
+        Ga::new(&mut upgrade, h).upgrade_begin(unit, sim_world)
     })
 }

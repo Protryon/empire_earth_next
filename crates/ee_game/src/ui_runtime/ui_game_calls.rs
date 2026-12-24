@@ -208,10 +208,10 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ambient_restart();
     }
     fn start_music(&mut self) {
-        self.c.ug_music();
+        self.c.ug_music(self.ui.owner);
     }
     fn stop_sounds(&mut self) {
-        self.c.ug_stop_sounds();
+        self.c.ug_stop_sounds(self.ui.owner);
     }
     fn stop_one_shot_sounds(&mut self) {
         self.c.ug_stop_one_shots();
@@ -296,7 +296,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
     fn pause_for_editor(&mut self) {
         self.c.server_pause();
-        self.c.music_pause();
+        self.c.music_pause(self.ui.owner);
         self.c.ambient_stop_sounds();
         self.c.ambient_pause();
         crate::menu::chat_log_ffi::clear(self.ui.owner);

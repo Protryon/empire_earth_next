@@ -225,11 +225,6 @@ pub fn uh_current_form_is(screen: ScreenId) -> bool {
     crate::iced_ui::current_form_is(screen)
 }
 
-/// `gUserInterface->PostAction(action)`.
-pub fn post_action(action: usize, _sim_world: &mut ee_sim::World) {
-    crate::commands::runtime::post(action)
-}
-
 /// `gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)`.
 pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
     let s = records::settings_snapshot();

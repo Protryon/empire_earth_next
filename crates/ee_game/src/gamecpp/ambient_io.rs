@@ -1,10 +1,8 @@
-//! The ambient sounds' host (game core lane, round 11, lane B; was EEAmbientSoundManager.cpp's `EEAmbientHost`,
-//! `Load`, `EEAmbientSound::Init` and the world analyzer's `CountUnit`, `CountTree` and `AddTree`): ee_game app
-//! ambient_ffi.rs's callback answered in Rust, the sound records read from their file and the rendered units
-//! counted, each C++ call or member a one-statement case of EEGameLog.cpp's `EECore11OpB`. The context is the manager; a sound is its slot in the manager's vector.
+//! The ambient sounds: what the frames' render lists count, and the sounds that follow from it. The graphics worker owns
+//! them ([`AmbientSounds`]) and plays them after filling its lists. The other threads ask for a change by a message
+//! ([`Switch`]); the sounds' records are published with the database.
 //!
-//! The ambient sounds run on the UI thread (EERenderObject::FillRenderLists counts the units it draws): the tour
-//! exercises them, no EE-SIM gate does.
+//! The tour exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -91,41 +89,41 @@ pub fn record_of(r: &[u8; RECORD_SIZE]) -> EeAppAmbientRecord {
     }
 }
 
-/// Direct Rust [`AmbientHost`] implementation for `EEAmbientSoundManager`.
-struct AmbientIoHost<'a>(&'a mut AmbientHead, Option<&'a ee_sim::terrain::TerrainField>, f32);
+/// The sounds, with the terrain and the time of day an update reads.
+struct AmbientIoHost<'a>(&'a mut Sounds, Option<&'a ee_sim::terrain::TerrainField>, f32);
 
 impl AmbientHost for AmbientIoHost<'_> {
     fn sounds(&mut self) -> usize {
-        self.0.mSounds.len()
+        self.0.sounds.len()
     }
     fn sound(&mut self, slot: usize) -> &mut EeAppAmbientSoundFields {
-        &mut self.0.mSounds[slot].fields
+        &mut self.0.sounds[slot].fields
     }
     fn random(&mut self) -> f32 {
-        super::urandom_generate(&mut self.0.mRandom)
+        super::urandom_generate(&mut self.0.random)
     }
     fn play(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
-        let s = &mut self.0.mSounds[slot];
+        let s = &mut self.0.sounds[slot];
         if let (Some(m), Some(id)) = (sound_manager(), s.mSound.and_then(sample_id)) {
             m.play(id, volume, pan, pitch, false);
         }
     }
     fn has_instance(&mut self, slot: usize) -> bool {
-        self.0.mSounds[slot].mInstance.is_some()
+        self.0.sounds[slot].mInstance.is_some()
     }
     fn start(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32, looping: bool) {
-        let s = &mut self.0.mSounds[slot];
+        let s = &mut self.0.sounds[slot];
         s.mInstance = sound_manager()
             .zip(s.mSound.and_then(sample_id))
             .and_then(|(m, id)| m.play_node(id, volume, pan, pitch, looping));
     }
     fn set_parameters(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
-        if let Some((m, n)) = sound_manager().zip(self.0.mSounds[slot].mInstance) {
+        if let Some((m, n)) = sound_manager().zip(self.0.sounds[slot].mInstance) {
             let _ = m.node_set_parameters(n, volume, pan, pitch);
         }
     }
     fn stop_instance(&mut self, slot: usize) {
-        if let Some(node) = self.0.mSounds[slot].mInstance.take() {
+        if let Some(node) = self.0.sounds[slot].mInstance.take() {
             if let Some(m) = sound_manager() {
                 m.stop_node(node, true);
             }
@@ -133,7 +131,7 @@ impl AmbientHost for AmbientIoHost<'_> {
         }
     }
     fn load_sound(&mut self, slot: usize) -> (bool, Option<bool>) {
-        let s = &mut self.0.mSounds[slot];
+        let s = &mut self.0.sounds[slot];
         let mut loaded = s.mSound.is_some();
         let mut looping = None;
         if !loaded {
@@ -148,7 +146,7 @@ impl AmbientHost for AmbientIoHost<'_> {
         (loaded, looping)
     }
     fn unload_sound(&mut self, slot: usize) {
-        let s = &mut self.0.mSounds[slot];
+        let s = &mut self.0.sounds[slot];
         if let Some(sound) = s.mSound.take() {
             crate::preload_media::sound_unload_media(sound);
         }
@@ -170,39 +168,34 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
 }
 
-fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut AmbientIoHost) -> R) -> R {
-    let mut h = manager();
-    let mut fields = h.fields;
-    let r = body(&mut fields, &mut AmbientIoHost(&mut h, None, 0.0));
-    h.fields = fields;
-    r
-}
-
-/// `Load`: the sound records from the file into their slots (a negative slot is unused) and the random generator
-/// seeded with the time -> the last read's status.
-fn load_sounds(m: &mut AmbientHead, file: FileHandle) -> i32 {
+/// The sound records of `file`, each in its slot (a slot can be unused; a negative one is left out) -> the last read's
+/// status.
+fn read_records(file: FileHandle) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
+    let mut records = Vec::new();
     let mut cf = file;
     let _ = cf.open(1);
-    // mRandom.SetSeed(TMGetTime())
-    m.mRandom.seed = ee_base::time::current_time();
     let mut result = cf.read_u32().store_in(&mut count) as i64;
     if result == 0 {
-        m.mSounds.resize_with(count as usize, SoundM::new);
+        records.resize(count as usize, None);
         for _ in 0..count {
             result = cf.read_bytes(&mut record).code() as i64;
             let slot = i32_at(&record, RECORD_INDEX);
-            if slot >= 0 {
-                let Some(s) = m.mSounds.get_mut(slot as usize) else { continue };
-                s.mSound = None;
-                let r = record_of(&record);
-                ambient::init(&mut s.fields, &r);
+            if let Some(slot) = usize::try_from(slot).ok().and_then(|slot| records.get_mut(slot)) {
+                *slot = Some(record_of(&record));
             }
         }
     }
     let _ = cf.close();
-    result as i32
+    (result as i32, records)
+}
+
+/// Reads the sounds' records and publishes them for the next graphics worker -> the last read's status.
+pub(crate) fn load_records(file: FileHandle) -> i32 {
+    let (status, records) = read_records(file);
+    super::database::set_ambient(records);
+    status
 }
 
 /// What the analyzer counts of a visible unit's class: citizens, farms, goats, eagles.
@@ -287,85 +280,104 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     .expect("a visible unit and its class");
 }
 
-// ---- the game's manager (gAmbientSoundManager) by its record (were the hosts' Ambient* cases)
-
-#[allow(non_snake_case)]
-struct AmbientHead {
-    fields: EeAppAmbientFields,
-    mRandom: LcgRandom,
-    mSounds: Vec<SoundM>,
+struct Sounds {
+    random: LcgRandom,
+    sounds: Vec<SoundM>,
 }
 
-impl Default for AmbientHead {
-    fn default() -> Self {
-        Self {
-            fields: Default::default(),
-            mRandom: LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
-            mSounds: Vec::new(),
+/// The ambient sounds and when their next update is due. The graphics worker's, and gone with it.
+pub(crate) struct AmbientSounds {
+    fields: EeAppAmbientFields,
+    playing: Sounds,
+}
+
+/// What another thread can ask of the ambient sounds. The graphics worker does it between two frames.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Switch {
+    /// Silenced and unloaded.
+    Off,
+    On,
+    /// Every sound stopped; the next update may start it again.
+    Stop,
+    /// Every sound stopped, with no update until the restart.
+    Pause,
+    Restart,
+}
+
+impl Switch {
+    const ALL: [Switch; 5] = [Switch::Off, Switch::On, Switch::Stop, Switch::Pause, Switch::Restart];
+}
+
+impl AmbientSounds {
+    /// The sounds of these records, silent and off. The clock seeds their random numbers.
+    pub(crate) fn new(records: &[Option<EeAppAmbientRecord>]) -> Self {
+        let sounds = records.iter().map(|record| {
+            let mut sound = SoundM::new();
+            if let Some(record) = record {
+                ambient::init(&mut sound.fields, record);
+            }
+            sound
+        });
+        let seed = ee_base::time::current_time();
+        let random = LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        Self { fields: Default::default(), playing: Sounds { random, sounds: sounds.collect() } }
+    }
+
+    /// The change that a message's parameter names.
+    pub(crate) fn change(&mut self, switch: usize) {
+        let Some(switch) = Switch::ALL.get(switch) else { return };
+        let (fields, host) = (&mut self.fields, &mut AmbientIoHost(&mut self.playing, None, 0.0));
+        match switch {
+            Switch::Off => ambient::set_enabled(fields, host, false),
+            Switch::On => ambient::set_enabled(fields, host, true),
+            Switch::Stop => ambient::stop_sounds(host),
+            Switch::Pause => ambient::pause(fields, host),
+            Switch::Restart => ambient::restart(fields),
         }
     }
-}
-fn manager() -> std::sync::MutexGuard<'static, AmbientHead> {
-    static MANAGER: std::sync::LazyLock<std::sync::Mutex<AmbientHead>> = std::sync::LazyLock::new(Default::default);
-    MANAGER.lock().unwrap_or_else(|e| e.into_inner())
-}
-#[cfg(not(test))]
-pub(crate) fn init_game() {
-    *manager() = AmbientHead::default();
+
+    /// One more frame -> whether an update is due (the frame reached, enabled, not paused).
+    pub(super) fn count_frame(&mut self) -> bool {
+        let f = &mut self.fields;
+        f.mFrameCount = f.mFrameCount.wrapping_add(1);
+        f.mFrameCount >= f.mNextUpdateFrame && f.mIsEnabled && !f.mIsPaused
+    }
+
+    /// One update from what the frame counted.
+    pub(super) fn update(&mut self, counts: &EeAppAmbientCounts, sim_world: &ee_sim::World) {
+        let terrain = super::map::terrain_in(sim_world);
+        let time_of_day = sim_world.world_record.mTimeOfDay;
+        ambient::update(&mut self.fields, counts, &mut AmbientIoHost(&mut self.playing, Some(terrain), time_of_day));
+    }
 }
 
-/// `gAmbientSoundManager.ClearSounds()`.
-pub fn game_clear_sounds() {
-    manager().mSounds.clear();
+// ---- the other threads' side
+
+/// The change asked of the graphics worker. It handles it before its next frame; nothing waits for that.
+fn ask(switch: Switch) {
+    crate::rts::render_objects::post(super::graphics::AMBIENT_SOUNDS, switch as usize);
 }
 
-/// `gAmbientSoundManager.SetEnabled(enabled)`.
-pub fn game_set_enabled(enabled: bool) {
-    with_game(|m, h| ambient::set_enabled(m, h, enabled));
+pub(crate) fn set_enabled(enabled: bool) {
+    ask(if enabled { Switch::On } else { Switch::Off });
 }
 
-/// `gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled)` (the preferences' check box).
-pub fn game_set_enabled_by_preference() {
-    game_set_enabled(super::global_objects::with_settings(|p| p.mAmbientSounds));
+/// On or off as the settings say.
+pub(crate) fn set_enabled_by_preference() {
+    set_enabled(super::global_objects::with_settings(|p| p.mAmbientSounds));
 }
 
-/// `gAmbientSoundManager.StopSounds()`.
-pub fn game_stop_sounds() {
-    with_game(|_, h| ambient::stop_sounds(h));
+pub(crate) fn stop_sounds() {
+    ask(Switch::Stop);
 }
 
-/// `gAmbientSoundManager.Pause()`: every sound stopped, the manager paused.
-pub fn game_pause() {
-    with_game(|m, h| ambient::pause(m, h));
+pub(crate) fn pause() {
+    ask(Switch::Pause);
 }
 
-/// The render objects' frame (`++mFrameCount`), then whether an update is due (`IsUpdateDue`: the frame reached,
-/// enabled, not paused).
-pub fn game_count_frame() -> bool {
-    let f = &mut manager().fields;
-    f.mFrameCount = f.mFrameCount.wrapping_add(1);
-    f.mFrameCount >= f.mNextUpdateFrame && f.mIsEnabled && !f.mIsPaused
-}
-
-/// `gAmbientSoundManager.Update()`: one ambient update from what the frame counted (the render objects' frame, when one
-/// is due).
-pub fn game_update(counts: &EeAppAmbientCounts, sim_world: &ee_sim::World) {
-    let terrain = super::map::terrain_in(sim_world);
-    with_game(|m, host| {
-        ambient::update(m, counts, &mut AmbientIoHost(host.0, Some(terrain), sim_world.world_record.mTimeOfDay))
-    });
-}
-
-/// `gAmbientSoundManager.Restart()`: unpaused, the next update straight away.
-pub fn game_restart() {
-    let f = &mut manager().fields;
-    f.mIsPaused = false;
-    f.mFrameCount = f.mNextUpdateFrame;
-}
-
-/// `gAmbientSoundManager.Load(file)`.
-pub fn game_load(file: FileHandle) -> i32 {
-    load_sounds(&mut manager(), file)
+/// Unpaused, the next update straight away.
+pub(crate) fn restart() {
+    ask(Switch::Restart);
 }
 
 #[cfg(test)]
@@ -384,6 +396,52 @@ mod tests {
         let a = record_of(&r);
         assert_eq!((a.sound_id, a.maximum_volume, a.probability, a.interval_seconds), (42, 0.5, 0.25, 30));
         assert_eq!((a.start_volume, a.fade_up, a.fade_down), (0.0, 0.0, 0.0));
+    }
+
+    fn sounds(count: usize) -> AmbientSounds {
+        let record = EeAppAmbientRecord { sound_id: 3, maximum_volume: 1.0, start_volume: 0.5, ..Default::default() };
+        AmbientSounds::new(&vec![Some(record); count])
+    }
+
+    #[test]
+    fn a_record_starts_silent_in_its_own_slot() {
+        let record = EeAppAmbientRecord { sound_id: 42, interval_seconds: 30, ..Default::default() };
+        let s = AmbientSounds::new(&[None, Some(record)]);
+        let fields: Vec<_> = s.playing.sounds.iter().map(|s| s.fields).collect();
+        assert_eq!(fields[0], EeAppAmbientSoundFields::default());
+        assert_eq!((fields[1].mSoundID, fields[1].mInterval, fields[1].mVolume), (42, 30_000, 0.0));
+    }
+
+    /// The sounds are updated only while they are on and not paused, and a restart does not wait for the next turn.
+    #[test]
+    fn the_messages_turn_the_updates_on_and_off() {
+        let mut s = sounds(2);
+        s.fields.mNextUpdateFrame = 10;
+        assert!(!s.count_frame(), "off at the start");
+        s.change(Switch::On as usize);
+        assert!(!s.count_frame(), "on, and not due");
+        s.change(Switch::Restart as usize);
+        assert!(s.count_frame());
+        s.playing.sounds[1].fields.mVolume = 0.5;
+        s.change(Switch::Pause as usize);
+        assert_eq!(s.playing.sounds[1].fields.mVolume, 0.0);
+        assert!(!s.count_frame());
+        s.change(Switch::Restart as usize);
+        assert!(s.count_frame());
+        s.playing.sounds[1].fields.mVolume = 0.5;
+        s.change(Switch::Stop as usize);
+        assert_eq!(s.playing.sounds[1].fields.mVolume, 0.0);
+        assert!(s.count_frame(), "a stop leaves the updates on");
+        s.change(Switch::Off as usize);
+        assert!(!s.count_frame());
+        s.change(Switch::ALL.len());
+    }
+
+    #[test]
+    fn each_switch_keeps_its_number_in_a_message() {
+        for (number, switch) in Switch::ALL.into_iter().enumerate() {
+            assert_eq!(switch as usize, number);
+        }
     }
 
     #[test]

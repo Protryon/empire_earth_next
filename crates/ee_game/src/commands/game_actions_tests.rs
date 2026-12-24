@@ -9,6 +9,7 @@ use ee_sim::unit_ids::EEUnitTypeID;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 
 /// The scroll's velocity is one static: its tests one at a time.
 static SCROLL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -20,6 +21,7 @@ struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
     next_message: usize,
     view: Vec<ViewCommand>,
     pointed: Pointed,
+    posted: Vec<GameAction>,
 }
 
 impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Script<F> {
@@ -35,6 +37,9 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Scr
     }
     fn editor(&mut self, call: EditorCall) -> i64 {
         unreachable!("a game action asks the editor for {call:?}")
+    }
+    fn posted(&mut self, action: GameAction) {
+        self.posted.push(action);
     }
     fn pointed(&mut self) -> &mut Pointed {
         &mut self.pointed
@@ -62,7 +67,14 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Scr
 }
 
 fn script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64>(answer: F) -> Script<F> {
-    Script { answer, log: Vec::new(), next_message: 0x1000, view: Vec::new(), pointed: Pointed::default() }
+    Script {
+        answer,
+        log: Vec::new(),
+        next_message: 0x1000,
+        view: Vec::new(),
+        pointed: Pointed::default(),
+        posted: Vec::new(),
+    }
 }
 
 #[test]
@@ -78,8 +90,8 @@ fn the_constructors_defaults() {
     assert_eq!(made(ActionKind::Build).mTechnology, none);
     assert!(made(ActionKind::Scroll).mAccelerate);
     // a queued action is made with them
-    let queued = crate::gamecpp::game_actions_cpp_host::GameAction::new(ActionKind::Build);
-    assert_eq!(queued.fields().mTechnology, none);
+    let queued = GameAction::new(ActionKind::Build);
+    assert_eq!(queued.mTechnology, none);
 }
 
 #[test]
@@ -104,9 +116,34 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
     Ga::new(&mut r, &mut h).select_at_mouse(1, sim_world);
     assert!(r.mMessage.is_none());
     Ga::new(&mut r, &mut h).select_at_mouse(0, sim_world);
-    assert_eq!(r.mMessage.unwrap().get(), 0x1010);
+    assert!(r.mMessage.is_none(), "the message goes with the post");
+    assert_eq!(h.posted[0].mMessage.unwrap().get(), 0x1010);
     assert!(h.log.iter().any(|l| l.starts_with("record 0x4b []")));
     assert!(h.log.last().unwrap().starts_with(&format!("{POST} ")));
+}
+
+/// The HUD has one click and one box for all its selections. The second of two in one pass took the first one's place.
+#[test]
+fn a_slot_posted_twice_before_the_queue_runs_sends_both_messages() {
+    let world = &mut ee_sim::World::new();
+    let mut click = GameAction::new(ActionKind::MouseClick);
+    click.mTechnology = 7;
+    let mut h = script(|_, _, _, _| 0);
+    for _ in 0..2 {
+        Ga::new(&mut click, &mut h).select_at_mouse(0, world);
+    }
+    let mut sent = Vec::new();
+    for mut action in std::mem::take(&mut h.posted) {
+        assert_eq!((action.mKind, action.mTechnology), (ActionKind::MouseClick, 7));
+        let mut run = script(|op, message, _, _| {
+            if op == SEND {
+                sent.push(message);
+            }
+            0
+        });
+        Ga::new(&mut action, &mut run).run(world);
+    }
+    assert_eq!(sent, [0x1010, 0x1020]);
 }
 
 #[test]
@@ -307,9 +344,10 @@ struct EditorScript {
     log: Vec<String>,
     calls: Vec<EditorCall>,
     names: Vec<Vec<u8>>,
-    /// The answer of a paint's area and a plain click.
+    /// The answer of a plain click.
     queued: i64,
     pointed: Pointed,
+    posted: Vec<GameAction>,
 }
 
 impl Numbered for EditorScript {
@@ -328,6 +366,9 @@ impl Numbered for EditorScript {
     fn quick_name(&mut self, name: &[u8]) {
         self.names.push(name.to_vec());
     }
+    fn posted(&mut self, action: GameAction) {
+        self.posted.push(action);
+    }
 
     fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], _: &mut [f32; 8]) -> i64 {
         self.log.push(format!("{op} {object:#x} {:?}", &i[..2]));
@@ -337,8 +378,7 @@ impl Numbered for EditorScript {
         panic!("the editor kinds make no record message")
     }
     fn editor(&mut self, call: EditorCall) -> i64 {
-        let returns_result =
-            matches!(call, EditorCall::PaintSetArea(..) | EditorCall::ClickExecute { rotating: false });
+        let returns_result = matches!(call, EditorCall::ClickExecute { rotating: false });
         self.calls.push(call);
         if returns_result {
             self.queued
@@ -398,19 +438,14 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
         assert!(r.mMessage.is_none());
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind:?}");
         // the game's click and lasso never reach the editor
-        r.data.owner = 0xac7;
         let mut h = editor_script();
         Ga::new(&mut r, &mut h).select_in_rectangle(GeRectangle { top: 99.0, ..Default::default() }, sim_world);
         if click {
-            assert!(h.calls.is_empty());
+            assert!(h.calls.is_empty() && h.posted.is_empty());
         } else {
-            assert_eq!(
-                h.calls,
-                vec![EditorCall::LassoInRectangle {
-                    action: 0xac7,
-                    rectangle: GeRectangle { top: 99.0, ..Default::default() }
-                }]
-            );
+            let rectangle = GeRectangle { top: 99.0, ..Default::default() };
+            assert_eq!(h.calls, vec![EditorCall::LassoInRectangle { rectangle }]);
+            assert_eq!(h.posted.iter().map(|action| action.mKind).collect::<Vec<_>>(), [kind]);
         }
     }
     let mut r = EeScreensGaFields::zeroed(ActionKind::Lasso);
@@ -430,9 +465,9 @@ fn the_editor_clicks_execute_is_the_editors_deselection() {
         Ga::new(&mut r, &mut h).click_execute(click, sim_world);
         assert_eq!(h.calls, vec![EditorCall::ClickExecute { rotating }]);
         if rotating {
-            assert!(r.mMessage.is_none() && h.log.is_empty());
+            assert!(h.posted.is_empty() && h.log.is_empty());
         } else {
-            assert_eq!(r.mMessage.unwrap().get(), 0x765);
+            assert_eq!(h.posted[0].mMessage.unwrap().get(), 0x765);
             assert_eq!(h.log, vec![format!("{POST} 0x0 [0, 0]")]);
         }
     }
@@ -445,31 +480,16 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     let mut h = editor_script();
     Ga::new(&mut r, &mut h).run(sim_world);
     assert_eq!(h.log, vec![format!("{EDITOR} 0x0 [{E_LOAD_TEXT}, 0]")]);
-    // the paint: its record run, its area asked, freed once
+    // the paint: its record run
     let paint = crate::editor::editor_actions::PaintRef::new(crate::editor::editor_actions::SePaintKind::Bulldozer);
     let mut r = EeScreensGaFields::zeroed(ActionKind::EditorPaint);
     let mut h = editor_script();
-    assert!(!Ga::new(&mut r, &mut h).paint_set_area([1, 2, 3, 4], sim_world), "no record, no area");
     Ga::new(&mut r, &mut h).run(sim_world);
     assert!(h.calls.is_empty());
     r.mPaint = Some(paint.clone());
-    h.queued = 1;
-    assert!(Ga::new(&mut r, &mut h).paint_set_area([1, 2, 3, 4], sim_world));
-    h.queued = 0;
-    assert!(!Ga::new(&mut r, &mut h).paint_set_area([0, 0, 0, 0], sim_world));
     Ga::new(&mut r, &mut h).run(sim_world);
     Ga::new(&mut r, &mut h).free(sim_world);
-    Ga::new(&mut r, &mut h).free(sim_world);
-    assert_eq!(
-        h.calls,
-        vec![
-            EditorCall::PaintSetArea(paint.clone(), [1, 2, 3, 4]),
-            EditorCall::PaintSetArea(paint.clone(), [0, 0, 0, 0]),
-            EditorCall::PaintRun(paint.clone()),
-            EditorCall::PaintFree(paint),
-        ]
-    );
-    assert!(r.mPaint.is_none());
+    assert_eq!(h.calls, vec![EditorCall::PaintRun(paint)]);
     // the whole action
     let action = crate::editor::editor_whole::SewActionRef::empty_for_test();
     let mut r = EeScreensGaFields::zeroed(ActionKind::EditorWhole);
@@ -478,23 +498,6 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     r.mAction = Some(action.clone());
     Ga::new(&mut r, &mut h).run(sim_world);
     Ga::new(&mut r, &mut h).free(sim_world);
-    assert_eq!(h.calls, vec![EditorCall::WholeRun(action.clone()), EditorCall::WholeFree(action)]);
-    assert!(r.mAction.is_none() && h.log.is_empty());
-}
-
-#[test]
-fn ambient_area_uses_the_registered_paint_record() {
-    let sim_world = &mut ee_sim::World::new();
-    use crate::editor::editor_actions::{PaintRef, SePaintKind};
-    use crate::gamecpp::game_actions_cpp_host::{ga_new_with, release, with_fields};
-
-    let paint = PaintRef::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-    let owner = ga_new_with(ActionKind::EditorPaint, |fields| fields.mPaint = Some(paint.clone()));
-    let mut host = editor_script();
-    host.queued = 1;
-    let area = [0, 127, 127, 0];
-    assert_eq!(with_fields(owner, |fields| Ga::new(fields, &mut host).paint_set_area(area, sim_world)), Some(true));
-    assert_eq!(host.calls, vec![EditorCall::PaintSetArea(paint, area)]);
-    release(owner, sim_world);
-    assert!(with_fields(owner, |_| ()).is_none());
+    assert_eq!(h.calls, vec![EditorCall::WholeRun(action)]);
+    assert!(h.log.is_empty());
 }
