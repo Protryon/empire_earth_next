@@ -181,11 +181,8 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
 }
 
 pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: impl Into<MenuEvent>) {
-    let event = event.into();
-    if event != MenuEvent::Numbered(0) {
-        let event = c.screen_event_new(ScreenEvent::Screen(event));
-        c.post_event(event);
-    }
+    let event = c.screen_event_new(ScreenEvent::Screen(event.into()));
+    c.post_event(event);
 }
 
 pub(crate) fn pause_server<C: Cpp + ?Sized>(c: &mut C) {

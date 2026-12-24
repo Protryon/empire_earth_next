@@ -600,3 +600,10 @@ moved to the lobby protocol (aa68617710): the tabs were drawn, and a click did n
 
 The winner of a wonder countdown and the colour of its label are a `PlayerHandle`, the lagging player is a `PlayerId`, and
 the gate placement holds its class as `Option<UnitClassHandle>`. All were numbers, with 0 for none.
+
+## The menus' events have no numbers left
+
+`MenuEvent::Numbered` stood for the main game form's events and for "none". The first are `MenuEvent::Game` now. Nothing in
+the game posted the second. A number becomes an event in one place, `MenuEvent::from_number`, for the `screenevent` command of
+the live tests; the numbers it takes are the same. The recorded cases keep `Numbered` in the test build for the numbers that
+no screen has.
