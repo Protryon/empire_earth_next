@@ -19,6 +19,7 @@ use ee_base::plat_core::utf8;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
+use crate::game_ids::EEResourceType::{kResourceFood, kResourceIron};
 use crate::game_ids::EETerrainType::{kTerrainCliff, kTerrainDeepWater, kTerrainShallowWater};
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::game::{
@@ -37,6 +38,8 @@ use crate::rmap::rmv::{
     ScriptTables,
 };
 use crate::rmap::views;
+use crate::rmap_ids::EERMMapCharacteristic::{kRMMapMarsMap, kRMMapPlanetsMap};
+use crate::unit_ids::EEUnitAIKind;
 use crate::units::rec::MapSource;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
@@ -49,14 +52,8 @@ fn resolve_space_terrain(world: &mut crate::World, terrains: &[(Vec<u8>, i32)]) 
     world.rmap_space_terrain
 }
 
-/// `kAIKindFortification`, the wall's mid-build animation.
-const AI_KIND_FORTIFICATION: i32 = 0x19;
+/// The wall's mid-build animation.
 const ANIMATION_WALL_BUILDING: i32 = 0xb;
-/// `kRMMapPlanetsMap`, `kRMMapMarsMap`.
-const MAP_PLANETS: u32 = 4;
-const MAP_MARS: u32 = 0x10;
-/// `kResourceFood`; the last resource type is 6.
-const RESOURCE_FOOD: i32 = 2;
 
 /// `EERMForest`.
 #[derive(Clone, Debug, Default)]
@@ -510,7 +507,7 @@ impl GameHost for PassHost<'_> {
             return -1;
         }
         let resource = u.resource_type;
-        if (RESOURCE_FOOD..7).contains(&resource) && u.resource_amount > 0 {
+        if (kResourceFood as i32..=kResourceIron as i32).contains(&resource) && u.resource_amount > 0 {
             return resource;
         }
         -1
@@ -674,7 +671,10 @@ impl WallLine {
             self.next += 1;
             let Some((terrain, occupied)) = views::wall_site(world, installed, x.into(), y.into()) else { continue };
             if let Some(u) = occupied {
-                if u.player == player && u.ai_kind == AI_KIND_FORTIFICATION && u.animation != ANIMATION_WALL_BUILDING {
+                if u.player == player
+                    && u.ai_kind == EEUnitAIKind::kAIKindFortification as i32
+                    && u.animation != ANIMATION_WALL_BUILDING
+                {
                     self.existing.extend(u.complex);
                 }
             } else if terrain != kTerrainDeepWater as i32 && terrain != kTerrainShallowWater as i32 {
@@ -1126,13 +1126,13 @@ impl RandomMap {
     }
 
     pub fn begin_terrain(&mut self) -> bool {
-        if self.sc.map_characteristics as u32 & MAP_PLANETS == MAP_PLANETS {
+        if self.sc.map_characteristics as u32 & kRMMapPlanetsMap as u32 != 0 {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
             self.sc.num_terrain_bands = (last.wrapping_add(1) as u32 as u32) / 100;
             self.sc.terrain_band_offset =
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
-        self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS
+        self.sc.map_characteristics as u32 & kRMMapMarsMap as u32 != 0
     }
 
     pub fn shape_water(&mut self, world: World, sim_world: &crate::World) {
