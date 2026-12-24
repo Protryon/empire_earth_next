@@ -6,7 +6,7 @@
 use crate::wide_text::WideText;
 
 use crate::arena::Arena;
-use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId};
+use crate::ids::{ClassId, ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId};
 use crate::scenario::elements::{
     EESMArea, EESMCondition, EESMEffect, EESMMediaStrings, EESMObject, EESMTrigger, EeScenarioManagerData,
     EeScenarioMessages, EeScenarioStrings,
@@ -598,19 +598,18 @@ impl<'a> ScenarioLists<'a> {
 
 /// The dialog carries a unit type. Its portrait follows the current player's
 /// live upgrade, even if the player changed after the dialog was posted.
-pub fn dialog_portrait_in(world: &crate::World, unit_type: u32) -> Option<crate::ids::ButtonHandle> {
+pub fn dialog_portrait_in(world: &crate::World, unit_type: ClassId) -> Option<crate::ids::ButtonHandle> {
     let player = crate::world::WorldView::header_of(world)?.current_player_key()?;
     dialog_portrait_for(world, unit_type, player)
 }
 
 fn dialog_portrait_for(
     world: &crate::World,
-    unit_type: u32,
+    unit_type: ClassId,
     player: crate::ids::PlayerHandle,
 ) -> Option<crate::ids::ButtonHandle> {
-    let kind = unit_type as usize;
-    world.unit_classes().handle_at(kind)?;
-    let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(kind)?;
+    world.class(unit_type)?;
+    let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(unit_type.index())?;
     world.upgrade(upgrade)?.links.button
 }
 
@@ -674,14 +673,14 @@ mod tests {
         player.objects.upgrades = vec![Some(upgrade); 3];
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());
-        assert_eq!(portrait(&world, 2), None);
+        assert_eq!(portrait(&world, class), None);
         world.upgrade_mut(upgrade).unwrap().links.button = Some(ButtonHandle::fixture(123));
-        assert_eq!(portrait(&world, 2), Some(123));
-        for invalid in [1, u32::MAX] {
+        assert_eq!(portrait(&world, class), Some(123));
+        for invalid in [1, u16::MAX].map(ClassId::new) {
             assert_eq!(portrait(&world, invalid), None);
         }
         world.remove_upgrade(upgrade);
-        assert_eq!(portrait(&world, 2), None);
+        assert_eq!(portrait(&world, class), None);
     }
 
     #[test]
