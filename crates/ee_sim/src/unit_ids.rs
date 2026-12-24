@@ -1576,7 +1576,7 @@ pub enum EEUnitGoalKind {
 
 #[cfg(test)]
 mod tests {
-    use super::Domains;
+    use super::{Domains, EEUnitCategory};
 
     /// The db tables, the saved scenarios' units, the checksums and the recordings hold them.
     #[test]
