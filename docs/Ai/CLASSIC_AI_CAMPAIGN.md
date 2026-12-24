@@ -1,5 +1,21 @@
 # Classic AI campaign
 
+## One request while saving for the next age
+
+After the last Town Center or Capitol fell, the town
+manager could keep printing `epoch.advance` every second.
+The research manager still held an unpaid request and
+could start it after a rebuild. A new request now waits
+for a producer. An existing unpaid request retains its
+place and its single reservation. A paid order lost with
+the last town can still be requested again.
+
+The [regression test](../../tools/classic_ai/epoch_request_tests.lua)
+covers all three states. For playtest logs, `epoch.advance`
+means that Classic requested the age. A successful
+`next.cmd research` with that age ID is payment.
+`EE-GAME … epoch` records actual arrival.
+
 ## Earlier gold and iron research in Classic
 
 **Shipped in `d0bfe824d1`.** The [new default](CLASSIC_MINING_LIVE.md)
