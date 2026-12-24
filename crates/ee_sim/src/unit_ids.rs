@@ -1043,9 +1043,10 @@ pub enum EEUnitActionID {
 
 with_from_id! {
 /// Unit-AI trigger (condition) ids: EEUnitTrigger::RegisterAll 0x62a8e5 registers each name with its id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EEUnitTriggerID {
     /// EEUnitTrigger::RegisterAll 0x62a8e5 Register("Invalid", 0)
+    #[default]
     kTriggerInvalid = 0,
     /// EEUnitTrigger::RegisterAll 0x62a8e5 Register("FlightTimeAlarm", 1000)
     kTriggerFlightTimeAlarm = 1000,

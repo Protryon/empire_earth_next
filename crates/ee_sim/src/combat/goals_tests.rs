@@ -91,7 +91,7 @@ impl Triggers for Answers {
     }
 }
 fn rec(kind: CombatGoal, event: Trigger) -> EeCombatConditionIn {
-    EeCombatConditionIn { kind: kind as i32, event: event as u32, goal_kind: -1, ..Default::default() }
+    EeCombatConditionIn { kind: kind as i32, event, goal_kind: -1, ..Default::default() }
 }
 
 fn target(mut r: EeCombatConditionIn) -> EeCombatConditionIn {
@@ -166,12 +166,12 @@ fn a_destroyed_target_and_the_hidden_test_it_falls_into() {
     assert_eq!(result(EeCombatConditionIn { target_same_player: 1, ..hidden }, &[], sim_world), 0);
     assert_eq!(result(EeCombatConditionIn { target_enemy: 0, ..hidden }, &[], sim_world), 0);
     assert_eq!(
-        result(EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable as u32, ..hidden }, &[], sim_world),
+        result(EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable, ..hidden }, &[], sim_world),
         1
     );
     assert_eq!(
         result(
-            EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable as u32, has_target: 0, ..hidden },
+            EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitUndetectable, has_target: 0, ..hidden },
             &[],
             sim_world
         ),
@@ -209,7 +209,7 @@ fn the_sight_tests_read_the_line_of_sight_only_when_the_original_does() {
     let (out, asked, _) = run(EeCombatConditionIn { range: 4.0, ..base }, &[los], sim_world);
     assert_eq!((out.result, asked), (0, vec![Read::LineOfSight]));
     // left the line of sight: the seen test past it, else the squared distance against its square
-    let left = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitLeftLOS as u32, ..base };
+    let left = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitLeftLOS, ..base };
     let (out, asked, _) = run(EeCombatConditionIn { range: 5.0, ..left }, &[los], sim_world);
     assert_eq!((out.result, asked), (1, vec![Read::LineOfSight, Read::Seen]));
     let far = (Read::DistanceSquared, 16.5f32.to_bits());
@@ -230,7 +230,7 @@ fn the_attack_goals_plain_triggers() {
     let sim_world = &mut crate::World::new();
     let base = target(rec(CombatGoal::AttackUnit, Trigger::kTriggerInvalid));
     let at = |sim_world: &mut crate::World, event: Trigger, r: EeCombatConditionIn| {
-        result(EeCombatConditionIn { event: event as u32, ..r }, &[(Read::LineBlocked, 1)], sim_world)
+        result(EeCombatConditionIn { event, ..r }, &[(Read::LineBlocked, 1)], sim_world)
     };
     assert_eq!(
         at(sim_world, Trigger::kTriggerUnitNotOnMap, EeCombatConditionIn { target_tile: [OFF_MAP, 0], ..base }),
@@ -270,11 +270,8 @@ fn the_attack_goals_plain_triggers() {
         0
     );
     assert_eq!(at(sim_world, Trigger::kTriggerBlockedByWall, base), 1);
-    let (out, asked, _) = run(
-        EeCombatConditionIn { event: Trigger::kTriggerBlockedByWall as u32, fire_over_walls: 1, ..base },
-        &[],
-        sim_world,
-    );
+    let (out, asked, _) =
+        run(EeCombatConditionIn { event: Trigger::kTriggerBlockedByWall, fire_over_walls: 1, ..base }, &[], sim_world);
     assert_eq!((out.result, asked.len()), (0, 0), "a unit firing over walls asks nothing");
     assert_eq!(
         at(
@@ -304,7 +301,7 @@ fn the_attack_goals_plain_triggers() {
         (0, 1)
     );
     // moving: a living complex target with speed the unit does not face
-    let moving = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitMoving as u32, target_velocity: 0.5, ..base };
+    let moving = EeCombatConditionIn { event: Trigger::kTriggerEnemyUnitMoving, target_velocity: 0.5, ..base };
     assert_eq!(run(moving, &[], sim_world).1, vec![Read::FacesMoving]);
     assert_eq!(result(moving, &[], sim_world), 1);
     assert_eq!(result(moving, &[(Read::FacesMoving, 1)], sim_world), 0);
@@ -312,7 +309,7 @@ fn the_attack_goals_plain_triggers() {
     assert!(run(EeCombatConditionIn { target_complex: 0, ..moving }, &[], sim_world).1.is_empty());
     // the common goal: only the facing-not-required trigger
     assert_eq!(at(sim_world, Trigger::kTriggerUnitFacingNotRequired, base), 1);
-    assert_eq!(result(EeCombatConditionIn { event: 77, ..base }, &[], sim_world), 0);
+    assert_eq!(result(EeCombatConditionIn { event: Trigger::kTriggerInvalid, ..base }, &[], sim_world), 0);
 }
 
 #[test]
@@ -367,7 +364,7 @@ fn the_attack_ground_goals_triggers() {
     let sim_world = &mut crate::World::new();
     let base = rec(CombatGoal::AttackGround, Trigger::kTriggerInvalid);
     let mut at = |event: Trigger, r: EeCombatConditionIn, a: &[(Read, u32)]| {
-        run(EeCombatConditionIn { event: event as u32, ..r }, a, sim_world)
+        run(EeCombatConditionIn { event, ..r }, a, sim_world)
     };
     assert_eq!(at(Trigger::kTriggerLocationInWeaponRange, base, &[(Read::CanReachTile, 1)]).0.result, 1);
     assert_eq!(at(Trigger::kTriggerLocationInsideFiringArch, base, &[]).1, vec![Read::FacesPoint]);
@@ -393,7 +390,7 @@ fn the_heal_goals_triggers() {
     let sim_world = &mut crate::World::new();
     let base = target(rec(CombatGoal::Heal, Trigger::kTriggerInvalid));
     let mut at = |event: Trigger, r: EeCombatConditionIn, a: &[(Read, u32)]| {
-        run(EeCombatConditionIn { event: event as u32, ..r }, a, sim_world)
+        run(EeCombatConditionIn { event, ..r }, a, sim_world)
     };
     // out of sight: only a human player's healer asks
     assert_eq!(at(Trigger::kTriggerHealeeNoLongerVisible, base, &[]).1.len(), 0);
@@ -453,7 +450,7 @@ fn the_shots_other_triggers() {
     for kind in [CombatGoal::Projectile, CombatGoal::Missile] {
         let base = rec(kind, Trigger::kTriggerInvalid);
         let mut at = |event: Trigger, r: EeCombatConditionIn, a: &[(Read, u32)]| {
-            run(EeCombatConditionIn { event: event as u32, ..r }, a, sim_world)
+            run(EeCombatConditionIn { event, ..r }, a, sim_world)
         };
         for event in [
             Trigger::kTriggerDyingAnimationFinished,
@@ -485,12 +482,13 @@ fn the_shots_other_triggers() {
         let other = EeCombatConditionIn { goal_kind: 3, target_hp: 0, ..goal };
         assert_eq!(at(Trigger::kTriggerUnitTargetNoLongerValid, other, &[]).0.result, 0);
         // the base class's long, returned as it is
-        let (out, asked, _) = run(EeCombatConditionIn { event: 4242, ..base }, &[(Read::Base, 7)], sim_world);
+        let (out, asked, _) =
+            run(EeCombatConditionIn { event: Trigger::kTriggerInvalid, ..base }, &[(Read::Base, 7)], sim_world);
         assert_eq!((out.result, asked), (7, vec![Read::Base]));
     }
     // the flight time: the projectile's own test, the missile's goes to the base class
     let p = EeCombatConditionIn {
-        event: Trigger::kTriggerFlightTimeAlarm as u32,
+        event: Trigger::kTriggerFlightTimeAlarm,
         flight_time: 3,
         flight_time_max: 3,
         ..rec(CombatGoal::Projectile, Trigger::kTriggerInvalid)
@@ -514,11 +512,11 @@ fn the_torpedo_ignores_water_and_hands_the_rest_to_the_missile() {
     let sim_world = &mut crate::World::new();
     let base = rec(CombatGoal::Torpedo, Trigger::kTriggerInvalid);
     let (out, asked, _) =
-        run(EeCombatConditionIn { event: Trigger::kTriggerProjectileHitWater as u32, ..base }, &[], sim_world);
+        run(EeCombatConditionIn { event: Trigger::kTriggerProjectileHitWater, ..base }, &[], sim_world);
     assert_eq!((out.result, asked.len()), (0, 0));
     assert_eq!(
         run(
-            EeCombatConditionIn { event: Trigger::kTriggerProjectileHitGround as u32, ..base },
+            EeCombatConditionIn { event: Trigger::kTriggerProjectileHitGround, ..base },
             &[(Read::GroundImpact, 1)],
             sim_world
         )
@@ -526,11 +524,8 @@ fn the_torpedo_ignores_water_and_hands_the_rest_to_the_missile() {
         .result,
         1
     );
-    let (out, asked, _) = run(
-        EeCombatConditionIn { event: Trigger::kTriggerProjectileHitUnit as u32, ..base },
-        &[(Read::Base, 1)],
-        sim_world,
-    );
+    let (out, asked, _) =
+        run(EeCombatConditionIn { event: Trigger::kTriggerProjectileHitUnit, ..base }, &[(Read::Base, 1)], sim_world);
     assert_eq!((out, asked), (EeCombatConditionOut { result: 1, action: TriggerAction::None }, vec![Read::Base]));
 }
 

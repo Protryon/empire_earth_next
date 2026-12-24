@@ -17,7 +17,7 @@ use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -1167,7 +1167,10 @@ impl GoalCallback {
                         owner,
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
-                        crate::units::rust_goal::GoalArgs::Event(Some(unit), ops::TRIGGER_AT_RENDEZVOUS as u32 as i64),
+                        crate::units::rust_goal::GoalArgs::Event(
+                            Some(unit),
+                            EEUnitTriggerID::kTriggerHaveReachedRendezvousPoint,
+                        ),
                         sim_world,
                     ) != 0
                     {

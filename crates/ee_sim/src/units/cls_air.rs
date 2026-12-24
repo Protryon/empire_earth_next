@@ -26,7 +26,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -513,22 +513,6 @@ pub(super) fn air_control_in(
 }
 
 const ACTION_BRAKE: i32 = 1014;
-// the triggers the landing kinds answer
-const TRIGGER_FLIGHT_TIME_ALARM: u32 = 1000;
-const TRIGGER_LANDING_CLEARANCE_GRANTED: u32 = 1001;
-const TRIGGER_HOLDING_PATTERN_COMPUTED: u32 = 1002;
-const TRIGGER_AIRPORT_DESTROYED: u32 = 1003;
-const TRIGGER_SECONDARY_TARGET_FOUND: u32 = 1004;
-const TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED: u32 = 1007;
-const TRIGGER_REQUEST_STILL_VALID: u32 = 1008;
-const TRIGGER_UNIT_IN_WEAPON_RANGE: u32 = 2013;
-const TRIGGER_DYING_ANIMATION_FINISHED: u32 = 6000;
-const TRIGGER_MOVE_PREPARATION_COMPLETE: u32 = 8000;
-const TRIGGER_WAYPOINT_ON_GROUND: u32 = 9008;
-const TRIGGER_WAYPOINT_IN_AIR: u32 = 9009;
-const TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION: u32 = 9010;
-const TRIGGER_WAYPOINT_IS_SAME_ELEVATION: u32 = 9011;
-const TRIGGER_WAYPOINT_IS_LOWER_ELEVATION: u32 = 9012;
 
 /// Read the current flight goal and its target from one generation of the
 /// arena. A missing attack target means no goal point.
@@ -633,7 +617,7 @@ pub enum Landing {
 
 pub(super) fn landing_condition(
     source: super::unit_queries::Target<'_>,
-    event: u32,
+    event: EEUnitTriggerID,
     animal: bool,
     sim_world: &crate::World,
 ) -> Option<Landing> {
@@ -650,20 +634,23 @@ pub(super) fn landing_condition(
             .and_then(|u| world.units().get(u.complex.mHomeBase?))
     };
     let flag = match event {
-        TRIGGER_DYING_ANIMATION_FINISHED => {
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => {
             class.is_some_and(|c| c.fields.mDomains.has(Domains::SPACE))
                 || plane.is_none_or(|u| u.complex.mVelocity == 0.)
         }
-        TRIGGER_MOVE_PREPARATION_COMPLETE => {
+        EEUnitTriggerID::kTriggerMovePreparationComplete => {
             plane.and_then(|u| u.waypoints.as_deref()).is_some_and(|p| p.len() as i32 > 0)
         }
-        TRIGGER_WAYPOINT_ON_GROUND
-        | TRIGGER_WAYPOINT_IN_AIR
-        | TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION
-        | TRIGGER_WAYPOINT_IS_SAME_ELEVATION
-        | TRIGGER_WAYPOINT_IS_LOWER_ELEVATION => {
+        EEUnitTriggerID::kTriggerWaypointOnGround
+        | EEUnitTriggerID::kTriggerWaypointInAir
+        | EEUnitTriggerID::kTriggerWaypointIsHigherElevation
+        | EEUnitTriggerID::kTriggerWaypointIsSameElevation
+        | EEUnitTriggerID::kTriggerWaypointIsLowerElevation => {
             // `GetNextFlightPoint`: the next waypoint and the climb to it
-            let check = if matches!(event, TRIGGER_WAYPOINT_ON_GROUND | TRIGGER_WAYPOINT_IN_AIR) {
+            let check = if matches!(
+                event,
+                EEUnitTriggerID::kTriggerWaypointOnGround | EEUnitTriggerID::kTriggerWaypointInAir
+            ) {
                 AltitudeCheck::Landable
             } else {
                 AltitudeCheck::Climb
@@ -673,33 +660,33 @@ pub(super) fn landing_condition(
             let Some(target) = target else { return Some(Landing::Answer(false)) };
             let arrived = arrived && count > 0;
             match event {
-                TRIGGER_WAYPOINT_ON_GROUND => arrived && target.z == ground,
-                TRIGGER_WAYPOINT_IN_AIR => arrived && target.z > ground,
-                TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION => arrived && climb > 0.,
-                TRIGGER_WAYPOINT_IS_SAME_ELEVATION if matches!(traffic, 2 | 4) => count <= 1,
-                TRIGGER_WAYPOINT_IS_SAME_ELEVATION => arrived && climb == 0.,
+                EEUnitTriggerID::kTriggerWaypointOnGround => arrived && target.z == ground,
+                EEUnitTriggerID::kTriggerWaypointInAir => arrived && target.z > ground,
+                EEUnitTriggerID::kTriggerWaypointIsHigherElevation => arrived && climb > 0.,
+                EEUnitTriggerID::kTriggerWaypointIsSameElevation if matches!(traffic, 2 | 4) => count <= 1,
+                EEUnitTriggerID::kTriggerWaypointIsSameElevation => arrived && climb == 0.,
                 _ if matches!(traffic, 2 | 4) => count > 0,
                 _ => arrived && climb < 0.,
             }
         }
-        TRIGGER_UNIT_IN_WEAPON_RANGE => {
+        EEUnitTriggerID::kTriggerUnitInWeaponRange => {
             let dispatch = source.dispatch()?;
             if !bomb_spent(world, dispatch.class, plane)? {
                 return Some(Landing::CheckBomb);
             }
             true
         }
-        TRIGGER_FLIGHT_TIME_ALARM => {
+        EEUnitTriggerID::kTriggerFlightTimeAlarm => {
             use super::uu::PlacementReader;
             let tile = super::rec::tile_of(world, plane.and_then(|u| u.rts.mTile));
             let z = super::uu_cases::View(world).transform(source.handle).m[2][3];
             z != super::rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
                 && plane.is_none_or(|u| u.complex.mFlightTime == 0)
         }
-        TRIGGER_LANDING_CLEARANCE_GRANTED => plane.is_some_and(|u| u.complex.mIsClearanceGranted),
-        TRIGGER_HOLDING_PATTERN_COMPUTED => true,
-        TRIGGER_AIRPORT_DESTROYED => home().is_none_or(|base| base.unit.mHitPoints == 0),
-        TRIGGER_SECONDARY_TARGET_FOUND => {
+        EEUnitTriggerID::kTriggerLandingClearanceGranted => plane.is_some_and(|u| u.complex.mIsClearanceGranted),
+        EEUnitTriggerID::kTriggerHoldingPatternComputed => true,
+        EEUnitTriggerID::kTriggerAirportDestroyed => home().is_none_or(|base| base.unit.mHitPoints == 0),
+        EEUnitTriggerID::kTriggerSecondaryTargetFound => {
             let goal = source.current_goal();
             goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit)
                 && matches!(
@@ -708,7 +695,7 @@ pub(super) fn landing_condition(
                         if world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
                 )
         }
-        TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED => {
+        EEUnitTriggerID::kTriggerAirtrafficControllerMoved => {
             if home().and_then(|base| world.class(base.unit.mUnitClass?)).is_some_and(|base| {
                 matches!(
                     base.fields.mCategory,
@@ -720,7 +707,7 @@ pub(super) fn landing_condition(
             }
             false
         }
-        TRIGGER_REQUEST_STILL_VALID => plane.is_some_and(|u| {
+        EEUnitTriggerID::kTriggerRequestStillValid => plane.is_some_and(|u| {
             air_control_in(world, u, class)
                 .zip(world.units().id_of_handle(u.key()))
                 .is_some_and(|(control, plane)| super::atc::request_queued(world, control, plane))
@@ -730,29 +717,29 @@ pub(super) fn landing_condition(
     Some(Landing::Answer(flag))
 }
 
-fn air_animal_condition(p: WaypointState, event: u32) -> Option<bool> {
+fn air_animal_condition(p: WaypointState, event: EEUnitTriggerID) -> Option<bool> {
     let WaypointState { count, target, climb: delta, ground, .. } = p;
     let target = target.unwrap_or_default();
     let flag = match event {
-        TRIGGER_WAYPOINT_IS_LOWER_ELEVATION => {
+        EEUnitTriggerID::kTriggerWaypointIsLowerElevation => {
             if p.traffic != 2 {
                 p.arrived && count > 0 && delta < 0.0
             } else {
                 count > 0
             }
         }
-        TRIGGER_WAYPOINT_IS_SAME_ELEVATION => {
+        EEUnitTriggerID::kTriggerWaypointIsSameElevation => {
             if p.traffic != 2 {
                 p.arrived && count > 0 && delta == 0.0
             } else {
                 count <= 1
             }
         }
-        TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION => p.arrived && count > 0 && delta > 0.0,
-        TRIGGER_WAYPOINT_IN_AIR => p.arrived && count > 0 && target.z > ground,
-        TRIGGER_WAYPOINT_ON_GROUND => p.arrived && count > 0 && target.z == ground,
-        TRIGGER_MOVE_PREPARATION_COMPLETE => count > 0,
-        TRIGGER_DYING_ANIMATION_FINISHED => p.velocity == 0.0,
+        EEUnitTriggerID::kTriggerWaypointIsHigherElevation => p.arrived && count > 0 && delta > 0.0,
+        EEUnitTriggerID::kTriggerWaypointInAir => p.arrived && count > 0 && target.z > ground,
+        EEUnitTriggerID::kTriggerWaypointOnGround => p.arrived && count > 0 && target.z == ground,
+        EEUnitTriggerID::kTriggerMovePreparationComplete => count > 0,
+        EEUnitTriggerID::kTriggerDyingAnimationFinished => p.velocity == 0.0,
         _ => return None,
     };
     Some(flag)
@@ -1212,14 +1199,17 @@ mod tests {
         let (id, unit) = world.units_mut().insert(plane, true);
         let query = crate::units::unit_queries::UnitQueries { unit, class: Some(class) };
         let check = |world: &crate::World, event| landing_condition(query.resolve(world), event, false, sim_world);
-        assert_eq!(check(&world, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(Landing::CheckBomb));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerUnitInWeaponRange), Some(Landing::CheckBomb));
         world.units_mut().get_mut(id).unwrap().complex.mAmmunition = 0;
-        assert_eq!(check(&world, TRIGGER_UNIT_IN_WEAPON_RANGE), Some(Landing::Answer(true)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerUnitInWeaponRange), Some(Landing::Answer(true)));
         let other = crate::units::unit_queries::UnitQueries { unit, class: None };
-        assert_eq!(landing_condition(other.resolve(&world), TRIGGER_UNIT_IN_WEAPON_RANGE, false, sim_world), None);
-        assert_eq!(check(&world, TRIGGER_DYING_ANIMATION_FINISHED), Some(Landing::Answer(false)));
-        assert_eq!(check(&world, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(Landing::Answer(true)));
-        assert_eq!(check(&world, 4242), None);
+        assert_eq!(
+            landing_condition(other.resolve(&world), EEUnitTriggerID::kTriggerUnitInWeaponRange, false, sim_world),
+            None
+        );
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerDyingAnimationFinished), Some(Landing::Answer(false)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerHoldingPatternComputed), Some(Landing::Answer(true)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerInvalid), None);
     }
 
     #[test]
@@ -1273,12 +1263,12 @@ mod tests {
         assert_eq!(water.climb, -1.);
         let check = |event, animal| landing_condition(query.resolve(&world), event, animal, sim_world);
         for animal in [false, true] {
-            assert_eq!(check(TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION, animal), Some(Landing::Answer(false)));
-            assert_eq!(check(TRIGGER_WAYPOINT_IS_LOWER_ELEVATION, animal), Some(Landing::Answer(true)));
-            assert_eq!(check(TRIGGER_WAYPOINT_IN_AIR, animal), Some(Landing::Answer(true)));
-            assert_eq!(check(TRIGGER_WAYPOINT_ON_GROUND, animal), Some(Landing::Answer(false)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointIsHigherElevation, animal), Some(Landing::Answer(false)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointIsLowerElevation, animal), Some(Landing::Answer(true)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointInAir, animal), Some(Landing::Answer(true)));
+            assert_eq!(check(EEUnitTriggerID::kTriggerWaypointOnGround, animal), Some(Landing::Answer(false)));
         }
-        assert_eq!(check(TRIGGER_FLIGHT_TIME_ALARM, true), None);
+        assert_eq!(check(EEUnitTriggerID::kTriggerFlightTimeAlarm, true), None);
     }
 
     #[test]
@@ -1302,13 +1292,13 @@ mod tests {
         let (plane, unit) = world.units_mut().insert(plane, true);
         let query = crate::units::unit_queries::UnitQueries { unit, class: None };
         let check = |world: &crate::World, event| landing_condition(query.resolve(world), event, false, sim_world);
-        assert_eq!(check(&world, TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED), Some(Landing::Answer(false)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::Answer(false)));
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, false, 0);
         world.units_mut().get_mut(plane).unwrap().complex.mGoalState = Some(goal);
-        assert_eq!(check(&world, TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED), Some(Landing::CheckCarrier));
-        assert_eq!(check(&world, TRIGGER_AIRPORT_DESTROYED), Some(Landing::Answer(false)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::CheckCarrier));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirportDestroyed), Some(Landing::Answer(false)));
         world.units_mut().remove(home);
-        assert_eq!(check(&world, TRIGGER_AIRTRAFFIC_CONTROLLER_MOVED), Some(Landing::Answer(false)));
-        assert_eq!(check(&world, TRIGGER_AIRPORT_DESTROYED), Some(Landing::Answer(true)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirtrafficControllerMoved), Some(Landing::Answer(false)));
+        assert_eq!(check(&world, EEUnitTriggerID::kTriggerAirportDestroyed), Some(Landing::Answer(true)));
     }
 }

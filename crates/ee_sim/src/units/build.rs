@@ -6,7 +6,7 @@
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::unit_roles::Role;
@@ -34,17 +34,6 @@ const ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR: i64 = 4031;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 const ACTION_CLOSED: i32 = 15001;
-
-const TRIGGER_BUILDING_DESTROYED: i64 = 2001;
-pub(super) const TRIGGER_BUILDING_REPAIRED: i64 = 4001;
-const TRIGGER_REPAIR_SITE_IN_RANGE: i64 = 4014;
-const TRIGGER_BUILD_SITE_CLEAR: i64 = 4021;
-const TRIGGER_BUILD_SITE_VISIBLE: i64 = 4022;
-const TRIGGER_BUILD_SITE_VALID: i64 = 4023;
-const TRIGGER_BUILDING_NOT_PAID_FOR: i64 = 4030;
-const TRIGGER_GOAL_IS_BUILD: i64 = 4031;
-const TRIGGER_CANNOT_AFFORD_REPAIR: i64 = 4036;
-const TRIGGER_REPAIR_IS_SPECIAL_UNIT: i64 = 4037;
 
 const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
@@ -1399,19 +1388,19 @@ impl SiteCheck {
 }
 
 /// The triggers that ask about the building site. The others are the base goal's.
-pub(super) fn is_site_trigger(event: i64) -> bool {
+pub(super) fn is_site_trigger(event: EEUnitTriggerID) -> bool {
     matches!(
         event,
-        TRIGGER_BUILDING_REPAIRED
-            | TRIGGER_REPAIR_SITE_IN_RANGE
-            | TRIGGER_REPAIR_IS_SPECIAL_UNIT
-            | TRIGGER_BUILD_SITE_CLEAR
-            | TRIGGER_BUILD_SITE_VALID
-            | TRIGGER_BUILDING_DESTROYED
-            | TRIGGER_BUILDING_NOT_PAID_FOR
-            | TRIGGER_GOAL_IS_BUILD
-            | TRIGGER_CANNOT_AFFORD_REPAIR
-            | TRIGGER_BUILD_SITE_VISIBLE
+        EEUnitTriggerID::kTriggerBuildingRepaired
+            | EEUnitTriggerID::kTriggerRepairSiteInRange
+            | EEUnitTriggerID::kTriggerRepairIsSpecialUnit
+            | EEUnitTriggerID::kTriggerBuildSiteClear
+            | EEUnitTriggerID::kTriggerBuildSiteValid
+            | EEUnitTriggerID::kTriggerBuildingDestroyed
+            | EEUnitTriggerID::kTriggerBuildingNotPaidFor
+            | EEUnitTriggerID::kTriggerGoalIsBuild
+            | EEUnitTriggerID::kTriggerCannotAffordRepair
+            | EEUnitTriggerID::kTriggerBuildSiteVisible
     )
 }
 
@@ -1419,21 +1408,21 @@ pub(super) fn is_site_trigger(event: i64) -> bool {
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn BuildHost,
     sim_world: &mut crate::World,
 ) -> bool {
     let condition = match event {
-        TRIGGER_BUILDING_REPAIRED => return finish_building(goal, unit, host, sim_world),
-        TRIGGER_REPAIR_SITE_IN_RANGE => SiteCondition::InRange,
-        TRIGGER_REPAIR_IS_SPECIAL_UNIT => SiteCondition::GateOpen,
-        TRIGGER_BUILD_SITE_CLEAR => SiteCondition::Clear,
-        TRIGGER_BUILD_SITE_VALID => SiteCondition::Valid,
-        TRIGGER_BUILDING_DESTROYED => SiteCondition::Destroyed,
-        TRIGGER_BUILDING_NOT_PAID_FOR => SiteCondition::NotPaid,
-        TRIGGER_GOAL_IS_BUILD => SiteCondition::IsBuild,
-        TRIGGER_CANNOT_AFFORD_REPAIR => SiteCondition::RepairCost,
-        TRIGGER_BUILD_SITE_VISIBLE => SiteCondition::Visible,
+        EEUnitTriggerID::kTriggerBuildingRepaired => return finish_building(goal, unit, host, sim_world),
+        EEUnitTriggerID::kTriggerRepairSiteInRange => SiteCondition::InRange,
+        EEUnitTriggerID::kTriggerRepairIsSpecialUnit => SiteCondition::GateOpen,
+        EEUnitTriggerID::kTriggerBuildSiteClear => SiteCondition::Clear,
+        EEUnitTriggerID::kTriggerBuildSiteValid => SiteCondition::Valid,
+        EEUnitTriggerID::kTriggerBuildingDestroyed => SiteCondition::Destroyed,
+        EEUnitTriggerID::kTriggerBuildingNotPaidFor => SiteCondition::NotPaid,
+        EEUnitTriggerID::kTriggerGoalIsBuild => SiteCondition::IsBuild,
+        EEUnitTriggerID::kTriggerCannotAffordRepair => SiteCondition::RepairCost,
+        EEUnitTriggerID::kTriggerBuildSiteVisible => SiteCondition::Visible,
         _ => return base_condition(event),
     };
     host.check_site(SiteCheck { goal, worker: unit, condition }, sim_world)
@@ -2630,7 +2619,13 @@ pub(crate) mod tests {
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert!(evaluate(goal, worker, TRIGGER_CANNOT_AFFORD_REPAIR, &mut host, &mut session.0.lock().unwrap()));
+        assert!(evaluate(
+            goal,
+            worker,
+            EEUnitTriggerID::kTriggerCannotAffordRepair,
+            &mut host,
+            &mut session.0.lock().unwrap()
+        ));
         assert_eq!(state(&host, goal, &session.0.lock().unwrap()).first_tick_amount, 8);
         assert!(!state(&host, goal, &session.0.lock().unwrap()).worker_counted);
         host.world_owner().update(|world| {
@@ -2924,23 +2919,23 @@ pub(crate) mod tests {
         assert_eq!(w.log, ["location goal 200 [10.5, 20.5, 0.0]"]);
         w.log.clear();
         // triggers
-        assert!(!evaluate(g, W, TRIGGER_BUILDING_DESTROYED, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_GOAL_IS_BUILD, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildingDestroyed, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerGoalIsBuild, &mut w, sim_world));
         w.surrounding = vec![(9, 20)];
-        assert!(evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
         w.surrounding = vec![(9, 21)];
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
         // within 4 * 4 + 2 of the centre (11.5, 21.5): 4 + 1 = 5
-        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_VISIBLE, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteVisible, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteClear, &mut w, sim_world));
         assert_eq!(w.log, ["clear site 100"]);
-        assert!(evaluate(g, W, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerUnitFacingNotRequired, &mut w, sim_world));
         // not finished yet
-        assert!(!evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildingRepaired, &mut w, sim_world));
         w.unit(B).hit_points = 400;
         w.goal_state = Some(g);
         w.log.clear();
-        assert!(evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildingRepaired, &mut w, sim_world));
         assert_eq!(w.log, ["complete 200 100 11", "effect 200 100000", "production 200 0", "fill 100"]);
         destroy(g, &mut w, sim_world);
     }
@@ -2951,17 +2946,17 @@ pub(crate) mod tests {
         let mut w = world();
         let g = goal(&mut w, sim_world);
         w.surrounding.clear();
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
         for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
             w.unit(B).unit_type = kind;
             w.work_reach = true;
-            assert!(evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+            assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
             w.work_reach = false;
-            assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+            assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
         }
         destroy(g, &mut w, sim_world);
-        assert!(evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildingRepaired, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
     }
 
     #[test]
@@ -2973,19 +2968,19 @@ pub(crate) mod tests {
         w.unit(B).category = EEUnitCategory::kUnitCategoryGate;
         w.unit(B).complex = UnitHandle::from_u64(gate);
         w.unit(gate).command = ACTION_CLOSED;
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_IS_SPECIAL_UNIT, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
         w.unit(gate).command = 0;
-        assert!(evaluate(g, W, TRIGGER_REPAIR_IS_SPECIAL_UNIT, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
         w.log.clear();
         for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
             w.unit(B).unit_type = kind;
-            assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w, sim_world));
+            assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteClear, &mut w, sim_world));
         }
         assert!(w.log.is_empty());
-        assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_VALID, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteValid, &mut w, sim_world));
         w.clear = true;
-        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_VALID, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteValid, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteClear, &mut w, sim_world));
         destroy(g, &mut w, sim_world);
     }
 

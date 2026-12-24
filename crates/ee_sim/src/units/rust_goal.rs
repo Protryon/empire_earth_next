@@ -6,7 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::uc_body::UnitEdit;
 use crate::units::{
     goal_obj::{self, GoalFile},
@@ -275,12 +275,9 @@ pub trait GoalHost {
     fn append(&mut self, text: &str);
 }
 
-/// `kTriggerUnitFacingNotRequired`: the base goal's one trigger
-pub const TRIGGER_UNIT_FACING_NOT_REQUIRED: i64 = 9014;
-
 /// `EEUnitGoal::EvaluateCondition`
-pub fn base_condition(event: i64) -> bool {
-    event == TRIGGER_UNIT_FACING_NOT_REQUIRED
+pub fn base_condition(event: EEUnitTriggerID) -> bool {
+    event == EEUnitTriggerID::kTriggerUnitFacingNotRequired
 }
 
 /// Shared scalar results from goal requests.
@@ -2688,7 +2685,7 @@ pub enum GoalArgs {
     /// Two units in the order the action names them: attacker and target, resource and storage.
     Units(Option<UnitHandle>, Option<UnitHandle>),
     /// A trigger asked about the unit that runs the goal.
-    Event(Option<UnitHandle>, i64),
+    Event(Option<UnitHandle>, EEUnitTriggerID),
     /// `old` became `new`; `owner` is the unit whose queue holds the goal.
     Replace { old: Option<UnitHandle>, new: Option<UnitHandle>, owner: Option<UnitHandle> },
     /// A building to build or repair for a player.
@@ -2715,10 +2712,11 @@ impl GoalArgs {
             _ => (self.unit(), None),
         }
     }
-    pub fn event(self) -> i64 {
+    /// The trigger asked about: `kTriggerInvalid`, which nothing answers, for an action that asks none.
+    pub fn event(self) -> EEUnitTriggerID {
         match self {
             Self::Event(_, event) => event,
-            _ => 0,
+            _ => EEUnitTriggerID::kTriggerInvalid,
         }
     }
     /// The old unit, the new one and the goal's owner.

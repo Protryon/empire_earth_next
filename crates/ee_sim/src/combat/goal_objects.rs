@@ -1,7 +1,7 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
-use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily};
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitTriggerID};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalContext, GoalHost as UnitGoalHost, OpHost};
@@ -135,7 +135,7 @@ pub trait GoalHost {
         &mut self,
         kind: CombatGoal,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -145,7 +145,7 @@ pub trait GoalHost {
             condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, goal, class: None }, sim_world)
         }
         #[cfg(test)]
-        panic!("unexpected condition {kind:?} {unit:?} {event} {goal:?}")
+        panic!("unexpected condition {kind:?} {unit:?} {event:?} {goal:?}")
     }
     // These three text-only requests used to fall through the live host
     // unanswered. Keep the zeros in dumps and debug strings. Gameplay uses

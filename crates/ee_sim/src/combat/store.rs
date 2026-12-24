@@ -6,7 +6,7 @@
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 
 /// Fields used by combat queries and goal evaluation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -235,7 +235,7 @@ pub fn fill_condition(
     i: &mut EeCombatConditionIn,
     kind: i32,
     unit: Option<UnitHandle>,
-    event: u32,
+    event: EEUnitTriggerID,
     target: Option<UnitHandle>,
     complex: Option<UnitHandle>,
 ) {

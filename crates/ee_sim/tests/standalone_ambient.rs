@@ -2,7 +2,7 @@
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId},
-    unit_ids::{EEUnitActionID, EEUnitCategory},
+    unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitTriggerID},
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, script, step::rot_countdown, tick_driver::offline::UnitArchive},
     world::{Player, Unit, UnitClass},
     World,
@@ -136,7 +136,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         (kUnitCategoryProjectile, Domains::NONE, Some(Kind::Projectile), kActionAdvance),
     ] {
         let kind = action as u32;
-        let configure = |world: &mut World, condition: i64| {
+        let configure = |world: &mut World, condition: EEUnitTriggerID| {
             let mut commands = Box::<script::Script>::default();
             let mut current = script::Action::new(kind);
             current.push_trigger(script::Trigger {
@@ -158,7 +158,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             }
         };
         let mut source = actor(b"placeholder", kind, if kind == ROT { 32_808 } else { 0 });
-        configure(&mut source, 17);
+        configure(&mut source, EEUnitTriggerID::kTriggerAlwaysTrue);
         let command = script::class_action(&source, source.class(CLASS).unwrap(), kind as i32);
         let key = source.units().id_by_saved(ID).unwrap();
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
@@ -178,7 +178,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
         let archive = UnitArchive::decode(&bytes).unwrap();
         let mut destination = definitions(b"placeholder", kind, false);
-        configure(&mut destination, 17);
+        configure(&mut destination, EEUnitTriggerID::kTriggerAlwaysTrue);
         archive.install(&mut destination).unwrap();
         let rebound = destination.units().get_by_saved(ID).unwrap().complex.mCommand;
         assert_eq!(script::registered_command(&destination, rebound), Some(kind));
@@ -186,7 +186,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         assert_eq!(UnitArchive::capture(&destination).unwrap().encode().unwrap(), bytes);
 
         let mut mismatch = definitions(b"placeholder", kind, false);
-        configure(&mut mismatch, 18);
+        configure(&mut mismatch, EEUnitTriggerID::kTriggerUnitHasGoal);
         assert!(archive.install(&mut mismatch).is_err());
         assert!(mismatch.units().is_empty());
     }

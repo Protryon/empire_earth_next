@@ -3,6 +3,7 @@ use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalFile;
 
 use crate::combat::goal_dispatch::body;
@@ -94,7 +95,7 @@ impl GoalHost for World {
         &mut self,
         kind: CombatGoal,
         unit: Option<crate::ids::UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -714,13 +715,22 @@ fn the_heal_goal_through_the_dispatch() {
         run(
             GoalAction::Evaluate,
             goal,
-            GoalArgs::Event(crate::ids::UnitHandle::from_raw(0x300), 9015),
+            GoalArgs::Event(crate::ids::UnitHandle::from_raw(0x300), EEUnitTriggerID::kTriggerCompletedUnitFacing),
             &mut w,
             &mut p,
             sim_world,
         )
     });
-    assert_eq!(w.condition, Some((CombatGoal::Heal, crate::ids::UnitHandle::from_raw(0x300), 9015, first, goal)));
+    assert_eq!(
+        w.condition,
+        Some((
+            CombatGoal::Heal,
+            crate::ids::UnitHandle::from_raw(0x300),
+            EEUnitTriggerID::kTriggerCompletedUnitFacing,
+            first,
+            goal
+        ))
+    );
     // Suits: EECanHeal on the target, CBGO with the heal kind
     assert_eq!(
         (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
