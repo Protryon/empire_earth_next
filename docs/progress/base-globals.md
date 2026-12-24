@@ -171,7 +171,7 @@ What `OnceLock` and `LazyLock` hold in `ee_game` and `ee_render`:
 |---|---|---|
 | `OWNER`, twice | `lib.rs` | stays: the root, from which everything else is passed down |
 | `ACTIVE`, `NONE`, `LIMITS` | `mods.rs` | stay: the mods of this run of the program, which nothing changes |
-| `PRESENTATION` | `mods/presentation.rs` | stays for now: the mods' handlers of this machine, alive in the menus and through every game |
+| `PRESENTATION` | `mods/presentation.rs` | stays: the handlers of the mods in `ACTIVE`, made once from them and alive in the menus and through every game |
 | `DIR`, `AIS`, `MENU`, `HASH`, `CHOICES` | `cp_engine.rs` | stay: read once from the computer players' files |
 | `STRINGS`, `MOD_EPOCHS`, `MOD_MAP_SIZES`, `THEME`, `HEIGHTS` | `lobby/strings.rs`, `iced_ui/theme.rs`, `startup.rs` | stay: texts, colours and font sizes, the same for the whole run |
 | `DATABASE`, `SETTINGS` | `database.rs`, `global_objects.rs` | not values made once: a table and the settings behind their locks, see above |
@@ -182,8 +182,14 @@ What `OnceLock` and `LazyLock` hold in `ee_game` and `ee_render`:
 
 Gone: the fixture's `MESSAGE_HOOK` (a field of the `WorldCell`, beside the tick's), the minimap's `LIGHT` (computed when the
 terrain is drawn), the mods' `ANY` (asked of the mods at each frame), the graphics thread's `THREAD`
-(`WorldCell::graphics_thread`, beside the graphics system it draws with; `rts/graphics.rs` `GraphicsLink`), and the
-game's `MOUSE` (`WorldCell::mouse`; `rts/mouse.rs` `GameMouse`).
+(`WorldCell::graphics_thread`, beside the graphics system it draws with; `rts/graphics.rs` `GraphicsLink`), the
+game's `MOUSE` (`WorldCell::mouse`; `rts/mouse.rs` `GameMouse`), its `GAME_WINDOW` (`WorldCell::window`; `ee_render`
+`window.rs` `GameWindow`) and the window's `REDRAW` (with the graphics thread's state). The window was behind a mutex, and a
+second one inside held it through each of the platform's calls. It is opened once and never replaced, so the value needs
+no lock: the window's number is set once, and the size stands beside it in one atomic.
+
+Stays: `DATA_PATH` (`startup.rs`), the folders and archives that this run of the program reads. The loaders ask for it on
+their own threads, before there is a game. Its lock is held while one `Arc` is copied.
 
 ## The locks of `ee_render`
 

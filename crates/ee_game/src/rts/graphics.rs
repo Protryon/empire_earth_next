@@ -157,11 +157,12 @@ pub(crate) struct GraphicsState {
     pause: PauseState,
     /// The physics thread's word that it had its turn.
     render_now: Event,
+    redraw: Redraw,
 }
 
 impl Default for GraphicsState {
     fn default() -> Self {
-        Self { pause: PauseState::default(), render_now: Event::new(false) }
+        Self { pause: PauseState::default(), render_now: Event::new(false), redraw: Redraw::new() }
     }
 }
 
@@ -187,6 +188,15 @@ impl GraphicsLink {
     pub(crate) fn signal_render_now(&self) {
         if let Some(thread) = self.0.get() {
             thread.state.render_now.set();
+        }
+    }
+
+    /// Winit's RedrawRequested callback. Never wait here for the frame, world,
+    /// lobby or GPU locks. The graphics thread takes the latest snapshot under
+    /// the usual FrameStarting locks and owns the swap chain through presentation.
+    pub(crate) fn redraw_requested(&self) {
+        if let Some(thread) = self.0.get() {
+            thread.state.redraw.request();
         }
     }
 
@@ -443,7 +453,7 @@ impl Redraw {
     const REQUESTED: u8 = 1;
     const WAITING: u8 = 2;
 
-    const fn new() -> Self {
+    fn new() -> Self {
         Self(AtomicU8::new(Self::STARTUP))
     }
 
@@ -461,20 +471,11 @@ impl Redraw {
     }
 }
 
-static REDRAW: Redraw = Redraw::new();
-
-/// Winit's RedrawRequested callback. Never wait here for the frame, world,
-/// lobby or GPU locks. The graphics thread takes the latest snapshot under
-/// the usual FrameStarting locks and owns the swap chain through presentation.
-pub(crate) fn redraw_requested() {
-    REDRAW.request();
-}
-
-fn next_frame(c: &mut impl GraphicsCpp, f: &GraphicsWorker, redraw: &Redraw) -> Option<Frame> {
+fn next_frame(c: &mut impl GraphicsCpp, f: &GraphicsWorker) -> Option<Frame> {
     // StartLoading can arrive while the joining player still has the connect dialog open.
     // Once we acknowledge Pause, the UI thread can close the display and open it again.
     // The lobby renderer must leave it alone until Resume.
-    if f.state.pause.paused() || f.quitting.is_some() || c.sim_mode() || !redraw.take() {
+    if f.state.pause.paused() || f.quitting.is_some() || c.sim_mode() || !f.state.redraw.take() {
         return None;
     }
     Some(if c.lobby_shown() { Frame::Lobby } else { Frame::Game })
@@ -497,7 +498,7 @@ fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut
     if let Some(request) = request {
         c.handle(worker, request);
     }
-    match next_frame(c, worker, &REDRAW) {
+    match next_frame(c, worker) {
         None => {}
         Some(Frame::Game) => {
             c.mouse_follow(worker);
@@ -570,14 +571,14 @@ pub fn render<C: GraphicsCpp>(
     });
     #[cfg(not(test))]
     if paced_tick.is_some_and(crate::fixture::scene::frame_waits) {
-        REDRAW.request();
+        worker.state.redraw.request();
         return false;
     }
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_world = std::time::Instant::now();
     #[cfg(not(test))]
     if !crate::gamecpp::graphics::try_lock_frame() {
-        REDRAW.request();
+        worker.state.redraw.request();
         return false;
     }
     #[cfg(all(feature = "test_profile", not(test)))]
@@ -968,43 +969,41 @@ mod tests {
     #[test]
     fn a_lobby_frame_waits_for_resume_while_loading_reopens_the_display() {
         let (mut f, mut c) = (worker(), Fake::default());
-        let redraw = Redraw::new();
         c.answer("lobby_shown", &[1, 1, 0]);
         handle(&mut f, Request::Resume);
-        assert_eq!(next_frame(&mut c, &f, &redraw), Some(Frame::Lobby));
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Lobby));
         handle(&mut f, Request::Pause);
-        assert_eq!(next_frame(&mut c, &f, &redraw), None);
+        assert_eq!(next_frame(&mut c, &f), None);
         handle(&mut f, Request::Resume);
-        assert_eq!(next_frame(&mut c, &f, &redraw), Some(Frame::Lobby));
-        assert_eq!(next_frame(&mut c, &f, &redraw), Some(Frame::Game));
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Lobby));
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Game));
     }
 
     #[test]
     fn headless_passes_leave_the_window_redraw_pending() {
         let (mut f, mut c) = (worker(), Fake::default());
         handle(&mut f, Request::Resume);
-        let redraw = Redraw::new();
-        redraw.request();
+        f.state.redraw.request();
         c.answer("sim_mode", &[1, 0]);
-        assert_eq!(next_frame(&mut c, &f, &redraw), None);
-        assert_eq!(next_frame(&mut c, &f, &redraw), Some(Frame::Game));
+        assert_eq!(next_frame(&mut c, &f), None);
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Game));
     }
 
     #[test]
     fn window_redraws_coalesce_and_survive_a_graphics_pause() {
         let (mut f, mut c) = (worker(), Fake::default());
         c.answer("lobby_shown", &[0, 1, 0]);
-        redraw_requested();
-        redraw_requested();
-        assert_eq!(next_frame(&mut c, &f, &REDRAW), None);
+        f.state.redraw.request();
+        f.state.redraw.request();
+        assert_eq!(next_frame(&mut c, &f), None);
         handle(&mut f, Request::Resume);
-        assert_eq!(next_frame(&mut c, &f, &REDRAW), Some(Frame::Game));
-        assert_eq!(next_frame(&mut c, &f, &REDRAW), None);
-        redraw_requested();
-        assert_eq!(next_frame(&mut c, &f, &REDRAW), Some(Frame::Lobby));
-        redraw_requested();
-        assert_eq!(next_frame(&mut c, &f, &REDRAW), Some(Frame::Game));
-        assert_eq!(next_frame(&mut c, &f, &REDRAW), None);
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Game));
+        assert_eq!(next_frame(&mut c, &f), None);
+        f.state.redraw.request();
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Lobby));
+        f.state.redraw.request();
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Game));
+        assert_eq!(next_frame(&mut c, &f), None);
     }
 
     #[test]

@@ -88,8 +88,8 @@ pub(crate) fn pass(
         (Units, FrameStarting) => {
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world))
         }
-        (Units, RenderScene) => ro_units::render_units_draw(g, &fill.lists, frame, false),
-        (Units, FrameDone) => ro_units::render_units_frame_done(g, &fill.lists, frame),
+        (Units, RenderScene) => ro_units::render_units_draw(g, &fill.lists, frame, &owner.window, false),
+        (Units, FrameDone) => ro_units::render_units_frame_done(g, &fill.lists, frame, &owner.window),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock.

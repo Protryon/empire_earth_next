@@ -95,7 +95,7 @@ struct App {
     start: Option<Box<dyn FnOnce() -> i32 + Send>>,
     worker: Option<std::thread::JoinHandle<()>>,
     code: i32,
-    redraw: fn(),
+    redraw: Box<dyn Fn()>,
     next_frame: Instant,
 }
 
@@ -195,7 +195,7 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 /// Enter once for a desktop game. Headless simulations bypass the event loop.
-pub fn run(start: impl FnOnce() -> i32 + Send + 'static, redraw: fn()) -> i32 {
+pub fn run(start: impl FnOnce() -> i32 + Send + 'static, redraw: impl Fn() + 'static) -> i32 {
     let el = match EventLoop::<UserEvent>::with_user_event().build() {
         Ok(el) => el,
         Err(e) => {
@@ -209,7 +209,7 @@ pub fn run(start: impl FnOnce() -> i32 + Send + 'static, redraw: fn()) -> i32 {
         start: Some(Box::new(start)),
         worker: None,
         code: 1,
-        redraw,
+        redraw: Box::new(redraw),
         next_frame: Instant::now(),
     };
     let result = el.run_app(&mut app);
