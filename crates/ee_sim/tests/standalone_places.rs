@@ -5,7 +5,7 @@ use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
 use ee_sim::netmsg::bodies::Record;
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
-use ee_sim::unit_ids::EEUnitCategory as Category;
+use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::cls_answers::num_goal_queues;
 use ee_sim::units::goals::grow_unit_goal_queues;
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -41,10 +41,10 @@ fn world() -> Rc<WorldStore> {
     let point = (ee_data::known::unit::PATHPOINT as u16, Category::kUnitCategoryAmbient);
     for (class, category) in CLASSES.into_iter().chain([point]) {
         let mut row = UnitClass::new();
-        row.fields.mCategory = category as u32;
+        row.fields.mCategory = category;
         row.fields.mUnitType = class.into();
         row.fields.mTerrainTypes[0] = true;
-        row.fields.mDomains = 2;
+        row.fields.mDomains = Domains::LAND;
         row.fields.mIsComplex = 1;
         world.unit_classes_mut().insert(ClassId::new(class), row);
     }
