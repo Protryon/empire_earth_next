@@ -1,7 +1,8 @@
 //! Typed identifiers for simulation objects (Phase 3 object model).
 //!
 //! Every simulation family has its own strongly typed id newtype:
-//! - [`ClassId`]: fixed unit-class table index (`u16`), no generation.
+//! - [`ClassId`]: a unit type, the fixed unit-class table index (`u16`), no generation.
+//! - [`TechnologyId`]: a technology by its `id` in the data.
 //! - [`PlayerId`]: fixed player slot (`0..17`), no generation.
 //! - [`TilePos`]: map tile coordinates (`x: u16, y: u16`).
 //! - [`UnitId`], [`GoalId`], [`GroupId`], [`AreaId`], [`EffectId`]: generational `{ index: u32, gen: u32 }` arena keys
@@ -11,6 +12,7 @@
 //! Ids are `Copy`, `Clone`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, `Hash`, `Debug`, and never convert to or from raw
 //! pointers.
 
+pub use ee_data::ids::{ClassId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;
@@ -24,27 +26,6 @@ pub trait ArenaKey: Copy + Clone + Eq + PartialEq + Ord + PartialOrd + Hash + fm
     fn index(self) -> u32;
     /// Generation counter for stale-key detection.
     fn gen(self) -> u32;
-}
-
-/// Unit class table index (`gUnitClassTable`), fixed after load.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct ClassId(u16);
-
-impl ClassId {
-    /// Creates a `ClassId` from a table index.
-    pub const fn new(index: u16) -> Self {
-        Self(index)
-    }
-
-    /// Returns the index as `usize` for slice indexing.
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    /// Returns the raw `u16` index.
-    pub const fn raw(self) -> u16 {
-        self.0
-    }
 }
 
 /// Unit behavior table index (`EEUnitBehavior::sTable` / `dbunitbehavior.dat`), fixed after load.
@@ -636,14 +617,6 @@ mod tests {
                 assert_eq!(UnitHandle::opt_u64(x), a);
             }
         }
-    }
-
-    #[test]
-    fn class_id_round_trips() {
-        let c = ClassId::new(42);
-        assert_eq!(c.raw(), 42);
-        assert_eq!(c.index(), 42);
-        assert!(ClassId::new(1) < ClassId::new(2));
     }
 
     #[test]
