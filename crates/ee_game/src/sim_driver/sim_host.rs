@@ -106,7 +106,7 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
     }
     let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
     let world = &mut crate::sim_world::ReleasedWorld::new(owner);
-    tick_over && crate::preload::wait_for_queue(&owner.preload, world) == 0 && interface_idle()
+    tick_over && crate::preload::wait_for_queue(&owner.preload, world) && interface_idle()
 }
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
