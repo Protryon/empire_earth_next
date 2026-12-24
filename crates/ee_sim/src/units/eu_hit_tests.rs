@@ -68,7 +68,7 @@ impl Combatant for Mock {
 
 impl Mock {
     fn remember_enemy(&mut self, attacker: Option<UnitHandle>) -> Option<UnitHandle> {
-        if attacker != UnitHandle::from_raw(8) {
+        if attacker != Some(UnitHandle::fixture(8)) {
             return None;
         }
         self.events.push(Attacker(OWNER));

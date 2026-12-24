@@ -596,7 +596,8 @@ fn filtering_keeps_the_order_of_both_lists() {
     m.u(b).cx.calamity_flags = 0x10;
     m.u(d).container = t;
     let cls = m.cls(t);
-    let (mut units, mut rejected) = ([a, b, c, d].map(UnitHandle::from_u64).to_vec(), vec![UnitHandle::from_raw(99)]);
+    let (mut units, mut rejected) =
+        ([a, b, c, d].map(UnitHandle::from_u64).to_vec(), vec![Some(UnitHandle::fixture(99))]);
     filter_loadable(&mut m, cls, &mut units, crate::ids::UnitHandle::from_u64(t), &mut rejected, sim_world);
     assert_eq!(units, [a, c].map(UnitHandle::from_u64));
     assert_eq!(rejected, [99, b, d].map(UnitHandle::from_u64));

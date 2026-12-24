@@ -689,7 +689,7 @@ mod tests {
             w.goals_mut().set_kind_state(
                 id,
                 crate::world::GoalKind::Heal(EeCombatHealGoal {
-                    target: UnitHandle::from_raw(17),
+                    target: Some(UnitHandle::fixture(17)),
                     elapsed: 8,
                     ..Default::default()
                 }),
@@ -701,7 +701,7 @@ mod tests {
         assert_eq!([p.x, p.y, p.z].map(f32::to_bits), [-0.0, nan, 2.25].map(f32::to_bits));
         assert_eq!(owner.inspect(|w| goal_location_yaw_any_in(w, id)), 0.0);
         let state = owner.update(|sim_world| heal_of_for(owner, Some(id), sim_world));
-        assert_eq!((state.target, state.elapsed), (UnitHandle::from_raw(17), 8));
+        assert_eq!((state.target, state.elapsed), (Some(UnitHandle::fixture(17)), 8));
     }
 
     #[test]

@@ -291,7 +291,7 @@ pub(crate) mod session {
 
     /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
-        crate::gamecpp::wstr::assign(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_PLAYER_NAME, name.as_bytes());
+        gobj::set_settings_text(|texts| &mut texts.player_name, name.as_bytes());
     }
 
     /// The default network adapter for the session's sockets.
@@ -338,7 +338,7 @@ pub(crate) mod session {
             Some(name) => crate::gamecpp::wstr::assign(map_type, name.as_bytes()),
             None => {
                 let name = crate::ui_runtime::ui_objects::map_generators().text(o.map_type, false);
-                crate::gamecpp::preferences::set_text(map_type, true, name.as_bytes());
+                crate::gamecpp::wstr::assign(map_type, name.as_bytes());
             }
         }
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |options| {

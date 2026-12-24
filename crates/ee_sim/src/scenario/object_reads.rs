@@ -135,7 +135,7 @@ mod tests {
         let unit = f.soldier_addr;
         super::super::world_views::write_world(|world| {
             assert!(!selected_by(world, player, Some(unit)));
-            assert!(selected_by(world, player, UnitHandle::from_u64(0x55)));
+            assert!(selected_by(world, player, Some(UnitHandle::fixture(0x55))));
             let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
             world.player_by_handle_mut(player).unwrap().objects.active_group = Some(id);
             assert!(selected_by(world, player, Some(unit)));

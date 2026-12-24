@@ -1,0 +1,25 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -394,7 +394,12 @@
+         local u = R.unit(id)
+         local building = u and u.action == "build" and u.target == trip.site
+         if u and not u.inside and (building or u.action == "move") and view.time - trip.time <= 180000 then
+-            if not building then walking[trip.site] = id end
++            local site = R.unit(trip.site)
++            if site and trip.distance then
++                local distance = R.d2(u.x, u.y, site.x, site.y)
++                if not building and distance < trip.distance then walking[trip.site] = id end
++                trip.distance = distance
++            end
+         else
+             jobs[id] = nil
+         end
+@@ -437,7 +442,7 @@
+             else
+                 table.remove(workers, bk)
+                 if ai.repair({best.id}, b.id) == "ok" and far then
+-                    jobs[best.id] = {time = view.time, site = b.id}
++                    jobs[best.id] = {time = view.time, site = b.id, distance = bd}
+                 end
+             end
+         end

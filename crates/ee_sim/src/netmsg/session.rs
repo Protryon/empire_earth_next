@@ -16,9 +16,6 @@ pub enum Lock {
     CommunicationsTick,
     WriteWorld,
     Ping,
-    SlotSearch,
-    Removal,
-    FastSelection,
 }
 
 /// The fields and the name must travel together when copying lobby slots.
@@ -269,6 +266,8 @@ pub trait SessHost {
     fn clear_slots(&mut self);
     fn insert_slot(&mut self, seat: LobbySeat, slot: NetSlot);
     fn erase_slot(&mut self, seat: LobbySeat);
+    /// Empty the seat of the client `slot`, in one step. The seat it had; None when the client has none (any more).
+    fn take_seat(&mut self, slot: NetSlot) -> Option<LobbySeat>;
     fn remove_in_progress(&mut self, slot: NetSlot, booted: bool, exiting: bool);
     fn start_game(&mut self);
     fn pause_game(&mut self);
@@ -420,7 +419,6 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: NetSlo
     let mut ok = true;
     let send_tick = s.h.acquire(Lock::CommunicationsTick);
     let pause_ping = s.h.acquire(Lock::Ping);
-    let slot_search = s.h.acquire(Lock::SlotSearch);
     if !s.h.version_match() {
         s.turn_away(slot, CONNECTION_VERSION_MISMATCH);
         ok = false;
@@ -598,13 +596,14 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: NetSlo
             s.h.store_slot(line, &s.player);
         }
     }
-    drop(slot_search);
     drop(pause_ping);
     drop(send_tick);
 }
 
 /// `EEServer::BootPlayer`: in a running game drops the player; the host leaving tells every client the host is gone;
 /// in the lobby reopens the slot, tells the client why and stands in for its load response.
+///
+/// Several threads can remove the same player at once: the one that takes the seat does all of it, the others nothing.
 pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: NetSlot, booted: bool, exiting: bool) {
     let in_game = s.game_state() != 2 && (s.game_state() != 0 || s.migrating()) && s.game_state() != 1;
     if in_game {
@@ -617,69 +616,55 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: NetSlot, booted: boo
         }
         let error = if exiting { CONNECTION_GAME_EXITING } else { CONNECTION_REMOVED_BY_HOST };
         s.h.local_response(error, NetSlot::HOST, None);
-    } else {
-        let removal = s.h.acquire(Lock::Removal);
-        for seat in LobbySeat::all() {
-            if s.send_to(seat) != Some(slot) {
-                continue;
+    } else if let Some(seat) = s.h.take_seat(slot) {
+        if s.game_state() == 0 {
+            s.player = s.h.load_slot(seat);
+            s.player.fields.is_ready = false;
+            s.player.fields.is_local = false;
+            s.player.fields.set_kind(PlayerKind::Open);
+            // (a launched match keeps the seat for a client that comes back: `connection_request`)
+            if s.h.load_type() == 0 && !(s.multiplayer() && booted) {
+                s.player.fields.loaded_type = PlayerKind::Open as i32;
+                s.player.name.clear();
+                s.player.fields.ping = 0.;
+                let color = s.h.default_color(seat);
+                s.player.fields.color = color as u32;
+                s.player.fields.team = 0;
+                s.player.fields.b36 = false;
+                let citizens = s.h.citizens_default();
+                s.player.fields.starting_citizens = citizens;
+                s.player.fields.engine = 0;
+                // port: kEECPChoiceClassic
+                s.player.fields.computer_difficulty = None;
             }
-            if s.game_state() == 0 {
-                s.player = s.h.load_slot(seat);
-                s.player.fields.is_ready = false;
-                s.player.fields.is_local = false;
-                s.player.fields.set_kind(PlayerKind::Open);
-                // (a launched match keeps the seat for a client that comes back: `connection_request`)
-                if s.h.load_type() == 0 && !(s.multiplayer() && booted) {
-                    s.player.fields.loaded_type = PlayerKind::Open as i32;
-                    s.player.name.clear();
-                    s.player.fields.ping = 0.;
-                    let color = s.h.default_color(seat);
-                    s.player.fields.color = color as u32;
-                    s.player.fields.team = 0;
-                    s.player.fields.b36 = false;
-                    let citizens = s.h.citizens_default();
-                    s.player.fields.starting_citizens = citizens;
-                    s.player.fields.engine = 0;
-                    // port: kEECPChoiceClassic
-                    s.player.fields.computer_difficulty = None;
-                }
-                s.h.send_player(&s.player, None, true);
-                if let Some(line) = seat_of(&s.player) {
-                    s.h.lobby_player(line);
-                    s.h.store_slot(line, &s.player);
-                }
+            s.h.send_player(&s.player, None, true);
+            if let Some(line) = seat_of(&s.player) {
+                s.h.lobby_player(line);
+                s.h.store_slot(line, &s.player);
             }
-            if exiting {
-                s.h.respond(ConnectionReply {
-                    slot,
-                    error: CONNECTION_GAME_EXITING as i32,
-                    seat: None,
-                    unregister: false,
-                });
-            } else if booted {
-                s.h.respond(ConnectionReply {
-                    slot,
-                    error: CONNECTION_REMOVED_BY_HOST as i32,
-                    seat: None,
-                    unregister: false,
-                });
-            }
-            if s.game_state() == 1 || s.game_state() == 2 {
-                let m = match s.h.server(|t| t.load_state) {
-                    2 => Some(s.h.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot.raw().into(), 0xff])),
-                    1 => Some(s.h.new_record(MSG_START_LOADING_RESPONSE, &[slot.raw().into(), 0xff, 0])),
-                    _ => None,
-                };
-                if let Some(m) = m {
-                    s.h.local_input(m, Some(NetSlot::HOST));
-                    s.h.server(|t| t.num_dropped_loaders = t.num_dropped_loaders.wrapping_add(1));
-                }
-            }
-            s.h.unregister(slot);
-            s.h.erase_slot(seat);
-            break;
         }
-        drop(removal);
+        if exiting {
+            s.h.respond(ConnectionReply { slot, error: CONNECTION_GAME_EXITING as i32, seat: None, unregister: false });
+        } else if booted {
+            s.h.respond(ConnectionReply {
+                slot,
+                error: CONNECTION_REMOVED_BY_HOST as i32,
+                seat: None,
+                unregister: false,
+            });
+        }
+        if s.game_state() == 1 || s.game_state() == 2 {
+            let m = match s.h.server(|t| t.load_state) {
+                2 => Some(s.h.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot.raw().into(), 0xff])),
+                1 => Some(s.h.new_record(MSG_START_LOADING_RESPONSE, &[slot.raw().into(), 0xff, 0])),
+                _ => None,
+            };
+            if let Some(m) = m {
+                s.h.local_input(m, Some(NetSlot::HOST));
+                s.h.server(|t| t.num_dropped_loaders = t.num_dropped_loaders.wrapping_add(1));
+            }
+        }
+        s.h.unregister(slot);
     }
 }
 
@@ -793,7 +778,6 @@ pub fn take_waiting_seat(player: &mut crate::world::Player, slot: NetSlot) -> bo
 pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     match s.h.message_type(m) {
         NE_CONNECTION_CHECK_RESPONSE => {
-            let slot_search = s.h.acquire(Lock::SlotSearch);
             let origin = s.h.origin(m);
             if let Some(seat) = LobbySeat::all().find(|&seat| origin.is_some() && s.send_to(seat) == origin) {
                 let start = s.h.value(m, 0) as u32;
@@ -801,7 +785,6 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 let quality = ping_quality(ping);
                 s.h.ping_stat(seat, quality);
             }
-            drop(slot_search);
         }
         NE_COMMUNICATIONS_TICK => communications_tick(s, m, sim_world),
         NE_CONNECTION_REQUEST => {
@@ -987,8 +970,8 @@ pub fn local_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &mut H::Msg, sim
     prepare_input(s, m, |edit| edit(sim_world));
 }
 
-/// Only fast selections need immediate access to the simulation. They enter the World before they take the selection
-/// lock, because a tick holds the World while it takes that lock for each order it executes.
+/// Only fast selections need immediate access to the simulation. The selection's number changes only inside the World. Any
+/// other order takes the number as it is and must not wait for the World: a tick can hold it for long.
 pub fn prepare_input<H: SessHost + ?Sized>(
     s: &mut Session<H>,
     m: &mut H::Msg,
@@ -998,20 +981,16 @@ pub fn prepare_input<H: SessHost + ?Sized>(
     if SELECTION_TYPES.contains(&message_type) {
         if !s.migrating() {
             run_edit(&mut |sim_world| {
-                let selection_lock = s.h.acquire(Lock::FastSelection);
                 let id = s.fast_id(true);
                 s.h.set_fast_id(m, id);
                 s.executing(true);
                 s.h.execute_selection(m, sim_world);
                 s.executing(false);
-                drop(selection_lock);
             });
         }
     } else if s.h.is_game(m) {
-        let selection_lock = s.h.acquire(Lock::FastSelection);
         let id = s.fast_id(false);
         s.h.set_fast_id(m, id);
-        drop(selection_lock);
     }
 }
 
@@ -1450,25 +1429,11 @@ mod tests {
         Leave(i64, Leave, u64),
     }
     type LockLog = std::rc::Rc<std::cell::RefCell<Vec<(Lock, bool)>>>;
-    struct RecordedGuard(LockLog, Lock, Option<std::sync::Arc<Section>>);
+    struct RecordedGuard(LockLog, Lock);
 
     impl Drop for RecordedGuard {
         fn drop(&mut self) {
             self.0.borrow_mut().push((self.1, false));
-            if let Some(section) = &self.2 {
-                *section.0.lock().unwrap() = false;
-                section.1.notify_all();
-            }
-        }
-    }
-
-    /// A lock whose guard has no lifetime.
-    #[derive(Default)]
-    struct Section(std::sync::Mutex<bool>, std::sync::Condvar);
-
-    impl Section {
-        fn enter(&self) {
-            *self.1.wait_while(self.0.lock().unwrap(), |held| *held).unwrap() = true;
         }
     }
 
@@ -1481,8 +1446,6 @@ mod tests {
         unregistered: Option<NetSlot>,
         /// The server's real tick lock, for a test with a second thread.
         tick_lock: Option<std::sync::Arc<std::sync::Mutex<()>>>,
-        /// A real selection lock, for the same.
-        selection_lock: Option<std::sync::Arc<Section>>,
         saved_player: Option<(LobbySeat, LobbyPlayer)>,
         slots: [Option<NetSlot>; 16],
         open_slot: Option<LobbySeat>,
@@ -1493,6 +1456,8 @@ mod tests {
         destination: Option<NetSlot>,
         origin: Option<NetSlot>,
         message_type: u8,
+        /// The message is an order of the game, not one of the engine's.
+        is_game: bool,
         values: [usize; 5],
         version_match: bool,
         multiplayer: bool,
@@ -1523,12 +1488,8 @@ mod tests {
             if let Some(tick) = self.tick_lock.as_ref().filter(|_| lock == Lock::CommunicationsTick) {
                 drop(tick.lock().unwrap());
             }
-            let section = self.selection_lock.clone().filter(|_| lock == Lock::FastSelection);
-            if let Some(section) = &section {
-                section.enter();
-            }
             self.locks.borrow_mut().push((lock, true));
-            RecordedGuard(self.locks.clone(), lock, section)
+            RecordedGuard(self.locks.clone(), lock)
         }
         fn multiplayer_game(&self) -> bool {
             self.multiplayer
@@ -1689,7 +1650,7 @@ mod tests {
             self.events.push(Event::FastId(*m, id));
         }
         fn is_game(&mut self, _: &u64) -> bool {
-            false
+            self.is_game
         }
         fn local_input(&mut self, _: u64, _: Option<NetSlot>) {}
         fn take_request(&mut self, _: &u64) {}
@@ -1747,6 +1708,11 @@ mod tests {
         fn erase_slot(&mut self, seat: LobbySeat) {
             self.slots[seat.index()] = None;
         }
+        fn take_seat(&mut self, slot: NetSlot) -> Option<LobbySeat> {
+            let index = self.slots.iter().position(|&held| held == Some(slot))?;
+            self.slots[index] = None;
+            LobbySeat::from_index(index)
+        }
         fn remove_in_progress(&mut self, _: NetSlot, _: bool, _: bool) {}
         fn start_game(&mut self) {}
         fn pause_game(&mut self) {}
@@ -1795,7 +1761,6 @@ mod tests {
             registered: None,
             unregistered: None,
             tick_lock: None,
-            selection_lock: None,
             saved_player: None,
             slots: [None; 16],
             open_slot: None,
@@ -1806,6 +1771,7 @@ mod tests {
             origin: Some(net(0)),
             destination: Some(net(0)),
             message_type: 0,
+            is_game: false,
             values: [0; 5],
             version_match: false,
             multiplayer: false,
@@ -1893,8 +1859,6 @@ mod tests {
             vec![
                 (Lock::CommunicationsTick, true),
                 (Lock::Ping, true),
-                (Lock::SlotSearch, true),
-                (Lock::SlotSearch, false),
                 (Lock::Ping, false),
                 (Lock::CommunicationsTick, false),
             ]
@@ -2240,44 +2204,23 @@ mod tests {
         assert_eq!(h.events, [Event::FastId(5, 0), Event::Selection(5)]);
     }
 
-    /// The physics thread holds the World for a whole tick and takes the selection lock for each order in it. The UI
-    /// thread sends a selection with the World free, so it must not wait for the World with that lock in hand.
+    /// The physics thread holds the World for a whole tick. The UI thread's orders are stamped meanwhile: they never ask
+    /// for the World. Only a selection does.
     #[test]
-    fn a_unit_is_selected_while_a_tick_executes_an_order() {
-        use std::sync::{mpsc, Arc, Mutex};
-        let (selection, world) = (Arc::new(Section::default()), Arc::new(Mutex::new(())));
-        let (done, finished) = mpsc::channel();
-        let (held, world_held) = mpsc::channel();
-        let (waiting, selecting) = mpsc::channel();
-        let tick = (selection.clone(), world.clone(), done.clone());
-        std::thread::spawn(move || {
-            let (selection, world, done) = tick;
-            let _world = world.lock().unwrap();
-            held.send(()).unwrap();
-            selecting.recv().unwrap();
+    fn an_order_is_stamped_while_a_tick_has_the_world() {
+        for server in [false, true] {
             let mut h = script();
-            h.selection_lock = Some(selection);
-            drop(h.acquire(Lock::FastSelection));
-            done.send("order").unwrap();
-        });
-        std::thread::spawn(move || {
-            world_held.recv().unwrap();
-            let mut h = script();
-            h.selection_lock = Some(selection);
-            h.message_type = 0x4e;
-            prepare_input(&mut Session::new(&mut h, true), &mut 5, |edit| {
-                waiting.send(()).unwrap();
-                let _world = world.lock().unwrap();
-                edit(&mut crate::World::new());
-            });
-            assert_eq!(h.events, [Event::FastId(5, 1), Event::Selection(5)]);
-            done.send("selection").unwrap();
-        });
-        for _ in 0..2 {
-            finished
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .expect("the selection and the tick wait for each other");
+            (h.message_type, h.is_game) = (super::super::bodies::t::PATH_TO, true);
+            (h.client.fast_selection_id, h.server.fast_selection_id) = (4, 7);
+            prepare_input(&mut Session::new(&mut h, server), &mut 5, |_| panic!("an order asked for the World"));
+            assert_eq!(h.events, [Event::FastId(5, if server { 7 } else { 4 })]);
+            assert_eq!((h.client.fast_selection_id, h.server.fast_selection_id), (4, 7));
         }
+        let mut h = script();
+        h.message_type = 0x4e;
+        let mut asked = false;
+        prepare_input(&mut Session::new(&mut h, true), &mut 5, |_| asked = true);
+        assert!(asked && h.events.is_empty(), "a selection changes nothing before it has the World");
     }
 
     #[test]

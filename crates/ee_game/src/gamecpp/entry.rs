@@ -317,9 +317,9 @@ fn host_or_join(
     start_client(tries, world_cell);
     let player_c = cstr(player);
     let other_c = cstr(other);
-    gobj::set_network_name(gobj::NetworkName::Player, player_c.to_bytes());
+    gobj::set_settings_text(|texts| &mut texts.player_name, player_c.to_bytes());
     if join == Join::Host {
-        gobj::set_network_name(gobj::NetworkName::Host, other_c.to_bytes());
+        gobj::set_settings_text(|texts| &mut texts.host_game_name, other_c.to_bytes());
     }
     push_main_menu(sim_world);
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
@@ -515,7 +515,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             let _ = enter_data_root();
             let (volume, directory) = ee_base::fs::spec::current_startup_paths();
             ee_base::ustring::set_startup_paths(volume, directory);
-            super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)
             });

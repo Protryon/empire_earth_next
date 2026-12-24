@@ -1,0 +1,17 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -19,6 +19,14 @@
+ local FLEE_RANGE, DANGER_RANGE, HOME_RANGE, MAX_RAIDERS, DEFENDERS = 8, 10, 12, 2, 4
+ local LARGE_GROUP, LOCAL_FLEE_RANGE, MAX_RANGE_CHECKS = 20, 4, 12000
+ local NAVAL_RANGE = 12   -- kNavalFleeRange
++
++-- The list is pruned on the next militia call. Other managers may
++-- have to decide whether a worker is still retreating before then.
++function M.withdrawing(memory, id, time)
++    local mi = memory.militia
++    local fled = mi and mi.retreat and mi.retreat[id]
++    return fled ~= nil and time - fled < RECALL_MS
++end
+
+ local function near(u, x, y, r)
+     return R.d2(u.x, u.y, x, y) <= r * r

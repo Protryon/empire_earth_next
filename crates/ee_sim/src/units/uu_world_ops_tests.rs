@@ -280,18 +280,18 @@ fn notes_come_before_their_statements() {
     let mut m = Mock::default();
     m.world.insert((UnitId, 5), 50);
     m.world.insert((UnitId, 6), 60);
-    let words = build_target_note(&mut m, UnitHandle::from_raw(5), UnitHandle::from_raw(6));
+    let words = build_target_note(&mut m, Some(UnitHandle::fixture(5)), Some(UnitHandle::fixture(6)));
     m.note_event(words, sim_world);
-    m.add_build_target(UnitHandle::from_raw(5), UnitHandle::from_raw(6), sim_world);
+    m.add_build_target(Some(UnitHandle::fixture(5)), Some(UnitHandle::fixture(6)), sim_world);
     assert_eq!(m.reads, 0);
     assert_eq!(m.notes, vec![(50, 60, 1)]);
     assert_eq!(m.which(), vec![UnitId, UnitId, AddBuildTarget]);
     let mut m = Mock::default();
-    restart_idle(&mut m, UnitHandle::from_raw(5), sim_world);
+    restart_idle(&mut m, Some(UnitHandle::fixture(5)), sim_world);
     assert_eq!(m.which(), vec![UnitId, ClearGoals, StartIdle, ActionChanged]);
     let mut m = Mock::default();
     let movement = crate::units::uu_world::SiteMove {
-        complex: UnitHandle::from_raw(5),
+        complex: Some(UnitHandle::fixture(5)),
         player: PlayerHandle::from_raw(1),
         class: Some(UnitClassHandle::fixture(2)),
         at: [3, 4],
@@ -308,19 +308,19 @@ fn notes_come_before_their_statements() {
 fn clear_ambient_only_a_deletable_ambient() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    assert_eq!(ambient_resource(&mut m, UnitHandle::from_raw(5)), None);
+    assert_eq!(ambient_resource(&mut m, Some(UnitHandle::fixture(5))), None);
     assert_eq!(m.which(), vec![IsAmbient]);
     let mut m = Mock::default();
     m.world_any.insert(IsAmbient, 1);
     m.world_any.insert(Deletable, 1);
     m.world_any.insert(ResourceAmount, 3);
-    assert_eq!(ambient_resource(&mut m, UnitHandle::from_raw(5)), Some(true));
-    kill_ambient(&mut m, UnitHandle::from_raw(5), sim_world);
+    assert_eq!(ambient_resource(&mut m, Some(UnitHandle::fixture(5))), Some(true));
+    kill_ambient(&mut m, Some(UnitHandle::fixture(5)), sim_world);
     assert_eq!(m.which(), vec![IsAmbient, ClassType, Deletable, ResourceAmount, Kill, PlayerKill]);
     let mut m = Mock::default();
     m.world_any.insert(IsAmbient, 1);
     m.world_any.insert(ClassType, 0xdf);
-    assert_eq!(ambient_resource(&mut m, UnitHandle::from_raw(5)), None);
+    assert_eq!(ambient_resource(&mut m, Some(UnitHandle::fixture(5))), None);
     assert_eq!(m.which(), vec![IsAmbient, ClassType]);
 }
 
@@ -385,7 +385,7 @@ fn wall_piece_foundation_and_built() {
         &mut WallPlacement::Complete(&mut |unit, _| completed.push(unit)),
         sim_world,
     );
-    assert_eq!(completed, [UnitHandle::from_raw(71)]);
+    assert_eq!(completed, [Some(UnitHandle::fixture(71))]);
     assert!(m.log.contains(&('w', SetHitPoints, 0, 300)));
     let w = m.which();
     assert!(w.contains(&SpaceEnergyWall) && !w.contains(&SetPaid));
@@ -398,7 +398,7 @@ fn wall_rise_of_a_gate_and_of_a_site() {
     m.world_any.insert(Category, 0x19);
     m.world_any.insert(ComplexBuilt, 1);
     m.floats.insert(ComplexStatsScale, 2.0);
-    assert_eq!(wall_rise(&mut m, UnitHandle::from_raw(5), sim_world), 2.4);
+    assert_eq!(wall_rise(&mut m, Some(UnitHandle::fixture(5)), sim_world), 2.4);
     assert_eq!(m.reads, 1);
     assert!(!m.log.iter().any(|l| l.1 == BoxTop));
     let mut m = Mock::default();
@@ -406,7 +406,7 @@ fn wall_rise_of_a_gate_and_of_a_site() {
     m.floats.insert(ComplexHitPoints, 1.0);
     m.floats.insert(ComplexMaxHitPoints, 4.0);
     // the box top (0, 0, -7) through the location (+10): z 3
-    assert_eq!(wall_rise(&mut m, UnitHandle::from_raw(5), sim_world), 1.5);
+    assert_eq!(wall_rise(&mut m, Some(UnitHandle::fixture(5)), sim_world), 1.5);
     assert_eq!(m.reads, 1);
     assert_eq!(m.log.iter().filter(|l| l.0 == 's').map(|l| l.1).collect::<Vec<_>>(), vec![BoxTop, Apply]);
 }
@@ -416,24 +416,27 @@ fn drop_point_of_the_dead_and_the_living() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
     m.spots.insert(HitPoints, 3);
-    assert_eq!(m.read(|r| drop_point(r, UnitHandle::from_raw(5)), sim_world), [7.0, 8.0, 9.0]);
+    assert_eq!(m.read(|r| drop_point(r, Some(UnitHandle::fixture(5))), sim_world), [7.0, 8.0, 9.0]);
     assert_eq!(m.reads, 1);
     assert_eq!(m.which(), [HitPoints, Position]);
     let mut m = Mock::default();
     m.spots.insert(HasComplex, 1);
-    assert_eq!(m.read(|r| drop_point(r, UnitHandle::from_raw(5)), sim_world), [7.0, 8.0, 9.0]);
+    assert_eq!(m.read(|r| drop_point(r, Some(UnitHandle::fixture(5))), sim_world), [7.0, 8.0, 9.0]);
     assert_eq!(m.reads, 1);
     assert_eq!(m.which(), [HitPoints, HasComplex, TopPoint, Position]);
     let mut m = Mock::default();
     m.spots.insert(HasComplex, 1);
     m.spots.insert(TopPoint, 1);
-    assert_eq!(m.read(|r| drop_point(r, UnitHandle::from_raw(5)), sim_world), [12.0, 14.0, 13.0]);
+    assert_eq!(m.read(|r| drop_point(r, Some(UnitHandle::fixture(5))), sim_world), [12.0, 14.0, 13.0]);
 }
 
 #[test]
 fn gate_ends_share_one_read() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    assert_eq!(m.read(|r| r.gate_positions(UnitHandle::from_raw(5)), sim_world), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
+    assert_eq!(
+        m.read(|r| r.gate_positions(Some(UnitHandle::fixture(5))), sim_world),
+        [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]
+    );
     assert_eq!(m.reads, 1);
 }

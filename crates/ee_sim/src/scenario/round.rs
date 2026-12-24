@@ -1488,7 +1488,7 @@ mod tests {
         m.messages.items[1].fields.scroll_speed = 4;
         let step = dialog.next(&m, true, |id| UnitHandle::from_u64(id.into()));
         let Move { unit, speed: 4, facing: true } = step else { panic!("the camera moves") };
-        assert_eq!(unit, UnitHandle::from_u64(13));
+        assert_eq!(unit, Some(UnitHandle::fixture(13)));
         assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Finish(1)));
         finish_dialog(&mut m, 1, DialogId(1));
         assert_eq!(m.fields.showing_dialog, Some(DialogId(1)));

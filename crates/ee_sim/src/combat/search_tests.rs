@@ -101,7 +101,7 @@ impl SearchHost for World {
         self.regions[&(x, y)][index as usize]
     }
     fn unit_tile(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> (i32, i32) {
-        assert_ne!(unit, UnitHandle::from_raw(99), "the dummy head's tile is never read");
+        assert_ne!(unit, Some(UnitHandle::fixture(99)), "the dummy head's tile is never read");
         self.unit(unit).tile
     }
     fn region_position(
@@ -340,7 +340,7 @@ fn search_along_list_walks_both_ways() {
     let left = w.add(enemy((4, 5), 4.0));
     let right = w.add(Unit { blocked: true, ..enemy((6, 5), 4.0) });
     let far = w.add(enemy((30, 5), 4.0));
-    w.list = vec![UnitHandle::from_raw(99), left, unit, right, far];
+    w.list = vec![Some(UnitHandle::fixture(99)), left, unit, right, far];
     let out = search_along_list(&input(), unit, &mut w, sim_world);
     assert_eq!(w.link_reads, [unit, left, right]);
     // forward (prev) to `left`, then the backward side: `right` is blocked (no shoots-high test there)
@@ -383,7 +383,7 @@ fn pursuer_of_keeps_the_first_nearest() {
     let c = w.add(Unit { footprint: (5, 6), ..Unit::default() });
     w.tests.insert(("pursues", a));
     w.tests.insert(("pursues", b));
-    w.list = vec![UnitHandle::from_raw(99), b, a, unit, c];
+    w.list = vec![Some(UnitHandle::fixture(99)), b, a, unit, c];
     assert_eq!(pursuer_of(unit, 5, 5, &mut w, sim_world), a);
     // a (4) forward first, then c does not pursue, then b ties a and is not taken
     assert_eq!(w.distances, vec![(a, 4), (b, 4)]);

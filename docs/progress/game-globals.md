@@ -85,7 +85,7 @@ The pattern also counts locks, id counters and tables whose type name it knows. 
 - The lobby slots' network slots and the firewall flags are `Seats`, part of a server's entry in the session table. A client's session or a closed one has none.
 - The session locks (selection, search, removal) are in the same entry instead of a second table.
 - `MINI_MAP_TRANSFORMATION` is `MiniMap::pixel_to_map()`. It is kept outside the installed map because a click may be queued before the map changes.
-- `GAME_TIMER` is `WorldCell::game_timer`.
+- `GAME_TIMER` is the physics object's own timer (`EeRtsPhysicsFields::timer`).
 
 ## Handles
 
