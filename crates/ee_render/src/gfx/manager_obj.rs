@@ -9,7 +9,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use crate::gfx::effect_reads::{EffectScope, EffectUnit, GraphicEffectId};
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectState};
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
@@ -23,11 +23,9 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
 use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectId, EffectLink, EffectRef};
-use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_world;
 use crate::gfx::goal_markers::{EeGfxGoalMarkers, MarkerType};
-use ee_sim::world::effect_store::EffectEntry;
-use ee_sim::world::effect_store::{self, EffectStore};
+use ee_sim::world::effect_store::{self, EffectEntry, EffectStore};
 
 /// The capture's tags (ee/EESimCapture.h).
 pub(crate) const fn tag(t: &[u8; 4]) -> u32 {
@@ -235,7 +233,7 @@ struct DamageChildren<'a> {
     graphic_effect: Option<GraphicEffectId>,
 }
 
-impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
+impl crate::gfx::effect_damage::DamagedHost for DamageChildren<'_> {
     fn create(&mut self, secondary: bool, index: u32) -> u32 {
         let (unit, g) = (self.unit, self.token.graphic(self.graphic_effect));
         let args = EeGfxEffectArgs {

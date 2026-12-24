@@ -2,12 +2,12 @@
 //! rasterizer.
 
 use super::*;
-use crate::gfx::effect_common::EeGfxParticleGround;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_host::ParticleHost;
+use crate::gfx::effect_particle::{EeGfxParticleGround, EeGfxParticleTick};
 use crate::gfx::effect_record::{own, own_mut, EffectState};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EeGfxParticleTick, EffectBase, EffectRandom, Stop};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;

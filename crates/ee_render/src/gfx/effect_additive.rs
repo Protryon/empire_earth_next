@@ -5,13 +5,12 @@
 //! `EEE3DRust` holds the graphic object and the unit's model (`unit_model_media`, unloaded by its destructor) and
 //! answers the world (`effect_live.rs`); the draw goes through the rasterizer table (`raster.rs`).
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, PlaceHost};
 use ee_base::fs::Result;
 use ee_base::math::types::GeTransformation;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 

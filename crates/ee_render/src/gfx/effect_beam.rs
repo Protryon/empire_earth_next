@@ -4,14 +4,13 @@
 //! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
 //! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};

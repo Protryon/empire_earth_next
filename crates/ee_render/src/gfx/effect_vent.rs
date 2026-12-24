@@ -13,14 +13,13 @@
 //! The jets are a list the record owns (`vent.parts`, made on first use, freed with the record). The host answers the
 //! tag points (`vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost};
 use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;

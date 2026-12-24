@@ -4,18 +4,16 @@
 //! texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards param 5,
 //! fading out over its last tenth. Both on `EEE3DRust` like `effect_rising.rs`.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_aged::{load_aged, save_aged, timed_step, EeGfxTimedTick};
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_record::{EffectBase, FollowState};
-use crate::gfx::effect_state::{
-    identity, load_aged, save_aged, timed_step, EeGfxTimedTick, EffectOf, OpResult, SaveVersion, Stop,
-};
+use crate::gfx::effect_state::{identity, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 
 /// The blast wave's and shield's smallest scale.
@@ -235,6 +233,22 @@ pub(crate) fn draw(r: Shown<'_, FollowState>, g: &EeGfxGraphicFacts, pictures: &
     } else {
         draw_blast(r, g, pictures, x);
     }
+}
+
+/// The shield's state (`effect_follow.rs`): its texture scroll and direction, its opacity, its unit's hit points at
+/// the last tick, and the draw's copies.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EeGfxEffectShield {
+    /// saved
+    pub scroll: f32,
+    pub draw_scroll: f32,
+    /// saved
+    pub opacity: f32,
+    pub draw_opacity: f32,
+    /// saved
+    pub hit_points: i32,
+    /// saved from version 0.180
+    pub scrolling_down: bool,
 }
 
 #[cfg(test)]

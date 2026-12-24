@@ -3,14 +3,13 @@
 //! moves the stalks and attaches collision to the farm independently of draw state.
 //! It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the two drawn models.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, MeshHost};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_volcano::{load_area, save_area};

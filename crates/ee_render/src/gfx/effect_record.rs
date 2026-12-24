@@ -2,23 +2,25 @@
 //! operation of a kind gets both as one [`EffectOf`] its own state, so no kind can reach another's.
 
 use crate::gfx::effect_additive::EeGfxEffectPass;
+use crate::gfx::effect_aged::EeGfxEffectAged;
 use crate::gfx::effect_confirm::EeGfxEffectConfirm;
+use crate::gfx::effect_damage::EeGfxEffectDamaged;
+use crate::gfx::effect_decal::EeGfxEffectAmbient;
 use crate::gfx::effect_farm::EeGfxEffectFarm;
+use crate::gfx::effect_follow::EeGfxEffectShield;
 use crate::gfx::effect_glow::EeGfxEffectGlow;
 use crate::gfx::effect_icon::EeGfxEffectIcon;
 use crate::gfx::effect_icons::EeGfxEffectMarching;
 use crate::gfx::effect_nuclear::EeGfxEffectBlast;
 use crate::gfx::effect_orbit::EeGfxEffectOrbit;
-use crate::gfx::effect_particles::EeGfxEffectMarch;
-use crate::gfx::effect_parts::is_parts;
+use crate::gfx::effect_particle::EeGfxEffectParticle;
+use crate::gfx::effect_particles::{EeGfxEffectEmitter, EeGfxEffectMarch};
+use crate::gfx::effect_parts::{is_parts, EeGfxEffectPlume};
 use crate::gfx::effect_quake::EeGfxEffectQuake;
 use crate::gfx::effect_shot::{is_shot, EeGfxEffectShot};
-use crate::gfx::effect_smoke::is_smoke;
+use crate::gfx::effect_smoke::{is_smoke, EeGfxEffectSmoke};
 use crate::gfx::effect_sprite::{is_sprite, EeGfxEffectSprite};
-use crate::gfx::effect_state::{
-    identity, EeGfxEffectAged, EeGfxEffectAmbient, EeGfxEffectDamaged, EeGfxEffectEmitter, EeGfxEffectParticle,
-    EeGfxEffectPlume, EeGfxEffectShield, EeGfxEffectSmoke,
-};
+use crate::gfx::effect_state::identity;
 use crate::gfx::effect_storm::EeGfxEffectStorm;
 use crate::gfx::effect_tracer::{EeGfxEffectTracer, TracerDraw};
 use crate::gfx::effect_trail::is_trail;

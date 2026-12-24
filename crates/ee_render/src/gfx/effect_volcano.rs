@@ -9,7 +9,7 @@
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, MeshHost};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
@@ -18,7 +18,6 @@ use ee_base::random::float_to_long;
 use ee_sim::geom::bounds;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};

@@ -1,7 +1,7 @@
 //! Energy wall host queries, save format and queued appearance. The
 //! simulation determines post geometry, scan timing and neighbor order.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectQueue, Shown};
 use crate::gfx::effect_host::{EffectHost, PlaceHost, RandomHost};
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion};
 use ee_base::fs::{FileIo, Result};
@@ -9,7 +9,6 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effects::EeGfxColor;
 

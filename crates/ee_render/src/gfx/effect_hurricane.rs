@@ -9,7 +9,7 @@
 //! the rasterizer table (`raster.rs`).
 
 use crate::gestate::CullMode;
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals, EeGfxAnimation};
 use crate::gfx::effect_record::HurricaneState;
@@ -18,7 +18,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::lrintf;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{EffectOf, EffectRandom, OpResult, Stop};
 

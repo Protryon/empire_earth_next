@@ -16,15 +16,14 @@ use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_common::Ground;
+use crate::gfx::effect_decal::{ambient_new, EeGfxAmbientNew};
 use crate::gfx::effect_obj::{self as obj, EffectRef};
-use crate::gfx::effect_op::Breath;
-use crate::gfx::effect_op::{EffectOp, EffectStart};
-use crate::gfx::effect_reads;
+use crate::gfx::effect_op::{Breath, EffectOp, EffectStart};
+use crate::gfx::effect_particle::Ground;
 use crate::gfx::effect_record::{ParticleState, TracerState};
-use crate::gfx::effect_state::{ambient_new, EeGfxAmbientNew, EeGfxEffectRecord, EffectState};
-use crate::gfx::effect_world;
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectState};
 use crate::gfx::manager_obj::EeGfxEffectArgs;
+use crate::gfx::{effect_reads, effect_world};
 use ee_sim::world::effect_store::{
     launch::{self, WeaponSite},
     projectile::ProjectileView,
@@ -210,7 +209,7 @@ fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: 
         let n =
             EeGfxAmbientNew { start_size: f.start_size, size: f.size, int_param1: f.int_param1 as i32, flag1: f.flag1 };
         let ground =
-            crate::gfx::effect_common::EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(sim_world));
+            crate::gfx::effect_particle::EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(sim_world));
         edit(e, |r| {
             if let EffectState::Decal(decal) = &mut r.own {
                 ambient_new(&token.session.effect_random, decal, at, &n, &mut Ground(&ground));

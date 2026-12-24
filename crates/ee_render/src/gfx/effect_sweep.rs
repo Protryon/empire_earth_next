@@ -15,7 +15,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use crate::gfx::effect_reads::{self, EffectScope, Gobj, GraphicEffectId};
 use crate::gfx::effect_state::{OpResult, Stop};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::UnitHandle;
@@ -23,7 +23,6 @@ use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
 use ee_sim::world::UnitView;
 
 use crate::gfx::effect_obj::{self as obj};
-use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_world;
 use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 use ee_sim::world::effect_store::EffectEntry;

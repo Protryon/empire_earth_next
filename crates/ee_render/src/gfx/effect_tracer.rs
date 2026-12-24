@@ -1,7 +1,7 @@
 //! Tracer endpoint lookup, event delivery, queued draw data and save format.
 //! The simulation owns beam geometry and the transition for each tick.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_record::TracerState;
 use crate::gfx::effect_state::{
@@ -11,7 +11,6 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::tracer::{self, TracerTick};

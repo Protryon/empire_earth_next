@@ -14,7 +14,7 @@
 //! (`raster.rs`).
 
 use crate::gestate::CompareFunction;
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_record::BlastState;
 use ee_base::fs::{FileIo, Result};
@@ -23,7 +23,6 @@ use ee_base::math::um::floor_unsigned;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;

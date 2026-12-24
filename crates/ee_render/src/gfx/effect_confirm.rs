@@ -15,7 +15,7 @@
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
 use crate::gestate::CompareFunction;
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost};
 use crate::gfx::effect_record::EffectBase;
 use ee_base::fs::Result;
@@ -24,7 +24,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;

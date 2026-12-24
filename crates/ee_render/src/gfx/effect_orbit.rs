@@ -14,7 +14,7 @@
 //! (`EeGfxEffectOrbit::orbitals`, made on first use, freed with it). `EEE3DRust` holds the graphic object and answers
 //! the world (`effect_live.rs`); the draws go through the rasterizer table (`raster.rs`).
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, OrbitalHost, PlaceHost, RandomHost};
 use crate::gfx::effect_record::{EffectBase, OrbitState};
 use ee_base::fs::{FileIo, Result};
@@ -23,7 +23,6 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_shot::{load_line, save_line};
 use crate::gfx::effect_state::{identity, EffectOf, EffectRandom, OpResult, Stop};

@@ -5,7 +5,7 @@
 //! an explosion with its glow model past the end (7 at 1.5); a tracer places its impact effect and reports the hit at
 //! the end (7); a shell draws as a tracer. All on `EEE3DRust` like `effect_rising.rs`.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
@@ -14,7 +14,6 @@ use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep}
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;

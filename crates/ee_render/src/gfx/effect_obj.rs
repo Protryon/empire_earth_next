@@ -16,9 +16,10 @@
 
 use crate::gfx::effect_arena::{self as arena, LiveEffects};
 use crate::gfx::effect_reads::{self, EffectScope, EffectUnit, Gobj, GraphicEffectId};
+use crate::gfx::effect_state;
 use crate::gfx::effect_state::{
-    self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectBase, EffectOf, EffectParts, EffectState,
-    OpResult, SaveVersion, Stop,
+    EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectBase, EffectOf, EffectParts, EffectState, OpResult,
+    SaveVersion, Stop,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -27,7 +28,7 @@ use std::sync::Arc;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_sim::ids::{GraphicObjectHandle, UnitHandle, UnitId};
-use ee_sim::world::graphic_effects::EffectMediaSetup;
+use ee_sim::world::graphic_effects::{EffectMediaSetup, GraphicKind};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_confirm::CommandPicture;
@@ -43,11 +44,11 @@ use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_world::{self, Silhouette};
 use crate::gfx::gobj_media::GraphicMedia;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
+use crate::gfx::{effect_decal, effect_particle, effect_parts};
 use crate::renderer::built_models::EffectPlane;
 use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::fs::{Error, FileIo, Result};
-use ee_sim::world::graphic_effects::GraphicKind;
 
 /// `Step`'s and `RepairPointers`' "remove me".
 /// The tag of a 2D part at the effect's own position.
@@ -168,7 +169,7 @@ fn ask_graphics(token: EffectScope<'_>, effect: GraphicEffectId) {
     }
 }
 
-/// An effect: its head, its plain state (`effect_state.rs`), its 2D parts and the marching line's regions.
+/// An effect: its head, its record, its 2D parts and the marching line's regions.
 pub(crate) struct Effect {
     /// Keep the originating cache alive through deferred destruction.
     graphics: std::sync::Arc<crate::renderer::system::Graphics>,
@@ -1413,17 +1414,17 @@ fn plain_step(
     let duration = || g.map_or(0, |_| token.graphic(g).read(|row| row.fields.duration as u32));
     Some(match own {
         EffectState::Particle2d(own) | EffectState::Particle3d(own) if own.view.is_none() => {
-            effect_state::particle_step(&mut EffectOf { base, own }, tick.game_clock).map(|_| ())
+            effect_particle::particle_step(&mut EffectOf { base, own }, tick.game_clock).map(|_| ())
         }
         EffectState::Decal(own) => {
-            effect_state::ambient_step(&mut EffectOf { base, own }, tick.tick_seconds, duration())
+            effect_decal::ambient_step(&mut EffectOf { base, own }, tick.tick_seconds, duration())
         }
         EffectState::Ripple(own) => {
             let blocked = |[x, y]: [i32; 2]| effect_world::tile_blocked(sim_world, x, y);
             effect_sprite::ripple_step(&mut EffectOf { base, own }, tick.tick_seconds, duration(), blocked)
         }
         EffectState::Plume(own) if g.is_some() && base.kind == GraphicKind::SMOKE_PLUME => {
-            let plume = token.graphic(g).read(|row| effect_state::EeGfxPlumeTick {
+            let plume = token.graphic(g).read(|row| effect_parts::EeGfxPlumeTick {
                 tick_seconds: tick.tick_seconds,
                 tick_time: tick.tick_time,
                 wind: tick.wind,
@@ -1433,7 +1434,7 @@ fn plain_step(
                 flag1: row.fields.flag1,
             });
             // (only a velocity particle moves the effect)
-            effect_state::plume_step(&mut EffectOf { base, own }, &plume, &mut false)
+            effect_parts::plume_step(&mut EffectOf { base, own }, &plume, &mut false)
         }
         _ => return None,
     })

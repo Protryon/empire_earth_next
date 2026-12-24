@@ -1,11 +1,11 @@
 //! A scripted host and an in-memory effect file for the twenty-first round's 2D effects' tests
 //! (`effect_icons.rs`, `effect_glow.rs`, `effect_decal.rs`): every call logged, the answers set by the test.
 
-use crate::gfx::effect_common::EeGfxParticleGround;
 use crate::gfx::effect_glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp, GlowHost};
 use crate::gfx::effect_host::{EffectHost, ParticleHost, PlaceHost, RandomHost};
 use crate::gfx::effect_icons::{EeGfxIconUnit, MarchingIconsHost};
-use crate::gfx::effect_state::{EeGfxParticleTick, OpResult, Stop};
+use crate::gfx::effect_particle::{EeGfxParticleGround, EeGfxParticleTick};
+use crate::gfx::effect_state::{OpResult, Stop};
 use ee_base::fs::{Error, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_sim::ids::PlayerId;

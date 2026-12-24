@@ -478,6 +478,9 @@ pictures, and each commit says what a mod could do or no longer do after it.
     object, not what its families ask.
 18. Done. What a goal marker shows, which command a confirmation answers and whether a saved effect had a unit are types
     (`MarkerType`, `Confirms`, `CommandPicture`, `Option`); they were numbers with a meaning of their own.
+19. Done. Each family's state, steps and save are in the family's own file. `gfx/effect_state.rs` held those of nine
+    families in 1,900 lines; it holds now what every effect saves. New: `effect_particle.rs` (one flying particle) and
+    `effect_damage.rs` (a damaged unit's fires). `effect_common.rs` is gone.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

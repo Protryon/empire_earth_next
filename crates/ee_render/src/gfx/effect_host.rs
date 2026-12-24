@@ -3,11 +3,11 @@
 //! families have (here), and one beside each family's code for its own. No question has a default answer, so a host
 //! that forgets one does not compile. The game's answers are `effect_live.rs`; the tests script theirs.
 
-use crate::gfx::effect_common::EeGfxParticleGround;
 use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_orbit::EeGfxOrbital;
+use crate::gfx::effect_particle::{EeGfxParticleGround, EeGfxParticleTick};
 use crate::gfx::effect_record::EffectBase;
-use crate::gfx::effect_state::{EeGfxParticleTick, OpResult};
+use crate::gfx::effect_state::OpResult;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::EeGfxTexture;
 use ee_base::fs::Result;

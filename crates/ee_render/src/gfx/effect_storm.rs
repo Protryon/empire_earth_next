@@ -448,6 +448,31 @@ impl ArchivedStorm {
     }
 }
 
+/// Runs `f` on the storm and its lists taken out of it (empty when it has none yet), then puts them back (made on
+/// first use).
+pub(crate) fn with_storm<T>(
+    r: &mut EffectOf<'_, EeGfxEffectStorm>,
+    f: impl FnOnce(&mut EffectOf<'_, EeGfxEffectStorm>, &mut EeGfxStormLists) -> T,
+) -> T {
+    let mut lists = r.own.lists.as_deref_mut().map(std::mem::take).unwrap_or_default();
+    let res = f(r, &mut lists);
+    **r.own.lists.get_or_insert_with(Box::default) = lists;
+    res
+}
+
+impl EeGfxEffectStorm {
+    /// `EEE3DStorm`'s constructor: the storm over `tiles`.
+    pub fn set_tiles(&mut self, tiles: &[[i32; 2]]) {
+        storm_new(self.lists.get_or_insert_with(Box::default), tiles)
+    }
+
+    /// The legacy effect archive carries the weather manager's ordered tiles.
+    /// Borrow them only while reconnecting the saved storm.
+    pub fn tiles(&self) -> &[[i32; 2]] {
+        self.lists.as_deref().map_or(&[], |l| l.tiles.as_slice())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,5 +780,17 @@ mod tests {
         let mut out = [EeGfxStormDraw::default(); 1];
         storm_draws(&l, &mut out);
         assert_eq!(out[0], EeGfxStormDraw { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, angle: 0.5, water: true });
+    }
+
+    #[test]
+    fn storms_own_their_tiles() {
+        let mut storm = EeGfxEffectStorm::default();
+        assert!(storm.tiles().is_empty());
+        let tiles = [[1, 2], [3, 4]];
+        storm.set_tiles(&tiles);
+        assert_eq!(storm.tiles(), tiles);
+        storm.set_tiles(&[[2, 2], [4, 4]]);
+        assert_eq!(storm.tiles(), [[2, 2], [4, 4]]);
+        assert!(storm.lists.expect("made with the tiles").drops.is_empty());
     }
 }

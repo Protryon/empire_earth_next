@@ -1,12 +1,11 @@
 //! `effect_weather.rs`'s virtuals: a rain and a snow over a mock map and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, EffectRandom, Stop};
-use crate::gfx::effect_storm::{EeGfxStormDrop, StormHost};
+use crate::gfx::effect_storm::{with_storm, EeGfxStormDrop, StormHost};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use std::sync::Arc;

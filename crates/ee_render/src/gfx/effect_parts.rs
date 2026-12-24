@@ -1,10 +1,7 @@
-//! The 2D sprites made of parts (one sprite per tag point of the effect's kind on the unit, `EEEffect2D::mParts`, a
-//! list the host reads and writes) whole in Rust (R4.4, twentieth round): the explosion (kind 4,
-//! `EEE2DExplosion`), the fire (5, `EEE2DFire`) and the exhaust trail (3, `EEE2DExhaustTrail`), and the smoke muzzle
-//! blast (0x14, `EEE2DSmokeMuzzleBlast`, no parts: its puffs trail back along its direction) and the smoke puffs (0xb
-//! and 0xc, `EEE2DSmokePlume`, whose state, tick and files were already `effect_state.rs`'s); their classes deleted.
+//! The 2D sprites made of parts, one for each tag point of the effect's kind on the unit: the explosion, the fire and the
+//! exhaust trail. Also the smoke muzzle blast (no parts: its puffs trail back along its direction) and the smoke puffs.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, RandomHost, WindHost};
 use crate::gfx::effect_record::PlumeState;
 use crate::gfx::effect_sprite::{EeGfx2DPoint, EeGfxEffectSprite};
@@ -13,14 +10,14 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_sim::world::effect_store::lifetime::Motion;
+pub use ee_sim::world::effect_store::plume::{Plume as EeGfxEffectPlume, PlumeTick as EeGfxPlumeTick};
+use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{
-    load_plume, load_point, plume_new, plume_step, save_plume, save_point, EeGfxPlumeTick, EffectOf, OpResult, Stop,
-};
+use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -602,6 +599,64 @@ pub(crate) fn draw(
         GraphicKind::EXHAUST_TRAIL => draw_exhaust(r, g, pictures, x),
         GraphicKind::SMOKE_MUZZLE_BLAST => draw_blast(r, g, x),
         _ => draw_flames(r, g, pictures, x),
+    }
+}
+
+/// `EEE2DSmokePlume::Load`'s own reads after `EEEffect2D::Load` (result ignored) and the C++'s media load: the
+/// point, age, rotation, brightness, the first error; kind 0xc then the velocity, whose result it returns (the
+/// puff's ignored).
+pub fn load_plume<F: FileIo>(r: &mut EffectOf<'_, PlumeState>, f: &mut F) -> Result<()> {
+    let p = &mut r.own.plume;
+    let puff = load_point(f).and_then(|start| {
+        p.start = start;
+        p.age = f.read_f32()?;
+        p.rotation = f.read_f32()?;
+        p.brightness = f.read_f32()?;
+        Ok(())
+    });
+    if r.base.kind != GraphicKind::VELOCITY_PARTICLE {
+        return puff;
+    }
+    p.velocity = load_point(f)?;
+    Ok(())
+}
+
+/// `EEE2DSmokePlume::Save`'s own writes after `EEEffect2D::Save` (result ignored); kind 0xc then the velocity.
+pub fn save_plume<F: FileIo>(r: &EffectOf<'_, PlumeState>, f: &mut F) -> Result<()> {
+    let p = &r.own.plume;
+    let puff = save_point(f, &p.start).and_then(|()| {
+        f.write_f32(p.age)?;
+        f.write_f32(p.rotation)?;
+        f.write_f32(p.brightness)
+    });
+    if r.base.kind == GraphicKind::VELOCITY_PARTICLE {
+        return save_point(f, &p.velocity);
+    }
+    puff
+}
+
+/// `EEE2DSmokePlume(point, ...)`: at the point, a random rotation, then a random brightness in param 1 +- param 2
+/// clamped to 0..1 (the original's `max`/`min` macros); the velocity particle's velocity.
+pub fn plume_new(
+    rng: &EffectRandom,
+    r: &mut EffectOf<'_, PlumeState>,
+    start: Ge3DPoint,
+    param1: f32,
+    param2: f32,
+    velocity: Ge3DPoint,
+) {
+    r.own.plume = EeGfxEffectPlume::new(rng, start, param1, param2, velocity);
+}
+
+/// `EEE2DSmokePlume::Step` (and `EEE2DVelocityParticle::Step`): 7 once its life is over; `moved`: the velocity
+/// particle moved (the C++ then sets the effect's position to the puff's point: `SetPosition(start)`).
+pub fn plume_step(r: &mut EffectOf<'_, PlumeState>, t: &EeGfxPlumeTick, moved: &mut bool) -> OpResult {
+    let motion = r.own.plume.step(r.base.kind, t);
+    *moved = motion == Motion::Moved;
+    if motion == Motion::Finished {
+        Err(Stop::Ended)
+    } else {
+        Ok(())
     }
 }
 

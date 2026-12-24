@@ -8,17 +8,15 @@
 //! Step, Load, Save and the set-up's placing are simulation-side (the drops' random draws come from the effects'
 //! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, RandomHost};
-use crate::gfx::effect_storm::{self, EeGfxEffectStorm, EeGfxStormDraws, RainHost};
+use crate::gfx::effect_storm::{self, with_storm, EeGfxEffectStorm, EeGfxStormDraws, RainHost};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_common::with_storm;
-use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};

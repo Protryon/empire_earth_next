@@ -20,15 +20,13 @@ use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFram
 use ee_render::frame::game_scene::{GameScene, SceneEnvironment};
 use ee_render::frame::render_lists::{FrameLists, Layer, ListLine, RenderGhost, RenderObject, RenderUnit, UnitSlot};
 use ee_render::frame::scene::{self, EeGfxSceneClocks};
-use ee_render::frame::walk::DrawnHost;
-use ee_render::frame::walk::{MAX_OBJECTS, MAX_UNITS};
+use ee_render::frame::walk::{DrawnHost, MAX_OBJECTS, MAX_UNITS};
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::models::AddressMode;
 use ee_render::renderer::texture_files::TextureRequest;
-use ee_render::renderer::textures::AnimatedTextureId;
-use ee_render::renderer::textures::TextureStage;
+use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
 
 use super::map::terrain_in;
 use super::records::{dop, read_unit_in, UnitKey};
@@ -1329,7 +1327,7 @@ fn draw_ground_circle(
     radius: f32,
 ) {
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
-    let ground = ee_render::gfx::effect_common::EeGfxParticleGround::Terrain(terrain_in(sim_world));
+    let ground = ee_render::gfx::effect_particle::EeGfxParticleGround::Terrain(terrain_in(sim_world));
     let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
     lists.lines.push(ListLine {
         points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),

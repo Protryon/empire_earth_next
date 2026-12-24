@@ -3,8 +3,9 @@
 use super::*;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
+use crate::gfx::effect_follow::EeGfxEffectShield;
 use crate::gfx::effect_record::{of, own, own_mut, seen};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EeGfxEffectShield, EffectBase, Stop};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
 
 #[derive(Default)]

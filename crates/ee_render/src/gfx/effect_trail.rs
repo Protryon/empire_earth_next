@@ -2,7 +2,7 @@
 //! Rust. The original's constructors read the shooter and the target (the weapon tag point, the target's model point,
 //! the breath's mouth point and the unit's scaled location) and hand them over in the record; the rest is here.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, FramesHost, RandomHost, WindHost};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
@@ -10,9 +10,7 @@ use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_op::Breath;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
+use crate::gfx::effect_op::{Breath, EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;

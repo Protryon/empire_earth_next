@@ -1,21 +1,21 @@
-//! The smoke generators whole in Rust on `EEE3DRust` (`EEE3DSmokeGenerator`, 0xf9871..0xf9b6d with the destruction
-//! smoke's 0xebbfd/0xebc56 and the damage smoke's 0xea75c, deleted): kind 0x2b on a unit or at a point, 0x2c the
-//! damage smoke on a unit's tag points and 0x1e the destruction smoke at a destroyed unit. Their set-up, tick and files
-//! were already Rust (`effect_state.rs`'s `smoke_set_up`, `smoke_step`, `load_smoke`, `save_smoke`); this is the
-//! class: the constructors' placing, the queue that draws nothing (10), and the tick's facts gathered from the
-//! graphic effect and the host (`smoke_unit`: the unit's place, command and health and, for the damage smoke, its
-//! tag points of kind 0 at its frame in its scaled location, read once a step, as the original).
+//! The smoke generators: on a unit or at a point, the damage smoke on a unit's tag points, and the destruction smoke at a
+//! destroyed unit. They draw nothing themselves; each step may send out puffs. The tick's facts come from the graphic
+//! effect and the host (`smoke_unit`: the unit's place, command and health and, for the damage smoke, its tag points at
+//! its frame, read once a step).
 //!
-//! Step, Load and Save are simulation-side (the timers are saved, the puffs' random draws come from the effects'
-//! generator): RUST_PLAN 2.1.
+//! Steps and saves belong to the simulation: the timers are saved, the puffs' random draws come from the effects'
+//! generator.
 
 use crate::gfx::effect_host::{EffectHost, RandomHost};
-use crate::gfx::effect_state::{
-    identity, load_smoke, save_smoke, smoke_set_up, smoke_step, EeGfxEffectSmoke, EeGfxSmokeSetUp, EeGfxSmokeTick,
-    EffectOf, OpResult, SmokeHost, Stop,
-};
+use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::world::effect_store::smoke;
+use ee_sim::world::effect_store::smoke::Emission;
+pub use ee_sim::world::effect_store::smoke::{
+    Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick,
+};
+use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
@@ -109,6 +109,89 @@ pub(crate) fn smoke_file<F: FileIo>(load: bool, r: &mut EffectOf<'_, EeGfxEffect
     }
 }
 
+/// `EEE3DSmokeGenerator::Load` after `EEEffect3D::Load` (result ignored): the times; kind 0x1e (the destruction
+/// smoke) then the radius, whose result it returns (the generator's ignored).
+pub fn load_smoke<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> Result<()> {
+    let s = &mut *r.own;
+    let times = f.read_f32().and_then(|time| {
+        s.time = time;
+        s.since_emit = f.read_f32()?;
+        Ok(())
+    });
+    if r.base.kind != GraphicKind::DESTRUCTION_SMOKE {
+        return times;
+    }
+    s.radius = f.read_f32()?;
+    Ok(())
+}
+
+/// `EEE3DSmokeGenerator::Save` after `EEEffect3D::Save` (result ignored); kind 0x1e then the radius.
+pub fn save_smoke<F: FileIo>(r: &EffectOf<'_, EeGfxEffectSmoke>, f: &mut F) -> Result<()> {
+    let times = f.write_f32(r.own.time).and_then(|()| f.write_f32(r.own.since_emit));
+    if r.base.kind == GraphicKind::DESTRUCTION_SMOKE {
+        return f.write_f32(r.own.radius);
+    }
+    times
+}
+
+/// `kActionDead`.
+pub const EE_GFX_EFFECT_ACTION_DEAD: i32 = smoke::DEAD;
+
+/// The world a smoke generator's tick and set-up call into (in order: each puff is created before the next one's
+/// draws, as the original).
+pub trait SmokeHost {
+    /// the damage smoke's tag point `i` (`GetPoint(frame, the scaled location)`)
+    fn tag_point(&mut self, i: u32) -> Ge3DPoint;
+    /// `CreatePlacedEffect(point, mLinkedEffect1, NULL)`; its result
+    fn place(&mut self, point: Ge3DPoint) -> OpResult;
+    /// `CreateLineEffect(line, mLinkedEffect1, NULL)`
+    fn line(&mut self, start: Ge3DPoint, direction: Ge3DPoint);
+}
+
+/// `EEE3DSmokeGenerator::Step` (and the damage smoke's): 7 when it ends.
+pub fn smoke_step<H: SmokeHost>(
+    rng: &EffectRandom,
+    r: &mut EffectOf<'_, EeGfxEffectSmoke>,
+    t: &EeGfxSmokeTick,
+    host: &mut H,
+) -> OpResult {
+    let transform = r.base.transformation;
+    let origin = Ge3DPoint { x: transform.x(), y: transform.y(), z: transform.z() };
+    let step = r.own.step(r.base.kind, origin, t, rng);
+    let mut result = if step.expired { Err(Stop::Ended) } else { Ok(()) };
+    match step.emission {
+        Emission::None => {}
+        Emission::Puff(point) => {
+            let _ = host.place(point);
+        }
+        Emission::DamageAtUnit(center) => result = host.place(t.damage_puff(center, rng)),
+        Emission::DamageAtTags(count) => {
+            for i in 0..count {
+                let center = host.tag_point(i);
+                result = host.place(t.damage_puff(center, rng));
+            }
+        }
+    }
+    step.complete(r.own);
+    result
+}
+
+/// `EEE3DDestructionSmoke::SetUp`: lines from the centre out in random directions, more for a bigger radius; the
+/// other smoke generators set up nothing. 0.
+pub fn smoke_set_up<H: SmokeHost>(
+    rng: &EffectRandom,
+    r: &EffectOf<'_, EeGfxEffectSmoke>,
+    s: &EeGfxSmokeSetUp,
+    host: &mut H,
+) -> OpResult {
+    let t = r.base.transformation;
+    let center = Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
+    for (start, direction) in s.lines(r.base.kind, r.own.radius, center, rng) {
+        host.line(start, direction);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,7 +270,7 @@ mod tests {
         let g = EeGfxGraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
         assert_eq!(call(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
         assert_eq!(own!(r, Smoke).time, 125.0);
-        h.unit.command = crate::gfx::effect_state::EE_GFX_EFFECT_ACTION_DEAD;
+        h.unit.command = crate::gfx::effect_smoke::EE_GFX_EFFECT_ACTION_DEAD;
         assert_eq!(call(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
 

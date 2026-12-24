@@ -5,12 +5,11 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_aged::{aged_step, load_aged, save_aged, EeGfxEffectAged};
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::{EffectHost, FramesHost, PlaceHost, RandomHost, WindHost};
 use crate::gfx::effect_reads::TagKind;
-use crate::gfx::effect_state::{
-    aged_step, load_aged, load_point, save_aged, save_point, EeGfxEffectAged, EffectOf, OpResult, SaveVersion, Stop,
-};
+use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -18,7 +17,6 @@ use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effects::EeGfxColor;
 use ee_sim::world::effect_store::lifetime::AgeStep;

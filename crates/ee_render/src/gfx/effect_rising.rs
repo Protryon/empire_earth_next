@@ -2,21 +2,19 @@
 //! model on a unit that rises or sinks over the effect's duration, launching the effect's two linked line effects from
 //! the far end of its span when it is made, and drawn with the terrain fully transparent with z writes (a depth-only
 //! mask). `effect_live.rs` answers for the graphic object and the world; the draw goes through the rasterizer table
-//! (`raster.rs`). Their age is the aged record's, their step `effect_state::timed_step`, their Load and Save
+//! (`raster.rs`). Their age is the aged record's, their step `effect_aged::timed_step`, their Load and Save
 //! `load_aged`/`save_aged`.
 
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_aged::{load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick};
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{
-    identity, load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick, EffectOf, OpResult,
-};
+use crate::gfx::effect_state::{identity, EffectOf, OpResult};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeVector};
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::lighting::EeGfxLighting;
 
 /// The time warp starts this far below the unit when it rises.

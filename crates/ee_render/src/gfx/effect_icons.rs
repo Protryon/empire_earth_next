@@ -1,28 +1,23 @@
-//! The marching icons (kinds 0x10 circle and 0xf square, `EEE2DMarchingIcons`) whole in Rust (R4.4,
-//! twenty-first round), the class deleted: icons circling a unit while an area effect of a kind is on it, shown to the
-//! unit's owner while its type is selected or ghost units are placed, each drawn on the ground where the owner's area
-//! effect of that kind does not already cover the spot. The offsets are `effect_state.rs`'s layouts; the host answers
-//! the unit, its area effects, the selection and the ground.
-//!
-//! The original's `mAreaEffectIconCount` (the matching area effect template's id, taken by the constructor and
-//! `RepairPointers`) was never read: it is gone with the walk that set it. `mL98` was always 0 (its `PrepareQueue`
-//! call was empty).
+//! The marching icons, on a circle or a square: icons circling a unit while an area effect of a kind is on it, shown to
+//! the unit's owner while its type is selected or ghost units are placed, each drawn on the ground where the owner's
+//! area effect of that kind does not already cover the spot. The host answers the unit, its area effects, the selection
+//! and the ground.
 
 use crate::gestate::BlendFactor;
-use crate::gfx::effect_draw::EffectQueue;
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look};
 use crate::gfx::effect_host::{EffectHost, PlaceHost};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_base::math::um;
 use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::IconFrame;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Look};
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
-use crate::gfx::effect_state::{marching_offsets_into, square_radius, EffectOf, OpResult, Stop};
+use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 
 /// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
@@ -271,6 +266,80 @@ pub fn marching_file<H: MarchingIconsHost, F: FileIo>(
         f.write_u32(m.count)?;
         f.write_u32(m.area_type as u32)
     }
+}
+
+/// `ComputeOffsets`' candidates in order (the caller keeps those `IsIconShown` takes): `count` icons spaced evenly from
+/// `angle`, on the circle of `radius` (the effect's bounding radius) or the square of half side `half_side` (the
+/// graphic effect's param 1).
+pub fn marching_offsets(kind: GraphicKind, count: i32, angle: f32, radius: f32, half_side: f32) -> Vec<Ge3DPoint> {
+    let mut out = vec![Ge3DPoint::default(); count.max(0) as usize];
+    let n = marching_offsets_into(kind, count, angle, radius, half_side, &mut out);
+    out.truncate(n);
+    out
+}
+
+/// `marching_offsets` into `out` (no allocation: the tick makes none the original did not); the count written.
+pub fn marching_offsets_into(
+    kind: GraphicKind,
+    count: i32,
+    angle: f32,
+    radius: f32,
+    half_side: f32,
+    out: &mut [Ge3DPoint],
+) -> usize {
+    if count <= 0 {
+        return 0;
+    }
+    let step = 6.2831855 / count as f32;
+    let mut n = 0;
+    for i in 0..count {
+        if n == out.len() {
+            break;
+        }
+        let a = angle + i as f32 * step;
+        out[n] = if kind == GraphicKind::SQUARE_ICONS { square_icon(a, half_side) } else { circle_icon(a, radius) };
+        n += 1;
+    }
+    n
+}
+
+/// `EEE2DCircularMarchingIcons::AddIcon`'s point (the exe's pi/2, not `UMSin`'s).
+fn circle_icon(angle: f32, radius: f32) -> Ge3DPoint {
+    Ge3DPoint { x: um::um_cos(angle) * radius, y: um::um_cos(1.5707964 - angle) * radius, z: 0.0 }
+}
+
+/// `EEE2DSquareMarchingIcons::AddIcon`'s point: the angle mapped onto the square's perimeter, one side per quarter.
+pub(super) fn square_icon(angle: f32, radius: f32) -> Ge3DPoint {
+    let mut angle = angle;
+    let sign: i32 = if angle >= 0.0 { 1 } else { -1 };
+    while sign as f32 * angle > 6.2831855 {
+        angle -= sign as f32 * 6.2831855;
+    }
+    let mut fraction = angle.abs() * 0.15915494;
+    let mut p = Ge3DPoint::default();
+    if fraction > 0.875 || fraction <= 0.125 {
+        p.x = radius;
+        fraction += 0.125;
+        if fraction > 1.0 {
+            fraction -= 1.0;
+        }
+        p.y = (fraction * 4.0 - 0.5) * radius * 2.0;
+    } else if fraction <= 0.375 {
+        p.y = radius;
+        p.x = -(((fraction - 0.125) * 4.0 - 0.5) * radius * 2.0);
+    } else if fraction <= 0.625 {
+        p.x = -radius;
+        p.y = -(((fraction - 0.375) * 4.0 - 0.5) * radius * 2.0);
+    } else {
+        p.y = -radius;
+        p.x = ((fraction - 0.625) * 4.0 - 0.5) * radius * 2.0;
+    }
+    p
+}
+
+/// The square's bounding radius: its half diagonal (`sqrt` through `double`).
+pub fn square_radius(half_side: f32) -> f32 {
+    um::sqrt(half_side * half_side + half_side * half_side)
 }
 
 #[cfg(test)]
