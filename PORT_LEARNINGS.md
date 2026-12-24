@@ -49072,3 +49072,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   when the crates below it compile.
 - **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
   changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.
+
+## The mouse stood still in live runs: the test driver held the World over a file (2026-12-23)
+
+- **Seen:** under Xvfb the drawn pointer sometimes stopped for 0.3 to 0.7 s, in bursts, also in the main menu.
+- **Why:** the fixture's poll thread wrote and renamed `ui-state.txt` while it had the World. The UI thread takes the World
+  before every input event. On a busy disk a rename takes that long. A stack of all threads during a stall showed it.
+- **Fix:** the poll reads its command before it takes the World, and writes the state after. A player's game has no
+  such thread.
+- **Not every late event is a stall.** The time of a line in `game.log` is the time of a disk write, too. Judge by the
+  picture, and take the threads' stacks during a stall before naming a lock (`tools/harness/mouse_stalls.py`).
