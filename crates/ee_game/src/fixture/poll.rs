@@ -588,16 +588,9 @@ fn execute(
         std::thread::spawn(|| {
             // without the World: the UI thread reads the button between the two
             host::sleep_ms(300);
-            // Follow the window pump's mouse routing. Sending button events directly
-            // to the world would clear the selection underneath an Iced command.
-            use iced_core::mouse::{Button, Event};
-            if !crate::iced_ui::offer_mouse(iced_core::Event::Mouse(Event::ButtonPressed(Button::Left))) {
-                host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
-            }
+            host::mouse_button(1, true);
             host::sleep_ms(200);
-            if !crate::iced_ui::offer_mouse(iced_core::Event::Mouse(Event::ButtonReleased(Button::Left))) {
-                host::input(host::EE_FIXTURE_MOUSE_UP, 1);
-            }
+            host::mouse_button(1, false);
         });
         result = "clicked";
     } else if op == "key" && five && on_form && c <= 10000 {

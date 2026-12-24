@@ -586,9 +586,9 @@ fn click(fixture_owner: &crate::sim_world::WorldCell, x: f32, y: f32, button: i6
         host::input(host::EE_FIXTURE_KEY_DOWN, LEFT_SHIFT);
         host::sleep_ms(150);
     }
-    host::input(host::EE_FIXTURE_MOUSE_DOWN, button);
+    host::mouse_button(button, true);
     host::sleep_ms(200);
-    host::input(host::EE_FIXTURE_MOUSE_UP, button);
+    host::mouse_button(button, false);
     host::sleep_ms(300);
     if shift {
         host::input(host::EE_FIXTURE_KEY_UP, LEFT_SHIFT);

@@ -262,6 +262,18 @@ pub fn input(kind: i64, code: i64) {
     input_event(kind, code, 0.0);
 }
 
+/// A mouse button (1 left, 3 right) pressed or released where the pointer is, routed as the window pump does: the top
+/// screen first (a button of the HUD), else the game. An event given straight to the game would clear the selection
+/// under a command button.
+pub fn mouse_button(button: i64, down: bool) {
+    use iced_core::mouse::{Button, Event};
+    let of = if button == 3 { Button::Right } else { Button::Left };
+    let event = if down { Event::ButtonPressed(of) } else { Event::ButtonReleased(of) };
+    if !crate::iced_ui::offer_mouse(iced_core::Event::Mouse(event)) {
+        input(if down { EE_FIXTURE_MOUSE_DOWN } else { EE_FIXTURE_MOUSE_UP }, button);
+    }
+}
+
 /// `ISHandleEvent` of a platform event of `kind` (`EE_FIXTURE_KEY_DOWN` ..): a key's scan code, a button, or the
 /// wheel's notches (was the C++ host's Input).
 pub fn input_event(kind: i64, code: i64, wheel: f32) {
