@@ -259,7 +259,6 @@ pub struct Client<H: ClientHost> {
     current_physics_tick: AtomicU32,
     current_communications_tick: AtomicU32,
     throttle: Mutex<Throttle>,
-    last_s2aw_tick: AtomicU32,
     my_send_to_slot: AtomicU8,
 }
 
@@ -282,7 +281,6 @@ impl<H: ClientHost> Client<H> {
             current_physics_tick: AtomicU32::new(0),
             current_communications_tick: AtomicU32::new(0),
             throttle: Mutex::default(),
-            last_s2aw_tick: AtomicU32::new(0),
             my_send_to_slot: AtomicU8::new(SLOT_NONE),
         });
         c.host.event_set(&c.events.receive_can_go);
@@ -405,12 +403,12 @@ impl<H: ClientHost> Client<H> {
     }
 
     /// `LagReceiveLossCallback`: a received message processed, except a send-to-all-and-wait message of a tick already seen
-    /// (dropped).
-    fn take_received(&self, m: H::Msg) {
+    /// (dropped). `last_s2aw` is that tick.
+    fn take_received(&self, m: H::Msg, last_s2aw: &mut u32) {
         match self.host.msg_s2aw_id(&m) {
             None => self.process_message(m),
-            Some(tick) if tick > self.last_s2aw_tick.load(SeqCst) => {
-                self.last_s2aw_tick.store(tick, SeqCst);
+            Some(tick) if tick > *last_s2aw => {
+                *last_s2aw = tick;
                 self.process_message(m);
             }
             Some(_) => {}
@@ -432,6 +430,7 @@ impl<H: ClientHost> Client<H> {
     /// connect request's timing: 10 s after its start, then a retry every 5 s while tries are left, else it fails.
     pub fn main_thread(&self) {
         let mut timeout = None;
+        let mut last_s2aw = 0;
         self.host.event_set(&self.events.main_started);
         let events = [
             &self.events.incoming_message_available,
@@ -448,7 +447,7 @@ impl<H: ClientHost> Client<H> {
                         let _g = self.incoming_lock.lock();
                         while let Some(m) = self.with_incoming(|q| q.pop_front()) {
                             if self.connection().is_some() {
-                                self.take_received(m);
+                                self.take_received(m, &mut last_s2aw);
                             }
                         }
                     }
