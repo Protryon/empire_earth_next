@@ -66,7 +66,13 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
 /// Physical locks and the temporary ping pause share the protocol's
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
-    Section { _guard: Option<session_objs::SectionGuard> },
+    /// (None: the server is gone)
+    Tick {
+        _guard: Option<ee_net::net::server::TickGuard>,
+    },
+    Section {
+        _guard: session_objs::SectionGuard,
+    },
     World,
     Ping(net::Net),
 }
@@ -76,7 +82,7 @@ impl Drop for SessionGuard {
         match self {
             Self::World => super::world_write_lock(false),
             Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
-            Self::Section { .. } => {}
+            Self::Tick { .. } | Self::Section { .. } => {}
         }
     }
 }
@@ -98,7 +104,10 @@ impl SessHost for session_objs::Frame {
     fn acquire(&mut self, lock: Lock) -> SessionGuard {
         use session_objs::SessionLock;
         let section = match lock {
-            Lock::CommunicationsTick => n(self).server.and_then(|server| server.lock_send_communications_tick()),
+            Lock::CommunicationsTick => {
+                let tick = n(self).server.and_then(|server| server.lock_send_communications_tick());
+                return SessionGuard::Tick { _guard: tick };
+            }
             Lock::WriteWorld => {
                 super::world_write_lock(true);
                 return SessionGuard::World;
@@ -108,11 +117,11 @@ impl SessHost for session_objs::Frame {
                 transport.sv_set(EeNetSvSet::Ping, 0);
                 return SessionGuard::Ping(transport);
             }
-            Lock::SlotSearch => Some(session_objs::session_lock(self.comms, SessionLock::Search)),
-            Lock::Removal => Some(session_objs::session_lock(self.comms, SessionLock::Attempt)),
-            Lock::FastSelection => Some(session_objs::session_lock(self.comms, SessionLock::Fast)),
+            Lock::SlotSearch => SessionLock::Search,
+            Lock::Removal => SessionLock::Attempt,
+            Lock::FastSelection => SessionLock::Fast,
         };
-        SessionGuard::Section { _guard: section }
+        SessionGuard::Section { _guard: session_objs::session_lock(self.comms, section) }
     }
 
     fn multiplayer_game(&self) -> bool {
@@ -158,9 +167,6 @@ impl SessHost for session_objs::Frame {
     fn my_send_to_slot(&self) -> u8 {
         // (no live client: slot 0; nothing reaches a slot without one)
         n(self).client.and_then(|c| c.my_send_to_slot()).unwrap_or(0)
-    }
-    fn num_players(&self) -> u8 {
-        n(self).sv_get(EeNetSvGet::NumberOfPlayers) as u8
     }
     fn world_players(&self, sim_world: &ee_sim::World) -> u32 {
         sim_world.rts_record.mNumPlayers

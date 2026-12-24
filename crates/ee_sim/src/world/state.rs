@@ -228,8 +228,6 @@ pub struct World {
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
-    /// Pending edict proposal. The server tallies votes separately.
-    pub voting: crate::app::voting::EeAppVoting,
     /// Per-match inputs for sessions without published population and lobby records.
     /// Set after loading the roster. Published records always take priority.
     pub population_rules: Option<crate::units::player_econ::PopulationRules>,
@@ -427,7 +425,6 @@ impl World {
             formations: crate::formations::units::FormationStore::new(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
-            voting: Default::default(),
             population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
@@ -565,7 +562,6 @@ impl World {
         self.unit_diagnostics = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
-        self.voting = Default::default();
         self.population_rules = None;
         self.collision_settings = Default::default();
         self.collision_period = 1;

@@ -20,8 +20,6 @@ pub enum EeNetTuField {
     CostFactor = 6,
     /// mDefaultSendInterval
     DefaultSendInterval = 7,
-    /// mLastCTMessageID
-    LastCtMessageId = 8,
     /// mGameState
     GameState = 9,
     /// mIsMultiplayerSession

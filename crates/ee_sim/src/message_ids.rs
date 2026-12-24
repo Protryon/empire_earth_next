@@ -3,20 +3,11 @@
 #![allow(non_camel_case_types, clippy::enum_variant_names)]
 
 /// Game network message type ids (NEMessage::mType, EEMessage ctor): EEMessage::BuildEEMessage case -> new EEM<Name>; each EEM ctor passes its id.
+/// 0x41, 0x42, 0x43, 0x46 and 0x47 stay reserved: they were the votes on edicts, which nothing in the game started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEMessageID {
-    /// RTTI .?AVEEMEdictProposal@@; EEMEdictProposal ctor passes 0x41 / EEMessage::BuildEEMessage case 0x41 -> new EEMEdictProposal
-    kMessageEdictProposal = 0x41,
-    /// RTTI .?AVEEMEdictVote@@; EEMEdictVote ctor passes 0x42 / EEMessage::BuildEEMessage case 0x42 -> new EEMEdictVote
-    kMessageEdictVote = 0x42,
-    /// RTTI .?AVEEMNewEdictEnacted@@; EEMNewEdictEnacted ctor passes 0x43 / EEMessage::BuildEEMessage case 0x43 -> new EEMNewEdictEnacted
-    kMessageNewEdictEnacted = 0x43,
     /// RTTI .?AVEEMPayTribute@@; EEMPayTribute ctor passes 0x44 / EEMessage::BuildEEMessage case 0x44 -> new EEMPayTribute
     kMessagePayTribute = 0x44,
-    /// RTTI .?AVEEMEdictPreProposal@@; EEMEdictPreProposal ctor passes 0x46 / EEMessage::BuildEEMessage case 0x46 -> new EEMEdictPreProposal
-    kMessageEdictPreProposal = 0x46,
-    /// RTTI .?AVEEMEdictPreProposalResponse@@; EEMEdictPreProposalResponse ctor passes 0x47 / EEMessage::BuildEEMessage case 0x47 -> new EEMEdictPreProposalResponse
-    kMessageEdictPreProposalResponse = 0x47,
     /// RTTI .?AVEEMSelectUnit@@; EEMSelectUnit ctor passes 0x48 / EEMessage::BuildEEMessage case 0x48 -> new EEMSelectUnit
     kMessageSelectUnit = 0x48,
     /// RTTI .?AVEEMAddUnitToSelectedGroup@@; EEMAddUnitToSelectedGroup ctor passes 0x49 / EEMessage::BuildEEMessage case 0x49 -> new EEMAddUnitToSelectedGroup
@@ -229,7 +220,7 @@ mod tests {
 
     #[test]
     fn the_ids_keep_their_numbers() {
-        assert_eq!(EEMessageID::kMessageEdictProposal as i32, 0x41);
+        assert_eq!(EEMessageID::kMessagePayTribute as i32, 0x44);
         assert_eq!(EEMessageID::kMessageSelectUnit as i32, 0x48);
         assert_eq!(EEMessageID::kMessageEndCinematic as i32, 0x9d);
         assert_eq!(EEMessageID::kMessageExchangeResources as i32, 0xae);

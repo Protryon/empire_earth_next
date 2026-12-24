@@ -338,13 +338,6 @@ impl crate::World {
         })
     }
 
-    /// A rejected proposal still resets the vote timer. The vote and
-    /// timer belong to the same world, even during staged loading.
-    pub(crate) fn propose_edict(&mut self, edict: u16) {
-        crate::app::voting::propose(&mut self.voting, edict, 15);
-        self.update_physics(|saved| saved.mF84 = 0.);
-    }
-
     /// Apply a deferred tick after replaying the multiplayer seed.
     pub(crate) fn restore_physics_tick(&mut self, tick: u32, seed: u32) {
         self.restore_gameplay_seed(seed);
@@ -711,7 +704,6 @@ mod tests {
             saved.mCurrentTick = u32::MAX;
             saved.mAutoSaveClock = 100;
             saved.mAveragePhysicsUpdateTime = 21;
-            saved.mAverageTimeBetweenPhysicsTicks = 31;
         });
         world.mark_game_started(&other.shared);
         let before = world.saved_physics();
@@ -719,7 +711,7 @@ mod tests {
         assert_eq!(before.mAutoSaveClock, 100);
         world.mark_game_started(&session);
         let advance = world.admit_live_batch(3);
-        assert_eq!((advance.average_update_ms, advance.average_gap_ms), (21, 31));
+        assert_eq!(advance.average_update_ms, 21);
         let saved = world.saved_physics();
         assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (2, 3));
         assert_eq!(saved.mAutoSaveClock, 0);

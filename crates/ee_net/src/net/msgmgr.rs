@@ -23,9 +23,10 @@ use parking_lot::ReentrantMutex;
 use crate::net::handles::NetError;
 use crate::net::qhost::Message;
 
+/// The host's own slot in a message
 pub const SLOT_SERVER: u8 = 0xfe;
+/// No slot in particular: how a message, and the game, says it
 pub const SLOT_NONE: u8 = 0xff;
-pub const NONE32: u32 = 0xffff_ffff;
 const RING: usize = 50;
 
 pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
@@ -53,7 +54,8 @@ pub trait Host {
     fn process_system_message(&self, m: &Self::Msg);
     /// `mSendThreadForceCTEvent->Set()`
     fn force_ct(&self);
-    fn last_ct_message_id(&self) -> u32;
+    /// The number of the last tick's message: none before the first
+    fn last_ct_message_id(&self) -> Option<u32>;
     /// The server's send-to-all-and-wait number, type, timeout and retries, then `mWaitForResponseEvent->Set()`
     fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32);
     /// `TMGetTime`
@@ -148,12 +150,12 @@ impl<H: Host> MsgMgr<H> {
         self.with_s(|s| s.clients.values().map(|c| c.lowest_ct).fold(0xffff_fffe, u32::min))
     }
 
-    pub fn slowest_responder(&self) -> u8 {
+    pub fn slowest_responder(&self) -> Option<u8> {
         self.with_s(|s| {
-            let (mut highest, mut slowest) = (0u32, SLOT_NONE);
+            let (mut highest, mut slowest) = (0u32, None);
             for (slot, c) in &s.clients {
                 if c.avg > highest {
-                    slowest = *slot;
+                    slowest = Some(*slot);
                     highest = c.avg;
                 }
             }
@@ -163,14 +165,14 @@ impl<H: Host> MsgMgr<H> {
 
     /// The server's `GetSlowestClientCPU`: the client with the highest CPU load over its history (ties: the higher
     /// slot), none when no client has any
-    pub fn slowest_client_cpu(&self) -> u8 {
+    pub fn slowest_client_cpu(&self) -> Option<u8> {
         self.with_s(|s| {
-            let (mut highest, mut slowest) = (0u32, SLOT_NONE);
+            let (mut highest, mut slowest) = (0u32, None);
             for (slot, c) in &s.clients {
                 let total = c.cpu_history.iter().fold(0u32, |a, v| a.wrapping_add(*v as u32));
                 if total > 0 && total >= highest {
                     highest = total;
-                    slowest = *slot;
+                    slowest = Some(*slot);
                 }
             }
             slowest
@@ -254,7 +256,7 @@ impl<H: Host> MsgMgr<H> {
             return;
         }
         let id = self.host.last_ct_message_id();
-        let sent_at = self.with_s(|s| s.sent_index(id).map(|i| s.sent[i].time_sent));
+        let sent_at = self.with_s(|s| s.sent_index(id?).map(|i| s.sent[i].time_sent));
         let time = sent_at.map(|t| if slot == SLOT_SERVER { 0 } else { self.host.time().wrapping_sub(t) });
         self.with_s(|s| {
             if let Some(c) = s.clients.get_mut(&slot) {
@@ -345,7 +347,7 @@ impl<H: Host> MsgMgr<H> {
         if self.with_s(|s| s.num_clients) == 0 {
             return None;
         }
-        let number = guaranteed.then(|| self.store(m, SLOT_NONE, true));
+        let number = guaranteed.then(|| self.store(m, None, true));
         let mut after: Option<u8> = None;
         loop {
             let next = self.with_s(|s| {
@@ -379,7 +381,7 @@ impl<H: Host> MsgMgr<H> {
         } else {
             self.host.msg_send_to(slot, m)?;
         }
-        Ok(self.store(m, slot, guaranteed))
+        Ok(self.store(m, Some(slot), guaranteed))
     }
 
     /// `SendToAllAndWait`: sent to all and stored; the server then waits for every answer
@@ -397,8 +399,9 @@ impl<H: Host> MsgMgr<H> {
         self.with_s(|s| s.clients.values_mut().for_each(|c| c.lowest_ct = ct));
     }
 
-    /// `StoreSentMessage`: the next ring entry takes the message; which slots owe an answer; its number
-    fn store(&self, m: &H::Msg, slot: u8, guaranteed: bool) -> u32 {
+    /// `StoreSentMessage`: the next ring entry takes the message, sent to `slot` or to all; which slots owe an answer;
+    /// its number
+    fn store(&self, m: &H::Msg, slot: Option<u8>, guaranteed: bool) -> u32 {
         let _g = self.s_lock.lock();
         // (a message can be sent again into the entry that already holds it: one still unanswered 50 stores later)
         let old = self.with_s(|s| {
@@ -410,10 +413,10 @@ impl<H: Host> MsgMgr<H> {
         self.with_s(|s| {
             let num_clients = s.num_clients;
             let e = &mut s.sent[s.current];
-            let owed = slot == SLOT_NONE && guaranteed;
+            let owed = slot.is_none() && guaranteed;
             e.responded.values_mut().for_each(|v| *v = !owed);
             if guaranteed {
-                if slot != SLOT_NONE {
+                if let Some(slot) = slot {
                     if let Some(v) = e.responded.get_mut(&slot) {
                         *v = false;
                     }
@@ -458,22 +461,17 @@ impl<H: Host> MsgMgr<H> {
         self.host.reset_client_connection(slot);
     }
 
-    pub fn who_has_not_responded(&self, number: u32) -> u8 {
+    pub fn who_has_not_responded(&self, number: u32) -> Option<u8> {
         self.with_s(|s| {
-            s.sent_index(number)
-                .and_then(|i| s.sent[i].responded.iter().find(|(_, v)| !**v).map(|(k, _)| *k))
-                .unwrap_or(SLOT_NONE)
+            s.sent_index(number).and_then(|i| s.sent[i].responded.iter().find(|(_, v)| !**v).map(|(k, _)| *k))
         })
     }
 
-    pub fn who_has_not_responded_next(&self, previous: u8, number: u32) -> u8 {
+    pub fn who_has_not_responded_next(&self, previous: u8, number: u32) -> Option<u8> {
         self.with_s(|s| {
-            s.sent_index(number)
-                .filter(|i| s.sent[*i].responded.contains_key(&previous))
-                .and_then(|i| {
-                    s.sent[i].responded.range((Excluded(previous), Unbounded)).find(|(_, v)| !**v).map(|(k, _)| *k)
-                })
-                .unwrap_or(SLOT_NONE)
+            s.sent_index(number).filter(|i| s.sent[*i].responded.contains_key(&previous)).and_then(|i| {
+                s.sent[i].responded.range((Excluded(previous), Unbounded)).find(|(_, v)| !**v).map(|(k, _)| *k)
+            })
         })
     }
 
