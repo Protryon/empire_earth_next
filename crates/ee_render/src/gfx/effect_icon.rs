@@ -1,8 +1,8 @@
-//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon with a countdown label) whole in Rust on
+//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon with a time left in its save) whole in Rust on
 //! `EEE3DRust` (`EEE3DIcon` and `EEE3DGoal`, deleted): the age and its end, the scale pulsing between the graphic
 //! effect's start size and size, the texture's scroll, the animation frame, the orbitals (`effect_orbit.rs`'s list),
-//! the place at the unit or the point, the queue, pass 6's tweened model, the goal's pass 3 label, Load and Save. The
-//! C++ keeps the graphic object (`EEE3DRust::mGraphicObject`) and answers the world.
+//! the place at the unit or the point, the queue, pass 6's tweened model, Load and Save. The C++
+//! keeps the graphic object (`EEE3DRust::mGraphicObject`) and answers the world.
 //!
 //! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
 
@@ -25,8 +25,6 @@ use crate::gfx::lighting::EeGfxLighting;
 /// `kEffect3DIcon`, `kEffect3DGoal`.
 pub const EE_GFX_EFFECT_KIND_ICON: EffectKind = EffectKind(2);
 pub const EE_GFX_EFFECT_KIND_GOAL: EffectKind = EffectKind(0x3c);
-/// The goal's label stands this high over its location.
-const GOAL_LABEL_HEIGHT: f32 = 1.2;
 
 /// `EEE3DIcon`'s state (and `EEE3DGoal`'s time left).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +55,7 @@ pub struct EeGfxEffectIcon {
     pub draw_transformation: GeTransformation,
     pub draw_frame: u32,
     pub draw_scroll: f32,
-    /// the goal's `mTimeLeft` in ms (saved; its label shows it as m:ss while positive)
+    /// the goal's `mTimeLeft` in ms (saved; nothing sets or shows it)
     pub time_left: u32,
 }
 
@@ -327,28 +325,9 @@ pub(crate) fn icon<H: Effect3DHost>(
             h.queue_screen(4);
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass3 if r.base.kind == EE_GFX_EFFECT_KIND_GOAL => {
-            let (left, location) = (r.own.icon.time_left, r.own.icon.location);
-            if left > 0 {
-                draw_label(x, left, &location);
-            }
-            Ok(())
-        }
         EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
         _ => Ok(()),
     }
-}
-
-/// The goal's countdown: `left` ms as m:ss over `location`, black, then white one pixel up and left
-/// (`GetMinutesAndSeconds`, `"%ld:%.2ld"`).
-fn draw_label(x: &mut DrawList, left: u32, location: &Ge3DPoint) {
-    let minutes = left / 1000 / 60;
-    let seconds = (left - minutes.wrapping_mul(60000)) / 1000;
-    let text = format!("{minutes}:{seconds:02}");
-    let at = Ge3DPoint { x: location.x, y: location.y, z: location.z + GOAL_LABEL_HEIGHT };
-    let (sx, sy) = x.screen_point(&at);
-    x.draw_text(sx, sy, &text, EeGfxColor { red: 0.0, green: 0.0, blue: 0.0 });
-    x.draw_text(sx - 1.0, sy - 1.0, &text, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
 }
 
 /// Pass 6: the graphic's model `int_param1` tweened between the kept frame and the next, alpha blended with z

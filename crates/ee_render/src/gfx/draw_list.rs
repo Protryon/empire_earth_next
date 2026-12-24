@@ -262,13 +262,6 @@ pub enum DrawItem {
     /// a state changed or an answer given, for the tests' log
     #[cfg(test)]
     Note(String),
-    /// a centred transparent text at a screen point (the 3D goal's)
-    Text {
-        x: f32,
-        y: f32,
-        text: String,
-        color: EeGfxColor,
-    },
 }
 
 impl SceneReads {
@@ -658,10 +651,6 @@ impl DrawList<'_> {
         let alpha_test = self.reads().state.alpha_test();
         self.push(DrawItem::ScreenLine { from, to, opacity: (opacity0, opacity1), alpha_test });
     }
-    /// A centred transparent text in Tahoma 10 at a screen point, clipped to the view.
-    pub fn draw_text(&mut self, x: f32, y: f32, text: &str, color: EeGfxColor) {
-        self.push(DrawItem::Text { x, y, text: text.to_owned(), color });
-    }
 
     // ---- the camera
 
@@ -967,7 +956,6 @@ fn replay_item(system: &mut System, item: DrawItem) {
         DrawItem::ScreenLine { from, to, opacity, alpha_test } => {
             system.draw_effect_line(from.into(), to.into(), opacity, alpha_test);
         }
-        DrawItem::Text { x, y, text, color } => system.record_scene_text(visible_text(text.as_bytes()), (x, y), color),
         DrawItem::Posed(draw) => system.draw_posed(*draw),
         DrawItem::Bar { rect, colors } => system.record_bar(&rect, colors),
         DrawItem::ScreenLines { lines, start_u, end_u } => system.draw_placement_lines(&lines, start_u, end_u),
@@ -1014,9 +1002,6 @@ impl DrawItem {
             DrawItem::TextureWrap(_) => "wrap".into(),
             DrawItem::ScreenLine { from, to, opacity, .. } => {
                 format!("line {} {} {} {} {} {}", from.0, from.1, to.0, to.1, opacity.0, opacity.1)
-            }
-            DrawItem::Text { x, y, text, color: k } => {
-                format!("text {x} {y} {text} color {} {} {}", k.red, k.green, k.blue)
             }
             DrawItem::Built(op) => op.to_string(),
             // (an effect's draw is noted with what the effect says before it)

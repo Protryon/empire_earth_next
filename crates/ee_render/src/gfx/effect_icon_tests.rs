@@ -267,27 +267,6 @@ fn pass_6_draws_the_tweened_model_and_restores_the_fog() {
 }
 
 #[test]
-fn the_goal_labels_its_time_left_and_the_icon_does_not() {
-    let (mut h, mut x) = (Host::default(), LogRaster::default());
-    let mut goal = record(EE_GFX_EFFECT_KIND_GOAL);
-    own_mut!(goal, Icon).icon.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass3, &mut goal, &facts(), &mut h, &mut x), Ok(()));
-    assert!(x.calls.is_empty());
-    own_mut!(goal, Icon).icon.time_left = 65_999;
-    let _ = run(EeGfxEffect3DOp::DrawPass3, &mut goal, &facts(), &mut h, &mut x);
-    assert_eq!(x.calls, ["screen 1 2 4.2", "text 10 20 1:05 color 0 0 0", "text 9 19 1:05 color 1 1 1"]);
-    x.calls.clear();
-    own_mut!(goal, Icon).icon.time_left = 600_000;
-    let _ = run(EeGfxEffect3DOp::DrawPass3, &mut goal, &facts(), &mut h, &mut x);
-    assert_eq!(x.calls[1], "text 10 20 10:00 color 0 0 0");
-    let mut icon = record(EE_GFX_EFFECT_KIND_ICON);
-    own_mut!(icon, Icon).icon.time_left = 1000;
-    x.calls.clear();
-    let _ = run(EeGfxEffect3DOp::DrawPass3, &mut icon, &facts(), &mut h, &mut x);
-    assert!(x.calls.is_empty());
-}
-
-#[test]
 fn repair_reloads_and_copies_the_orbitals_again() {
     let (mut h, mut x) = (Host { orbitals: 2, media: Some(Error::NotOpen), ..Host::default() }, LogRaster::default());
     let mut r = record(EE_GFX_EFFECT_KIND_GOAL);

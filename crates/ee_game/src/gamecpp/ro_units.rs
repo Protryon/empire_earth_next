@@ -123,14 +123,11 @@ pub fn render_units_draw(g: &mut System, lists: &FrameLists, frame: &Snapshot, l
     }
 }
 
-/// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the
-/// caller holds (`g`).
+/// EEROUnits::FrameDone: the unit labels (not in cinematics), in the graphics system the caller holds (`g`).
 pub fn render_units_frame_done(g: &mut System, lists: &FrameLists, frame: &Snapshot) {
     if !frame.in_cinematic {
         render_units_draw(g, lists, frame, true);
     }
-    super::effect_queues_draw_in(g, super::EffectQueue::Labels);
-    // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
     g.flush_world2d();
 }
 

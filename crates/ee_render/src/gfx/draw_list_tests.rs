@@ -233,12 +233,11 @@ fn a_lock_inside_a_held_system_fails_the_test() {
 }
 
 #[test]
-fn the_list_keeps_bars_line_batches_and_texts_for_the_replay() {
+fn the_list_keeps_bars_line_batches_and_labels_for_the_replay() {
     let mut list = DrawList::unread(Resources::Live);
     let color = EeGfxColor::default();
     list.bar(GeRectangle { top: 5.0, ..GeRectangle::default() }, [color; 4]);
     list.screen_lines(&[EeGfxScreenLine::default(); 2], 0.25, 0.75);
-    list.draw_text(0.0, 0.0, "goal\0tail", color);
     let view = GeRectangle::default();
     let strip = GeRectangle { top: 20.0, ..view };
     list.label(b"unit\0tail", 0.0, 0.0, color, LabelFont::Tahoma10, &view, &strip, 0.0);
@@ -246,7 +245,6 @@ fn the_list_keeps_bars_line_batches_and_texts_for_the_replay() {
     assert!(matches!(&items[0], DrawItem::Bar { rect, colors } if rect.top == 5.0 && *colors == [color; 4]));
     assert!(matches!(&items[1], DrawItem::ScreenLines { lines, start_u, end_u }
         if lines.len() == 2 && (*start_u, *end_u) == (0.25, 0.75)));
-    assert!(matches!(&items[2], DrawItem::Text { text, .. } if text == "goal\0tail"));
-    assert!(matches!(&items[3], DrawItem::Label { text, view, strip, .. }
+    assert!(matches!(&items[2], DrawItem::Label { text, view, strip, .. }
         if text == b"unit\0tail" && (view.top, strip.top) == (0.0, 20.0)));
 }

@@ -206,35 +206,12 @@ fn a_tracer_draws_in_colour_or_textured_dimming_past_half_way() {
     own_mut!(r, Shot).draw_position = 0.25;
     let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
     assert_eq!((x.calls[5].as_str(), x.calls[9].as_str()), ("texture", "ambient 0.5 0.5 0.5"));
-    // only the shells draw in pass 5
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h).1.calls.len(), 0);
 }
 
 #[test]
-fn a_shell_fades_over_the_second_half_in_pass_5() {
+fn a_shell_draws_as_a_tracer() {
     let mut h = Host::default();
     let mut r = made(EE_GFX_EFFECT_KIND_SHELLS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
-    own_mut!(r, Shot).location = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
-    own_mut!(r, Shot).draw_position = 0.75;
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h);
-    assert_eq!(
-        x.calls,
-        [
-            "alpharef 0.5",
-            "zbuffer 2",
-            "blend 4 5",
-            "shading 0",
-            "lighting Unit",
-            "texture",
-            "transform 7 8 9",
-            "scale 2",
-            "opacity 0.5",
-            "draw 1"
-        ]
-    );
-    own_mut!(r, Shot).draw_position = 0.25;
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h).1.calls[8], "opacity 1");
-    // and in pass 6 as a tracer
     assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.calls.len(), 12);
 }
 

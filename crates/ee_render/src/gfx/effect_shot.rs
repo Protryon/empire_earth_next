@@ -164,25 +164,6 @@ pub(crate) fn shot<H: Effect3DHost>(
             x.set_fog(fog);
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass5 if kind == EE_GFX_EFFECT_KIND_SHELLS => {
-            let (mut t, s) = (r.base.transformation, *r.own);
-            let model = h.model();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::Unit);
-            let texture = h.texture();
-            x.model_texture(model, texture);
-            t.m[0][3] = s.location.x;
-            t.m[1][3] = s.location.y;
-            t.m[2][3] = s.location.z;
-            x.model_transform(model, &t);
-            x.model_scale(model, g.size);
-            x.model_opacity(model, if s.draw_position >= 0.5 { (1.0 - s.draw_position) * 2.0 } else { 1.0 });
-            x.model_draw(model, 1.0);
-            Ok(())
-        }
         EeGfxEffect3DOp::Step => {
             let s = &mut *r.own;
             let step = if let Some(ProjectileFrame::Shot(frame)) = g.projectile {
