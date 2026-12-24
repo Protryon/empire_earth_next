@@ -149,10 +149,8 @@ pub use roster::{ComputerSeat, PlayerModifiers, Roster, Seat, SeatActivity, Seat
 
 #[path = "offline_ai_checkpoint.rs"]
 mod ai_checkpoint;
+pub use crate::units::offline_units::{MatchUnits, UnitArchive};
 pub use ai_checkpoint::AiCheckpoint;
-#[path = "offline_units.rs"]
-mod ordinary;
-pub use ordinary::UnitArchive;
 
 #[path = "offline_match.rs"]
 mod archive;
@@ -164,7 +162,7 @@ mod research;
 mod towns;
 #[path = "offline_upgrades.rs"]
 mod upgrades;
-pub use archive::{MatchArchive, MatchSections, MatchUnits};
+pub use archive::{MatchArchive, MatchSections};
 
 #[path = "offline_terrain.rs"]
 pub(crate) mod terrain;

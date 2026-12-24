@@ -1123,8 +1123,24 @@ pub fn built_in_campaign(name: &[u8], sim_world: &mut ee_sim::World) -> u32 {
     result
 }
 
+/// The string resources that name the built-in campaigns' checksums, in `BuiltInName`'s order.
+const BUILT_IN_CHECKSUM_IDS: [u16; 5] = [0x32, 0x33, 0x34, 0x37, 0x36];
+
+/// The checksum a built-in campaign's file must have (EELoadNetworkSettings); 1 when the string is missing. The
+/// catalog is fixed for the process, so there is nothing to keep.
+pub(crate) fn built_in_checksum(index: usize) -> i32 {
+    ee_base::util::strings::resource_string(BUILT_IN_CHECKSUM_IDS[index])
+        .map_or(1, |text| crate::gamecpp::startup::startup_strtoul(text.as_bytes()) as i32)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_built_in_checksums_come_from_their_strings() {
+        let sums: Vec<u32> = (0..5).map(|index| built_in_checksum(index) as u32).collect();
+        assert_eq!(sums, [3681773574, 2426336588, 3616364484, 3229516276, 4065261160]);
+    }
+
     #[test]
     fn an_error_text_keeps_the_last_resource_that_exists() {
         let mut error = None;

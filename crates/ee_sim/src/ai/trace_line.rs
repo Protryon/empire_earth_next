@@ -21,8 +21,7 @@ use crate::world::view::PlayerView;
 #[derive(Debug, Default)]
 pub(crate) struct Traces {
     manager: Cell<Option<&'static str>>,
-    #[cfg(not(test))]
-    pub(super) stats: std::cell::RefCell<super::next_game::trace::Stats>,
+    pub(super) stats: std::cell::RefCell<super::trace_stats::Stats>,
 }
 
 impl Traces {

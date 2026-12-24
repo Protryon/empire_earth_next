@@ -2055,7 +2055,6 @@ fn class_effects(
 
 /// Run after class links have settled, under the same borrow. No media or
 /// scenario callbacks run while the class index is being populated.
-#[cfg(not(test))]
 pub(crate) fn build_class_info(world: &mut crate::World) {
     let tree = world.tech_mut().global_tree();
     let changes = class_effects(world.tech(), tree, world.unit_classes(), &world.tech().events);

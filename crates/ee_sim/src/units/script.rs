@@ -513,7 +513,6 @@ fn find_action_in(scripts: &Scripts, script: AiScriptHandle, id: i32) -> Option<
 /// Bind a unit to the destination's linked script. Include the
 /// instruction order and branch targets in the definition fingerprint.
 /// Action keys are checked locally but never written to the archive.
-#[cfg(not(test))]
 pub(super) fn command_signature(
     world: &crate::World,
     class: &crate::world::UnitClass,
@@ -556,7 +555,6 @@ pub(super) fn command_signature(
 /// Match a simple command against its class script. The archive can bind a
 /// leaf action by script name and kind. Actions with linked triggers or a
 /// departure instruction require a wider definition than this pair.
-#[cfg(not(test))]
 pub(super) fn leaf_command<'w>(
     world: &'w crate::World,
     class: &crate::world::UnitClass,

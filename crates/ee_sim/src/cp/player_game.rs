@@ -308,7 +308,7 @@ pub use crate::app::options_fields::is_deathmatch;
 pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, index: i32, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::next_game::trace::ee_ai_trace_income(world, player.raw_id(), index, amount);
+        crate::ai::trace_stats::ee_ai_trace_income(world, player.raw_id(), index, amount);
     }
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
@@ -1016,7 +1016,7 @@ impl Spending {
         let buyer = self.owner.select_in(world).expect("payment owner");
         let after = buyer.saved.mResourceCaps;
         let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
-        crate::ai::next_game::trace::trace_spend(world, buyer.raw_id(), kind, &cost);
+        crate::ai::trace_stats::trace_spend(world, buyer.raw_id(), kind, &cost);
     }
 }
 

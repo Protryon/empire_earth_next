@@ -48,18 +48,6 @@ fn startup_directory() -> Vec<u8> {
     ee_base::ustring::startup_path(true).bytes().to_vec()
 }
 
-/// A folder's file `names` as a file list's lines: those whose last four bytes are `extension`, without them, sorted
-/// case-folded (a stable sort: equal lines keep the folder's order).
-pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
-    let mut lines: Vec<Vec<u8>> = names
-        .into_iter()
-        .filter(|n| n.len() >= 4 && n[n.len() - 4..] == *extension)
-        .map(|n| n[..n.len() - 4].to_vec())
-        .collect();
-    lines.sort_by(|l, r| crate::civilization::civ_list::compare_no_case(l, r));
-    lines
-}
-
 /// The files of `directory` with `extension` into the list `control` of `screen`, the file `name` selected when
 /// it is there.
 pub(crate) fn fill_files(screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
@@ -230,7 +218,3 @@ impl SaveLoadHost for Form {
         crate::menu::question_answers_ffi::submit_save(save, world);
     }
 }
-
-#[cfg(test)]
-#[path = "save_load_ffi_tests.rs"]
-mod tests;

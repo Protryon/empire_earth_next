@@ -129,6 +129,7 @@ pub mod motion;
 pub mod msvc_sort;
 pub mod notes;
 pub mod obj_fields;
+pub(crate) mod offline_units;
 pub mod order;
 pub mod order_log;
 pub mod patrol;

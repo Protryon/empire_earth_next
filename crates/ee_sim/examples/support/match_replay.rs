@@ -708,12 +708,9 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
         (Some(seat.handle()), seat.objects.mActiveGroup)
     });
     for (x, y) in [(9.5, 9.5), (-0.1, 5.5), (f32::NAN, 6.), (5.5, f32::INFINITY)] {
-        ee_sim::units::ffi::unit_order(
-            replay.driver.store.as_ref(),
-            player,
-            group,
-            ee_sim::netmsg::bodies::Order::AttackGround { x, y },
-        );
+        let store = replay.driver.store.as_ref();
+        let order = ee_sim::netmsg::bodies::Order::AttackGround { x, y };
+        store.update(|world| ee_sim::units::ffi::unit_order(store, player, group, order, world));
     }
     assert_eq!(save(&replay.driver, &replay.state)?, before);
     let kind = EEMessageID::kMessageAttackGround as u8;
@@ -889,7 +886,7 @@ fn recalled_worker_returns_to_camp_across_a_mid_route_restore() -> io::Result<()
                     assert!((y - 1.5).abs() < 0.1, "worker back at camp, y={y}");
                     assert!(worker.complex.mActiveGoal.is_none());
                     assert!(worker.waypoints.as_ref().unwrap().is_empty());
-                    assert_eq!(world.map().unwrap().tile(10, 1).unwrap().units(), &[worker.as_handle()]);
+                    assert_eq!(world.map().unwrap().tile(10, 1).unwrap().units(), &[worker.key().unwrap()]);
                 }
             });
         }
