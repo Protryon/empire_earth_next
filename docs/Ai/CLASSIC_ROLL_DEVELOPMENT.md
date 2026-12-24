@@ -1875,3 +1875,67 @@ through 1323416798 with the same offsets. All five maps
 are development evidence. Require activated examples on
 additional maps with better first-window survival before
 considering this for a fresh check.
+
+## Test pursuit and the first raid step with current guards
+
+Two decisions in the [earlier comparisons](CLASSIC_HISTORICAL_REVIEW.md)
+merit a test with full coverage at the guard post and
+the new dock opening. Use `7284b8dc55` for both players
+on 1633–1640, Low, Continental from Prehistoric. Keep the
+usual alternating seat, random civilizations and 0, 1, 5
+and 10 extra draws at Copper through minute 150. Extend
+one-sided finishes. Reuse the same controls for the
+independent trials below.
+
+* `boundary` keeps a home guard from acquiring or continuing
+  to attack a target beyond the claim radius. Use the post
+  to decide whether it is a home guard. Leave outposts
+  alone. Check exposed reports, deaths near home, military
+  losses, workers, army, enemy casualties and deliveries.
+* `slip` changes the first retreat move of a same-land raid
+  from Copper. Compare how many withdrawing soldiers make
+  it back and the cost of losses after the retreat. Count
+  enemy citizens killed before it, especially miners.
+  Keep the ordinary waypoint rule on the second move.
+
+Use a separate pair of comparisons for the [land repair
+check](CLASSIC_FOOD_LOSSES.md). If there is a live, visible
+attacker within its range plus three tiles, leave an idle
+helper out unless a soldier fighting close by or a tower
+could fire back. Exempt docks and ship attackers. One trial
+does this only with an established farm economy, the other
+only without it. Use current observations that Classic can
+actually see. Require eight staffed farms, income over 60
+AI steps worth three citizens and food in storage for five
+for the established group. Keep both checks from Copper.
+Use the five-minute measure separately for interpreting
+deaths. Measure the first skipped repairs, survival over the
+following ten minutes, losses of completed buildings,
+workers left, deliveries, military trade and age timing.
+
+Check the first four maps with draws 0 and 5. Run the
+remaining games for each rule that changes a decision,
+or try the next four maps with those draws first if none
+changed. Keep the full comparisons on the same eight
+maps when two rules change decisions. Require improvement
+in the intended action and check both the median map and
+the mean. Select for a separate confirmation on other
+maps before changing defaults.
+
+## Does mining complement an early Hand Axe?
+
+The [Hand Axe pilot](CLASSIC_HAND_AXE.md) increased wood
+per assigned minute. On the larger development set
+the other player gained more deliveries. Test the two
+upgrades together on 1641–1648 with the same setup as
+above. Use a four-way comparison of ordinary research,
+early mining alone, an early axe alone and both. Keep
+both affordability checks and give mining first choice
+if they are due together. Use 1641–1644 with 0 and 5
+first. Continue to the complete panel if both requests
+occur on a common map. Measure the number and timing of
+payments, the first full collection window, shortages
+and credited metals, spending on military units, raids,
+enemy workers killed, deliveries on both sides, citizen
+losses by food supply and age timing. Require a gain
+over mining alone to advance the combination.
