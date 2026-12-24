@@ -10,7 +10,7 @@ Reads a pack of PNGs (upscale.py pack; never changed) and writes another with th
 pack.json gets a `bc7` entry: the files' error in dB and what was left out. A pack has one form of a picture, never both.
 
 --zip also packs it as the release's part (Data/Textures-4x/...). --list only says what would be compressed.
-Takes about 40 minutes on ten threads, once a release. The output comes from retail data: never commit it.
+Takes about ten minutes on an M5 Pro, once a release. The output comes from retail data: never commit it.
 """
 import argparse
 import json
