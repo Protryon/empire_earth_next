@@ -1,0 +1,48 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4882,6 +4882,45 @@
+             slots, #ai.keys(a.packages), unit_allowance(view, memory), units_available(view, memory)))
+     end
+     guard_rest(view, memory, a)
++    -- Observe only what this player knows, after its normal combat orders.
++    if view.era >= ERA.copper and view.time % 60000 < 1100 then
++        local towers, walls, gates = 0, 0, 0
++        for _, m in ipairs(ai.memory{buildings = true}) do
++            if m.type:find("^b_guard_tower_") then towers = towers + 1
++            elseif m.type:find("^b_wall_") then walls = walls + 1
++            elseif m.type:find("^b_gate_") then gates = gates + 1 end
++        end
++        local built, open, idle = 0, 0, 0
++        for _, id in ipairs(ai.units{type = "b_siege_factory"}) do
++            local u = ai.unit(id)
++            if u and u.built then
++                built = built + 1
++                if u.queue == 0 then idle = idle + 1 end
++            elseif u then open = open + 1 end
++        end
++        print(string.format("classic_lua fort.seen epoch=%d town=%d,%d walls=%d gates=%d towers=%d factories=%d open=%d idle=%d",
++            view.epoch, view.town_x, view.town_y, walls, gates, towers, built, open, idle))
++        for _, id in ipairs(ai.units{type = T.tower_class(view.era)}) do
++            local u = ai.unit(id)
++            if u then
++                print(string.format("classic_lua fort.post id=%d type=%s at=%d,%d built=%d hp=%d range=%d",
++                    id, u.type, u.x, u.y, u.built and 1 or 0, u.hp, u.range or 0))
++            end
++        end
++        if built > 0 then
++            for _, t in ipairs(ai.techs{epoch = view.epoch}) do
++                if t.makes and (TAC.SIEGE[t.makes] or t.makes == "siege04_ram" or t.makes == "siege06_heavy_ram") then
++                    local want = 0
++                    for _, qs in ipairs(memory.um and memory.um.req or {}) do
++                        for _, q in ipairs(qs) do if q.class == t.makes then want = want + q.n end end
++                    end
++                    print(string.format("classic_lua fort.option tech=%d type=%s can=%d pay=%d obsolete=%d want=%d have=%d",
++                        t.id, t.makes, t.producible and 1 or 0, t.affordable and 1 or 0, t.obsolete and 1 or 0,
++                        want, #ai.units{type = t.makes}))
++                end
++            end
++        end
++    end
+ end
+
+ return M

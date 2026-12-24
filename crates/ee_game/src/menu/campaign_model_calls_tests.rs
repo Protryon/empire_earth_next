@@ -12,7 +12,7 @@ fn the_fields_and_the_scenarios() {
     assert_eq!(
         f.0.calls(),
         "cem_set_email(\"a@b\")\ncem_set_scenarios([[111, 110, 101], [116, 119, 111]])\n\
-         cem_kept_clear()\ncem_load(\"Campaigns\\\\x\")\ncem_kept(out)"
+         cem_load(\"Campaigns\\\\x\", out)"
     );
 }
 

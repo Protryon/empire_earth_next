@@ -3,9 +3,6 @@
 //! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
 #![cfg_attr(test, allow(dead_code))]
 
-use super::wstr;
-use super::P;
-use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::world_stack;
 use ee_sim::ids::{LobbySeat, NetSlot, PlayerId};
@@ -20,18 +17,6 @@ pub(super) fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
 
 pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
     text(a) == text(b)
-}
-
-// ---- the lobby slot players (EEGameOptionsPlayer: the plain members, then the name)
-
-/// `&player->mName` (a lobby slot player's UWideString).
-pub(crate) fn player_name_of(player: P) -> P {
-    super::global_objects::opt_player_name(player)
-}
-
-/// `to.name = from.name`.
-pub(crate) fn player_name_copy(to: P, from: P) {
-    wstr::assign_from(player_name_of(to), player_name_of(from));
 }
 
 // ---- the messages (NEMRecord, EEMRecord)
@@ -80,7 +65,9 @@ pub(crate) fn new_slot_info(
     address: &[u8],
 ) -> NetMessage {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
-    let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
+    let firewalled = slot
+        .and_then(|client| super::session_objs::with_seats(server, |seats| seats.firewalled(client)))
+        .unwrap_or(false);
     let values = [
         V::integer(player.raw().into()),
         V::integer(NetSlot::to_wire(slot).into()),
@@ -92,7 +79,7 @@ pub(crate) fn new_slot_info(
 
 /// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.
 pub(crate) fn client_address(server: super::session_objs::SessionId, slot: NetSlot) -> Option<Vec<u8>> {
-    super::session_objs::handles(server).server?.client_address(slot.raw())
+    super::session_objs::handles(server).server?.client_address(slot)
 }
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.
@@ -184,11 +171,6 @@ pub(crate) fn lobby_connect_status(connected: bool) {
     crate::iced_ui::lobby_connect_status(connected);
     #[cfg(test)]
     let _ = connected;
-}
-
-/// `sprintf(out, format, arguments)` (c_format's conversions).
-pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
-    wstr::assign(out, &c_format(format, args));
 }
 
 // ---- the objects the UI thread takes

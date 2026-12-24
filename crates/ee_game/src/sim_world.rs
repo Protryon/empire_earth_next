@@ -337,23 +337,11 @@ impl WorldCell {
         self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
     }
 
-    /// The World has the game's records itself. Only the options stay here.
-    #[cfg(not(test))]
-    pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
-        use crate::gamecpp::records;
-        use ee_sim::world::view::{HeaderReaders, PublishedWorld};
-        static READERS: HeaderReaders = HeaderReaders {
-            game_options: |owner| records::world_options(records::world_handle(owner)),
-            lobby_options: records::lobby_options,
-        };
-        PublishedWorld::host(&READERS)
-    }
-
     #[cfg(not(test))]
     pub(super) fn publish(&self) -> ee_sim::world::game_hooks::GameSession {
         self.session
             .get_or_init(|| {
-                let records = self.publication();
+                let records = ee_sim::world::view::PublishedWorld::as_it_is();
                 self.update(Location::caller(), |world| ee_sim::world::game_hooks::GameSession::publish(world, records))
             })
             .clone()

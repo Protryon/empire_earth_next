@@ -42,7 +42,7 @@ pub(crate) trait EditorHost {
     /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
     fn starting_citizens(&mut self) -> u32;
     /// A ready player.
-    fn set_player(&mut self, player: EditorPlayer, world: &World);
+    fn set_player(&mut self, player: EditorPlayer, world: &mut World);
     /// The server stops its ping and starts loading.
     fn start_loading(&mut self);
 }

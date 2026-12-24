@@ -31,10 +31,10 @@ pub fn seat_players(
     let mut count = 0;
     for (slot, player) in players.into_iter().enumerate() {
         let player = sim_world.register_unplaced_player(player);
-        set_player_direct(owner, 0, slot, Some(player), TreeBinding::Keep, sim_world);
+        set_player_direct(owner, slot, Some(player), TreeBinding::Keep, sim_world);
         count += 1;
     }
-    set_num_players_direct(owner, 0, count, sim_world);
+    set_num_players_direct(owner, count, sim_world);
 }
 
 /// Where a test's right click goes.
@@ -377,16 +377,13 @@ pub fn sed_direct(
             sim_world,
         )) as i64,
         O::OptionsPlayerColor | O::OptionsPlayerB36 => {
-            // The digest uses zero-based slots, while player_mut expects a one-based player ID.
-            let Some(id) = i32::try_from(a[0]).ok().and_then(|i| i.checked_add(1)) else { return Some(0) };
-            gc::global_objects::with_world_options(&sim_world.shared, |options| {
-                options.player_mut(id).map_or(0, |slot| {
-                    if op == O::OptionsPlayerColor {
-                        slot.color as i64
-                    } else {
-                        i64::from(slot.b36)
-                    }
-                })
+            let slot = usize::try_from(a[0]).ok().and_then(|slot| sim_world.game_options.players.get(slot));
+            slot.map_or(0, |slot| {
+                if op == O::OptionsPlayerColor {
+                    slot.fields.color as i64
+                } else {
+                    i64::from(slot.fields.b36)
+                }
             })
         }
         O::PlayerResourceCap => {

@@ -8,9 +8,8 @@ use super::session_objs;
 use crate::lle::nemsg::{self, NetMessage};
 use ee_net::msgid::NEMessageID;
 use ee_net::net::comms::Comms;
-use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::ffi_server::{EeNetSvEvent, EeNetSvGet, EeNetSvSet};
-use ee_net::net::server::STATE_CLOSED;
+use ee_net::net::ffi_server::EeNetSvEvent;
+use ee_net::net::server::GameState;
 use ee_net::net::NetError;
 use ee_sim::ids::NetSlot;
 use std::sync::Arc;
@@ -31,8 +30,8 @@ pub struct Net {
 enum Input {
     #[cfg(test)]
     Probe(Box<dyn FnOnce()>),
-    Local(Net, NetMessage, u8, bool),
-    Response(ServerHandle, NetMessage, u8, bool),
+    Local(Net, NetMessage, Option<NetSlot>, bool),
+    Response(ServerHandle, NetMessage, NetSlot, bool),
     LagStatus(ServerHandle, NetMessage),
     Pause(ServerHandle, bool),
 }
@@ -46,8 +45,8 @@ fn enqueue(input: Input) -> Result<(), Input> {
     })
 }
 
-pub(super) fn connection_response(server: ServerHandle, message: NetMessage, slot: Option<NetSlot>, unregister: bool) {
-    if let Err(input) = enqueue(Input::Response(server, message, NetSlot::to_wire(slot), unregister)) {
+pub(super) fn connection_response(server: ServerHandle, message: NetMessage, to: NetSlot, unregister: bool) {
+    if let Err(input) = enqueue(Input::Response(server, message, to, unregister)) {
         input.deliver().ok();
     }
 }
@@ -74,29 +73,29 @@ impl Input {
                 probe();
                 Ok(())
             }
-            Self::Local(net, message, player, guaranteed) => {
+            Self::Local(net, message, receiver, guaranteed) => {
                 let starts = nemsg::message_type(&message) == NEMessageID::kNetMessageStartGame as u8;
                 match (&net.server, &net.client) {
                     (Some(s), _) => {
-                        let result = s.process_local_user_input(message, player);
+                        let result = s.process_local_user_input(message, receiver);
                         // The headless simulation's lobby and loading do not wait for the next send interval. An
                         // input made while the game starts waits for the game's own first tick, as in any game.
-                        let before_play = starts || net.sv_get(EeNetSvGet::GameState) <= u32::from(STATE_CLOSED);
+                        let before_play = starts || net.game_state() <= GameState::Closed;
                         if before_play && ee_base::plat_core::sim::SIM_MODE.get() {
                             s.set_event(EeNetSvEvent::ForceNextCt).ok();
                         }
                         result
                     }
-                    (None, Some(c)) => c.process_user_input(message, player, guaranteed),
+                    (None, Some(c)) => c.process_user_input(message, receiver, guaranteed),
                     (None, None) => Err(NetError::Gone),
                 }
             }
             Self::Pause(server, pause) => server.pause_game(pause),
             Self::LagStatus(server, message) => server.send_message_to_all(&message, false).map(drop),
-            Self::Response(server, message, slot, unregister) => {
-                server.send_message_to(slot, &message, true).ok();
+            Self::Response(server, message, to, unregister) => {
+                server.send_message_to(to, &message, true).ok();
                 if unregister {
-                    server.unregister_slot(slot).ok();
+                    server.unregister_slot(to).ok();
                 }
                 Ok(())
             }
@@ -152,44 +151,100 @@ impl Net {
     pub fn is_server(&self) -> bool {
         self.server.is_some()
     }
-    /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...).
-    pub fn get(&self, f: EeNetCommsField) -> u32 {
-        // No session: every field reads 0.
-        self.comms.as_ref().map_or(0, |c| c.get(f))
+    // What the session's threads tell each other ([`Comms`]). Without a session everything reads as 0 or no, and nothing
+    // is set.
+    /// The number of the communications tick that comes next: none before the host has let this machine in.
+    pub fn next_tick(&self) -> Option<u32> {
+        self.comms.as_ref().and_then(|c| c.next_tick())
     }
-    /// The field setters (SetNumHumanPlayers, SetIsMultiplayerSession, ...); nothing without communications.
-    pub fn set(&self, f: EeNetCommsField, value: u32) {
+    pub fn set_next_tick(&self, tick: Option<u32>) {
         if let Some(c) = &self.comms {
-            c.set(f, value);
+            c.set_next_tick(tick);
         }
     }
-    /// `IncrementNumberOfCTsProcessedInPhysics`; nothing without communications.
+    pub fn player_number(&self) -> u32 {
+        self.comms.as_ref().map_or(0, |c| c.player_number())
+    }
+    pub fn set_player_number(&self, player: u32) {
+        if let Some(c) = &self.comms {
+            c.set_player_number(player);
+        }
+    }
+    /// The communications ticks the physics has worked off.
+    pub fn cts_processed(&self) -> u32 {
+        self.comms.as_ref().map_or(0, |c| c.cts_processed())
+    }
+    pub fn set_cts_processed(&self, ticks: u32) {
+        if let Some(c) = &self.comms {
+            c.set_cts_processed(ticks);
+        }
+    }
     pub fn increment_cts(&self) {
         if let Some(c) = &self.comms {
             c.increment_cts_processed();
         }
     }
-    /// `NESynchronousServer`'s field getters (GetGameState, GetCurrentPhysicsTick, ...).
-    pub fn sv_get(&self, f: EeNetSvGet) -> u32 {
-        // No server (a client, no session, or a freed server): every field reads 0.
-        self.server.as_ref().and_then(|s| s.get(f)).unwrap_or(0)
+    /// The average time of a physics tick, in milliseconds.
+    pub fn average_physics_update(&self) -> u32 {
+        self.comms.as_ref().map_or(0, |c| c.average_physics_update())
+    }
+    pub fn set_average_physics_update(&self, ms: u32) {
+        if let Some(c) = &self.comms {
+            c.set_average_physics_update(ms);
+        }
+    }
+    pub fn human_players(&self) -> u8 {
+        self.comms.as_ref().map_or(0, |c| c.human_players())
+    }
+    pub fn set_human_players(&self, players: u8) {
+        if let Some(c) = &self.comms {
+            c.set_human_players(players);
+        }
+    }
+    pub fn is_paused(&self) -> bool {
+        self.comms.as_ref().is_some_and(|c| c.is_paused())
+    }
+    pub fn set_paused(&self, paused: bool) {
+        if let Some(c) = &self.comms {
+            c.set_paused(paused);
+        }
+    }
+    pub fn is_multiplayer(&self) -> bool {
+        self.comms.as_ref().is_some_and(|c| c.is_multiplayer())
+    }
+    pub fn set_multiplayer(&self, multiplayer: bool) {
+        if let Some(c) = &self.comms {
+            c.set_multiplayer(multiplayer);
+        }
+    }
+    /// How far the server's game is; open without a server, as before a game.
+    pub fn game_state(&self) -> GameState {
+        self.server.as_ref().and_then(|s| s.game_state()).unwrap_or_default()
+    }
+    pub fn set_game_state(&self, state: GameState) {
+        if let Some(s) = &self.server {
+            // (a freed server has no state left to set)
+            s.set_game_state(state).ok();
+        }
+    }
+    /// Whether the server asks its players now and then if they are still there.
+    pub fn set_ping(&self, on: bool) {
+        if let Some(s) = &self.server {
+            s.set_ping(on).ok();
+        }
+    }
+    /// Whether this machine has a server with its ports.
+    pub fn is_published(&self) -> bool {
+        self.server.as_ref().and_then(|s| s.is_published()).unwrap_or(false)
     }
     /// Whether this machine's server could not take its ports. It has no threads then, so it answers no message.
     pub fn is_unpublished_server(&self) -> bool {
-        self.is_server() && self.sv_get(EeNetSvGet::GameWasPublished) == 0
-    }
-    /// The server's field setters (SetGameState, StartPing, StopPing, SetCurrentPhysicsTick, ...); nothing
-    /// without a server.
-    pub fn sv_set(&self, f: EeNetSvSet, value: u32) {
-        if let Some(s) = &self.server {
-            // A freed server has no field left to set.
-            s.set(f, value).ok();
-        }
+        self.is_server() && !self.is_published()
     }
     /// `GetCurrentCommunicationsTick`: the server's or the client's.
     pub fn current_ct(&self) -> u32 {
         let tick = match (&self.server, &self.client) {
-            (Some(s), _) => s.get(EeNetSvGet::CurrentCommunicationsTick),
+            (Some(s), _) => s.current_communications_tick(),
             (None, Some(c)) => c.current_communications_tick(),
             (None, None) => None,
         };
@@ -199,7 +254,7 @@ impl Net {
     /// `SetCurrentCommunicationsTick`: the server's or the client's; nothing without either.
     pub fn set_current_ct(&self, tick: u32) {
         let set = match (&self.server, &self.client) {
-            (Some(s), _) => s.set(EeNetSvSet::CurrentCommunicationsTick, tick),
+            (Some(s), _) => s.set_current_communications_tick(tick),
             (None, Some(c)) => c.set_current_communications_tick(tick),
             (None, None) => return,
         };
@@ -220,7 +275,7 @@ impl Net {
         if self.server.is_none() && self.client.is_none() {
             return Err(NetError::Gone);
         }
-        match enqueue(Input::Local(self.clone(), message, NetSlot::to_wire(to), guaranteed)) {
+        match enqueue(Input::Local(self.clone(), message, to, guaranteed)) {
             Ok(()) => Ok(()),
             Err(input) => input.deliver(),
         }
