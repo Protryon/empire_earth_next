@@ -19,7 +19,10 @@ maps.
 gained 4,647 on average but changed only ten of 32
 games. The protected miners delivered less in five
 minutes even as the whole crew delivered more metal.
-Repeat on new maps. A different rule cut repeated
+In the [repeat](CLASSIC_MINER_REPEAT.md) the effects
+on deliveries reversed. The mean rose 703, the median
+map was flat and both apparent saves were later losses.
+Keep current assignments. A different rule cut repeated
 wood orders 63% but lost 5,266 on average.
 
 [Earlier mining from both seats](CLASSIC_MINING_BOTH_SEATS.md)
