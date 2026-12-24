@@ -62,7 +62,7 @@ pub(super) struct LobbyState {
     pub iced_dialog: bool,
     /// an active `AccountLogic` modal dialog (`TOUDialog`, `CreditsDialog`) rendered inside `LobbyInternet`
     pub internet_dialog: bool,
-    /// this player is in a game (hosting or joined): the staging room
+    /// this player is in a game (hosting or joined) and its Game tab is open: the staging room
     pub in_game: bool,
     /// the Internet screens (the login or the rooms)
     pub internet: bool,

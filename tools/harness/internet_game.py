@@ -277,6 +277,14 @@ def run_game(a, server, out, stages, summary):
             joiner.iclick('lobby_game_0', 'the game row')
             joiner.iclick('lobby_game_join', 'Join')
             wait_net(host, lambda s: s['staging'] >= 2, 'both in staging', 60)
+            for g, room in ((host, 'ws_launch'), (joiner, 'ws_ready')):
+                # the lobby stays usable behind the game, and its Game tab leads back
+                g.iced_widget(room, 'the game room')
+                g.iclick('ws_lobby', 'the lobby over the game')
+                g.iced_widget('lobby_chat_input', 'the lobby shown over the game')
+                g.iclick('lobby_tab_game', 'back to the Game tab')
+                g.iced_widget(room, 'the same game room')
+                wait_net(g, lambda s: s['staging'] >= 2, 'still in the game', 30)
 
         def launch(launches):
             # the host has Start Game, no Ready: the joiner's ready is what the launch waits for

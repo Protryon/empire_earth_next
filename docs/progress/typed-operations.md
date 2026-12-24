@@ -555,7 +555,7 @@ visit: it started the game he had left, or deleted the session of that moment wh
 after he had left carried the next session, a single player's too.
 
 `relay_host::install` is split for it: `open` on the launch's thread, `OpenRelay::install` on the user interface thread
-when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays it.
+when the launch goes on. `lan_game.py --leave-launch back|dissolve|tab|close` plays it.
 
 ### The constants that are left
 
@@ -582,3 +582,16 @@ when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays 
 - The epoch's background media went with its number: the form looked the picture up and nobody drew it. So did the
   message for it (0x403) that a scenario's effect and a change of player posted. The recorded traces of the form still ask
   the test host for all of it; the recorded message 0x403 joins those that nothing posts.
+
+## The tabs of a game room
+
+In the original, a game entered adds a Game tab and selects it. The other tabs stay usable, and a game left goes back to
+the tab it was entered from (`RootScreen::EnterGameTab`). The port had this (5165bf569d) and lost it when the lobby's pages
+moved to the lobby protocol (aa68617710): the tabs were drawn, and a click did nothing.
+
+- The shell keeps the room as a tab of its own (`Room` in `lobby/shell.rs`), for the LAN and the Internet page.
+- The Internet room had six tabs. Four of them (Quick Play, News, Options, Help) led to pages of WON's that are gone
+  (1bfee3a32f). It has the two of the Internet page now, Lobby and Game.
+- Logging out from the lobby behind a game gives up a launch still being made, as leaving the game does.
+- A second game cannot be hosted or joined from another tab.
+- A game that ends while another tab is open leaves that tab open, as in the original.
