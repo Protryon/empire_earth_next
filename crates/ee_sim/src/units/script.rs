@@ -677,7 +677,8 @@ mod tests {
         assert_eq!(trigger_id(b"BuildingDestroyed"), EEUnitTriggerID::kTriggerBuildingDestroyed);
         assert_eq!(trigger_id(b"NoSuchTrigger"), EEUnitTriggerID::kTriggerInvalid);
         assert_eq!(action_name(EEUnitActionID::kActionIdle), b"Idle\0");
-        assert_eq!(action_name(EEUnitActionID::kActionInvalid), b"\0");
+        assert_eq!(action_name(EEUnitActionID::kActionInvalid), b"Invalid\0");
+        assert_eq!(EEUnitActionID::from_id(123_456), None);
         // two triggers share 12007: the first registered keeps the id's name
         assert_eq!(trigger_id(b"GarrisonUpgrade") as u32, 12007);
         assert_eq!(trigger_id(b"LoadableUnitLoaded") as u32, 12007);

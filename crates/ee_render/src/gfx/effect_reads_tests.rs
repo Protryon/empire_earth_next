@@ -20,6 +20,7 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
 use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{FClass, FStats};
+use ee_sim::ids::PlayerId;
 use ee_sim::world::unit::Unit;
 
 use crate::gfx::gobj_media::EeTurretPart;
@@ -172,7 +173,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         effect_object,
     );
     let class_id = ee_sim::ids::ClassId::new(500);
-    let player_id = ee_sim::ids::PlayerId::new(3).unwrap();
+    let player_id = PlayerId::new(3).unwrap();
     let mut sim_player = Box::new(ee_sim::world::Player::new());
     sim_player.rts.player_id = 3;
     let mut u0 = Box::new(Unit::new(true));
@@ -407,8 +408,8 @@ fn the_icons_and_glows_read_the_owner_and_the_tile() {
     let r = refs(&w);
     let sim_world = &mut *owner.0.lock().unwrap();
     let icon = ask(&w, &r, 0).icon_unit(sim_world);
-    assert!(icon.has_unit && icon.land_building && icon.has_player);
-    assert_eq!((icon.tile_size, icon.player, icon.x, icon.y), (2, 3, 10.0, 20.0));
+    assert!(icon.has_unit && icon.land_building);
+    assert_eq!((icon.tile_size, icon.player, icon.x, icon.y), (2, PlayerId::new(3), 10.0, 20.0));
     let z = |x: f32, y: f32| x + y;
     let set_up = ask(&w, &r, 1).glow_set_up(&z, sim_world);
     // the plain unit's tile centre (4 + 1, 6 + 1) on the "terrain"

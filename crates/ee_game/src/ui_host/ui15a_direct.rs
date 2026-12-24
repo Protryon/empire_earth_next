@@ -16,7 +16,8 @@ use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
-use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{CalamityId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -26,11 +27,10 @@ use crate::editor::es_direct;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
-use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup, wstr};
+use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup};
 use crate::hud::main_form_ffi;
 use crate::preload_media;
 use crate::ui_host::game_cpp::{EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText};
-use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 
 mod sys {
@@ -76,22 +76,28 @@ pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_w
 
 // ---- campaign editor (EEScreens.cpp)
 
-/// `CEC.Load(EEShimText(file), kScratchCampaignEditorKept, true)`.
-pub(crate) fn cem_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
+/// The error text a campaign operation left.
+fn error_text(error: &crate::campaign::ErrorText) -> &[u8] {
+    until_nul(error.as_deref().unwrap_or_default())
+}
+
+/// The editor's campaign read from `file`; `why` says what is wrong with it.
+pub(crate) fn cem_load(file: EeScreensShimText, why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+    let mut error = None;
     let mut campaign = with_editor_campaign(|campaign| campaign.clone());
-    let loaded = crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(&mut campaign, file.bytes(), error, true, sim_world)
-    });
+    let loaded = crate::campaign::campaign_load(&mut campaign, file.bytes(), &mut error, true, sim_world);
     with_editor_campaign(|kept| *kept = campaign);
+    why.0.extend_from_slice(error_text(&error));
     loaded as u32
 }
 
-/// `CEC.Save(kScratchCampaignEditorKept)`.
-pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
+/// The editor's campaign written to its file; `why` says why it was not.
+pub(crate) fn cem_save(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+    let mut error = None;
     let campaign = with_editor_campaign(|campaign| campaign.clone());
-    crate::campaign::with_error(err, |error| crate::campaign::campaign_save(&campaign, error, sim_world)) as u32
+    let saved = crate::campaign::campaign_save(&campaign, &mut error, sim_world);
+    why.0.extend_from_slice(error_text(&error));
+    saved as u32
 }
 
 /// The byte sum of the scenario `text` in the editor's campaign file.
@@ -179,8 +185,7 @@ pub(crate) fn post_player_event() {
 
 /// The host leaves its own lobby: the player in the server's slot is removed.
 pub(crate) fn post_remove_host() {
-    const SERVER_SLOT: u8 = 0xfe;
-    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.player = SERVER_SLOT));
+    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.slot = Some(NetSlot::Host)));
 }
 
 /// This client leaves the game, with a string resource as the reason.
@@ -204,8 +209,8 @@ pub(crate) fn preview_wall_rust(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     tiles: &[[i32; 2]],
-    technology: i32,
-    player: i32,
+    technology: TechnologyId,
+    player: Option<PlayerId>,
     sim_world: &mut ee_sim::World,
 ) {
     let mut t: Vec<[i32; 2]> = tiles.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
@@ -214,13 +219,13 @@ pub(crate) fn preview_wall_rust(
     let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
-    let world_player = world.players[player as usize];
+    let world_player = player.and_then(|player| world.players[player.index()]);
     sys::pick_wall_pieces(owner, world.map, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
         &corners,
-        i64::from(technology),
+        i64::from(technology.raw()),
         world_player,
         0.0,
         sim_world,
@@ -231,7 +236,7 @@ pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.wall.as_ref().expect("active wall placement").snapshot();
     let Some(technology) = wall.technology else { return };
-    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, technology, wall.player, sim_world);
 }
 
 pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
@@ -239,12 +244,12 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
     let form = rec.o.form;
     let Some(wall) = crate::hud::main_form_fields::wall(form).map(|p| p.snapshot()) else { return };
     let Some(technology) = wall.technology else { return };
-    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
+    preview_wall_rust(owner, session, tiles, technology, wall.player, sim_world);
 }
 
 /// The header's media strings, for the introduction.
 pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
-    let media = header.media(|media| media.each_ref().map(|s| s.bytes().to_vec()));
+    let media = header.media.each_ref().map(|s| s.bytes().to_vec());
     crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
 }
 
@@ -269,14 +274,26 @@ pub(crate) fn rc_si_post_load() {
     UiSignal::LoadSavedGame(crate::menu::scenario_intro::live::found_scenario()).post();
 }
 
-/// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
-pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
-    let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
-    let err = str_direct::scratch(S::kScratchCampaignError);
-    crate::campaign::with_error(err, |error| es_direct::load_active_campaign(file, error, sim_world))
+/// Why the last campaign did not load.
+pub(crate) fn gt_campaign_error(o: EeScreensShimOut) {
+    crate::iced_ui::with_campaign_manager(|manager| o.0.extend_from_slice(&manager.load_error));
+}
+pub(crate) fn campaign_error_reset() {
+    crate::iced_ui::with_campaign_manager(|manager| manager.load_error.clear());
 }
 
-/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
+/// The chosen campaign read from `file`. Why it did not load is [`gt_campaign_error`].
+pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
+    let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
+    let mut error = None;
+    let loaded = es_direct::load_active_campaign(file, &mut error, sim_world);
+    if error.is_some() {
+        crate::iced_ui::with_campaign_manager(|manager| manager.load_error = error_text(&error).to_vec());
+    }
+    loaded
+}
+
+/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let m = server_direct::connection_request(false, shim_bytes(name));
     es_direct::send_local(m);
@@ -290,11 +307,12 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
     }
 }
 
-/// `move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
+/// `move_to_slot(kSlotServer, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
 pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(r::current_player_in(sim_world), sim_world).slot;
-    crate::gamecpp::world::move_to_slot(owner, 0xfe, slot, 1, &server_direct::local_address(owner), sim_world);
+    let (host, slot) = (Some(NetSlot::Host), NetSlot::from_wire(slot));
+    crate::gamecpp::world::move_to_slot(owner, host, slot, 1, &server_direct::local_address(owner), sim_world);
 }
 
 /// The unit shown in the command panel.
@@ -323,7 +341,7 @@ pub(crate) fn ll_problems(
     lines: &mut Vec<Vec<u8>>,
     sim_world: &ee_sim::World,
 ) {
-    let (options, players) = (header.options(), header.read(|f| f.num_players));
+    let (options, players) = (header.options(), header.fields.num_players);
     let mut current = persist_save::Roster::read(&sim_world.lobby_options);
     if let Some(load_type) = load_type {
         current.set_load_type(load_type);
@@ -367,8 +385,7 @@ pub(crate) fn sc_mg_entity_group(
 /// Loads the campaign named `campaign` as the active one.
 pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let name = str_direct::campaign_file_name(campaign.bytes());
-    let err = str_direct::scratch(S::kScratchPgsError);
-    crate::campaign::with_error(err, |error| es_direct::load_active_campaign(&name, error, sim_world)) as u32
+    es_direct::load_active_campaign(&name, &mut None, sim_world) as u32
 }
 
 /// The lobby uses the manifest name through its first NUL.
@@ -508,7 +525,11 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) -> ee_base::math::types::Ge3DLine {
     crate::gamecpp::map::screen_line(&game_camera(), Ge2DPoint { x, y })
 }
 
-pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+pub(crate) fn improvement_name(
+    unit: UnitHandle,
+    attr: EEImprovementKind,
+    sim_world: &ee_sim::World,
+) -> Option<Vec<u8>> {
     let fields = r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
@@ -517,10 +538,15 @@ pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::
         },
         sim_world,
     )?;
-    ee_sim::units::improve::class_improvement_name(&fields, attr)
+    ee_sim::units::improve::class_improvement_name(&fields, attr as i32)
 }
 
-pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
+pub(crate) fn improvement_gain(
+    unit: UnitHandle,
+    level: i32,
+    attr: EEImprovementKind,
+    sim_world: &ee_sim::World,
+) -> String {
     r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
@@ -533,7 +559,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
                 &up.fields,
                 up.levels(),
                 level,
-                attr,
+                attr as i32,
             ))
         },
         sim_world,
@@ -545,7 +571,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
 pub(crate) fn begin_improvement(
     owner: &'static crate::sim_world::WorldCell,
     unit: UnitHandle,
-    attribute: i32,
+    attribute: EEImprovementKind,
     buy: bool,
     game: bool,
     sim_world: &mut ee_sim::World,
@@ -573,9 +599,9 @@ pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics)
     graphics.access(|g| g.drawn(build))
 }
 /// The time an improvement takes: its first one of the unit's type, or a later one.
-pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: EEImprovementKind, sim_world: &ee_sim::World) -> i32 {
     let level = read_stats(unit, |stats| stats.levels().get(improvement as usize).copied(), sim_world).flatten();
-    let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32 + improvement;
+    let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32 + improvement as u32;
     let times = crate::gamecpp::database::data().entry(row);
     if level == Some(1) {
         times.long_value
@@ -594,7 +620,7 @@ fn read_stats<R>(
     read: impl FnOnce(&ee_sim::world::unit_class_upgrade::UnitClassUpgrade) -> R,
     sim_world: &ee_sim::World,
 ) -> Option<R> {
-    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.stats?.raw() as u64).map(read), sim_world)
+    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.stats?).map(read), sim_world)
 }
 
 pub(crate) fn portrait_unit_building(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
@@ -899,9 +925,7 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::Worl
 
 pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
-    let kl = call.o.calamity.map_or(0, core::num::NonZeroUsize::get);
-    let unit_class = crate::gamecpp::records::calamity_class(ee_sim::ids::CalamityClassHandle::from_raw(kl), sim_world)
-        .unit_class_index as i64;
+    let unit_class = crate::gamecpp::records::calamity_class(call.o.calamity, sim_world).unit_class_index as i64;
     let pl = r::current_player_in(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
@@ -1012,9 +1036,8 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
-    let class = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity as u32);
-    call.o.calamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
+pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: CalamityId, sim_world: &ee_sim::World) {
+    call.o.calamity = crate::gamecpp::calamity_objects::calamity_class_of(&sim_world.calamity_classes, calamity);
 }
 
 /// Whether the point hits the map, and where.
@@ -1401,8 +1424,9 @@ pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::s
 // The original fixed-capacity append had no space for an extension.
 const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 
-/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`.
-pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
+/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`; `why`: what the player is told
+/// of a failure.
+pub(crate) fn ug_save_scenario(why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let saved = persist_save::save_game(
         owner,
@@ -1411,13 +1435,15 @@ pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
         b"data\\Scenarios\\",
         sim_world,
     );
-    i64::from(ee_base::fs::status_code(&saved))
+    i64::from(ee_base::fs::status_code(&saved.map_err(|failure| {
+        why.0.extend_from_slice(&failure.message);
+        failure.error
+    })))
 }
 
-/// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
-pub(crate) fn ug_save_error() {
-    let message = wstr::bytes(persist_save::error_message());
-    crate::gamecpp::server_direct::display_message(&message, false, true);
+/// Shows why the game was not saved.
+pub(crate) fn ug_save_error(why: EeScreensShimText) {
+    crate::gamecpp::server_direct::display_message(why.bytes(), false, true);
 }
 
 /// Whether the file's name holds the scenario extension.
@@ -1437,7 +1463,7 @@ pub(crate) fn ug_load_scendefault(
     owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
     let loaded = persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner);
-    i64::from(ee_base::fs::status_code(&loaded))
+    i64::from(ee_base::fs::status_code(&loaded.map_err(|failure| failure.error)))
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
@@ -1519,13 +1545,13 @@ pub(crate) fn cem_set_scenarios(lines: &[Vec<u8>]) {
     }
     with_editor_campaign(|campaign| campaign.set_scenarios(names));
 }
-/// Appends to `lines`, even if a later file fails.
-pub(crate) fn cem_list(lines: &mut Vec<Vec<u8>>, sim_world: &mut ee_sim::World) -> u32 {
-    let err = str_direct::scratch(S::kScratchCampaignEditorKept);
+/// Appends to `lines`, even if a later file fails; `why` says why it did.
+pub(crate) fn cem_list(lines: &mut Vec<Vec<u8>>, why: EeScreensShimOut, sim_world: &mut ee_sim::World) -> u32 {
+    let mut error = None;
     let campaign = with_editor_campaign(|campaign| campaign.clone());
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::list_scenario_files(&campaign, lines, error, false, false, sim_world)
-    }) as u32
+    let listed = crate::campaign::list_scenario_files(&campaign, lines, &mut error, false, false, sim_world);
+    why.0.extend_from_slice(error_text(&error));
+    listed as u32
 }
 pub(crate) fn cem_scenario_count() -> u32 {
     with_editor_campaign(|campaign| campaign.scenarios().len()) as u32
@@ -1590,6 +1616,9 @@ pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::Wor
 }
 
 /// The technologies the unit's class researches.
-pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<i32>, sim_world: &ee_sim::World) {
-    *out = r::try_with_unit_class(unit, |class| class.research_technologies().to_vec(), sim_world).unwrap_or_default();
+pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<TechnologyId>, sim_world: &ee_sim::World) {
+    let technologies = |class: &ee_sim::world::UnitClass| {
+        class.research_technologies().iter().copied().map(TechnologyId::new).collect()
+    };
+    *out = r::try_with_unit_class(unit, technologies, sim_world).unwrap_or_default();
 }

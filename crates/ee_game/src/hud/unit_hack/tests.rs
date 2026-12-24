@@ -28,7 +28,7 @@ struct Fake {
     lists: [Option<u32>; 3],
     keys: [i32; 2],
     tile: bool,
-    skipped: Vec<i32>,
+    skipped: Vec<u8>,
     in_view: bool,
     buttons: [bool; 2],
     point: Option<[f32; 2]>,
@@ -79,14 +79,14 @@ impl UnitHackHost for Fake {
     fn key(&mut self, key: HackKey) -> i32 {
         self.keys[key as usize]
     }
-    fn player_skipped(&mut self, player: i32, _sim_world: &ee_sim::World) -> bool {
-        self.skipped.contains(&player)
+    fn player_skipped(&mut self, player: PlayerId, _sim_world: &ee_sim::World) -> bool {
+        self.skipped.contains(&player.raw())
     }
-    fn local_player(&mut self) -> i32 {
-        1
+    fn local_player(&mut self) -> Option<PlayerId> {
+        PlayerId::new(1)
     }
-    fn send_place(&mut self, unit_type: i32, player: i32, tile: [f32; 2]) {
-        self.log.push(format!("place {unit_type} {} {} {player}", tile[0], tile[1]));
+    fn send_place(&mut self, unit_type: i32, player: PlayerId, tile: [f32; 2]) {
+        self.log.push(format!("place {unit_type} {} {} {}", tile[0], tile[1], player.raw()));
     }
     fn send_load(&mut self, class: i32) {
         self.log.push(format!("load {class}"));
@@ -200,12 +200,25 @@ fn placement_in_mode_1() {
     // no selection: the first entry
     h.lists[2] = None;
     hack.place_unit(&mut h, [2.0, 2.0], sim_world);
+    // past the list's end: nothing
+    h.lists[2] = Some(14);
+    hack.place_unit(&mut h, [2.0, 2.0], sim_world);
     // no tile: nothing
     h.tile = false;
     hack.place_unit(&mut h, [9.0, 9.0], sim_world);
     assert_eq!(
         h.log,
-        ["tile 2 2", "tile 2 2", "place 2 2 2 1", "tile 2 2", "place 2 2 2 5", "tile 2 2", "place 2 2 2 2", "tile 9 9",]
+        [
+            "tile 2 2",
+            "tile 2 2",
+            "place 2 2 2 1",
+            "tile 2 2",
+            "place 2 2 2 5",
+            "tile 2 2",
+            "place 2 2 2 2",
+            "tile 2 2",
+            "tile 9 9",
+        ]
     );
 }
 

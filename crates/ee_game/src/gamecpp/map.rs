@@ -349,7 +349,7 @@ pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
                 for i in 1..world.of(sim_world).in_arena(sim_world).map().expect("save map").player_count() as usize {
                     let sweep = {
                         let arena = &*sim_world;
-                        let player = world.of(sim_world).player_handle(i).and_then(PlayerHandle::from_u64);
+                        let player = world.of(sim_world).player_key(i);
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
                     };
                     sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);

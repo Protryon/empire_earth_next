@@ -372,7 +372,7 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     store.update(|world| {
         let pl = world.player_by_handle_mut(player).unwrap();
         pl.kind.kind = EeUnitsPlayerKindTag::Human;
-        pl.objects.computer_player = PlayerHandle::from_raw(1);
+        pl.objects.computer_player = Some(PlayerHandle::fixture(1));
     });
     store.update(|w| take_resource_in(w, player, 2, -3));
     assert_eq!(stock(), 43, "public dispatch uses the kind tag");

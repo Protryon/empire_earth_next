@@ -5,6 +5,7 @@
 
 use crate::gfx::effect_state::Stop;
 use ee_base::fs::MemoryBuffer;
+use ee_sim::ids::PlayerId;
 use std::sync::{Mutex, MutexGuard};
 
 use super::*;
@@ -550,7 +551,8 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let graphics = &stage();
     graphics.media().camera.edit_viewport(|viewport| *viewport = view_of_the_edge(5.0));
     let sim_world = &mut world_with_a_map();
-    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    // the World's own session, whose clock names its current player (0) as the viewer
+    let session = sim_world.shared.clone();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
         graphics,
@@ -560,11 +562,10 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
-    fx(e, |o| o.record.base.local_only = true);
-    fx(e, |o| o.record.base.player = 1);
+    fx(e, |o| o.record.base.local_to = PlayerId::new(1));
     assert_eq!(base_queue(token, e, false, sim_world), Err(Stop::Unseen), "a different viewer");
     fx(e, |effect| {
-        let frame = EeGfxEffectTick { viewer: 1, ..Default::default() };
+        let frame = EeGfxEffectTick { viewer: PlayerId::new(1), ..Default::default() };
         let ask = lend(e, effect, EeGfxEffect3DOp::Queue, Some(frame));
         assert_eq!(
             effect.record.base.base_queue(token, &ask, false, sim_world),
@@ -573,9 +574,9 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
         );
         restore(effect, ask);
     });
-    fx(e, |o| o.record.base.player = 0);
+    fx(e, |o| o.record.base.local_to = Some(PlayerId::GAIA));
     assert_eq!(base_queue(token, e, false, sim_world), Ok(()));
-    fx(e, |o| o.record.base.local_only = false);
+    fx(e, |o| o.record.base.local_to = None);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
     fx(e, |o| o.record.base.transformation = t);

@@ -140,7 +140,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let mut owner = Box::new(crate::world::Player::new());
     let pid = crate::ids::PlayerId::new(1).unwrap();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.links.model = GraphicObjectHandle::from_raw(37);
+    stats.links.model = Some(GraphicObjectHandle::fixture(37));
     owner.objects.upgrades = vec![Some(w.register_upgrade(stats)); 0x137];
     w.set_player(pid, owner);
     let mut linked = Box::new(crate::world::Unit::new(true));
@@ -161,7 +161,10 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     };
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
-    assert_eq!((view.model.live(), view.frame, view.packed_hit_points), (GraphicObjectHandle::from_raw(37), 11, 7));
+    assert_eq!(
+        (view.model.live(), view.frame, view.packed_hit_points),
+        (Some(GraphicObjectHandle::fixture(37)), 11, 7)
+    );
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
     let mut map = Box::new(Map::new(1.));
     map.terrain.create_flat_mesh(16, 16);

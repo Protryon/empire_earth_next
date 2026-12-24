@@ -17,7 +17,9 @@ use std::sync::Arc;
 
 use crate::rts::physics::{Plain, TickBatch};
 
+use ee_sim::ids::NetSlot;
 use ee_sim::netmsg::bodies::DaylightCommand;
+use ee_sim::netmsg::session::Leaver;
 use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
 use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
@@ -34,8 +36,6 @@ use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use crate::gamecpp as gc;
 use crate::lle::nemsg::{self, NetMessage};
 use crate::sim_world::WorldScope;
-use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::world::view::{Header, WorldView};
 
 /// The saves asked for, run between ticks. A worker takes them from when it is ready until it is retired.
@@ -338,8 +338,8 @@ impl<'t> PhysicsFrame<'t> {
     fn view(self, sim_world: &ee_sim::World) -> WorldView<'_> {
         self.header.of(sim_world)
     }
-    fn current_slot(self, sim_world: &ee_sim::World) -> u8 {
-        self.view(sim_world).in_arena(sim_world).current_player().expect("local player").slot()
+    fn current_slot(self, sim_world: &ee_sim::World) -> Option<NetSlot> {
+        NetSlot::from_wire(self.view(sim_world).in_arena(sim_world).current_player().expect("local player").slot())
     }
     fn current_result(self, sim_world: &ee_sim::World) -> u32 {
         self.view(sim_world).in_arena(sim_world).current_player().expect("local player").player().saved.game_result
@@ -357,7 +357,7 @@ fn client_has_left() -> bool {
 fn send_auto_save(name: &[u8]) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let net = gc::net::global();
-    let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
+    let cts = net.cts_processed() as i64;
     let values = [
         V::integer(0),
         V::integer(1),
@@ -404,10 +404,7 @@ const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
 
 /// A string of the resource file as a chat log line.
 fn chat(id: i64) {
-    let text = gc::str_new();
-    gc::wstr::resource(text, id as i32 as i64);
-    gc::wstr::add_chat(text);
-    gc::str_free(text);
+    gc::wstr::add_chat_text(&gc::wstr::text(id as i32));
 }
 
 /// The campaign texts as bytes: the campaign progress's user (`gCampaignUser`, "default"), the game's campaign (1) or
@@ -999,7 +996,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
             saved = p.saved(sim_world);
         }
         if saved.ticks_to_process != 0
-            || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
+            || gc::net::global().is_paused()
             || saved.game_over
             || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world).is_none()
         {
@@ -1214,9 +1211,9 @@ fn physics_log(
         return;
     }
     let slot = nemsg::originating_slot(message);
-    let Some(player) = (1..frame.view(sim_world).num_players() as usize)
-        .find_map(|i| frame.view(sim_world).in_arena(sim_world).player(i).filter(|p| p.slot() == slot))
-    else {
+    let Some(player) = (1..frame.view(sim_world).num_players() as usize).find_map(|i| {
+        frame.view(sim_world).in_arena(sim_world).player(i).filter(|p| NetSlot::from_wire(p.slot()) == slot)
+    }) else {
         return;
     };
     let kind = nemsg::message_type(message);
@@ -1247,8 +1244,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             let dump = ne_get(&message, 3, 1) != 0;
             let checksum = out_of_synch_checksum(p, dump, 1, frame, sim_world);
             if !dump {
-                let tick =
-                    i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+                let tick = i64::from(crate::gamecpp::net::global().cts_processed());
                 let slot = frame.current_slot(sim_world);
                 if gc::net::global().is_client() {
                     // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
@@ -1257,8 +1253,8 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                         &[tick as u32, checksum as u32],
                     );
                     nemsg::set_originating_slot(&mut response, slot);
-                    gc::net::global().local_input(response, SLOT_NONE).ok();
-                } else if let Some(s) = gc::net::global().server {
+                    gc::net::global().local_input(response, None).ok();
+                } else if let (Some(s), Some(slot)) = (gc::net::global().server, slot) {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
                     s.log_checksum_response(tick as u32, checksum as u32, slot).ok();
                 }
@@ -1271,7 +1267,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             world.admit_live_batch(ticks)
         };
         let net = gc::net::global();
-        net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
+        net.set_average_physics_update(advance.average_update_ms);
         let divisor = ne_get(&message, 4, 1) as u8;
         set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor), sim_world);
         let inputs = ne_get(&message, 0, 4) as u32;
@@ -1285,7 +1281,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             )
         });
         for (position, input) in batch.zip(queued) {
-            let destination = nemsg::for_specific_slot(&input);
+            let destination = NetSlot::to_wire(nemsg::for_specific_slot(&input));
             let mut processed = p.members.input_messages_processed.get();
             position.record(destination, &mut processed);
             p.members.input_messages_processed.set(processed);
@@ -1306,13 +1302,15 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                 match step {
                     Step::RemovePlayer => {
                         let removal = Removal::from(std::array::from_fn(|i| ne_get(&input, i as u32, 1) as u8));
-                        crate::gamecpp::session_objs::remove_player(
-                            removal.player,
-                            removal.booted,
-                            removal.out_of_sync,
-                            removal.exiting,
-                            sim_world,
-                        );
+                        if let Some(leaver) = Leaver::from_wire(removal.player) {
+                            crate::gamecpp::session_objs::remove_player(
+                                leaver,
+                                removal.booted,
+                                removal.out_of_sync,
+                                removal.exiting,
+                                sim_world,
+                            );
+                        }
                     }
                     Step::Log(framing) => {
                         physics_log(
@@ -1390,7 +1388,7 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
         ee_sim::message_ids::EEMessageID::kMessageReportStatistics,
         &[first as u32 as i64, second as u32 as i64],
     );
-    gc::net::global().local_input(message, SLOT_NONE).ok();
+    gc::net::global().local_input(message, None).ok();
 }
 
 impl Physics {
@@ -1443,7 +1441,7 @@ fn deliver_civ_timer(timer: CivTimer, sim_world: &mut ee_sim::World) {
     if let Some(notice) = timer.notice {
         let warning = i64::from(notice == CivNotice::Warning);
         let message = int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[warning]);
-        gc::net::global().local_input(message, SLOT_NONE).ok();
+        gc::net::global().local_input(message, None).ok();
     }
 }
 
@@ -1467,7 +1465,7 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
     if let Some(server) = net.server {
         server.log_response(&response).ok();
     } else {
-        net.local_input(response, SLOT_SERVER).ok();
+        net.local_input(response, Some(NetSlot::Host)).ok();
     }
 }
 
@@ -1481,7 +1479,7 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
     };
     if ee_base::input::bindings::shift_key_up() {
         let message = int_record(ee_sim::message_ids::EEMessageID::kMessageExitShiftMode, &[i64::from(game_time)]);
-        gc::net::global().local_input(message, SLOT_NONE).ok();
+        gc::net::global().local_input(message, None).ok();
     }
 }
 

@@ -1,0 +1,63 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -460,7 +460,7 @@
+     local dx, dy = wall_normal(g, tx, ty)
+     if not dx then return end
+     local side = (old_x-g.x)*dx + (old_y-g.y)*dy
+-    if side > 0 then return end
++    if old_x >= 0 and side > 0 then return end
+     local enemy = false
+     for _, e in ipairs(view.enemies or {}) do
+         if (e.town_x or -1) >= 0 and (e.town_x-g.x)*dx + (e.town_y-g.y)*dy > 0 then enemy = true end
+@@ -473,12 +473,40 @@
+         for _, offset in ipairs(diag and {1, -1, 2, -2} or {2, -2, 3, -3}) do
+             local x, y = g.x + f*dx - offset*dy, g.y + f*dy + offset*dx
+             if x >= 0 and y >= 0 and d2(x, y, g.x, g.y) <= range * range
+-                and not M.tower_near(view, x, y, 9) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
++                and not M.tower_near(view, x, y, 9)
++                and #ai.seen{enemy = true, armed = true, near = {x, y, 7}, limit = 1} == 0
++                and #ai.memory{buildings = true, armed = true, near = {x, y, 10}, limit = 1} == 0
+                 and ai.reach(tx, ty, x, y) and ai.find_site(class, x, y, {max = 0, margin = true}) then
+                 print(string.format("classic_lua fort.face gate=%d,%d home=%d,%d normal=%d,%d old=%d,%d site=%d,%d",
+                     g.x, g.y, tx, ty, dx, dy, old_x, old_y, x, y))
+                 return x, y
+             end
++        end
++    end
++end
++
++-- A general tower request can serve a gate before filling in
++-- another resource site. Never take a particular crew's request.
++local function exposed_gate(view, memory, class)
++    if not memory.walls or memory.walls.gate_x == 0 or view.era < ERA.copper
++        or memory.t.deathmatch or memory.t.island or memory.t.planets then return end
++    local tx, ty = R.town(view)
++    if not tx then return end
++    local range = tower_layout_range(R.class_of(class))
++    local gates = {}
++    for _, id in ipairs(ai.units{category = "building", built = true, near = {tx, ty, 30}}) do
++        local u = R.unit(id)
++        if u and u.type:find("^b_gate_") then gates[#gates + 1] = u end
++    end
++    table.sort(gates, function(a, b)
++        local da, db = d2(a.x, a.y, tx, ty), d2(b.x, b.y, tx, ty)
++        if da ~= db then return da < db end
++        return a.id < b.id
++    end)
++    for _, g in ipairs(gates) do
++        if not M.tower_near(view, g.x, g.y, range * range) then
++            local x, y = forward_tower(view, memory, class, g, tx, ty, -1, -1)
++            if x then return x, y end
+         end
+     end
+ end
+@@ -976,6 +1004,9 @@
+         x, y = find_granary_site(view, memory, true)
+     elseif x == 0 and y == 0 then
+         x, y = crew_tower_site(view, memory, class, req.guard)
++        if not x and not req.guard and class == T.tower_class(view.era) then
++            x, y = exposed_gate(view, memory, class)
++        end
+         if not x then x, y, fid = M.find_site(view, memory, class) end
+     end
+     if x == nil then

@@ -645,7 +645,7 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert!(matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost == restored));
     assert!(matches!(request_ghost(&mut world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
-    assert_eq!(u.as_handle(), h.raw_u64());
+    assert_eq!(u.key(), Some(h));
     assert!(!u.rts.is_valid);
     assert!(u.complex.is_built);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);

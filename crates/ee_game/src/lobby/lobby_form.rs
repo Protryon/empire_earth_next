@@ -434,11 +434,20 @@ pub struct LobbyForm {
     save: Option<Header>,
     /// The random map's copy of the game options, made on first use.
     random_map: Option<Box<GameOptions>>,
+    /// What the last save or scenario checked against the lobby's options lacks, a line each.
+    pub(crate) missing: Vec<u8>,
 }
 
 impl LobbyForm {
     pub const fn new() -> Self {
-        LobbyForm { menus: [None; 16], colours: [0; 16], cancel_load_type: 0, save: None, random_map: None }
+        LobbyForm {
+            menus: [None; 16],
+            colours: [0; 16],
+            cancel_load_type: 0,
+            save: None,
+            random_map: None,
+            missing: Vec::new(),
+        }
     }
 
     /// Takes the chosen save's header, for the caller to drop the one before.
@@ -471,7 +480,7 @@ impl LobbyForm {
 
     /// The number of players in the chosen save; 0 without one.
     pub(crate) fn saved_players(&self) -> u32 {
-        self.save.as_ref().map_or(0, |header| header.read(|f| f.num_players))
+        self.save.as_ref().map_or(0, |header| header.fields.num_players)
     }
 }
 
@@ -2221,7 +2230,7 @@ mod tests {
         for (kept, players) in [(false, 5), (true, 3)] {
             let mut header = Header::new(world);
             header.options_mut().fields.unit_limit = 100 + players;
-            header.edit(|f| f.num_players = players);
+            header.fields.num_players = players;
             assert_eq!(lobby.keep_save(header).is_some(), kept);
             assert_eq!((lobby.has_save(), lobby.saved_players()), (true, players));
             let saved = lobby.options(LobbySource::Header, &world.lobby_options);
@@ -2240,16 +2249,15 @@ mod tests {
 
     #[test]
     fn the_random_map_keeps_a_copy_of_the_lobbys_options_as_a_new_game() {
-        // (the tests load no tables or map generators, so only what is copied unchecked can be compared)
+        // (values that are copied as they are: without the rules every limit is 0, and no map type is known)
         let (mut form, mut lobby) = (LobbyForm::new(), GameOptions::default());
         lobby.fields.load_type = 2;
         lobby.fields.campaign_checksum = 7;
-        lobby.scenario_name.assign_bytes(b"Islands");
+        lobby.map_name.assign_bytes(b"Islands");
         form.random_map_options(&mut lobby, 15);
-        let read = |o: &GameOptions| (o.fields.load_type, o.fields.campaign_checksum, o.scenario_name.bytes().to_vec());
-        assert_eq!(read(&lobby), (0, 7, b"Islands".to_vec()));
-        assert_eq!(read(form.options(LobbySource::Copy, &lobby)), read(&lobby));
-        // the copy stays as the lobby goes on, and is taken again
+        let kept = (lobby.fields.load_type, lobby.fields.campaign_checksum, lobby.map_name.bytes());
+        assert_eq!(kept, (0, 7, &b"Islands"[..]));
+        // the copy stays as the lobby goes on
         lobby.fields.campaign_checksum = 9;
         assert_eq!(form.options(LobbySource::Copy, &lobby).fields.campaign_checksum, 7);
         form.random_map_options(&mut lobby, 15);

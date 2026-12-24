@@ -366,7 +366,7 @@ mod tests {
         let (mut w, [unit, _, helper]) = arena();
         let player = Retaliation::begin(&w, unit).0.recruit_for(&w).unwrap();
         assert!(eligible_in(&w, helper, Some(player)));
-        assert!(!eligible_in(&w, helper, PlayerHandle::from_u64(w.player_handle(PlayerId::new(2).unwrap()))));
+        assert!(!eligible_in(&w, helper, w.player_key(PlayerId::new(2).unwrap())));
         let class = ClassId::new(3);
         w.unit_classes_mut().get_mut(class).unwrap().fields.is_melee = true;
         assert!(!eligible_in(&w, helper, Some(player)));

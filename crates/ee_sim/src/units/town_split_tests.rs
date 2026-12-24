@@ -5,7 +5,7 @@ use std::collections::HashMap;
 /// A player (0x100) whose towns are objects with fields; the calls made.
 #[derive(Default)]
 struct World {
-    context_player: u64,
+    context_player: Option<PlayerHandle>,
     towns: Vec<Option<TownHandle>>,
     fields: HashMap<TownHandle, EeTownFields>,
     registered: Vec<TownHandle>,
@@ -36,13 +36,7 @@ impl FilePrims for NoFile {
 
 impl TownSplitHost for &mut World {
     fn player(&self, index: u32) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(if self.context_player != 0 {
-            self.context_player
-        } else if index < 2 {
-            0x100
-        } else {
-            0
-        })
+        self.context_player.or((index < 2).then_some(PlayerHandle::fixture(0x100)))
     }
     fn players(&self) -> u32 {
         2
@@ -114,7 +108,8 @@ fn a_town_is_read_by_slot_of_the_world_player() {
 
 #[test]
 fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
-    let mut w = World { context_player: 0x100, towns: town_slots([1]), ..Default::default() };
+    let mut w =
+        World { context_player: Some(PlayerHandle::fixture(0x100)), towns: town_slots([1]), ..Default::default() };
     w.fields.insert(town(1), EeTownFields { continent: 7, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     let counters = [-1, 12, 13, 14, 15, 16, 17, 18];
@@ -128,7 +123,7 @@ fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
 
 #[test]
 fn made_towns_are_committed_in_order_or_discarded() {
-    let mut w = World { context_player: 0x100, readable: true, ..Default::default() };
+    let mut w = World { context_player: Some(PlayerHandle::fixture(0x100)), readable: true, ..Default::default() };
     let mut s = TownSplit::new(&mut w);
     let mut io = SavedTown { id: 7, continent: 0x1_0003, ..Default::default() };
     io.counters[0] = 11;
@@ -147,7 +142,11 @@ fn made_towns_are_committed_in_order_or_discarded() {
 
 #[test]
 fn the_order_is_the_slots_and_the_primitives_are_the_file() {
-    let mut w = World { context_player: 0x100, towns: town_slots([0x10, 0x20, 0x30]), ..Default::default() };
+    let mut w = World {
+        context_player: Some(PlayerHandle::fixture(0x100)),
+        towns: town_slots([0x10, 0x20, 0x30]),
+        ..Default::default()
+    };
     let mut s = TownSplit::new(&mut w);
     s.reorder(0, &[2, 0]);
     assert_eq!(s.h.towns, town_slots([0x30, 0x10]));

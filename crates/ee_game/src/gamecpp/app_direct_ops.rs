@@ -11,13 +11,12 @@ pub(crate) use stubs::*;
 #[cfg(test)]
 mod stubs {
 
-    use super::super::P;
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
     pub(crate) fn st_player_is_local_name(_: Option<PlayerHandle>, _sim_world: &mut ee_sim::World) -> bool {
         false
     }
-    pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn message_show_error(_: &[u8], _: &[u8]) {}
     pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
         false
@@ -64,7 +63,6 @@ mod imp {
     use ee_base::ustring::startup_path;
 
     use super::super::global_objects as gobj;
-    use super::super::{wstr, P};
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
     mod sys {
@@ -81,7 +79,6 @@ mod imp {
 
     enum AppCmd<'a> {
         StPlayerIsLocalName(Option<PlayerHandle>),
-        MessageShowError(P, P),
         WindowResize(u32, u32),
         DataArchivePresent,
 
@@ -100,14 +97,6 @@ mod imp {
                     .unwrap_or_default();
                 let other = gobj::settings_text(|texts| &texts.player_name);
                 ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), &other).is_eq() as i64
-            }
-            AppCmd::MessageShowError(text_h, title_h) => {
-                // The platform dialog can process nested UI events that change either string.
-                let text = wstr::c_string(text_h);
-                let title = wstr::c_string(title_h);
-                // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
-                sys::show_message(text.as_deref().unwrap_or(c""), title.as_deref().unwrap_or(c""), 1 | 4 | 8);
-                0
             }
             AppCmd::WindowResize(w, h) => {
                 made_game_window().get().resize(w, h);
@@ -165,8 +154,10 @@ mod imp {
     pub(crate) fn st_player_is_local_name(pl: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::StPlayerIsLocalName(pl), sim_world) != 0
     }
-    pub(crate) fn message_show_error(text: P, title: P, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::MessageShowError(text, title), sim_world);
+    pub(crate) fn message_show_error(text: &[u8], title: &[u8]) {
+        let [text, title] = [text, title].map(|text| std::ffi::CString::new(text).unwrap_or_default());
+        // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
+        sys::show_message(&text, &title, 1 | 4 | 8);
     }
     pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WindowResize(w, h), sim_world);

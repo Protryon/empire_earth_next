@@ -1,0 +1,62 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -924,6 +924,7 @@
+     if escorts < 3 then return end
+     local seen = ai.seen{enemy = true, near = {cx, cy, M.ENGAGE}}
+     local tower, td, wall, wd, blocked
++    local danger, close = 0, {}
+     local line = g.line
+     if line and (line.gx ~= g.x or line.gy ~= g.y) then
+         g.line, line = nil, nil
+@@ -932,7 +933,15 @@
+     local len = dx*dx + dy*dy
+     for _, id in ipairs(seen) do
+         local t = ai.unit(id)
+-        if t and t.armed and (t.category ~= "building" or (g.target ~= 0 and t.player ~= g.target)) then return end
++        if t and t.armed and t.category ~= "building" then
++            if (g.target ~= 0 and t.player ~= g.target) or t.category ~= "soldier" then return end
++            danger = danger + t.hp*(t.attack or 0)
++            local r = math.max(6, (t.range or 0)//100 + 2)
++            local dd = d2(t.x, t.y, sx, sy)
++            if dd <= r*r then
++                close[#close+1] = {u=t, kind="soldier", dist=isqrt(dd), p=0}
++            end
++        elseif t and t.armed and g.target ~= 0 and t.player ~= g.target then return end
+         if t and t.category == "building" and (g.target == 0 or t.player == g.target) then
+             local wx, wy = t.x - sx, t.y - sy
+             local dd = wx*wx + wy*wy
+@@ -952,11 +961,33 @@
+             end
+         end
+     end
++    if danger > 0 then
++        if not line or danger > g.strength or #close == 0 then return end
++        -- Hold the escort between the guns and a sortie.
++        local cover = {}
++        for _, u in ipairs(recs) do
++            if not siege_types[u.type] then cover[#cover+1] = u end
++        end
++        local check = g.can_hurt
++        g.can_hurt = true
++        fight(g, cover, close)
++        g.can_hurt = check
++        if now >= (line.fall or 0) then
++            local dd = math.max(1, math.sqrt(d2(line.x, line.y, sx, sy)))
++            local hx = math.floor(sx + (sx-line.x)*4/dd + 0.5)
++            local hy = math.floor(sy + (sy-line.y)*4/dd + 0.5)
++            local ids = {}
++            for _, u in ipairs(guns) do ids[#ids+1] = u.id end
++            ai.move(ids, hx, hy, {forced=true})
++            line.fall = now + 12000
++        end
++        return true
++    end
+     if line and line.wall and not blocked and not ai.unit(line.id) then
+         local tile = ai.tile(line.x, line.y)
+         if tile and tile.visible then
+             print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d", g.id, g.task, line.id, line.x, line.y))
+-            g.through_t, g.line, line = now + 65000, nil, nil
++            g.through_t, g.line, line = now + 180000, nil, nil
+             g.way_t = 0
+         end
+     end

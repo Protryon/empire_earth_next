@@ -161,7 +161,7 @@ pub(crate) fn load_intro<C: Cpp + ?Sized>(
 ) -> bool {
     let mut header = c.header_new(sim_world);
     let Ok(mut file) = c.open_save_game_file(Text::of(name), Text::of(directory)) else { return false };
-    c.header_set_versions(&header);
+    c.header_set_versions(&mut header);
     if c.header_load(&mut header, &mut file, sim_world) != 0 {
         return false;
     }
@@ -185,9 +185,9 @@ pub(crate) fn load_saved_game<C: Cpp + ?Sized>(
     if c.data_file_open(&mut file).is_err() {
         return false;
     }
-    c.shim_message_reset();
-    if !c.validate_save_game(&mut file, sim_world) {
-        c.display_shim_message();
+    let mut why = Vec::new();
+    if !c.validate_save_game(&mut file, Out::of(&mut why), sim_world) {
+        c.display_message(Text::of(&why), true);
         return false;
     }
     c.lobby_options_set_defaults(sim_world);

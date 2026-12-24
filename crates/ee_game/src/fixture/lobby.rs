@@ -87,7 +87,7 @@ fn seats(sim_world: &ee_sim::World) -> String {
     }
     let seats = sim_world.lobby_options.players[..8].iter();
     let seats = seats.map(|player| (player.fields.kind, player.fields.is_ready, player.name.bytes_vec()));
-    seats_line(net.is_server(), net.sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState), seats)
+    seats_line(net.is_server(), net.game_state() as u32, seats)
 }
 
 /// `seats server <0/1> state <n>`, then for each seat its kind, whether its player is connected, and the name.

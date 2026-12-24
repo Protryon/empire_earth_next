@@ -156,7 +156,7 @@ fn the_lobby_start_and_boot() {
     run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "server_allow_new_players(false)\nserver_set_game_state(2)\n\
+        "server_allow_new_players(false)\nserver_set_loading()\n\
          server_set_load_responses(false)\nserver_stop_ping()\n\
          server_set_load_state(true)\nserver_allow_new_players(false)"
     );

@@ -1,0 +1,21 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -449,6 +449,7 @@
+         if not M.tower_near(view, g.x, g.y, reach2) then
+             local x, y = R.find_site(class, g.x, g.y, {min = 3, max = 5})
+             if x ~= nil then
++                print(string.format("classic_lua fort.gate class=%s gate=%d,%d at=%d,%d", class, g.x, g.y, x, y))
+                 return x, y
+             end
+         end
+@@ -954,6 +955,10 @@
+             ai.repair({w.id}, fid)
+         else
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
++            if code == "ok" and class:find("^b_guard_tower_") then
++                print(string.format("classic_lua fort.start class=%s at=%d,%d builder=%d guard=%d town=%d,%d",
++                    class, x, y, w.id, req.guard or 0, view.town_x, view.town_y))
++            end
+             if code ~= "ok" then
+                 return false
+             end

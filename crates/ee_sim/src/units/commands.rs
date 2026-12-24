@@ -872,7 +872,7 @@ mod tests {
             unit: OrderMember::Unit(1),
             target: EE_UNIT_ID_NONE,
             tile: [-1, 2],
-            class: crate::ids::CalamityClassHandle::from_u64(51),
+            class: Some(crate::ids::CalamityClassHandle::fixture(51)),
             technology: 900,
             scope: CastScope::Group,
         };

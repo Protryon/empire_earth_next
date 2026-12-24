@@ -374,7 +374,7 @@ pub struct EffectTick {
     /// `(unsigned long)gPhysics->mGameTime`
     pub game_time_bits: u32,
     /// The local viewer at this phase of queue construction.
-    pub viewer: i32,
+    pub viewer: Option<crate::ids::PlayerId>,
     /// `gPhysics->mSpeed`
     pub speed: f32,
     /// `gWorld.GetGameSpeed()`

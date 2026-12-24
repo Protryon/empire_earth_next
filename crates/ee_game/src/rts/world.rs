@@ -9,7 +9,7 @@
 //! the game, the test's own record in the tests. Reads are copies; no player or map call runs while it is borrowed.
 
 use super::roster::Roster;
-use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle};
+use ee_sim::ids::{MapHandle, PlayerHandle, PlayerId, UnitHandle};
 use ee_sim::records::EeRtsWorldFields;
 use ee_sim::units::player_body::TreeBinding;
 
@@ -76,7 +76,7 @@ fn set_player_slot<C: WorldRoster + PlayerLifecycle>(
 ) -> Option<ee_sim::ids::TechTreeId> {
     #[cfg(not(test))]
     {
-        let slot = ee_sim::ids::PlayerId::from_index(i).expect("RTS player slot");
+        let slot = PlayerId::from_index(i).expect("RTS player slot");
         c.install_player(ee_sim::units::player_body::InstallPlayer { slot: Some(slot), handle: p, binding }, sim_world)
     }
     #[cfg(test)]
@@ -519,7 +519,10 @@ mod tests {
         let cell = crate::sim_world::WorldCell::isolated();
         let seen = || {
             std::thread::scope(|threads| {
-                let reader = threads.spawn(|| (0..=u8::MAX).filter(|&i| cell.present.has(i)).collect::<Vec<_>>());
+                let reader = threads.spawn(|| {
+                    let players = (0..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index);
+                    players.filter(|&player| cell.present.has(player)).map(PlayerId::raw).collect::<Vec<_>>()
+                });
                 reader.join().unwrap()
             })
         };

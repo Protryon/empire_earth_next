@@ -1101,7 +1101,7 @@ mod tests {
         let graphic = || Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] });
         records.graphic_effects.replace(vec![None, graphic(), graphic()]);
         let effects = [1, 2].map(|index| records.graphic_effects.id(index));
-        let media = AreaMediaHandle::from_raw(70);
+        let media = Some(AreaMediaHandle::fixture(70));
         let mut data = ae::EeAreaEffectData {
             kind: EEAreaEffectKind::kAreaEffectHealing as i32,
             radius: 3.,
@@ -1146,7 +1146,7 @@ mod tests {
 
         let mut world = crate::World::new();
         crate::astar::world_view::install_manager(&mut world);
-        let handle = AreaEffectHandle::from_raw(1).unwrap();
+        let handle = AreaEffectHandle::fixture(1);
         let candidate = |x| Candidate {
             handle,
             template: EeAreaEffectTemplateFields { shape: 1, radius: 2., unit_set: 0, ..Default::default() },
@@ -1424,7 +1424,7 @@ mod tests {
             Some(crate::world::graphic_effects::EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         ]);
         let g = records.graphic_effects.id(1).unwrap();
-        let sound = AreaMediaHandle::from_raw(8).unwrap();
+        let sound = AreaMediaHandle::fixture(8);
         let links = EeAreaEffectTemplateLinks { graphic_effect: None, graphic_effect18: Some(g), media: Some(sound) };
         world.area_templates[0] = Some(make(Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings), links));
         let template = world.area_template(0).unwrap();
@@ -1647,12 +1647,7 @@ mod tests {
         owner.update(|sim_world| graphic.show(owner, sim_world));
         let request = EffectRequest {
             graphic_effect: GraphicEffectId::from_handle(7),
-            place: EffectPlace::Unit {
-                unit: crate::ids::UnitHandle::from_u64(unit.as_handle()),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0,
-            },
+            place: EffectPlace::Unit { unit: unit.key(), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
         unit.complex.affecting_area_effects.items[2] = replacement;

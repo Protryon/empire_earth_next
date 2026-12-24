@@ -194,7 +194,7 @@ pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C) {
 pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C) {
     // Start: the server closed to new players
     c.server_allow_new_players(false);
-    c.server_set_game_state(2);
+    c.server_set_loading();
     c.server_set_load_responses(false);
     c.server_stop_ping();
     c.server_set_load_state(true);

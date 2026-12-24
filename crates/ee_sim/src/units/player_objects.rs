@@ -230,7 +230,7 @@ mod tests {
         player.saved.resource_caps[2] = 43;
         assert!(!take_resource(&mut player, 2, 7));
         assert_eq!(player.saved.resource_caps[2], 36);
-        player.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
+        player.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
         assert!(take_resource(&mut player, 2, 7));
         assert_eq!(player.saved.resource_caps[2], 36);
     }

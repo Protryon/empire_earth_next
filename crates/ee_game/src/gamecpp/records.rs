@@ -10,8 +10,6 @@ use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit::Unit;
 
-use super::P;
-
 /// The numbers of a live calamity class.
 pub fn calamity_class(class: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
     &class.and_then(|class| sim_world.calamity_class_records.get(class)).expect("live record key").fields
@@ -787,7 +785,6 @@ mod tests {
 /// Remembered buildings can outlive the source unit. Their recorded frame
 /// and built state retain their meaning even after removal from the map.
 pub mod dop {
-    use super::P;
     use ee_sim::ids::DoppelgangerId;
     use ee_sim::unit_ids::EEUnitCategory;
     use ee_sim::units::obj_fields::DoppelgangerObj;
@@ -814,7 +811,7 @@ pub mod dop {
     #[derive(Default)]
     pub struct Image {
         pub object: DoppelgangerObj,
-        pub owner: P,
+        pub owner: Option<ee_sim::ids::PlayerHandle>,
         pub class: Option<ImageClass>,
         pub live_foundation: bool,
         pub model: Option<ee_sim::ids::GraphicObjectHandle>,
@@ -834,7 +831,7 @@ pub mod dop {
     pub fn image(world: &ee_sim::World, id: DoppelgangerId) -> Image {
         let Some(object) = world.doppelganger(id).cloned() else { return Image::default() };
         let unit = world.units().get_by_handle(object.base.unit.live());
-        let owner = unit.and_then(|u| u.rts.player).map_or(0, |id| world.player_handle(id));
+        let owner = unit.and_then(|u| u.rts.player).and_then(|id| world.player_key(id));
         let class = unit.and_then(|u| world.class(u.unit.unit_class?));
         let live_foundation = unit.is_some_and(|u| {
             u.rts.tile_node.is_some()
@@ -847,7 +844,7 @@ pub mod dop {
         let model = object.complex_fields().map_or_else(|| upgrade.and_then(|up| up.links.model), |cx| cx.model.live());
         Image {
             object,
-            owner: owner as P,
+            owner,
             class: class.map(|c| {
                 let f = &c.fields;
                 ImageClass {

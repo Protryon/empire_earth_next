@@ -1,5 +1,5 @@
 //! The UI's game messages built in Rust (the UI thread lane, round 1): the host cases whose whole body was
-//! `gCommunications->ProcessLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)` over their arguments are one
+//! `gCommunications->ProcessLocalUserInput(new EEMRecord(kind, {values}))` over their arguments are one
 //! [`Msg`] each, made by `EEMRecord`'s constructor through `action_record` (gamecpp mrecord.rs; `EEMRecordValue`'s
 //! conversions: an integer as `long long`, a float, a point) and sent through `es_direct::send_local`: the game
 //! screens' (`EEScreens.cpp`: the hot keys', chat, main game form, diplomacy and options events), the icon bar's, the
@@ -150,10 +150,10 @@ pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> 
     let id = int(i64::from(unit.raw()));
     match action {
         Cancellation::Research(technology) => {
-            Msg { kind: message::REMOVE_TECHNOLOGY, values: vec![id, long(technology.into()), flag(1), flag(0)] }
+            Msg { kind: message::REMOVE_TECHNOLOGY, values: vec![id, long(technology.raw().into()), flag(1), flag(0)] }
         }
         Cancellation::Improvement(attribute) => {
-            Msg { kind: message::REMOVE_IMPROVEMENT, values: vec![id, long(attribute.into())] }
+            Msg { kind: message::REMOVE_IMPROVEMENT, values: vec![id, long(attribute as i64)] }
         }
     }
 }
@@ -197,7 +197,7 @@ pub(crate) fn flare([x, y]: [i64; 2]) -> Msg {
     Msg { kind: message::SEND_FLARE, values: vec![long(x), long(y)] }
 }
 
-/// Sends `m` to the local input (`ProcessLocalUserInput(message, kSlotNone)`): the input's result.
+/// Sends `m` to the local input (`ProcessLocalUserInput(message)`): the input's result.
 #[cfg(not(test))]
 pub(crate) fn send(m: &Msg) -> i64 {
     let message = crate::gamecpp::mrecord::action_record(m.kind as u32, &m.values);

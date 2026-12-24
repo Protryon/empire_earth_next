@@ -9,7 +9,7 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::ids::{PathRequestId, UnitHandle};
+use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::{
     ai::manifest,
@@ -68,14 +68,7 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     use world_save::Pending;
     let map = setup.map().unwrap();
     let table = map.unit_regions_ref().unwrap();
-    let handle = |&id: &u32| {
-        UnitHandle::from_u64(if id == u32::MAX {
-            0
-        } else {
-            setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().as_handle()
-        })
-        .unwrap()
-    };
+    let handle = |&id: &u32| setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().key().unwrap();
     let (Pending::TileOrder(tiles), Pending::RegionOrder(regions)) = (&roster.tiles, &roster.regions) else {
         panic!("unexpected native placement sections");
     };
@@ -366,7 +359,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                         let queue = unit.owned_goal_queue(index).unwrap();
                         assert_eq!(queue.timer, saved.timer);
                         assert_eq!(queue.goals.len(), saved.goals.len());
-                        assert_eq!(queue.unit, UnitHandle::from_u64(unit.as_handle()));
+                        assert_eq!(queue.unit, unit.key());
                     }
                 }
             }

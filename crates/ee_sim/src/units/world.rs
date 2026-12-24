@@ -320,7 +320,15 @@ mod tests {
         }
         w.radius_units.insert(0, UnitHandle::fixture(0x2000)); // the target itself is passed over
         help_build_nearby(&mut w, U, UnitHandle::fixture(0x2000), sim_world);
-        assert_eq!(w.log, vec!["radius [7.0, 9.0] 4", "build 50 3005", "set goal 1000 b005 0 0", "start 1000 8017"]);
+        assert_eq!(
+            w.log,
+            vec![
+                "radius [7.0, 9.0] 4",
+                "build 50 3005",
+                "set goal 1000 b005 0 0",
+                "start 1000 kActionMoveToRepairSite"
+            ]
+        );
         // nothing fits: no goal
         let mut w2 = World::default();
         unit(&mut w2, U, P, 1, 10);

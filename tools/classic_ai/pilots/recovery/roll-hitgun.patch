@@ -1,0 +1,25 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -977,9 +977,19 @@
+             local hx = math.floor(sx + (sx-line.x)*4/dd + 0.5)
+             local hy = math.floor(sy + (sy-line.y)*4/dd + 0.5)
+             local ids = {}
+-            for _, u in ipairs(guns) do ids[#ids+1] = u.id end
+-            ai.move(ids, hx, hy, {forced=true})
+-            line.fall = now + 12000
++            for _, u in ipairs(guns) do
++                for _, c in ipairs(close) do
++                    if c.u.target == u.id or u.hp < u.hp_max then
++                        ids[#ids+1] = u.id
++                        break
++                    end
++                end
++            end
++            if #ids > 0 then
++                ai.move(ids, hx, hy, {forced=true})
++                line.fall = now + 12000
++                print(string.format("classic_lua fort.hide group=%d n=%d gun=%d", g.id, #ids, ids[1]))
++            end
+         end
+         return true
+     end

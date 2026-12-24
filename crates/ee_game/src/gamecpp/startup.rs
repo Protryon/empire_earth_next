@@ -240,11 +240,9 @@ pub(super) fn initialize_services(
         fp::round_to_nearest();
         if !startup_sounds(cell, shutdown) {
             super::window_os_op(0);
-            let message = super::OwnedPtr::new(super::str_new(), super::str_free);
-            let title = super::OwnedPtr::new(super::str_new(), super::str_free);
-            super::wstr::resource(message.0, string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
-            super::wstr::resource(title.0, string_ids::IDS_ERROR_CANT_RUN_16EA);
-            super::app_direct_ops::message_show_error(title.0, message.0, sim_world);
+            let message = super::wstr::text(string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
+            let title = super::wstr::text(string_ids::IDS_ERROR_CANT_RUN_16EA);
+            super::app_direct_ops::message_show_error(&title, &message);
             return false;
         }
         fp::round_to_nearest();
@@ -449,7 +447,7 @@ pub fn start_workers(
     let physics = crate::physics::new_physics(owner, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
-    physics.rts.start_thread_main_loop.get().expect("physics start event").set();
+    physics.rts.start_thread_main_loop.set();
     let preload = owner.preload.clone();
     shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
@@ -582,13 +580,12 @@ pub(crate) fn shut_down_workers(
     stop_physics_timer(owner);
     super::comm_delete(false);
     pause_graphics();
-    let thread = physics.rts.thread.get().expect("live physics thread");
-    let done = physics.rts.thread_done.get().expect("physics completion event");
+    let worker = physics.clone();
     let retiring = physics.clone();
     shut_down_physics(
         move || {
-            thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
-            done.wait();
+            worker.rts.thread.get().expect("live physics thread").post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            worker.rts.thread_done.wait();
         },
         || owner.detach_physics(&retiring),
         move || stop_workers(owner, preload, physics, music, &mut ReleasedWorld::new(owner)),
@@ -1155,11 +1152,11 @@ fn load_database(
     for folder in &STARTUP_FOLDERS[1..] {
         ensure_directory(folder.to_bytes());
     }
-    let user = super::OwnedPtr::new(super::str_new(), super::str_free);
-    verify(super::wstr::resource(user.0, string_ids::IDS_CIVILIZATIONS), 0x4a8);
+    let user = super::wstr::resource_text(string_ids::IDS_CIVILIZATIONS.into());
+    verify(user.is_some(), 0x4a8);
     {
         let mut tail = b"Users\\default\\".to_vec();
-        tail.extend_from_slice(&super::wstr::bytes(user.0));
+        tail.extend(user.unwrap_or_default());
         tail.push(b'\\');
         ensure_directory(&tail);
     }

@@ -5,7 +5,6 @@
 
 use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::WorldView;
 
@@ -67,9 +66,7 @@ pub(crate) fn cbh_civ_locked(sim_world: &ee_sim::World) -> bool {
 }
 
 fn edit_current_saved(change: impl FnOnce(&mut EeUnitsPlayerSaved), sim_world: &mut ee_sim::World) {
-    let Some(handle) =
-        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.handle())
-    else {
+    let Some(handle) = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player_key()) else {
         return;
     };
     if let Some(player) = sim_world.player_by_handle_mut(handle) {
@@ -122,7 +119,7 @@ pub(crate) fn request_options(sim_world: &ee_sim::World) -> Option<ee_sim::tech:
 /// `gCommunications->GetIsMultiplayerSession()` (false without communications).
 pub(crate) fn cbh_multiplayer() -> bool {
     let n = crate::gamecpp::net::global();
-    n.comms.is_some() && n.get(EeNetCommsField::IsMultiplayerSession) != 0
+    n.comms.is_some() && n.is_multiplayer()
 }
 
 /// `gSoundManager->Load(name, 0, 1)`.
@@ -158,7 +155,7 @@ pub(super) fn civ<R: Default>(
             // The editable may still own the editor after its world form has closed.
             let editor = crate::ui_runtime::world_form::editor_civ(form)
                 .or_else(|| crate::iced_ui::edited_civilization().and_then(|edit| edit.retained_editor(form)));
-            editor.map(|editor| f(&editor.lock().unwrap())).unwrap_or_default()
+            editor.map(|editor| f(&editor)).unwrap_or_default()
         }
         CivSource::Player(player) => sim_world.player_by_handle(player).map(|p| f(&p.civilization)).unwrap_or_default(),
     }

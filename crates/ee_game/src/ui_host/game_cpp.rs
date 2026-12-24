@@ -25,7 +25,11 @@ use crate::ui_host::data_file::DataFile;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{
+    CalamityId, ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, TechnologyId, UnitClassHandle,
+    UnitHandle,
+};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::unit_ids::UnitKinds;
 
@@ -271,6 +275,30 @@ impl ShimRet for Option<i32> {
     }
 }
 
+/// The fake's answer is the number itself (0: none).
+#[cfg(test)]
+impl ShimRet for Option<TechnologyId> {
+    fn from_fake(v: i64) -> Self {
+        (v != 0).then_some(TechnologyId::new(v as i32))
+    }
+}
+
+/// The fake's answer is the number itself (0: none).
+#[cfg(test)]
+impl ShimRet for Option<CalamityId> {
+    fn from_fake(v: i64) -> Self {
+        CalamityId::of_technology(v as i32)
+    }
+}
+
+/// The fake's answer is the number itself (0: none).
+#[cfg(test)]
+impl ShimRet for Option<ClassId> {
+    fn from_fake(v: i64) -> Self {
+        u16::try_from(v).ok().filter(|&id| id != 0).map(ClassId::new)
+    }
+}
+
 /// The keys the scenario editor reads itself: the selection's turns and the sampled height of a paint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EditorKey {
@@ -338,6 +366,9 @@ plain_args!(
     PlayerId,
     ClassId,
     TechNodeId,
+    TechnologyId,
+    CalamityId,
+    EEImprovementKind,
     CivSource,
     &[u8],
     &[u32],
@@ -362,6 +393,8 @@ impl ShimArg for &mut Vec<u8> {
 impl ShimArg for &mut Vec<u32> {}
 
 impl ShimArg for &mut Vec<i32> {}
+
+impl ShimArg for &mut Vec<TechnologyId> {}
 
 impl ShimArg for &mut Vec<Vec<u8>> {
     #[cfg(test)]
@@ -987,7 +1020,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn options_set_difficulty(level: i32) = scr_rec::options_set_difficulty;
     fn post_remove_host() = ui15a_direct::post_remove_host;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
-    fn server_set_game_state(state: u32) = es_direct::server_set_game_state;
+    fn server_set_loading() = es_direct::server_set_loading;
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     @sim_world: &ee_sim::World; fn find_generator(source: LobbySource, line: EeScreensShimULongOut) -> i32 = lobby_form_ffi::find_generator;
     fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
@@ -1012,7 +1045,7 @@ shims! {
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     @sim_world: &ee_sim::World; fn header_new() -> SaveHeader = fs_direct::header_new;
     @sim_world: &ee_sim::World; fn header_load(header: &mut SaveHeader, file: &mut DataFile) -> i32 = es_direct::header_load;
-    fn header_set_versions(header: &SaveHeader) = crate::gamecpp::server::set_header_versions;
+    fn header_set_versions(header: &mut SaveHeader) = crate::gamecpp::server::set_header_versions;
     @sim_world: &mut ee_sim::World; fn campaign_update_checksum() = es_direct::campaign_update_checksum;
     fn intro_media_from_header(header: &SaveHeader) = ui15a_direct::intro_media_from_header;
     fn intro_prefix_media() = crate::menu::scenario_intro::live::prefix_media;
@@ -1025,14 +1058,12 @@ shims! {
     fn post_load_saved_game(file: DataFile) = ui15a_direct::post_load_saved_game;
     fn display_message(text: EeScreensShimText, flag: bool) = scr_direct::display_message;
     fn campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
-    fn campaign_error_reset() = str_direct::campaign_error_reset;
+    fn campaign_error_reset() = ui15a_direct::campaign_error_reset;
     @sim_world: &mut ee_sim::World; fn campaign_load(file: EeScreensShimText) -> bool = ui15a_direct::campaign_load;
     fn send_connection_request(name: EeScreensShimText) = ui15a_direct::send_connection_request;
     fn startup_file_opens(directory: EeScreensShimText, name: EeScreensShimText) -> bool = fs_direct::startup_file_opens;
     fn data_file_open(file: &mut DataFile) -> ee_base::fs::Result<()> = fs_direct::data_file_open;
-    fn shim_message_reset() = str_direct::shim_message_reset;
-    @sim_world: &ee_sim::World; fn validate_save_game(file: &mut DataFile) -> bool = es_direct::validate_save_game;
-    fn display_shim_message() = scr_direct::display_shim_message;
+    @sim_world: &ee_sim::World; fn validate_save_game(file: &mut DataFile, why: EeScreensShimOut) -> bool = es_direct::validate_save_game;
     @sim_world: &mut ee_sim::World; fn lobby_options_set_defaults() = es_direct::lobby_options_set_defaults;
     @sim_world: &mut ee_sim::World; fn lobby_options_set_load_type(load_type: i32) = es_direct::lobby_options_set_load_type;
     @sim_world: &mut ee_sim::World; fn lobby_options_set_map_type(file: EeScreensShimText) = es_direct::tp_le_map_type;
@@ -1234,16 +1265,16 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_unit(rec: &FormCallHead) -> Option<UnitHandle> = uit_direct::mf_unit;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_node(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_node;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_calamity(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_calamity;
-    fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) = uit_direct::mf_gate_set_technology;
+    fn mf_gate_set_technology(rec: &FormCallHead, technology: TechnologyId) = uit_direct::mf_gate_set_technology;
     @sim_world: &ee_sim::World; fn mf_gate_wall_type_from_node(rec: &FormCallHead) = ui14a_direct::mf_gate_wall_type_from_node;
     @sim_world: &mut ee_sim::World; fn mf_gate_initialize(rec: &FormCallHead) = uit_direct::mf_gate_initialize;
-    fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) = uit_direct::mf_wall_set_technology;
+    fn mf_wall_set_technology(rec: &FormCallHead, technology: TechnologyId) = uit_direct::mf_wall_set_technology;
     @sim_world: &mut ee_sim::World; fn mf_wall_initialize(rec: &FormCallHead) = uit_direct::mf_wall_initialize;
     @sim_world: &ee_sim::World; fn selected_count() -> u32 = uit_world::selected_count;
     @sim_world: &ee_sim::World; fn mf_caster_first(rec: &mut FormCallHead) = ui14a_direct::mf_caster_first;
     fn mf_caster_clear(rec: &mut FormCallHead) = uit_direct::mf_caster_clear;
     fn mf_has_caster(rec: &FormCallHead) -> bool = uit_direct::mf_has_caster;
-    fn mf_calamity_set(rec: &FormCallHead, calamity: i32) = ui14a_direct::mf_calamity_set;
+    fn mf_calamity_set(rec: &FormCallHead, technology: TechnologyId) = ui14a_direct::mf_calamity_set;
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
     @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> Option<TargetKind> = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
@@ -1319,8 +1350,8 @@ shims! {
     @sim_world: &ee_sim::World; fn sb_class_armor(call: &BoxCallHead, index: i64) -> i64 = ui14a_direct::sb_class_armor;
     @sim_world: &ee_sim::World; fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 = uit_direct::sb_stats_class_armor;
     @sim_world: &ee_sim::World; fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 = uit_direct::sb_stats_armor;
-    @sim_world: &ee_sim::World; fn sb_complex_unit_type(call: &BoxCallHead) -> i64 = ui14a_direct::sb_complex_unit_type;
-    @sim_world: &ee_sim::World; fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -> i64 = ui14a_direct::sb_count_queued;
+    @sim_world: &ee_sim::World; fn sb_complex_unit_type(call: &BoxCallHead) -> Option<ClassId> = ui14a_direct::sb_complex_unit_type;
+    @sim_world: &ee_sim::World; fn sb_count_queued(call: &BoxCallHead, unit_type: ClassId, improvement: EEImprovementKind) -> i64 = ui14a_direct::sb_count_queued;
     // EEUIFMGStatusButton.cpp's (status_button_calls.rs)
     @sim_world: &ee_sim::World; fn sbt_unit(index: u32) -> Option<UnitHandle> = uit_world::sbt_unit;
     @sim_world: &ee_sim::World; fn sbt_unit_power(unit: UnitHandle) -> i64 = uit_direct::sbt_unit_power;
@@ -1335,7 +1366,7 @@ shims! {
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
     fn sbt_chat_add_string(id: i64) = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
-    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: u32) -> i64 = ui14a_direct::sbt_calamity_cost;
+    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: CalamityId) -> i64 = ui14a_direct::sbt_calamity_cost;
     @sim_world: &ee_sim::World; fn sbt_class(rec: &FormCallHead, class: ClassId) -> Option<UnitClassHandle> = ui14a_direct::sbt_class;
     @sim_world: &ee_sim::World; fn sbt_class_is_land_building(class: UnitClassHandle) -> bool = ui14a_direct::sbt_class_is_land_building;
     @sim_world: &ee_sim::World; fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId) -> bool = uit_direct::sbt_class_naval_building;
@@ -1360,7 +1391,7 @@ shims! {
     @sim_world: &ee_sim::World; fn mg_unit_class_type(unit: UnitHandle) -> u32 = uit_direct::mg_unit_class_type;
     @sim_world: &ee_sim::World; fn mg_unit_id(unit: UnitHandle) -> u32 = uit_direct::mg_unit_id;
     @sim_world: &ee_sim::World; fn mg_class_command(unit: UnitHandle, index: u32) -> u32 = uit_direct::mg_class_command;
-    @sim_world: &ee_sim::World; fn mg_research(unit: UnitHandle, out: &mut Vec<i32>) = ui15a_direct::mg_research;
+    @sim_world: &ee_sim::World; fn mg_research(unit: UnitHandle, out: &mut Vec<TechnologyId>) = ui15a_direct::mg_research;
     @sim_world: &ee_sim::World; fn mg_complex_built(complex: UnitHandle) -> bool = uit_direct::mg_complex_built;
     @sim_world: &ee_sim::World; fn mg_complex_commandable(complex: UnitHandle) -> bool = uit_direct::mg_complex_commandable;
     @sim_world: &ee_sim::World; fn mg_complex_airport(complex: UnitHandle) -> bool = uit_direct::mg_complex_airport;
@@ -1369,7 +1400,7 @@ shims! {
     @sim_world: &ee_sim::World; fn mg_player_observer(player: PlayerHandle) -> bool = uit_direct::mg_player_observer;
     @sim_world: &ee_sim::World; fn mg_player_human(player: PlayerHandle) -> bool = ui14a_direct::mg_player_human;
     @sim_world: &ee_sim::World; fn mg_rally_powers(player: PlayerHandle, unit: UnitHandle) -> RallyPowers = uit_direct::mg_rally_powers;
-    @sim_world: &ee_sim::World; fn mg_player_node(player: PlayerHandle, technology: i32) -> Option<TechNodeId> = tech_direct::mg_player_node;
+    @sim_world: &ee_sim::World; fn mg_player_node(player: PlayerHandle, technology: TechnologyId) -> Option<TechNodeId> = tech_direct::mg_player_node;
     fn mg_button_exists(index: u32) -> bool = ui14a_direct::mg_button_exists;
     fn mg_button_position(index: u32) -> i64 = ui14a_direct::mg_button_position;
     @sim_world: &ee_sim::World; fn mg_node_position(node: TechNodeId) -> i64 = uit_direct::mg_node_position;
@@ -1405,7 +1436,7 @@ shims! {
     fn mg_verify(line: i64) = ui15a_direct::mg_verify;
     @sim_world: &ee_sim::World; fn mg_time_left(unit: UnitHandle, queue: i64) -> i64 = ui14a_direct::mg_time_left;
     @sim_world: &ee_sim::World; fn mg_queue_size(unit: UnitHandle) -> i64 = ui14a_direct::mg_queue_size;
-    @sim_world: &ee_sim::World; fn mg_queue_key(unit: UnitHandle, index: u32) -> i64 = ui14a_direct::mg_queue_key;
+    @sim_world: &ee_sim::World; fn mg_queue_key(unit: UnitHandle, index: u32) -> Option<TechnologyId> = ui14a_direct::mg_queue_key;
     // EEUIMiniMap.cpp's (mini_map_calls.rs)
     fn mm_modifiers() -> u32 = input_direct::mm_modifiers;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
@@ -1413,8 +1444,7 @@ shims! {
     @sim_world: &ee_sim::World; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
     fn mm_pointer() -> PointerShape = crate::rts::mouse::pointer;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
-    fn cem_kept_clear() = str_direct::cem_kept_clear;
-    fn cem_string(id: u32) -> u32 = str_direct::cem_string;
+    fn cem_string(id: u32, out: EeScreensShimOut) -> i32 = str_direct::language_string;
     fn cem_set_name(text: EeScreensShimText) = es_direct::cem_set_name;
     fn cem_set_author(text: EeScreensShimText) = es_direct::cem_set_author;
     fn cem_set_email(text: EeScreensShimText) = es_direct::cem_set_email;
@@ -1423,9 +1453,9 @@ shims! {
     fn cem_set_description(text: EeScreensShimText) = es_direct::cem_set_description;
     fn cem_set_password(text: EeScreensShimText) = es_direct::cem_set_password;
     fn cem_set_scenarios(names: &[Vec<u8>]) = ui15a_direct::cem_set_scenarios;
-    @sim_world: &mut ee_sim::World; fn cem_load(file: EeScreensShimText) -> u32 = ui15a_direct::cem_load;
-    @sim_world: &mut ee_sim::World; fn cem_save() -> u32 = ui15a_direct::cem_save;
-    @sim_world: &mut ee_sim::World; fn cem_list(lines: &mut Vec<Vec<u8>>) -> u32 = ui15a_direct::cem_list;
+    @sim_world: &mut ee_sim::World; fn cem_load(file: EeScreensShimText, why: EeScreensShimOut) -> u32 = ui15a_direct::cem_load;
+    @sim_world: &mut ee_sim::World; fn cem_save(why: EeScreensShimOut) -> u32 = ui15a_direct::cem_save;
+    @sim_world: &mut ee_sim::World; fn cem_list(lines: &mut Vec<Vec<u8>>, why: EeScreensShimOut) -> u32 = ui15a_direct::cem_list;
     fn cem_delete(name: EeScreensShimText) -> bool = fs_direct::cem_delete;
     fn cem_set_directory() = es_direct::cem_set_directory;
     fn files_in(folder: Directory) -> Vec<Vec<u8>> = str_direct::files_in;
@@ -1442,7 +1472,6 @@ shims! {
     fn cem_password(out: EeScreensShimOut) = es_direct::cem_password;
     fn cem_scenario_count() -> u32 = ui15a_direct::cem_scenario_count;
     fn cem_scenario(index: u32, out: EeScreensShimOut) = ui15a_direct::cem_scenario;
-    fn cem_kept(out: EeScreensShimOut) = str_direct::cem_kept;
     fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
     fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
     // what the screens read of the game (game_view.rs)
@@ -1499,10 +1528,10 @@ shims! {
     fn gt_scenario_extension(out: EeScreensShimOut) = str_direct::gt_scenario_extension;
     fn gt_campaign_extension(out: EeScreensShimOut) = str_direct::gt_campaign_extension;
     fn gt_u530bc8(out: EeScreensShimOut) = str_direct::gt_u530bc8;
-    fn gt_campaign_error(out: EeScreensShimOut) = str_direct::gt_campaign_error;
+    fn gt_campaign_error(out: EeScreensShimOut) = ui15a_direct::gt_campaign_error;
     fn gt_load_saved_game_name(out: EeScreensShimOut) = str_direct::gt_load_saved_game_name;
     fn gt_load_scenario_name(out: EeScreensShimOut) = str_direct::gt_load_scenario_name;
-    fn gt_lobby_missing(out: EeScreensShimOut) = str_direct::gt_lobby_missing;
+    fn gt_lobby_missing(out: EeScreensShimOut) = crate::lobby::lobby_form_ffi::missing;
     fn gt_campaign_description(out: EeScreensShimOut) = es_direct::gt_campaign_description;
     fn gt_campaign_civilization(out: EeScreensShimOut) = es_direct::gt_campaign_civilization;
     fn gt_campaign_name(out: EeScreensShimOut) = es_direct::gt_campaign_name;
@@ -1524,7 +1553,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn world_lobby_single() = scr_rec::world_lobby_single;
     @sim_world: &mut ee_sim::World; fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
     @sim_world: &ee_sim::World; fn ll_problems(header: &SaveHeader, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
-    fn lobby_missing_set(lines: &[Vec<u8>]) = str_direct::lobby_missing_set;
+    fn lobby_missing_set(lines: &[Vec<u8>]) = crate::lobby::lobby_form_ffi::set_missing;
     @sim_world: &ee_sim::World; fn le_map_display(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_display;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
@@ -1572,7 +1601,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
     fn tp_ui_manager() -> Option<ManagerKey> = es_direct::tp_ui_manager;
-    fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
     @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
     fn stats_server_of(report: EeScreensShimText) -> Option<StatsServer> = ui15a_direct::stats_server_of;
@@ -1618,7 +1646,7 @@ shims! {
     fn mf_set_gate_direction(rec: &FormCallHead, value: i64) = uit_direct::mf_set_gate_direction;
     fn mf_wall_state(rec: &FormCallHead) -> i64 = uit_direct::mf_wall_state;
     fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) = tk_direct::mf_set_tooltip_shadow;
-    fn mf_set_build_tech(rec: &FormCallHead, value: i64) = ui14a_direct::mf_set_build_tech;
+    fn mf_set_build_tech(rec: &FormCallHead, technology: TechnologyId) = ui14a_direct::mf_set_build_tech;
     fn mf_poll(rec: &FormCallHead) -> i64 = ui14a_direct::mf_poll;
     @sim_world: &mut ee_sim::World; fn mf_scroll(rec: &FormCallHead) = ui14a_direct::mf_scroll;
     @sim_world: &ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn mf_find_gate_wall(tile: [i32; 2], direction: EeScreensShimLongOut) -> bool = ui15a_direct::mf_find_gate_wall;
@@ -1644,16 +1672,16 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_new_unit_hack(rec: &FormCallHead) = ui14a_direct::mf_new_unit_hack;
     @sim_world: &mut ee_sim::World; fn mf_wall_terminate(rec: &FormCallHead) = uit_direct::mf_wall_terminate;
     @sim_world: &mut ee_sim::World; fn mf_gate_terminate(rec: &FormCallHead) = uit_direct::mf_gate_terminate;
-    @sim_world: &ee_sim::World; fn mf_node_load(rec: &mut FormCallHead, technology: i64) = ui14a_direct::mf_node_load;
+    @sim_world: &ee_sim::World; fn mf_node_load(rec: &mut FormCallHead, technology: TechnologyId) = ui14a_direct::mf_node_load;
     fn mf_has_node(rec: &FormCallHead) -> bool = uit_direct::mf_has_node;
     @sim_world: &ee_sim::World; fn mf_gate_class_from_node(rec: &FormCallHead) = uit_direct::mf_gate_class_from_node;
     @sim_world: &ee_sim::World; fn mf_node_class_exists(rec: &FormCallHead) -> bool = uit_direct::mf_node_class_exists;
-    @sim_world: &mut ee_sim::World; fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 = ui14a_direct::mf_can_produce;
+    @sim_world: &mut ee_sim::World; fn mf_can_produce(rec: &mut FormCallHead, technology: TechnologyId) -> i64 = ui14a_direct::mf_can_produce;
     fn mf_play_sound(sound: ee_sim::game_ids::EESoundID) = uit_sound::mf_play_sound;
     fn mf_chat_log_error(rec: &FormCallHead) = tk_direct::mf_chat_log_error;
     @sim_world: &ee_sim::World; fn mf_selected_count() -> i64 = uit_world::mf_selected_count;
-    @sim_world: &ee_sim::World; fn mf_node_calamity(rec: &FormCallHead) -> i64 = uit_direct::mf_node_calamity;
-    @sim_world: &ee_sim::World; fn mf_calamity_load(rec: &mut FormCallHead, calamity: i64) = ui15a_direct::mf_calamity_load;
+    @sim_world: &ee_sim::World; fn mf_node_calamity(rec: &FormCallHead) -> Option<CalamityId> = uit_direct::mf_node_calamity;
+    @sim_world: &ee_sim::World; fn mf_calamity_load(rec: &mut FormCallHead, calamity: CalamityId) = ui15a_direct::mf_calamity_load;
     fn mf_has_calamity(rec: &FormCallHead) -> bool = uit_direct::mf_has_calamity;
     @sim_world: &mut ee_sim::World; fn mf_calamity_cast(rec: &FormCallHead) = ui14a_direct::mf_calamity_cast;
     @sim_world: &ee_sim::World; fn mf_user_paused() -> bool = uit_direct::mf_user_paused;
@@ -1706,14 +1734,14 @@ shims! {
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
     @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> i64 = ui14a_direct::up_unit_type;
     @sim_world: &ee_sim::World; fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
-    @sim_world: &ee_sim::World; fn up_class_technology(unit_type: i64) -> i64 = ui14a_direct::up_class_technology;
-    @sim_world: &ee_sim::World; fn up_node(technology: i64) -> Option<TechNodeId> = tech_direct::up_node;
+    @sim_world: &ee_sim::World; fn up_class_technology(unit_type: i64) -> Option<TechnologyId> = ui14a_direct::up_class_technology;
+    @sim_world: &ee_sim::World; fn up_node(technology: TechnologyId) -> Option<TechNodeId> = tech_direct::up_node;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
-    fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
+    fn uh_send_place(unit_type: i32, x: f32, y: f32, player: PlayerId) = ui14a_direct::uh_send_place;
     @sim_world: &ee_sim::World; fn uh_point(x: f32, y: f32) -> Option<Ge2DPoint> = ui15a_direct::uh_point;
     @sim_world: &ee_sim::World; fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
-    @sim_world: &ee_sim::World; fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
+    @sim_world: &ee_sim::World; fn uh_player_skipped(player: PlayerId) -> bool = uit_world::uh_player_skipped;
     fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
     fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
     // EEUIFMainGame.cpp's cursor (cursor_calls.rs)
@@ -1750,12 +1778,7 @@ shims! {
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
     fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;
-    fn cbh_string_load(id: u32) -> i32 = str_direct::cbh_string_load;
-    fn cbh_string_out(out: EeScreensShimOut) = str_direct::cbh_string_out;
-    fn cbh_format_percent() = str_direct::cbh_format_percent;
-    fn cbh_format_reserved() = str_direct::cbh_format_reserved;
-    fn cbh_print_float(value: f32) = civ_direct2::cbh_print_float;
-    fn cbh_print_text(text: EeScreensShimText) = civ_direct2::cbh_print_text;
+    fn cbh_string(id: u32, out: EeScreensShimOut) -> i32 = str_direct::language_string;
     fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) = civ_direct2::cbh_quote;
     @sim_world: &ee_sim::World; fn cbh_civ_available(civ: CivSource) -> i32 = civ_direct::cbh_civ_available;
     @sim_world: &ee_sim::World; fn cbh_civ_unchanged(civ: CivSource) -> bool = civ_direct::cbh_civ_unchanged;
@@ -1773,7 +1796,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn cbh_set_civ_chosen(value: bool) = civ_direct::cbh_set_civ_chosen;
     @sim_world: &mut ee_sim::World; fn cbh_set_civ_locked(value: bool) = civ_direct::cbh_set_civ_locked;
     @sim_world: &ee_sim::World; fn cbh_can_buy() -> bool = civ_direct::cbh_can_buy;
-    @sim_world: &ee_sim::World; fn cbh_campaign_name() -> bool = civ_direct2::cbh_campaign_name;
+    @sim_world: &ee_sim::World; fn cbh_campaign_name(out: EeScreensShimOut) -> bool = civ_direct2::cbh_campaign_name;
     @sim_world: &ee_sim::World; fn cbh_custom_civs() -> bool = civ_direct::cbh_custom_civs;
     fn cbh_sound_load(name: EeScreensShimText) -> Option<SampleId> = civ_direct::cbh_sound_load;
     fn cbh_sound_unload(sound: SampleId) = civ_direct::cbh_sound_unload;
@@ -1784,8 +1807,6 @@ shims! {
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
     fn cbh_reset_players(players: &[PlayerId]) = civ_direct2::cbh_reset_players;
-    fn cbh_string_clear() = str_direct::cbh_string_clear;
-    fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)
     @sim_world: &ee_sim::World; fn ib_class_transport(unit: UnitHandle) -> bool = ui14a_direct::ib_class_transport;
     @sim_world: &ee_sim::World; fn ib_class_air_base(unit: UnitHandle) -> bool = ui14a_direct::ib_class_air_base;
@@ -1824,8 +1845,8 @@ shims! {
     @sim_world: &mut ee_sim::World; fn ug_resize_menu(a: bool, b: bool) = ui14a_direct::ug_resize_menu;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_prepare_save() = cpp_direct::ug_prepare_save;
     @world_cell: &crate::sim_world::WorldCell; fn ug_music() = uit_globals::ug_music;
-    @sim_world: &mut ee_sim::World; fn ug_save_scenario() -> i64 = ui15a_direct::ug_save_scenario;
-    fn ug_save_error() = ui15a_direct::ug_save_error;
+    @sim_world: &mut ee_sim::World; fn ug_save_scenario(why: EeScreensShimOut) -> i64 = ui15a_direct::ug_save_scenario;
+    fn ug_save_error(why: EeScreensShimText) = ui15a_direct::ug_save_error;
     @world_cell: &crate::sim_world::WorldCell; fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     @world_cell: &crate::sim_world::WorldCell; fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &mut ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
@@ -1854,10 +1875,6 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_edit_civilization() = crate::ui_runtime::ui_game_ffi::edit_civilization;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_create_civilization(civ: CivSource) = crate::ui_runtime::ui_game_ffi::create_civilization;
     // the civilization capture (civ_capture.rs)
-    fn civc_name_at() -> usize = str_direct::civc_name_at;
-    fn civc_name_clear() = str_direct::civc_name_clear;
-    fn civc_name(out: EeScreensShimOut) = str_direct::civc_name;
-    fn civc_name_length() -> u32 = str_direct::civc_name_length;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: Option<FormKey>) = ui15a_direct::mfb_group_main;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
@@ -1874,9 +1891,8 @@ shims! {
     // the civilization file load (civ_load.rs, UI lane round 12)
     fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;
     fn civl_file(directory: EeScreensShimText, name: EeScreensShimText, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_file;
-    fn civl_set_name(name: usize, text: EeScreensShimText) = str_direct::civl_set_name;
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
-    fn civl_capture(name: EeScreensShimText, user: bool, result: i32, out_name: usize, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
+    fn civl_capture(name: EeScreensShimText, user: bool, result: i32, civ_name: EeScreensShimText, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
     // the status button's bodies (hud_more.rs, UI lane round 13)
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: Option<u32>, out: EeScreensShimOut) = str_direct::uh_translate;

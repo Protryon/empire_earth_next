@@ -5,6 +5,7 @@ use crate::preload_queue::{
     PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
 };
 use crate::sim_world::ReleasedWorld;
+use ee_sim::ids::NetSlot;
 use ee_sim::units::graphics_needed::GraphicsNeeded;
 
 use ee_base::ts::{Event, MessageThread};
@@ -35,9 +36,6 @@ fn load_game_error_done(_: &[u8]) {
     crate::ui_runtime::ui_objects::UiSignal::LoadErrorDismissed.post();
 }
 
-/// `kSlotNone`
-const SLOT_NONE: u8 = 0xff;
-
 /// `HandleMessage`: a technology's graphics loaded, the game loaded, the queue's end reported.
 fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
     match message {
@@ -64,7 +62,6 @@ fn load_game(
     skip_game_media: bool,
     clear_world: bool,
 ) {
-    let error = crate::gamecpp::wstr::WStr::new();
     let (mut options, load_type) = owner.command(|sim_world| {
         let epochs = sim_world.tech().epoch_count();
         let mut options = crate::gamecpp::options::constructed(epochs);
@@ -89,35 +86,38 @@ fn load_game(
     let created = if crate::gamecpp::net::global().is_unpublished_server() {
         // Nobody would answer the loaded game: it would wait on its loading screen for ever.
         let text = ee_base::util::strings::resource_string(IDS_NO_NETWORK_PORT).unwrap_or_default();
-        crate::gamecpp::wstr::assign(error.0, text.as_bytes());
-        None
+        Err(text.as_bytes().to_vec())
     } else {
-        owner.command(|sim_world| crate::gamecpp::state::create(owner, &mut options, error.0, sim_world))
+        owner.command(|sim_world| crate::gamecpp::state::create(owner, &mut options, sim_world))
     };
     drop(scope);
-    let launched = created.is_some();
-    let resumed = created.as_ref().is_some_and(|launch| {
+    let launched = created.is_ok();
+    let resumed = created.as_ref().is_ok_and(|launch| {
         use ee_sim::save_versions::LoadSource::SavedGame;
         matches!(launch.start, crate::gamecpp::state::Start::Loaded(SavedGame))
     });
-    if let Some(launch) = created {
-        if matches!(launch.start, crate::gamecpp::state::Start::New) && options.fields.load_type == 3 {
-            owner.command(|sim_world| crate::gamecpp::state::set_default_scenario(sim_world));
+    let error = match created {
+        Ok(launch) => {
+            if matches!(launch.start, crate::gamecpp::state::Start::New) && options.fields.load_type == 3 {
+                owner.command(|sim_world| crate::gamecpp::state::set_default_scenario(sim_world));
+            }
+            if clear_world {
+                // `gGraphics->PostReleaseScene()`
+                #[cfg(not(test))]
+                crate::rts::graphics::release_scene_and_wait();
+                let _scope = crate::sim_world::WorldScope::write_guard();
+                owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
+                owner.physics().clear_server_messages();
+            }
+            crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
+            crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
+            owner.command(|sim_world| crate::gamecpp::world::start_game(owner, launch, sim_world));
+            load_start_graphics(owner);
+            crate::ui_runtime::ui_objects::ui_resume_graphics();
+            None
         }
-        if clear_world {
-            // `gGraphics->PostReleaseScene()`
-            #[cfg(not(test))]
-            crate::rts::graphics::release_scene_and_wait();
-            let _scope = crate::sim_world::WorldScope::write_guard();
-            owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
-            owner.physics().clear_server_messages();
-        }
-        crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
-        crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
-        owner.command(|sim_world| crate::gamecpp::world::start_game(owner, launch, sim_world));
-        load_start_graphics(owner);
-        crate::ui_runtime::ui_objects::ui_resume_graphics();
-    }
+        Err(error) => Some(error),
+    };
     let scope = crate::sim_world::WorldScope::write_guard();
     owner.command(crate::gamecpp::state::reset);
     if saved {
@@ -127,9 +127,12 @@ fn load_game(
         owner.command(|sim_world| crate::mods::running::announce_beginning(resumed, sim_world));
     }
     drop(scope);
-    if launched {
+    if let Some(error) = error {
+        owner.command(crate::gamecpp::utilities::exit_game);
+        crate::gamecpp::server_direct::error_display(&error, Some(load_game_error_done), true);
+    } else {
         let net = crate::gamecpp::net::global();
-        if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) == 0 {
+        if !net.is_multiplayer() {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_COMPLETE);
         } else {
             crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_WAITING_FOR_PLAYERS);
@@ -138,36 +141,28 @@ fn load_game(
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
-        // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
+        // kMessageStartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
         let slot = if net.is_client() {
-            // (a freed client: slot 0; the response below has no session to go through anyway)
-            net.client.as_ref().and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
+            // (with a client that is gone the response has no session to go through anyway)
+            net.client.as_ref().map_or(0, |c| NetSlot::to_wire(c.my_send_to_slot()))
         } else {
-            0xfe
+            NetSlot::Host.raw()
         };
         let id = owner.command(|sim_world| {
             let player = crate::gamecpp::map::local(sim_world);
             crate::gamecpp::player_id(player, sim_world)
         });
-        let values = [slot, id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
+        let values = [slot.into(), id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response = crate::gamecpp::mrecord::new_record(
             ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,
             &values,
         );
-        net.local_input(response, SLOT_NONE).ok();
+        net.local_input(response, None).ok();
         if net.is_client() {
             crate::gamecpp::session_objs::with_current_client(|t| t.has_loaded = true);
         }
-    } else {
-        owner.command(crate::gamecpp::utilities::exit_game);
-        crate::gamecpp::server_direct::error_display(
-            &crate::gamecpp::wstr::bytes(error.0),
-            Some(load_game_error_done),
-            true,
-        );
     }
     thread.set_priority(priority);
-    drop(error);
     drop(options);
 }
 

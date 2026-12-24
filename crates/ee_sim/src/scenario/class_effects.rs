@@ -435,7 +435,7 @@ mod tests {
             u.unit.complex_unit = Some(f.soldier_id);
             (soldier, cargo)
         });
-        let player = PlayerHandle::from_raw(f.player_addr).unwrap();
+        let player = f.player_key;
         let (upgrade, replacement, manager) = arena.update(|world| {
             let mut upgrade = crate::world::UnitClassUpgrade::new(Some(class));
             upgrade.fields.line_of_sight = 3.;

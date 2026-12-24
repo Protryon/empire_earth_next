@@ -40,12 +40,12 @@ mod tests {
             let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
             tile.add_unit_raw(f.soldier_addr);
             let tiles = [[-1, 0], [0, 0], [1, 0], [0, 0]];
-            for unavailable in [None, MapHandle::from_raw(1)] {
+            for unavailable in [None, Some(MapHandle::fixture(1))] {
                 let (units, found) = scan(world, unavailable, &tiles, |u, _| Some(u.id()));
                 assert!(units.is_empty() && found.is_none());
             }
             let mut visits = 0;
-            let (units, found) = scan(world, f.map_addr as u64, &tiles, |u, _| {
+            let (units, found) = scan(world, f.map_key, &tiles, |u, _| {
                 visits += 1;
                 Some(u.id())
             });
