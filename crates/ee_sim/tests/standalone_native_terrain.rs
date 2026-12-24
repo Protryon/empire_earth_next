@@ -6,9 +6,13 @@
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
 //! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
+use ee_sim::ids::TechnologyId;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
+use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::{
@@ -111,7 +115,7 @@ fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
     for (state, _) in &linked.pending().players {
         let player = state.staged.player.player;
         let purchased = state.civilization.purchased_upgrades.as_slice();
-        let researched = |id| linked.technology(player, id).unwrap().is_researched;
+        let researched = |id| linked.technology(player, TechnologyId::new(id)).unwrap().is_researched;
         for power in [kCivPowerCrusaders, kCivPowerBundeswehr, kCivPowerConquistadors] {
             let id = power as i32;
             if !civ::has_power(rules, purchased, id) {
@@ -399,7 +403,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let research = state.research.as_ref().unwrap();
             assert_eq!(linked.research(id).unwrap().current_epoch, research.current);
             for &(index, saved_sol) in &research.saved.sols {
-                let epoch = linked.epoch(id, index).unwrap();
+                let epoch = linked.epoch(id, index.raw()).unwrap();
                 assert!(epoch.is_counting_sol);
                 assert_eq!(epoch.current_sol, saved_sol);
             }
@@ -459,7 +463,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     (unit.complex.last_resource, cx.refs.last_resource),
                 ] {
                     let target = ee_sim::ids::SavedUnitId::new(target);
-                    let expected = linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != 0);
+                    let expected =
+                        linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != ResourceType::NONE);
                     assert_eq!(live.map(saved), expected.map(|r| r.rts.unit_id));
                 }
                 assert_eq!(unit.complex.container.is_some(), cx.refs.container != u32::MAX);
@@ -809,7 +814,7 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     suffix.extend(100u32.to_le_bytes());
     suffix.extend([1, 0]);
     let campaign = NativeTerrain::from_suffix(&grid.bytes, &suffix).unwrap();
-    assert_eq!(campaign.map().tile_by_grid_index(14).unwrap().terrain_type(), 5);
+    assert_eq!(campaign.map().tile_by_grid_index(14).unwrap().terrain_type(), TerrainType::SNOW);
     for cut in chat_start..suffix.len() {
         assert!(NativeTerrain::from_suffix(&grid.bytes, &suffix[..cut]).is_err());
     }
@@ -821,7 +826,7 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     assert_eq!(map.fields.map_characteristics, 6);
     assert!(map.tile_by_grid_index(0).is_none());
     let last = map.tile_by_grid_index(14).unwrap();
-    assert_eq!((last.height(), last.terrain_type()), (11., 5));
+    assert_eq!((last.height(), last.terrain_type()), (11., TerrainType::SNOW));
     assert_eq!(last.visibility_words(), &[11, 111]);
     for cutoff in [0, 12, mesh_at, grid.bytes.len() - 1] {
         assert!(NativeTerrain::decode(&grid.bytes[..cutoff], &world).is_err());
@@ -1029,13 +1034,13 @@ fn a_gate_requires_a_static_pass_mask_while_the_search_is_pending() {
                 StormSector {
                     center: point,
                     location: point,
-                    kind: if i == 26 { 14 } else { 1 },
+                    kind: if i == 26 { TileKind::Gate } else { TileKind::Land },
                     neighbors: if i == 35 { &[] } else { next },
                 }
             })
             .collect();
         StormTerrain {
-            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 5, y: 5 }] }],
+            continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 5, y: 5 }] }],
             sectors: &nodes,
             grid: &(1..=36).collect::<Vec<_>>(),
         }

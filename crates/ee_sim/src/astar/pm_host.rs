@@ -12,7 +12,9 @@ use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
 use crate::astar::world_view::search_terrain;
+use crate::game_ids::TerrainType;
 use crate::ids::{GroupId, MapHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
@@ -204,7 +206,7 @@ pub(super) fn obstacles(
     (points(own), points(blocked))
 }
 
-fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> bool {
+fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: TerrainType) -> bool {
     let Some(c) = u.class_in(world) else { return false };
     let stats = u.stats().map(|s| &s.upgrade().fields);
     crate::units::cls_answers::can_move_on_terrain(&c.unit_class().fields, stats, terrain)
@@ -284,7 +286,7 @@ pub(super) fn sector(world: &crate::World, obj: Obj) -> SubSector {
     let c = areas.sector(s.sector).map(|r| r.center).unwrap_or_default();
     SubSector {
         id: s.id as i32,
-        kind: s.kind as i64,
+        kind: s.kind,
         neighbors: s.lists.neighbors.len() as u32,
         center: (c.x, c.y),
         links: s.lists.links.len(),
@@ -370,9 +372,9 @@ impl TileRequest {
                     to = (at[0] as i32, at[1] as i32);
                 }
             }
-            if can_move_on_terrain(w, &u, 1) {
+            if can_move_on_terrain(w, &u, TerrainType::DEEP_WATER) {
                 2
-            } else if can_move_on_terrain(w, &u, 0xc) {
+            } else if can_move_on_terrain(w, &u, TerrainType::SPACE) {
                 0x10
             } else {
                 1
@@ -412,7 +414,8 @@ pub(super) fn path_budget(w: &crate::World, unit: Option<UnitHandle>, [from, to]
         // With no unit, the original request's coordinates were left unchanged.
         return path_revs(from.0 as i32, from.1 != 0, to.0 != 0);
     };
-    let amphibious = can_move_on_terrain(w, &u, 0) && can_move_on_terrain(w, &u, 1);
+    let amphibious =
+        can_move_on_terrain(w, &u, TerrainType::LAND) && can_move_on_terrain(w, &u, TerrainType::DEEP_WATER);
     let distance = tile_distance(from, to) as i32;
     let budget = path_revs(distance, amphibious, same);
     // At a concave shore the approach to a nearby berth may be sealed.
@@ -421,7 +424,7 @@ pub(super) fn path_budget(w: &crate::World, unit: Option<UnitHandle>, [from, to]
     if (2..=3).contains(&distance)
         && u.complex_fields().active_group.is_some()
         && u.class_in(w).is_some_and(|c| matches!(c.domains(), Domains::SEA | Domains::SPACE))
-        && u.goal_in(w).is_some_and(|g| g.0 == crate::units::location::GOAL_LOCATION)
+        && u.goal_in(w).is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
     {
         let order = crate::units::location::get_in(w, u.goal_id());
         if !order.auto_waypoint && (order.location[0].floor() as i64, order.location[1].floor() as i64) == to {
@@ -647,7 +650,7 @@ impl PathRoute {
 }
 /// Resolve the goal header and location from the same borrowed simulation.
 fn auto_waypoint(world: &crate::World, u: &UnitView<'_>) -> Option<[f32; 3]> {
-    if u.goal_in(world)?.0 != crate::units::location::GOAL_LOCATION {
+    if u.goal_in(world)?.0 != Some(EEUnitGoalKind::kGoalLocation) {
         return None;
     }
     let crate::world::goal::GoalKind::Location(g) = world.goals().kind_state(u.goal_id())? else {
@@ -707,9 +710,9 @@ mod tests {
 
     #[test]
     fn failed_graph_uses_the_auto_waypoint_and_counts_detached_requests_without_history() {
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         let waypoint = EeUnitsLocationGoal { location: [3.75, -2.5, 0.], auto_waypoint: true, ..Default::default() };
         world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -737,8 +740,8 @@ mod tests {
 
     #[test]
     fn only_nearby_group_berths_at_a_corner_use_the_local_budget() {
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
-        for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
+        use crate::units::location::EeUnitsLocationGoal;
+        for (domain, terrain) in [(Domains::SEA, TerrainType::DEEP_WATER), (Domains::SPACE, TerrainType::SPACE)] {
             let mut world = crate::World::new();
             let mut map = Box::new(crate::world::Map::new(1.));
             map.rts.size = 12;
@@ -751,7 +754,7 @@ mod tests {
                     map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(if x <= 6 && y <= 6 {
                         terrain
                     } else {
-                        0
+                        TerrainType::LAND
                     });
                 }
             }
@@ -759,9 +762,9 @@ mod tests {
             let id = crate::ids::ClassId::new(4);
             let mut class = crate::world::UnitClass::new();
             class.fields.domains = domain;
-            class.fields.terrain_types[terrain as usize] = true;
+            class.fields.terrain_types[terrain.index()] = true;
             world.unit_classes_mut().insert(id, class);
-            let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+            let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
             let order = EeUnitsLocationGoal { location: [6.5, 6.5, 0.], ..Default::default() };
             world.goals_mut().set_kind_state(goal, crate::world::goal::GoalKind::Location(order));
             let mut ship = Box::new(crate::world::Unit::new(true));

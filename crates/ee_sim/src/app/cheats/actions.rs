@@ -1,6 +1,7 @@
 //! Actions accepted by the cheat decoder. Only message delivery and
 //! presentation need the application, including for the capture sweep.
 use super::CheatAction;
+use crate::game_ids::EEImprovementKind;
 use crate::ids::{NetSlot, PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player::ImprovementOrder;
@@ -20,13 +21,13 @@ pub enum CheatOutput {
 enum Resume {
     Start(PlayerId),
     AfterUnit { unit: UnitHandle, local: Option<PlayerHandle>, simple: bool },
-    AfterUpgrade { player: PlayerHandle, slot: ResearchClass, index: i32 },
+    AfterUpgrade { player: PlayerHandle, slot: ResearchClass, done: EEImprovementKind },
 }
 
 enum Pending {
     Unit { unit: UnitHandle, local: Option<PlayerHandle>, pause: Pause },
     Explore(PlayerHandle),
-    Upgrade { player: PlayerHandle, slot: ResearchClass, index: i32, count: i32 },
+    Upgrade { player: PlayerHandle, slot: ResearchClass, order: ImprovementOrder, count: i32 },
     Epoch(crate::tech::nodes::BoundTree, i32),
     Output(CheatOutput),
 }
@@ -51,7 +52,7 @@ impl CheatAction {
                     let following = next(world, unit)?;
                     walk_units(world, self, following, local)
                 }
-                Resume::AfterUpgrade { player, slot, index } => research_all(world, player, slot, index + 1),
+                Resume::AfterUpgrade { player, slot, done } => research_all(world, player, slot, Some(done)),
             })(sim_world)?;
             cursor = match pending {
                 Pending::Unit { unit, local, pause } => {
@@ -72,13 +73,13 @@ impl CheatAction {
                     }
                     Resume::AfterUnit { unit, local, simple }
                 }
-                Pending::Upgrade { player, slot, index, mut count } => {
+                Pending::Upgrade { player, slot, order, mut count } => {
                     let refs = crate::units::player::refs_of(owner, Some(player))?;
                     while count != 0 {
-                        refs.apply_improvement(slot.index as i32, index, false, sim_world);
+                        refs.apply_improvement(order, false, sim_world);
                         count = count.wrapping_sub(1);
                     }
-                    Resume::AfterUpgrade { player, slot, index }
+                    Resume::AfterUpgrade { player, slot, done: order.kind }
                 }
                 Pending::Explore(player) => {
                     crate::units::tile_sight_host::explore_unseen_in(owner, player, sim_world);
@@ -114,7 +115,7 @@ impl CheatAction {
             }
             Self::ResearchAll => {
                 let first = next_research_class(world, Some(pl), 0)?;
-                research_all(world, pl, first, 0)
+                research_all(world, pl, first, None)
             }
             Self::AdvanceEpoch(epoch) => {
                 let tech = world.tech();
@@ -136,12 +137,12 @@ impl CheatAction {
                 Some(Pending::Output(CheatOutput::EndGame { victory: win == (local == Some(pl)) }))
             }
             Self::AddResource(resource, amount) => {
-                world.player_by_handle(pl)?.saved.resource_caps.get(resource as usize)?;
+                world.player_by_handle(pl)?.saved.resource_caps.get(resource.index())?;
                 crate::units::player_kind::add_resource_in(world, pl, resource, amount);
                 None
             }
             Self::ClearResource(resource) => {
-                *world.player_by_handle_mut(pl)?.saved.resource_caps.get_mut(resource as usize)? = 0;
+                *world.player_by_handle_mut(pl)?.saved.resource_caps.get_mut(resource.index())? = 0;
                 None
             }
         }
@@ -224,12 +225,18 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Op
 
 /// Finish the current class before removing its queue. Applying an
 /// improvement can reenter, so read the next offer only after it returns.
-fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass, mut start: i32) -> Option<Pending> {
+/// `done` is the last improvement of the current class that is applied.
+fn research_all(
+    world: &mut World,
+    player: PlayerHandle,
+    mut slot: ResearchClass,
+    mut done: Option<EEImprovementKind>,
+) -> Option<Pending> {
     loop {
-        let unit_type = slot.index as u32;
+        let unit_type = slot.id;
         if slot.upgrade.is_some() {
-            for index in start..16 {
-                let order = ImprovementOrder { unit_type, index };
+            for kind in EEImprovementKind::all().filter(|&kind| done.is_none_or(|done| kind as u32 > done as u32)) {
+                let order = ImprovementOrder { unit_type, kind };
                 if !crate::units::player_econ::game::can_improve_in(world, Some(player), order) {
                     continue;
                 }
@@ -238,14 +245,14 @@ fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass
                     continue;
                 };
                 let Some(upgrade) = world.upgrade(slot.upgrade) else { continue };
-                let count = table.max_level.wrapping_sub(upgrade.levels()[index as usize]).wrapping_add(1);
+                let count = table.max_level.wrapping_sub(upgrade.levels()[kind as usize]).wrapping_add(1);
                 if count != 0 {
-                    return Some(Pending::Upgrade { player, slot, index, count });
+                    return Some(Pending::Upgrade { player, slot, order, count });
                 }
             }
         }
         world.player_by_handle_mut(player)?.fields.queued.erase(unit_type);
-        slot = next_research_class(world, Some(player), slot.index + 1)?;
-        start = 0;
+        slot = next_research_class(world, Some(player), slot.id.index() + 1)?;
+        done = None;
     }
 }

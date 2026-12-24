@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 // units by id: 7 -> 0x700, 8 -> 0x800; a complex unit 0x1700 and a player 0x2700 for each
@@ -19,17 +20,23 @@ fn plan_of(spec: &EeGoalSpec) -> Option<GoalPlan> {
 #[test]
 fn explore_patrol_and_ground() {
     let s = EeGoalSpec::Explore { b1c: true };
-    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_EXPLORE, true, GoalAction::NewExplore, GoalArgs::None)));
+    assert_eq!(
+        plan_of(&s),
+        Some(GoalPlan::new(EEUnitGoalKind::kGoalExplore, true, GoalAction::NewExplore, GoalArgs::None))
+    );
     let s = EeGoalSpec::Patrol { b1c: false };
-    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_PATROL, false, GoalAction::PatrolNewEmpty, GoalArgs::None)));
+    assert_eq!(
+        plan_of(&s),
+        Some(GoalPlan::new(EEUnitGoalKind::kGoalPatrol, false, GoalAction::PatrolNewEmpty, GoalArgs::None))
+    );
     let route = PatrolGroupId::from_parts(5, 1);
     let s = EeGoalSpec::PatrolRoute { route: Some(route), target: 8, b1c: false };
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.op), (GOAL_PATROL, GoalAction::NewPatrol));
+    assert_eq!((p.kind, p.op), (EEUnitGoalKind::kGoalPatrol, GoalAction::NewPatrol));
     assert_eq!(p.args, GoalArgs::Route { group: Some(route), point: unit(8) });
     let s = EeGoalSpec::AttackGround { point: [1.5, 2.5, 3.5], b1c: false };
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.op, p.f), (GOAL_ATTACK_GROUND, GoalAction::NewGround, [1.5, 2.5, 3.5, 0.0]));
+    assert_eq!((p.kind, p.op, p.f), (EEUnitGoalKind::kGoalAttackGround, GoalAction::NewGround, [1.5, 2.5, 3.5, 0.0]));
 }
 
 #[test]
@@ -38,7 +45,13 @@ fn units_resolved_or_none() {
     let p = plan_of(&s).unwrap();
     assert_eq!(
         (p.kind, p.arg, p.op, p.args, p.i[0]),
-        (GOAL_ATTACK_UNIT, true, GoalAction::NewAttack { convert: true }, GoalArgs::Units(unit(7), unit(8)), 0)
+        (
+            EEUnitGoalKind::kGoalAttackUnit,
+            true,
+            GoalAction::NewAttack { convert: true },
+            GoalArgs::Units(unit(7), unit(8)),
+            0
+        )
     );
     let s = EeGoalSpec::AttackUnit { attacker: 7, target: 9, b1c: true, convert: true }; // gone
     assert_eq!(plan_of(&s), None);
@@ -48,11 +61,14 @@ fn units_resolved_or_none() {
     let s = EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: false };
     assert_eq!(plan_of(&s), None);
     let s = EeGoalSpec::Heal { target: 7, b1c: false };
-    assert_eq!(plan_of(&s).map(|p| (p.kind, p.args)), Some((GOAL_HEAL_UNIT, GoalArgs::Unit(unit(7)))));
+    assert_eq!(plan_of(&s).map(|p| (p.kind, p.args)), Some((EEUnitGoalKind::kGoalHealUnit, GoalArgs::Unit(unit(7)))));
     let s = EeGoalSpec::Build { target: 8, b1c: false };
     assert_eq!(
         plan_of(&s).map(|p| (p.kind, p.args)),
-        Some((GOAL_BUILD_REPAIR, GoalArgs::Site { player: player_of(unit(8).unwrap()), building: unit(8) }))
+        Some((
+            EEUnitGoalKind::kGoalBuildRepair,
+            GoalArgs::Site { player: player_of(unit(8).unwrap()), building: unit(8) }
+        ))
     );
 }
 
@@ -66,7 +82,7 @@ fn locations() {
         group_movement: true,
     };
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.arg, p.op), (GOAL_LOCATION, true, GoalAction::NewLocation));
+    assert_eq!((p.kind, p.arg, p.op), (EEUnitGoalKind::kGoalLocation, true, GoalAction::NewLocation));
     assert_eq!((p.i, p.f, p.group_movement), ([1, 0, 0, 0], [4.0, 5.0, 6.0, 0.75], Some(true)));
     let s = EeGoalSpec::Move { point: [4.0, 5.0], b1c: false };
     let p = plan_of(&s).unwrap();
@@ -82,11 +98,20 @@ fn unload_and_cast_take_longs() {
     let p = plan_of(&s).unwrap();
     assert_eq!(
         (p.kind, p.args, p.i[0], p.i[1]),
-        (GOAL_UNLOAD_TRANSPORT, GoalArgs::Unit(complex_of(unit(7).unwrap())), 12, -3)
+        (EEUnitGoalKind::kGoalUnloadTransport, GoalArgs::Unit(complex_of(unit(7).unwrap())), 12, -3)
     );
-    let s = EeGoalSpec::Cast { caster: 7, target: EE_UNIT_ID_NONE, tile: [5, 6], technology: -1, b1c: false };
+    let s = EeGoalSpec::Cast {
+        caster: 7,
+        target: EE_UNIT_ID_NONE,
+        tile: [5, 6],
+        technology: TechnologyId::new(-1),
+        b1c: false,
+    };
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.args, &p.i[..3]), (GOAL_CAST_CALAMITY, GoalArgs::Units(unit(7), None), &[5, 6, -1][..]));
+    assert_eq!(
+        (p.kind, p.args, &p.i[..3]),
+        (EEUnitGoalKind::kGoalCastCalamity, GoalArgs::Units(unit(7), None), &[5, 6, -1][..])
+    );
 }
 
 #[test]
@@ -121,14 +146,28 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
         Unload { first: 7, tile: [3., 2.], b1c: false },
         Move { point: [3., 2.], b1c: false },
         Move { point: [3., 2.], b1c: true },
-        Cast { caster: 7, target: 8, tile: [-4, 5], technology: 7, b1c: true },
+        Cast { caster: 7, target: 8, tile: [-4, 5], technology: TechnologyId::new(7), b1c: true },
         Build { target: 8, b1c: true },
     ];
-    let kinds = [10, 3, 2, 6, 15, 9, 9, 1, 8, 1, 1, 11, 4];
+    let kinds = [
+        EEUnitGoalKind::kGoalExplore,
+        EEUnitGoalKind::kGoalAttackGround,
+        EEUnitGoalKind::kGoalAttackUnit,
+        EEUnitGoalKind::kGoalGather,
+        EEUnitGoalKind::kGoalHealUnit,
+        EEUnitGoalKind::kGoalPatrol,
+        EEUnitGoalKind::kGoalPatrol,
+        EEUnitGoalKind::kGoalLocation,
+        EEUnitGoalKind::kGoalUnloadTransport,
+        EEUnitGoalKind::kGoalLocation,
+        EEUnitGoalKind::kGoalLocation,
+        EEUnitGoalKind::kGoalCastCalamity,
+        EEUnitGoalKind::kGoalBuildRepair,
+    ];
     for (n, spec) in specs.iter().enumerate() {
         let trace = crate::units::dry::goal_trace(*spec);
         let plan = plan_of(spec).unwrap();
-        assert_eq!((trace.tag, trace.kind, plan.kind), (n as u32 + 1, kinds[n], kinds[n]));
+        assert_eq!((trace.tag, trace.kind, plan.kind), (n as u32 + 1, kinds[n] as u8, kinds[n]));
     }
 }
 
@@ -149,7 +188,7 @@ fn missing_required_target_does_not_allocate_a_goal() {
             .expect("exploration goal");
     let fields =
         crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::goal_base(Some(goal), sim_world)).unwrap();
-    assert_eq!(fields.kind, GOAL_EXPLORE);
+    assert_eq!(fields.kind, EEUnitGoalKind::kGoalExplore);
     assert!(fields.b1c);
     assert_eq!(goal_obj::goal_counter(), before.wrapping_add(1));
     crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::dealloc(Some(goal), sim_world));

@@ -24,7 +24,7 @@ fn resizes_the_game_screen() {
     assert_eq!(
         f.calls(),
         "game_window_width()\nchange_game_screen(1024, 768, true)\nmanager_relayout_all()\nmini_map()\n\
-         world_write_lock()\nmini_map_redraw_all()\nworld_write_unlock()"
+         mini_map_redraw_all()"
     );
 }
 
@@ -47,27 +47,10 @@ fn updates_the_interface() {
     assert_eq!(
         f.calls(),
         "keyboard_refresh()\nmouse_refresh_and_update()\n\
-         world_read_lock()\nlobby_shown()\nmanager_update_ui()\nworld_read_unlock()\nactions_process()"
+         lobby_shown()\nmanager_update_ui()\nactions_process()"
     );
     let mut f = Fake::default();
     f.answer("lobby_shown", &[1]);
     update_interface(&mut f, |f, _| f.actions_process(), world);
     assert!(!f.calls().contains("manager_update_ui"));
-}
-
-#[test]
-fn an_action_runs_under_the_worlds_lock() {
-    let mut f = Fake::default();
-    with_action_batch(&mut f, || {});
-    assert_eq!(f.calls(), "world_write_lock()\nworld_write_unlock()");
-}
-
-#[test]
-fn unwinding_an_action_releases_the_worlds_lock() {
-    let mut f = Fake::default();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        with_action_batch(&mut f, || panic!("cancel command"));
-    }));
-    assert!(result.is_err());
-    assert_eq!(f.calls(), "world_write_lock()\nworld_write_unlock()");
 }

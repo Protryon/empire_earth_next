@@ -281,9 +281,8 @@ impl<'a> CreationView<'a> {
     pub(super) fn is_wall(&self, owner: PlayerHandle, class: Option<UnitClassHandle>) -> bool {
         use crate::units::player::PlayerQuery;
         let world = self.0;
-        let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.technology);
-        crate::tech::nodes::PlayerTechnology(tech)
-            .read(world, Some(owner))
+        let tech = world.unit_classes().by_handle(class).and_then(|k| k.fields.technology);
+        tech.and_then(|tech| crate::tech::nodes::PlayerTechnology(tech).read(world, Some(owner)))
             .and_then(|n| world.tech().node_data(n))
             .is_some_and(|d| d.fields.kind() == Some(crate::tech_tree_ids::EETechKind::kTechKindWall))
     }

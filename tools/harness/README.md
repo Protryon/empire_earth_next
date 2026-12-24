@@ -147,7 +147,7 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|tab|close] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|tab|close] [--leave-room] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
@@ -156,6 +156,8 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
   `--leave-launch back|dissolve|tab|close`: the host leaves the lobby, its game or the program while its launch waits for a
   joiner that does not answer; the launch must be given up for good (POSIX only).
+  `--leave-room`: no match. Leave Game and Dissolve Game ask first: the run answers with Escape, Cancel and OK, and has
+  the question open while the host kicks the player and while the host ends the game.
   `--return-via-summary`: the joiner quits through the pause menu and the post-game summary and is back on the LAN
   page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
   `--password-join`: a wrong password first (the refusal's message box), then the right one.
@@ -187,6 +189,11 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--lost-client silent|leaves|kicked`: two more players join, and the joiner stops answering or leaves while the host
   still waits for the last one, or the host kicks it from the staging room. The run records what the host and the third
   player see of the joiner's seat, and passes when both lose it and the three play on.
+  With `--lost-in-play` all four play for 15 s before the joiner is lost: it stops answering (`silent`), its window is
+  closed (`leaves`), it leaves by the pause menu (`exits`), or it resigns first (`resigns`). The others' game may
+  stand still for up to 200 s and must then run for `--play-seconds`: at least 10 PTs a second, and no pause over 5 s.
+  The lost player must have become an observer, as a player removed from a running game does. `summary.json` has each
+  end's longest standstill and when it saw the player removed (`stalls`).
   It reads the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`: the eight seats of the game's own
   network session as this end has them (kind 1 human, 2 observer; state 0 open), absent without a session.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>

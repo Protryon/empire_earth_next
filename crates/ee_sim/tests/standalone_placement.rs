@@ -1,4 +1,5 @@
 //! Placement and displacement on an installed map without a published game.
+use ee_sim::game_ids::TerrainType;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::ClassId,
@@ -36,7 +37,7 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
         map.set_grid_slot(x, 3, Some(slot));
     }
     map.tile_mut(3, 3).unwrap().add_unit_raw(actor);
-    map.tile_mut(2, 3).unwrap().set_terrain_type(1);
+    map.tile_mut(2, 3).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     for x in 4..=5 {
         for y in 3..=4 {
             map.terrain.set_z(x, y, 4.);

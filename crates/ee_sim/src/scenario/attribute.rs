@@ -48,7 +48,7 @@ impl UnitParts<'_> {
         let state = self.complex.map(|owner| &owner.complex);
         match attribute {
             A::HitPoints => current(unit.hit_points, stats.map(|s| s.max_hit_points)),
-            A::Resource(resource) if unit.resource_type != resource as u32 => 0,
+            A::Resource(resource) if unit.resource_type != resource => 0,
             A::AnyResource | A::Resource(_) => current(unit.resource_amount, stats.map(|s| s.carry_amount)),
             A::Scale => {
                 let Some(owner) = self.complex else { return stats.map_or(1, |s| lrintf(s.scale)) };
@@ -223,6 +223,7 @@ impl UnitParts<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::ResourceType;
 
     struct Records {
         unit: Unit,
@@ -271,12 +272,12 @@ mod tests {
     #[test]
     fn resources_by_type() {
         let mut m = Records::new();
-        m.unit.unit.resource_type = 5;
+        m.unit.unit.resource_type = ResourceType::GOLD;
         m.unit.unit.resource_amount = 40;
         assert_eq!(m.parts().attribute(1, false), 40);
         assert_eq!(m.parts().attribute(3, false), 40);
         assert_eq!(m.parts().attribute(2, false), 0);
-        m.unit.unit.resource_type = 0xffff_fff0;
+        m.unit.unit.resource_type = ResourceType::from_saved(0xffff_fff0);
         assert_eq!(m.parts().attribute(3, false), 0);
     }
 

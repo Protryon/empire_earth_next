@@ -399,7 +399,8 @@ impl Message<'_> {
                 order.apply_offline(world, victory.input(world));
             }
             None if self.kind == t::MIGRATION_SLOT_INFO => {
-                let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
+                let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
+                let migration = crate::units::game_over::Migration { seat, slot: record.u8(2) };
                 migration.replay(world, rules.victory.ok_or(())?.input(world));
             }
             // Legacy requests omit the proposed name. New tapes retain
@@ -463,12 +464,12 @@ impl OrderRoute {
             Self::Independent => return Some((None, None)),
             Self::Sender => return Some((Some(command_sender(world, slot)?.handle()), None)),
             Self::SenderGroup => command_sender(world, slot)?,
-            Self::NamedGroup(index) => {
-                let index = usize::try_from(index).ok()?;
+            Self::NamedGroup(player) => {
+                let player = player?;
                 if let Some(view) = crate::world::WorldView::from_world(world) {
-                    view.player(index)?.player()
+                    view.player(player.index())?.player()
                 } else {
-                    world.player(crate::ids::PlayerId::from_index(index)?)?
+                    world.player(player)?
                 }
             }
         };
@@ -527,7 +528,8 @@ fn apply_player(
     let order = match record.message_type {
         t::PAY_TRIBUTE => {
             let amounts = super::tribute_amounts(record);
-            let Some((to, _)) = OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot) else {
+            let Some((to, _)) = OrderRoute::NamedGroup(crate::ids::PlayerId::new(record.u8(6))).resolve(world, slot)
+            else {
                 return Ok(None);
             };
             let order = crate::netmsg::execute::tribute_order(&amounts, false);

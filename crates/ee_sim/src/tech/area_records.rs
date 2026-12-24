@@ -844,7 +844,7 @@ impl AreaEffects {
         let tech_kind4 = e.kind == Some(EEAreaEffectKind::kAreaEffectCloaking)
             && super::area_manager::player_at(w, player as usize)
                 .and_then(|p| p.tech_tree_id())
-                .and_then(|tree| w.tech().tree_get(tree, class.map_or(0, |c| c.technology() as i32)))
+                .and_then(|tree| w.tech().tree_get(tree, class.and_then(|c| c.technology())?))
                 .and_then(|id| w.tech().node_data(id))
                 .is_some_and(|data| data.fields.kind() == Some(EETechKind::kTechKindWonder));
         let other = u.player_in(w).map_or(0, |p| p.id() as i32);

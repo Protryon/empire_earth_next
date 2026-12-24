@@ -3593,3 +3593,62 @@ The raid's returned count is the first completion message. Blank
 means the raid had no such message in this window. Replay changes
 take effect at load, so neither branch counts as another start from
 Prehistoric.
+
+## Replaying the escort and its orders
+
+For the [orders study](CLASSIC_SIEGE_ORDERS.md) keep the same pinned
+Classic scripts, private `lib/groups.lua`, control machine and forward
+opponent as the escort study. Make the arms at offset zero.
+
+```bash
+make_arm gunmix roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-gunmix
+make_arm batterycap roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-batterycap
+make_arm towerlead roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns roll-sharehole roll-deploygun roll-stagegun roll-towerlead roll-finishgun
+make_arm parry roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns roll-sharehole roll-deploygun roll-stagegun roll-parry roll-finishgun roll-recordgun
+make_arm fold roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns roll-sharehole roll-deploygun roll-stagegun roll-parry roll-fold roll-finishgun roll-recordgun
+make_arm prepgap roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-prepgap roll-pushgun roll-recordgun
+make_arm charge roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-prepgap roll-charge roll-pushgun roll-recordgun
+make_arm rejoin roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-prepgap roll-charge roll-rejoin roll-pushgun roll-recordgun
+make_arm watchgap roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-prepgap roll-charge roll-rejoin roll-watchgap roll-pushgun roll-recordgun
+make_arm guardgate roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-sparegun roll-guardgate
+make_arm fundgate roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-fundgate
+make_arm gatewatch roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-fundgate roll-guntrack roll-prepgap roll-charge roll-rejoin roll-watchgap roll-pushgun roll-recordgun
+```
+
+`copper_fort.py` defaults to the same purchase rule with the earlier
+orders when comparing an escort. `--combined` on `watchgap` or
+`gatewatch` uses the original budget and tactical orders together as
+control. It includes accepted purchases as interventions, ignores
+passive gun surveys and still checks the sequence of game commands
+and simulation checksums. Example with the ordinary opponent and
+the three original forward starts follows.
+
+```bash
+python3 -I "$p/copper_fort.py" "$normal" "$out/watch" 1713 1724 1777 1780 --arm watchgap
+python3 -I "$p/copper_fort.py" "$normal" "$out/both" 1713 1724 1777 1780 --arm watchgap --combined
+python3 -I "$p/copper_fort.py" "$forward" "$out/facing" 1716 1724 1778 --arm watchgap --reverse "$normal"
+python3 -I "$p/copper_guns.py" "$forward" "$out/facing" 1716 1724 1778 --arm watchgap
+```
+
+Use the same checkpoint harness as above. On 1780 create `twinsave`
+by copying `twingun` with the original private `lib/groups.lua`
+from `d0bfe824d1`. Run for 6,720 seconds with checkpoints at
+5455000 and 6050000 ms. Keep the same end at
+6720701 ms. For the earlier position use `roll-ranks.patch` to log
+group requests and test `roll-gunshare.patch`, `roll-batterycap.patch`
+and `roll-gunmix.patch` separately. The one-gun tactical branches
+use the last of these with the ranks logger. From the later position
+use the same army patches without either change to drafting.
+For the two positions on 1724 keep `screengun` through the save.
+
+```bash
+python3 -I "$p/breach_resume.py" "$base1780" 5455000 "$out/draftRank" --harness "$harness" --exe "$exe" --raid-patch "$p/roll-ranks.patch"
+python3 -I "$p/breach_resume.py" "$base1780" 5455000 "$out/watchOne" --harness "$harness" --exe "$exe" --groups "$arms/rngwatchgap00/lib/groups.lua" --raid-patch "$p/roll-ranks.patch" --raid-patch "$p/roll-gunmix.patch" --raid-patch "$p/roll-recordgun.patch" --raid-patch "$p/roll-pushgun.patch"
+python3 -I "$p/breach_group.py" "$out/orders.csv" 26 "$out"/{draftRank,watchOne}
+```
+
+For the volley branches apply only the army changes needed on top
+of the existing purchase scripts. `waveu` uses `roll-finishgun`.
+`parry` and `fold` also use `roll-recordgun`. From `prepgap` onward
+use `roll-recordgun` and `roll-pushgun`. Compare only branches from
+one seed, seat, checkpoint digest and end time at a time.

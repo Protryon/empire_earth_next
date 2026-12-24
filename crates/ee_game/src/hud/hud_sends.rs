@@ -108,12 +108,15 @@ pub(crate) fn computer_ai(player: PlayerId, engine: u8, difficulty: u8) -> Msg {
     }
 }
 
-/// The main game's events' messages; `player` is the current one.
-pub(crate) fn main_game(message: MainGameMessage, player: i64) -> Msg {
+/// The main game's events' messages; `player` is the current one, -1 in an attack without one.
+pub(crate) fn main_game(message: MainGameMessage, player: Option<PlayerId>) -> Msg {
     let (kind, values) = match message {
         MainGameMessage::IncrementRallyTimer(timer) => (message::INCREMENT_RALLY_TIMER, vec![byte(timer as i64)]),
         MainGameMessage::KillUnits { all } => (message::KILL_UNIT, vec![flag(all.into())]),
-        MainGameMessage::AttackPlayers { allies } => (message::ATTACK_PLAYERS, vec![long(player), flag(allies.into())]),
+        MainGameMessage::AttackPlayers { allies } => (message::ATTACK_PLAYERS, {
+            let player = player.map_or(-1, |player| player.raw().into());
+            vec![long(player), flag(allies.into())]
+        }),
         MainGameMessage::GameSpeed(speed) => (message::GAME_SPEED, vec![float(speed)]),
         MainGameMessage::SetBehavior(behavior) => (message::SET_UNIT_BEHAVIOR, vec![long(behavior.number().into())]),
     };

@@ -2,6 +2,7 @@
 //! physics model and linked script. Orders and group links are validated
 //! separately against the unit roster.
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
@@ -295,9 +296,7 @@ impl Worker {
             EEUnitCategory::kUnitCategoryGate => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing]
-                            .iter()
-                            .any(|&action| action == kind)
+                        [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing].contains(&kind)
                     })
             }
             EEUnitCategory::kUnitCategoryAirAnimal => {
@@ -327,8 +326,7 @@ impl Worker {
                                 kActionLookForEnemies,
                                 kActionTurnToUnitFacing,
                             ]
-                            .iter()
-                            .any(|&action| action == kind))
+                            .contains(&kind))
                             || (category == EEUnitCategory::kUnitCategoryLand
                                 && kind == kActionShouldIReturnToInitialContactLocation)
                             || (category == EEUnitCategory::kUnitCategoryLandTransport
@@ -342,26 +340,22 @@ impl Worker {
         }
     }
 
-    pub(super) fn accepts_goal(&self, goal: Option<u8>) -> bool {
-        use crate::combat::{
-            goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
-            goal_heal::GOAL_HEAL_UNIT,
-        };
+    pub(super) fn accepts_goal(&self, goal: Option<EEUnitGoalKind>) -> bool {
         use EEUnitActionID::*;
         let Some((kind, _)) = self.command else {
             return true;
         };
         if kind == kActionGetNextPatrolPoint {
-            return goal == Some(crate::units::rust_goal::GOAL_PATROL);
+            return goal == Some(EEUnitGoalKind::kGoalPatrol);
         }
         if kind == kActionFindUnexploredArea {
-            return goal == Some(crate::units::rust_goal::GOAL_EXPLORE);
+            return goal == Some(EEUnitGoalKind::kGoalExplore);
         }
         if kind == kActionUnloadTransport {
-            return goal == Some(crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT);
+            return goal == Some(EEUnitGoalKind::kGoalUnloadTransport);
         }
         if [kActionRepairBuilding, kActionMoveToRepairSite, kActionWaitForBuildSiteToClear].contains(&kind) {
-            return goal == Some(crate::units::build::GOAL_BUILD_REPAIR);
+            return goal == Some(EEUnitGoalKind::kGoalBuildRepair);
         }
         if [
             kActionLoadIntoContainer,
@@ -371,22 +365,21 @@ impl Worker {
         ]
         .contains(&kind)
         {
-            use crate::units::load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
-            return matches!(goal, Some(GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON));
+            return matches!(goal, Some(EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison));
         }
         if Self::gather_action(kind) {
-            return goal == Some(crate::units::gather::GOAL_GATHER);
+            return goal == Some(EEUnitGoalKind::kGoalGather);
         }
         if kind == kActionAttackLocation {
-            return goal == Some(GOAL_ATTACK_GROUND);
+            return goal == Some(EEUnitGoalKind::kGoalAttackGround);
         }
         if kind == kActionAttackEnemyUnit || kind == kActionFaceEnemyUnit {
-            return goal == Some(GOAL_ATTACK_UNIT);
+            return goal == Some(EEUnitGoalKind::kGoalAttackUnit);
         }
         if [kActionInitialAttackState, kActionCheckRange, kActionWaitForReload].contains(&kind) {
-            matches!(goal, Some(GOAL_ATTACK_GROUND | GOAL_ATTACK_UNIT))
+            matches!(goal, Some(EEUnitGoalKind::kGoalAttackGround | EEUnitGoalKind::kGoalAttackUnit))
         } else {
-            kind != kActionTurnToFaceHealee || goal == Some(GOAL_HEAL_UNIT)
+            kind != kActionTurnToFaceHealee || goal == Some(EEUnitGoalKind::kGoalHealUnit)
         }
     }
 
@@ -841,8 +834,8 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
         !worker.accepts_class(crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32, EEUnitCategory::kUnitCategoryLand)
     );
     assert!(!worker.accepts_goal(None));
-    assert!(!worker.accepts_goal(Some(crate::units::rust_goal::GOAL_EXPLORE)));
-    assert!(worker.accepts_goal(Some(crate::units::rust_goal::GOAL_PATROL)));
+    assert!(!worker.accepts_goal(Some(EEUnitGoalKind::kGoalExplore)));
+    assert!(worker.accepts_goal(Some(EEUnitGoalKind::kGoalPatrol)));
     assert!(!worker.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));
     let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker };
     assert!(ship.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));

@@ -43,7 +43,7 @@ pub(crate) struct Fake {
     pub can_buy: bool,
     pub custom: bool,
     pub files: HashMap<Vec<u8>, Vec<u8>>,
-    pub requests: Vec<(u8, Vec<u8>, Vec<u32>)>,
+    pub requests: Vec<(PlayerId, Vec<u8>, Vec<u32>)>,
 }
 
 pub(crate) const CIV: CivSource = CivSource::Menu;
@@ -170,7 +170,7 @@ impl CivGame for Fake {
     fn civilization_name(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<u8> {
         self.civ_name.clone()
     }
-    fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], _: &mut ee_sim::World) {
+    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], _: &mut ee_sim::World) {
         self.requests.push((player, name.to_vec(), upgrades.to_vec()));
     }
 
@@ -187,8 +187,8 @@ impl CivGame for Fake {
     fn player_civilization(&mut self, _: &ee_sim::World) -> Option<CivSource> {
         Some(CIV)
     }
-    fn player_id(&mut self, _: &ee_sim::World) -> u8 {
-        1
+    fn player_id(&mut self, _: &ee_sim::World) -> PlayerId {
+        PlayerId::new(1).unwrap()
     }
     fn civilization_chosen(&mut self, _: &ee_sim::World) -> bool {
         self.chosen
@@ -416,7 +416,7 @@ fn builder_flow() {
     e.set_name(b"New");
     assert!(e.has_choices(&mut h, sim_world));
     accept_changes(&mut h, sim_world);
-    assert_eq!(h.requests, [(1, b"New".to_vec(), vec![])]);
+    assert_eq!(h.requests, [(PlayerId::new(1).unwrap(), b"New".to_vec(), vec![])]);
     h.set_edited(None);
 
     // ---- the timer without custom civilizations: the choice form, once
@@ -490,7 +490,7 @@ fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
     let edit = crate::civilization::civ_edit::Editable::new(
         &mut host,
         Some(CivSource::Editor(key)),
-        0,
+        PlayerId::GAIA,
         Some(false),
         sim_world,
     );
@@ -505,7 +505,7 @@ fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
 fn unlimited_creator() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::new();
-    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), 0, Some(true), sim_world);
+    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), PlayerId::GAIA, Some(true), sim_world);
     assert_eq!(e.points_left(), 0);
     assert!(e.add_upgrade(&mut h, 1, sim_world));
     assert!(e.add_upgrade(&mut h, 2, sim_world));
@@ -524,7 +524,7 @@ fn edit_rules() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::new();
     h.civ_purchased = vec![1];
-    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), 3, None, sim_world);
+    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), PlayerId::new(3).unwrap(), None, sim_world);
     assert_eq!(e.cost(&mut h, 2, sim_world), 2 + 2);
     assert_eq!(e.refund(&mut h, 2, sim_world), 2);
     assert_eq!(e.copy_upgrade_ids(&mut h, sim_world), vec![1]);

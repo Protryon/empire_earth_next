@@ -174,7 +174,7 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
         x.material_ranges(model, segments * 2, segments * 2);
         x.model_normals(model);
         x.model_bounds(model);
-        x.media(|m| m.selection_rings[k as usize] = ro_media::keep(model));
+        x.media(|m| m.selection_rings[k] = ro_media::keep(model));
     }
 }
 

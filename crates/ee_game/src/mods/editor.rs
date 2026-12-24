@@ -10,6 +10,7 @@ use std::sync::Arc;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::mod_events::{EditorAction, ScriptValue, ViewEvent};
 use ee_mods::editor::{ControlName, ControlValue, Editor, EditorRequest, EditorUnit, UnitPlace};
+use ee_sim::game_ids::TerrainType;
 use ee_sim::World;
 use parking_lot::Mutex;
 
@@ -189,8 +190,6 @@ pub(crate) fn asks_paint_tile(world: &World) -> bool {
     presentation::hears(ViewEvent::EditorPaintTile) && is_edited(world)
 }
 
-const CLIFF: i32 = ee_sim::game_ids::EETerrainType::kTerrainCliff as i32;
-
 /// Whether the brush paints the tile, or plants something on it.
 pub(crate) fn paints_tile(world: &World, [x, y]: [i32; 2]) -> bool {
     let terrain = crate::gamecpp::map::terrain_in(world);
@@ -198,7 +197,8 @@ pub(crate) fn paints_tile(world: &World, [x, y]: [i32; 2]) -> bool {
     let corners = [corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1)];
     let (low, high) = corners.iter().fold((f32::MAX, f32::MIN), |(low, high), z| (low.min(*z), high.max(*z)));
     let map = world.map_by_handle(crate::gamecpp::map::map_in(world));
-    let is_cliff = map.and_then(|map| map.tile(x.into(), y.into())).is_some_and(|tile| tile.terrain_type() == CLIFF);
+    let is_cliff =
+        map.and_then(|map| map.tile(x.into(), y.into())).is_some_and(|tile| tile.terrain_type() == TerrainType::CLIFF);
     let height = terrain.mesh_z(x as f32 + 0.5, y as f32 + 0.5);
     let args = [whole(x), whole(y), number(height), number(high - low), ScriptValue::YesNo(is_cliff)];
     ask_yes(world, ViewEvent::EditorPaintTile, &args, true)

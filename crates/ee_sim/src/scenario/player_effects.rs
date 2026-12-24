@@ -188,13 +188,14 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     }
 
     fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World) {
+        let Some(player) = crate::ids::PlayerId::from_index(player as u32 as usize) else { return };
         let mut departure = None;
         finish_player(
             won,
             |state| {
                 let mut posted = None;
                 loop {
-                    match self.scene.edit(|edit| edit.player_result(player as usize, state, posted), sim_world) {
+                    match self.scene.edit(|edit| edit.player_result(player, state, posted), sim_world) {
                         std::ops::ControlFlow::Continue(message) => {
                             posted = Some(crate::units::player_rest::ResultChange::Announced(message))
                         }

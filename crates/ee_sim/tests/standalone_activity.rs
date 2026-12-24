@@ -1,5 +1,7 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
+use ee_data::known;
+use ee_sim::astar::kinds::AreaType;
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -45,8 +47,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
     world.player_mut(slot()).unwrap().objects.technologies = Some(tree);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
     let citizen = world.tech_mut().prepare_node(epoch);
-    world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
     world.tech_mut().index_database_node(epoch, 0, citizen);
     let owner = world.player_key(slot());
     let actors = [A, B].map(|id| {
@@ -780,8 +781,8 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     let (old, territory) = source.update(|world| {
         world.area_ids.herd = 37;
         let owner = ee_sim::units::obj_fields::ImageLink::to(world.player_key(slot()));
-        let (_, first) = world.areas_mut().alloc_herd(9);
-        let (_, other) = world.areas_mut().alloc_herd(9);
+        let (_, first) = world.areas_mut().alloc_herd(AreaType::Herd);
+        let (_, other) = world.areas_mut().alloc_herd(AreaType::Herd);
         for (h, number) in [(first, 21), (other, 13)] {
             let herd = world.areas_mut().herd_fields_mut(h).unwrap();
             herd.id = number;

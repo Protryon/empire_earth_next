@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::VecDeque;
@@ -249,8 +249,12 @@ fn a_gate_is_built_from_the_five_walls() {
         ..Default::default()
     };
     h.sides[2] = Some(handles(&[10, 11, 12, 13, 14]));
-    let completion =
-        build_gate(&mut h, GateOrder { tile: [7, 8], player: 1, technology: 99, direction: 3 }, replace, sim_world);
+    let completion = build_gate(
+        &mut h,
+        GateOrder { tile: [7, 8], player: PlayerId::new(1), technology: TechnologyId::new(99), direction: 3 },
+        replace,
+        sim_world,
+    );
     assert_eq!(h.replaced, (10..15).map(|u| (u, i64::from(u32::MAX), 42)).collect::<Vec<_>>());
     assert_eq!(h.turns, [(20, 3, 0), (21, 3, 1), (22, 3, 2), (23, 3, 3), (24, 3, 4)]);
     assert_eq!(h.links, [(24, 20), (20, 23), (23, 21), (21, 22)]);
@@ -275,8 +279,12 @@ fn a_gate_is_built_from_the_five_walls() {
 fn no_wall_no_gate() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    let completion =
-        build_gate(&mut h, GateOrder { tile: [7, 8], player: 1, technology: 99, direction: 3 }, replace, sim_world);
+    let completion = build_gate(
+        &mut h,
+        GateOrder { tile: [7, 8], player: PlayerId::new(1), technology: TechnologyId::new(99), direction: 3 },
+        replace,
+        sim_world,
+    );
     assert!(completion.is_none());
     assert!(h.fits.is_empty());
     assert!(h.replaced.is_empty());

@@ -1,9 +1,10 @@
 use crate::ids::ScenarioElementId;
+use crate::ids::TechnologyId;
 pub(super) fn effect_technology(
     store: &crate::scenario::store::ScenarioStore,
     id: Option<ScenarioElementId>,
-) -> Option<i32> {
-    Some(store.element(id?)?.as_effect()?.fields.technology)
+) -> Option<TechnologyId> {
+    Some(TechnologyId::new(store.element(id?)?.as_effect()?.fields.technology))
 }
 
 #[cfg(test)]
@@ -17,7 +18,7 @@ mod effect_tech_tests {
         let mut store = store::ScenarioStore::default();
         let id = store.new_element(ScenarioElementKind::Effects);
         store.element_mut(id).unwrap().as_effect_mut().unwrap().fields.technology = 37;
-        assert_eq!(effect_technology(&store, Some(id)), Some(37));
+        assert_eq!(effect_technology(&store, Some(id)), Some(TechnologyId::new(37)));
         store.remove_element(id);
         assert_eq!(effect_technology(&store, Some(id)), None);
         let other = store.new_element(ScenarioElementKind::Conditions);

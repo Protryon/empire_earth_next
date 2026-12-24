@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Call {
@@ -174,7 +175,7 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
     let mut world = crate::World::new();
     let mut player = crate::world::Player::new();
     let [first, other, last] = [3, 4, 3].map(|animal| {
-        let (_, herd) = world.areas_mut().alloc_herd(0);
+        let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         world.areas_mut().herd_fields_mut(herd).unwrap().animal_id = animal;
         herd
     });
@@ -446,13 +447,13 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             let epoch = store.prepare_epoch(tree, key);
             let destination = store.prepare_epoch(replacement, key);
             for slot in [epoch, destination] {
-                store.node_data_mut(slot).unwrap().fields.id = key as i32;
+                store.node_data_mut(slot).unwrap().fields.id = TechnologyId::new(key as i32);
             }
             store.fields_mut(epoch).current_sol = 10 + key as i32;
             let node = store.prepare_node(epoch);
             let data = &mut store.node_data_mut(node).unwrap().fields;
             data.unit_class = class;
-            data.id = 1000 + key as i32;
+            data.id = TechnologyId::new(1000 + key as i32);
             store.index_database_node(epoch, key as i32, node);
         }
         let class = crate::ids::ClassId::new(1);
@@ -504,7 +505,10 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             let fields = w.tech().tree_fields(replacement);
             if status == 0 {
                 assert_eq!((fields.current_epoch, fields.start_epoch, fields.end_epoch), (2, 2, 9));
-                assert_eq!(fields.saved.as_deref().unwrap().sols, [(0, 10), (1, 11)]);
+                assert_eq!(
+                    fields.saved.as_deref().unwrap().sols,
+                    [(TechnologyId::new(0), 10), (TechnologyId::new(1), 11)]
+                );
             } else {
                 assert_eq!(fields.end_epoch, before);
             }

@@ -14,14 +14,14 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
-use crate::mixer::{ChannelState, MixerCode, MixerPlugin, MusicSource, OutputSettings, Sample, SampleState};
-use crate::sound::conductor::{embellishment, result_code, ConductorFields, ScoreId, OK};
+use crate::mixer::{ChannelState, MixerPlugin, MixerRefusal, MusicSource, OutputSettings, Sample, SampleState};
+use crate::sound::codes::{self, mixer_result, result_code, Code, OK};
+use crate::sound::conductor::{embellishment, ConductorFields, ScoreId};
 use crate::sound::conductorobj::*;
-use crate::sound::manager::result_code as sound_code;
 use crate::sound::manager::FileSpec;
 use crate::sound::managerobj::*;
 use crate::sound::mixerobj::{self, MixerId};
-use crate::sound::mixers::{self, ModuleStep};
+use crate::sound::mixers::ModuleStep;
 use crate::sound::objects::*;
 use crate::sound::sys::WaitAny;
 
@@ -317,7 +317,7 @@ pub(crate) fn next_module() -> ModuleStep {
     t(format!("module{next}/{count}"));
     if next as i32 >= count {
         // the driver's table ends with another code than the engine's own end
-        return ModuleStep::from_code(3);
+        return ModuleStep::Failed;
     }
     w(|w| {
         w.module_index = w.module_next as i32;
@@ -330,12 +330,6 @@ pub(crate) fn next_module() -> ModuleStep {
 fn fail() -> i32 {
     w(|w| std::mem::take(&mut w.fail_next))
 }
-fn mixer_result(value: i32) -> Result<(), MixerCode> {
-    match value {
-        0 => Ok(()),
-        value => Err(MixerCode(value)),
-    }
-}
 fn add_sample(sample: FakeSample) -> Sample {
     w(|w| {
         w.next_sample += 1;
@@ -344,7 +338,7 @@ fn add_sample(sample: FakeSample) -> Sample {
     })
 }
 /// Changes the sample's state after the call `fail` may refuse.
-fn change(s: Sample, f: impl FnOnce(&mut SampleState)) -> Result<(), MixerCode> {
+fn change(s: Sample, f: impl FnOnce(&mut SampleState)) -> Result<(), MixerRefusal> {
     let r = fail();
     w(|w| w.samples.get_mut(&s.0).map(|s| f(&mut s.state)));
     mixer_result(r)
@@ -365,11 +359,11 @@ impl MixerPlugin for FakePlugin {
         t(format!("init{}", b(self.window)));
         is_valid()
     }
-    fn activate(&self) -> Result<(), MixerCode> {
+    fn activate(&self) -> Result<(), MixerRefusal> {
         t("activate".into());
         mixer_result(fail())
     }
-    fn deactivate(&self) -> Result<(), MixerCode> {
+    fn deactivate(&self) -> Result<(), MixerRefusal> {
         t("deactivate".into());
         mixer_result(fail())
     }
@@ -389,7 +383,7 @@ impl MixerPlugin for FakePlugin {
         t("maxch".into());
         w(|w| w.max_channels)
     }
-    fn create_channels(&self, count: u32) -> Result<(), MixerCode> {
+    fn create_channels(&self, count: u32) -> Result<(), MixerRefusal> {
         t(format!("create{count}"));
         w(|w| w.channels = count);
         Ok(())
@@ -407,7 +401,7 @@ impl MixerPlugin for FakePlugin {
             _ => ChannelState::Missing,
         }
     }
-    fn play_channel(&self, channel: u32) -> Result<(), MixerCode> {
+    fn play_channel(&self, channel: u32) -> Result<(), MixerRefusal> {
         t(format!("playch{channel}"));
         mixer_result(fail())
     }
@@ -421,7 +415,7 @@ impl MixerPlugin for FakePlugin {
     fn stop_all_channels(&self) {
         t("stopall".into());
     }
-    fn set_channel_sample(&self, channel: u32, s: Sample) -> Result<(), MixerCode> {
+    fn set_channel_sample(&self, channel: u32, s: Sample) -> Result<(), MixerRefusal> {
         t(format!("setch{channel}:S{}", s.0));
         mixer_result(fail())?;
         w(|w| w.samples.get_mut(&s.0).map(|s| s.state.channel = Some(channel)));
@@ -467,15 +461,15 @@ impl MixerPlugin for FakePlugin {
         t(format!("loop:S{}={}", s.0, looping as i32));
         w(|w| w.samples.get_mut(&s.0).map(|s| s.state.looping = looping));
     }
-    fn set_sample_volume(&self, s: Sample, v: f32) -> Result<(), MixerCode> {
+    fn set_sample_volume(&self, s: Sample, v: f32) -> Result<(), MixerRefusal> {
         t(format!("vol:S{}={}", s.0, bits(v)));
         change(s, |s| s.volume = v)
     }
-    fn set_sample_pan(&self, s: Sample, v: f32) -> Result<(), MixerCode> {
+    fn set_sample_pan(&self, s: Sample, v: f32) -> Result<(), MixerRefusal> {
         t(format!("pan:S{}={}", s.0, bits(v)));
         change(s, |s| s.pan = v)
     }
-    fn set_sample_pitch(&self, s: Sample, v: f32) -> Result<(), MixerCode> {
+    fn set_sample_pitch(&self, s: Sample, v: f32) -> Result<(), MixerRefusal> {
         t(format!("pitch:S{}={}", s.0, bits(v)));
         change(s, |s| s.pitch = v)
     }
@@ -491,12 +485,12 @@ impl MixerPlugin for FakePlugin {
         t("getvol".into());
         w(|w| w.volume)
     }
-    fn set_volume(&self, v: f32) -> Result<(), MixerCode> {
+    fn set_volume(&self, v: f32) -> Result<(), MixerRefusal> {
         t(format!("mastervol={}", bits(v)));
         w(|w| w.volume = v);
         Ok(())
     }
-    fn set_latency(&self, ms: u32) -> Result<(), MixerCode> {
+    fn set_latency(&self, ms: u32) -> Result<(), MixerRefusal> {
         t(format!("latency{ms}"));
         mixer_result(w(|w| w.fail_latency))
     }
@@ -760,7 +754,7 @@ fn status_by_id<I>(
 
 /// A status call's code; a missing manager answers `kErrorFailed`, as the facade did.
 fn status(m: Option<SoundManagerId>, f: impl FnOnce(SoundManagerId) -> Result<(), SoundError>) -> i32 {
-    sound_code(m.ok_or(SoundError::Invalid).and_then(f))
+    result_code(m.ok_or(SoundError::Invalid).and_then(f))
 }
 
 impl Replay {
@@ -800,20 +794,20 @@ impl Replay {
                     t("shutdown-registered".into());
                 }
                 w(|w| w.window = seed.is_multiple_of(5) || seed % 2 == 1);
-                let r = mixers::result_code(mixerobj::initialize_mixers());
+                let r = result_code(mixerobj::initialize_mixers());
                 format!("{r} {}", mixerobj::count())
             }
-            "use0" => format!("{}", mixers::result_code(mixerobj::use_mixer(mixer_at(0)))),
+            "use0" => format!("{}", result_code(mixerobj::use_mixer(mixer_at(0)))),
             "cfolder0" => {
                 format!("{}", conductor_status(conductor_at(0), |c| c.set_music_folder(self.music.as_bytes())))
             }
             "use" => {
                 let mx = mixer_at(i(1) as i32);
-                let r = mixers::result_code(mixerobj::use_mixer(mx));
+                let r = result_code(mixerobj::use_mixer(mx));
                 format!("{r} {} {}", b(mixerobj::active() == mx), b(mixerobj::active().is_some()))
             }
             "getmixer" => {
-                let (r, v) = mixerobj::get(u(1)).map_or((mixers::BEYOND_END, 2), |_| (mixers::OK, 1));
+                let (r, v) = mixerobj::get(u(1)).map_or((codes::BEYOND_END, 2), |_| (OK, 1));
                 format!("{r} {v} {}", mixerobj::count())
             }
             "mixer" => {
@@ -961,7 +955,7 @@ impl Replay {
                 let which: u32 = op[4..].parse().unwrap();
                 // (the C++ node setters answered OK without a manager or a node)
                 let r = match (m, self.nodes[i(1) as usize]) {
-                    (Some(m), Some(n)) => sound_code(match which {
+                    (Some(m), Some(n)) => result_code(match which {
                         0 => m.node_set_volume(n, h(a[2])),
                         1 => m.node_set_pan(n, h(a[2])),
                         2 => m.node_set_pitch(n, h(a[2])),
@@ -1291,7 +1285,7 @@ fn manager_handles() {
     assert_eq!(never.master_volume(), None);
     assert_eq!(never.unload(sample_id(0)), Err(SoundError::Invalid));
     assert_eq!(never.set_latency(200), Err(SoundError::Invalid));
-    assert_eq!(sound_code(never.set_master_volume(1.0)), 9);
+    assert_eq!(result_code(never.set_master_volume(1.0)), 9);
     never.stop(instance_id(1), false);
     never.stop_all_one_shots();
     never.register_one_shot(sample_id(0), instance_id(1));
@@ -1313,14 +1307,14 @@ fn manager_handles() {
     // each code a caller can see stays its own variant
     assert_eq!(m.set_category_priority(CategoryId(1), 0), Ok(()));
     assert_eq!(m.set_category_priority(CategoryId(7), 0), Err(SoundError::NoCategory));
-    assert_eq!(sound_code(m.set_category_priority(CategoryId(7), 0)), -1);
+    assert_eq!(result_code(m.set_category_priority(CategoryId(7), 0)), -1);
     assert_eq!(m.set_max_channels(0), Err(SoundError::Failed));
-    assert_eq!(sound_code(m.set_max_channels(0)), 9);
+    assert_eq!(result_code(m.set_max_channels(0)), 9);
     assert_eq!(m.set_max_channels(8), Ok(()));
     assert_eq!(m.unload(sample_id(42)), Err(SoundError::Failed));
     w(|w| w.fail_latency = 4);
-    assert_eq!(m.set_latency(200), Err(SoundError::Mixer(4)));
-    assert_eq!(sound_code(m.set_latency(200)), 4);
+    assert_eq!(m.set_latency(200), Err(SoundError::Mixer(MixerRefusal::Recorded(4))));
+    assert_eq!(result_code(m.set_latency(200)), 4);
     w(|w| w.fail_latency = 0);
     assert_eq!(m.set_latency(200), Ok(()));
     // no sound path: nothing loads, nothing plays

@@ -7,6 +7,7 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
@@ -125,7 +126,7 @@ fn with_technology<R>(
     read: impl FnOnce(&ee_sim::tech::store::TechNodeData) -> R,
 ) -> Option<R> {
     let tree = current_player(world)?.player().objects.technologies.expect("a live tech tree");
-    let node = world.tech().tree_get(tree, technology.raw()).expect("the tree's tech node");
+    let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
@@ -247,7 +248,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         selected_group(world)
-            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::astar::kinds::TileKind::Forest as usize] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
@@ -294,7 +295,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.stats()).map_or(0, |stats| stats.max_hit_points())
     }
     fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.resource_type() as u32 != 0)
+        unit_view(unit, world).is_some_and(|unit| unit.resource_type() != ResourceType::NONE)
     }
     fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
@@ -450,7 +451,7 @@ impl CalamityHost for CommandContext<'_> {
         let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
             return false;
         };
-        let order = (technology.raw(), 0x20, 1);
+        let order = (Some(technology), 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
     fn tile_size(&mut self, technology: TechnologyId, world: &World) -> Option<i64> {
@@ -636,7 +637,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
     }
     fn start_migrated_server(&mut self, state: ClientState) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
@@ -703,7 +704,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn start_server(&mut self) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
     }
@@ -804,7 +805,7 @@ impl SessionHost for CommandContext<'_> {
         }
         let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
-        let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
+        let kind = ee_net::msgid::MSG_CLIENT_RECONNECTION_REQUEST;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, None).ok();
     }
@@ -890,7 +891,11 @@ impl EditorHost for CommandContext<'_> {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
-            refs.apply_improvement(unit_type as i32, improvement as i32, lower, world);
+            refs.apply_improvement(
+                ee_sim::units::player::ImprovementOrder { unit_type, kind: improvement },
+                lower,
+                world,
+            );
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);

@@ -78,7 +78,7 @@ impl PlayerUnitScan for EditorDigest<'_> {
                 if let Some(t) = map.tile(x, y) {
                     tiles.count += 1;
                     tiles.long(at);
-                    tiles.long(t.terrain_type() as i32 as i64);
+                    tiles.long(i64::from(t.terrain_type().raw()));
                     tiles.float(t.height());
                     tiles.long(t.ai_value() as i64);
                 }

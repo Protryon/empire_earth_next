@@ -20,7 +20,7 @@ use ee_net_tcp::host::Event;
 fn event_new(manual: bool) -> Event {
     Event::new(ee_base::ts::Event::new(manual))
 }
-use ee_net::net::protocol;
+use ee_net::net::protocol::Protocol;
 use ee_net::net::relay_host::{self, virtual_address, RelayHost};
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{Host, ANY};
@@ -267,8 +267,7 @@ fn a_holding_host_admits_its_clients_only_when_asked() {
 fn an_open_relay_serves_a_session_only_once_it_is_installed() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let relay = Relay::start(&rt);
-    protocol::initialize(rt.net_handle()).expect("the protocol starts");
-    let protocol = protocol::current().expect("the protocol");
+    let protocol = Protocol::start(rt.net_handle()).expect("the protocol starts");
     let open = || {
         relay_host::open(protocol.runtime(), &relay.launch(&ids::new_id(), HOST_PEER), RelayOptions::default())
             .expect("the relay opens")
@@ -281,6 +280,6 @@ fn an_open_relay_serves_a_session_only_once_it_is_installed() {
     let over_relay = protocol.begin_session();
     assert!(!Arc::ptr_eq(&lan, &over_relay));
     assert_eq!(over_relay.get_local_address(0), b"10.88.0.1");
-    drop((over_relay, protocol));
-    protocol::shutdown();
+    drop(over_relay);
+    protocol.stop();
 }

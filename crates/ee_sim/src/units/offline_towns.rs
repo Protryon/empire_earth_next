@@ -1,6 +1,7 @@
 //! Stage player towns before the continent manager resolves (seat, town ID)
 //! serial references. Unlike a native save, vacant town slots matter here.
 use super::sections::{put_bytes, Reader};
+use crate::astar::kinds::AreaType;
 use crate::{
     astar::cm_io,
     ids::PlayerId,
@@ -109,7 +110,9 @@ fn decode(bytes: &[u8]) -> Result<Towns, &'static str> {
                 return Err("invalid town geometry");
             }
             let area = scratch.towns_mut().remove_town(handle).unwrap().area.area;
-            if area.area_type != 5 || !area.hull_area.is_finite() || (area.serial != 0 && !serials.insert(area.serial))
+            if area.area_type != Some(AreaType::Town)
+                || !area.hull_area.is_finite()
+                || (area.serial != 0 && !serials.insert(area.serial))
             {
                 return Err("invalid town area");
             }
@@ -170,7 +173,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
         town.town.num_walls = id + 7;
         town.town.continent = 4;
         town.area.area.serial = id as u32 + 4;
-        town.area.area.area_type = 5;
+        town.area.area.area_type = Some(AreaType::Town);
         source.player_mut(seat).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(h)]);
     }
     let bytes = capture(&source).unwrap();

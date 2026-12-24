@@ -8,17 +8,18 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::game_ids::ResourceType;
+use crate::ids::{ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const GOAL_LOAD_GARRISON: u8 = 12;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
-    Unit { kind: i32, unit: Option<UnitHandle> },
+    Unit { kind: ClassId, unit: Option<UnitHandle> },
     Building(Option<UnitHandle>),
 }
 
@@ -32,7 +33,7 @@ pub struct ResearchProperties {
 }
 
 /// Read the technology and its production flags against the same player and class table.
-pub(super) struct ResearchOptions(pub i32);
+pub(super) struct ResearchOptions(pub TechnologyId);
 
 impl super::player::PlayerQuery for ResearchOptions {
     type Output = Option<ResearchProperties>;
@@ -56,7 +57,8 @@ impl ResearchProperties {
                 .at(class as usize)
                 .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisite1 == p.technology);
+        let bundeswehr =
+            world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisites[0].raw() == p.technology);
         Self { kind: data.fields.kind, hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
     }
 }
@@ -83,8 +85,8 @@ pub trait UnitOrders {
     fn start_unit_action(&mut self, id: u32, action: OrderAction, sim_world: &mut crate::World);
     fn create_building(
         &mut self,
-        kind: i32,
-        player: i32,
+        kind: ClassId,
+        player: PlayerId,
         tile: [i32; 2],
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle>;
@@ -100,7 +102,7 @@ pub trait UnitOrders {
 
 pub trait PlacementServices {
     /// Complete unit readiness and return any sound for the local player.
-    fn finish_placement(&mut self, source: Creation, player: i64, sim_world: &mut crate::World);
+    fn finish_placement(&mut self, source: Creation, player: PlayerId, sim_world: &mut crate::World);
 }
 
 /// Services used by unit orders, placement, patrol and research.
@@ -109,13 +111,13 @@ pub trait UhHost: PlacementServices + UnitOrders {
     fn technology_calamity(
         &mut self,
         player: Option<PlayerHandle>,
-        technology: i32,
+        technology: TechnologyId,
         sim_world: &crate::World,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     fn create_on_ground(
         &mut self,
-        unit_type: i32,
-        player: i32,
+        unit_type: ClassId,
+        player: PlayerId,
         point: [f32; 2],
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle>;
@@ -126,7 +128,7 @@ pub trait UhHost: PlacementServices + UnitOrders {
     fn pg_dereference(&mut self, group: PatrolGroupId, sim_world: &mut crate::World);
     fn new_load(
         &mut self,
-        kind: u8,
+        kind: EEUnitGoalKind,
         carrier: u32,
         passengers: &[u32],
         arg: bool,
@@ -315,9 +317,10 @@ impl Target<'_> {
     }
 
     /// Garrison orders use the queued state. Transports use the active goal.
-    pub(super) fn load_goal(&self, kind: u8) -> Option<GoalId> {
+    pub(super) fn load_goal(&self, kind: EEUnitGoalKind) -> Option<GoalId> {
         let unit = self.unit()?;
-        let goal = if kind == GOAL_LOAD_GARRISON { unit.complex.goal_state } else { unit.complex.active_goal };
+        let goal =
+            if kind == EEUnitGoalKind::kGoalLoadGarrison { unit.complex.goal_state } else { unit.complex.active_goal };
         goal.filter(|&id| self.world.goals().get(id).is_some_and(|goal| goal.kind == kind))
     }
 }
@@ -399,7 +402,7 @@ pub(super) fn farm_id(world: &crate::World, resource: Option<UnitHandle>) -> u32
 pub fn calamity_of<H: UhHost + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
-    technology: i32,
+    technology: TechnologyId,
     sim_world: &crate::World,
 ) -> (Option<crate::ids::CalamityClassHandle>, Option<crate::game_ids::EECalamityEnum>, bool) {
     h.technology_calamity(player, technology, sim_world)
@@ -418,9 +421,9 @@ pub(super) fn accepts_delivery(
     if check_load.is_some_and(|id| world.unit_record(id).is_none_or(|record| record.resource_amount <= 0)) {
         return false;
     }
-    let resource = |unit| world.units().get_by_handle(unit).map_or(0, |u| u.unit.resource_type);
+    let resource = |unit| world.units().get_by_handle(unit).map_or(ResourceType::NONE, |u| u.unit.resource_type);
     let have = resource(site);
-    have == 1 || have == resource(carrier)
+    have == ResourceType::ANY || have == resource(carrier)
 }
 
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
@@ -504,7 +507,7 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(
     garrison: u32,
     sim_world: &mut crate::World,
 ) -> Option<GoalId> {
-    let load = h.new_load(GOAL_LOAD_GARRISON, garrison, &[], true, sim_world);
+    let load = h.new_load(EEUnitGoalKind::kGoalLoadGarrison, garrison, &[], true, sim_world);
     if !h.load_valid(load, sim_world) {
         h.delete_goal(load, sim_world);
         return None;
@@ -527,32 +530,32 @@ pub(super) fn ground_transform(point: [f32; 3]) -> [[f32; 4]; 4] {
 /// power full; the creation sound for the current player.
 pub fn hack_create_unit<H: UhHost + ?Sized>(
     h: &mut H,
-    unit_type: i32,
+    unit_type: ClassId,
     x: f32,
     y: f32,
-    player_id: i64,
+    player: PlayerId,
     sim_world: &mut crate::World,
 ) {
-    let unit = h.create_on_ground(unit_type, player_id as i32, [x, y], sim_world);
-    h.finish_placement(Creation::Unit { kind: unit_type, unit }, player_id, sim_world);
+    let unit = h.create_on_ground(unit_type, player, [x, y], sim_world);
+    h.finish_placement(Creation::Unit { kind: unit_type, unit }, player, sim_world);
 }
 
 /// `ee_units_host_hack_create_building` (the cheat's building): at its lower left corner, built; its creation sound
 /// for the current player.
 pub fn hack_create_building<H: UhHost + ?Sized>(
     h: &mut H,
-    unit_type: i32,
+    unit_type: ClassId,
     x: i64,
     y: i64,
-    player_id: i64,
+    player: PlayerId,
     complete: impl FnOnce(UnitHandle, &mut crate::World),
     sim_world: &mut crate::World,
 ) {
-    let unit = h.create_building(unit_type, player_id as i32, [x as i32, y as i32], sim_world);
+    let unit = h.create_building(unit_type, player, [x as i32, y as i32], sim_world);
     if let Some(complex) = h.placed_building(unit, sim_world) {
         complete(complex, sim_world);
     }
-    h.finish_placement(Creation::Building(unit), player_id, sim_world);
+    h.finish_placement(Creation::Building(unit), player, sim_world);
 }
 
 #[cfg(not(test))]
@@ -566,7 +569,7 @@ pub(crate) mod game {
         fn technology_calamity(
             &mut self,
             player: Option<PlayerHandle>,
-            technology: i32,
+            technology: TechnologyId,
             sim_world: &crate::World,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
             use crate::units::player::PlayerQuery;
@@ -575,14 +578,14 @@ pub(crate) mod game {
 
         fn create_on_ground(
             &mut self,
-            unit_type: i32,
-            player: i32,
+            unit_type: ClassId,
+            player: PlayerId,
             point: [f32; 2],
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            let class = crate::units::rec::ClassRef::at(unit_type as usize)
-                .unwrap_or(crate::units::rec::ClassRef::Handle(None));
-            crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point, sim_world)
+            let class =
+                crate::units::rec::ClassRef::at(unit_type.index()).unwrap_or(crate::units::rec::ClassRef::Handle(None));
+            crate::units::uck_dispatch::game::create_on_ground(self.0, class, player.raw().into(), point, sim_world)
         }
         fn pg_new_with_point(
             &mut self,
@@ -606,7 +609,7 @@ pub(crate) mod game {
         }
         fn new_load(
             &mut self,
-            kind: u8,
+            kind: EEUnitGoalKind,
             carrier: u32,
             passengers: &[u32],
             arg: bool,

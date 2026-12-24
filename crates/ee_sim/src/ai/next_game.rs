@@ -12,7 +12,10 @@ use super::units_bind::{CommandSeat, Seat};
 use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
@@ -197,8 +200,6 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
 // The game's reads
 
 const NO_TILE: i32 = -10000;
-const RESOURCE_FOOD: i32 = 2;
-const RESOURCE_WOOD: i32 = 3;
 const FAMILY_ANIMAL: u64 = 0x11;
 const FAMILY_FISH: u64 = 0x12;
 const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
@@ -212,11 +213,6 @@ const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_MECH_ZEUS: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
 const TYPE_FISH: u64 = ee_data::known::unit::RES_FISH as u64;
 const TYPE_ROBOTIC_FARM: u64 = ee_data::known::unit::B_ROBOTIC_FARM as u64;
-const TECH_NONE: i64 = 100000;
-const GOAL_LOCATION: u8 = 1;
-const GOAL_ATTACK_UNIT: u8 = 2;
-const GOAL_BUILD_REPAIR: u8 = 4;
-const GOAL_GATHER: u8 = 6;
 
 /// `kNextSiteDangerRange`, `kNextTowerRange`, `kNextHuntMax`, `kNextHomeRange`, `kNextDropReach`,
 /// `kNextDropSlack`, `kNextWoodSlack`, `kNextPatchPlaces`, `kNextHuntRange`, `kNextRouteStep`, `kNextRouteMargin`,
@@ -247,9 +243,12 @@ fn is_land_building(c: &ClassView<'_>) -> bool {
 /// `EEUnitClass::IsDropSite`
 fn is_drop_site(c: &ClassView<'_>) -> bool {
     let t = c.unit_type();
-    let r: i32 = c.unit_class().fields.resource_type;
     t == TYPE_MECH_ZEUS
-        || (is_land_building(c) && t != TYPE_FARM && t != TYPE_DOCK && t != TYPE_NAVY_YARD && r > 0 && r < 7)
+        || (is_land_building(c)
+            && t != TYPE_FARM
+            && t != TYPE_DOCK
+            && t != TYPE_NAVY_YARD
+            && (ResourceType::ANY..=ResourceType::IRON).contains(&class_resource(c)))
 }
 
 fn is_tower(c: &ClassView<'_>) -> bool {
@@ -264,7 +263,7 @@ fn tile_size(c: &ClassView<'_>) -> i32 {
     c.tile_size() as i32
 }
 
-fn class_resource(c: &ClassView<'_>) -> i32 {
+fn class_resource(c: &ClassView<'_>) -> ResourceType {
     c.unit_class().fields.resource_type
 }
 
@@ -563,7 +562,7 @@ impl Assignments {
         let mut counts = Self::default();
         for (u, c) in living(world, me) {
             if u.class_in(world).is_some_and(|k| k.category() == EEUnitCategory::kUnitCategoryLandCitizen)
-                && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
+                && c.active_goal_in(world).is_some_and(|(kind, _)| kind == Some(EEUnitGoalKind::kGoalGather))
             {
                 let Some(resource) = crate::units::gather::resource_of_in(world, c.active_goal_id()) else { continue };
                 if world.units().get_by_handle(resource).is_some() {
@@ -684,7 +683,7 @@ fn update_home(world: &crate::World, me: CpHandle, town: Option<(i32, i32)>, s: 
     for center in me.centers(world) {
         for h in center.units {
             let Some(u) = UnitView::from_world_handle(world, h) else { continue };
-            let r = u.resource_type() as i32 - RESOURCE_FOOD;
+            let r = u.resource_type().stock_index();
             if !(0..5).contains(&r)
                 || !WANTED[r as usize]
                 || u.resource_amount() <= 0
@@ -743,7 +742,7 @@ fn tree_at<'w>(
 ) -> Option<UnitView<'w>> {
     let tile = map.tile(x as i64, y as i64)?;
     tile.units_in(world).flatten().find(|u| {
-        u.class_in(world).is_some_and(|c| class_resource(&c) == RESOURCE_WOOD)
+        u.class_in(world).is_some_and(|c| class_resource(&c) == ResourceType::WOOD)
             && (!with_wood || u.resource_amount() > 0)
     })
 }
@@ -951,7 +950,6 @@ struct Roster {
 fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut NextState, v: &mut View) -> Roster {
     let me = g.me;
     let tree = me.tech_tree_id();
-    let epochs = world.tech().epoch_count();
     let now = v.time as u32;
     let (town_x, town_y) = (v.town_x, v.town_y);
     // the player's own units: citizens, boats, buildings, soldiers, drop sites and towers
@@ -969,7 +967,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let store = world.tech();
             for entry in &c.complex_fields().build_queue {
                 let id = entry.technology;
-                if crate::tech::tree::is_epoch_id(id, epochs) {
+                if world.tech().is_epoch_id(id) {
                     continue;
                 }
                 let data = store.tree_get(tree, id).and_then(|node| store.node_data(node));
@@ -986,12 +984,12 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let goal = c.active_goal_in(world);
             let target = super::next_scan::citizen_target(world, &c);
             let hunting = target.and_then(|t| t.class_in(world)).is_some_and(|k| k.family() == FAMILY_ANIMAL);
-            let resource = target.filter(|_| goal.is_some_and(|g| g.0 == GOAL_GATHER));
+            let resource = target.filter(|_| goal.is_some_and(|g| g.0 == Some(EEUnitGoalKind::kGoalGather)));
             if let Some(target) = resource {
                 assignments.add(target.key());
             }
             let r = match &resource {
-                Some(r) => r.resource_type() as i32 - RESOURCE_FOOD,
+                Some(r) => r.resource_type().stock_index(),
                 None if hunting => 0,
                 None => -1,
             };
@@ -1127,7 +1125,7 @@ use crate::ai::units_bind::tech_ops::Price;
 /// Resolve live unit and technology handles afresh in each World edit.
 struct ViewInputs {
     epochs: i32,
-    pending: i32,
+    pending: Option<TechnologyId>,
     town: Option<(i32, i32)>,
     tree: Option<crate::ids::TechTreeId>,
     saved: &'static str,
@@ -1185,7 +1183,7 @@ impl ViewInputs {
             };
             let mut counts = [0 as i32; 5];
             for u in &units {
-                let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                let r = u.resource_type().stock_index();
                 if resource_left(world, u) && (0..5).contains(&r) {
                     counts[r as usize] += 1;
                     if s.is_home(u.id() as i32) {
@@ -1202,7 +1200,7 @@ impl ViewInputs {
             site.claimed = i32::from(center.active);
             if site.resource >= 0 {
                 for u in &units {
-                    if !resource_left(world, u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
+                    if !resource_left(world, u) || u.resource_type().stock_index() != site.resource {
                         continue;
                     }
                     if site.units == 0 {
@@ -1230,7 +1228,7 @@ impl ViewInputs {
                 }
             }
             for u in &units {
-                let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                let r = u.resource_type().stock_index();
                 if !resource_left(world, u) || !(0..5).contains(&r) {
                     continue;
                 }
@@ -1300,8 +1298,7 @@ impl ViewInputs {
             (None, None)
         };
         let price = |id| {
-            let tech = store.node_data(id).map_or(-1, |d| d.fields.id as i32);
-            let node = store.tree_get(tr, tech)?;
+            let node = store.tree_get(tr, store.node_data(id)?.fields.id)?;
             Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
         };
         let missing = first.map(|id| {
@@ -1353,7 +1350,7 @@ impl ViewInputs {
             let game = near.filter_map(|unit| UnitView::from_world_handle(world, unit)).filter(|a| {
                 // the unit's own fields first, then its class and tile
                 let (x, y) = xy(a);
-                a.resource_type() as i32 == RESOURCE_FOOD
+                a.resource_type() == ResourceType::FOOD
                     && a.resource_amount() > 0
                     && hp(a) > 0
                     && a.player_in(world).is_some_and(|p| p.handle() == gaia.handle())
@@ -1456,9 +1453,9 @@ impl<'t> Strategy<'t> {
         // roster, then read stock and population before visiting any sites.
         if let Some(facts) = self.inputs.as_ref().filter(|_| self.limit.is_none()) {
             crate::cp::player_game::record_pending_epoch(world, session, me, facts.pending);
-            v.advancing = i32::from(i64::from(facts.pending) != TECH_NONE);
+            v.advancing = i32::from(facts.pending.is_some());
             let caps: [i32; 7] = world.player_by_handle(me.0).expect("registered player").saved.resource_caps;
-            v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
+            v.stock.copy_from_slice(&ResourceType::STOCKED.map(|r| caps[r.index()]));
             (v.population, v.population_cap) = crate::cp::player_game::strategy_population(world, me);
             self.limit = Some(G::for_seat(self.token, me, world).expect("registered player").mining_limit());
         }
@@ -1648,10 +1645,10 @@ const DOING: [&str; 14] = [
 fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
     let Some((kind, _)) = c.active_goal_in(world) else { return 0 };
     match kind {
-        GOAL_GATHER => {
+        Some(EEUnitGoalKind::kGoalGather) => {
             let Some(r) = super::next_scan::citizen_target(world, c) else { return 13 };
-            match r.resource_type() as i32 {
-                2 => {
+            match r.resource_type() {
+                ResourceType::FOOD => {
                     let k = r.class_in(world);
                     let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
                     let f = k.as_ref().map_or(u64::MAX, |k| k.family());
@@ -1667,14 +1664,14 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
                         5
                     }
                 }
-                3 => 6,
-                4 => 7,
-                5 => 8,
-                6 => 9,
+                ResourceType::WOOD => 6,
+                ResourceType::STONE => 7,
+                ResourceType::GOLD => 8,
+                ResourceType::IRON => 9,
                 _ => 13,
             }
         }
-        GOAL_ATTACK_UNIT => {
+        Some(EEUnitGoalKind::kGoalAttackUnit) => {
             let animal = super::next_scan::citizen_target(world, c)
                 .and_then(|t| t.class_in(world))
                 .is_some_and(|k| k.family() == FAMILY_ANIMAL);
@@ -1684,8 +1681,8 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
                 11
             }
         }
-        GOAL_BUILD_REPAIR => 10,
-        GOAL_LOCATION => 12,
+        Some(EEUnitGoalKind::kGoalBuildRepair) => 10,
+        Some(EEUnitGoalKind::kGoalLocation) => 12,
         _ => 13,
     }
 }

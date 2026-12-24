@@ -11,6 +11,7 @@
 use super::dop_repair::Version;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::GoalHost;
@@ -614,7 +615,7 @@ fn body_with(
         (GoalAction::Destroy, _) => destroy(state, goal, host, sim_world),
         (GoalAction::Clone, _) => {
             let u = state.get(goal, sim_world);
-            let copy = host.new_goal(GOAL_UNLOAD_TRANSPORT, args.copy(), sim_world);
+            let copy = host.new_goal(EEUnitGoalKind::kGoalUnloadTransport, args.copy(), sim_world);
             if let Held::Object(transport) = u.transport {
                 create(state, copy, transport, u.destination.0, u.destination.1, host, sim_world);
             }
@@ -765,8 +766,8 @@ mod tests {
         fn set_physics_action(&mut self, _u: UnitHandle, _a: i64) {}
         fn set_animation(&mut self, _u: UnitHandle, _a: i64, _sim_world: &mut crate::World) {}
         fn drop_path(&mut self, _u: UnitHandle) {}
-        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> GoalId {
-            self.log.push(format!("new goal {k} {a}"));
+        fn new_goal(&mut self, k: EEUnitGoalKind, a: bool, _sim_world: &mut crate::World) -> GoalId {
+            self.log.push(format!("new goal {} {a}", k as u8));
             GoalId::fixture(0x0a10_0f00)
         }
         fn file_open(&mut self) -> bool {

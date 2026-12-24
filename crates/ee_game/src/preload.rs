@@ -39,7 +39,9 @@ fn load_game_error_done(_: &[u8]) {
 /// `HandleMessage`: a technology's graphics loaded, the game loaded, the queue's end reported.
 fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
     match message {
-        MESSAGE_LOAD_TECHNOLOGY => load_technology(dispatch.owner, parameter1, parameter2 as isize as i32),
+        MESSAGE_LOAD_TECHNOLOGY => {
+            load_technology(dispatch.owner, parameter1, ee_sim::ids::TechnologyId::new(parameter2 as isize as i32))
+        }
         MESSAGE_LOAD_GAME => {
             if let Some(loader) = dispatch.queue.current() {
                 load_game(dispatch.owner, &loader.thread, parameter1 != 0, parameter2 != 0);
@@ -99,7 +101,7 @@ fn load_game(
     let error = match created {
         Ok(launch) => {
             if matches!(launch.start, crate::gamecpp::state::Start::New) && options.fields.load_type == 3 {
-                owner.command(|sim_world| crate::gamecpp::state::set_default_scenario(sim_world));
+                owner.command(crate::gamecpp::state::set_default_scenario);
             }
             if clear_world {
                 // `gGraphics->PostReleaseScene()`
@@ -180,7 +182,7 @@ fn load_start_graphics(owner: &crate::sim_world::WorldCell) {
 }
 
 /// Load what a technology brings while it is researched.
-fn load_technology(owner: &crate::sim_world::WorldCell, player: usize, technology: i32) {
+fn load_technology(owner: &crate::sim_world::WorldCell, player: usize, technology: ee_sim::ids::TechnologyId) {
     let Some(player) = u8::try_from(player).ok().and_then(ee_sim::ids::PlayerId::new) else { return };
     for row in needed(owner, |needed| needed.technology(player, technology)) {
         crate::preload_media::load_ahead(&owner.shared().graphics, row);

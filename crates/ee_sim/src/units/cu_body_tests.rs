@@ -476,11 +476,12 @@ fn production_notifications_precede_refunds_and_final_queue_removal() {
     };
     assert_eq!(host.count(Trace::SetRemoveProduction), 1);
     assert_eq!(host.count(Trace::RefundTechnology), 0);
-    let Some(ProductionPause::Play { technology: 301, time, .. }) =
+    let Some(ProductionPause::Play { technology: ordered, time, .. }) =
         refund.advance(&mut (&mut host, Some(UnitHandle::fixture(1)), &mut *sim_world))
     else {
         panic!("missing next order")
     };
+    assert_eq!(ordered, TechnologyId::new(301));
     assert_eq!(host.count(Trace::RefundTechnology), 1);
     assert_eq!(host.count(Trace::Read(Query::Built)), 2);
     assert_eq!(host.count(Trace::SetProductionTime), 0);
@@ -587,7 +588,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         assert!(!world.units().get(key).unwrap().complex.is_built);
         assert_eq!(walk.resume(&mut world), PartAction::Sight { on: true });
         assert!(world.units().get(key).unwrap().complex.is_built);
-        assert_eq!(walk.resume(&mut world), PartAction::Notify { player: player });
+        assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
         assert!(world.take_outputs().is_none());
         assert_eq!(walk.resume(&mut world), PartAction::Publish);
         assert!(
@@ -621,7 +622,7 @@ fn completion_resolves_the_live_granary_id_after_notification() {
     record.complex.is_paid_for = false;
     let (key, unit) = world.units_mut().insert(record, true);
     let mut walk = Completion { part: Some(unit), phase: PartPhase::Inspect, update_sight: false };
-    assert_eq!(walk.resume(&mut world), PartAction::Notify { player: player });
+    assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
     class.fields.unit_type = UNIT_TYPE_GRANARY as u32;

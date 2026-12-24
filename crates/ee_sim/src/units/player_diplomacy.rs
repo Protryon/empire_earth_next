@@ -11,7 +11,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerEdit, PlayerHost};
 use crate::world::game_hooks::GameWorld;
@@ -102,23 +102,23 @@ pub enum Departure {
 impl Departure {
     /// An accepted removal addresses the seat by its world index.
     /// Use the published roster while a loaded player is still staged.
-    pub fn disconnect_in(world: &mut crate::World, slot: u32) -> bool {
+    pub fn disconnect_in(world: &mut crate::World, id: PlayerId) -> bool {
         use crate::world::{PlayerView, WorldView};
-        if slot == 0 {
+        if id == PlayerId::GAIA {
             return false;
         }
         let player = if let Some(view) = WorldView::from_world(world) {
-            view.player(slot as usize)
+            view.player(id.index())
         } else {
-            crate::ids::PlayerId::from_index(slot as usize).and_then(|id| PlayerView::from_slot_in(world, id))
+            PlayerView::from_slot_in(world, id)
         };
         let Some(handle) = player.map(|p| p.key()) else { return false };
-        Self::Disconnected.record(world, handle, slot)
+        Self::Disconnected.record(world, handle, id)
     }
 
     /// Finish marks the player as observing before team changes. Disconnect
     /// checks the old observer state and releases the slot after team changes.
-    pub fn record(self, world: &mut crate::World, handle: PlayerHandle, slot: u32) -> bool {
+    pub fn record(self, world: &mut crate::World, handle: PlayerHandle, id: PlayerId) -> bool {
         if matches!(self, Self::Finished { won: false, local: true, .. }) && world.defeat_guard.prevent_local_defeat() {
             return false;
         }
@@ -131,7 +131,7 @@ impl Departure {
             }
             Self::Finished { .. } => player.rts.observer_mode = true,
         }
-        crate::app::teams_ffi::remove_player_in(world, slot);
+        crate::app::teams_ffi::remove_player_in(world, id);
         let player = world.player_by_handle_mut(handle).expect("departing player");
         match self {
             Self::Disconnected => {

@@ -103,14 +103,11 @@ fn eligible_in(world: &World, helper: Option<UnitHandle>, player: Option<PlayerH
 /// Check the current order after the recorded ignore test. An idle unit may
 /// help, as may one besieging a land building with no attack strength.
 fn available_in(world: &World, helper: Option<UnitHandle>) -> bool {
-    let Some(unit) = unit_of_in(world, helper) else { return false };
-    if unit.goal_kind == -1 {
-        return true;
-    }
-    if unit.goal_kind != EEUnitGoalKind::kGoalAttackUnit as i32 {
+    let Some(unit) = world.units().get_by_handle(helper) else { return false };
+    let Some(goal) = unit.complex.goal_state else { return true };
+    if world.goals().kind(goal) != Some(EEUnitGoalKind::kGoalAttackUnit) {
         return false;
     }
-    let Some(goal) = world.units().get_by_handle(helper).and_then(|u| u.complex.goal_state) else { return false };
     if crate::units::goal_obj::goal_b1c_in(world, goal) {
         return false;
     }
@@ -388,7 +385,7 @@ mod tests {
         use crate::world::goal::GoalKind;
         let (mut w, [_, target, helper]) = arena();
         assert!(available_in(&w, helper));
-        let goal = w.goals_mut().alloc(2, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         w.units_mut().get_by_handle_mut(helper).unwrap().complex.goal_state = Some(goal);
         w.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
         assert!(!available_in(&w, helper));

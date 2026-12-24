@@ -4,15 +4,11 @@
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
-use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED, RESOURCE_IRON};
+use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED};
+use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
-
-const RESOURCE_ANY: i32 = 1;
-const GOAL_ATTACK_GROUND: u8 = 3;
-const GOAL_PATROL: u8 = 9;
-const GOAL_EXPLORE: u8 = 10;
-const GOAL_LOAD_GARRISON: u8 = 12;
 
 /// `EECPIsBuildingCategory`
 fn building_category(c: EEUnitCategory) -> bool {
@@ -32,13 +28,13 @@ fn unit_goal_name(world: &crate::World, c: &UnitView<'_>) -> &'static str {
     match c.active_goal_in(world) {
         None => "none",
         Some((k, _)) => match k {
-            GOAL_LOCATION => "move",
-            GOAL_ATTACK_UNIT => "attack",
-            GOAL_ATTACK_GROUND => "attack_ground",
-            GOAL_PATROL => "patrol",
-            GOAL_EXPLORE => "explore",
-            GOAL_GATHER => "gather",
-            GOAL_LOAD_GARRISON => "garrison",
+            Some(EEUnitGoalKind::kGoalLocation) => "move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => "attack",
+            Some(EEUnitGoalKind::kGoalAttackGround) => "attack_ground",
+            Some(EEUnitGoalKind::kGoalPatrol) => "patrol",
+            Some(EEUnitGoalKind::kGoalExplore) => "explore",
+            Some(EEUnitGoalKind::kGoalGather) => "gather",
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => "garrison",
             _ => "other",
         },
     }
@@ -117,11 +113,11 @@ fn soldier_lost(
     }
     if let Some((k, (gk, _))) = killer.as_ref().and_then(|k| Some((k, k.active_goal_in(world)?))) {
         kgoal = match gk {
-            GOAL_ATTACK_UNIT => "attack",
-            GOAL_LOCATION => "move",
+            Some(EEUnitGoalKind::kGoalAttackUnit) => "attack",
+            Some(EEUnitGoalKind::kGoalLocation) => "move",
             _ => "other",
         };
-        if gk == GOAL_ATTACK_UNIT {
+        if gk == Some(EEUnitGoalKind::kGoalAttackUnit) {
             if let Some(tc) = crate::ai::next_scan::citizen_target(world, k).and_then(|t| t.class_in(world)) {
                 ktarget = if is_building(&tc) {
                     'b'
@@ -288,19 +284,19 @@ pub(super) struct Activity {
     citizens: i32,
     idle: i32,
     free: usize,
-    gatherers: [i32; RESOURCE_IRON + 1],
+    gatherers: [i32; ResourceType::IRON.index() + 1],
     buildings: i32,
     unfinished: i32,
     other: i32,
-    sites: [u32; RESOURCE_IRON + 1],
+    sites: [u32; ResourceType::IRON.index() + 1],
     mining: i32,
     centres: usize,
-    mean: [i32; RESOURCE_IRON + 1],
-    trips: [i32; RESOURCE_IRON + 1],
-    far: [i32; RESOURCE_IRON + 1],
+    mean: [i32; ResourceType::IRON.index() + 1],
+    trips: [i32; ResourceType::IRON.index() + 1],
+    far: [i32; ResourceType::IRON.index() + 1],
     dropoff: i32,
     drop_sites: [i32; 3],
-    no_drop: [i32; RESOURCE_IRON + 1],
+    no_drop: [i32; ResourceType::IRON.index() + 1],
     acts: [i32; 7],
     top_other: i32,
     food: [i32; 5],
@@ -314,7 +310,7 @@ pub(super) struct Activity {
 impl Activity {
     fn read(world: &crate::World, player: PlayerView<'_>, me: CpHandle) -> Self {
         let (mut citizens, mut buildings, mut other, mut unfinished, mut idle) = (0 as i32, 0, 0, 0, 0);
-        let mut gatherers = [0 as i32; RESOURCE_IRON + 1];
+        let mut gatherers = [0 as i32; ResourceType::IRON.index() + 1];
         let mut food = [0 as i32; 5];
         let mut goals = [0 as i32; 16];
         let mut builders = [0 as i32; 6];
@@ -335,16 +331,15 @@ impl Activity {
                 let goal = c.active_goal_in(world);
                 if category == EEUnitCategory::kUnitCategoryLandCitizen
                     && xy(&c).0 != NO_TILE
-                    && goal.is_none_or(|(gk, _)| gk == GOAL_GATHER)
+                    && goal.is_none_or(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalGather))
                 {
                     free += 1;
                 }
                 goals[match goal {
                     None => 0,
-                    Some((gk, _)) if (gk as usize) < 16 => gk as usize,
-                    Some(_) => 15,
+                    Some((gk, _)) => gk.map_or(0, |gk| gk as usize),
                 }] += 1;
-                if goal.is_some_and(|(gk, _)| gk == GOAL_BUILD_REPAIR) {
+                if goal.is_some_and(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalBuildRepair)) {
                     let target = crate::units::build::active_target_in(world, &c);
                     let built = target.as_ref().and_then(|t| t.complex_unit_in(world)).is_some_and(|tc| tc.is_built());
                     builders[built as usize] += 1;
@@ -375,11 +370,11 @@ impl Activity {
                 }
                 match goal {
                     None => idle += 1,
-                    Some((GOAL_GATHER, _)) => {
+                    Some((Some(EEUnitGoalKind::kGoalGather), _)) => {
                         let resource = crate::ai::next_scan::citizen_target(world, &c);
-                        let rtype = resource.as_ref().map_or(0, |r| r.resource_type() as usize);
-                        let in_range = (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&rtype);
-                        gatherers[if in_range { rtype } else { 0 }] += 1;
+                        let rtype = resource.as_ref().map_or(ResourceType::NONE, |r| r.resource_type());
+                        let in_range = (ResourceType::FOOD..=ResourceType::IRON).contains(&rtype);
+                        gatherers[if in_range { rtype.index() } else { 0 }] += 1;
                         if let Some(r) = resource.filter(|_| in_range) {
                             gathered.push(r);
                         }
@@ -388,13 +383,13 @@ impl Activity {
                         if act_slot(act) == 6 {
                             *other_acts.entry(act as i32).or_default() += 1;
                         }
-                        if rtype == RESOURCE_FOOD as usize {
+                        if rtype == ResourceType::FOOD {
                             if let Some(rk) = resource.and_then(|r| r.class_in(world)) {
                                 food[food_slot(&rk)] += 1;
                             }
                         }
                     }
-                    Some((GOAL_ATTACK_UNIT, _)) => food[1] += 1, // a citizen attacking: hunting
+                    Some((Some(EEUnitGoalKind::kGoalAttackUnit), _)) => food[1] += 1, // a citizen attacking: hunting
                     Some(_) => {}
                 }
             } else if building_category(category) {
@@ -422,14 +417,14 @@ impl Activity {
         let epoch = player.tech_tree_in(world).map_or(-1, |t| t.current_epoch() as i32);
         // the resource units the player's resource centres hold, by resource
         let (ready_drops, centres, sites) = {
-            let mut sites = [0u32; RESOURCE_IRON + 1];
+            let mut sites = [0u32; ResourceType::IRON.index() + 1];
             let (drops, centers) = resources_in(world, player, me);
             let count = centers.len();
             for center in centers {
                 for u in center.units.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {
-                    let r = u.resource_type() as usize;
-                    if (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&r) && hp(&u) > 0 {
-                        sites[r] += 1;
+                    let r = u.resource_type();
+                    if (ResourceType::FOOD..=ResourceType::IRON).contains(&r) && hp(&u) > 0 {
+                        sites[r.index()] += 1;
                     }
                 }
             }
@@ -437,23 +432,23 @@ impl Activity {
         };
         let mining: i32 = player.player().fields.mining_limit;
         // the mean distance from each gatherer's resource to the nearest built drop site that takes it, by resource
-        let mut trip = [0.0f64; RESOURCE_IRON + 1];
-        let mut trips = [0 as i32; RESOURCE_IRON + 1];
-        let mut far = [0 as i32; RESOURCE_IRON + 1];
-        let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
+        let mut trip = [0.0f64; ResourceType::IRON.index() + 1];
+        let mut trips = [0 as i32; ResourceType::IRON.index() + 1];
+        let mut far = [0 as i32; ResourceType::IRON.index() + 1];
+        let mut no_drop = [0 as i32; ResourceType::IRON.index() + 1];
         let dropoff = player.computer_fields().get().drop_off_distance;
         // No orders are issued during this report. Read each store and
         // resource position once instead of resolving every pair of handles.
         let stores: Vec<_> = stores
             .into_iter()
             .map(|store| {
-                let takes = store.class_in(world).map_or(0, |class| class_resource(&class));
+                let takes = store.class_in(world).map_or(ResourceType::NONE, |class| class_resource(&class));
                 let [x, y, _] = store.location();
                 (takes, [x, y])
             })
             .collect();
         for r in &gathered {
-            let rtype = r.resource_type() as usize;
+            let rtype = r.resource_type();
             let to = match r.complex_unit_in(world) {
                 Some(complex) => {
                     let [x, y, _] = complex.location();
@@ -466,7 +461,7 @@ impl Activity {
             };
             let mut best = -1.0f32;
             for &(takes, from) in &stores {
-                if takes != RESOURCE_ANY && takes != rtype as i32 {
+                if takes != ResourceType::ANY && takes != rtype {
                     continue;
                 }
                 let d = crate::units::unit_geom::distance_squared_y_first(from, to);
@@ -482,25 +477,26 @@ impl Activity {
             let f = k.as_ref().map_or(u64::MAX, |k| k.family());
             if f != FAMILY_ANIMAL && f != FAMILY_FISH && t != TYPE_FISH && t != TYPE_FARM && t != TYPE_ROBOTIC_FARM {
                 let (x, y) = xy(r);
-                let ready = if rtype == RESOURCE_WOOD as usize {
+                let ready = if rtype == ResourceType::WOOD {
                     drop_in(&ready_drops.regular, x, y, WOOD_SLACK)
                 } else {
-                    let sites = if rtype == RESOURCE_FOOD as usize { &ready_drops.food } else { &ready_drops.regular };
+                    let sites = if rtype == ResourceType::FOOD { &ready_drops.food } else { &ready_drops.regular };
                     r.tile_in(world).is_some() && drop_in(sites, x, y, DROP_SLACK)
                 };
                 if !ready {
-                    no_drop[rtype] += 1;
+                    no_drop[rtype.index()] += 1;
                 }
             }
             let length = (best as f64).sqrt();
+            let rtype = rtype.index();
             trip[rtype] += length;
             trips[rtype] += 1;
             if length > dropoff as f64 {
                 far[rtype] += 1;
             }
         }
-        let mut mean = [0 as i32; RESOURCE_IRON + 1];
-        for r in 0..=RESOURCE_IRON {
+        let mut mean = [0 as i32; ResourceType::IRON.index() + 1];
+        for r in 0..mean.len() {
             mean[r] = if trips[r] > 0 { (trip[r] / trips[r] as f64 + 0.5) as i32 } else { -1 };
         }
         let (mut top_other, mut top_count) = (-1 as i32, 0 as i32);
@@ -697,7 +693,7 @@ impl Activity {
             truncate(&mut line, 1023);
             trace_line(sample(host, me), None, "spend", line.as_bytes());
         }
-        host.edit(|world| counters(world, id, |n| n.income = [0; RESOURCE_IRON + 1]));
+        host.edit(|world| counters(world, id, |n| n.income = [0; ResourceType::IRON.index() + 1]));
         trace_line(
             sample(host, me),
             None,

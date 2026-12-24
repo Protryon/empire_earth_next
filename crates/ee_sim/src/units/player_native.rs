@@ -27,6 +27,7 @@ use super::player_areas::{
 };
 use crate::cp::{herd_game, town_game};
 use crate::ids::{AreaRef, GoalId, HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 
 fn contains_tile(world: &crate::World, town: TownHandle, (x, y): (i32, i32)) -> bool {
     crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
@@ -192,7 +193,7 @@ impl AreaRoster for PlayerEdit<'_> {
             let Some(goal) = complex.complex_fields().goal_state else {
                 continue;
             };
-            if super::goal_obj::goal_kind_at_in(w, goal) == 9 {
+            if super::goal_obj::goal_kind_at_in(w, goal) == Some(EEUnitGoalKind::kGoalPatrol) {
                 return Some((u, goal));
             }
         }

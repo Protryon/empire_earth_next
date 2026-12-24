@@ -200,6 +200,7 @@ pub mod rast;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+use ee_sim::unit_ids::EEUnitGoalKind;
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
@@ -420,42 +421,6 @@ pub(crate) fn effect_queues_draw_in(
     g.end_block(ee_render::renderer::RecordTarget::Effects);
 }
 
-/// Acquires or releases [`crate::sim_world::WorldCell`] for reading.
-pub(crate) fn world_read_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    if lock {
-        crate::sim_world::read_lock();
-    } else {
-        crate::sim_world::read_unlock();
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for writing.
-pub(crate) fn world_write_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    // Paired legacy calls can run inside a command that already owns the
-    // writer. Only the outer owner may release it. A read guard alone still
-    // cannot be upgraded to a writer.
-    thread_local! {
-        static NESTED_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-    if lock {
-        if crate::sim_world::held_depths().1 != 0 {
-            NESTED_WRITES.with(|depth| depth.set(depth.get() + 1));
-        } else {
-            crate::sim_world::write_lock();
-        }
-    } else if NESTED_WRITES.with(|depth| depth.get() != 0) {
-        NESTED_WRITES.with(|depth| depth.set(depth.get() - 1));
-    } else {
-        crate::sim_world::write_unlock();
-    }
-}
-
 /// RAII shared read guard on [`crate::sim_world::WorldCell`]: acquires a read lock only when the
 /// lock is active and the calling thread does not already hold a read or write guard on `World`.
 pub(crate) struct WorldReadGuard {
@@ -516,18 +481,18 @@ pub(crate) fn with_goal_queue<R>(
     ee_sim::units::goals::with_queue_in(sim_world, cx, index, read).expect("live unit goal queue")
 }
 
-pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at_in(sim_world, goal)
+pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> Option<EEUnitGoalKind> {
+    sim_world.goals().kind(goal)
 }
 
 /// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`.
 pub(crate) fn goal_cast(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     goal: Option<ee_sim::ids::GoalId>,
-    kind: u8,
+    kind: EEUnitGoalKind,
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
-    goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
+    goal.filter(|&goal| goal_kind(goal, sim_world) == Some(kind))
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.

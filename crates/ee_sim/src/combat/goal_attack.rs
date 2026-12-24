@@ -16,6 +16,7 @@ use crate::combat::goal_objects::goal_drop;
 use crate::combat::goal_objects::GoalHost;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 #[cfg(test)]
 use crate::units::goal_obj::read_goal;
 use crate::units::goal_obj::{GoalFile, GoalMutation, GoalRecord};
@@ -304,7 +305,7 @@ pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: Option<GoalId>, sim_worl
 
 struct UpdateDestination {
     goal: Option<GoalId>,
-    kind: u8,
+    kind: EEUnitGoalKind,
     unit: Option<UnitHandle>,
     location: [u32; 3],
 }
@@ -398,7 +399,7 @@ impl GoalMutation for PlanDestination {
 /// target's tile; the unit's group told. Returns the point and capture to emit after the caller copies the point.
 pub(super) fn destination<H: GoalHost>(
     h: &mut H,
-    (goal, kind): (Option<GoalId>, u8),
+    (goal, kind): (Option<GoalId>, EEUnitGoalKind),
     unit: Option<UnitHandle>,
     inout: [u32; 3],
     sim_world: &mut crate::World,
