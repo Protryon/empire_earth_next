@@ -376,7 +376,7 @@ mod tests {
             }
             check("dbobjects", &index)
         };
-        let dock = i64::from(unit::B_DOCK);
+        let dock = i64::from(unit::B_DOCK.raw());
         assert_eq!(named(&[]), Ok(()));
         assert_eq!(named(&[(dock, "b_dock")]), Ok(()));
         assert!(named(&[(dock + 5000, "b_dock")]).unwrap_err().contains("b_dock to be number 36"));
