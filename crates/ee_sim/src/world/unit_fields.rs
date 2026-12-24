@@ -25,9 +25,8 @@ pub struct EeUnitsRtsUnitFields {
     pub tile: Option<TilePos>,
     /// +0x18 its owner
     pub player: Option<PlayerId>,
-    /// the unit's tile (-10000: off the map)
-    pub tile_x: i32,
-    pub tile_y: i32,
+    /// the unit's tile, as (x, y) (`None`: off the map)
+    pub tile_xy: Option<[i32; 2]>,
     /// the unit's id (0xffffffff: none; the owner in its top byte)
     pub unit_id: u32,
     /// saved
@@ -42,6 +41,23 @@ pub struct EeUnitsRtsUnitFields {
     pub object_kind: crate::units::kinds::ObjectKind,
     /// New (port): it has an entry in the unit store (ee_sim::units::store)
     pub in_unit_store: bool,
+}
+
+impl EeUnitsRtsUnitFields {
+    /// Both numbers of "off the map" in the saves, the recordings and the scripts.
+    pub const OFF_MAP: i32 = -10000;
+
+    /// The tile two numbers name: saved ones, or a position's, rounded down. The first alone says whether there is
+    /// one.
+    pub fn tile_from_numbers(x: i32, y: i32) -> Option<[i32; 2]> {
+        (x != Self::OFF_MAP).then_some([x, y])
+    }
+
+    /// The tile for what measures from it: a unit off the map is far from everything, on the tile (-10000, -10000).
+    /// The saves, the recordings and the scripts write the same two numbers.
+    pub fn tile_or_far(&self) -> [i32; 2] {
+        self.tile_xy.unwrap_or([Self::OFF_MAP; 2])
+    }
 }
 
 /// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats handles (units round 10).
@@ -172,7 +188,8 @@ pub struct EeUnitsComplexUnitFields {
     pub is_special_attack: bool,
     /// untouched by the constructor and Load/Save
     pub u356: u16,
-    pub disabled_reason: u32,
+    /// the calamity or spell that disabled it, `None` for an order of the scenario
+    pub disabled_reason: Option<crate::ids::CalamityId>,
     pub planet_id: u16,
     pub u35e: u16,
     pub roll: f32,
@@ -278,7 +295,7 @@ impl EeUnitsComplexUnitFields {
     /// Disabled by a priest's or a hacker's spell: such a unit is left alone.
     pub fn is_in_a_spell(&self) -> bool {
         use ee_data::known::calamity::{LOGIC_BOMB, MIND_CONTROL};
-        self.is_disabled && matches!(self.disabled_reason as i32, MIND_CONTROL | LOGIC_BOMB)
+        self.is_disabled && matches!(self.disabled_reason, Some(MIND_CONTROL | LOGIC_BOMB))
     }
 }
 

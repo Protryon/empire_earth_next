@@ -2,10 +2,9 @@
 //! `EELandClumps.cpp`, `EEIslandClumps.cpp`, `EETreeClumps.cpp`). The C++ class hierarchy is one struct and a `Kind`;
 //! the virtual calls are `match`es, in the same order (several of them draw random numbers).
 
+use super::map::{is_cell_set, Circle, Map, Object};
 use crate::rmap::grid::{is_square_open, is_tile_of_type};
-use crate::rmap::map::{
-    is_cell_set, Circle, Map, Object, CHARACTERISTIC_EARTH_OR_MARS, CHARACTERISTIC_PLANETS, OBJECT_TREE,
-};
+use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::math::{floor, lrintf, Point, Rotation, Vector, PI, TWO_PI};
 use crate::rmap::resources::can_place_resource;
 
@@ -109,7 +108,7 @@ impl Clumps {
     pub fn new_tree(map: &mut Map, spread: f32, count: u32, target: u32, distances: Vec<u32>, owner: i32) -> Self {
         let centers_to_avoid = map.players.iter().filter(|p| !p.is_neutral).map(|p| p.position).collect();
         let radius = map.s.forest_free_radius;
-        let tree_type = if (map.s.map_characteristics & CHARACTERISTIC_PLANETS) == CHARACTERISTIC_PLANETS {
+        let tree_type = if map.s.map_characteristics.has_any(MapCharacteristics::PLANETS) {
             -1
         } else {
             let last = map.tree_types.len() as i32 - 1;
@@ -211,7 +210,7 @@ impl Clumps {
                     far = point.distance_to_squared(centers_to_avoid[i]) >= *minimum_distance_squared;
                     i += 1;
                 }
-                far && can_place_resource(map, OBJECT_TREE, x as u32, y as u32)
+                far && can_place_resource(map, MapObject::Tree, x as u32, y as u32)
             }
         }
     }
@@ -227,7 +226,7 @@ impl Clumps {
                 return false;
             }
         } else if map.s.water_border > 0 {
-            if map.s.is_space_map != 0 && (map.s.map_characteristics & CHARACTERISTIC_EARTH_OR_MARS) != 0 {
+            if map.s.is_space_map != 0 && map.s.map_characteristics.has_any(MapCharacteristics::EARTH_OR_MARS) {
                 let point = Point::new(x as f32, y as f32);
                 if map.s.ring.center.distance_to(point) > (map.s.half_map_size - map.s.water_border as f32) * 0.75 {
                     return false;
@@ -330,7 +329,11 @@ impl Clumps {
                         % map.s.num_terrain_bands;
                     object_type = map.tree_types[band as usize];
                 }
-                map.objects.push(Object { location: Point::new(x as f32, y as f32), kind: OBJECT_TREE, object_type });
+                map.objects.push(Object {
+                    location: Point::new(x as f32, y as f32),
+                    kind: MapObject::Tree,
+                    object_type,
+                });
                 self.base_claim(map, x, y, mark);
             }
         }
@@ -711,7 +714,7 @@ mod tests {
         clumps.begin(&mut map, Point::new(8.0, 8.0));
         clumps.generate(&mut map);
         assert_eq!(map.objects.len(), 4);
-        assert!(map.objects.iter().all(|o| o.kind == OBJECT_TREE && o.object_type == 11));
+        assert!(map.objects.iter().all(|o| o.kind == MapObject::Tree && o.object_type == 11));
         assert_eq!(map.claimed_tiles.get(8, 8), 1);
     }
 

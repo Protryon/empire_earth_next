@@ -60,7 +60,7 @@ pub(super) struct Shot<'a> {
     chance: f32,
     tick: i32,
     position_z: f32,
-    tile_x: i32,
+    off_map: bool,
     physics: bool,
     after_fire: Option<Flight>,
     goal_after_draw: Option<EEUnitGoalKind>,
@@ -81,8 +81,8 @@ impl Shot<'_> {
         self.finish(end);
     }
     fn tick_shot(&mut self, timer: FlightTimer, sim_world: &mut crate::World) {
-        let tile_x = self.tile_x;
-        let end = advance(self, tile_x, timer, sim_world);
+        let on_map = !self.off_map;
+        let end = advance(self, on_map, timer, sim_world);
         self.finish(end);
     }
     fn finish(&mut self, end: ShotEnd) {
@@ -400,7 +400,7 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
     for (goal, ty, hp, cost, expected) in [
         (
             EEUnitGoalKind::kGoalAttackUnit,
-            0,
+            ClassId::new(0),
             1,
             3,
             vec![Fire, Start(crate::unit_ids::EEUnitActionID::kActionDead), ActionChanged, Population(3), Hide],
@@ -412,7 +412,7 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
             0,
             vec![Start(crate::unit_ids::EEUnitActionID::kActionDead), ActionChanged, Hide],
         ),
-        (EEUnitGoalKind::kGoalAttackGround, 0, 1, 0, vec![Fire]),
+        (EEUnitGoalKind::kGoalAttackGround, ClassId::new(0), 1, 0, vec![Fire]),
     ] {
         let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
         m.state.goal = Some(goal);
@@ -439,7 +439,7 @@ fn a_physics_step_can_change_the_order_and_flight_timer() {
     assert_eq!(m.events, [Step, Orbitals, Effects, SoundRefresh, RotTick, FlightTime(150)]);
     let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionFadingOutInSpace);
     m.physics = true;
-    m.tile_x = OFF_MAP;
+    m.off_map = true;
     m.position_z = -3.;
     m.tick_shot(FlightTimer::Projectile, sim_world);
     assert_eq!(m.events, [Orbitals, Effects, SoundRefresh, Opacity(1.0 - -3.0 * -0.16666667), FlightTime(1)]);
@@ -509,9 +509,9 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
         command: crate::unit_ids::EEUnitActionID::kActionUnitRotting,
         location: [1.0f32.to_bits(), 2.0f32.to_bits(), (-0.5f32).to_bits()],
         goal_kind: None,
-        unit_type: Some(0x2d5),
+        unit_type: Some(ClassId::new(0x2d5)),
         hit_points: 12,
-        tile_x: -10000,
+        tile: None,
         rotting_away_time: 300,
         flight_time: 77,
         cloak_timer: 0x8000_0005,
@@ -520,7 +520,7 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
     let record = Flight::read(&world, Some(UnitHandle::fixture(0x700)));
     assert_eq!(record.command, Some(EEUnitActionID::kActionUnitRotting));
     assert_eq!(record.location, [1., 2., -0.5]);
-    assert_eq!((record.goal, record.unit_type, record.health), (None, 0x2d5, 12));
+    assert_eq!((record.goal, record.unit_type, record.health), (None, ClassId::new(0x2d5), 12));
     assert_eq!((record.flight_time, record.cloak), (77, i32::MIN + 5));
     assert_eq!(Flight::read(&world, Some(UnitHandle::fixture(0x701))).command, None);
 }
@@ -530,18 +530,18 @@ fn shot_entries_freeze_only_the_initial_state_before_physics() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    unit.rts.tile_x = OFF_MAP;
+    unit.rts.tile_xy = None;
     unit.unit.hit_points = 91;
     let (id, handle) = world.units_mut().insert(unit, false);
     let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let action = ShotAction::read(&query.resolve(&world), true);
     let tick = ShotTick::read(&world, world.units().get(id).unwrap());
     let unit = world.units_mut().get_mut(id).unwrap();
-    unit.rts.tile_x = 32;
+    unit.rts.tile_xy.get_or_insert_default()[0] = 32;
     unit.unit.hit_points = 0;
     assert_eq!((action.start.flight.health, action.before), (91, EEUnitActionID::kActionInvalid));
-    assert_eq!((tick.tile_x, tick.before), (OFF_MAP, EEUnitActionID::kActionInvalid));
+    assert_eq!((tick.on_map, tick.before), (false, EEUnitActionID::kActionInvalid));
     let live = ShotAction::read(&query.resolve(&world), false);
     let live_tick = ShotTick::read(&world, world.units().get(id).unwrap());
-    assert_eq!((live_tick.tile_x, live.start.flight.health), (32, 0));
+    assert_eq!((live_tick.on_map, live.start.flight.health), (true, 0));
 }

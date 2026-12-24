@@ -169,8 +169,8 @@ impl TickData for LiveTick<'_> {
         let player = self.unit().and_then(|u| PlayerView::from_slot_in(self.world, u.rts.player?));
         player.map_or(0, |p| p.id())
     }
-    fn tile_x(&self) -> i32 {
-        self.unit().map_or(0, |u| u.rts.tile_x)
+    fn on_map(&self) -> bool {
+        self.unit().is_none_or(|u| u.rts.tile_xy.is_some())
     }
     fn command(&self) -> EEUnitActionID {
         self.unit().map_or(EEUnitActionID::kActionInvalid, |u| {
@@ -181,8 +181,8 @@ impl TickData for LiveTick<'_> {
         let goals = self.world.goals();
         goals.kind(self.unit()?.complex.goal_state)
     }
-    fn unit_type(&self) -> u32 {
-        self.unit_class().map_or(0, |c| c.fields.unit_type)
+    fn unit_type(&self) -> ClassId {
+        self.unit_class().map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn hit_points(&self) -> i32 {
         self.unit().map_or(0, |u| u.unit.hit_points)

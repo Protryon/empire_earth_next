@@ -4,6 +4,7 @@ mod climate;
 
 use climate::{Climate, MANAGER};
 use ee_sim::game_ids::TerrainType;
+use ee_sim::rmap::kinds::MapCharacteristics;
 use ee_sim::{
     app::storm::{StormKind, StormRoute, StormSchedule},
     ids::PlayerId,
@@ -68,7 +69,7 @@ fn generated() -> WorldStore {
 fn generated_in(mut world: World) -> WorldStore {
     climate::install_map(&mut world);
     let map = world.map_mut().unwrap();
-    map.fields.map_characteristics = 33;
+    map.fields.map_characteristics = MapCharacteristics::from_bits(33);
     map.fields.checksum_cursor = 8;
     map.set_player_count(3);
     for y in 0..12 {
@@ -99,7 +100,7 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
     world.skip_handles(9);
     let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut world).unwrap();
     let map = world.map().unwrap();
-    assert_eq!((map.fields.map_characteristics, map.fields.checksum_cursor), (33, 8));
+    assert_eq!((map.fields.map_characteristics.bits(), map.fields.checksum_cursor), (33, 8));
     assert_eq!(map.terrain.z(6, 6), 2.75);
     assert_eq!(map.terrain.tile(6, 6).texture_set_id, 123);
     assert_eq!(map.terrain.tile(6, 6).water_info, 3);
@@ -165,8 +166,7 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     unit.rts.player = Some(slot);
     unit.rts.is_valid = true;
     unit.rts.tile = Some(TilePos::new(11, 2));
-    unit.rts.tile_x = 11;
-    unit.rts.tile_y = 2;
+    unit.rts.tile_xy = Some([11, 2]);
     let (key, handle) = world.units_mut().insert(unit, false);
     let u = world.units_mut().get_mut(key).unwrap();
     u.rts.tile_node = Some(key);

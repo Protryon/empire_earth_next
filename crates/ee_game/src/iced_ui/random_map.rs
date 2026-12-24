@@ -6,6 +6,8 @@
 //! never touching the world directly. Layout coordinates follow `dbuicontrols.csv` and `ui_manager.rs`'s
 //! `LOBBY_PLAYER_SHRINK` / engine column, designed at 1024 x 768 and scaled to the viewport.
 
+use super::ScreenId;
+use ee_base::string_ids;
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, image, mouse_area, row, Space, Stack};
@@ -13,7 +15,7 @@ use iced_widget::{button, image, mouse_area, row, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::lobby::lobby_form::{LobbyCall, LobbyHost, LobbyRule, LobbySource, LobbyText, LE_FORM_LOBBY};
+use crate::lobby::lobby_form::{self, LobbyRule, LobbySource, SetupValues};
 use crate::lobby::options::unit_limit_line;
 use crate::lobby::players::TypeMenu;
 pub use crate::lobby::setup::Command as Action;
@@ -22,48 +24,6 @@ use ee_sim::app::options_fields::PlayerKind;
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
 pub const VISIBLE_SLOTS: usize = Seat::COUNT;
-
-/// Toolkit control indices on form 26 (`dbuicontrols.csv` + `ui_manager.rs`).
-/// The lobby form (`multi_single_setup_screen_lobby`).
-pub const FORM_RANDOM_MAP: u32 = 26;
-pub const CTL_START_GAME: u32 = 10;
-pub const CTL_CANCEL: u32 = 11;
-pub const CTL_PLAYER_TYPE_BASE: u32 = 30;
-pub const CTL_TEAM_BASE: u32 = 62;
-pub const CTL_COLOR_BASE: u32 = 78;
-pub const CTL_CITIZENS_BASE: u32 = 126;
-pub const CTL_MAP_SIZE: u32 = 177;
-pub const CTL_MAP_TYPE: u32 = 179;
-pub const CTL_RESOURCES: u32 = 181;
-pub const CTL_EPOCH_START: u32 = 183;
-pub const CTL_EPOCH_END: u32 = 185;
-pub const CTL_UNIT_LIMIT: u32 = 187;
-pub const CTL_WONDERS: u32 = 189;
-pub const CTL_VARIANT: u32 = 205;
-pub const CTL_DIFFICULTY: u32 = 207;
-pub const CTL_SPEED: u32 = 209;
-pub const CTL_CHECK_REVEAL: u32 = 215;
-pub const CTL_CHECK_CUSTOM: u32 = 216;
-pub const CTL_CHECK_LOCK_TEAMS: u32 = 217;
-pub const CTL_CHECK_LOCK_SPEED: u32 = 218;
-pub const CTL_CHECK_CHEATS: u32 = 219;
-pub const CTL_ENGINE_BASE: u32 = 275;
-
-/// String IDs (`dbuicontrols.csv` & `lobby_form.rs`).
-const STR_TITLE: u32 = 30239;
-const STR_PLAYERS: u32 = 7009;
-const STR_TEAM: u32 = 20514;
-const STR_CITIZENS: u32 = 29764;
-const STR_AI: u32 = 33173;
-const STR_GAME_OPTIONS: u32 = 30237;
-const STR_START_GAME: u32 = 30238;
-const STR_CANCEL: u32 = 7004;
-const STR_GAME_TYPE: u32 = 7097;
-const STR_RANDOM_MAP: u32 = 31258;
-const STR_OPEN: u32 = 30240;
-const STR_COMPUTER: u32 = 30241;
-const STR_CLOSED: u32 = 30242;
-const STR_OFF: u32 = 30280;
 
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 const BOX_BG: Color = Color::BLACK;
@@ -94,7 +54,6 @@ const ENGINE_KEYS: [&str; VISIBLE_SLOTS] =
 #[derive(Clone, Copy, Debug)]
 pub struct ComboSpec {
     pub key: &'static str,
-    pub control: u32,
     pub choice: Choice,
     pub label_str: u32,
     pub label_rect: [f32; 4],
@@ -104,81 +63,71 @@ pub struct ComboSpec {
 pub const OPTION_COMBOS: [ComboSpec; 10] = [
     ComboSpec {
         key: "map_size",
-        control: CTL_MAP_SIZE,
         choice: Choice::MapSize,
-        label_str: 30246,
+        label_str: string_ids::IDS_LOBBY_MAP_SIZE,
         label_rect: [540.0, 140.0, 750.0, 160.0],
         box_rect: [540.0, 160.0, 749.0, 180.0],
     },
     ComboSpec {
         key: "map_type",
-        control: CTL_MAP_TYPE,
         choice: Choice::MapType,
-        label_str: 30251,
+        label_str: string_ids::IDS_LOBBY_MAP_TYPE,
         label_rect: [540.0, 200.0, 750.0, 220.0],
         box_rect: [540.0, 220.0, 749.0, 240.0],
     },
     ComboSpec {
         key: "resources",
-        control: CTL_RESOURCES,
         choice: Choice::Resources,
-        label_str: 30252,
+        label_str: string_ids::IDS_LOBBY_RESOURCES,
         label_rect: [540.0, 260.0, 750.0, 280.0],
         box_rect: [540.0, 280.0, 749.0, 300.0],
     },
     ComboSpec {
         key: "epoch_start",
-        control: CTL_EPOCH_START,
         choice: Choice::EpochStart,
-        label_str: 30255,
+        label_str: string_ids::IDS_STARTING_EPOCH,
         label_rect: [540.0, 320.0, 750.0, 340.0],
         box_rect: [540.0, 340.0, 749.0, 360.0],
     },
     ComboSpec {
         key: "epoch_end",
-        control: CTL_EPOCH_END,
         choice: Choice::EpochEnd,
-        label_str: 30256,
+        label_str: string_ids::IDS_ENDING_EPOCH,
         label_rect: [540.0, 380.0, 750.0, 400.0],
         box_rect: [540.0, 400.0, 749.0, 420.0],
     },
     ComboSpec {
         key: "unit_limit",
-        control: CTL_UNIT_LIMIT,
         choice: Choice::UnitLimit,
-        label_str: 30277,
+        label_str: string_ids::IDS_LOBBY_GAME_UNIT_LIMIT,
         label_rect: [540.0, 440.0, 750.0, 460.0],
         box_rect: [540.0, 460.0, 749.0, 480.0],
     },
     ComboSpec {
         key: "wonders",
-        control: CTL_WONDERS,
         choice: Choice::Wonders,
-        label_str: 30278,
+        label_str: string_ids::IDS_OF_WONDERS_FOR_VICTORY,
         label_rect: [785.0, 260.0, 995.0, 280.0],
         box_rect: [785.0, 280.0, 994.0, 300.0],
     },
     ComboSpec {
         key: "game_variant",
-        control: CTL_VARIANT,
         choice: Choice::Variant,
-        label_str: 7099,
+        label_str: string_ids::IDS_GAME_VARIANT,
         label_rect: [785.0, 80.0, 995.0, 100.0],
         box_rect: [785.0, 100.0, 994.0, 120.0],
     },
     ComboSpec {
         key: "difficulty",
-        control: CTL_DIFFICULTY,
         choice: Choice::Difficulty,
-        label_str: 30279,
+        label_str: string_ids::IDS_LOBBY_DIFFICULTY_LEVEL,
         label_rect: [785.0, 140.0, 995.0, 160.0],
         box_rect: [785.0, 160.0, 994.0, 180.0],
     },
     ComboSpec {
         key: "game_speed",
-        control: CTL_SPEED,
         choice: Choice::Speed,
-        label_str: 7100,
+        label_str: string_ids::IDS_SETUP_GAME_SPEED,
         label_rect: [785.0, 200.0, 995.0, 220.0],
         box_rect: [785.0, 220.0, 994.0, 240.0],
     },
@@ -191,7 +140,6 @@ pub(crate) const CHECK_BOX_PX: f32 = 20.0;
 #[derive(Clone, Copy, Debug)]
 pub struct CheckSpec {
     pub key: &'static str,
-    pub control: u32,
     pub flag: Flag,
     pub label_str: u32,
     pub rect: [f32; 4],
@@ -200,37 +148,32 @@ pub struct CheckSpec {
 pub const OPTION_CHECKS: [CheckSpec; 5] = [
     CheckSpec {
         key: "reveal_map",
-        control: CTL_CHECK_REVEAL,
         flag: Flag::RevealMap,
-        label_str: 30283,
+        label_str: string_ids::IDS_REVEAL_MAP,
         rect: [790.0, 340.0, 995.0, 360.0],
     },
     CheckSpec {
         key: "custom_civs",
-        control: CTL_CHECK_CUSTOM,
         flag: Flag::CustomCivs,
-        label_str: 7170,
+        label_str: string_ids::IDS_USE_CUSTOM_CIVS,
         rect: [790.0, 380.0, 995.0, 400.0],
     },
     CheckSpec {
         key: "lock_teams",
-        control: CTL_CHECK_LOCK_TEAMS,
         flag: Flag::LockTeams,
-        label_str: 30282,
+        label_str: string_ids::IDS_LOCK_TEAMS,
         rect: [790.0, 420.0, 995.0, 440.0],
     },
     CheckSpec {
         key: "lock_speed",
-        control: CTL_CHECK_LOCK_SPEED,
         flag: Flag::LockSpeed,
-        label_str: 7103,
+        label_str: string_ids::IDS_LOCK_SPEED,
         rect: [790.0, 460.0, 995.0, 480.0],
     },
     CheckSpec {
         key: "cheat_codes",
-        control: CTL_CHECK_CHEATS,
         flag: Flag::CheatCodes,
-        label_str: 30284,
+        label_str: string_ids::IDS_LOBBY_CHEAT_CODES,
         rect: [790.0, 500.0, 995.0, 520.0],
     },
 ];
@@ -239,64 +182,42 @@ pub const OPTION_CHECKS: [CheckSpec; 5] = [
 pub const START_GAME_RECT: [f32; 4] = [545.0, 710.0, 745.0, 750.0];
 pub const CANCEL_RECT: [f32; 4] = [790.0, 710.0, 990.0, 750.0];
 
-/// Design rectangle for a player row (`slot` in `0..8`).
-pub fn row_y(slot: usize) -> (f32, f32) {
-    let top = 80.0 + slot as f32 * 30.0;
+/// Top and bottom of a player row in the design.
+pub fn row_y(seat: Seat) -> (f32, f32) {
+    let top = 80.0 + seat.index() as f32 * 30.0;
     let bottom = top + 20.0;
     (top, bottom)
 }
 
-pub fn player_type_rect(slot: usize, size: Size) -> Rectangle {
-    let (y0, y1) = row_y(slot);
+pub fn player_type_rect(seat: Seat, size: Size) -> Rectangle {
+    let (y0, y1) = row_y(seat);
     theme::scale_rect([60.0, y0, 236.0, y1], size)
 }
 
-pub fn team_rect(slot: usize, size: Size) -> Rectangle {
-    let (y0, y1) = row_y(slot);
+pub fn team_rect(seat: Seat, size: Size) -> Rectangle {
+    let (y0, y1) = row_y(seat);
     theme::scale_rect([247.0, y0, 286.0, y1], size)
 }
 
-pub fn color_rect(slot: usize, size: Size) -> Rectangle {
-    let (y0, y1) = row_y(slot);
+pub fn color_rect(seat: Seat, size: Size) -> Rectangle {
+    let (y0, y1) = row_y(seat);
     theme::scale_rect([297.0, y0, 317.0, y1], size)
 }
 
-pub fn citizens_rect(slot: usize, size: Size) -> Rectangle {
-    let (y0, y1) = row_y(slot);
+pub fn citizens_rect(seat: Seat, size: Size) -> Rectangle {
+    let (y0, y1) = row_y(seat);
     theme::scale_rect([347.0, y0, 406.0, y1], size)
 }
 
-pub fn engine_rect(slot: usize, size: Size) -> Rectangle {
-    let (y0, y1) = row_y(slot);
+pub fn engine_rect(seat: Seat, size: Size) -> Rectangle {
+    let (y0, y1) = row_y(seat);
     theme::scale_rect([416.0, y0, 509.0, y1], size)
 }
 
-/// Identifies any combo box on the Random Map Setup screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ComboId {
-    PlayerType(usize),
-    Team(usize),
-    Citizens(usize),
-    Engine(usize),
-    Option(usize),
-}
-
-impl ComboId {
-    fn choice(self) -> Option<Choice> {
-        Some(match self {
-            Self::PlayerType(s) => Choice::PlayerType(Seat::new(s)?),
-            Self::Team(s) => Choice::Team(Seat::new(s)?),
-            Self::Citizens(s) => Choice::Citizens(Seat::new(s)?),
-            Self::Engine(s) => Choice::Engine(Seat::new(s)?),
-            Self::Option(i) => OPTION_COMBOS.get(i)?.choice,
-        })
-    }
-}
-
 /// One player slot's snapshot.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerSlot {
-    pub slot: usize,
+    pub seat: Seat,
     pub kind: PlayerKind,
     pub is_local: bool,
     pub name: String,
@@ -326,7 +247,7 @@ pub struct OptionCheck {
     pub checked: bool,
 }
 
-/// Complete state snapshot read on the UI thread from [`LobbyHost`].
+/// Complete state snapshot read on the UI thread from [`SetupValues`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub title: String,
@@ -350,10 +271,6 @@ pub struct Snapshot {
 
 fn utf8(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
-}
-
-fn rule(host: &mut impl LobbyHost, rule: LobbyRule, sim_world: &mut ee_sim::World) -> u32 {
-    host.call(LE_FORM_LOBBY, LobbyCall::Rule(rule), sim_world)
 }
 
 fn player_rgb(color_index: u32) -> [u8; 3] {
@@ -382,36 +299,61 @@ fn player_rgb(color_index: u32) -> [u8; 3] {
     }
 }
 
-impl Snapshot {
-    /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
-    pub fn read(host: &mut impl LobbyHost, sim_world: &mut ee_sim::World) -> Snapshot {
-        let title = utf8(host.string(STR_TITLE));
-        let header_players = utf8(host.string(STR_PLAYERS));
-        let header_team = utf8(host.string(STR_TEAM));
-        let header_citizens = utf8(host.string(STR_CITIZENS));
-        let header_ai = utf8(host.string(STR_AI));
-        let header_game_options = utf8(host.string(STR_GAME_OPTIONS));
-        let start_game_label = utf8(host.string(STR_START_GAME));
-        let cancel_label = utf8(host.string(STR_CANCEL));
-        let game_type_label = utf8(host.string(STR_GAME_TYPE));
-        let game_type_value = utf8(host.string(STR_RANDOM_MAP));
+/// The place of a game option in [`OPTION_COMBOS`]; none for the players' menus.
+fn option_place(choice: Choice) -> Option<usize> {
+    OPTION_COMBOS.iter().position(|spec| spec.choice == choice)
+}
 
-        let open_s = utf8(host.string(STR_OPEN));
-        let computer_s = utf8(host.string(STR_COMPUTER));
-        let closed_s = utf8(host.string(STR_CLOSED));
+impl Snapshot {
+    /// The line a combo box shows.
+    fn selected(&self, choice: Choice) -> Option<usize> {
+        let slot = |seat: Seat| self.slots.get(seat.place());
+        match choice {
+            Choice::PlayerType(seat) => slot(seat).map(|slot| slot.type_selected),
+            Choice::Team(seat) => slot(seat).map(|slot| slot.team),
+            Choice::Citizens(seat) => slot(seat).map(|slot| slot.citizens),
+            Choice::Engine(seat) => slot(seat).map(|slot| slot.engine),
+            option => self.combos.get(option_place(option)?).map(|combo| combo.selected),
+        }
+    }
+
+    fn selected_mut(&mut self, choice: Choice) -> Option<&mut usize> {
+        let slots = &mut self.slots;
+        match choice {
+            Choice::PlayerType(seat) => slots.get_mut(seat.place()).map(|slot| &mut slot.type_selected),
+            Choice::Team(seat) => slots.get_mut(seat.place()).map(|slot| &mut slot.team),
+            Choice::Citizens(seat) => slots.get_mut(seat.place()).map(|slot| &mut slot.citizens),
+            Choice::Engine(seat) => slots.get_mut(seat.place()).map(|slot| &mut slot.engine),
+            option => self.combos.get_mut(option_place(option)?).map(|combo| &mut combo.selected),
+        }
+    }
+
+    /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
+    pub fn read(host: &mut impl SetupValues, sim_world: &ee_sim::World) -> Snapshot {
+        let title = utf8(host.string(string_ids::IDS_GAME_SETUP));
+        let header_players = utf8(host.string(string_ids::IDS_MENU_PLAYERS));
+        let header_team = utf8(host.string(string_ids::IDS_SE_TEAM));
+        let header_citizens = utf8(host.string(string_ids::IDS_CITIZENS));
+        let header_ai = utf8(host.string(string_ids::IDS_LOBBY_AI));
+        let header_game_options = utf8(host.string(string_ids::IDS_GAME_OPTIONS));
+        let start_game_label = utf8(host.string(string_ids::IDS_START_GAME));
+        let cancel_label = utf8(host.string(string_ids::IDS_MENU_CANCEL));
+        let game_type_label = utf8(host.string(string_ids::IDS_GAME_TYPE));
+        let game_type_value = utf8(host.string(string_ids::IDS_GAMETYPE_RANDOM_MAP));
+
+        let open_s = utf8(host.string(string_ids::IDS_OPEN));
+        let computer_s = utf8(host.string(string_ids::IDS_COMPUTER));
+        let closed_s = utf8(host.string(string_ids::IDS_CLOSED));
         let player_type_options = vec![open_s, computer_s, closed_s];
         let team_options: Vec<String> = ["-".to_string(), "1".into(), "2".into(), "3".into(), "4".into()].into();
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
         let engines = host.engine_choices();
-        let engine_options: Vec<String> = engines
-            .iter()
-            .map(|&choice| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(choice), sim_world)))
-            .collect();
+        let engine_options: Vec<String> = engines.iter().map(|&choice| utf8(host.engine_name(choice))).collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
-        for slot in 0..VISIBLE_SLOTS {
-            let p = host.player(LobbySource::Lobby, slot as u32, sim_world);
+        for seat in Seat::all() {
+            let p = host.player(LobbySource::Lobby, seat.into(), sim_world);
             let kind = p.r.kind;
             let type_selected = TypeMenu::Free.line_of(kind) as usize;
             let plays = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
@@ -426,7 +368,7 @@ impl Snapshot {
             };
             let engine = crate::lobby::players::engine_line(p.r.engine, engines) as usize;
             slots.push(PlayerSlot {
-                slot,
+                seat,
                 kind,
                 is_local: p.r.is_local,
                 name,
@@ -444,22 +386,20 @@ impl Snapshot {
 
         let o = host.options(LobbySource::Lobby, sim_world);
 
-        let map_sizes: Vec<String> = (0..rule(host, LobbyRule::MapSizes, sim_world))
+        let map_sizes: Vec<String> = (0..host.rule(LobbyRule::MapSizes))
             .map(|i| {
-                let id = rule(host, LobbyRule::MapSizeName(i), sim_world);
+                let id = host.rule(LobbyRule::MapSizeName(i));
                 utf8(host.string(id))
             })
             .collect();
 
-        let map_types: Vec<String> = (0..rule(host, LobbyRule::Generators, sim_world))
-            .map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::GeneratorDisplay(i), sim_world)))
-            .collect();
-        let found_gen = host.call(LE_FORM_LOBBY, LobbyCall::FindGenerator(LobbySource::Lobby), sim_world);
-        let map_type_sel = if found_gen & 0x8000_0000 == 0 { (found_gen & 0x7fff_ffff) as usize } else { 0 };
+        let map_types: Vec<String> =
+            (0..host.rule(LobbyRule::Generators)).map(|i| utf8(host.generator_display(i))).collect();
+        let map_type_sel = host.find_generator(LobbySource::Lobby, sim_world).unwrap_or(0) as usize;
 
-        let resources: Vec<String> = (0..rule(host, LobbyRule::ResourceLevels, sim_world))
+        let resources: Vec<String> = (0..host.rule(LobbyRule::ResourceLevels))
             .map(|i| {
-                let id = rule(host, LobbyRule::ResourceLevelName(i), sim_world);
+                let id = host.rule(LobbyRule::ResourceLevelName(i));
                 utf8(host.string(id))
             })
             .collect();
@@ -475,42 +415,42 @@ impl Snapshot {
         let epoch_ends = epoch_starts[first_end..epoch_count as usize].to_vec();
         let epoch_end = (o.epoch_end.max(0) as usize).saturating_sub(first_end);
 
-        let limits = crate::lobby::lobby_form::unit_limits(host, sim_world);
+        let limits = crate::lobby::lobby_form::unit_limits(host);
         let unit_limits: Vec<String> = limits.iter().map(u32::to_string).collect();
         let unit_sel = match unit_limit_line(o.unit_limit, &limits) as usize {
             line if line < limits.len() => line,
             _ => 0,
         };
 
-        let wonders_max = rule(host, LobbyRule::WondersMaximum, sim_world);
-        let mut wonders = vec![utf8(host.string(STR_OFF))];
+        let wonders_max = host.rule(LobbyRule::WondersMaximum);
+        let mut wonders = vec![utf8(host.string(string_ids::IDS_LOBBY_OFF))];
         for n in 1..=wonders_max {
             wonders.push(n.to_string());
         }
 
-        let variant_count = rule(host, LobbyRule::Variants, sim_world);
+        let variant_count = host.rule(LobbyRule::Variants);
         let mut variants = Vec::new();
         let mut variant_sel = 0usize;
         for i in 0..variant_count {
-            if rule(host, LobbyRule::VariantSelectable(i), sim_world) != 0 {
+            if host.rule(LobbyRule::VariantSelectable(i)) != 0 {
                 if i == o.variant {
                     variant_sel = variants.len();
                 }
-                let id = rule(host, LobbyRule::VariantName(i), sim_world);
+                let id = host.rule(LobbyRule::VariantName(i));
                 variants.push(utf8(host.string(id)));
             }
         }
 
-        let difficulties: Vec<String> = (0..rule(host, LobbyRule::Difficulties, sim_world))
+        let difficulties: Vec<String> = (0..host.rule(LobbyRule::Difficulties))
             .map(|i| {
-                let id = rule(host, LobbyRule::DifficultyName(i), sim_world);
+                let id = host.rule(LobbyRule::DifficultyName(i));
                 utf8(host.string(id))
             })
             .collect();
 
-        let speeds: Vec<String> = (0..rule(host, LobbyRule::Speeds, sim_world))
+        let speeds: Vec<String> = (0..host.rule(LobbyRule::Speeds))
             .map(|i| {
-                let id = rule(host, LobbyRule::SpeedName(i), sim_world);
+                let id = host.rule(LobbyRule::SpeedName(i));
                 utf8(host.string(id))
             })
             .collect();
@@ -618,79 +558,96 @@ pub enum Message {
     /// Cancel button clicked (control 11).
     Cancel,
     /// Player color swatch clicked (left advances, right goes back).
-    CycleColor { slot: usize, back: bool },
+    CycleColor { seat: Seat, back: bool },
     /// Open or close a combo box dropdown.
-    ToggleCombo(ComboId),
+    ToggleCombo(Choice),
     /// Select item `index` in a combo box dropdown.
-    SelectCombo(ComboId, usize),
-    /// Toggle a Game Options checkbox (`index` in `0..5`).
-    ToggleCheck(usize),
+    SelectCombo(Choice, usize),
+    /// Toggle a Game Options checkbox.
+    ToggleCheck(Flag),
 }
 
 /// The Random Map Setup screen state.
 pub struct RandomMap {
     assets: Assets,
     snapshot: Snapshot,
-    open_combo: Option<ComboId>,
+    open_combo: Option<Choice>,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
 }
 
-/// The form's text controls (`dbuicontrols` form 26; none scaled): the title (`times_new_roman36_bold`), the column
-/// headers (`tahoma_16_bold`; the engine column's header is the port's copy of the ping label), the game options
-/// heading (`tahoma_20_bold_shadow`), the read-only game type.
-const CTL_TITLE: u32 = 0;
-const CTL_HEADER_PLAYERS: u32 = 2;
-const CTL_HEADER_TEAM: u32 = 3;
-const CTL_HEADER_CITIZENS: u32 = 4;
-const CTL_HEADER_PING: u32 = 6;
-const CTL_HEADER_GAME_OPTIONS: u32 = 7;
-const CTL_NAME_LABEL_BASE: u32 = 46;
-const CTL_GAME_TYPE_LABEL: u32 = 174;
-const CTL_GAME_TYPE_VALUE: u32 = 194;
-
-/// A combo box's control for its font: its own, or for the engine column's (added past the database, copies of the
-/// citizens combo boxes) its template's.
-fn combo_font_control(id: ComboId) -> u32 {
-    match id {
-        ComboId::Engine(s) => CTL_CITIZENS_BASE + s as u32,
-        ComboId::PlayerType(s) => CTL_PLAYER_TYPE_BASE + s as u32,
-        ComboId::Team(s) => CTL_TEAM_BASE + s as u32,
-        ComboId::Citizens(s) => CTL_CITIZENS_BASE + s as u32,
-        ComboId::Option(i) => OPTION_COMBOS[i].control,
-    }
+/// The form's text controls (`dbuicontrols` form 26; none scaled).
+#[derive(Clone, Copy)]
+enum Control {
+    /// `times_new_roman36_bold`.
+    Title,
+    /// The headings of the columns (`tahoma_16_bold`).
+    Players,
+    Teams,
+    Citizens,
+    /// The heading of the port's column of AIs: the original's ping label.
+    Ais,
+    /// `tahoma_20_bold_shadow`.
+    GameOptions,
+    StartGame,
+    Cancel,
+    /// The name of a seat's player where it is no menu.
+    Name(Seat),
+    GameTypeLabel,
+    /// The read-only game type.
+    GameType,
+    /// A combo box, and the label of a game option's.
+    Choice(Choice),
+    Label(Choice),
+    Flag(Flag),
 }
 
-/// A game option combo box's label: the control before it.
-fn option_label_control(spec: &ComboSpec) -> u32 {
-    spec.control - 1
+impl Control {
+    /// The number of its `dbuicontrols` row.
+    fn number(self) -> u32 {
+        match self {
+            Self::Title => 0,
+            Self::Players => 2,
+            Self::Teams => 3,
+            Self::Citizens => 4,
+            Self::Ais => 6,
+            Self::GameOptions => 7,
+            Self::StartGame => 10,
+            Self::Cancel => 11,
+            Self::Name(seat) => 46 + seat.index(),
+            Self::GameTypeLabel => 174,
+            Self::GameType => 194,
+            // the port's menu of AIs is a copy of the menu of citizens, and not in the database
+            Self::Choice(Choice::Engine(seat)) => lobby_form::Control::Citizens(seat.into()).number(),
+            Self::Choice(choice) => lobby_form::Control::from(choice).number(),
+            // the control before its combo box
+            Self::Label(option) => lobby_form::Control::from(option).number() - 1,
+            Self::Flag(flag) => lobby_form::Control::from(flag).number(),
+        }
+    }
 }
 
 /// The fonts of the form's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let mut controls = vec![
-        CTL_TITLE,
-        CTL_HEADER_PLAYERS,
-        CTL_HEADER_TEAM,
-        CTL_HEADER_CITIZENS,
-        CTL_HEADER_PING,
-        CTL_HEADER_GAME_OPTIONS,
-        CTL_START_GAME,
-        CTL_CANCEL,
-        CTL_GAME_TYPE_LABEL,
-        CTL_GAME_TYPE_VALUE,
+        Control::Title,
+        Control::Players,
+        Control::Teams,
+        Control::Citizens,
+        Control::Ais,
+        Control::GameOptions,
+        Control::StartGame,
+        Control::Cancel,
+        Control::GameTypeLabel,
+        Control::GameType,
     ];
-    for slot in 0..VISIBLE_SLOTS {
-        controls.push(CTL_NAME_LABEL_BASE + slot as u32);
-        for id in [ComboId::PlayerType(slot), ComboId::Team(slot), ComboId::Citizens(slot), ComboId::Engine(slot)] {
-            controls.push(combo_font_control(id));
-        }
-    }
-    for spec in &OPTION_COMBOS {
-        controls.extend([spec.control, option_label_control(spec)]);
-    }
-    controls.extend(OPTION_CHECKS.iter().map(|c| c.control));
-    db.screen_fonts(&[(FORM_RANDOM_MAP, &controls)])
+    controls.extend(Seat::all().flat_map(|seat| {
+        let menus = [Choice::PlayerType(seat), Choice::Team(seat), Choice::Citizens(seat)];
+        menus.map(Control::Choice).into_iter().chain([Control::Name(seat)])
+    }));
+    controls.extend(OPTION_COMBOS.iter().flat_map(|spec| [Control::Choice(spec.choice), Control::Label(spec.choice)]));
+    controls.extend(OPTION_CHECKS.iter().map(|spec| Control::Flag(spec.flag)));
+    db.screen_fonts(&[(ScreenId::RandomMap, &controls.into_iter().map(Control::number).collect::<Vec<_>>())])
 }
 
 /// A placed text as an element (nothing when there is no text).
@@ -728,7 +685,7 @@ impl RandomMap {
         self.snapshot = snapshot;
     }
 
-    pub fn open_combo(&self) -> Option<ComboId> {
+    pub fn open_combo(&self) -> Option<Choice> {
         self.open_combo
     }
 
@@ -742,53 +699,46 @@ impl RandomMap {
                 self.open_combo = None;
                 Some(Action::Cancel)
             }
-            Message::CycleColor { slot, back } => {
+            Message::CycleColor { seat, back } => {
                 self.open_combo = None;
-                Some(Action::CycleColor { seat: Seat::new(slot)?, back })
+                Some(Action::CycleColor { seat, back })
             }
-            Message::ToggleCombo(id) => {
-                self.open_combo = if self.open_combo == Some(id) { None } else { Some(id) };
+            Message::ToggleCombo(choice) => {
+                self.open_combo = if self.open_combo == Some(choice) { None } else { Some(choice) };
                 None
             }
-            Message::SelectCombo(id, index) => {
+            Message::SelectCombo(choice, index) => {
                 self.open_combo = None;
-                let choice = id.choice()?;
                 let line = u32::try_from(index).ok()?;
-                match id {
-                    ComboId::PlayerType(s) => self.snapshot.slots.get_mut(s)?.type_selected = index,
-                    ComboId::Team(s) => self.snapshot.slots.get_mut(s)?.team = index,
-                    ComboId::Citizens(s) => self.snapshot.slots.get_mut(s)?.citizens = index,
-                    ComboId::Engine(s) => self.snapshot.slots.get_mut(s)?.engine = index,
-                    ComboId::Option(i) => self.snapshot.combos.get_mut(i)?.selected = index,
-                }
+                *self.snapshot.selected_mut(choice)? = index;
                 Some(Action::Select { choice, line })
             }
-            Message::ToggleCheck(i) => {
+            Message::ToggleCheck(flag) => {
                 self.open_combo = None;
-                let spec = OPTION_CHECKS.get(i)?;
-                let check = self.snapshot.checks.get_mut(i)?;
+                let place = OPTION_CHECKS.iter().position(|spec| spec.flag == flag)?;
+                let check = self.snapshot.checks.get_mut(place)?;
                 check.checked = !check.checked;
-                Some(Action::Set { flag: spec.flag, checked: check.checked })
+                Some(Action::Set { flag, checked: check.checked })
             }
         }
     }
 
     fn combo_box<'a, R: UiRenderer + 'static>(
         &self,
-        id: ComboId,
+        choice: Choice,
         key: &'static str,
         value: String,
         rect: Rectangle,
         size: Size,
     ) -> Element<'a, Message, R> {
         let sy = size.height / DESIGN.height;
-        let is_open = self.open_combo == Some(id);
+        let is_open = self.open_combo == Some(choice);
         let arrow = image(self.assets.combo_arrow.clone())
             .width(Length::Fixed((20.0 * sy).round()))
             .height(Length::Fill)
             .content_fit(ContentFit::Fill);
         // the text box: a left-aligned one-line label with the combo box's 2 px border
-        let font = self.font(combo_font_control(id));
+        let font = self.font(Control::Choice(choice));
         let label = placed(self.text_layout(size).combo(&value, rect, font, 2.0, Color::WHITE));
         let text_bar =
             Stack::new().push(BevelRect::new(BOX_BG, 2.0, false)).push(label).width(Length::Fill).height(Length::Fill);
@@ -796,7 +746,7 @@ impl RandomMap {
             row![text_bar, arrow].width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center);
 
         let btn = button(content)
-            .on_press(Message::ToggleCombo(id))
+            .on_press(Message::ToggleCombo(choice))
             .padding(0)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -815,34 +765,20 @@ impl RandomMap {
 
     fn open_combo_popup<'a, R: UiRenderer + 'static>(
         &self,
-        id: ComboId,
+        choice: Choice,
         size: Size,
     ) -> Option<Element<'a, Message, R>> {
-        let (rect, options, selected): (Rectangle, &[String], usize) = match id {
-            ComboId::PlayerType(s) => (
-                player_type_rect(s, size),
-                &self.snapshot.player_type_options,
-                self.snapshot.slots.get(s).map_or(0, |sl| sl.type_selected),
-            ),
-            ComboId::Team(s) => {
-                (team_rect(s, size), &self.snapshot.team_options, self.snapshot.slots.get(s).map_or(0, |sl| sl.team))
-            }
-            ComboId::Citizens(s) => (
-                citizens_rect(s, size),
-                &self.snapshot.citizens_options,
-                self.snapshot.slots.get(s).map_or(0, |sl| sl.citizens),
-            ),
-            ComboId::Engine(s) => (
-                engine_rect(s, size),
-                &self.snapshot.engine_options,
-                self.snapshot.slots.get(s).map_or(0, |sl| sl.engine),
-            ),
-            ComboId::Option(i) => {
-                let spec = OPTION_COMBOS.get(i)?;
-                let combo = self.snapshot.combos.get(i)?;
-                (theme::scale_rect(spec.box_rect, size), &combo.options, combo.selected)
+        let (rect, options): (Rectangle, &[String]) = match choice {
+            Choice::PlayerType(seat) => (player_type_rect(seat, size), &self.snapshot.player_type_options),
+            Choice::Team(seat) => (team_rect(seat, size), &self.snapshot.team_options),
+            Choice::Citizens(seat) => (citizens_rect(seat, size), &self.snapshot.citizens_options),
+            Choice::Engine(seat) => (engine_rect(seat, size), &self.snapshot.engine_options),
+            option => {
+                let place = option_place(option)?;
+                (theme::scale_rect(OPTION_COMBOS[place].box_rect, size), &self.snapshot.combos.get(place)?.options)
             }
         };
+        let selected = self.snapshot.selected(choice).unwrap_or(0);
         let layout = self.text_layout(size);
         super::drop_list::drop_list(
             rect,
@@ -850,21 +786,21 @@ impl RandomMap {
             options,
             Some(selected),
             &layout,
-            self.font(combo_font_control(id)),
+            self.font(Control::Choice(choice)),
             "combo_popup",
-            |idx| Message::SelectCombo(id, idx),
+            |line| Message::SelectCombo(choice, line),
         )
     }
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        let designed_height = self.assets.fonts.designed_height(FORM_RANDOM_MAP);
+        let designed_height = self.assets.fonts.designed_height(ScreenId::RandomMap);
         TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
     }
 
     /// The font of the form's control `control` (its `dbuicontrols` record).
-    fn font(&self, control: u32) -> ControlFont {
-        self.assets.fonts.of(FORM_RANDOM_MAP, control)
+    fn font(&self, control: Control) -> ControlFont {
+        self.assets.fonts.of(ScreenId::RandomMap, control.number())
     }
 
     /// Game Options check box `i`'s label at `size`: beside the box as the screen draws it (`CHECK_BOX_PX` scaled by
@@ -873,7 +809,7 @@ impl RandomMap {
         let (spec, check) = (OPTION_CHECKS.get(i)?, self.snapshot.checks.get(i)?);
         let sx = size.width / DESIGN.width;
         let rect = theme::scale_rect(spec.rect, size);
-        tk.toggle(&check.label, rect, self.font(spec.control), 0.0, ToggleBox::column(sx), Color::WHITE)
+        tk.toggle(&check.label, rect, self.font(Control::Flag(spec.flag)), 0.0, ToggleBox::column(sx), Color::WHITE)
     }
 
     /// The screen laid out at `size` (`R`: the game's renderer, or a test's).
@@ -901,7 +837,7 @@ impl RandomMap {
         let title = placed(tk.label(
             &self.snapshot.title,
             title_rect,
-            self.font(CTL_TITLE),
+            self.font(Control::Title),
             0.0,
             Align::Center,
             false,
@@ -917,15 +853,15 @@ impl RandomMap {
 
         // Column headers: Players, Team, Citizens, AI, Game Options
         let headers: [(&str, [f32; 4], Color, ControlFont); 5] = [
-            (&self.snapshot.header_players, [75.0, 45.0, 219.0, 80.0], Color::BLACK, self.font(CTL_HEADER_PLAYERS)),
-            (&self.snapshot.header_team, [202.0, 45.0, 327.0, 80.0], Color::BLACK, self.font(CTL_HEADER_TEAM)),
-            (&self.snapshot.header_citizens, [327.0, 45.0, 427.0, 80.0], Color::BLACK, self.font(CTL_HEADER_CITIZENS)),
-            (&self.snapshot.header_ai, [416.0, 45.0, 510.0, 80.0], Color::BLACK, self.font(CTL_HEADER_PING)),
+            (&self.snapshot.header_players, [75.0, 45.0, 219.0, 80.0], Color::BLACK, self.font(Control::Players)),
+            (&self.snapshot.header_team, [202.0, 45.0, 327.0, 80.0], Color::BLACK, self.font(Control::Teams)),
+            (&self.snapshot.header_citizens, [327.0, 45.0, 427.0, 80.0], Color::BLACK, self.font(Control::Citizens)),
+            (&self.snapshot.header_ai, [416.0, 45.0, 510.0, 80.0], Color::BLACK, self.font(Control::Ais)),
             (
                 &self.snapshot.header_game_options,
                 [512.0, 49.0, 1024.0, 80.0],
                 Color::WHITE,
-                self.font(CTL_HEADER_GAME_OPTIONS),
+                self.font(Control::GameOptions),
             ),
         ];
         for (label, rect, color, font) in headers {
@@ -945,7 +881,7 @@ impl RandomMap {
                 .placed_label(tk.button(
                     &self.snapshot.start_game_label,
                     start_r,
-                    self.font(CTL_START_GAME),
+                    self.font(Control::StartGame),
                     2.0,
                     Color::WHITE,
                 ))
@@ -961,7 +897,7 @@ impl RandomMap {
                 .placed_label(tk.button(
                     &self.snapshot.cancel_label,
                     cancel_r,
-                    self.font(CTL_CANCEL),
+                    self.font(Control::Cancel),
                     2.0,
                     Color::WHITE,
                 ))
@@ -974,23 +910,17 @@ impl RandomMap {
 
         // Controls 30..37: Player Name / Type combos (slot 0 is read-only name box in SP)
         for slot in &self.snapshot.slots {
-            let r = player_type_rect(slot.slot, size);
+            let r = player_type_rect(slot.seat, size);
             if slot.is_local {
                 let box_el = Stack::new()
                     .push(BevelRect::new(BOX_READONLY_BG, 1.0, false))
-                    .push(placed(tk.combo(
-                        &slot.name,
-                        r,
-                        self.font(CTL_NAME_LABEL_BASE + slot.slot as u32),
-                        2.0,
-                        Color::WHITE,
-                    )))
+                    .push(placed(tk.combo(&slot.name, r, self.font(Control::Name(slot.seat)), 2.0, Color::WHITE)))
                     .width(Length::Fill)
                     .height(Length::Fill);
                 layers.push(theme::place(box_el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
             } else {
                 let val = self.snapshot.player_type_options.get(slot.type_selected).cloned().unwrap_or_default();
-                let combo = self.combo_box(ComboId::PlayerType(slot.slot), TYPE_KEYS[slot.slot], val, r, size);
+                let combo = self.combo_box(Choice::PlayerType(slot.seat), TYPE_KEYS[slot.seat.place()], val, r, size);
                 layers.push(theme::place(combo, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
             }
         }
@@ -1000,9 +930,9 @@ impl RandomMap {
             if !slot.show_team {
                 continue;
             }
-            let r = team_rect(slot.slot, size);
+            let r = team_rect(slot.seat, size);
             let val = self.snapshot.team_options.get(slot.team).cloned().unwrap_or_else(|| "-".into());
-            let combo = self.combo_box(ComboId::Team(slot.slot), TEAM_KEYS[slot.slot], val, r, size);
+            let combo = self.combo_box(Choice::Team(slot.seat), TEAM_KEYS[slot.seat.place()], val, r, size);
             layers.push(theme::place(combo, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
@@ -1011,10 +941,10 @@ impl RandomMap {
             if !slot.show_color {
                 continue;
             }
-            let r = color_rect(slot.slot, size);
+            let r = color_rect(slot.seat, size);
             let [cr, cg, cb] = slot.color_rgb;
             let swatch = button(BevelRect::new(Color::from_rgb8(cr, cg, cb), 2.0, true))
-                .on_press(Message::CycleColor { slot: slot.slot, back: false })
+                .on_press(Message::CycleColor { seat: slot.seat, back: false })
                 .padding(0)
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -1027,8 +957,9 @@ impl RandomMap {
                     };
                     button::Style { background: None, border, ..Default::default() }
                 });
-            let swatch = mouse_area(swatch).on_right_release(Message::CycleColor { slot: slot.slot, back: true });
-            let probed = ProbeWrap::new(COLOR_KEYS[slot.slot], format!("Color {}", slot.slot + 1), swatch);
+            let swatch = mouse_area(swatch).on_right_release(Message::CycleColor { seat: slot.seat, back: true });
+            let probed =
+                ProbeWrap::new(COLOR_KEYS[slot.seat.place()], format!("Color {}", slot.seat.index() + 1), swatch);
             layers.push(theme::place(probed, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
@@ -1037,9 +968,9 @@ impl RandomMap {
             if !slot.show_citizens {
                 continue;
             }
-            let r = citizens_rect(slot.slot, size);
+            let r = citizens_rect(slot.seat, size);
             let val = self.snapshot.citizens_options.get(slot.citizens).cloned().unwrap_or_else(|| "5".into());
-            let combo = self.combo_box(ComboId::Citizens(slot.slot), CITIZENS_KEYS[slot.slot], val, r, size);
+            let combo = self.combo_box(Choice::Citizens(slot.seat), CITIZENS_KEYS[slot.seat.place()], val, r, size);
             layers.push(theme::place(combo, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
@@ -1049,7 +980,7 @@ impl RandomMap {
             placed(tk.label(
                 &self.snapshot.game_type_label,
                 gt_label_r,
-                self.font(CTL_GAME_TYPE_LABEL),
+                self.font(Control::GameTypeLabel),
                 0.0,
                 Align::Left,
                 false,
@@ -1066,7 +997,7 @@ impl RandomMap {
             .push(placed(tk.combo(
                 &self.snapshot.game_type_value,
                 gt_val_r,
-                self.font(CTL_GAME_TYPE_VALUE),
+                self.font(Control::GameType),
                 2.0,
                 Color::WHITE,
             )))
@@ -1081,13 +1012,13 @@ impl RandomMap {
         ));
 
         // Controls 177..209: 10 Game Options combo boxes
-        for (i, (spec, combo)) in OPTION_COMBOS.iter().zip(&self.snapshot.combos).enumerate() {
+        for (spec, combo) in OPTION_COMBOS.iter().zip(&self.snapshot.combos) {
             let lr = theme::scale_rect(spec.label_rect, size);
             layers.push(theme::place(
                 placed(tk.label(
                     &combo.label,
                     lr,
-                    self.font(option_label_control(spec)),
+                    self.font(Control::Label(spec.choice)),
                     0.0,
                     Align::Left,
                     false,
@@ -1100,7 +1031,7 @@ impl RandomMap {
             ));
             let br = theme::scale_rect(spec.box_rect, size);
             let val = combo.options.get(combo.selected).cloned().unwrap_or_default();
-            let widget = self.combo_box(ComboId::Option(i), spec.key, val, br, size);
+            let widget = self.combo_box(spec.choice, spec.key, val, br, size);
             layers.push(theme::place(widget, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
         }
 
@@ -1117,7 +1048,7 @@ impl RandomMap {
                 )
                 .push(placed(self.check_label(&tk, i, size)));
             let btn = button(content)
-                .on_press(Message::ToggleCheck(i))
+                .on_press(Message::ToggleCheck(spec.flag))
                 .padding(0)
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -1135,17 +1066,15 @@ impl RandomMap {
             if !slot.show_engine {
                 continue;
             }
-            let r = engine_rect(slot.slot, size);
+            let r = engine_rect(slot.seat, size);
             let val = self.snapshot.engine_options.get(slot.engine).cloned().unwrap_or_default();
-            let combo = self.combo_box(ComboId::Engine(slot.slot), ENGINE_KEYS[slot.slot], val, r, size);
+            let combo = self.combo_box(Choice::Engine(slot.seat), ENGINE_KEYS[slot.seat.place()], val, r, size);
             layers.push(theme::place(combo, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
         // Floating dropdown popup on top of everything when a combo box is open
-        if let Some(open_id) = self.open_combo {
-            if let Some(popup) = self.open_combo_popup(open_id, size) {
-                layers.push(popup);
-            }
+        if let Some(popup) = self.open_combo.and_then(|choice| self.open_combo_popup(choice, size)) {
+            layers.push(popup);
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

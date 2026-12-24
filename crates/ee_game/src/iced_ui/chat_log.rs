@@ -2,6 +2,8 @@
 //! (`EEGenericBack`), title label, scrollable message log (formatted identically to `menu::chat::open_log`, or a
 //! centered empty-state message), and Close button (`ChatLogEvent::Close`).
 
+use super::ScreenId;
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
 use iced_widget::{container, mouse_area, opaque, scrollable, Space, Stack};
@@ -19,11 +21,6 @@ const TITLE_RECT: [f32; 4] = [0.1001, 0.0918, 0.9011, 0.1252];
 const LOG_BOX_RECT: [f32; 4] = [0.1377, 0.1369, 0.8636, 0.6010];
 /// Close button rectangle (`dbuicontrols.csv` control 2 `chat_log_close_button`).
 pub(crate) const CLOSE_BUTTON_RECT: [f32; 4] = [0.3442, 0.6177, 0.6571, 0.6511];
-
-/// String IDs (`dbuicontrols.csv` & `menu::chat`).
-const IDS_TITLE: u32 = 7133;
-const IDS_CLOSE: u32 = 31706;
-const IDS_NO_CHAT_MESSAGES: u32 = 31707;
 
 /// Messages produced by the chat log dialog widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,9 +46,9 @@ impl Texts {
     /// open event `menu::chat::open_log` wrote it: a line per entry; `centered`: the empty log's centred
     /// "no chat messages", which the view draws from `empty_message`).
     pub(crate) fn localized(mut string: impl FnMut(u32) -> String, log: &[u8], centered: bool) -> Texts {
-        let title = string(IDS_TITLE);
-        let close_label = string(IDS_CLOSE);
-        let empty_message = string(IDS_NO_CHAT_MESSAGES);
+        let title = string(string_ids::IDS_PREVIOUS_MESSAGES);
+        let close_label = string(string_ids::IDS_CLOSE_7BDA);
+        let empty_message = string(string_ids::IDS_NO_CHAT_MESSAGES);
         let lines = if centered {
             Vec::new()
         } else {
@@ -66,7 +63,7 @@ impl Texts {
 
 /// The screen event of the dialog's control `control` (its form's control index: the fixture's `click`): Close.
 pub(crate) fn control_event(control: u32) -> Option<ChatLogEvent> {
-    (control == CTL_CLOSE).then_some(ChatLogEvent::Close)
+    (control == Control::Close.number()).then_some(ChatLogEvent::Close)
 }
 
 /// Graphics assets for the chat log dialog (`EEGenericBack.png`).
@@ -97,20 +94,19 @@ pub struct ChatLogDialog {
     fonts: FontCache,
 }
 
-/// The dialog's fonts (`dbuicontrols.csv` form 29): the title `tahoma_16_bold` and the close button
-/// `tahoma_12_bold` scaled to the control; the log `tahoma_12` at the table's size, a multi-line label with a
-/// 1 px border.
-/// The form (`dbuiforms`).
-pub const FORM_CHAT_LOG: u32 = 29;
-
-/// The dialog's text controls (`dbuicontrols` form 29): the title, the log and the close button.
-const CTL_TITLE: u32 = 0;
-pub(crate) const CTL_LOG: u32 = 1;
-const CTL_CLOSE: u32 = 2;
+crate::menu::menu_event::screen_events! {
+    /// The form's controls, by their `dbuicontrols` numbers.
+    pub(crate) enum Control {
+        Title = 0,
+        /// The messages.
+        Log = 1,
+        Close = 2,
+    }
+}
 
 /// The fonts of the dialog's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    db.screen_fonts(&[(FORM_CHAT_LOG, &[CTL_TITLE, CTL_LOG, CTL_CLOSE])])
+    db.screen_fonts(&[(ScreenId::ChatLog, &[Control::Title, Control::Log, Control::Close].map(Control::number))])
 }
 const LOG_BORDER: f32 = 1.0;
 
@@ -182,12 +178,12 @@ impl ChatLogDialog {
         // Title label (`chat_log_text_label`, control 0: `tahoma_16_bold`)
         let tr = theme::scale_frac_rect(TITLE_RECT, size);
         let fonts = &self.assets.fonts;
-        let designed_height = fonts.designed_height(FORM_CHAT_LOG);
+        let designed_height = fonts.designed_height(ScreenId::ChatLog);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let title = placed(tk.label(
             &self.texts.title,
             tr,
-            fonts.of(FORM_CHAT_LOG, CTL_TITLE),
+            fonts.of(ScreenId::ChatLog, Control::Title.number()),
             0.0,
             Align::Center,
             false,
@@ -198,28 +194,33 @@ impl ChatLogDialog {
         // Scrollable message box (`chat_log_text_box`, control 1: `bgOp=0.4`, `border=1`, centered empty state)
         let lr = theme::scale_frac_rect(LOG_BOX_RECT, size);
         let inner = Rectangle { width: lr.width - 2.0 * LOG_BORDER, height: lr.height - 2.0 * LOG_BORDER, ..lr };
-        let log_content: Element<'_, Message, R> =
-            match self.fonts.control(fonts.of(FORM_CHAT_LOG, CTL_LOG), lr, LOG_BORDER, size.height, designed_height) {
-                Some(font) if self.texts.lines.is_empty() && !self.texts.empty_message.is_empty() => {
-                    // `menu::chat::open_log` centers `[No chat messages]` horizontally.
-                    let inset = 1.0;
-                    let text_w = font.measure(&self.texts.empty_message) as f32;
-                    let avail_w = (inner.width - 1.0 - 2.0 * inset).max(0.0);
-                    let x = (inset + (avail_w - text_w) * 0.5).floor();
-                    let mut glyphs = Vec::new();
-                    font.place(&self.texts.empty_message, x, inset + font.ascent() as f32, &mut glyphs);
-                    font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fill).into()
-                }
-                Some(font) if !self.texts.lines.is_empty() => {
-                    let body = self.texts.lines.join("\n");
-                    let (glyphs, height) = toolkit_text::multi_line_label(&font, &body, inner, 0.0, false);
-                    scrollable(font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fixed(height)))
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .into()
-                }
-                _ => Space::new().into(),
-            };
+        let log_content: Element<'_, Message, R> = match self.fonts.control(
+            fonts.of(ScreenId::ChatLog, Control::Log.number()),
+            lr,
+            LOG_BORDER,
+            size.height,
+            designed_height,
+        ) {
+            Some(font) if self.texts.lines.is_empty() && !self.texts.empty_message.is_empty() => {
+                // `menu::chat::open_log` centers `[No chat messages]` horizontally.
+                let inset = 1.0;
+                let text_w = font.measure(&self.texts.empty_message) as f32;
+                let avail_w = (inner.width - 1.0 - 2.0 * inset).max(0.0);
+                let x = (inset + (avail_w - text_w) * 0.5).floor();
+                let mut glyphs = Vec::new();
+                font.place(&self.texts.empty_message, x, inset + font.ascent() as f32, &mut glyphs);
+                font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fill).into()
+            }
+            Some(font) if !self.texts.lines.is_empty() => {
+                let body = self.texts.lines.join("\n");
+                let (glyphs, height) = toolkit_text::multi_line_label(&font, &body, inner, 0.0, false);
+                scrollable(font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fixed(height)))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
+            }
+            _ => Space::new().into(),
+        };
         let log_box = theme::bevel_frame(
             container(log_content)
                 .width(Length::Fill)
@@ -241,7 +242,13 @@ impl ChatLogDialog {
         close_skin.font = theme::sans(iced_core::font::Weight::Bold);
         close_skin.border_color = Color::from_rgba(0.5, 0.5, 0.5, 0.4);
         let close_btn = FlatButton::new(close_skin, "close", self.texts.close_label.clone())
-            .placed_label(tk.button(&self.texts.close_label, cr, fonts.of(FORM_CHAT_LOG, CTL_CLOSE), 1.0, Color::WHITE))
+            .placed_label(tk.button(
+                &self.texts.close_label,
+                cr,
+                fonts.of(ScreenId::ChatLog, Control::Close.number()),
+                1.0,
+                Color::WHITE,
+            ))
             .on_press(Message::Close);
         layers.push(theme::place(close_btn, cr.x, cr.y, Length::Fixed(cr.width), Length::Fixed(cr.height)));
 

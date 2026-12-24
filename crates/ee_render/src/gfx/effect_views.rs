@@ -66,7 +66,7 @@ pub fn player_color(world: &World, unit: Option<UnitView<'_>>) -> EeGfxColor {
 pub fn unit_tile(world: &World, unit: Option<UnitView<'_>>) -> EeGfxUnitTile {
     let u = the(unit);
     let size = u.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     EeGfxUnitTile { on_map: u.has_tile_node(), size: size as f32, x: x as i32 as f32, y: y as i32 as f32 }
 }
 
@@ -98,10 +98,9 @@ pub fn market_unbuilt(world: &World, unit: Option<UnitView<'_>>) -> bool {
 pub fn farm_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxFarmUnit {
     let unit = the(unit);
     let c = complex(world, Some(unit));
-    let (x, y) = unit.tile_xy();
     let size = unit.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
     let variant = c.complex_fields().cloaked;
-    EeGfxFarmUnit { tile_x: x as i32, tile_y: y as i32, tile_size: size, built: c.is_built(), cloaked: variant as i32 }
+    EeGfxFarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), cloaked: variant as i32 }
 }
 
 /// `mUnit->mUnitClass->mSelectionSize`

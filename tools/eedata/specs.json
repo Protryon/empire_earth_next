@@ -3226,7 +3226,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x94"
+     "comment": "+0x94 The class's number; 0 without one."
     }
    ],
    "defaults": {}
@@ -3643,7 +3643,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x14 a gUnitClassTable index (< EEUnitClassCount())"
+     "comment": "The unit type it changes."
     },
     {
      "name": "mNewUnitClass",
@@ -3652,7 +3652,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x18 a unit class (kind 0x13: its media)"
+     "comment": "The unit type that a conversion makes."
     },
     {
      "name": "mUnitSet",

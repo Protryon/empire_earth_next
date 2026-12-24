@@ -9,7 +9,7 @@
 //! rewritten here, and compares the digests.
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::FamilyId;
+use ee_sim::ids::{ClassId, FamilyId};
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -29,7 +29,7 @@ struct Class {
     family: FamilyId,
     wall: bool,
     category: EEUnitCategory,
-    unit_type: u32,
+    unit_type: ClassId,
     projectile: bool,
 }
 
@@ -43,7 +43,7 @@ struct Unit {
     player: usize,
     resource_type: u32,
     resource_amount: i32,
-    tile_x: i32,
+    on_map: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -170,7 +170,14 @@ impl Case {
                 self.g.r() % 800
             };
             let projectile = self.g.b(20);
-            self.classes.push(Class { land, family, wall, category, unit_type, projectile });
+            self.classes.push(Class {
+                land,
+                family,
+                wall,
+                category,
+                unit_type: ClassId::new(unit_type as u16),
+                projectile,
+            });
         }
     }
 
@@ -185,7 +192,11 @@ impl Case {
         let player = (self.g.r() % 4) as usize;
         let resource_type = self.g.r() % 9;
         let resource_amount = (self.g.r() % 12) as i32 - 2;
-        let tile_x = if self.g.b(5) { -10000 } else { (self.g.r() % 100) as i32 };
+        let on_map = !self.g.b(5);
+        if on_map {
+            // The recorded worlds drew the tile here.
+            self.g.r();
+        }
         let index = self.units.len();
         self.units.push(Unit {
             id,
@@ -196,7 +207,7 @@ impl Case {
             player,
             resource_type,
             resource_amount,
-            tile_x,
+            on_map,
         });
         if complex {
             self.complex.push(index);
@@ -352,7 +363,7 @@ impl Case {
             let saved = self.entries[i].scale;
             let kind = self.priority_of(u, false);
             self.entries[i].scale = pick_scale(kind == PRIORITY_TREE, saved);
-            if self.units[u].tile_x != -10000 {
+            if self.units[u].on_map {
                 if let Some(d) = self.intersects(i, &line, 1) {
                     distance = d;
                     let priority = self.priority_of(u, prefer) as u32;
@@ -613,7 +624,7 @@ fn picker_matches_the_cpp_golden() {
                 unit_type: class.unit_type,
                 category: class.category,
                 projectile: class.projectile,
-                player_missile: Role::PlayerMissile.is_given(class.unit_type as i32, Some(class.category)),
+                player_missile: Role::PlayerMissile.is_given(class.unit_type, Some(class.category)),
                 free_camera: c.free_camera,
             };
             if !c.units[u].complex {

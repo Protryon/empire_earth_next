@@ -215,7 +215,7 @@ pub(crate) mod game {
                 .unwrap_or(false)
         }
         fn tile(&mut self, unit: Option<UnitHandle>) -> [i32; 2] {
-            rec::unit_in(self.0, unit).map(|u| [u.rts.tile_x, u.rts.tile_y]).unwrap_or_default()
+            rec::unit_in(self.0, unit).map(|u| u.rts.tile_or_far()).unwrap_or_default()
         }
         fn sight(&mut self, unit: Option<UnitHandle>) -> f32 {
             unit_geom::geometry_in(self.0, unit, |_, u| {

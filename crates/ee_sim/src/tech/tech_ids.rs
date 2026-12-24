@@ -5,6 +5,7 @@
 use super::nodes::{fill_from_record, EeTechTreeRecord};
 use super::store;
 use super::tree::{class_cost_factor, class_costs};
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{ButtonHandle, TechNodeId, TechTreeId};
 use ee_base::string_ids::{IDS_EPOCH_NAME_FIRST, IDS_RANDOM_EPOCH};
@@ -97,7 +98,7 @@ impl EpochTitles {
 /// One complete file record, read before borrowing the world to publish it.
 pub struct DatabaseEntry {
     pub record: EeTechTreeRecord,
-    pub classes: Vec<u32>,
+    pub classes: Vec<ClassId>,
     pub button: Option<ButtonHandle>,
 }
 
@@ -209,9 +210,9 @@ impl store::TechStore {
         let factors = [record.factor1, record.factor2, record.factor3, record.factor4];
         let costs = &mut d.classes.costs;
         for (k, &class) in d.classes.classes.iter().enumerate() {
-            if !costs.iter().any(|&(key, _)| key == class as i32) {
+            if !costs.iter().any(|&(key, _)| key == class) {
                 let table = class_costs(&d.fields.costs, class_cost_factor(k as u32, &factors));
-                costs.push((class as i32, table));
+                costs.push((class, table));
             }
         }
         n.epoch = initial_epoch;
@@ -287,7 +288,7 @@ mod tests {
                 node,
                 DatabaseEntry {
                     record: EeTechTreeRecord { id: 1074, cost3: 15, factor1: 0.5, ..Default::default() },
-                    classes: vec![40, 41, 40],
+                    classes: [40, 41, 40].map(ClassId::new).to_vec(),
                     button: None,
                 },
             );
@@ -307,8 +308,8 @@ mod tests {
         assert_eq!(s.fields(first).epoch, 3);
         let costs = &s.node_data(first).unwrap().classes.costs;
         assert_eq!(costs.len(), 2);
-        assert_eq!((costs[0].0, costs[0].1[3]), (40, 15));
-        assert_eq!((costs[1].0, costs[1].1[3]), (41, 7));
+        assert_eq!((costs[0].0, costs[0].1[3]), (ClassId::new(40), 15));
+        assert_eq!((costs[1].0, costs[1].1[3]), (ClassId::new(41), 7));
     }
 
     #[test]

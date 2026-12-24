@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::TerrainType;
+use ee_data::known;
 use ReachDecision::{AssignPlanet, Done, Footprint};
 
 /// The two tiles share one surface region across different continents.
@@ -49,7 +50,7 @@ fn land() -> ReachInput {
         reach: Reach {
             domains: Domains::LAND,
             can_space: false,
-            complex: Some((EEUnitCategory::kUnitCategoryResource, Domains::LAND, 1)),
+            complex: Some((EEUnitCategory::kUnitCategoryResource, Domains::LAND, ClassId::new(1))),
         },
         tile: (0, 0),
         complex: Some(UnitHandle::fixture(0x1234)),
@@ -88,7 +89,7 @@ fn the_same_continent_is_reachable_unless_air_blocked() {
     input.reach = Reach {
         domains: Domains::AIR,
         can_space: false,
-        complex: Some((EEUnitCategory::kUnitCategoryAirplane, Domains::AIR, 9)),
+        complex: Some((EEUnitCategory::kUnitCategoryAirplane, Domains::AIR, ClassId::new(9))),
     };
     assert_eq!(input.decide(&w, (0, 0)), Done(true));
     input.reach.complex = None;
@@ -100,15 +101,15 @@ fn planet_ships_always_and_airports_by_planet() {
     let w = reach_world();
     let mut input = land();
     input.space_map = true;
-    input.reach.complex = Some((EEUnitCategory::kUnitCategoryPlanetSpaceship, Domains::SPACE, 1));
+    input.reach.complex = Some((EEUnitCategory::kUnitCategoryPlanetSpaceship, Domains::SPACE, ClassId::new(1)));
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
-    input.reach.complex = Some((EEUnitCategory::kUnitCategoryTorpedo, Domains::LAND, TYPE_AIRPORT));
+    input.reach.complex = Some((EEUnitCategory::kUnitCategoryTorpedo, Domains::LAND, known::unit::B_AIRPORT));
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
     input.reach.domains = Domains::AIR;
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
     input.complex_tile = (1, 0);
     assert_eq!(input.decide(&w, (0, 1)), Done(false));
-    input.reach.complex = Some((EEUnitCategory::kUnitCategoryAirplane, Domains::AIR, 9));
+    input.reach.complex = Some((EEUnitCategory::kUnitCategoryAirplane, Domains::AIR, ClassId::new(9)));
     assert_eq!(input.decide(&w, (0, 0)), AssignPlanet(input.complex));
     input.planet = 3;
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
@@ -122,13 +123,13 @@ fn planet_ships_always_and_airports_by_planet() {
 fn ships_and_spaceships_by_their_footprints_region() {
     let w = reach_world();
     let mut input = land();
-    input.reach.complex = Some((EEUnitCategory::kUnitCategoryResource, Domains::SEA, 2));
+    input.reach.complex = Some((EEUnitCategory::kUnitCategoryResource, Domains::SEA, ClassId::new(2)));
     assert_eq!(input.decide(&w, (0, 0)), Done(true));
     assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: PathRegion::WaterBody });
     assert!(region_matches(&w, 4, (0, 1), PathRegion::WaterBody));
     assert!(!region_matches(&w, 7, (0, 1), PathRegion::WaterBody));
     assert!(!region_matches(&w, 0, (1, 1), PathRegion::WaterBody));
-    input.reach.complex = Some((EEUnitCategory::kUnitCategoryResource, Domains::SPACE, 2));
+    input.reach.complex = Some((EEUnitCategory::kUnitCategoryResource, Domains::SPACE, ClassId::new(2)));
     assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: PathRegion::Space });
     assert!(region_matches(&w, 5, (0, 1), PathRegion::Space));
 }
@@ -182,19 +183,19 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     let mut owner_class = UnitClass::new();
     owner_class.fields.domains = Domains::SEA;
     owner_class.fields.category = EEUnitCategory::kUnitCategoryHelicopter;
-    owner_class.fields.unit_type = 43;
+    owner_class.fields.unit_type = ClassId::new(43);
     w.unit_classes_mut().insert(ClassId::new(0), part_class);
     w.unit_classes_mut().insert(ClassId::new(1), owner_class);
     let mut owner = Box::new(Unit::new(true));
     owner.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    owner.rts.tile_x = 9;
+    owner.rts.tile_xy.get_or_insert_default()[0] = 9;
     owner.complex.planet_id = 37;
     owner.unit.unit_class = Some(ClassId::new(1));
     let (owner_id, owner_handle) = w.units_mut().insert(owner, false);
     let mut part = Box::new(Unit::new(false));
     part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     part.rts.unit_id = 41;
-    part.rts.tile_y = 7;
+    part.rts.tile_xy.get_or_insert_default()[1] = 7;
     part.unit.unit_class = Some(ClassId::new(0));
     part.unit.complex_unit = Some(owner_id);
     let handle = Some(w.units_mut().insert(part, false).1);
@@ -210,7 +211,7 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
         Reach {
             domains: Domains::AIR,
             can_space: true,
-            complex: Some((EEUnitCategory::kUnitCategoryHelicopter, Domains::SEA, 43))
+            complex: Some((EEUnitCategory::kUnitCategoryHelicopter, Domains::SEA, ClassId::new(43)))
         }
     );
     assert_eq!(connection_flags(&w, handle), (41, 8));

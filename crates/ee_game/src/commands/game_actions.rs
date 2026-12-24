@@ -14,11 +14,10 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_base::string_ids::{
     IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
 };
-use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
-use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID, UnitKinds};
+use ee_sim::message_ids::GameMessageKind;
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
@@ -267,9 +266,8 @@ fn is_editor_click(kind: ActionKind) -> bool {
 
 /// The class a lasso keeps to: none for class 0, which stands for all. A missing slot below the database limit is still
 /// a known one.
-pub fn lasso_type(unit_type: u32, class_count: usize) -> Option<ClassId> {
-    let known = unit_type != 0 && (unit_type as usize) < class_count;
-    known.then(|| u16::try_from(unit_type).ok().map(ClassId::new)).flatten()
+pub fn lasso_type(unit_type: ClassId, class_count: usize) -> Option<ClassId> {
+    (unit_type != ClassId::default() && unit_type.index() < class_count).then_some(unit_type)
 }
 
 /// The editor's lasso kinds.
@@ -539,11 +537,11 @@ impl<H: SelectHost> Ga<'_, H> {
         let message = if let Some(unit) = self.h.pick(at, false, world) {
             let id = self.h.unit_id(unit, world);
             let kind = if modifiers & SHIFT != 0 {
-                EEMessageID::kMessageAlwaysAddUnitToSelectedGroup
+                GameMessageKind::AlwaysAddUnitToSelectedGroup
             } else if modifiers & CONTROL != 0 {
-                EEMessageID::kMessageAddUnitToSelectedGroup
+                GameMessageKind::AddUnitToSelectedGroup
             } else {
-                EEMessageID::kMessageSelectUnit
+                GameMessageKind::SelectUnit
             };
             let message = self.h.record(kind, &[id.into()]);
             self.h.release(unit, world);
@@ -552,7 +550,7 @@ impl<H: SelectHost> Ga<'_, H> {
             if modifiers != 0 {
                 return;
             }
-            self.h.record(EEMessageID::kMessageUnselectAllUnits, &[])
+            self.h.record(GameMessageKind::UnselectAllUnits, &[])
         };
         self.post_message(message);
     }
@@ -567,15 +565,15 @@ impl<H: SelectHost> Ga<'_, H> {
         patrol_group: i32,
         world: &mut World,
     ) {
-        self.r.message = if class == Some(ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16)) {
-            Some(self.h.record(EEMessageID::kMessageSelectPatrolGroup, &[patrol_group.into()]))
+        self.r.message = if class == Some(known::unit::PATHPOINT) {
+            Some(self.h.record(GameMessageKind::SelectPatrolGroup, &[patrol_group.into()]))
         } else {
             let kind = if flags as u32 & CONTROL != 0 {
-                EEMessageID::kMessageAddAndRemoveUnitsFromSelectedGroup
+                GameMessageKind::AddAndRemoveUnitsFromSelectedGroup
             } else if flags as u32 & SHIFT != 0 {
-                EEMessageID::kMessageAddUnitsToSelectedGroup
+                GameMessageKind::AddUnitsToSelectedGroup
             } else {
-                EEMessageID::kMessageSelectUnits
+                GameMessageKind::SelectUnits
             };
             self.h.select_units(self.r, rect, class, kind, world)
         };
@@ -588,7 +586,7 @@ impl<H: SelectHost> Ga<'_, H> {
 impl<H: OrderHost> Ga<'_, H> {
     fn path_to(&mut self, to: PathTo) -> NetMessage {
         self.h.record(
-            EEMessageID::kMessagePathTo,
+            GameMessageKind::PathTo,
             &[
                 to.facing.into(),
                 to.at[0].into(),
@@ -601,8 +599,8 @@ impl<H: OrderHost> Ga<'_, H> {
         )
     }
 
-    fn is_type(&mut self, unit: UnitHandle, unit_type: EEUnitTypeID, world: &World) -> bool {
-        self.h.unit_type(unit, world) == unit_type as i64
+    fn is_type(&mut self, unit: UnitHandle, unit_type: ClassId, world: &World) -> bool {
+        self.h.unit_type(unit, world) == unit_type
     }
     fn is_category(&mut self, unit: UnitHandle, category: EEUnitCategory, world: &World) -> bool {
         self.h.category(unit, world) == Some(category)
@@ -664,7 +662,7 @@ impl<H: OrderHost> Ga<'_, H> {
     /// transport of its class; `None` when nothing fits.
     fn load_transport(&mut self, category: EEUnitCategory, target_id: u32, world: &World) -> Option<NetMessage> {
         let load = |g: &mut Self, transport: u32, into: ActionValue| {
-            Some(g.h.record(EEMessageID::kMessageLoadTransport, &[transport.into(), into, 0.into()]))
+            Some(g.h.record(GameMessageKind::LoadTransport, &[transport.into(), into, 0.into()]))
         };
         let transport = self.h.group_first_of(category, world)?;
         let transport_id = self.h.unit_id(transport, world);
@@ -715,7 +713,7 @@ impl<H: OrderHost> Ga<'_, H> {
         } else {
             let first = self.h.group_unit(0, world);
             let can_drop = first.is_some_and(|first| {
-                self.h.is_tower(first, world) || self.is_type(first, EEUnitTypeID::kUnitTypeCpMissileBase, world)
+                self.h.is_tower(first, world) || self.is_type(first, known::unit::CP_MISSILE_BASE, world)
             });
             target = self.order_target(&click, group, player, screen, world);
             match target {
@@ -777,20 +775,19 @@ impl<H: OrderHost> Ga<'_, H> {
         screen: [f32; 2],
         world: &mut World,
     ) -> Option<UnitHandle> {
-        const TOWN_HALLS: [EEUnitTypeID; 3] =
-            [EEUnitTypeID::kUnitTypeSettlement, EEUnitTypeID::kUnitTypeCapitol, EEUnitTypeID::kUnitTypeTownCenter];
+        const TOWN_HALLS: [ClassId; 3] =
+            [known::unit::B_SETTLEMENT, known::unit::B_CAPITOL, known::unit::B_TOWN_CENTER];
         let mut town_halls = true;
         let mut k = 0;
         while k < self.h.group_size(world) && town_halls {
             let unit = self.h.group_unit(k, world);
-            let unit_type = unit.map_or(0, |unit| self.h.unit_type(unit, world));
-            town_halls = TOWN_HALLS.iter().any(|&hall| hall as i64 == unit_type);
+            town_halls = unit.is_some_and(|unit| TOWN_HALLS.contains(&self.h.unit_type(unit, world)));
             k += 1;
         }
         let citizens = group.has(UnitKinds::CITIZEN);
         let picked = self.h.pick(screen, citizens || town_halls, world);
         let target = self.seen_target(picked, player, world);
-        let docks = self.h.group_type_count(EEUnitTypeID::kUnitTypeDock as i64, world) > 0;
+        let docks = self.h.group_type_count(known::unit::B_DOCK, world) > 0;
         if self.h.point_tile(screen, docks, world).hit {
             if let Some(selected) = self.h.first_selected(world) {
                 if self.h.can_rally(selected, world) {
@@ -798,7 +795,7 @@ impl<H: OrderHost> Ga<'_, H> {
                     let target_id = target.map_or(ActionValue::Int(-1), |unit| self.h.unit_id(unit, world).into());
                     let rally_id = rally_unit.map_or(0, |unit| self.h.unit_id(unit, world));
                     let rally = self.h.record(
-                        EEMessageID::kMessageSetRallyGoal,
+                        GameMessageKind::SetRallyGoal,
                         &[click.at.into(), target_id, rally_id.into(), click.shift().into()],
                     );
                     self.h.send(rally);
@@ -869,21 +866,21 @@ impl<H: OrderHost> Ga<'_, H> {
                 return Order::Move;
             }
             if owner != player {
-                return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
+                return self.order(GameMessageKind::GatherResource, &[target_id, shift]);
             }
             if self.needs_repair(target, citizens, world) {
-                return self.order(EEMessageID::kMessageRepairUnit, &[target_id, shift]);
+                return self.order(GameMessageKind::RepairUnit, &[target_id, shift]);
             }
             if !self.h.is_land_building(target, world) {
                 return Order::Nothing;
             }
-            if self.h.group_size(world) > 1 && self.is_type(target, EEUnitTypeID::kUnitTypeFarm, world) {
+            if self.h.group_size(world) > 1 && self.is_type(target, known::unit::B_FARM, world) {
                 let farm = self.h.complex_unit(target, world);
                 if let Some(site) = self.h.only_drop_site(farm, world) {
-                    return self.order(EEMessageID::kMessageSmartFarmers, &[site.into(), shift]);
+                    return self.order(GameMessageKind::SmartFarmers, &[site.into(), shift]);
                 }
             }
-            return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
+            return self.order(GameMessageKind::GatherResource, &[target_id, shift]);
         }
         let owner_id = self.h.unit_player_id(target, world);
         if owner != player && self.h.is_enemy(owner_id, world) {
@@ -898,7 +895,7 @@ impl<H: OrderHost> Ga<'_, H> {
                 let healer = self.h.complex_unit(healer, world);
                 let patient = self.h.complex_unit(target, world);
                 if self.h.can_heal(healer, patient, world) {
-                    return self.order(EEMessageID::kMessageHealUnit, &[target_id]);
+                    return self.order(GameMessageKind::HealUnit, &[target_id]);
                 }
             }
         }
@@ -908,20 +905,19 @@ impl<H: OrderHost> Ga<'_, H> {
         }
         // the player's own unit
         if self.needs_repair(target, citizens, world) {
-            return self.order(EEMessageID::kMessageRepairUnit, &[target_id, shift]);
+            return self.order(GameMessageKind::RepairUnit, &[target_id, shift]);
         }
         let unit_type = self.h.unit_type(target, world);
         if self.h.is_drop_site(target, world)
-            || ((unit_type == EEUnitTypeID::kUnitTypeDock as i64
-                || self.is_type(target, EEUnitTypeID::kUnitTypeNavyYard, world))
+            || ((unit_type == known::unit::B_DOCK || self.is_type(target, known::unit::B_NAVY_YARD, world))
                 && self.h.group_count_of(EEUnitCategory::kUnitCategoryAirplane, world) < group.size)
         {
-            if !self.is_type(target, EEUnitTypeID::kUnitTypeGranaryImproved, world)
-                && !self.is_type(target, EEUnitTypeID::kUnitTypeGranary, world)
+            if !self.is_type(target, known::unit::B_GRANARY_IMPROVED, world)
+                && !self.is_type(target, known::unit::B_GRANARY, world)
             {
-                return self.order(EEMessageID::kMessageDropoffResource, &[target_id]);
+                return self.order(GameMessageKind::DropoffResource, &[target_id]);
             }
-            return self.order(EEMessageID::kMessageSmartFarmers, &[target_id, shift]);
+            return self.order(GameMessageKind::SmartFarmers, &[target_id, shift]);
         }
         const TRANSPORTS: [(UnitKinds, EEUnitCategory); 5] = [
             (UnitKinds::HELICOPTER_TRANSPORT, EEUnitCategory::kUnitCategoryHelicopterTransport),
@@ -934,13 +930,13 @@ impl<H: OrderHost> Ga<'_, H> {
             return self.load_transport(category, id, world).map_or(Order::Nothing, Order::Send);
         }
         if self.h.is_transport(target, world) && self.h.on_tile(target, world) && self.h.is_built(target, world) {
-            return self.order(EEMessageID::kMessageLoadTransport, &[target_id, (-1).into(), 0.into()]);
+            return self.order(GameMessageKind::LoadTransport, &[target_id, (-1).into(), 0.into()]);
         }
-        if self.is_type(target, EEUnitTypeID::kUnitTypePathPoint, world) {
+        if self.is_type(target, known::unit::PATHPOINT, world) {
             return Order::Move;
         }
         if self.h.is_air_base(target, world) {
-            return self.order(EEMessageID::kMessageReturnToBase, &[target_id, shift]);
+            return self.order(GameMessageKind::ReturnToBase, &[target_id, shift]);
         }
         let complex = self.h.complex_unit(target, world);
         if self.h.group_contains(complex, world) && click.moves {
@@ -953,7 +949,7 @@ impl<H: OrderHost> Ga<'_, H> {
         Order::Send(self.path_to(PathTo::from_click(click, at)))
     }
 
-    fn order(&mut self, kind: EEMessageID, values: &[ActionValue]) -> Order {
+    fn order(&mut self, kind: GameMessageKind, values: &[ActionValue]) -> Order {
         Order::Send(self.h.record(kind, values))
     }
 
@@ -984,12 +980,12 @@ impl<H: OrderHost> Ga<'_, H> {
             && (!can_drop || !self.h.is_animal(target, world))
         {
             if citizens || animal {
-                return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
+                return self.order(GameMessageKind::GatherResource, &[target_id, shift]);
             }
             let Some(selected) = self.h.first_selected(world) else { return Order::Nothing };
             let unit_type = self.h.unit_type(selected, world);
             let category = self.h.category(selected, world);
-            if unit_type == EEUnitTypeID::kUnitTypeAirport as i64
+            if unit_type == known::unit::B_AIRPORT
                 || (matches!(
                     category,
                     Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
@@ -998,10 +994,10 @@ impl<H: OrderHost> Ga<'_, H> {
             {
                 let selected_id = self.h.unit_id(selected, world);
                 let rally = [click.at.into(), target_id, selected_id.into(), shift];
-                return self.order(EEMessageID::kMessageSetRallyGoal, &rally);
+                return self.order(GameMessageKind::SetRallyGoal, &rally);
             }
         } else if self.h.hit_points(target, world) > 0 {
-            return self.order(EEMessageID::kMessageAttackUnit, &[target_id, shift, false.into()]);
+            return self.order(GameMessageKind::AttackUnit, &[target_id, shift, false.into()]);
         }
         Order::Send(self.path_to(PathTo::from_click(click, click.at)))
     }
@@ -1023,7 +1019,7 @@ impl<H: CalamityHost> Ga<'_, H> {
         }
         let queued = ActionValue::Int(self.r.is_queued.into());
         let values = [[x - offset, y - offset].into(), tech.raw().into(), queued];
-        let message = self.h.record(EEMessageID::kMessageBuildUnit, &values);
+        let message = self.h.record(GameMessageKind::BuildUnit, &values);
         self.post_message(message);
     }
 
@@ -1033,7 +1029,7 @@ impl<H: CalamityHost> Ga<'_, H> {
         if self.h.can_produce(tech, world) {
             let Some(player) = self.h.player_id(world) else { return };
             let values = [[x, y].into(), tech.raw().into(), side.into(), u32::from(player.raw()).into()];
-            let message = self.h.record(EEMessageID::kMessageBuildGate, &values);
+            let message = self.h.record(GameMessageKind::BuildGate, &values);
             self.post_message(message);
         }
     }
@@ -1044,7 +1040,7 @@ impl<H: CalamityHost> Ga<'_, H> {
         if self.h.can_produce(tech, world) {
             let Some(player) = self.h.player_id(world) else { return };
             let values = [[x0, y0].into(), [x1, y1].into(), tech.raw().into(), u32::from(player.raw()).into()];
-            let message = self.h.record(EEMessageID::kMessageBuildWall, &values);
+            let message = self.h.record(GameMessageKind::BuildWall, &values);
             self.post_message(message);
         }
     }
@@ -1078,7 +1074,7 @@ impl<H: CalamityHost> Ga<'_, H> {
         let unit = self.h.world_unit(id, world);
         let [x, y] = self.tile_or_record(unit, world);
         let values = [self.r.caster_id.into(), self.r.target_id.into(), x.into(), y.into(), tech.raw().into()];
-        let message = self.h.record(EEMessageID::kMessageCastCalamity, &values);
+        let message = self.h.record(GameMessageKind::CastCalamity, &values);
         if !at_caster {
             self.h.show_order(at, unit, world);
         }
@@ -1136,7 +1132,7 @@ impl<H: ViewHost> Ga<'_, H> {
         let Some(unit) = self.h.world_unit(self.r.unit_id, world) else { return };
         if self.h.on_tile(unit, world) {
             if let Some(complex) = self.h.complex_unit(unit, world) {
-                if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
+                if self.is_type(complex, known::unit::X_CAMERA_OBJECT, world) {
                     self.h.change_view(ViewCommand::Follow(unit), world);
                 }
             }
@@ -1157,7 +1153,7 @@ impl<H: ViewHost> Ga<'_, H> {
     /// a complex unit its tile's centre; the action posted.
     pub fn set_unit(&mut self, unit: UnitHandle, world: &mut World) {
         if let Some(mut complex) = self.h.complex_unit(unit, world) {
-            if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
+            if self.is_type(complex, known::unit::X_CAMERA_OBJECT, world) {
                 self.r.unit_id = self.h.unit_id(complex, world) as i32;
             } else {
                 self.r.unit_id = -1;
@@ -1176,10 +1172,6 @@ impl<H: ViewHost> Ga<'_, H> {
     /// `EEAPlayerEvent::Virtual4`: the camera to the next player event's source tile.
     fn player_event(&mut self, world: &mut World) {
         let Some([x, y]) = self.h.next_event(world) else { return };
-        // the event of a unit off the map has no place
-        if x == OFF_MAP || y == OFF_MAP {
-            return;
-        }
         let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
         let z = self.h.mesh_z([x, y], world);
         self.h.change_view(ViewCommand::MarkChanged, world);
@@ -1230,7 +1222,7 @@ impl<H: ViewHost> Ga<'_, H> {
         let message = if buildings == self.h.group_size(world) && self.h.group_kinds(world).has_any(UnitKinds::BUILDING)
         {
             let first = self.h.group_first_id(world);
-            self.h.record(EEMessageID::kMessageSetRallyGoal, &[at.into(), (-1).into(), first.into(), shift.into()])
+            self.h.record(GameMessageKind::SetRallyGoal, &[at.into(), (-1).into(), first.into(), shift.into()])
         } else {
             self.path_to(PathTo { facing, at, control, rotating: true, shift, force: false })
         };
@@ -1380,7 +1372,7 @@ impl<H: GaHost> Ga<'_, H> {
         let unit = self.h.held_unit(r.unit, world);
         if r.is_in_game {
             let id = unit.map_or(0, |unit| self.h.unit_id(unit, world));
-            let kind = if r.raise { EEMessageID::kMessageImproveUnit } else { EEMessageID::kMessageRemoveImprovement };
+            let kind = if r.raise { GameMessageKind::ImproveUnit } else { GameMessageKind::RemoveImprovement };
             let message = self.h.record(kind, &[id.into(), (improvement as i32).into()]);
             self.h.send(message);
         } else if r.raise {

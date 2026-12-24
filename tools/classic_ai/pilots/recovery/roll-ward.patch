@@ -1,0 +1,36 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -354,6 +354,15 @@
+     return nil
+ end
+
++-- A Priest Tower takes troops rather than dealing normal damage.
++local function guards(m, c, x, y)
++    if (c.attack or 0) > 0 then return true end
++    if m.type ~= "b_priest_tower" then return false end
++    print(string.format("classic_lua temple.defense id=%d at=%d,%d base=%d converts=%s check=%d,%d",
++        m.id, m.x, m.y, c.range or 0, tostring(c.converts), x, y))
++    return true
++end
++
+ -- [attack.c] the known defences near a tile (for the leash): their tile, range (centi) and attack
+ local function defences_near(x, y, r, margin)
+     margin = margin or M.LEASH_MARGIN
+@@ -361,7 +370,7 @@
+     for _, m in ipairs(ai.memory{buildings = true, near = {x, y, r}}) do
+         if not is_wall(m.type) and string.sub(m.type, 1, 2) ~= "aa" then
+             local c = ai.class(m.type)
+-            if c ~= nil and (c.attack or 0) > 0 and (c.range or 0) > 100 then
++            if c ~= nil and (c.range or 0) > 100 and guards(m, c, x, y) then
+                 out[#out + 1] = {x = m.x, y = m.y, r = c.range // 100 + margin}
+             end
+         end
+@@ -394,7 +403,7 @@
+     local t = ai.memory{buildings = true, near = {x, y, r}}
+     for _, m in ipairs(t) do
+         local c = ai.class(m.type)
+-        if c ~= nil and (c.attack or 0) > 0 then
++        if c ~= nil and guards(m, c, x, y) then
+             return true
+         end
+     end

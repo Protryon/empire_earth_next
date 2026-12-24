@@ -202,7 +202,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
 fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     let physics = owner.physics();
     physics.post_timer(crate::physics::PhysicsTimer::Stop);
-    while physics.worker().rts.timer_running() {
+    while physics.worker().rts.timer_on() {
         ee_base::plat_core::time::sleep(1);
     }
 }
@@ -292,7 +292,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
             ee_render::gfx::shadows::create_shadow_model(l);
             area
         });
-        g.renderer().game_scene_mut().area_textures = Some(area);
+        g.renderer().game_scene_mut().area_effect = area;
     });
 }
 
@@ -307,7 +307,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
             ee_render::gfx::ro_terrain::release_sky_models(l);
             ee_render::gfx::shadows::release_shadow_model(l);
         });
-        g.renderer().game_scene_mut().area_textures = None;
+        g.renderer().game_scene_mut().area_effect = Default::default();
     });
 }
 

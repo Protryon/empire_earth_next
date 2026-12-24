@@ -10,11 +10,12 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
+use ee_data::known;
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -34,22 +35,6 @@ pub struct EeUnitsUnitClassFillIn {
     /// Whether the AI script provides GetNextPatrolPoint.
     pub has_patrol_action: bool,
 }
-
-const UNIT_TYPE_GUARD_TOWER_PALEO: u32 = ee_data::known::unit::B_GUARD_TOWER_PALEO as u32;
-const UNIT_TYPE_AMB_STARFISH3: u32 = ee_data::known::unit::AMB_STARFISH3 as u32;
-const UNIT_TYPE_GUARD_TOWER_DIGITAL: u32 = ee_data::known::unit::B_GUARD_TOWER_DIGITAL as u32;
-const UNIT_TYPE_GUARD_TOWER_SPACE: u32 = ee_data::known::unit::B_GUARD_TOWER_SPACE as u32;
-const UNIT_TYPE_SPACE_TURRET: u32 = ee_data::known::unit::B_SPACE_TURRET as u32;
-const UNIT_TYPE_GUARD_TOWER_PALISADES: u32 = ee_data::known::unit::B_GUARD_TOWER_PALISADES as u32;
-const UNIT_TYPE_GUARD_TOWER_BAMBOO: u32 = ee_data::known::unit::B_GUARD_TOWER_BAMBOO as u32;
-const UNIT_TYPE_MISSILE_BASE: u32 = ee_data::known::unit::X_MISSILE_BASE as u32;
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const UNIT_TYPE_RES_SHARK: u32 = ee_data::known::unit::RES_SHARK as u32;
-const UNIT_TYPE_RES_DOLPHIN: u32 = ee_data::known::unit::RES_DOLPHIN as u32;
-const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-const UNIT_TYPE_PILLBOX: u32 = ee_data::known::unit::X_PILLBOX as u32;
-const UNIT_TYPE_PROPHET: u32 = ee_data::known::unit::PROPHET as u32;
 
 /// the command that makes a class change behaviour, and the patrol command
 const COMMAND_BEHAVIOR: u32 = 0x1d;
@@ -110,7 +95,7 @@ macro_rules! fill_fields_body {
             is_complex: $input.is_complex,
             category: EEUnitCategory::from_id($i32!(category) as u32)
                 .expect("only a row of a category becomes a class"),
-            unit_type: $i32!(unit_type) as u32,
+            unit_type: ClassId::from_record($i32!(unit_type)).unwrap_or_default(),
             resource_type: ResourceType::new($i32!(resource_type)),
             family: FamilyId::new($i32!(family)),
             l208: raw_i32($b4!(unused_unit_group)),
@@ -287,15 +272,15 @@ macro_rules! fill_fields_body {
         f.skips_line_of_fire_check = false;
         f.has_special_attack = flag($u8!(has_special_attack));
         let ty = f.unit_type;
-        f.is_tower = ty == UNIT_TYPE_GUARD_TOWER_PALEO
-            || (ty > UNIT_TYPE_AMB_STARFISH3
-                && (ty <= UNIT_TYPE_GUARD_TOWER_DIGITAL
-                    || ty == UNIT_TYPE_GUARD_TOWER_SPACE
-                    || ty == UNIT_TYPE_SPACE_TURRET
-                    || ty == UNIT_TYPE_GUARD_TOWER_PALISADES
-                    || ty == UNIT_TYPE_GUARD_TOWER_BAMBOO));
+        f.is_tower = ty == known::unit::B_GUARD_TOWER_PALEO
+            || (ty > known::unit::AMB_STARFISH3
+                && (ty <= known::unit::B_GUARD_TOWER_DIGITAL
+                    || ty == known::unit::B_GUARD_TOWER_SPACE
+                    || ty == known::unit::B_SPACE_TURRET
+                    || ty == known::unit::B_GUARD_TOWER_PALISADES
+                    || ty == known::unit::B_GUARD_TOWER_BAMBOO));
         f.domains = domains(f.category, ty, f.is_tower);
-        if ty == UNIT_TYPE_RES_SHARK || ty == UNIT_TYPE_RES_DOLPHIN {
+        if ty == known::unit::RES_SHARK || ty == known::unit::RES_DOLPHIN {
             f.is_collidable = false;
         }
         f.animal_id = if $input.has_animal { $input.animal_id } else { $crate::world::unit_class_fields::NO_ANIMAL };
@@ -411,7 +396,7 @@ pub fn fill_from_bytes(
 }
 
 /// The movement domains by category (towers and the missile bases are land buildings).
-fn domains(cat: EEUnitCategory, ty: u32, is_tower: bool) -> Domains {
+fn domains(cat: EEUnitCategory, ty: ClassId, is_tower: bool) -> Domains {
     let mut d = Domains::NONE;
     if matches!(
         cat,
@@ -421,7 +406,7 @@ fn domains(cat: EEUnitCategory, ty: u32, is_tower: bool) -> Domains {
             | EEUnitCategory::kUnitCategoryLandTransport
             | EEUnitCategory::kUnitCategoryLandMilitaryHero
     ) || (cat == EEUnitCategory::kUnitCategoryBuilding
-        && (is_tower || ty == UNIT_TYPE_MISSILE_BASE || ty == UNIT_TYPE_CP_MISSILE_BASE))
+        && (is_tower || ty == known::unit::X_MISSILE_BASE || ty == known::unit::CP_MISSILE_BASE))
     {
         d = Domains::LAND;
     }
@@ -465,7 +450,7 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> UnitKinds {
     let ty = f.unit_type;
     let mut k = match f.category {
         EEUnitCategory::kUnitCategoryAmbient => {
-            if ty == UNIT_TYPE_PATH_POINT {
+            if ty == known::unit::PATHPOINT {
                 UnitKinds::PATH_POINT
             } else {
                 UnitKinds::NONE
@@ -480,13 +465,13 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> UnitKinds {
         | EEUnitCategory::kUnitCategoryGate
         | EEUnitCategory::kUnitCategorySpaceBuilding => {
             if f.is_tower
-                || ty == UNIT_TYPE_MISSILE_BASE
-                || ty == UNIT_TYPE_CP_MISSILE_BASE
+                || ty == known::unit::X_MISSILE_BASE
+                || ty == known::unit::CP_MISSILE_BASE
                 || ((f.category == EEUnitCategory::kUnitCategoryNavalBuilding
                     || f.category == EEUnitCategory::kUnitCategorySpaceBuilding)
                     && f.air_traffic_type != 0)
-                || ty == UNIT_TYPE_AIRPORT
-                || ty == UNIT_TYPE_PILLBOX
+                || ty == known::unit::B_AIRPORT
+                || ty == known::unit::X_PILLBOX
             {
                 UnitKinds::MILITARY
             } else {
@@ -512,7 +497,7 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> UnitKinds {
         EEUnitCategory::kUnitCategoryLandPriest
         | EEUnitCategory::kUnitCategoryNavalPriest
         | EEUnitCategory::kUnitCategoryHelicopterPriest => {
-            if ty == UNIT_TYPE_PROPHET {
+            if ty == known::unit::PROPHET {
                 UnitKinds::MILITARY
             } else {
                 UnitKinds::PRIEST

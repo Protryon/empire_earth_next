@@ -55,7 +55,7 @@ fn played() -> World {
     let given = world.mods.give(player(2));
     given.tags.push("Île".into());
     given.traits.push("Riders".into());
-    given.replacements.push(ReplacedUnit { old: 5, new: 1200 });
+    given.replacements.push(ReplacedUnit::from_numbers(5, 1200).unwrap());
     let skin =
         |color| TextureLayer { name: "skin".into(), mode: LayerMode::Scale, color, units: vec![5, 9], epochs: vec![3] };
     let laid = [Some(skin(Some([1, 2, 255]))), Some(skin(None)), None];

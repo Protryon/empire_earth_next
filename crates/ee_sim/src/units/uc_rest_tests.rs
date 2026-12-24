@@ -338,7 +338,7 @@ fn registration_reads_pending_types_before_publishing_their_slots() {
         let handles = [table.alloc_pending(), table.alloc_pending()];
         for (handle, kind) in handles.into_iter().zip([4, 7]) {
             assert!(table.by_handle(handle).is_none());
-            table.by_handle_mut(handle).unwrap().fields.unit_type = kind;
+            table.by_handle_mut(handle).unwrap().fields.unit_type = ClassId::new(kind as u16);
         }
         table.register_pending(UnitClassHandle::fixture(usize::MAX));
         for handle in handles {
@@ -693,7 +693,7 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
     let table = world.unit_classes_mut();
     for (index, unit_type, domains, selectable) in [(1, 99, 0x81, true), (2, 12, 1, false), (3, 17, 4, true)] {
         let mut c = crate::world::UnitClass::new();
-        c.fields.unit_type = unit_type;
+        c.fields.unit_type = ClassId::new(unit_type as u16);
         c.fields.domains = Domains::from_bits(domains);
         c.fields.is_scenario_selectable = selectable;
         table.insert(crate::ids::ClassId::new(index), c);
@@ -704,8 +704,8 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
     assert_eq!(
         ScenarioUnitCatalog::snapshot(table).favorites(),
         [
-            ScenarioUnitType { unit_type: 17, domains: Domains::SEA },
-            ScenarioUnitType { unit_type: 99, domains: Domains::from_bits(0x81) },
+            ScenarioUnitType { unit_type: ClassId::new(17), domains: Domains::SEA },
+            ScenarioUnitType { unit_type: ClassId::new(99), domains: Domains::from_bits(0x81) },
         ]
     );
 }
@@ -726,10 +726,8 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 
     let catalog = ScenarioUnitCatalog::snapshot(&table);
-    assert_eq!(catalog.class_name(5), Some(105));
-    assert_eq!(catalog.class_name(-1), None);
-    assert_eq!(catalog.class_name(8), None);
-    assert_eq!(catalog.class_name(65543), None);
+    assert_eq!(catalog.class_name(ClassId::new(5)), Some(105));
+    assert_eq!(catalog.class_name(ClassId::new(8)), None);
     let mut zero = crate::world::UnitClass::new();
     zero.fields.name_string_id = 42;
     zero.fields.is_scenario_selectable = true;

@@ -68,14 +68,7 @@ fn kept(slot: &mut Option<SewActionRef>, kind: SewKind, sim_world: &mut ee_sim::
 
 // the paints (kSEAPaint*)
 use crate::editor::editor_actions::SePaintKind;
-// the messages (ee/EEMessageID.h)
-const MESSAGE_SELECT_UNIT: i64 = 0x48;
-const MESSAGE_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x49;
-const MESSAGE_UNSELECT_ALL_UNITS: i64 = 0x4b;
-const MESSAGE_SELECT_UNITS: i64 = 0x4e;
-const MESSAGE_ADD_UNITS_TO_SELECTED_GROUP: i64 = 0x4f;
-const MESSAGE_ADD_AND_REMOVE_UNITS: i64 = 0x50;
-const MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x76;
+use ee_sim::message_ids::GameMessageKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TriggerSlider {
@@ -418,7 +411,7 @@ fn ghost_text(sim_world: &ee_sim::World) -> String {
             };
             s += &format!(
                 " {}@{},{}{}",
-                g.class.kind as i32,
+                g.class.kind.raw(),
                 g.fields.tile_x,
                 g.fields.tile_y,
                 if g.fields.can_place { "+" } else { "-" }
@@ -626,10 +619,10 @@ fn with_command(
         "select" | "toggle" | "add" | "clear" => Box::new(|_, sim_world| {
             let id = if c == "clear" { 0 } else { unit_ref(w1, sim_world) };
             let m = match c {
-                "select" => x::record(MESSAGE_SELECT_UNIT, Some(id)),
-                "toggle" => x::record(MESSAGE_ADD_UNIT_TO_SELECTED_GROUP, Some(id)),
-                "add" => x::record(MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP, Some(id)),
-                _ => x::record(MESSAGE_UNSELECT_ALL_UNITS, None),
+                "select" => x::record(GameMessageKind::SelectUnit, Some(id)),
+                "toggle" => x::record(GameMessageKind::AddUnitToSelectedGroup, Some(id)),
+                "add" => x::record(GameMessageKind::AlwaysAddUnitToSelectedGroup, Some(id)),
+                _ => x::record(GameMessageKind::UnselectAllUnits, None),
             };
             x::post_click(ActionKind::EditorClick, m);
         }),
@@ -653,14 +646,14 @@ fn with_command(
         "lasso" => Box::new(|_, sim_world| {
             // lasso select|add|addremove L T R B [TYPE]: EESEALasso with that EEMSelectUnits
             let kind = match w1 {
-                "select" => MESSAGE_SELECT_UNITS,
-                "add" => MESSAGE_ADD_UNITS_TO_SELECTED_GROUP,
-                _ => MESSAGE_ADD_AND_REMOVE_UNITS,
+                "select" => GameMessageKind::SelectUnits,
+                "add" => GameMessageKind::AddUnitsToSelectedGroup,
+                _ => GameMessageKind::AddAndRemoveUnitsFromSelectedGroup,
             };
             let rect = GeRectangle { left: f(2), top: f(3), right: f(4), bottom: f(5) };
             let class = u16::try_from(l(6)).ok().filter(|&class| class != 0).map(ee_sim::ids::ClassId::new);
             let mut lasso = GameAction::new(ActionKind::EditorLasso);
-            let message = gc::msg_objs::msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
+            let message = gc::msg_objs::msg_select_units(&mut lasso, target().0, rect, class, kind, sim_world);
             lasso.message = Some(message);
             gc::post_action(lasso);
         }),
@@ -680,12 +673,11 @@ fn with_command(
                 let Some(p) = crate::gamecpp::records::player_in(sim_world, i as usize) else { continue };
                 let mut next = crate::gamecpp::records::first_unit(p, sim_world);
                 while let Some(u) = next {
+                    let [x, y] = crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
                     out.push(format!(
-                        "  unit {} type={} player={i} tile={},{}",
+                        "  unit {} type={} player={i} tile={x},{y}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type_raw(u, sim_world) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64) as i32
+                        super::dump::unit_type(u, sim_world).raw()
                     ));
                     next = crate::gamecpp::records::next_unit(u, sim_world);
                 }
@@ -801,7 +793,7 @@ fn with_command(
                 let player = gc::records::player_in(sim_world, slot as usize);
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
-                    i64::from(l(2) as i32),
+                    ee_sim::ids::ClassId::from_record(l(2) as i32),
                     player,
                     f(5),
                     false,
@@ -1940,7 +1932,11 @@ fn with_command(
         "tsclick" => Box::new(|_, sim_world| {
             // tsclick select|add UNIT: the object screen's click (EESETSAMouseClick) posted
             let id = unit_ref(w.get(2).map_or("", |s| s.as_str()), sim_world);
-            let kind = if w1 == "select" { MESSAGE_SELECT_UNIT } else { MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP };
+            let kind = if w1 == "select" {
+                GameMessageKind::SelectUnit
+            } else {
+                GameMessageKind::AlwaysAddUnitToSelectedGroup
+            };
             x::post_click(ActionKind::TriggerClick, x::record(kind, Some(id)));
         }),
         "fire" => Box::new(|_, sim_world| {

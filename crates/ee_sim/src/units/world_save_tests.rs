@@ -145,7 +145,7 @@ impl WorldHost for World {
     fn ghost_fields(&self, u: UnitHandle, complex: bool, _sim_world: &crate::World) -> EeUnitsWorldGhost {
         EeUnitsWorldGhost {
             id: self.unit_id(u),
-            unit_type: 7,
+            unit_type: Some(ClassId::new(7)),
             player: 2,
             hit_points: 50,
             tile_x: 3,
@@ -242,7 +242,7 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert_eq!(pending[4], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
     let found = l.ghost_find(41).expect("ghost 41");
     assert!(!found.is_complex && !found.is_built);
-    assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (7, 50, 125));
+    assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (Some(ClassId::new(7)), 50, 125));
     let found = l.ghost_find(40).expect("ghost 40");
     assert!(found.is_complex && found.is_built && found.placement[3][3] == 1.5);
     assert!(l.ghost_find(42).is_none());
@@ -412,7 +412,7 @@ fn loaded(ids: &[u32]) -> crate::World {
         u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.rts.unit_id = id;
         u.rts.player = Some(seat);
-        u.rts.tile_x = if id == 9 { 3 } else { 1 };
+        u.rts.tile_xy.get_or_insert_default()[0] = if id == 9 { 3 } else { 1 };
         u.rts.is_valid = true;
         u.tile_node = Some(Default::default());
         u.rts.previous = previous;
@@ -449,7 +449,7 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
         key
     });
     // A detached node can have an active entry even while off the map.
-    w.units_mut().get_mut(keys[3]).unwrap().rts.tile_x = -10000;
+    w.units_mut().get_mut(keys[3]).unwrap().rts.tile_xy = None;
     let chain = vec![5, 2, 9];
     let lists = [vec![12, 2], vec![5], vec![2]];
     for bad in [
@@ -860,8 +860,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     let _snapshot = pm::install_standalone(&mut world, manager);
     world.set_standalone_rate(20, 1.);
     let mut tree = Box::new(crate::world::Unit::new(false));
-    tree.rts.tile_x = 2;
-    tree.rts.tile_y = 2;
+    tree.rts.tile_xy = Some([2, 2]);
     let (id, tree) = world.units_mut().insert(tree, false);
     world.restore_gameplay_seed(1);
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));
@@ -1015,6 +1014,56 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
             assert_eq!((f.max_velocity, f.acceleration), (0.75, 3.));
         }
     }
+}
+
+#[test]
+fn technology_speed_without_bought_levels_survives_research_replay() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::units::stats::set_max_velocity;
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+
+    let id = ClassId::new(32);
+    let seat = PlayerId::from_index(2).unwrap();
+    let build = |speed| {
+        let mut w = crate::World::new();
+        let mut class = UnitClass::new();
+        class.fields.max_velocity = 0.5;
+        class.fields.acceleration = 1.2;
+        class.fields.angular_acceleration = 0.7;
+        class.fields.max_angular_velocity = 1.;
+        class.fields.turret_max_angular_velocity = 1.;
+        let mut upgrade = UnitClassUpgrade::new(Some(id));
+        upgrade.levels.fill(1);
+        set_max_velocity(&mut upgrade.fields, &class.fields, speed);
+        w.unit_classes_mut().insert(id, class);
+        let key = w.register_upgrade(upgrade);
+        let mut player = Box::new(Player::new());
+        player.objects.upgrades = vec![None; id.index() + 1];
+        player.objects.upgrades[id.index()] = Some(key);
+        w.set_player(seat, player);
+        (w, key)
+    };
+    let (plain, key) = build(0.5);
+    assert!(ImprovedStats::capture(&plain, plain.upgrade(key).unwrap()).is_none());
+
+    // Both citizen classes in seed 1846 acquired these adjacent speeds in different orders.
+    let (mut played, key) = build(0.65000004);
+    let original = played.upgrade(key).unwrap().fields;
+    let mut file = sample();
+    file.has_upto = Some(SaveFeature::ImprovedStats);
+    save_live(&mut file, &mut played);
+    let (mut loaded, key) = build(0.65);
+    load_live(&mut file, &mut loaded);
+    assert!(file.file.is_empty());
+    assert_ne!(loaded.upgrade(key).unwrap().fields.acceleration, original.acceleration);
+    for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
+        assert!(pending.apply(&mut loaded).is_none());
+    }
+    let f = &loaded.upgrade(key).unwrap().fields;
+    assert_eq!(f.max_velocity.to_bits(), original.max_velocity.to_bits());
+    assert_eq!(f.acceleration.to_bits(), original.acceleration.to_bits());
+    assert_eq!(f.angular_acceleration.to_bits(), original.angular_acceleration.to_bits());
+    assert_eq!(f.inverse_max_velocity.to_bits(), original.inverse_max_velocity.to_bits());
 }
 
 #[test]

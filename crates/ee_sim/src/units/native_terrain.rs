@@ -7,6 +7,7 @@ use super::{
     NativeSetup, Phase,
 };
 use crate::game_ids::TerrainType;
+use crate::rmap::kinds::MapCharacteristics;
 use crate::{
     astar::{cm::EeAStarCmRecord, pm},
     ids::PlayerId,
@@ -97,7 +98,7 @@ impl NativeTerrain {
         }
         input.0 = &input.0[mesh.position..];
         map.fields.u195650 = input.number()?;
-        map.fields.map_characteristics = input.number()?;
+        map.fields.map_characteristics = MapCharacteristics::from_bits(input.number()?);
         map.fields.u19565c = input.number()?;
         if !input.0.is_empty() {
             return Err("trailing native map bytes");

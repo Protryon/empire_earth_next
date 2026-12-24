@@ -920,7 +920,7 @@ impl AiTypes {
                         FavoriteDomain::Sea => &self.sea,
                         FavoriteDomain::Land => &self.land,
                     };
-                    list.push(entry.unit_type);
+                    list.push(entry.unit_type.raw().into());
                 }
                 let y = c.player_rect(0)[3] + 5.0;
                 label(c, 3, IDS_FAVORITE_AIR, 10.0, y, 200.0, 20.0, sim_world);

@@ -78,7 +78,7 @@ fn sync_players<'w>(
         };
         if let Some(computer) = computer {
             let cap = computer.fields.population_cap;
-            let town = computer.objects.placement.as_ref().map(|place| place.town_tile());
+            let town = computer.objects.placement.as_ref().map(|place| place.town_or_far());
             // Micro-only standalone players need no strategy lists.
             let lists = if installed { computer.fields.lists.as_deref() } else { Some(computer.fields.lists()) };
             let danger = lists.map_or(0, |lists| lists.zones.len());
@@ -121,7 +121,7 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
     p.rts.player_id = 2;
     p.saved.resource_caps[6] = 5;
     let mut place = crate::cp::placement::EeCpPlacementObj::new(w.name_player(&mut p));
-    place.town = [2, 3];
+    place.town = Some([2, 3]);
     p.computer_mut().unwrap().fields.population_cap = 12;
     w.set_player(id, p);
     assert_eq!(installed_checksum(&w), (5 * 31 + 12) * 31 * 3);

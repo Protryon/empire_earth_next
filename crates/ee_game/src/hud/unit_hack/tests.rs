@@ -5,7 +5,7 @@ struct Class {
     enabled: bool,
     placeable: bool,
     category: EEUnitCategory,
-    unit_type: i32,
+    unit_type: ClassId,
     name: &'static [u8],
 }
 
@@ -15,7 +15,7 @@ const fn class(name: &'static [u8]) -> Class {
         enabled: true,
         placeable: true,
         category: EEUnitCategory::kUnitCategoryResource,
-        unit_type: 5,
+        unit_type: ClassId::new(5),
         name,
     }
 }
@@ -45,7 +45,7 @@ impl Fake {
             class.fields.is_enabled = row.enabled;
             class.fields.is_player_placeable = row.placeable;
             class.fields.category = row.category;
-            class.fields.unit_type = row.unit_type as u32;
+            class.fields.unit_type = row.unit_type;
             class.set_name_bytes(row.name);
             classes.insert(ee_sim::ids::ClassId::new(index as u16), class);
         }
@@ -118,8 +118,8 @@ fn world() -> Fake {
             Class { category: EEUnitCategory::kUnitCategoryProjectile, ..class(b"Arrow") },
             Class { category: EEUnitCategory::kUnitCategoryTorpedo, ..class(b"Torpedo") },
             Class { placeable: false, ..class(b"Fixed") },
-            Class { unit_type: 0x104, ..class(b"Waypoint") },
-            Class { unit_type: 0x168, ..class(b"Foundation") },
+            Class { unit_type: ClassId::new(0x104), ..class(b"Waypoint") },
+            Class { unit_type: ClassId::new(0x168), ..class(b"Foundation") },
             class(b"Archer"),
             class(b"archer"),
             long,

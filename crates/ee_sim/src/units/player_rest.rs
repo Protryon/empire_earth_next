@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::FamilyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -299,7 +299,7 @@ pub(super) fn town_needing_refresh(
             return false;
         }
         route.points().iter().any(|&unit| {
-            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| u.rts.tile_or_far().into());
             hull.iter().any(|p| (p.x, p.y) == tile)
         })
     });
@@ -825,7 +825,7 @@ pub fn leaked_units(w: &crate::World) -> Vec<LeakedUnit> {
             let unit = &entry.unit;
             let class = unit.unit.unit_class.and_then(|id| w.class(id));
             LeakedUnit {
-                tile: [unit.rts.tile_x, unit.rts.tile_y],
+                tile: unit.rts.tile_or_far(),
                 id: unit.rts.unit_id,
                 command: crate::units::script::command_kind(w, unit.complex.command),
                 growth: unit.complex.growth,
@@ -868,10 +868,9 @@ pub fn set_player_color(
 /// `EEAddDeadUnitStatistic`: the statistics series a dead unit counts in (14 a citizen, 15 a hero, 13 another moving
 /// unit that is not a shot; 0 none: a resource, an ambient object, an animal, a path point) from its class's category,
 /// family and type and its upgrade's maximum velocity.
-pub fn dead_unit_statistic(category: EEUnitCategory, family: FamilyId, unit_type: u64, max_velocity: f32) -> i32 {
+pub fn dead_unit_statistic(category: EEUnitCategory, family: FamilyId, unit_type: ClassId, max_velocity: f32) -> i32 {
     use EEUnitCategory as C;
-    const TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-    if family == known::family::ANIMAL || unit_type == TYPE_PATH_POINT {
+    if family == known::family::ANIMAL || unit_type == known::unit::PATHPOINT {
         return 0;
     }
     match category {
@@ -941,7 +940,8 @@ mod clearance {
             {
                 return None;
             }
-            Some(Footprint { x: unit.rts.tile_x, y: unit.rts.tile_y, size: class.fields.tile_size })
+            let [x, y] = unit.rts.tile_or_far();
+            Some(Footprint { x, y, size: class.fields.tile_size })
         }
         fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
             let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
@@ -1027,8 +1027,7 @@ mod clearance {
         world.unit_classes_mut().insert(ClassId::new(2), mobile_class);
         let mut building = Box::new(Unit::new(true));
         building.unit.unit_class = Some(ClassId::new(1));
-        building.rts.tile_x = 3;
-        building.rts.tile_y = 3;
+        building.rts.tile_xy = Some([3, 3]);
         let (_, building) = world.units_mut().insert(building, true);
         let mut mobile = Box::new(Unit::new(true));
         mobile.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;

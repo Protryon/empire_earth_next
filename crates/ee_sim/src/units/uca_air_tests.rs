@@ -121,7 +121,7 @@ impl UcaRust for Flight {
         }
         FlightOrder {
             origin: [0.; 3],
-            target_tile: self.tile,
+            target_tile: EeUnitsRtsUnitFields::tile_from_numbers(self.tile[0], self.tile[1]),
             aircraft_tile: [2, 3],
             targets_enemies: true,
             cruise: self.cruise,
@@ -560,7 +560,7 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
             _sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
             assert!(self.world.units().get_by_handle(carrier).is_some());
-            assert_eq!(class, Some(self.world.unit_classes().handle_at(CARRIER_DEFAULT_CLASS).unwrap()));
+            assert_eq!(class, Some(self.world.unit_classes().handle_at(CARRIER_DEFAULT_CLASS.index()).unwrap()));
             assert_eq!(player, 3);
             assert_eq!((at.m[0][3], at.m[1][3]), (-10000., -10000.));
             u(90 + self.loaded.len())
@@ -576,9 +576,7 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
         let mut owner = Box::new(crate::world::Player::new());
         owner.rts.player_id = if player == -1 { 3 } else { 2 };
         world.set_player(pid, owner);
-        world
-            .unit_classes_mut()
-            .insert(crate::ids::ClassId::new(CARRIER_DEFAULT_CLASS as u16), crate::world::UnitClass::new());
+        world.unit_classes_mut().insert(CARRIER_DEFAULT_CLASS, crate::world::UnitClass::new());
         let key = crate::ids::ClassId::new(10);
         let mut model = crate::world::UnitClass::new();
         model.fields.transport_capacity = 5;
@@ -601,7 +599,7 @@ fn a_plane_leaving_flies_off_the_map() {
     let sim_world = &mut crate::World::new();
     let mut h = Flight::default();
     let on_map = DeparturePlan::project([3., 4.], |xy| xy == [600, 800]);
-    assert_eq!(on_map.tile, [NO_TILE, NO_TILE]);
+    assert_eq!(on_map.tile, [EeUnitsRtsUnitFields::OFF_MAP; 2]);
     let plan = DeparturePlan::project([3., 4.], |xy| {
         h.events.push(Map(xy));
         false
@@ -766,8 +764,7 @@ fn the_home_runway_and_target_follow_live_unit_links() {
     plane.unit.unit_class = Some(class_id);
     plane.unit.complex_unit = Some(base_id);
     plane.complex.home_base = Some(base_id);
-    plane.rts.tile_x = 20;
-    plane.rts.tile_y = 22;
+    plane.rts.tile_xy = Some([20, 22]);
     let (_, unit) = world.units_mut().insert(plane, true);
     let read = |world: &crate::World| {
         let (u, c) = crate::units::rec::unit_and_class_in(world, unit).unwrap();
@@ -798,8 +795,7 @@ fn launch_and_route_refresh_aircraft_and_target_after_a_callback() {
     dispatch.links.projectile_class = Some(ammo);
     let class = world.unit_classes_mut().insert(ClassId::new(2), dispatch);
     let mut enemy = Box::new(Unit::new(true));
-    enemy.rts.tile_x = -8;
-    enemy.rts.tile_y = 5;
+    enemy.rts.tile_xy = Some([-8, 5]);
     let (id, target) = world.units_mut().insert(enemy, true);
     let goal = world.goals_mut().alloc(K::kGoalAttackUnit, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
@@ -818,11 +814,11 @@ fn launch_and_route_refresh_aircraft_and_target_after_a_callback() {
         (2.5, 0., 0., 4., [0., 0., 0.5])
     );
     let order = FlightOrder::read(&world, (Some(class), Some(unit)), None);
-    assert_eq!((order.origin[0], order.target_tile, order.cruise), (4., [-8, 5], 6.));
+    assert_eq!((order.origin[0], order.target_tile, order.cruise), (4., Some([-8, 5]), 6.));
     world.units_mut().get_mut(key).unwrap().complex.goal_state = None;
-    world.units_mut().get_mut(id).unwrap().rts.tile_x = 15;
+    world.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[0] = 15;
     assert!(!BombLaunch::read(&world, Some(class), Some(unit)).attack);
-    assert_eq!(FlightOrder::read(&world, (Some(class), Some(unit)), Some(Some(goal))).target_tile, [15, 5]);
+    assert_eq!(FlightOrder::read(&world, (Some(class), Some(unit)), Some(Some(goal))).target_tile, Some([15, 5]));
 }
 
 #[test]
@@ -831,7 +827,7 @@ fn off_map_target_search_starts_at_plane_then_uses_fresh_target() {
     let mut h = Flight {
         kind: Some(K::kGoalAttackUnit),
         target: u(30),
-        tile: [NO_TILE, NO_TILE],
+        tile: [EeUnitsRtsUnitFields::OFF_MAP; 2],
         after_search: Some([6, 9]),
         cruise: 4.,
         ..Default::default()
@@ -876,12 +872,11 @@ fn patrol_order_reads_the_live_point_with_the_goal() {
     let mut world = crate::World::new();
     let goal = world.goals_mut().alloc(K::kGoalPatrol, false, 0);
     let mut marker = Box::new(crate::world::Unit::new(false));
-    marker.rts.tile_x = -8;
-    marker.rts.tile_y = 6;
+    marker.rts.tile_xy = Some([-8, 6]);
     let (id, point) = world.units_mut().insert(marker, false);
     crate::units::patrol::install_in(&mut world, goal, None, Some(point));
     let first = FlightOrder::read(&world, (None, None), Some(Some(goal)));
-    assert_eq!(first.target_tile, [-8, 6]);
-    world.units_mut().get_mut(id).unwrap().rts.tile_x = 3;
-    assert_eq!(FlightOrder::read(&world, (None, None), Some(Some(goal))).target_tile, [3, 6]);
+    assert_eq!(first.target_tile, Some([-8, 6]));
+    world.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[0] = 3;
+    assert_eq!(FlightOrder::read(&world, (None, None), Some(Some(goal))).target_tile, Some([3, 6]));
 }

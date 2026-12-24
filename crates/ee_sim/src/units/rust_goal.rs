@@ -6,8 +6,9 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
-use crate::ids::FamilyId;
+use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -215,15 +216,8 @@ impl GoalPhase {
                             #[cfg(not(test))]
                             let handle = {
                                 use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                                const TYPE_RES_EAGLE: u16 = ee_data::known::unit::RES_EAGLE as u16;
-                                create_from_slot(
-                                    owner,
-                                    crate::ids::ClassId::new(TYPE_RES_EAGLE),
-                                    tree.tile,
-                                    0,
-                                    sim_world,
-                                )
-                                .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
+                                create_from_slot(owner, known::unit::RES_EAGLE, tree.tile, 0, sim_world)
+                                    .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
                             };
                             #[cfg(test)]
                             let handle = None;
@@ -588,7 +582,7 @@ pub struct EeUnitsBuildUnit {
     pub first: Option<UnitHandle>,
     pub next: Option<UnitHandle>,
     /// the class's type, tile size, category; `gUnitClassTable[type]`'s technology (`kTechNone` without one)
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub tile_size: i32,
     pub category: EEUnitCategory,
@@ -683,20 +677,15 @@ fn inner_sphere(world: &crate::World, u: &crate::world::UnitView) -> f32 {
     u.class_in(world).map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere)
 }
 
-const UNIT_TYPE_MECH_ZEUS_PROTOTYPE: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
-const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-const UNIT_TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
-const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-
 /// `EEUnitClass::IsDropSite()`
 pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
     let t = c.unit_type();
     let resource = c.unit_class().fields.resource_type;
-    t == UNIT_TYPE_MECH_ZEUS_PROTOTYPE
+    t == known::unit::X_MECH_ZEUS_PROTOTYPE
         || c.land_building()
-            && t != UNIT_TYPE_FARM
-            && t != UNIT_TYPE_DOCK
-            && t != UNIT_TYPE_NAVY_YARD
+            && t != known::unit::B_FARM
+            && t != known::unit::B_DOCK
+            && t != known::unit::B_NAVY_YARD
             && (ResourceType::ANY..=ResourceType::IRON).contains(&resource)
 }
 
@@ -731,7 +720,7 @@ pub(super) fn building_technology_in(
     class: &crate::world::UnitClass,
 ) -> Option<TechnologyId> {
     let player = world.player_by_handle(player);
-    world.unit_classes().at(class.fields.unit_type as usize).and_then(|t| world.technology_of(player, t))
+    world.unit_classes().at(class.fields.unit_type.index()).and_then(|t| world.technology_of(player, t))
 }
 pub(super) fn building_node_in(
     world: &crate::World,
@@ -753,13 +742,13 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
     f.player = player.map(|p| p.key());
     f.table_technology = Some(TechnologyId::of_epoch(0));
     if let Some(c) = class {
-        f.unit_type = c.unit_type() as i32;
+        f.unit_type = c.unit_type();
         f.set_roles = c.unit_class().fields.set_roles;
         f.tile_size = c.tile_size() as i32;
         f.category = c.category();
         f.table_technology = building_technology_in(world, f.player, c.unit_class());
     }
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     f.tile_x = x as i32;
     f.tile_y = y as i32;
     if basic {
@@ -881,7 +870,7 @@ impl GoalHost for OpHost<'_> {
         read_unit_for(self.owner, unit, |_, u| u.id(), sim_world)
     }
     fn unit_tile(&mut self, unit: UnitHandle, sim_world: &crate::World) -> (i64, i64) {
-        read_unit_for(self.owner, unit, |_, u| u.tile_xy(), sim_world)
+        read_unit_for(self.owner, unit, |_, u| u.tile_or_far(), sim_world)
     }
     fn unit_valid(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool {
         read_unit_for(self.owner, unit, |_, u| u.valid(), sim_world)
@@ -955,7 +944,7 @@ impl PatrolHost for OpHost<'_> {
 }
 
 struct PendingCast {
-    class: u32,
+    class: CalamityId,
     caster: u32,
     payer: Option<UnitHandle>,
     target: CastAim,
@@ -1000,9 +989,9 @@ impl CastAim {
 pub(super) fn replacement_for(
     world: &crate::World,
     unit: UnitHandle,
-    index: i32,
+    class: ClassId,
 ) -> Option<super::uu_body::Replacement> {
-    let class = world.unit_classes().handle_at(index as usize)?;
+    let class = world.class(class)?.as_handle();
     let player = world
         .units()
         .get_by_handle(unit)
@@ -1076,13 +1065,13 @@ impl CastClass {
     pub(super) fn read_in(world: &crate::World, unit: UnitHandle, technology: TechnologyId) -> Option<Self> {
         let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
-        class.handle.is_some().then_some(Self {
-            index: i64::from(caster.index),
-            calamity: i64::from(caster.index),
+        class.handle?;
+        Some(Self {
+            id: caster.calamity?,
             target: class.kind.map(crate::tech::calamity_class::target_kind),
             cost: class.cost,
             range: class.range,
-            volcano_unit: (class.kind == Some(Calamity::kCalamityVolcano)).then_some(class.unit_class),
+            volcano_unit: class.unit_class.filter(|_| class.kind == Some(Calamity::kCalamityVolcano)),
         })
     }
 }
@@ -1098,7 +1087,7 @@ impl super::step::UnitStep<'_> {
         let source = order.source.object();
         let admission = class.target.map(|target| {
             let cast = PendingCast {
-                class: class.calamity as u32,
+                class: class.id,
                 caster: self.world.units().get_by_handle(source).map_or(0, |u| u.rts.unit_id),
                 payer: self.handle,
                 target: CastAim::from_goal(target, order.target.object(), (order.x, order.y)),
@@ -1150,10 +1139,10 @@ impl CalamityHost for OpHost<'_> {
         use goal_obj::GoalMutation;
         BeginCastStep { unit, goal }.commit_for(self.owner, sim_world)
     }
-    fn place_volcano(&mut self, unit_class: i32, unit: UnitHandle, x: i32, y: i32, sim_world: &mut crate::World) {
+    fn place_volcano(&mut self, unit_class: ClassId, unit: UnitHandle, x: i32, y: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
-            let site = super::uu_world::ClearanceSite::Volcano { caster: Some(unit), kind: unit_class, at: [x, y] };
+            let site = super::uu_world::ClearanceSite::Volcano { caster: Some(unit), class: unit_class, at: [x, y] };
             super::uu_ffi::step_aside_in(self.owner, site, sim_world);
         }
         #[cfg(test)]
@@ -1327,7 +1316,7 @@ impl ExploreHost for OpHost<'_> {
                             && p.units_in(world).any(|member| {
                                 member
                                     .class_in(world)
-                                    .is_some_and(|c| c.unit_type() as i32 == known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA)
+                                    .is_some_and(|c| c.unit_type() == known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA)
                             })
                     })
                 });
@@ -1421,7 +1410,7 @@ impl goal_obj::GoalMutation for StartNavalSearch {
         let Self { unit, goal } = self;
         let Some(resource) = super::gather::resource_of_in(world, goal) else { return Break(NavalAction::Idle) };
         let target = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-        let kind = target.class_in(world).map_or(0, |class| class.unit_type() as i32);
+        let kind = target.class_in(world).map(|class| class.unit_type()).unwrap_or_default();
         let worker = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
         let computer = worker.player_in(world).is_some_and(|p| p.has_computer_player());
         if let Some(action) = NavalAction::immediate(resource, kind, computer, || {
@@ -1457,7 +1446,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
                     category: class.as_ref().map(|c| c.category()),
                     hit_points: r.as_ref().map_or(0, |v| v.hit_points() as i32),
                     resource_type: r.as_ref().map_or(ResourceType::NONE, |v| v.resource_type()),
-                    unit_type: class.map_or(0, |c| c.unit_type() as i32),
+                    unit_type: class.map(|c| c.unit_type()).unwrap_or_default(),
                 }
             },
             sim_world,
@@ -1587,7 +1576,7 @@ pub(super) fn saved_complex(world: &crate::World, id: u32) -> Option<UnitHandle>
 
 pub(super) fn carrier_in(world: &crate::World, unit: UnitHandle, u: &crate::world::UnitView<'_>) -> Carrier {
     let class = u.class_in(world);
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     Carrier {
         unit,
         class: class.as_ref().map(|c| c.handle()),
@@ -1744,7 +1733,7 @@ pub(super) fn load_class_in(world: &crate::World, u: &crate::world::UnitView) ->
         transport_capacity: f.transport_capacity as i32,
         weight: f.weight as i32,
         garrison_technology: f.garrison_technology,
-        unit_type: c.unit_type() as i64,
+        unit_type: c.unit_type(),
         can_garrison: f.can_garrison,
         tile_size: c.tile_size() as i32,
         load_range: f.load_range,
@@ -1879,7 +1868,7 @@ impl LoadHost for OpHost<'_> {
         &mut self,
         container: Option<UnitHandle>,
         sim_world: &crate::World,
-    ) -> (LoadClass, Option<(i32, bool)>) {
+    ) -> (LoadClass, Option<(Option<ClassId>, bool)>) {
         let Some(container) = container else { return Default::default() };
         read_unit_for(
             self.owner,
@@ -2066,7 +2055,7 @@ impl BuildHost for OpHost<'_> {
         self.owner.update(|world| change.update(world, Some(unit)));
     }
     #[cfg(test)]
-    fn complete_building(&mut self, _worker: UnitHandle, _outer: UnitHandle, _target_type: i32) {}
+    fn complete_building(&mut self, _worker: UnitHandle, _outer: UnitHandle, _target_type: ClassId) {}
     fn play_effect(&mut self, unit: UnitHandle, effect: Option<TechnologyId>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
@@ -2318,11 +2307,11 @@ pub(super) fn resource_in_reach(
     let farm = crate::world::UnitView::from_world_handle(world, resource)
         .expect("a unit handle")
         .class_in(world)
-        .is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
+        .is_some_and(|c| c.unit_type() == known::unit::B_FARM);
     if !farm {
         return super::uu_direct::within_reach_in(world, Some(worker.key()), Some(resource), None);
     }
-    let (x, y) = worker.tile_xy();
+    let (x, y) = worker.tile_or_far();
     super::rec::MapSource::Order
         .select(world)
         .and_then(|map| map.tile(x, y))
@@ -2343,7 +2332,7 @@ impl GatherHost for OpHost<'_> {
         let (mut tiles, (cx, cy)) = read_unit_for(
             self.owner,
             near,
-            |world, n| (super::uu_direct::footprint_in(world, Some(farm)), n.tile_xy()),
+            |world, n| (super::uu_direct::footprint_in(world, Some(farm)), n.tile_or_far()),
             sim_world,
         );
         let d = |t: &[i32; 2]| {
@@ -3161,14 +3150,13 @@ mod work_site_tests {
         farm.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let class = ClassId::new(42);
         let mut row = UnitClass::new();
-        row.fields.unit_type = 42;
+        row.fields.unit_type = ClassId::new(42);
         world.unit_classes_mut().insert(class, row);
         farm.unit.unit_class = Some(class);
         let (_, farm) = world.units_mut().insert(farm, false);
         let mut worker = Box::new(Unit::new(true));
         worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-        worker.rts.tile_x = 3;
-        worker.rts.tile_y = 4;
+        worker.rts.tile_xy = Some([3, 4]);
         let (_, worker) = world.units_mut().insert(worker, false);
         let mut map = Box::new(Map::new(1.));
         map.rts.size = 8;
@@ -3191,7 +3179,8 @@ mod work_site_tests {
         assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 4), true)));
         assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 3), false)));
         assert!(host.owner.update(|sim_world| host.at_resource(worker, farm, sim_world)));
-        host.owner.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().rts.tile_y = 3);
+        host.owner
+            .update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().rts.tile_xy.get_or_insert_default()[1] = 3);
         assert!(!host.owner.update(|sim_world| host.at_resource(worker, farm, sim_world)));
     }
 
@@ -3245,20 +3234,21 @@ mod work_site_tests {
         let (_, target) = world.units_mut().insert(victim, false);
         let cast = |kind, target| {
             PendingCast {
-                class: 17,
+                class: CalamityId::new(17),
                 caster: 0x104,
                 payer: Some(unit),
                 target: CastAim::from_goal(kind, target, (30, -31)),
             }
             .resolve(&world)
         };
-        let expected = CastOrder { class: 17, caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
+        let expected =
+            CastOrder { class: CalamityId::new(17), caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
         assert_eq!(cast(TargetKind::Unit, Some(target)), expected);
         assert_eq!(cast(TargetKind::Location, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
         assert_eq!(cast(TargetKind::Global, None), CastOrder { target: CastTarget::Global, ..expected });
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
-        assert!(replacement_for(&world, unit, -1).is_none());
-        let request = replacement_for(&world, unit, 5).unwrap();
+        assert!(replacement_for(&world, unit, ClassId::new(77)).is_none());
+        let request = replacement_for(&world, unit, ClassId::new(5)).unwrap();
         assert_eq!((request.unit, request.class, request.player), (Some(unit), Some(class), 3));
     }
 
@@ -3359,7 +3349,7 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(42);
         let mut row = crate::world::UnitClass::new();
-        row.fields.unit_type = 0x13b;
+        row.fields.unit_type = ClassId::new(0x13b);
         world.unit_classes_mut().insert(class, row);
         let mut target = Box::new(crate::world::Unit::new(false));
         target.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
@@ -3453,8 +3443,7 @@ mod work_site_tests {
         let (first, passenger) = world.units_mut().insert(passenger, true);
         let mut ship = Box::new(Unit::new(true));
         ship.rts.object_kind = super::super::kinds::ObjectKind::ComplexUnit;
-        ship.rts.tile_x = -7;
-        ship.rts.tile_y = 31;
+        ship.rts.tile_xy = Some([-7, 31]);
         ship.unit.unit_class = Some(ship_id);
         ship.unit.hit_points = 1;
         ship.complex.cargo.push(Some(first));
@@ -3552,11 +3541,11 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(4);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 77;
+        class.fields.unit_type = ClassId::new(77);
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-        (unit.rts.is_valid, unit.rts.tile_x, unit.rts.tile_y) = (true, 5, 9);
+        (unit.rts.is_valid, unit.rts.tile_xy) = (true, Some([5, 9]));
         (unit.unit.hit_points, unit.unit.resource_type, unit.unit.resource_amount) = (31, ResourceType::FOOD, 14);
         unit.unit.unit_class = Some(id);
         unit.complex.is_disabled = true;
@@ -3564,7 +3553,7 @@ mod work_site_tests {
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
         let read = GatherUnit::read(&world, &view);
         assert_eq!(read, build_unit_in(&world, &view, false).into());
-        assert_eq!((read.unit_type, read.resource_amount, read.disabled), (77, 14, true));
+        assert_eq!((read.unit_type, read.resource_amount, read.disabled), (ClassId::new(77), 14, true));
     }
 }
 

@@ -72,8 +72,8 @@ impl DeathTrace {
     }
 }
 
-fn distance_from_town(town: Option<(i32, i32)>, x: i32, y: i32) -> i32 {
-    town.filter(|_| x != NO_TILE).map_or(-1, |(tx, ty)| tiles(x, y, tx, ty))
+fn distance_from_town(town: Option<(i32, i32)>, u: &UnitView<'_>) -> i32 {
+    town.zip(u.rts_fields().tile_xy).map_or(-1, |((tx, ty), [x, y])| tiles(x, y, tx, ty))
 }
 
 fn soldier_lost(
@@ -85,15 +85,14 @@ fn soldier_lost(
     killer: Option<UnitView<'_>>,
 ) -> String {
     let (x, y) = xy(u);
-    let from_town = distance_from_town(town, x, y);
+    let from_town = distance_from_town(town, u);
     let goal = unit_goal_name(world, c);
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
     let (mut kgoal, mut ktarget) = ("-", '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
-        kc = kclass.unit_type() as i32;
-        let (kx, ky) = xy(k);
-        if kx != NO_TILE && x != NO_TILE {
+        kc = kclass.unit_type().raw() as i32;
+        if let (Some([kx, ky]), Some([x, y])) = (k.rts_fields().tile_xy, u.rts_fields().tile_xy) {
             kd = tiles(kx, ky, x, y);
         }
         kind = if kp == 0 {
@@ -132,7 +131,7 @@ fn soldier_lost(
             }
         }
     }
-    let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type() as i32));
+    let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type().raw() as i32));
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(session, kc)).into_owned() } else { "-".to_string() };
     // A crowded tile can contain several identical soldiers dying on the
     // same tick. Match the combat hit by both IDs before crediting a raid.
@@ -161,10 +160,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
     let c = u.complex_unit_in(world)?;
     let category = k.category();
     let killer = c.last_attacker_id().and_then(|id| UnitView::from_world_id(world, id));
-    let town = objects.placement.as_ref().and_then(|place| {
-        let [x, y] = place.town_tile();
-        (x != NO_TILE).then_some((x, y))
-    });
+    let town = objects.placement.as_ref().and_then(|place| place.town.map(Into::<(i32, i32)>::into));
     if category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen {
         let by = match killer {
             None => 2,
@@ -212,15 +208,15 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
         // A departure can also be a capture or a removal. Keep the last
         // attacker separate from evidence of damage in the combat log.
         let (x, y) = xy(&u);
-        let cls = k.unit_type();
-        let name = class_name(session, cls as i32);
+        let cls = k.unit_type().raw();
+        let name = class_name(session, cls.into());
         let last = killer.as_ref().map_or(0, |a| a.id());
         let last_owner = killer.as_ref().and_then(|a| a.player_in(world)).map_or(-1, |p| p.id() as i32);
         let text = format!(
             "unit={} id={} cls={cls} x={x} y={y} d={} built={} hp={} amount={} last={last} last_owner={last_owner}",
             String::from_utf8_lossy(&name),
             u.id(),
-            distance_from_town(town, x, y),
+            distance_from_town(town, &u),
             i32::from(c.is_built()),
             u.hit_points(),
             u.resource_amount()
@@ -257,13 +253,13 @@ fn act_slot(act: EEUnitActionID) -> usize {
 fn food_slot(k: &ClassView<'_>) -> usize {
     let t = k.unit_type();
     let f = k.family();
-    if t == TYPE_FORAGE_BUSH {
+    if t == known::unit::RES_FORAGE_BUSH {
         0
     } else if f == known::family::ANIMAL {
         1
-    } else if f == known::family::FISH || t == TYPE_FISH {
+    } else if f == known::family::FISH || t == known::unit::RES_FISH {
         2
-    } else if t == TYPE_FARM || t == TYPE_ROBOTIC_FARM {
+    } else if t == known::unit::B_FARM || t == known::unit::B_ROBOTIC_FARM {
         3
     } else {
         4
@@ -331,7 +327,7 @@ impl Activity {
                 citizens += 1;
                 let goal = c.active_goal_in(world);
                 if category == EEUnitCategory::kUnitCategoryLandCitizen
-                    && xy(&c).0 != NO_TILE
+                    && c.tile_xy().is_some()
                     && goal.is_none_or(|(gk, _)| gk == Some(EEUnitGoalKind::kGoalGather))
                 {
                     free += 1;
@@ -346,7 +342,7 @@ impl Activity {
                     builders[built as usize] += 1;
                     if !built && build_class < 0 {
                         if let Some(tk) = target.as_ref().and_then(|t| t.class_in(world)) {
-                            build_class = tk.unit_type() as i32;
+                            build_class = tk.unit_type().raw() as i32;
                         }
                     }
                     let action = c.command_type();
@@ -400,11 +396,11 @@ impl Activity {
                     stores.push(c);
                 }
                 if c.is_built() {
-                    if ut == TYPE_SETTLEMENT {
+                    if ut == known::unit::B_SETTLEMENT {
                         drop_sites[0] += 1;
-                    } else if ut == TYPE_TOWN_CENTER || ut == TYPE_CAPITOL {
+                    } else if ut == known::unit::B_TOWN_CENTER || ut == known::unit::B_CAPITOL {
                         drop_sites[1] += 1;
-                    } else if ut == TYPE_GRANARY {
+                    } else if ut == known::unit::B_GRANARY {
                         drop_sites[2] += 1;
                     }
                 }
@@ -456,7 +452,7 @@ impl Activity {
                     [x, y]
                 }
                 None => {
-                    let (x, y) = r.tile_xy();
+                    let (x, y) = r.tile_or_far();
                     [x as i32 as f32, y as i32 as f32]
                 }
             };
@@ -474,13 +470,11 @@ impl Activity {
                 continue;
             }
             let k = r.class_in(world);
-            let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
+            let t = k.as_ref().map(|k| k.unit_type());
             let f = k.as_ref().map(|k| k.family());
             if f != Some(known::family::ANIMAL)
                 && f != Some(known::family::FISH)
-                && t != TYPE_FISH
-                && t != TYPE_FARM
-                && t != TYPE_ROBOTIC_FARM
+                && !matches!(t, Some(known::unit::RES_FISH | known::unit::B_FARM | known::unit::B_ROBOTIC_FARM))
             {
                 let (x, y) = xy(r);
                 let ready = if rtype == ResourceType::WOOD {

@@ -1,6 +1,4 @@
-//! Storage for the game's process-lifetime objects. The legacy names and member offsets
-//! in REFS are checked against the recorded Windows layout in tests. Live code reads
-//! settings fields directly instead of keeping a second set of pointers to them.
+//! The settings, the last game's options, the save's version and the names of the original's files and campaigns.
 #![allow(non_upper_case_globals)]
 
 use ee_sim::app::options::GameOptions;
@@ -11,60 +9,6 @@ use crate::app::settings::{self, EeAppSettingsFields, SettingsTexts};
 
 use super::record::Record;
 
-/// A storage holds this many times its `EE_GAME_SIZE_*` bytes.
-pub const EE_GAME_STORAGE_FACTOR: usize = 2;
-
-// The objects' sizes on Windows (`sizeof`: build/clang/layout.json; UString 8, UWideString 8, std::vector 24);
-// each storage is EE_GAME_STORAGE_FACTOR times its size.
-pub const EE_GAME_SIZE_gU530BC8: usize = 8;
-pub const EE_GAME_SIZE_gSavedGameExtension: usize = 8;
-pub const EE_GAME_SIZE_gScenarioExtension: usize = 8;
-pub const EE_GAME_SIZE_gU530B88: usize = 8;
-pub const EE_GAME_SIZE_gCampaignExtension: usize = 8;
-pub const EE_GAME_SIZE_gGamePreferences: usize = 2096;
-pub const EE_GAME_SIZE_gTechTree: usize = 88;
-pub const EE_GAME_SIZE_gPathManager: usize = 16;
-pub const EE_GAME_SIZE_gGameState: usize = 1680;
-pub const EE_GAME_SIZE_gCampaignAOCRoman: usize = 8;
-pub const EE_GAME_SIZE_gCampaignAOCPacific: usize = 8;
-pub const EE_GAME_SIZE_gCampaignAOCAsian: usize = 8;
-pub const EE_GAME_SIZE_gCampaignEEDemo: usize = 8;
-pub const EE_GAME_SIZE_gCampaignEELearning: usize = 8;
-pub const EE_GAME_SIZE_gU52A280: usize = 8;
-
-// Only the layout tests need the old Windows size and symbol inventory.
-#[cfg(test)]
-macro_rules! ee_objects {
-    ($($(#[$attr:meta])* $name:ident: $size:expr;)*) => {
-        /// The objects' names and Windows sizes, for the tests.
-        #[cfg(test)]
-        pub(crate) const OBJECTS: &[(&str, usize)] = &[$((stringify!($name), $size),)*];
-    };
-}
-
-#[cfg(test)]
-ee_objects! {
-    gU530BC8: EE_GAME_SIZE_gU530BC8;
-    gSavedGameExtension: EE_GAME_SIZE_gSavedGameExtension;
-    gScenarioExtension: EE_GAME_SIZE_gScenarioExtension;
-    gU530B88: EE_GAME_SIZE_gU530B88;
-    gCampaignExtension: EE_GAME_SIZE_gCampaignExtension;
-    gGamePreferences: EE_GAME_SIZE_gGamePreferences;
-    gTechTree: EE_GAME_SIZE_gTechTree;
-    #[cfg(test)]
-    gPathManager: EE_GAME_SIZE_gPathManager;
-    gGameState: EE_GAME_SIZE_gGameState;
-    gCampaignAOCRoman: EE_GAME_SIZE_gCampaignAOCRoman;
-    gCampaignAOCPacific: EE_GAME_SIZE_gCampaignAOCPacific;
-    gCampaignAOCAsian: EE_GAME_SIZE_gCampaignAOCAsian;
-    gCampaignEEDemo: EE_GAME_SIZE_gCampaignEEDemo;
-    gCampaignEELearning: EE_GAME_SIZE_gCampaignEELearning;
-    gU52A280: EE_GAME_SIZE_gU52A280;
-    // "2002.8.17.v1.00" (was Empire Earth.cpp's UWideString gGameVersion)
-    gGameVersion: EE_GAME_SIZE_gU530BC8;
-}
-
-/// The default settings have a stable identity distinct from the live preferences.
 pub const gSavedGameExtension: &[u8] = b".ees";
 pub const gScenarioExtension: &[u8] = b".scn";
 pub const gCampaignExtension: &[u8] = b".ssa";
@@ -122,32 +66,6 @@ pub const gU52A280: &[u8] = b"een1ve1s_";
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
-
-// ---- the members' paths: C-layout mirrors of the C++ classes, for the offsets only (never instantiated)
-
-/// `EEPathManager`'s first members: the Rust manager, the region size (no vtable since game core round 25).
-#[cfg(test)]
-#[repr(C)]
-struct PathManagerM {
-    rust: Option<Box<()>>,
-    lc8: i32,
-}
-
-#[cfg(test)]
-macro_rules! ee_refs {
-    ($($name:ident = $object:ident + $offset:expr, $path:literal;)*) => {
-        /// The references: name, object, offset, and the member's path in build/clang/layout.json.
-        #[cfg(test)]
-        pub(crate) const REFS: &[(&str, &str, usize, &str)] =
-            &[$((stringify!($name), stringify!($object), $offset, $path),)*];
-    };
-}
-
-// data the original placed inside gPathManager (it addressed it as a global)
-#[cfg(test)]
-ee_refs! {
-    gEEAIRegionSize = gPathManager + core::mem::offset_of!(PathManagerM, lc8), "mLC8";
-}
 
 #[derive(Default)]
 struct Settings {
@@ -259,18 +177,6 @@ pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut 
 }
 
 #[cfg(test)]
-fn class_of(object: &str) -> &'static str {
-    match object {
-        "gGamePreferences" => "EEGamePreferences",
-        "gPathManager" => "EEPathManager",
-        "gGameState" => "EEGameState",
-        "gWorld" => "EEWorld",
-        "gTechTree" => "EETechTree",
-        _ => "",
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -349,94 +255,5 @@ mod tests {
         assert!(panics(|| with_last_options(|_| drop(last_options()))));
         let level = with_last_options(|o| o.fields.difficulty);
         assert_eq!(last_options().fields.difficulty, level);
-    }
-
-    #[test]
-    fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 16);
-        for retired in ["gAmbientSoundManager", "gGraphicsThreadName", "gDataPreLoadingThreadName"] {
-            assert!(!OBJECTS.iter().any(|o| o.0 == retired));
-        }
-        assert!(!OBJECTS.iter().any(|o| o.0 == "gWorld"));
-        assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 1);
-        assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
-        let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), OBJECTS.len() + REFS.len());
-    }
-
-    #[test]
-    fn references_point_into_their_objects() {
-        assert!(core::mem::size_of::<PathManagerM>() <= EE_GAME_SIZE_gPathManager * EE_GAME_STORAGE_FACTOR);
-        for (name, object, offset, _) in REFS {
-            let (_, size) = OBJECTS.iter().find(|(key, _)| key == object).unwrap();
-            assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
-        }
-
-        assert_eq!(kSaveGameMinorVersion, 303);
-    }
-
-    type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;
-
-    /// layout.json (`{"class": {"fields": {"path": offset, ...}, "size": n}, ...}`, one key per line) -> class ->
-    /// (size, fields).
-    fn parse_layout(text: &str) -> Layout {
-        let mut layout = Layout::new();
-        let mut class: Option<String> = None;
-        let mut fields = std::collections::HashMap::new();
-        let key = |line: &str| {
-            line.strip_prefix('"').and_then(|l| l.rsplit_once("\": ")).map(|(k, v)| (k.to_string(), v.to_string()))
-        };
-        for line in text.lines() {
-            let Some((k, v)) = key(line.trim()) else { continue };
-            if v == "{" && k != "fields" {
-                class = Some(k);
-                fields = std::collections::HashMap::new();
-            } else if k == "size" {
-                if let Some(c) = class.take() {
-                    layout.insert(c, (v.trim_end_matches(',').parse().unwrap_or(0), std::mem::take(&mut fields)));
-                }
-            } else if let Ok(n) = v.trim_end_matches(',').parse() {
-                fields.insert(k, n);
-            }
-        }
-        layout
-    }
-
-    /// The Windows build's record layouts (tools/harness/layout_gen.py: build/clang/layout.json), when a build left
-    /// them: every reference's offset, and every object's size within its storage.
-    #[test]
-    fn offsets_match_the_build_layout() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/clang/layout.json");
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            eprintln!("{}: no build layout, not checked", path.display());
-            return;
-        };
-        let layout = parse_layout(&text);
-        let field = |class: &str, path: &str| -> Option<u64> {
-            let fields = &layout.get(class)?.1;
-            // (an empty member prefixed its successors' names with "(empty)." until layout_gen.py's depth fix, LLE/UI
-            // round 2)
-            fields.get(path).or_else(|| fields.get(&format!("(empty).{path}"))).copied()
-        };
-        let size = |class: &str| layout.get(class).map(|r| r.0).unwrap_or_else(|| panic!("{class}: no record"));
-        if !cfg!(windows) {
-            return; // the layouts are the Windows build's
-        }
-        for (name, object, offset, path) in REFS {
-            let class = class_of(object);
-            if !layout.contains_key(class) {
-                continue; // class is now 100% Rust-owned (header deleted)
-            }
-            assert_eq!(field(class, path), Some(*offset as u64), "{name}: {class}.{path}");
-        }
-        for (name, bytes) in OBJECTS {
-            let class = class_of(name);
-            // (EE_CONSTRUCT_GLOBAL's static_assert checks every size; the dump sees most of the classes)
-            let Some(&(real, _)) = layout.get(class) else { continue };
-            assert!(real as usize <= bytes * EE_GAME_STORAGE_FACTOR, "{name}: {class} is {real} bytes");
-        }
     }
 }

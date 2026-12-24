@@ -64,8 +64,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         unit.rts.unit_id = id.raw();
         unit.rts.is_valid = true;
         unit.rts.object_kind = ObjectKind::ComplexUnit;
-        unit.rts.tile_x = i32::from(x);
-        unit.rts.tile_y = i32::from(y);
+        unit.rts.tile_xy = Some([i32::from(x), i32::from(y)]);
         unit.rts.tile = Some(TilePos::new(x, y));
         unit.unit.unit_class = Some(class);
         unit.unit.stats = stats;
@@ -635,7 +634,7 @@ fn admitted_batches_restore_worker_selection_formation_and_opponent_trade() {
 
 #[cfg(test)]
 use ee_sim::{
-    message_ids::EEMessageID,
+    message_ids::GameMessageKind,
     netmsg::{
         batch::TickHeader,
         bodies::{replay::Message, Record},
@@ -704,12 +703,12 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
         store.update(|world| ee_sim::units::ffi::unit_order(store, player, group, order, world));
     }
     assert_eq!(save(&replay.driver, &replay.state)?, before);
-    let kind = EEMessageID::kMessageAttackGround as u8;
+    let kind = GameMessageKind::AttackGround;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
     record.set_f32(1, 9.5);
     record.set_f32(2, 6.5);
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     compare_orders(&mut reference, &mut replay, 41, &mut orders)?;
     let snapshot = save(&replay.driver, &replay.state)?;
     replay = MatchRun::load(&snapshot)?;
@@ -738,10 +737,10 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     compare_orders(&mut reference, &mut replay, 42, &mut [])?;
     // Replace the location order with a targeted attack. The direct target
     // must be excluded from splash damage on the second hit.
-    let kind = EEMessageID::kMessageAttackUnit as u8;
+    let kind = GameMessageKind::AttackUnit;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     Record::new(kind, &mut fields).set_u32(1, guard.raw());
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     compare_orders(&mut reference, &mut replay, 43, &mut orders)?;
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
@@ -757,10 +756,10 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
     let (mut reference, guard) = battle()?;
     let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
     assert_eq!(reference.lockstep(40), replay.lockstep(40), "town immediately after reload");
-    let kind = EEMessageID::kMessageAttackUnit as u8;
+    let kind = GameMessageKind::AttackUnit;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     Record::new(kind, &mut fields).set_u32(1, guard.raw());
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     for tick in 41..=44 {
         let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
         compare_orders(&mut reference, &mut replay, tick, messages)?;
@@ -787,7 +786,7 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
             let enemy = world.player(opponent()).unwrap();
             assert_eq!(enemy.fields.damage_from[1], 4);
             let cp = enemy.computer().unwrap();
-            assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), [9, 6]);
+            assert_eq!(cp.objects.placement.as_ref().unwrap().town, Some([9, 6]));
             assert!(cp.fields.lists().zones.is_empty(), "home defense should not mark a retreat zone");
         });
     }
@@ -812,7 +811,7 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     let delete = Message {
         slot: 1,
         target: u8::MAX,
-        kind: EEMessageID::kMessageKillUnit as u8,
+        kind: GameMessageKind::KillUnit.into(),
         fast: 8,
         fields: [0; EE_NETMSG_RECORD_BYTES],
         list: &[],
@@ -825,8 +824,8 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
             assert_eq!(world.units().get_by_saved(WORKER).unwrap().unit.hit_points, 50);
         });
     }
-    let mut recall = Message { kind: EEMessageID::kMessageSavedGroupSelect as u8, fast: 9, ..delete };
-    recall.fields[record_member(recall.kind, 1).offset as usize] = 3;
+    let mut recall = Message { kind: GameMessageKind::SavedGroupSelect.into(), fast: 9, ..delete };
+    recall.fields[record_member(recall.kind.game().unwrap(), 1).unwrap().offset] = 3;
     compare_orders(&mut reference, &mut replay, 42, &mut [recall])?;
     let bytes = save(&replay.driver, &replay.state)?;
     assert_eq!(bytes, save(&reference.driver, &reference.state)?);
@@ -849,13 +848,13 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
 fn recalled_worker_returns_to_camp_across_a_mid_route_restore() -> io::Result<()> {
     let mut reference = run_server(40)?;
     let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
-    let kind = EEMessageID::kMessagePathTo as u8;
+    let kind = GameMessageKind::PathTo;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(kind, &mut fields);
     record.set_f32(2, 10.5);
     record.set_f32(3, 1.5);
-    fields[record_member(kind, 4).offset as usize] = 1; // forced move
-    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    fields[record_member(kind, 4).unwrap().offset] = 1; // forced move
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind: kind.into(), fast: 7, fields, list: &[] }];
     for tick in 41..=96 {
         let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
         compare_orders(&mut reference, &mut replay, tick, messages)?;

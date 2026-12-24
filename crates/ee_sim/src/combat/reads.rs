@@ -10,6 +10,7 @@
 
 use crate::unit_ids::EEUnitGoalKind;
 use crate::world::UnitView;
+use ee_data::known;
 use std::cell::RefCell;
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq, PartialOrd, Ord)]
@@ -31,21 +32,13 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arccos;
 
 use crate::combat::cg_query::QueryContext;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 use crate::combat::geometry::matrix;
 use crate::combat::query_views::QueryReads;
 use crate::combat::store::{self, StoredComplex};
 
-// the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
-const TYPE_FLAMING_ARROW: u32 = ee_data::known::unit::FLAMING_ARROW as u32;
-#[cfg(test)]
-const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const TYPE_PILUM: u32 = ee_data::known::unit::PILUM as u32;
-const TYPE_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
-const TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
-const TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
 /// The unit set a hit on which (not the target) makes the launcher fire high
 const SET_FIRE_HIGH: i32 = 0x2a;
 const LARGE_UNIT_SCALE: f32 = 1.5;
@@ -128,7 +121,7 @@ struct Body {
     complex: Option<UnitHandle>,
     player: Option<PlayerHandle>,
     category: Option<EEUnitCategory>,
-    unit_type: u32,
+    unit_type: ClassId,
     wall: bool,
     projectile: bool,
     paratrooper_bomber: bool,
@@ -171,7 +164,8 @@ pub(super) fn impact_region(world: &crate::World, unit: Option<UnitHandle>) -> O
     let table = world.map()?.unit_regions_ref()?;
     let u = world.units().get_by_handle(unit)?;
     let size = table.size();
-    table.region(u.rts.tile_x.wrapping_div(size) as u32, u.rts.tile_y.wrapping_div(size) as u32).cloned()
+    let [x, y] = u.rts.tile_or_far().map(|v| v.wrapping_div(size) as u32);
+    table.region(x, y).cloned()
 }
 
 impl ImpactWalk for crate::World {
@@ -182,7 +176,7 @@ impl ImpactWalk for crate::World {
             complex: complex_in(self, object, r.complex),
             player: r.player,
             category: r.category,
-            unit_type: r.unit_type.unwrap_or(u32::MAX),
+            unit_type: r.unit_type.unwrap_or_default(),
             wall: r.wall,
             projectile: r.projectile,
             paratrooper_bomber: r.paratrooper_bomber != 0,
@@ -353,7 +347,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
     }
     let launcher = h.body(owner);
     if result.is_none() {
-        if matches!(source.unit_type, TYPE_FLAMING_ARROW | TYPE_PILUM | TYPE_ICBM) {
+        if matches!(source.unit_type, known::unit::FLAMING_ARROW | known::unit::PILUM | known::unit::CP_ICBM) {
             return None;
         }
         let region = h.region(unit)?;
@@ -383,7 +377,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                     continue;
                 }
                 if (source.category != Some(EEUnitCategory::kUnitCategoryBomb)
-                    && source.unit_type != TYPE_METEOR
+                    && source.unit_type != known::unit::METEOR
                     && matches!(
                         body.category,
                         Some(
@@ -393,7 +387,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                                 | EEUnitCategory::kUnitCategoryFortress
                         )
                     ))
-                    || body.unit_type == TYPE_RES_FISH
+                    || body.unit_type == known::unit::RES_FISH
                 {
                     continue;
                 }
@@ -659,7 +653,7 @@ impl EnemyWalk for crate::World {
         let Some(u) = self.units().get_by_handle(object) else { return SearchTile::default() };
         let r = store::unit_record(self, u);
         SearchTile {
-            xy: (r.tile_x, r.tile_y),
+            xy: r.tile_or_far().into(),
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),

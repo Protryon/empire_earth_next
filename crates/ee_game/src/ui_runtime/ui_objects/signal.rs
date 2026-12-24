@@ -17,7 +17,7 @@ pub(crate) enum UiSignal {
     LoadFromEditor,
     LoadSavedGame(TempSpec),
     LoadPercent(u32),
-    LoadingText(i32),
+    LoadingText(u32),
     /// The editor's quick save is ready to load. The save is held until then.
     QuickLoad,
     Event(UiEvent),
@@ -47,7 +47,7 @@ pub(crate) enum UiSignal {
     /// The player's own hot key chose another selection: its commands are shown.
     SelectionRecalled,
     /// The local player's dock, for its hot key (`None`: no dock on this map).
-    DockShortcut(Option<i32>),
+    DockShortcut(Option<ee_sim::ids::ClassId>),
     /// Close the top form, or every form over this one.
     CloseForm(Option<FormKey>),
     /// `SwitchToForm` or `OpenForm` of a model-backed screen (`iced_ui::nav`): it has no form to name, so the request
@@ -89,8 +89,8 @@ pub(crate) enum UiSignal {
     RefreshGroup,
     SavedGroup(i64),
     IconBar,
-    /// Release the poster that waits until the queue was handled up to here.
-    QueueDone,
+    /// Answer the poster, which waits until the queue was handled up to here.
+    QueueDone(std::sync::mpsc::Sender<()>),
 }
 
 impl UiSignal {

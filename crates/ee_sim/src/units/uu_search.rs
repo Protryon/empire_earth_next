@@ -104,8 +104,8 @@ pub(super) fn search_stats(
         melee: i32::from(class.is_some_and(|c| c.fields.is_melee)),
         shoots_high: i32::from(class.is_some_and(|c| c.fields.shoots_high)),
         over_walls: i32::from(stats.is_some_and(|s| s.fields.can_fire_over_walls)),
-        unit_x: u.rts.tile_x,
-        unit_y: u.rts.tile_y,
+        unit_x: u.rts.tile_or_far()[0],
+        unit_y: u.rts.tile_or_far()[1],
         ..search_defaults(w)
     }
 }
@@ -182,8 +182,7 @@ pub trait SrHost {
         &mut self,
         unit: Option<UnitHandle>,
         t: Option<UnitHandle>,
-        x: f32,
-        y: f32,
+        center: Option<[f32; 2]>,
         sim_world: &mut crate::World,
     ) -> f32;
     fn attack_factor(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, sim_world: &crate::World) -> f32;
@@ -371,8 +370,13 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     fn attacks_unit(&mut self, t: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         self.pursuing(t, sim_world)
     }
-    fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, sim_world: &mut crate::World) -> f32 {
-        self.h.distance_squared(self.unit, unit, x, y, sim_world)
+    fn hit_distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        center: Option<[f32; 2]>,
+        sim_world: &mut crate::World,
+    ) -> f32 {
+        self.h.distance_squared(self.unit, unit, center, sim_world)
     }
     fn attack_factor(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
         self.h.attack_factor(self.unit, unit, sim_world)
@@ -595,7 +599,7 @@ impl TargetScreen {
         area: &EeCombatFindTargetIn,
     ) -> Option<(RegionCandidate, ScreenCheck)> {
         let (u, class) = super::rec::unit_and_class_in(world, candidate).expect("a candidate unit");
-        if !area.contains((u.rts.tile_x, u.rts.tile_y)) {
+        if !area.contains(u.rts.tile_or_far().into()) {
             return None;
         }
         let entry = RegionCandidate { id: u.rts.unit_id, multiple: class.is_some_and(|c| c.fields.tile_size > 1) };
@@ -773,7 +777,7 @@ pub mod game {
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
     impl SearchData for crate::units::uu_cases::View<'_> {
         fn tile(&self, t: Option<UnitHandle>) -> (i32, i32) {
-            rec::unit_in(self.0, t).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y))
+            rec::unit_in(self.0, t).map_or((0, 0), |u| u.rts.tile_or_far().into())
         }
         fn position(&self, t: Option<UnitHandle>) -> (f32, f32) {
             let (_, u) = rec::UnitKey::ComplexOf(t).resolve(self.0).expect("a candidate with a complex unit");
@@ -786,7 +790,7 @@ pub mod game {
             let stats = &self.0.upgrade(u.unit.stats).expect("a candidate's stats").fields;
             EeCombatSearchTarget {
                 multiple: i32::from(class.tile_size > 1),
-                unit_type: class.unit_type as i32,
+                unit_type: class.unit_type,
                 attack: stats.attack,
                 max_velocity: stats.max_velocity,
             }
@@ -958,11 +962,10 @@ pub mod game {
             &mut self,
             unit: Option<UnitHandle>,
             t: Option<UnitHandle>,
-            x: f32,
-            y: f32,
+            center: Option<[f32; 2]>,
             sim_world: &mut crate::World,
         ) -> f32 {
-            crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, t, (x, y), sim_world)
+            crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, t, center, sim_world)
         }
         fn attack_factor(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
             crate::combat::captured::attack_factor_for(self.owner, unit, t, None, sim_world)

@@ -306,7 +306,15 @@ impl ShimRet for Option<TechnologyId> {
 #[cfg(test)]
 impl ShimRet for Option<CalamityId> {
     fn from_fake(v: i64) -> Self {
-        CalamityId::of_technology(v as i32)
+        CalamityId::from_record(v as i32)
+    }
+}
+
+/// The fake's answer is the number itself.
+#[cfg(test)]
+impl ShimRet for ClassId {
+    fn from_fake(v: i64) -> Self {
+        Self::from_record(v as i32).unwrap_or_default()
     }
 }
 
@@ -1048,8 +1056,8 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn physics_timer(timer: PhysicsTimer) = es_direct::physics_timer;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
     fn post_user_pause() = ui15a_direct::post_user_pause;
-    fn form_music(form: u32, out: EeScreensShimOut) = scr_direct::form_music;
-    fn form_set_music(form: u32, text: EeScreensShimText) = scr_direct::form_set_music;
+    fn form_music(screen: ScreenId, out: EeScreensShimOut) = scr_direct::form_music;
+    fn form_set_music(screen: ScreenId, text: EeScreensShimText) = scr_direct::form_set_music;
     @sim_world: &mut ee_sim::World; fn manager_pop() = scr_direct::manager_pop;
     @sim_world: &mut ee_sim::World; fn manager_swap(screen: ScreenId) = scr_direct::manager_swap;
     fn save_main_game_form() = crate::menu::scenario_intro::live::keep_game_form;
@@ -1373,7 +1381,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sbt_unit_is_priest(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_is_priest;
     @sim_world: &ee_sim::World; fn sbt_conversion_cost(unit: UnitHandle) -> i64 = ui15a_direct::sbt_conversion_cost;
     @sim_world: &ee_sim::World; fn sbt_first_category(rec: &FormCallHead) -> ee_sim::unit_ids::EEUnitCategory = ui14a_direct::sbt_first_category;
-    @sim_world: &ee_sim::World; fn sbt_first_type(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_type;
+    @sim_world: &ee_sim::World; fn sbt_first_type(rec: &FormCallHead) -> ClassId = ui14a_direct::sbt_first_type;
     @sim_world: &ee_sim::World; fn sbt_send_unload(rec: &FormCallHead) = ui14a_direct::sbt_send_unload;
     @sim_world: &ee_sim::World; fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;
     @sim_world: &ee_sim::World; fn sbt_game_clock() -> f32 = uit_globals::sbt_game_clock;
@@ -1386,7 +1394,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId) -> bool = uit_direct::sbt_class_naval_building;
     @sim_world: &ee_sim::World; fn sbt_class_upgrade_named(class: UnitClassHandle) -> bool = ui15a_direct::sbt_class_upgrade_named;
     @sim_world: &ee_sim::World; fn sbt_class_population(class: UnitClassHandle) -> i64 = ui14a_direct::sbt_class_population;
-    @sim_world: &ee_sim::World; fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
+    @sim_world: &ee_sim::World; fn sbt_in_fanatic_set(rec: &FormCallHead, unit: ClassId) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: &mut FormCallHead, id: i64) = ui14a_direct::sbt_text_string;
     @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: TechNodeId) -> Option<HotKey> = uit_globals::sbt_node_hot_key;
     @sim_world: &ee_sim::World; fn sbt_text_upgrade_name(rec: &mut FormCallHead, class: ClassId) = ui15a_direct::sbt_text_upgrade_name;
@@ -1402,7 +1410,7 @@ shims! {
     @sim_world: &ee_sim::World; fn mg_unit_complex(unit: UnitHandle) -> Option<UnitHandle> = uit_direct::mg_unit_complex;
     @sim_world: &ee_sim::World; fn mg_unit_alive(unit: UnitHandle) -> bool = uit_direct::mg_unit_alive;
     @sim_world: &ee_sim::World; fn mg_unit_player(unit: UnitHandle) -> Option<PlayerHandle> = uit_direct::mg_unit_player;
-    @sim_world: &ee_sim::World; fn mg_unit_class_type(unit: UnitHandle) -> u32 = uit_direct::mg_unit_class_type;
+    @sim_world: &ee_sim::World; fn mg_unit_class_type(unit: UnitHandle) -> ClassId = uit_direct::mg_unit_class_type;
     @sim_world: &ee_sim::World; fn mg_unit_id(unit: UnitHandle) -> u32 = uit_direct::mg_unit_id;
     @sim_world: &ee_sim::World; fn mg_class_command(unit: UnitHandle, index: u32) -> u32 = uit_direct::mg_class_command;
     @sim_world: &ee_sim::World; fn mg_research(unit: UnitHandle, out: &mut Vec<TechnologyId>) = ui15a_direct::mg_research;
@@ -1568,7 +1576,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn lobby_player_set_name(seat: LobbySeat, name: EeScreensShimText) = es_direct::lobby_player_set_name;
     @sim_world: &ee_sim::World; fn ll_problems(header: &SaveHeader, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
     fn lobby_missing_set(lines: &[Vec<u8>]) = crate::lobby::lobby_form_ffi::set_missing;
-    @sim_world: &ee_sim::World; fn le_map_display(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_display;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     @sim_world: &mut ee_sim::World; fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
@@ -1845,7 +1852,7 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
     @sim_world: &mut ee_sim::World; fn uim_show_information(main: Option<FormKey>, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
     @sim_world: &ee_sim::World; fn uim_show_epoch_name() = ui_direct::show_epoch_name;
-    fn uim_show_loading_text(text: i32) = ui_direct::show_loading_text;
+    fn uim_show_loading_text(text: u32) = ui_direct::show_loading_text;
     @sim_world: &mut ee_sim::World; fn uim_update_lobby(update: crate::ui_runtime::ui_thread::LobbyUpdate) = crate::ui_runtime::ui_thread_ffi::update_lobby;
     @sim_world: &mut ee_sim::World; fn uim_show_lag_status(player: u32, lagging: bool) = crate::ui_runtime::ui_game_ffi::ui_show_lag_status;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, page: i32) = ui15a_direct::uim_select_tab;

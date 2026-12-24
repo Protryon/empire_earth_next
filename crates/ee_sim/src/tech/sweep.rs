@@ -2,18 +2,19 @@
 //! use a fresh read for each node. Nothing here calls a gameplay callback.
 use super::capture_rec::{node_bytes, tag, tree_bytes, Bytes};
 use super::nodes::TreeChecksum;
-use super::pricing::PreparedCost;
+use super::pricing::{producer_number, PreparedCost};
 use super::store::{TechNodeData, TechStore};
 use super::tree::{sum_costs, SumCostsNode, SumCostsView};
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechTreeId;
 use crate::ids::TechnologyId;
 use crate::World;
 use std::collections::BTreeSet;
 
 fn indexes_safe(data: &TechNodeData, count: usize) -> bool {
-    let count = count as u32;
-    (data.unit_class(0) as u32) < count && (!data.fields.makes_unit || (data.fields.unit_class as u32) < count)
+    let inside = |class: Option<ClassId>| class.is_some_and(|class| class.index() < count);
+    inside(data.unit_class(0)) && (!data.fields.makes_unit || inside(data.fields.unit_class))
 }
 
 /// SumCosts dereferences each id inside the technology range. A missing
@@ -40,7 +41,7 @@ fn sum_safe(
         .prerequisites
         .into_iter()
         .map(|id| TechnologyId::from_record(id.raw()))
-        .chain(classes.get(data.unit_class(0) as usize).copied())
+        .chain(data.unit_class(0).and_then(|class| classes.get(class.index())).copied())
         .all(|next| sum_safe(store, tree, next, visiting, classes));
     visiting.remove(&id);
     safe
@@ -68,7 +69,7 @@ impl SumCostsView for Prices<'_> {
         })
     }
 
-    fn cost(&mut self, id: TechnologyId, resource: ResourceType, unit_class: i32) -> i32 {
+    fn cost(&mut self, id: TechnologyId, resource: ResourceType, unit_class: Option<ClassId>) -> i32 {
         let price = self.current.get_or_insert_with(|| {
             let node = self.world.tech().tree_get(self.tree, id).expect("live technology");
             PreparedCost::in_world(self.world, node, unit_class)
@@ -76,22 +77,26 @@ impl SumCostsView for Prices<'_> {
         price.resource(self.world, resource, 1.0)
     }
 
-    fn class_technology(&mut self, class: i32) -> Option<TechnologyId> {
-        u16::try_from(class).ok().and_then(|index| self.world.class(crate::ids::ClassId::new(index))).and_then(
-            |class| {
-                let player = crate::tech::tree_objects::attached_player_in(self.world, self.tree);
-                self.world.technology_of(self.world.player_by_handle(player), class)
-            },
-        )
+    fn class_technology(&mut self, class: ClassId) -> Option<TechnologyId> {
+        let class = self.world.class(class)?;
+        let player = crate::tech::tree_objects::attached_player_in(self.world, self.tree);
+        self.world.technology_of(self.world.player_by_handle(player), class)
     }
 }
 
 /// The recursive visits all stay inside sum_costs. Only its outer call
 /// emits TSUM, after the individual prices have emitted their TCST rows.
-pub(super) fn sum_record(world: &World, tree: TechTreeId, id: Option<TechnologyId>, class: i32) -> [i32; 7] {
+pub(super) fn sum_record(
+    world: &World,
+    tree: TechTreeId,
+    id: Option<TechnologyId>,
+    class: Option<ClassId>,
+) -> [i32; 7] {
     let mut costs = [0; 7];
     let mut r = Bytes::default();
-    r.i32(world.tech().tree_fields(tree).player_index.into()).i32(TechnologyId::to_record(id).into()).i32(class.into());
+    r.i32(world.tech().tree_fields(tree).player_index.into())
+        .i32(TechnologyId::to_record(id).into())
+        .i32(producer_number(class).into());
     for c in costs {
         r.i32(c.into());
     }
@@ -148,7 +153,7 @@ impl Sweep {
         r.0.extend(node_bytes(f, Some(&data.fields), f.tree.map(|t| store.tree_fields(t)), store.epochs.count).0);
         r.u32(store.is_available(node) as u32).u32(store.is_obsolete(node) as u32);
         let class = data.unit_class(0);
-        r.i32(class.into());
+        r.i32(ClassId::to_record(class).into());
         let safe = indexes_safe(data, classes.len());
         r.u32(safe as u32);
         if safe {
@@ -196,6 +201,7 @@ mod tests {
             let n = s.prepare_node(epoch);
             let d = &mut s.node_data_mut(n).unwrap().fields;
             d.id = TechnologyId::new(id);
+            d.default_unit_class = Some(ClassId::new(0));
             d.costs[2] = cost;
             d.prerequisites = [prerequisite, NONE, NONE, NONE].map(TechnologyId::new);
             let fields = s.fields_mut(n);
@@ -208,9 +214,9 @@ mod tests {
         }
         assert!(sum_safe(s, tree, Some(TechnologyId::new(1000)), &mut BTreeSet::new(), &[None]));
         let prereq = s.tree_get(tree, TechnologyId::new(1001)).unwrap();
-        assert_eq!(sum_record(&world, tree, Some(TechnologyId::new(1000)), 0), [0, 0, 38, 0, 0, 0, 0]);
+        assert_eq!(sum_record(&world, tree, Some(TechnologyId::new(1000)), None), [0, 0, 38, 0, 0, 0, 0]);
         world.tech_mut().fields_mut(prereq).is_researched = true;
-        assert_eq!(sum_record(&world, tree, Some(TechnologyId::new(1000)), 0), [0, 0, 15, 0, 0, 0, 0]);
+        assert_eq!(sum_record(&world, tree, Some(TechnologyId::new(1000)), None), [0, 0, 15, 0, 0, 0, 0]);
     }
 
     #[test]

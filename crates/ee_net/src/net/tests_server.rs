@@ -7,6 +7,7 @@
 //! and send threads are real threads here too, handed the baton where the record's `sw` lines say; the
 //! server's state after each step must be the recorded one. Then the out-of-sync order's edges.
 
+use ee_base::engine_message::EngineMessageKind as Kind;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -223,8 +224,8 @@ impl Replay {
 
 impl ManagerHost for Replay {
     type Msg = Held;
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.mm_msg(mm_op::MSG_TYPE, m) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.mm_msg(mm_op::MSG_TYPE, m) as u8)
     }
     fn msg_is_response(&self, sent: &Held, resp: &Held) -> bool {
         self.num(format!("x{} {sent} {resp}", mm_op::MSG_IS_RESPONSE)) != 0
@@ -239,8 +240,8 @@ impl ManagerHost for Replay {
     fn msg_tick(&self, m: &Held) -> u32 {
         self.mm_msg(mm_op::MSG_TICK, m) as u32
     }
-    fn new_response(&self, kind: u8, m: &Held) -> Held {
-        self.0.record.message(&self.op(format!("x{} {kind} {m}", mm_op::NEW_RESPONSE)))
+    fn new_response(&self, kind: Kind, m: &Held) -> Held {
+        self.0.record.message(&self.op(format!("x{} {} {m}", mm_op::NEW_RESPONSE, kind.byte())))
     }
     fn process_system_message(&self, m: &Held) {
         self.mm_msg(mm_op::PROCESS_SYSTEM_MESSAGE, m);
@@ -298,8 +299,8 @@ impl ServerHost for Replay {
     fn server_close(&self) {
         self.num(format!("s14 v{}", self.published()));
     }
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.num(format!("s15 {m}")) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.num(format!("s15 {m}")) as u8)
     }
     fn msg_set_sender(&self, m: &mut Held, slot: Option<NetSlot>) {
         self.num(format!("s16 {m} 1 {}", NetSlot::to_wire(slot)));
@@ -320,9 +321,9 @@ impl ServerHost for Replay {
     fn msg_get(&self, m: &Held, i: u32) -> u32 {
         self.num(format!("s18 {m} {i}")) as u32
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> Held {
+    fn msg_new(&self, kind: Kind, values: &[u32]) -> Held {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
-        self.0.record.message(&self.op(format!("s19 {message_type}{v}")))
+        self.0.record.message(&self.op(format!("s19 {}{v}", kind.byte())))
     }
     fn msg_tick_response_input(&self, m: &Held, i: u32) -> Option<Held> {
         let a = self.op(format!("s20 {m} {i}"));
@@ -352,6 +353,10 @@ impl ServerHost for Replay {
     }
     fn is_migrating(&self) -> bool {
         self.num("s27".into()) != 0
+    }
+    /// The record asked for the type, up to twice: 0x7c and 0x91 were the two.
+    fn msg_goes_while_migrating(&self, m: &Held) -> bool {
+        [0x7c, 0x91].into_iter().any(|sent| self.num(format!("s15 {m}")) == sent)
     }
     fn before_removing_players(&self) {
         self.num("s28".into());

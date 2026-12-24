@@ -2,7 +2,7 @@
 
 use ee_base::math::types::GeRectangle;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle, UnitId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::player_units;
 use ee_sim::World;
@@ -109,7 +109,7 @@ impl SeaHost for Host<'_> {
             return;
         }
         let player = player_in(world, 0);
-        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
+        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class, tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
@@ -261,20 +261,20 @@ impl SelectionHost for Selection<'_> {
     }
 }
 
-fn is(message: &NetMessage, id: EEMessageID) -> bool {
-    nemsg::message_type(message) == id as u8
+fn is(message: &NetMessage, kind: GameMessageKind) -> bool {
+    nemsg::message_type(message) == kind.into()
 }
 
 /// The click a selection message stands for; none for any other message.
 fn click(message: &NetMessage) -> Option<Click> {
     let unit = || SavedUnitId::new(mrecord::word(message, 1));
-    if is(message, EEMessageID::kMessageSelectUnit) {
+    if is(message, GameMessageKind::SelectUnit) {
         Some(Click::Select(unit()))
-    } else if is(message, EEMessageID::kMessageAddUnitToSelectedGroup) {
+    } else if is(message, GameMessageKind::AddUnitToSelectedGroup) {
         Some(Click::Toggle(unit()))
-    } else if is(message, EEMessageID::kMessageAlwaysAddUnitToSelectedGroup) {
+    } else if is(message, GameMessageKind::AlwaysAddUnitToSelectedGroup) {
         Some(Click::Add(unit()))
-    } else if is(message, EEMessageID::kMessageUnselectAllUnits) {
+    } else if is(message, GameMessageKind::UnselectAllUnits) {
         Some(Click::Clear)
     } else {
         None
@@ -282,11 +282,11 @@ fn click(message: &NetMessage) -> Option<Click> {
 }
 
 fn lasso(message: &NetMessage) -> Option<Lasso> {
-    let mode = if is(message, EEMessageID::kMessageSelectUnits) {
+    let mode = if is(message, GameMessageKind::SelectUnits) {
         LassoMode::Replace
-    } else if is(message, EEMessageID::kMessageAddUnitsToSelectedGroup) {
+    } else if is(message, GameMessageKind::AddUnitsToSelectedGroup) {
         LassoMode::Add
-    } else if is(message, EEMessageID::kMessageAddAndRemoveUnitsFromSelectedGroup) {
+    } else if is(message, GameMessageKind::AddAndRemoveUnitsFromSelectedGroup) {
         LassoMode::Toggle
     } else {
         return None;
@@ -310,10 +310,10 @@ impl Selection<'_> {
     pub(crate) fn click_message(&mut self, rotating: bool, world: &mut World) -> Option<NetMessage> {
         match click_execute(self, rotating, world) {
             Some(Click::Toggle(unit)) => Some(mrecord::new_record(
-                EEMessageID::kMessageAddUnitToSelectedGroup as u8,
+                GameMessageKind::AddUnitToSelectedGroup,
                 &[EeGamecppMrValue::integer(unit.raw().into())],
             )),
-            Some(Click::Clear) => Some(mrecord::new_record(EEMessageID::kMessageUnselectAllUnits as u8, &[])),
+            Some(Click::Clear) => Some(mrecord::new_record(GameMessageKind::UnselectAllUnits, &[])),
             Some(Click::Select(_) | Click::Add(_)) | None => None,
         }
     }

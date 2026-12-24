@@ -1,0 +1,25 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -420,6 +420,13 @@
+     end
+ end
+
++-- If no exposed gatherers remain, do not fall back to walking
++-- into the same conversion zone on every raid.
++function M.raid_town(x, y)
++    local m = conversion_cover(x, y)
++    return not m or not guards(m, ai.class(m.type), x, y)
++end
++
+ -- the candidates a group would fight now: records with kind and priority, nearest first
+ local function candidates(g, cx, cy, radius)
+     local r = radius
+@@ -822,7 +829,7 @@
+     end
+     for _, e in ipairs(view.enemies or {}) do
+         if e.player == player and (e.town_x or -1) >= 0 and not near(e.town_x, e.town_y, not_x, not_y, M.ARRIVE)
+-                and ok(e.town_x, e.town_y) then
++                and ok(e.town_x, e.town_y) and M.raid_town(e.town_x, e.town_y) then
+             return e.town_x, e.town_y
+         end
+     end

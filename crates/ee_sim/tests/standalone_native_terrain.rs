@@ -7,10 +7,11 @@
 //! and stage all players and computer controller records from the oracle saves.
 //! EE_SIM_NATIVE_REQUIRE_TAPE=1 requires a matching EEIT save marker and recorded continuation.
 use ee_sim::ids::TechnologyId;
+use ee_sim::rmap::kinds::MapCharacteristics;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::astar::kinds::{ContinentCategory, TileKind};
+use ee_sim::astar::kinds::{ContinentCategory, MachineType, TileKind};
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::PathRequestId;
@@ -205,7 +206,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             for (base, record) in &staged.units {
                 assert!(player.upgrades.contains_key(&base.class));
                 let class = source.class(base.class).unwrap();
-                assert_eq!(class.fields.unit_type as usize, base.class.index());
+                assert_eq!(class.fields.unit_type.index(), base.class.index());
                 assert!(base.hit_fraction.is_finite());
                 assert_eq!(base.complex, record.is_some());
                 if let Some(record) = record {
@@ -323,7 +324,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 assert_eq!(cp.fields.next_attack_time, ai.fields.next_attack_time);
                 assert_eq!(cp.fields.next_expansion_time, ai.fields.next_expansion_time);
                 assert_eq!(cp.fields.lists().history, ai.fields.lists().history);
-                assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
+                assert_eq!(cp.objects.placement.as_ref().unwrap().town_or_far(), ai.town);
                 let centers = &cp.fields.lists().centers;
                 assert_eq!(centers.len(), ai.centers.len());
                 for (live, saved) in centers.iter().zip(&ai.centers) {
@@ -764,7 +765,7 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
     }
     map.terrain.load(&mut FileFieldIo(&mut *file), &[1; 256]).unwrap();
     map.fields.u195650 = file.read_u32().unwrap();
-    map.fields.map_characteristics = file.read_u32().unwrap();
+    map.fields.map_characteristics = MapCharacteristics::from_bits(file.read_u32().unwrap());
     map.fields.u19565c = file.read_u32().unwrap();
     assert_eq!(file.position() as usize, file.contents().len());
     map
@@ -823,7 +824,7 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     let terrain = NativeTerrain::decode(&grid.bytes, &world).unwrap();
     let map = terrain.map();
     assert_eq!(map.fields.next_tile, 12);
-    assert_eq!(map.fields.map_characteristics, 6);
+    assert_eq!(map.fields.map_characteristics.bits(), 6);
     assert!(map.tile_by_grid_index(0).is_none());
     let last = map.tile_by_grid_index(14).unwrap();
     assert_eq!((last.height(), last.terrain_type()), (11., TerrainType::SNOW));
@@ -996,7 +997,7 @@ fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: boo
                 to,
                 player: 1,
                 flags: EePathAsgFlags { player: 1, flags },
-                kind: 1,
+                kind: MachineType::LAND,
                 revs: 2000,
                 modifier: None,
                 unlimited: false,

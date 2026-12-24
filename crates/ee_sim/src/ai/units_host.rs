@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::rmap::kinds::MapCharacteristics;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::GoalAction;
@@ -22,12 +23,12 @@ pub(super) fn land_building(class: &ClassView<'_>) -> bool {
 pub(super) fn can_place(
     owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
-    ty: i32,
+    class: ClassId,
     x: i32,
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, Some(me.0), ty, [x, y], true, sim_world)
+    crate::units::uu_ffi::can_build_at(owner, Some(me.0), class, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
@@ -136,13 +137,13 @@ pub(super) fn facts(
     )
 }
 
-/// ai.tuning's values beyond the computer player's record.
+/// ai.tuning's values beyond the computer player's record, and what the map is like.
 pub(super) fn tuning(
     w: &crate::World,
     view: Option<WorldView<'_>>,
     me: PlayerView<'_>,
     t: &mut EeAiUnitsTuning,
-) -> Option<u32> {
+) -> Option<MapCharacteristics> {
     // Never fill missing published fields from a staged match. In replay
     // both the match options and the per-seat lobby settings are required.
     let (options, difficulty, map) = if let Some(view) = view {
@@ -158,7 +159,7 @@ pub(super) fn tuning(
     t.era_end = w.tech().era_number(options.epoch_end);
     t.epoch_count = w.tech().epoch_count();
     t.space = map.is_some_and(|m| m.terrain.is_space_map());
-    let kind = map.map_or(0, |m| m.fields.map_characteristics);
+    let characteristics = map.map_or(MapCharacteristics::NONE, |m| m.fields.map_characteristics);
 
     if let Some(r) = crate::astar::world_view::search_terrain(w) {
         t.water_tiles = r.num_water_tiles;
@@ -213,7 +214,7 @@ pub(super) fn tuning(
     t.prehistoric_peace = settings.prehistoric_peace_on(id);
     t.stone_peace = settings.stone_peace_on(id);
     t.naval_flee = settings.naval_flee_on(id);
-    Some(kind)
+    Some(characteristics)
 }
 
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own
@@ -237,7 +238,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: MapHandle, 
                 if !class.land_building() {
                     return None;
                 }
-                let (x, y) = v.tile_xy();
+                let (x, y) = v.tile_or_far();
                 let own_wall = v.player_in(world).is_some_and(|p| p.key() == me.0)
                     && class.wall()
                     && class.category() != EEUnitCategory::kUnitCategoryGate
@@ -261,7 +262,7 @@ pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: MapHa
             && u.hit_points() > 0
             && u.player_in(world)?.key() == player.0
             && u.complex_unit_in(world)?.is_built())
-        .then(|| (u.tile_xy(), class.unit_type() as u32))
+        .then(|| (u.tile_or_far(), class.unit_type()))
     });
     let n = crate::units::uu_note::Note::begin(world, 41);
     n.i(x as i64).i(y as i64);

@@ -72,7 +72,7 @@ pub(crate) trait MessageHost {
     fn show_backgrounds(&mut self, show: bool, world: &mut World);
     fn clear_editor_selection(&mut self, world: &mut World);
     fn show_selection(&mut self, world: &mut World);
-    fn bind_dock(&mut self, dock: Option<i32>);
+    fn bind_dock(&mut self, dock: Option<ee_sim::ids::ClassId>);
     /// Close the top screen.
     fn pop(&mut self, world: &mut World);
     fn pop_to(&mut self, form: FormKey, world: &mut World);
@@ -85,7 +85,7 @@ pub(crate) trait MessageHost {
     /// The status bar `bar` of the form `id`'s screen.
     fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32);
     /// The string `text` on the loading screen while it is the current one.
-    fn show_loading_text(&mut self, text: i32);
+    fn show_loading_text(&mut self, text: u32);
     fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World);
 
     // ---- the main game form
@@ -118,8 +118,6 @@ pub(crate) trait MessageHost {
     /// A quick load action posted.
     fn quick_load(&mut self, world: &mut World);
     fn quit(&mut self);
-    /// Release the poster that waits for the queue's end.
-    fn queue_done(&mut self);
 
     // ---- the game
 
@@ -303,17 +301,14 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             }
         }
         UiSignal::Lobby(update) => h.update_lobby(update, world),
-        // The lag, the percentage and the queue's end: each did the next one's work too.
+        // The lag did the percentage's work too.
         UiSignal::LagStatus { lag, active } => {
             h.show_lag_status(u32::from(lag), active, world);
             splash_status(h, i32::from(lag), i32::from(active));
-            h.queue_done();
         }
-        UiSignal::PlayerLoadPercent { player, percent } => {
-            splash_status(h, player, percent as i32);
-            h.queue_done();
-        }
-        UiSignal::QueueDone => h.queue_done(),
+        UiSignal::PlayerLoadPercent { player, percent } => splash_status(h, player, percent as i32),
+        // (a poster that no longer waits is no error)
+        UiSignal::QueueDone(reached) => drop(reached.send(())),
         // the loop's own
         UiSignal::LoadSavedGame(_)
         | UiSignal::CloseEditor

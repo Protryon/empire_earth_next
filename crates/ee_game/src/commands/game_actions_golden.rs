@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use ee_base::math::types::GeRectangle;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerId, TechnologyId, UnitHandle};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
@@ -152,7 +152,7 @@ impl Numbered for Replay<'_> {
     fn zoom(&mut self) -> f32 {
         self.call(CAMERA, 0, &[4], &[]).2[0]
     }
-    fn select(&mut self, _: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize {
+    fn select(&mut self, _: GeRectangle, class: Option<ClassId>, kind: GameMessageKind) -> usize {
         // The recorded host logged the input rectangle by its symbolic address.
         let rect = self.handles.value("rect") as usize;
         self.ask(SELECT_UNITS, rect, &[kind as i64, class.map_or(0, |class| class.raw().into())]) as usize
@@ -364,7 +364,7 @@ fn call(
     // Historic replays read the class bound as their first lasso operation.
     let selection_type = if (kind, a[0]) == (ActionKind::Lasso, "L") {
         let count = host.ask(CLASS_COUNT, 0, &[]);
-        lasso_type(n(6) as u32, count as usize)
+        ClassId::from_record(n(6) as i32).and_then(|class| lasso_type(class, count as usize))
     } else {
         None
     };

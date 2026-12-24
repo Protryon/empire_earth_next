@@ -15,7 +15,7 @@ use ee_sim::ids::{
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
-use ee_sim::message_ids::EEMessageID as M;
+use ee_sim::message_ids::GameMessageKind as M;
 use ee_sim::units::player::ImprovementOrder;
 use ee_sim::units::uc_is;
 
@@ -76,7 +76,7 @@ fn point(x: f32, y: f32) -> V<'static> {
 }
 /// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}))`.
 fn send(kind: M, values: &[V]) {
-    es_direct::send_local(new_record(kind as u8, values));
+    es_direct::send_local(new_record(kind, values));
 }
 
 // ---- the cursor's reads (EEUIFMainGame.cpp's; cursor_calls.rs)
@@ -97,10 +97,10 @@ pub(crate) fn cur_t_scale(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {
     )
 }
 pub(crate) fn cur_t_tile_x(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_x, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[0], sim_world) as i32
 }
 pub(crate) fn cur_t_tile_y(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_y, sim_world) as i32
+    crate::gamecpp::records::with_unit(ctx.target_unit(sim_world), |rec| rec.rts.tile_or_far()[1], sim_world) as i32
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
     uc_is::is_air_base(r::class_of(selected(ctx, index, sim_world), sim_world), sim_world)
@@ -214,7 +214,7 @@ pub(crate) fn md_in_wonder_set(rec: &FormCallHead, sim_world: &ee_sim::World) ->
                 let unit_type = world.class(complex.unit.unit_class?)?.fields.unit_type;
                 let first = units.get(rec.o.first?)?;
                 let set = world.upgrade(first.unit.stats?)?.fields.wonder_unit_set;
-                Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type as u32))
+                Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type))
             })(sim_world)
         })
         .unwrap_or(false)
@@ -222,26 +222,26 @@ pub(crate) fn md_in_wonder_set(rec: &FormCallHead, sim_world: &ee_sim::World) ->
 pub(crate) fn md_send_load_garrison(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let (picked, first) = (unit_of(rec.o.picked, sim_world), unit_of(rec.o.first, sim_world));
     send(
-        M::kMessageLoadGarrison,
+        M::LoadGarrison,
         &[id_of(picked, sim_world), id_of(r::complex_unit(first, sim_world), sim_world), V::integer(0)],
     );
 }
 pub(crate) fn md_send_unload(rec: &FormCallHead, x: i64, y: i64, sim_world: &ee_sim::World) {
     send(
-        M::kMessageUnloadTransport,
+        M::UnloadTransport,
         &[id_of(r::complex_unit(unit_of(rec.o.first, sim_world), sim_world), sim_world), long(x), long(y)],
     );
 }
 pub(crate) fn md_send_heal(rec: &FormCallHead, sim_world: &ee_sim::World) {
-    send(M::kMessageHealUnit, &[id_of(r::complex_unit(unit_of(rec.o.picked, sim_world), sim_world), sim_world)]);
+    send(M::HealUnit, &[id_of(r::complex_unit(unit_of(rec.o.picked, sim_world), sim_world), sim_world)]);
 }
 pub(crate) fn md_send_convert(rec: &FormCallHead, shielded: bool, sim_world: &ee_sim::World) {
     let target = id_of(r::complex_unit(unit_of(rec.o.picked, sim_world), sim_world), sim_world);
-    send(M::kMessageAttackUnit, &[target, V::integer(shielded as i64), V::integer(1)]);
+    send(M::AttackUnit, &[target, V::integer(shielded as i64), V::integer(1)]);
 }
 pub(crate) fn md_send_rally(rec: &FormCallHead, x: f32, y: f32, kind: i64, flag: i64, sim_world: &ee_sim::World) {
     let first = id_of(r::complex_unit(unit_of(rec.o.first, sim_world), sim_world), sim_world);
-    send(M::kMessageSetRallyGoal, &[point(x, y), long(kind), first, V::integer(flag as u8 as i64)]);
+    send(M::SetRallyGoal, &[point(x, y), long(kind), first, V::integer(flag as u8 as i64)]);
 }
 pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
     crate::ui_host::obj_direct::view_contains(x, y) && !crate::iced_ui::hud_model::unit_info_contains(x, y)
@@ -250,20 +250,20 @@ pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
 
 pub(crate) fn uh_send_place(unit_type: ClassId, x: f32, y: f32, player: PlayerId) {
-    send(M::kMessageHackANewUnit, &[V::integer(unit_type.raw().into()), point(x, y), V::integer(player.raw().into())]);
+    send(M::HackANewUnit, &[V::integer(unit_type.raw().into()), point(x, y), V::integer(player.raw().into())]);
 }
 pub(crate) fn uh_send_load(unit_type: ClassId) {
-    send(M::kMessageLoadUnitData, &[V::integer(unit_type.raw().into()), V::integer(1)]);
+    send(M::LoadUnitData, &[V::integer(unit_type.raw().into()), V::integer(1)]);
 }
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
 /// The unit's type.
 pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<ClassId> {
-    ClassId::from_record(class_read(unit, |class| class.unit_type, sim_world) as i32)
+    Some(class_read(unit, |class| class.unit_type, sim_world))
 }
 /// The class of a unit type in the table.
 fn class_at(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    r::with_class_at_in(sim_world, unit_type.index(), |class| class.handle())
+    r::with_class_at_in(sim_world, unit_type, |class| class.handle())
 }
 pub(crate) fn up_class_exists(unit_type: ClassId, sim_world: &ee_sim::World) -> bool {
     class_at(unit_type, sim_world).is_some()
@@ -314,29 +314,26 @@ pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) 
         sim_world,
     )
 }
-pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sbt_first_type(rec: &FormCallHead, sim_world: &ee_sim::World) -> ClassId {
     crate::gamecpp::records::with_class(
         r::class_of(unit_of(rec.o.first, sim_world), sim_world),
         |rec| rec.fields.unit_type,
         sim_world,
-    ) as i64
+    )
 }
 pub(crate) fn sbt_send_unload(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let first = unit_of(rec.o.first, sim_world);
-    let u = r::with_unit(first, |rec| rec.rts, sim_world);
-    send(
-        M::kMessageUnloadTransport,
-        &[id_of(first, sim_world), V::integer(u.tile_x as i64), V::integer(u.tile_y as i64)],
-    );
+    let [x, y] = r::with_unit(first, |rec| rec.rts.tile_or_far(), sim_world);
+    send(M::UnloadTransport, &[id_of(first, sim_world), V::integer(x.into()), V::integer(y.into())]);
 }
 pub(crate) fn send_research(unit: u32, technology: TechnologyId, shift: bool) {
     let values = [V::integer(unit as i64), V::integer(technology.raw().into()), V::integer(shift as i64)];
-    send(M::kMessageResearchTechnology, &values);
+    send(M::ResearchTechnology, &values);
 }
 pub(crate) fn send_remove_research(unit: u32, technology: TechnologyId, shift: bool) {
     let values =
         [V::integer(unit as i64), V::integer(technology.raw().into()), V::integer(0), V::integer(shift as i64)];
-    send(M::kMessageRemoveTechnology, &values);
+    send(M::RemoveTechnology, &values);
 }
 /// `gUnitClassTable[index]`.
 pub(crate) fn sbt_class(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
@@ -351,10 +348,10 @@ pub(crate) fn sbt_class_population(class: UnitClassHandle, sim_world: &ee_sim::W
     r::with_class(class, |rec| rec.fields.weight, sim_world) as i64
 }
 /// `gUnitSetManager.GetSet(0x2f)->Contains(unit)` (false without the set).
-pub(crate) fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn sbt_in_fanatic_set(rec: &FormCallHead, unit: ClassId, sim_world: &ee_sim::World) -> bool {
     rec.owner.is_some_and(|_owner| {
         let world = &*sim_world;
-        ee_sim::app::unit_sets::contains_in(world, 0x2f, unit as u32)
+        ee_sim::app::unit_sets::contains_in(world, 0x2f, unit)
     })
 }
 pub(crate) fn sbt_main_group_l1c(value: i64) {
@@ -388,23 +385,23 @@ pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> Fa
 // ---- the mini map's and the events' sends
 
 pub(crate) fn mm_send_flare(x: i64, y: i64) {
-    send(M::kMessageSendFlare, &[long(x), long(y)]);
+    send(M::SendFlare, &[long(x), long(y)]);
 }
-/// `EENewMRecord(kMessageEndCinematic, {gWorld.saved_game_speed})`.
+/// `EENewMRecord(EndCinematic, {gWorld.saved_game_speed})`.
 pub(crate) fn ev_end_cinematic(sim_world: &ee_sim::World) {
-    send(M::kMessageEndCinematic, &[V::float(sim_world.world_record.saved_game_speed)]);
+    send(M::EndCinematic, &[V::float(sim_world.world_record.saved_game_speed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
-    send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
+    send(M::SavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
 }
 pub(crate) fn send_saved_group_add_selection(group: u32) {
-    send(M::kMessageSavedGroupAddSelection, &[V::integer(group as i64)]);
+    send(M::SavedGroupAddSelection, &[V::integer(group as i64)]);
 }
 pub(crate) fn send_saved_group_create(group: u32) {
-    send(M::kMessageSavedGroupCreate, &[V::integer(group as i64)]);
+    send(M::SavedGroupCreate, &[V::integer(group as i64)]);
 }
 pub(crate) fn send_saved_group_clear(group: u32) {
-    send(M::kMessageSavedGroupClear, &[V::integer(group as i64)]);
+    send(M::SavedGroupClear, &[V::integer(group as i64)]);
 }
 // ---- the actions the HUD makes (`new EEAScroll`, ...: each an `EEARust` of its kind and nothing more)
 
@@ -654,26 +651,26 @@ fn placement_player(player: Option<PlayerId>, sim_world: &ee_sim::World) -> Opti
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,
     player: Option<PlayerId>,
-    wall_type: i32,
+    wall_type: ClassId,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
         placement_player(player, sim_world),
-        i64::from(wall_type),
+        wall_type,
         sim_world,
     )
 }
 pub(crate) fn pl_gate_unhighlight(
     owner: &crate::sim_world::WorldCell,
     player: Option<PlayerId>,
-    wall_type: i32,
+    wall_type: ClassId,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
         placement_player(player, sim_world),
-        i64::from(wall_type),
+        wall_type,
         sim_world,
     )
 }
@@ -807,13 +804,21 @@ pub(crate) fn improvement_level(unit: UnitHandle, attribute: EEImprovementKind, 
 fn can_produce(
     owner: &crate::sim_world::WorldCell,
     technology: TechnologyId,
-    class: i32,
+    class: ClassId,
     count: i32,
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
     let Some(player) = r::current_player_in(sim_world) else { return false };
-    ee_sim::units::player_kind::can_produce(owner, player, (Some(technology), class, count), true, 3, reason, sim_world)
+    ee_sim::units::player_kind::can_produce(
+        owner,
+        player,
+        (Some(technology), Some(class), count),
+        true,
+        3,
+        reason,
+        sim_world,
+    )
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -823,7 +828,7 @@ pub(crate) fn can_produce_research(
 ) -> bool {
     let owner = rec.owner.or(rec.scope.owner).expect("production query requires world");
     rec.text.with_wide(|text| {
-        can_produce(owner, research.technology, research.unit_type as i32, count as i32, Some(text), sim_world)
+        can_produce(owner, research.technology, research.unit_type, count as i32, Some(text), sim_world)
     })
 }
 pub(crate) fn can_produce_quiet(
@@ -834,7 +839,7 @@ pub(crate) fn can_produce_quiet(
     can_produce(
         rec.owner.or(rec.scope.owner).expect("production query requires world"),
         r.technology,
-        r.unit_type as i32,
+        r.unit_type,
         1,
         None,
         sim_world,
@@ -846,7 +851,7 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: TechnologyId, s
         r::class_of(r::complex_unit(unit, sim_world), sim_world),
         |rec| rec.fields.unit_type,
         sim_world,
-    ) as i32;
+    );
     let owner = rec.owner.or(rec.scope.owner).expect("production query requires world");
     rec.text.with_wide(|text| can_produce(owner, technology, class, 1, Some(text), sim_world)) as i64
 }
@@ -894,8 +899,8 @@ pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: TechnologyId, sim
     rec.o.node = current_node(rec, technology, sim_world);
 }
 /// `node->Contains(unit)`.
-pub(crate) fn sbt_node_contains(node: TechNodeId, unit: i64, sim_world: &ee_sim::World) -> bool {
-    sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit as i32)
+pub(crate) fn sbt_node_contains(node: TechNodeId, unit: ClassId, sim_world: &ee_sim::World) -> bool {
+    sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit)
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(
@@ -961,7 +966,7 @@ pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::Wo
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button::Research, sim_world: &ee_sim::World) {
     let node = current_node(rec, r.technology, sim_world).expect("live technology node");
-    rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type as i32, 1.0, text, sim_world))
+    rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, Some(r.unit_type), 1.0, text, sim_world))
 }
 pub(crate) fn improvement_cost(
     node: ee_sim::ids::TechNodeId,
@@ -970,7 +975,7 @@ pub(crate) fn improvement_cost(
     out: &mut ByteText,
     sim_world: &ee_sim::World,
 ) {
-    let class = class_read(unit, |class| class.unit_type, sim_world) as i32;
+    let class = Some(class_read(unit, |class| class.unit_type, sim_world));
     crate::tech_tree::host::write_tech_cost(node, class, factor, out, sim_world)
 }
 

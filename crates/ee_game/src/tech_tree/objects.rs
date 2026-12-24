@@ -5,7 +5,7 @@
 //! has an epoch's lists.
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, TechTreeId, TechnologyId, UnitClassHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerKey, TechNodeId, TechTreeId, TechnologyId};
 use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
 /// The tree of a caller that needs one: a player without a tree has no place there.
@@ -97,7 +97,7 @@ pub(crate) fn is_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool 
 pub fn tech_obj_cost(
     node: TechNodeId,
     resource: ResourceType,
-    unit_class: i32,
+    unit_class: Option<ClassId>,
     scale: f32,
     sim_world: &ee_sim::World,
 ) -> i32 {
@@ -106,8 +106,8 @@ pub fn tech_obj_cost(
 
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
 #[cfg(not(test))]
-pub(crate) fn unit_class(node: TechNodeId, i: usize, sim_world: &ee_sim::World) -> i32 {
-    sim_world.tech().node_data(node).map_or(0, |d| d.unit_class(i))
+pub(crate) fn unit_class(node: TechNodeId, i: usize, sim_world: &ee_sim::World) -> Option<ClassId> {
+    sim_world.tech().node_data(node)?.unit_class(i)
 }
 
 /// The database's global tech tree (`gTechTree`, owned by the world's tech store).
@@ -121,16 +121,6 @@ pub(crate) fn global_tree(sim_world: &mut ee_sim::World) -> TechTreeId {
 pub(crate) fn save_version() -> (u32, u32) {
     use crate::gamecpp::global_objects::{kSaveGameMajorVersion, kSaveGameMinorVersion};
     (kSaveGameMajorVersion, kSaveGameMinorVersion)
-}
-
-// ---- the world's reads the tree's bodies make (were EETechTree.cpp's host cases), through the world views
-
-/// `gUnitClassTable[i]`.
-pub(crate) fn class_at(i: i64, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    usize::try_from(i)
-        .ok()
-        .and_then(ee_sim::units::rec::ClassRef::at)
-        .and_then(|key| key.resolve(sim_world).map(|c| c.as_handle()))
 }
 
 /// `gWorld.GetPlayer(i)` (0: none).

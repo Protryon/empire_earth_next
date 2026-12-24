@@ -2,6 +2,8 @@
 //! doppelganger. File I/O, saved-ID callbacks and action dispatch stay with
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, DoppelgangerId, GraphicObjectHandle, HerdHandle, PatrolGroupId, TileHandle, UnitHandle};
 use crate::save_versions::LoadSource;
@@ -166,8 +168,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
                 }
             }
         }
-        (view.tile_x, view.tile_y) =
-            rec::unit_in(world, unit).map(|u| (u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
+        (view.tile_x, view.tile_y) = rec::unit_in(world, unit).map(|u| u.rts.tile_or_far().into()).unwrap_or_default();
         world.doppelganger_mut(id)?.complex = view;
         model
     }
@@ -183,7 +184,7 @@ fn finish_fractions(world: &mut World, unit: UnitHandle, legacy: bool) {
         power: stats.map_or(0, |s| s.fields.power),
         garrison_capacity: class.map_or(0, |c| c.fields.garrison_capacity),
     };
-    let kind = class.map_or(0, |c| c.fields.unit_type);
+    let kind = class.map(|c| c.fields.unit_type).unwrap_or_default();
     let land = legacy && class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.category));
     let Some(u) = rec::unit_mut_in(world, unit) else { return };
     crate::units::unit_load::finish_fractions(&mut u.complex, &input);
@@ -425,7 +426,7 @@ mod tests {
     fn load_resolves_the_class_and_only_reconstructs_old_foundations() {
         let mut world = World::new();
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 43;
+        class.fields.unit_type = ClassId::new(43);
         class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
         class.fields.scale = 1.25;
         let id = crate::ids::ClassId::new(3);
@@ -612,7 +613,7 @@ mod tests {
         rec::unit_mut_in(&mut w, source).unwrap().unit.unit_class = None;
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
-        (rts.tile_x, rts.tile_y) = (-10000, 8);
+        rts.tile_xy = Some([-10000, 8]);
         let simple = Appearance::Simple { scale: 0., position: [1., 2., 3.] };
         assert_eq!(Observation { unit: Some(source), model, appearance: simple }.apply(&mut w, id), model);
         let d = &w.doppelganger(id).unwrap().complex;

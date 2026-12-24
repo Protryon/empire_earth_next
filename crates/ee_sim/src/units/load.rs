@@ -14,7 +14,7 @@
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
@@ -25,14 +25,13 @@ use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
+use ee_data::known;
 use std::sync::Arc;
 
 /// `LoadableUnitLoaded`, which scripts write for the number of `GarrisonUpgrade`: the garrison's "building alive,
 /// unit dead", the transport's "transport alive and carrying the unit"
 const EVENT_CARRIED: EEUnitTriggerID = EEUnitTriggerID::kTriggerGarrisonUpgrade;
 
-const UNIT_TYPE_CAPITOL: i64 = ee_data::known::unit::B_CAPITOL as i64;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// `kSoundGarrison`, `kSoundTransportLoad`
 const SOUND_GARRISON: i64 = 0x86;
 const SOUND_TRANSPORT_LOAD: i64 = 0x183;
@@ -59,12 +58,22 @@ pub struct Load {
     pub(super) unit_tile: Tile,
     pub(super) distance: f32,
     /// the garrison's
-    pub(super) upgrade: i32,
+    pub(super) upgrade: Option<ClassId>,
     pub(super) cost: i32,
     pub(super) valid: bool,
 }
 
 impl Load {
+    /// The unit type that the building becomes, as saves and checksums have it: 0 for none.
+    pub(super) fn upgrade_number(&self) -> i32 {
+        self.upgrade.map_or(0, |class| class.raw().into())
+    }
+
+    /// The unit type of a saved number, the reverse of [`Self::upgrade_number`].
+    pub(super) fn upgrade_from_number(number: i32) -> Option<ClassId> {
+        ClassId::from_record(number).filter(|&class| class != ClassId::default())
+    }
+
     pub(super) fn empty(kind: EEUnitGoalKind) -> Load {
         Load {
             kind,
@@ -75,7 +84,7 @@ impl Load {
             container_tile: (0, 0),
             unit_tile: (0, 0),
             distance: 0.0,
-            upgrade: 0,
+            upgrade: None,
             cost: 0,
             valid: false,
         }
@@ -107,7 +116,7 @@ impl Load {
         self.boarding_line(unit, |handle| {
             let view = crate::world::UnitView::from_world_handle(world, handle)?;
             let rts = view.rts_fields();
-            Some((view.location_in(world), (rts.tile_x, rts.tile_y)))
+            Some((view.location_in(world), rts.tile_or_far().into()))
         })
     }
 
@@ -219,7 +228,7 @@ pub struct LoadClass {
     pub transport_capacity: i32,
     pub weight: i32,
     pub garrison_technology: TechnologyId,
-    pub unit_type: i64,
+    pub unit_type: ClassId,
     pub can_garrison: bool,
     pub tile_size: i32,
     pub load_range: f32,
@@ -317,7 +326,7 @@ pub trait LoadHost: GoalHost {
         &mut self,
         container: Option<UnitHandle>,
         sim_world: &crate::World,
-    ) -> (LoadClass, Option<(i32, bool)>);
+    ) -> (LoadClass, Option<(Option<ClassId>, bool)>);
     /// Active load order membership. When boarding, remove from the
     /// current order of the given kind instead of the active one.
     fn contains_passenger(&mut self, container: UnitHandle, unit: UnitHandle, sim_world: &crate::World) -> bool;
@@ -593,8 +602,8 @@ fn garrison_initialize(l: &mut Load, host: &mut dyn LoadHost, sim_world: &mut cr
             l.cost = class.garrison_capacity;
             l.valid = true;
         }
-    } else if class.unit_type == UNIT_TYPE_CAPITOL || class.unit_type == UNIT_TYPE_GRANARY_IMPROVED {
-        l.upgrade = 0;
+    } else if class.unit_type == known::unit::B_CAPITOL || class.unit_type == known::unit::B_GRANARY_IMPROVED {
+        l.upgrade = None;
         l.valid = true;
         l.cost = class.garrison_capacity;
     }
@@ -862,7 +871,7 @@ impl LoadingAction {
         load: Arc<Load>,
         command: EEUnitActionID,
         line: impl FnOnce(&Load) -> Option<(Tile, Tile)>,
-        resolve: impl FnOnce(UnitHandle, i32) -> Option<super::uu_body::Replacement>,
+        resolve: impl FnOnce(UnitHandle, ClassId) -> Option<super::uu_body::Replacement>,
     ) -> Option<Self> {
         match command {
             EEUnitActionID::kActionLoadIntoContainer => {
@@ -871,8 +880,8 @@ impl LoadingAction {
             }
             EEUnitActionID::kActionBumpExtraLoadableUnits => Some(Self::Bump(load)),
             EEUnitActionID::kActionCannotReachContainer => load.container.object().map(Self::Unreachable),
-            EEUnitActionID::kActionGarrisonUpgrade if load.garrison() && load.upgrade != 0 => {
-                resolve(load.container.object()?, load.upgrade).map(Self::Upgrade)
+            EEUnitActionID::kActionGarrisonUpgrade if load.garrison() && load.upgrade.is_some() => {
+                resolve(load.container.object()?, load.upgrade?).map(Self::Upgrade)
             }
             _ => None,
         }
@@ -1142,7 +1151,7 @@ pub(super) fn checksum_of(l: &Load, identity: impl FnOnce(Held) -> u32) -> i64 {
     }
     sum = sum.wrapping_add(id).wrapping_add(l.distance.to_bits());
     if l.garrison() {
-        sum = sum.wrapping_add(u32::from(l.valid)).wrapping_add(l.cost as u32).wrapping_add(l.upgrade as u32);
+        sum = sum.wrapping_add(u32::from(l.valid)).wrapping_add(l.cost as u32).wrapping_add(l.upgrade_number() as u32);
     }
     i64::from(sum as i32)
 }
@@ -1152,7 +1161,7 @@ pub fn dump(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::World) {
     let Some(l) = state(host, goal, sim_world) else { return };
     if l.garrison() {
         let g = "OUT OF SYNCH DUMP:  EEUGLoadGarrison - ";
-        host.append(&format!("{g}Garrison upgrade is {}\n", l.upgrade));
+        host.append(&format!("{g}Garrison upgrade is {}\n", l.upgrade_number()));
         host.append(&format!("{g}Garrison Cost is {}\n", l.cost));
         host.append(&format!("{g}Is Valid is {}\n", i32::from(l.valid)));
     }
@@ -1273,7 +1282,7 @@ pub fn save(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::World) -> 
     if result != 0 {
         return result;
     }
-    result = host.write_i32(l.upgrade);
+    result = host.write_i32(l.upgrade_number());
     if result == 0 {
         result = host.write_bool(l.valid);
     }
@@ -1339,7 +1348,9 @@ pub fn load(
     if result == 0 && l.garrison() {
         result = host.read_i32(&mut l.cost);
         if result == 0 {
-            result = host.read_i32(&mut l.upgrade);
+            let mut upgrade = l.upgrade_number();
+            result = host.read_i32(&mut upgrade);
+            l.upgrade = Load::upgrade_from_number(upgrade);
             if result == 0 {
                 result = host.read_bool(&mut l.valid);
             }
@@ -1532,7 +1543,7 @@ mod tests {
         blocked: bool,
         garrison_ok: bool,
         cargo_result: i64,
-        upgrade: (bool, i32, bool),
+        upgrade: (bool, u16, bool),
         random: ee_base::random::RandomStream,
         animation: i64,
         same_player: bool,
@@ -1731,11 +1742,11 @@ mod tests {
             &mut self,
             container: Option<UnitHandle>,
             sim_world: &crate::World,
-        ) -> (LoadClass, Option<(i32, bool)>) {
+        ) -> (LoadClass, Option<(Option<ClassId>, bool)>) {
             let class = self.load_class(container, sim_world);
             self.log.push(format!("upgrade of {}", class.garrison_technology.raw()));
             let (node, upgrade, available) = self.upgrade;
-            (class, node.then_some((upgrade, available)))
+            (class, node.then_some((Some(ClassId::new(upgrade)), available)))
         }
         fn contains_passenger(&mut self, u: UnitHandle, unit: UnitHandle, sim_world: &crate::World) -> bool {
             self.log.push(format!("goal of {u:x} false"));
@@ -1815,7 +1826,7 @@ mod tests {
                 |unit, index| {
                     Some(crate::units::uu_body::Replacement {
                         unit: Some(unit),
-                        class: crate::ids::UnitClassHandle::from_u64(index as u64),
+                        class: crate::ids::UnitClassHandle::from_u64(index.raw().into()),
                         player: 0,
                     })
                 },
@@ -1852,7 +1863,7 @@ mod tests {
                 garrison_capacity: 5,
                 transport_capacity: 10,
                 garrison_technology: TechnologyId::new(77),
-                unit_type: 0x29,
+                unit_type: ClassId::new(0x29),
                 tile_size: 3,
                 load_range: 2.5,
                 ..Default::default()
@@ -2010,21 +2021,21 @@ mod tests {
         assert_eq!((l.container_tile, l.unit_tile), ((12, 10), (12, 10)));
         assert_eq!(l.destination, [12.5, 11.5, 0.0]);
         assert_eq!(l.distance, (3.0f32 * 1.2f32) * (3.0f32 * 1.2f32));
-        assert_eq!((l.valid, l.upgrade, l.cost), (true, 0, 5));
+        assert_eq!((l.valid, l.upgrade_number(), l.cost), (true, 0, 5));
         assert_eq!((w.refs[&C], w.refs[&U1], w.refs[&U2]), (1, 1, 1));
         // the upgrade node: the class taken, valid only when available
         w.upgrade = (true, 55, false);
         let g2 = GoalId::fixture(0x5002);
         create(g2, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[], &mut w, sim_world);
         let l = get(g2, sim_world).unwrap();
-        assert_eq!((l.valid, l.upgrade, l.cost), (false, 55, 0));
+        assert_eq!((l.valid, l.upgrade_number(), l.cost), (false, 55, 0));
         // a small building: at least 2 (2 x 2)
         w.classes.get_mut(&C).unwrap().tile_size = 1;
         w.upgrade = (true, 56, true);
         let g3 = GoalId::fixture(0x5003);
         create(g3, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[U1], &mut w, sim_world);
         let l = get(g3, sim_world).unwrap();
-        assert_eq!((l.distance, l.valid, l.upgrade, l.cost), (4.0, true, 56, 5));
+        assert_eq!((l.distance, l.valid, l.upgrade_number(), l.cost), (4.0, true, 56, 5));
         // a transport: its class's tiles, ceil((2.5 + 0.5)^2) = 9; no units: the base rule, the range alone
         let t = GoalId::fixture(0x5004);
         w.log.clear();

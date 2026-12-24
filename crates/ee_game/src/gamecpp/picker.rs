@@ -218,7 +218,7 @@ impl PickHost for Walk {
                         id: world.units().id_of_handle(u.key())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.category),
                     },
-                    EeGfxPickFindUnit { facts, tile_x: u.rts.tile_x },
+                    EeGfxPickFindUnit { facts, on_map: u.rts.tile_xy.is_some() },
                 ))
             },
             sim_world,
@@ -364,13 +364,12 @@ pub fn pick_ids(
     if !entries.is_empty() {
         let planes = host.viewport.frustum_world_planes(rectangle, owner.camera.orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
-        let unit_type = class.map(|class| u32::from(class.raw()));
         match scope {
             PickScope::Pickable => {
-                pick_walk::pick_units_in_rectangle(&mut host, &*models, entries, Some(sides), unit_type, sim_world);
+                pick_walk::pick_units_in_rectangle(&mut host, &*models, entries, Some(sides), class, sim_world);
             }
             PickScope::Owned(player) => {
-                pick_walk::pick_units(&mut host, &*models, entries, Some(sides), player, unit_type, sim_world);
+                pick_walk::pick_units(&mut host, &*models, entries, Some(sides), player, class, sim_world);
             }
         }
     }

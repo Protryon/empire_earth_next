@@ -10,10 +10,8 @@ use crate::game_ids::TerrainType;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 /// the opacity range of a cloaked unit seen by an enemy (the original's dynamic initializer subtracts the two)
 const CLOAKED_FULL_OPACITY: f32 = 1.0;
 const CLOAKED_OPACITY: f32 = 0.6;
@@ -334,7 +332,7 @@ pub(crate) fn planet_available(world: &crate::World, origin: [i32; 2]) -> bool {
 
 pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
     let unit = world.units().get(complex)?;
-    let origin = [unit.rts.tile_x, unit.rts.tile_y];
+    let origin = unit.rts.tile_or_far();
     let planet = match planet_query(world, origin) {
         LandQuery::Fixed(id) => id,
         LandQuery::Region(x, y) => {
@@ -363,8 +361,8 @@ pub fn update_land_continents(world: &mut crate::World) {
         };
         if class.fields.domains.has(Domains::AIR)
             || matches!(
-                i64::from(class.fields.unit_type),
-                UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
+                class.fields.unit_type,
+                known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION
             )
         {
             assign_planet(world, complex);
@@ -402,7 +400,7 @@ pub mod game {
             crate::units::uu_adapt::can_place_at(
                 self,
                 free_camera,
-                (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
+                (player, known::unit::B_SPACE_DOCK),
                 point,
                 tile,
                 false,
@@ -438,8 +436,7 @@ mod tests {
         world.install_map(map);
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(id).unwrap();
-        unit.rts.tile_x = 3;
-        unit.rts.tile_y = 4;
+        unit.rts.tile_xy = Some([3, 4]);
         assert!(!planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), None);
         let (key, area) = world.areas_mut().alloc(Table::PathAreas);

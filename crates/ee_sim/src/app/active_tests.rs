@@ -1,5 +1,6 @@
 //! The active unit lists' tests over lists of their own.
 
+use crate::ids::ClassId;
 use std::cell::RefCell;
 
 use super::active::{ActiveLists, Lists, StepList};
@@ -53,7 +54,7 @@ fn activation_checks_the_class_and_retains_only_new_queue_entries() {
     let mut world = crate::World::new();
     let cid = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 0xdf;
+    class.fields.unit_type = ClassId::new(0xdf);
     world.unit_classes_mut().insert(cid, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.unit_class = Some(cid);
@@ -64,7 +65,7 @@ fn activation_checks_the_class_and_retains_only_new_queue_entries() {
     lists.queue_unit(handle, true);
     lists.queue_unit(handle, false);
     assert_eq!(world.borrow().units().holders(key), Some(1));
-    world.borrow_mut().class_mut(cid).unwrap().fields.unit_type = 7;
+    world.borrow_mut().class_mut(cid).unwrap().fields.unit_type = ClassId::new(7);
     for _ in 0..2 {
         lists.queue_unit(handle, true);
         lists.queue_unit(handle, false);
@@ -81,7 +82,7 @@ fn a_load_clears_the_old_games_lists_without_taking_a_loaded_units_holder() {
     let mut world = crate::World::new();
     let cid = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 7;
+    class.fields.unit_type = ClassId::new(7);
     world.unit_classes_mut().insert(cid, class);
     let [old, loaded, other] = [11, 11, 12].map(|id| {
         let mut unit = Box::new(crate::world::Unit::new(true));

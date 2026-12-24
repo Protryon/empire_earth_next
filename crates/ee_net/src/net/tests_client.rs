@@ -7,6 +7,7 @@
 //! The freeing of the events and the naming of the threads were taken out, too: neither is a step of its own now. So was the clock's
 //! reading at the start, the seed of the artificial loss, which is gone.
 
+use ee_base::engine_message::EngineMessageKind as Kind;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -244,8 +245,8 @@ impl ClientHost for Replay {
     fn conn_send(&self, connection: usize, data: &mut [u8]) -> Result<(), ProtocolError> {
         status(self.num(format!("c10 c{connection} {}", hex(data))))
     }
-    fn msg_type(&self, m: &Held) -> u8 {
-        self.num(format!("c16 {m}")) as u8
+    fn msg_type(&self, m: &Held) -> Option<Kind> {
+        Kind::from_byte(self.num(format!("c16 {m}")) as u8)
     }
     fn msg_flag(&self, m: &Held, f: MsgFlag) -> bool {
         self.num(format!("c17 {m} {}", f as u32)) != 0
@@ -266,9 +267,9 @@ impl ClientHost for Replay {
         let a = self.op(format!("c20 {m} {i}"));
         a.parse::<i64>().unwrap() as usize
     }
-    fn msg_new(&self, message_type: u8, values: &[u32]) -> Held {
+    fn msg_new(&self, kind: Kind, values: &[u32]) -> Held {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
-        self.0.record.message(&self.op(format!("c21 {message_type}{v}")))
+        self.0.record.message(&self.op(format!("c21 {}{v}", kind.byte())))
     }
     fn msg_add_input(&self, response: &mut Held, input: &Held) -> bool {
         self.num(format!("c22 {response} {input}")) == 0

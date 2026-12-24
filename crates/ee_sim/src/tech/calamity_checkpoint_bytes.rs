@@ -4,6 +4,7 @@
 //! handles. Helper bodies use the save revision with both spread timers.
 use super::{CalamityCheckpoint, Error, SavedCalamity, SavedContagion, SavedUnitId};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 use crate::tech::calamity_class::kind_number;
 use crate::tech::calamity_record::{self as record, CalamityFile, CalamityIo};
 use crate::tech::contagion_save::{self, ContagionFile, ContagionNumber};
@@ -145,7 +146,11 @@ impl CalamityFile for Order<'_, '_> {
         status(values.iter_mut().try_for_each(|v| self.stream.word(*v as u32).map(|n| *v = n as i32)))
     }
     fn class(&mut self) -> i32 {
-        status(self.stream.word(self.row.class_index).map(|n| self.row.class_index = n))
+        let row = self
+            .stream
+            .word(self.row.calamity.raw().into())
+            .and_then(|n| u16::try_from(n).map_err(|_| Error::MissingClass));
+        status(row.map(|n| self.row.calamity = CalamityId::new(n)))
     }
     fn tile_x(&mut self) -> i32 {
         status(self.stream.word(self.row.tile.x).map(|n| self.row.tile.x = n))
@@ -208,7 +213,7 @@ impl CalamityCheckpoint {
                 kind: Calamity::from_id(stream.word(0)?),
                 target: stream.link(None)?,
                 caster: stream.link(None)?,
-                class_index: 0,
+                calamity: CalamityId::new(0),
                 fields: Default::default(),
                 location: Default::default(),
                 rectangle: Default::default(),
@@ -266,7 +271,7 @@ impl CalamityCheckpoint {
                 kind: None,
                 target: None,
                 caster: None,
-                class_index: 0,
+                calamity: CalamityId::new(0),
                 fields: Default::default(),
                 location: Default::default(),
                 rectangle: Default::default(),
@@ -277,7 +282,7 @@ impl CalamityCheckpoint {
             let mut fields = Default::default();
             record::load_fields(&mut file, &mut fields).map_err(|_| Error::InvalidBytes)?;
             let mut row = file.row;
-            let class = classes.class(ClassKey::Index(row.class_index)).ok_or(Error::MissingClass)?;
+            let class = classes.class(ClassKey::Index(row.calamity)).ok_or(Error::MissingClass)?;
             row.kind = class.kind;
             row.fields = fields;
             row.target = fields.has_target_unit.then(|| SavedUnitId::new(fields.target_unit_id));

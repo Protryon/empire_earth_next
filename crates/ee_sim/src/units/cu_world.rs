@@ -18,16 +18,10 @@ use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, LinkedUnit, Query};
 use crate::units::rec::UnitRef;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 use std::ops::ControlFlow;
 
-/// `kUnitTypeX04TrojanHorse`, the space types that keep their planet, `kUnitTypeSp15SpaceFighter`
-const UNIT_TYPE_X04_TROJAN_HORSE: i64 = ee_data::known::unit::X04_TROJAN_HORSE as i64;
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 /// the sight's off-map tile
-const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
 pub(super) const ANIMATION_WALK: i64 = 2;
 pub(super) const ANIMATION_SWIM: i64 = 0xd;
@@ -281,8 +275,15 @@ fn finish_replacement<H: CuHost + ?Sized>(
 /// Delivering the first change can replace the player or unit, so only
 /// retain the old coordinates for the second lookup.
 pub(super) enum SightChange {
-    Toggle { at: Option<(u32, u32)>, on: bool },
-    Move { from: (i32, i32), to: (i64, i64) },
+    Toggle {
+        at: Option<(u32, u32)>,
+        on: bool,
+    },
+    /// `None`: off the map
+    Move {
+        from: Option<(i32, i32)>,
+        to: Option<(i64, i64)>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -298,16 +299,16 @@ impl SightChange {
             Self::Move { from, to } => (from, to),
         };
         let (player, radius) = super::uu_cases::View(world).sight_source(unit)?;
-        let old = (from.0 as u32, from.1 as u32);
-        let new = (to.0 as u32, to.1 as u32);
-        if i64::from(from.0) == OFF_MAP {
-            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: None });
-        }
-        if to.0 == OFF_MAP {
-            return Some(SightPlan::Footprint { at: Some(old), on: false, remove: None });
-        }
+        let old = from.map(|(x, y)| (x as u32, y as u32));
+        let new = to.map(|(x, y)| (x as u32, y as u32));
+        let (from, to) = match (from, to) {
+            (Some(from), Some(to)) => (from, to),
+            (None, Some(_)) => return Some(SightPlan::Footprint { at: new, on: true, remove: None }),
+            (Some(_), None) => return Some(SightPlan::Footprint { at: old, on: false, remove: None }),
+            (None, None) => return None,
+        };
         if Query::HitPoints.get(world, unit) <= 0 {
-            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: Some(old) });
+            return Some(SightPlan::Footprint { at: new, on: true, remove: old });
         }
         let size = Query::Class(ClassField::TileSize).get(world, unit);
         let offset = if size > 1 { size as i32 as f32 * 0.5 } else { 0.5 };
@@ -357,7 +358,8 @@ pub(super) fn is_passable_by(
         return false;
     }
     if Query::Hostile(other).get(world, handle) != 0 {
-        return Query::Class(ClassField::UnitType).get(world, other) == UNIT_TYPE_X04_TROJAN_HORSE;
+        return super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(world, other))
+            == Some(known::unit::X04_TROJAN_HORSE);
     }
     !unit.complex.is_locked
 }
@@ -376,7 +378,8 @@ impl Continent {
             return Self::Flight(tile);
         }
         if domains.has(Domains::SPACE)
-            || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
+            || super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(world, unit))
+                == Some(known::unit::B_SPACE_TURRET)
             || !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map())
         {
             return Self::Different(false);
@@ -401,8 +404,11 @@ impl Continent {
 }
 
 pub(crate) fn different_planet(world: &crate::World, unit: Option<UnitHandle>, other: Option<UnitHandle>) -> bool {
-    let kind = Query::Class(ClassField::UnitType).get(world, other);
-    if !matches!(kind, UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION) {
+    let kind = super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(world, other));
+    if !matches!(
+        kind,
+        Some(known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION)
+    ) {
         return true;
     }
     let planet = Query::Planet.get(world, other);
@@ -438,7 +444,8 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(
     s.h.is_space_map(s.unit, sim_world)
         && !Domains::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) as u8)
             .has(Domains::SPACE)
-        && s.h.read_record(s.unit, Query::Class(ClassField::UnitType), sim_world) != UNIT_TYPE_SPACE_TURRET
+        && super::cu_records::unit_type_in(s.h.read_record(s.unit, Query::Class(ClassField::UnitType), sim_world))
+            != Some(known::unit::B_SPACE_TURRET)
         && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]), sim_world)
 }
 
@@ -468,7 +475,10 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(
     }
     let s = &mut S { h, unit };
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType), sim_world);
-    if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
+    if matches!(
+        super::cu_records::unit_type_in(kind),
+        Some(known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION)
+    ) {
         let planet = s.h.read_peer(s.unit, other, Query::Planet, sim_world);
         return s.h.other_planet(s.unit, PlanetDestination::Planet(planet), sim_world);
     }
@@ -511,12 +521,7 @@ impl TileReach {
         let unit = source.unit();
         let class = unit.and_then(|u| world.class(u.unit.unit_class?));
         if let (Some(actor), Some(melee)) = (unit, class.filter(|c| c.fields.is_melee)) {
-            return Self::Melee(next_to_tile(
-                world,
-                [actor.rts.tile_x, actor.rts.tile_y],
-                melee.fields.tile_size,
-                [x, y],
-            ));
+            return Self::Melee(next_to_tile(world, actor.rts.tile_or_far(), melee.fields.tile_size, [x, y]));
         }
         let (x, y) = (x as i32, y as i32);
         let projectile = class.and_then(|c| world.class(c.links.projectile_class?));
@@ -735,7 +740,8 @@ impl super::cu_records::RecordQuery for NearestTown {
         let id = unit.rts.player?;
         let owner = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)));
         let lists = owner?.lists.as_deref()?;
-        let point = crate::astar::hull::EeHullPoint::new(unit.rts.tile_x as i32, unit.rts.tile_y as i32);
+        let [x, y] = unit.rts.tile_or_far();
+        let point = crate::astar::hull::EeHullPoint::new(x, y);
         closest_town(point, lists.towns.iter().copied(), |town| {
             crate::astar::area_ops::town_outline(world, town, point, self.0)
         })
@@ -763,7 +769,7 @@ impl super::cu_records::RecordQuery for NearestTown {
 /// A changed tile only affects waypoint height for fliers and the SP15.
 pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
     Domains::from_bits(field(ClassField::Domains) as u8).has(Domains::AIR)
-        || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
+        || super::cu_records::unit_type_in(field(ClassField::UnitType)) == Some(known::unit::SP15_SPACE_FIGHTER)
 }
 
 /// The old tile and collision decision precede even the fast position write
@@ -776,13 +782,13 @@ pub(super) struct ContactMove {
 impl ContactMove {
     fn start(
         step: &mut super::step::UnitStep<'_>,
-        to: (i64, i64),
+        to: Option<(i64, i64)>,
         update: bool,
     ) -> (Self, Option<super::eu_body::MoveOrigin>) {
         let row = step.key.and_then(|id| step.world.units().get(id));
         let old_tile = super::rec::tile_of(step.world, row.and_then(|u| u.rts.tile));
-        let moved = row
-            .is_some_and(|u| u.complex.is_collidable != 0 && to != (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
+        let moved =
+            row.is_some_and(|u| u.complex.is_collidable != 0 && to != u.rts.tile_xy.map(|xy| xy.map(i64::from).into()));
         let origin = super::eu_body::begin_move(step.world, step.unit(), to, update);
         (Self { old_tile, moved }, origin)
     }
@@ -832,12 +838,15 @@ pub fn move_to_location<H: CuHost + ?Sized>(
     let old_tile = h.unit_tile(unit, sim_world);
     let tx = h.floor_coordinate(unit, x, sim_world);
     let ty = h.floor_coordinate(unit, y, sim_world);
-    let to = (i64::from(tx), i64::from(ty));
+    // A place off the map has no tile.
+    #[cfg(not(test))]
+    let to =
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(tx, ty).map(|xy| xy.map(i64::from).into());
     #[cfg(test)]
     let movement = {
         let moved = h.read_record(unit, Query::Collidable, sim_world) != 0
-            && (to.0 != h.read_record(unit, Query::TileX, sim_world)
-                || to.1 != h.read_record(unit, Query::TileY, sim_world));
+            && (i64::from(tx) != h.read_record(unit, Query::TileX, sim_world)
+                || i64::from(ty) != h.read_record(unit, Query::TileY, sim_world));
         h.move_to_update(unit, update, (tx, ty), sim_world);
         ContactMove { old_tile, moved }
     };
@@ -1806,7 +1815,7 @@ impl ContactDrain {
 pub(super) enum ContactChange {
     Clear,
     Load(u32),
-    Move { to: (i64, i64), update: bool },
+    Move { to: Option<(i64, i64)>, update: bool },
     Place,
 }
 
@@ -1834,7 +1843,7 @@ struct Contacts {
 #[cfg(not(test))]
 impl UnitTransition for Contacts {
     type Output = Option<(bool, i64)>;
-    type Call = (super::eu_body::MoveOrigin, (i64, i64));
+    type Call = (super::eu_body::MoveOrigin, Option<(i64, i64)>);
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
         let mut step = super::step::UnitStep::for_tick(world, self.unit);
         let unit = self.unit.handle;

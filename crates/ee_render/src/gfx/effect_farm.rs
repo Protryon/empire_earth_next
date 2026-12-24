@@ -14,14 +14,11 @@ use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
+use crate::gfx::mesh::{Mesh, MeshTriangle, MeshVertex};
 use crate::gfx::raster::EeGfxModel;
 use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::renderer::built_models::ModelCounts;
 use ee_sim::geom::farm::{self, EeGfxFarmField};
-
-/// `GetTileX()` of a unit off the map
-const OFF_MAP: i32 = -10000;
 
 /// 0x4bd920: the crop variant of a tile by (x / 2 % 4, y / 2 % 4).
 const TILE_VARIANT: [[i32; 4]; 4] = [[0, 1, 2, 4], [4, 3, 0, 2], [1, 2, 4, 0], [2, 0, 3, 1]];
@@ -40,8 +37,8 @@ pub struct EeGfxFarmMesh {
 /// One surface: the triangles the simulation built and moves, and what the model needs besides them.
 #[derive(Clone, Debug, PartialEq)]
 struct Layer {
-    vertices: Vec<EeGfxMeshVertex>,
-    triangles: Vec<EeGfxMeshTriangle>,
+    vertices: Vec<MeshVertex>,
+    triangles: Vec<MeshTriangle>,
     place: GeTransformation,
     size: f32,
     /// The graphic object's texture
@@ -58,8 +55,8 @@ impl Layer {
         texture: u32,
         build: impl FnOnce(&mut Mesh) -> Ge3DPoint,
     ) -> Self {
-        let mut vertices = vec![EeGfxMeshVertex::default(); vertices as usize];
-        let mut triangles = vec![EeGfxMeshTriangle::default(); polygons as usize];
+        let mut vertices = vec![MeshVertex::default(); vertices as usize];
+        let mut triangles = vec![None; polygons as usize];
         let place = at(build(&mut Mesh::new(&mut vertices, &mut triangles)));
         Self { vertices, triangles, place, size, texture, stored: false }
     }
@@ -145,15 +142,21 @@ impl Default for EeGfxEffectFarm {
 /// What the farm reads of its unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxFarmUnit {
-    /// `GetTileX()`, `GetTileY()`
-    pub tile_x: i32,
-    pub tile_y: i32,
+    /// The tile, `None` off the map
+    pub tile: Option<[i32; 2]>,
     /// `GetClass()->GetTileSize()`
     pub tile_size: i32,
     /// the complex unit's `is_built`
     pub built: bool,
     /// the complex unit's `cloaked`: the crop variant (0..4)
     pub cloaked: i32,
+}
+
+impl EeGfxFarmUnit {
+    /// The tile for the field's place, far from everything off the map.
+    fn tile_or_far(&self) -> [i32; 2] {
+        self.tile.unwrap_or([ee_sim::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2])
+    }
 }
 
 /// What the farm asks of its building and the ground.
@@ -190,24 +193,23 @@ fn crop_frame(u: &EeGfxFarmUnit) -> u32 {
 
 /// `PlaceArea` (0x4f0247): the tile rectangle, centre and vertex row length from the unit's tile and size.
 fn place_area(a: &mut EeGfxEffectFarm, u: &EeGfxFarmUnit) {
-    let x = u.tile_x as f32;
-    let y = u.tile_y as f32;
+    let [x, y] = u.tile_or_far().map(|v| v as f32);
     let size = u.tile_size as f32;
     a.area.left = x;
     a.area.top = y;
     a.area.right = size + x - 1.0;
     a.area.bottom = size + y - 1.0;
     let half = u.tile_size.wrapping_add(1) / 2;
-    a.area.center.x = half as f32 + u.tile_x as f32;
-    a.area.center.y = half as f32 + u.tile_y as f32;
+    a.area.center.x = half as f32 + x;
+    a.area.center.y = half as f32 + y;
     a.row_length = u.tile_size.wrapping_add(1);
 }
 
 /// `HasMoved` (0x4f0aa1): the unit's centre tile is not the field's centre.
 fn has_moved(a: &EeGfxEffectFarm, u: &EeGfxFarmUnit) -> bool {
     let half = u.tile_size.wrapping_add(1) / 2;
-    um::floor(a.area.center.x) != half.wrapping_add(u.tile_x)
-        || um::floor(a.area.center.y) != half.wrapping_add(u.tile_y)
+    let [x, y] = u.tile_or_far();
+    um::floor(a.area.center.x) != half.wrapping_add(x) || um::floor(a.area.center.y) != half.wrapping_add(y)
 }
 
 /// The field `farm.rs` builds over.
@@ -267,10 +269,11 @@ fn build_ground<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, h: &mut H, s
 /// `BuildCrops` (0x4ef5fa): the crop rows on the ground (as many rows a tile row as the effect's first int
 /// parameter), also for the display, textured with the variant's crop frame.
 fn build_crops<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, h: &mut H) {
+    let &EeGfxGraphicFacts { int_param1: rows, .. } = g;
     let u = h.farm_unit();
     let a = f(r);
     let field = field(a, &u);
-    let rows = g.int_param1 as u32;
+    let rows = rows as u32;
     let mut built = None;
     let crops = Layer::new(field.crop_counts(rows), field.tile_size, crop_frame(&u), |mesh| {
         let (mut surface, mut place) = farm::Surface::crops(&field, rows, g.size, h.farm_terrain(), Some(mesh));
@@ -310,7 +313,8 @@ fn preview_move(
     terrain: &dyn farm::FarmTerrain,
     x: &mut DrawList,
 ) {
-    let tile = (u.tile_x, u.tile_y, a.has_crops);
+    let [tile_x, tile_y] = u.tile_or_far();
+    let tile = (tile_x, tile_y, a.has_crops);
     if a.preview == Some(tile) {
         return;
     }
@@ -348,7 +352,7 @@ fn show_sway<H: FarmHost>(a: &mut EeGfxEffectFarm, h: &mut H, x: &mut DrawList) 
     h.with_farm(|geometry, _| {
         let Some(geometry) = geometry else { return };
         for (i, (vertex, point)) in crops.vertices.iter_mut().zip(geometry.crop_points()).enumerate() {
-            vertex.point = point;
+            vertex.point = Some(point);
             if crops.stored {
                 x.set_vertex_point(a.crops, i as u32, &point);
             }
@@ -462,7 +466,7 @@ pub fn farm_effect<H: FarmHost>(
             a.doppelganger = remembered.is_some();
             a.draw_crops = remembered.unwrap_or(a.has_crops);
             let u = h.farm_unit();
-            let placed = u.tile_x != OFF_MAP && u.tile_y != OFF_MAP;
+            let placed = u.tile.is_some();
             let a = f(r);
             let moving = g.free_camera && placed && has_moved(a, &u);
             show_sway(a, h, x);
@@ -504,11 +508,7 @@ pub fn farm_effect<H: FarmHost>(
             }
             // A moved farm keeps its existing media. Commit the new area, variant
             // and collision at the same tick even if the field was never visible.
-            let u = if u.tile_x != OFF_MAP
-                && u.tile_y != OFF_MAP
-                && has_moved(r.own, &u)
-                && h.with_farm(|geometry, _| geometry.is_some())
-            {
+            let u = if u.tile.is_some() && has_moved(r.own, &u) && h.with_farm(|geometry, _| geometry.is_some()) {
                 place_area(f(r), &u);
                 let _ = build_ground(r, h, None);
                 f(r).sway = Default::default();

@@ -89,7 +89,7 @@ pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
     let mut lists: [Vec<TechnologyId>; 4] = Default::default();
     for id in crate::tech_tree::host::node_ids(tree, sim_world) {
         let class = nd(get(tree, id, sim_world).expect("the database tree's node"), sim_world).unit_class;
-        let facts = usize::try_from(class).ok().and_then(|class| {
+        let facts = class.and_then(|class| {
             crate::gamecpp::records::with_class_at_in(sim_world, class, |c| {
                 (crate::editor::editor_selt::is_land_building(c.category()), c.unit_class().fields.ai_kind)
             })

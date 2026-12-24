@@ -31,7 +31,7 @@ fn content_after(serial: u32, complex: bool) -> (World, Box<Player>, ClassId, Op
     player.rts.player_id = 2;
     let class_id = ClassId::new(5);
     let mut class = UnitClass::new();
-    class.fields.unit_type = 91;
+    class.fields.unit_type = ClassId::new(91);
     class.fields.is_complex = i32::from(complex);
     world.unit_classes_mut().insert(class_id, class);
     let mut stats = UnitClassUpgrade::new(Some(class_id));
@@ -87,8 +87,7 @@ fn properties_rebind_by_saved_id_without_moving_the_destination_roster() {
     let (mut source, [first, second]) = installed(false);
     source.units_mut().get_mut(first).unwrap().unit.hit_points = 7;
     let actor = source.units_mut().get_mut(second).unwrap();
-    actor.rts.tile_x = 37;
-    actor.rts.tile_y = 12;
+    actor.rts.tile_xy = Some([37, 12]);
     actor.rts.is_valid = true;
     actor.unit.hit_points = 67_108_865;
     actor.unit.resource_type = ResourceType::STONE;
@@ -154,7 +153,7 @@ fn malformed_or_unmatched_units_never_apply_a_prefix() {
     assert!(UnitArchive::decode(&bytes).is_err());
     let (mut target, [a, b]) = installed(false);
     target.units_mut().get_mut(a).unwrap().unit.hit_points = 3;
-    target.class_mut(ClassId::new(5)).unwrap().fields.unit_type = 93;
+    target.class_mut(ClassId::new(5)).unwrap().fields.unit_type = ClassId::new(93);
     assert!(archive.restore(&mut target).is_err());
     assert_eq!(target.units().get(a).unwrap().unit.hit_points, 3);
     target.units_mut().get_mut(b).unwrap().rts.player = PlayerId::new(1);
@@ -275,8 +274,7 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         let u = world.units_mut().get_mut(key).unwrap();
         u.rts.is_valid = true;
         u.rts.tile = tiled.then_some(TilePos::new(2, 1));
-        u.rts.tile_x = 2;
-        u.rts.tile_y = 1;
+        u.rts.tile_xy = Some([2, 1]);
         u.rts.tile_node = Some(key);
         u.tile_node = Some(Default::default());
         let handle = u.key().unwrap();
@@ -559,7 +557,7 @@ fn complex_status_follows_saved_ids_and_rejects_corrupt_values() {
         cx.open_fraction = opening;
         cx.gate_direction = 3;
         cx.is_disabled = true;
-        cx.disabled_reason = 0x10;
+        cx.disabled_reason = Some(ee_data::known::calamity::TELEPORT);
         cx.is_tinted = true;
         cx.experience = 137;
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
@@ -641,8 +639,7 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
         let unit = source.units_mut().get_mut(key).unwrap();
         unit.rts.is_valid = true;
         unit.rts.tile = Some(TilePos::new(2, 1));
-        unit.rts.tile_x = 2;
-        unit.rts.tile_y = 1;
+        unit.rts.tile_xy = Some([2, 1]);
         let h = unit.key().unwrap();
         let count = if key == keys[0] { 1 } else { 3 };
         for (x, y) in [(2, 1), (3, 1), (2, 2)].into_iter().take(count) {
@@ -980,7 +977,7 @@ fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() 
         shot.links.physics_model = Some(pm::Kind::Projectile);
         world.unit_classes_mut().insert(SHOT, shot);
         let mut launcher = UnitClass::new();
-        launcher.fields.unit_type = 87;
+        launcher.fields.unit_type = ClassId::new(87);
         launcher.fields.missile_delay_time = 500;
         world.unit_classes_mut().insert(LAUNCHER, launcher);
     }
@@ -1122,7 +1119,7 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
         let mut plane = UnitClass::new();
         plane.fields.category = EEUnitCategory::kUnitCategoryAirplane;
         plane.fields.is_complex = 1;
-        plane.fields.unit_type = 92;
+        plane.fields.unit_type = ClassId::new(92);
         plane.fields.domains = Domains::AIR;
         plane.fields.air_traffic_type = 1;
         plane.fields.weight = 2;
@@ -1236,7 +1233,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         ] {
             let mut class = UnitClass::new();
             class.fields.category = category;
-            class.fields.unit_type = id.raw() as u32;
+            class.fields.unit_type = id;
             class.fields.is_complex = i32::from(complex);
             if complex {
                 let mut commands = Box::<script::Script>::default();
@@ -1256,8 +1253,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         unit.rts.unit_id = saved.raw();
         unit.rts.player = Some(seat());
         unit.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
-        unit.rts.tile_x = 2;
-        unit.rts.tile_y = 1;
+        unit.rts.tile_xy = Some([2, 1]);
         unit.unit.unit_class = Some(class);
         if complex {
             unit.complex.command = script::class_action(&source, source.class(SHOT).unwrap(), kActionDead);

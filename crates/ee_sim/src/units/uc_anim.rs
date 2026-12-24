@@ -15,6 +15,7 @@ use crate::units::uc_body::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::um_arctan2;
+use ee_data::known;
 
 /// the horse breath's tag point kind and the ripples'
 #[cfg(not(test))]
@@ -41,7 +42,7 @@ impl super::step::UnitStep<'_> {
         if tile.is_some_and(|t| t.terrain_type() == TerrainType::SNOW) {
             BreathWeather::Cold
         } else {
-            BreathWeather::CheckStorm([unit.rts.tile_x, unit.rts.tile_y])
+            BreathWeather::CheckStorm(unit.rts.tile_or_far())
         }
     }
 }
@@ -442,7 +443,7 @@ impl TurretAim {
                 } else {
                     Self::Point(
                         crate::units::rec::unit_in(world, target)
-                            .map_or([0.; 2], |u| [u.rts.tile_x as f32, u.rts.tile_y as f32]),
+                            .map_or([0.; 2], |u| u.rts.tile_or_far().map(|v| v as f32)),
                     )
                 }
             }
@@ -924,14 +925,15 @@ pub fn regenerate<H: UcHost + ?Sized>(
 pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: bool) {
     let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
     if u.rts.tile_node.is_none()
-        || u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
-            [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.fields.unit_type as i32))
-        })
+        || u.unit
+            .unit_class
+            .and_then(|id| world.class(id))
+            .is_some_and(|c| [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&c.fields.unit_type))
     {
         return;
     }
     let complex = world.units().key_of_opt(u.unit.complex_unit);
-    let tile = [u.rts.tile_x, u.rts.tile_y];
+    let tile = u.rts.tile_or_far();
     let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
     let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
     if add {

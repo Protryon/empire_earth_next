@@ -3,7 +3,6 @@
 
 use crate::gamecpp::persist_parts::Header;
 use crate::hud::main_game::QuickSave;
-use crate::lobby::lobby_form::LobbySource;
 use crate::ui_host::game_calls::new_local_server;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimText as Text};
 
@@ -39,11 +38,6 @@ pub(crate) fn rasterizer_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8>
     } else {
         Vec::new()
     }
-}
-
-/// The name shown for the map type of the lobby options `source` names.
-pub(crate) fn map_display<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &ee_sim::World) -> Vec<u8> {
-    out_text(|o| c.le_map_display(source, o, sim_world))
 }
 
 /// Loads the last quick save, or the auto save; `not_found` is shown when its file is missing.

@@ -1,7 +1,8 @@
 //! Immediate unload targets two saved IDs. The sender's current selection
 //! is irrelevant after the command passes the fast-selection check.
-use super::{accepted::linked_unit, t, Record};
+use super::{accepted::linked_unit, Record};
 use crate::ids::{PlayerHandle, UnitHandle, UnitId};
+use crate::message_ids::GameMessageKind as Kind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::cu_cargo::Passenger;
 use crate::World;
@@ -21,13 +22,13 @@ struct Unload {
 }
 
 impl AcceptedUnload {
-    pub fn decode(kind: u8, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Option<Self> {
+    pub fn decode(kind: Kind, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Option<Self> {
         Self::from_record(&Record::new(kind, fields))
     }
 
     pub(super) fn from_record(record: &Record<'_>) -> Option<Self> {
         // The third wire member is reserved. Do not reinterpret it as a force flag.
-        (record.message_type == t::IMMEDIATE_CARGO_UNLOAD)
+        (record.message_type == Kind::ImmediateCargoUnload)
             .then(|| Self { transport: record.u32(1), cargo: record.u32(2) })
     }
 
@@ -146,7 +147,7 @@ impl Failure {
             .filter(|class| class.fields.is_transport())
             .map_or(0, |class| crate::units::cls_dispatch::unload_message(class.fields.category));
         let player = source.rts.player.and_then(|id| world.player_key(id));
-        Some(Failure { player, tile: (source.rts.tile_x, source.rts.tile_y), text })
+        Some(Failure { player, tile: source.rts.tile_or_far().into(), text })
     }
 }
 
@@ -192,8 +193,7 @@ mod tests {
         );
         assert_eq!(Failure::read(&world, unload.transport).unwrap().text, 0);
         let source = world.units_mut().get_mut(transport).unwrap();
-        source.rts.tile_x = 3;
-        source.rts.tile_y = 9;
+        source.rts.tile_xy = Some([3, 9]);
         source.rts.player = Some(owner);
         source.unit.unit_class = Some(class);
         assert_eq!(

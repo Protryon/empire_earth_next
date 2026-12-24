@@ -49,7 +49,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use ee_sim::ids::{GoalId, UnitHandle};
+use ee_sim::ids::{ClassId, GoalId, UnitHandle};
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -63,16 +64,18 @@ const EE_FIXTURE_ATTACK_GROUND: i32 = 4;
 const EE_FIXTURE_MOVE: i32 = 5;
 const EE_FIXTURE_KINDS: u64 = 6;
 
-/// The messages each kind waits for (ee/EEMessageID.h: kMessageGatherResource, kMessageRepairUnit x 2,
-/// kMessagePatrol, kMessageAttackGround, kMessagePathTo).
-const EE_FIXTURE_TYPES: [u64; 6] = [0x51, 0x57, 0x57, 0x73, 0x9f, 0x4d];
+/// The message each kind waits for.
+const EE_FIXTURE_TYPES: [GameMessageKind; 6] = [
+    GameMessageKind::GatherResource,
+    GameMessageKind::RepairUnit,
+    GameMessageKind::RepairUnit,
+    GameMessageKind::Patrol,
+    GameMessageKind::AttackGround,
+    GameMessageKind::PathTo,
+];
 /// dbbuttons.csv row 18 "patrol" (EEUIFMGStatusButton::Command 0x12), row 6 "attack_ground"
 const EE_FIXTURE_BUTTON_PATROL: i64 = 18;
 const EE_FIXTURE_BUTTON_ATTACK_GROUND: i64 = 6;
-const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
-const EE_FIXTURE_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
-const EE_FIXTURE_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const EE_FIXTURE_OFF_MAP: i64 = ee_sim::app::minimap::OFF_MAP as i64;
 
 /// A unit's state before the message, as the rule reads it.
 #[derive(Clone, Debug, Default)]
@@ -94,7 +97,7 @@ struct OrderState {
     kind: i32,
     phase: i32,
     note: String,
-    kind_type: u64,
+    kind_type: Option<GameMessageKind>,
     armed: bool,
     before: bool,
     target: i64,
@@ -114,7 +117,7 @@ impl OrderState {
             kind: -1,
             phase: 0,
             note: String::new(),
-            kind_type: 0,
+            kind_type: None,
             armed: false,
             before: false,
             target: -1,
@@ -171,8 +174,8 @@ fn category(u: &UnitView) -> Option<EEUnitCategory> {
     u.class().map(|c| c.category())
 }
 
-fn unit_type(u: &UnitView) -> u64 {
-    u.class().map_or(u64::MAX, |c| c.unit_type())
+fn unit_type(u: &UnitView) -> Option<ClassId> {
+    u.class().map(|c| c.unit_type())
 }
 
 fn is_citizen(u: &UnitView) -> bool {
@@ -190,7 +193,7 @@ fn is_transport_in_container(u: &UnitView) -> bool {
 
 fn is_mobile(u: &UnitView) -> bool {
     let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.max_velocity);
-    velocity != 0.0 || unit_type(u) == EE_FIXTURE_TYPE_AIRPORT
+    velocity != 0.0 || unit_type(u) == Some(known::unit::B_AIRPORT)
 }
 
 fn can_attack_ground(u: &UnitView) -> bool {
@@ -312,7 +315,7 @@ fn judge_unchanged(
 }
 
 fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState, sim_world: &mut ee_sim::World) {
-    let target = unit_by_id(s.target, sim_world).map(|u| (u.key(), u.tile_xy()));
+    let target = unit_by_id(s.target, sim_world).map(|u| (u.key(), u.tile_or_far()));
     let (no_resource, queued_order) = (s.note == "no-resource", s.queued != 0);
     let target_id = s.target;
     for row in &mut s.units {
@@ -390,7 +393,7 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
                 (
                     u.key(),
                     u.goal_id(),
-                    unit_type(&u) == boxsel::EE_FIXTURE_TYPE_PATH_POINT,
+                    unit_type(&u) == Some(known::unit::PATHPOINT),
                     is_living(&u) && in_some_slot(&u),
                     u.commandable() && is_mobile(&u),
                     is_transport_in_container(&u),
@@ -493,14 +496,14 @@ pub fn message(
     sim_world: &mut ee_sim::World,
 ) {
     use crate::gamecpp::mrecord::field;
-    let kind_type = u64::from(crate::lle::nemsg::message_type(msg));
+    let kind = crate::lle::nemsg::message_type(msg);
     let mut s = order();
     if !s.armed || !local {
         return;
     }
-    if kind_type != s.kind_type {
+    if kind.game() != s.kind_type {
         if phase == 0 && s.others.len() < 200 {
-            s.others.push_str(&format!(" {kind_type}"));
+            s.others.push_str(&format!(" {}", kind.byte()));
         }
         return;
     }
@@ -743,17 +746,13 @@ fn home_building(player: &PlayerView, plan: &mut OrderPlan, sim_world: &ee_sim::
     let mut rank = 3;
     for id in player_unit_ids(player, sim_world) {
         let Some(u) = own_complex(id, sim_world) else { continue };
-        if !u.class().is_some_and(|c| c.land_building())
-            || !u.is_built()
-            || !is_living(&u)
-            || u.tile_xy().0 == EE_FIXTURE_OFF_MAP
-            || max_hit_points(&u) < 2
-        {
+        if !u.class().is_some_and(|c| c.land_building()) || !u.is_built() || !is_living(&u) || max_hit_points(&u) < 2 {
             continue;
         }
+        let Some(at) = u.tile_xy() else { continue };
         let unit_rank = match unit_type(&u) {
-            EE_FIXTURE_TYPE_TOWN_CENTER => 0,
-            EE_FIXTURE_TYPE_CAPITOL => 1,
+            Some(known::unit::B_TOWN_CENTER) => 0,
+            Some(known::unit::B_CAPITOL) => 1,
             _ => 2,
         };
         if unit_rank >= rank {
@@ -761,7 +760,7 @@ fn home_building(player: &PlayerView, plan: &mut OrderPlan, sim_world: &ee_sim::
         }
         rank = unit_rank;
         plan.home = i64::from(u.id());
-        plan.home_at = u.tile_xy();
+        plan.home_at = at;
     }
 }
 
@@ -791,10 +790,9 @@ fn scout_target(
     crate::gamecpp::records::visit_player_units(&nature, |_, u| targets.extend(u.unit_id()), sim_world);
     for id in targets {
         let Some(u) = UnitView::from_world_id(sim_world, id) else { continue };
-        let (x, y) = u.tile_xy();
+        let Some((x, y)) = u.tile_xy() else { continue };
         let target_id = i64::from(u.id());
         if !u.valid()
-            || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
             || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
             || !can_gather(worker.0, &u, (x, y), true, sim_world)
@@ -832,8 +830,8 @@ fn choose(
         if !is_living(&u)
             || !u.is_built()
             || !u.commandable()
-            || unit_type(&u) == boxsel::EE_FIXTURE_TYPE_PATH_POINT
-            || u.tile_xy().0 == EE_FIXTURE_OFF_MAP
+            || unit_type(&u) == Some(known::unit::PATHPOINT)
+            || u.tile_xy().is_none()
         {
             continue;
         }
@@ -874,7 +872,7 @@ fn choose(
         return;
     };
     if kind == EE_FIXTURE_GATHER {
-        let Some(worker) = own_complex(plan.units[0], sim_world).map(|u| (u.key(), u.tile_xy())) else { return };
+        let Some(worker) = own_complex(plan.units[0], sim_world).map(|u| (u.key(), u.tile_or_far())) else { return };
         for (&id, at) in &points {
             let Some(u) = unit_by_id(id, sim_world) else { continue };
             let owner = u.player();
@@ -884,7 +882,7 @@ fn choose(
                 || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
                 || !seen_by(scope, &u, &player, sim_world)
                 || !{
-                    let (x, y) = u.tile_xy();
+                    let (x, y) = u.tile_or_far();
                     can_gather(worker.0, &u, (x, y), false, sim_world)
                 }
             {
@@ -1087,7 +1085,7 @@ fn scout(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_world::Wor
         let (wx, wy) = worker.command(|sim_world| {
             crate::gamecpp::records::read_unit_in(
                 order_key(worker_id, sim_world),
-                |world, u| is_own_complex(world, u).then_some((u.rts.tile_x as i64, u.rts.tile_y as i64)),
+                |world, u| is_own_complex(world, u).then(|| u.rts.tile_or_far().map(i64::from).into()),
                 sim_world,
             )
             .unwrap_or((-1, -1))
@@ -1228,7 +1226,7 @@ fn verify_click(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_wor
 fn target_tile(id: i64, sim_world: &ee_sim::World) -> Option<(i64, i64)> {
     crate::gamecpp::records::read_unit_in(
         order_key(id, sim_world),
-        |_, u| Some((u.rts.tile_x as i64, u.rts.tile_y as i64)),
+        |_, u| Some(u.rts.tile_xy?.map(i64::from).into()),
         sim_world,
     )
 }
@@ -1239,9 +1237,7 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point, worker: &'static c
     if kind != EE_FIXTURE_PATROL && !verify_click(kind, plan, worker) && plan.target > 0 {
         // no point of the target outside the HUD: the camera centred on it, as the retry does, and the plan's point
         // chosen there
-        if let Some((x, y)) =
-            worker.command(|sim_world| target_tile(plan.target, sim_world)).filter(|&(x, _)| x != EE_FIXTURE_OFF_MAP)
-        {
+        if let Some((x, y)) = worker.command(|sim_world| target_tile(plan.target, sim_world)) {
             let next = centre_and_choose(kind, (x, y), worker);
             if next.target == plan.target {
                 plan.click = next.click;
@@ -1315,15 +1311,14 @@ fn retry_plan(
 ) -> Option<&'static str> {
     set_note("retry");
     let at = if plan.target >= 0 { worker.command(|sim_world| target_tile(plan.target, sim_world)) } else { None };
-    let (x, y) = at.unwrap_or((EE_FIXTURE_OFF_MAP, EE_FIXTURE_OFF_MAP));
-    let next = if x != EE_FIXTURE_OFF_MAP {
-        centre_and_choose(kind, (x, y), worker)
+    let next = if let Some(at) = at {
+        centre_and_choose(kind, at, worker)
     } else {
         host::sleep_ms(1500); // frames drawn from the new view fill the picker
         choose_locked(kind, worker)
     };
     diag(&format!(
-        "retry kind {kind}: target was {} at {x},{y}; new target {} at {:.0},{:.0} refusal {}",
+        "retry kind {kind}: target was {} at {at:?}; new target {} at {:.0},{:.0} refusal {}",
         plan.target,
         next.target,
         next.click.0,
@@ -1419,7 +1414,7 @@ fn run(seq: u64, kind: i32, worker: &'static crate::sim_world::WorldCell) {
     }
     {
         let mut s = order();
-        s.kind_type = EE_FIXTURE_TYPES[kind as usize];
+        s.kind_type = Some(EE_FIXTURE_TYPES[kind as usize]);
         s.armed = true;
         s.phase = 2;
     }
@@ -1495,7 +1490,7 @@ pub fn pick_select(
                             .unit
                             .unit_class
                             .and_then(|id| world.class(id))
-                            .map_or(u64::MAX, |c| c.fields.unit_type as u64);
+                            .map_or(u64::MAX, |c| c.fields.unit_type.raw() as u64);
                         Some(
                             is_own_complex(world, u)
                                 && kind == wanted
@@ -1543,7 +1538,7 @@ fn snapshot_of(s: &OrderState) -> String {
         s.seq,
         s.kind,
         s.phase,
-        s.kind_type,
+        s.kind_type.map_or(0, GameMessageKind::byte),
         if s.kind == EE_FIXTURE_PATROL { s.route_point } else { s.target },
         s.x,
         s.y,
@@ -1572,7 +1567,7 @@ mod tests {
         s.seq = 7;
         s.kind = EE_FIXTURE_GATHER;
         s.phase = 3;
-        s.kind_type = 0x51;
+        s.kind_type = Some(GameMessageKind::GatherResource);
         s.target = 29;
         s.units.push(OrderUnit {
             id: 16777217,

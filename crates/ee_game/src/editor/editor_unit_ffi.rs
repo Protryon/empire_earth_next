@@ -296,7 +296,9 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::GateHighlights, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
             let player = gate.player.and_then(|player| player_in(world, player.index()));
-            ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
+            if let Some(wall_type) = gate.wall_type {
+                ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, wall_type, world);
+            }
         });
     }
 

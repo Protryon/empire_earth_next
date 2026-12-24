@@ -104,15 +104,15 @@ pub(super) fn run(
         }
         Op::Post => {
             use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-            use ee_sim::message_ids::EEMessageID as M;
+            use ee_sim::message_ids::GameMessageKind as M;
             let message = match i[0] {
                 0 => {
                     let list = V::ids(crate::gamecpp::mrecord::Ids::Units(ids));
-                    new_record(M::kMessageSelectTheseUnits as u8, &[list])
+                    new_record(M::SelectTheseUnits, &[list])
                 }
-                1 => new_record(M::kMessageKillUnit as u8, &[V::integer(0)]), // the first selected unit
+                1 => new_record(M::KillUnit, &[V::integer(0)]), // the first selected unit
                 2 => new_record(
-                    M::kMessagePathTo as u8,
+                    M::PathTo,
                     &[
                         V::float(0.0),
                         V::float(c.f[0]),
@@ -123,7 +123,7 @@ pub(super) fn run(
                         V::integer(0),
                     ],
                 ),
-                _ => new_record(M::kMessageStopActiveGroup as u8, &[]),
+                _ => new_record(M::StopActiveGroup, &[]),
             };
             // a UI action sends it as local input, as the UI's own buttons do (on the UI thread)
             crate::sim_driver::sed_run::post_call(move || {
@@ -231,7 +231,7 @@ pub(super) fn run(
                     UnitKey::of(UnitHandle::from_u64(c.h)),
                     |world, unit| {
                         let route = world.patrol_groups().get(ee_sim::ids::PatrolGroupId::from_raw(route)?)?;
-                        route.closest(world.units(), [unit.rts.tile_x, unit.rts.tile_y])
+                        route.closest(world.units(), unit.rts.tile_or_far())
                     },
                     sim_world,
                 )

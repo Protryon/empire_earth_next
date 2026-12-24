@@ -328,12 +328,14 @@ macro_rules! chain {
 
 /// `RTSUnit::Load`: the tile, the id, the flags (the editor selection cleared). The first read error.
 pub fn rts_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields) -> i32 {
+    let [mut x, mut y] = rts.tile_or_far();
     let status = chain!(
-        host.read_long(&mut rts.tile_x),
-        host.read_long(&mut rts.tile_y),
+        host.read_long(&mut x),
+        host.read_long(&mut y),
         host.read_ulong(&mut rts.unit_id),
         host.read_bool(&mut rts.is_queued_for_delete),
     );
+    rts.tile_xy = EeUnitsRtsUnitFields::tile_from_numbers(x, y);
     if status != 0 {
         return status;
     }
@@ -501,11 +503,13 @@ fn load_versions(
     // LoadFinalVersions:
     if major == 0 && minor <= 0xea {
         put!(local, cx, is_special_attack, false);
-        put!(local, cx, disabled_reason, 0);
+        put!(local, cx, disabled_reason, None);
     } else if r == 0 {
         r = rd_bool!(local, rd, cx, is_special_attack);
         if r == 0 {
-            r = rd_ulong!(local, rd, cx, disabled_reason);
+            let (status, number) = rd.ulong(crate::ids::CalamityId::to_record(cx.disabled_reason).into());
+            r = status;
+            cx.disabled_reason = crate::ids::CalamityId::from_record(number as i32);
         }
     }
     if minor < 0xf3 {

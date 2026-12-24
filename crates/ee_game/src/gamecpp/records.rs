@@ -172,19 +172,18 @@ use ee_sim::units::rec::ClassRef;
 
 pub(crate) fn with_class_at_in<R>(
     world: &ee_sim::World,
-    k: usize,
+    class: ee_sim::ids::ClassId,
     read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R,
 ) -> Option<R> {
-    ClassRef::at(k)?.resolve(world).map(|class| read(ee_sim::world::ClassView::from_class(class)))
+    world.class(class).map(|class| read(ee_sim::world::ClassView::from_class(class)))
 }
 
 #[test]
-fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
+fn class_lookup_uses_the_supplied_world() {
     let mut world = ee_sim::World::new();
     let id = ee_sim::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
-    assert_eq!(ClassRef::at(1).unwrap().resolve(&world).unwrap().as_handle(), handle);
-    assert!(ClassRef::at(65537).is_none());
+    assert_eq!(with_class_at_in(&world, id, |class| class.handle()), Some(handle));
     assert!(ClassRef::from(handle).resolve(&ee_sim::World::new()).is_none());
     world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
     assert!(ClassRef::from(handle).resolve(&world).is_none());
@@ -354,8 +353,7 @@ pub(crate) fn owner_and_type(
         UnitKey::of(u),
         |world, unit| {
             let owner = unit.rts.player.and_then(|id| world.player_key(id));
-            let unit_type = world.class(unit.unit.unit_class?)?.fields.unit_type;
-            Some((owner, ee_sim::ids::ClassId::from_record(unit_type as i32)?))
+            Some((owner, world.class(unit.unit.unit_class?)?.fields.unit_type))
         },
         sim_world,
     )
@@ -790,7 +788,7 @@ mod tests {
 /// Remembered buildings can outlive the source unit. Their recorded frame
 /// and built state retain their meaning even after removal from the map.
 pub mod dop {
-    use ee_sim::ids::DoppelgangerId;
+    use ee_sim::ids::{ClassId, DoppelgangerId};
     use ee_sim::unit_ids::EEUnitCategory;
     use ee_sim::units::obj_fields::DoppelgangerObj;
 
@@ -806,7 +804,7 @@ pub mod dop {
         pub collision: f32,
         pub tile_size: i32,
         pub category: EEUnitCategory,
-        pub kind: u32,
+        pub kind: ClassId,
     }
 
     /// Owned image fields and the owner's current upgrade. Re-read the
@@ -842,7 +840,7 @@ pub mod dop {
         });
         let upgrade = class.and_then(|c| {
             let upgrades = &world.player_by_handle(owner)?.objects.upgrades;
-            world.upgrade(*upgrades.get(c.fields.unit_type as usize)?)
+            world.upgrade(*upgrades.get(c.fields.unit_type.index())?)
         });
         let model = object.complex_fields().map_or_else(|| upgrade.and_then(|up| up.links.model), |cx| cx.model.live());
         Image {

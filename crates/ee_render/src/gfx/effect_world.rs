@@ -4,6 +4,7 @@
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
+use ee_data::known;
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
@@ -19,10 +20,6 @@ use crate::gfx::effect_glow::EeGfxGlowArea;
 use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
 use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-
-/// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
-const TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;
-const TYPE_GATE_SPACE: u32 = ee_data::known::unit::B_GATE_SPACE as u32;
 
 // ---- the clock
 
@@ -119,7 +116,8 @@ pub(crate) fn glow_area(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> EeGfxGlo
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = unit_of(ask, world).expect("live unit");
-    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x: unit.rts.tile_x, tile_y: unit.rts.tile_y }
+    let [tile_x, tile_y] = unit.rts.tile_or_far();
+    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
 }
 
 // ---- the effect's unit
@@ -170,7 +168,7 @@ pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::W
         }
         let Some(class) = other.unit.unit_class.and_then(|id| world.class(id)) else { continue };
         let kind = class.fields.unit_type;
-        if kind == TYPE_WALL_SPACE || (kind == TYPE_GATE_SPACE && is_gate_side_part(world, other)) {
+        if kind == known::unit::B_WALL_SPACE || (kind == known::unit::B_GATE_SPACE && is_gate_side_part(world, other)) {
             height = Some(other.physical_model.location.z());
         }
     }
@@ -196,7 +194,7 @@ pub(crate) fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Opt
     let sites = farm_drop_sites_in(world, Some(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.complex_unit?)?;
-    Some((site.rts.tile_x, site.rts.tile_y))
+    Some(site.rts.tile_or_far().into())
 }
 
 /// The farm unit's crop variant stored (`cloaked`).
@@ -288,7 +286,7 @@ pub(crate) fn damaged_tick(
 ) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick {
         has_linked2: token.graphic(graphic).linked(1).is_some(),
-        param2: token.graphic(graphic).fields().param2,
+        health_limit: token.graphic(graphic).fields().param2,
         ..Default::default()
     };
     let Some(unit) = unit.filter(|_| !finished) else { return tick };

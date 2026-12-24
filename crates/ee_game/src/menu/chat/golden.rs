@@ -99,7 +99,14 @@ impl ChatInputHost for Driver {
         self.line(format!("  hotkeyobject 18 28 0 0 0 {} 0", event_name(event)));
         self.keep("hotkey 28 object".into(), 18, event);
     }
-    fn add_hot_key(&mut self, HotKey { key, modifier, event }: HotKey) {
+    fn add_hot_key(&mut self, key: HotKey, event: ChatEvent) {
+        // (the recording's key and modifier codes; 32767: none)
+        let (key, modifier) = match key {
+            HotKey::Escape => (0x01, 32767),
+            HotKey::Enter => (0x1c, 32767),
+            HotKey::Tab => (0x0f, 32767),
+            HotKey::ShiftTab => (0x0f, 0xe1),
+        };
         self.line(format!("  hotkey 18 {key} {modifier} 32767 32767 {} null null null 0 0", event_name(event)));
         self.keep(format!("hotkey {key} {modifier}"), 18, event);
     }
@@ -326,10 +333,10 @@ fn a_long_line_is_cut_to_what_a_message_carries() {
         assert!(text.starts_with(std::str::from_utf8(line).expect("whole characters")));
         assert!((398..=400).contains(&line.len()), "{}", line.len());
         let message = crate::gamecpp::mrecord::new_record(
-            ee_sim::message_ids::EEMessageID::kMessageInGameChat as u8,
+            ee_sim::message_ids::GameMessageKind::InGameChat,
             &[crate::gamecpp::mrecord::EeGamecppMrValue::string(line)],
         );
-        let tick = nemsg::make_fixed(0x26, &[0; 5]);
+        let tick = nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::CommunicationsTick, &[0; 5]);
         let size = nemsg::export_size(&message);
         assert!(size + nemsg::export_size(&tick) + 0x1c < 0x240 && size <= 0x200, "{size} bytes");
     }

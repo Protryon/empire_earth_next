@@ -4,26 +4,20 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-#[cfg_attr(test, allow(dead_code))]
-mod k {
-    pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
-    pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
-    pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
-}
 use crate::astar::kinds::{AreaType, ContinentCategory};
-use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaRef, ClassId, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
-use k::*;
+use ee_data::known;
 
 /// What the herd's unit filter reads of a unit.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FilterUnit {
     pub on_map: bool,
     pub domains: Domains,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
     pub player_id: u32,
@@ -45,8 +39,9 @@ pub(crate) fn herd_filter(
         return false;
     }
     let kind = if huntable {
-        u.unit_type >= TYPE_FISHING_BOAT_STONE
-            && (u.unit_type <= TYPE_FISHING_BOAT_BRONZE || u.unit_type == TYPE_FISHING_BOAT_MODERN)
+        u.unit_type >= known::unit::S02_FISHING_BOAT_STONE
+            && (u.unit_type <= known::unit::S04_FISHING_BOAT_BRONZE
+                || u.unit_type == known::unit::S11_FISHING_BOAT_MODERN)
     } else {
         !matches!(
             u.category,
@@ -82,7 +77,7 @@ impl From<&crate::world::Unit> for super::herd::Member {
     fn from(unit: &crate::world::Unit) -> Self {
         Self {
             handle: unit.key(),
-            tile: super::herd::EeHerdPoint::new(unit.rts.tile_x, unit.rts.tile_y),
+            tile: unit.rts.tile_or_far().into(),
             hit_points: unit.unit.hit_points,
             herd: unit.complex.herd,
             growth: unit.complex.growth,
@@ -201,7 +196,7 @@ fn units_in_rect(
         let facts = FilterUnit {
             on_map: (x as u32) < cm.width && (y as u32) < cm.height,
             domains: c.map_or(Domains::NONE, |c| c.domains()),
-            unit_type: c.map_or(0, |c| c.unit_type()) as u32,
+            unit_type: c.map(|c| c.unit_type()).unwrap_or_default(),
             category: c.map(|c| c.category()),
             player_id: v.player_in(w).map_or(0, |p| p.id()),
             hit_points: v.hit_points() as i32,
@@ -362,8 +357,7 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     let stats = w.upgrade(u.unit_fields().stats);
     r.unit_id = u.id();
     r.handle = r.unit_id;
-    r.tile_x = u.rts_fields().tile_x;
-    r.tile_y = u.rts_fields().tile_y;
+    r.tile = u.rts_fields().tile_or_far().into();
     r.hit_points = u.unit_fields().hit_points;
     r.growth = c.growth;
     r.graze_time = c.graze_time;
@@ -433,11 +427,7 @@ impl PlayerMutation for GrazeTimers<'_> {
             .rev()
             .map(|&id| {
                 let handle = SavedMember(id).handle_in(world);
-                super::read_unit_in(world, handle, |_, u| {
-                    let r = u.rts_fields();
-                    super::herd::EeHerdPoint::new(r.tile_x, r.tile_y)
-                })
-                .unwrap_or_default()
+                super::read_unit_in(world, handle, |_, u| u.rts_fields().tile_or_far().into()).unwrap_or_default()
             })
             .collect();
         Some((tiles, member_record(world, unit)))
@@ -730,7 +720,7 @@ impl Selection for Birth {
         let u = w.units().get_by_handle(self.parent)?;
         Some(BirthPlan {
             class: w.unit_classes().handle_at(fields.unit_type as usize),
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
             player: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
             growth: fields.newborn_growth,
         })
@@ -972,9 +962,8 @@ pub mod game {
     pub(crate) fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
         let Some(class) = u.unit.unit_class.and_then(|id| w.class(id)) else { return false };
         matches!(class.fields.family, known::family::ANIMAL | known::family::FISH)
-            && w.data.find_animal_id(class.fields.unit_type as i32).is_some()
-            && u.rts.tile_x != -10000
-            && u.rts.tile_y != -10000
+            && w.data.find_animal_id(i32::from(class.fields.unit_type.raw())).is_some()
+            && u.rts.tile_xy.is_some()
     }
 
     /// Resolve a part and its animal class against the same unit arena.
@@ -1018,7 +1007,7 @@ pub mod game {
             return false;
         }
         objects::area_ref_in(world.areas(), world.towns(), herd).is_none_or(|a| a.tiles.set.size() == 0)
-            || within_range(world, herd, [u.tile_x, u.tile_y], fields.continent, fields.radius_squared)
+            || within_range(world, herd, [u.tile.x, u.tile.y], fields.continent, fields.radius_squared)
     }
 
     pub(crate) type Game<'a> = crate::cp::player_game::Cp<'a, HerdContext>;
@@ -1054,7 +1043,8 @@ pub mod game {
                             .rev()
                             .map(|&id| {
                                 crate::units::ffi::resolve_unit_in(world, id).map_or(TilePoint { x: 0, y: 0 }, |u| {
-                                    TilePoint { x: u.rts.tile_x, y: u.rts.tile_y }
+                                    let [x, y] = u.rts.tile_or_far();
+                                    TilePoint { x, y }
                                 })
                             })
                             .collect()
@@ -1067,7 +1057,8 @@ pub mod game {
     }
 
     fn continent_at_unit(world: &crate::World, unit: Option<UnitHandle>) -> u16 {
-        let (x, y) = crate::world::UnitView::from_world_handle(world, unit).map(|u| u.tile_xy()).unwrap_or_default();
+        let (x, y) =
+            crate::world::UnitView::from_world_handle(world, unit).map(|u| u.tile_or_far()).unwrap_or_default();
         let Some(r) = order_terrain(world) else { return 0 };
         if (x as u32) < r.width && (y as u32) < r.height {
             r.continent_id_at_in(world, TilePoint { x: x as i32, y: y as i32 })
@@ -1174,7 +1165,7 @@ pub mod game {
             let ok = self
                 .with_unit(
                     handle,
-                    |_, u| u.unit.hit_points > 0 && !u.complex.is_disabled && u.rts.tile_x != -10000,
+                    |_, u| u.unit.hit_points > 0 && !u.complex.is_disabled && u.rts.tile_xy.is_some(),
                     sim_world,
                 )
                 .unwrap_or(false);
@@ -1404,9 +1395,9 @@ pub mod game {
                 let Some(unit) = unit.filter(|_| self.due(fields, &u)) else { continue };
                 let manager = order_terrain(world);
                 let area = manager.and_then(|r| r.tables().area(fields.graze_area_id));
-                let (x, y) = (u.tile_x, u.tile_y);
+                let EeHerdPoint { x, y } = u.tile;
                 let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                return Some(GrazingWork::Sample { unit, area, origin: EeHerdPoint::new(x, y), continent });
+                return Some(GrazingWork::Sample { unit, area, origin: u.tile, continent });
             }
             if !self.birth_due(fields) {
                 return None;
@@ -1662,14 +1653,13 @@ mod tests {
         map.init_unit_regions(1, 4);
         let class = crate::ids::ClassId::new(1);
         let mut boat = UnitClass::new();
-        boat.fields.unit_type = TYPE_FISHING_BOAT_BRONZE;
+        boat.fields.unit_type = known::unit::S04_FISHING_BOAT_BRONZE;
         boat.fields.domains = Domains::SEA;
         world.unit_classes_mut().insert(class, boat);
         let ships = [(1, 5), (2, 7), (1, 0)].map(|(y, hp)| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-            unit.rts.tile_x = 1;
-            unit.rts.tile_y = y;
+            unit.rts.tile_xy = Some([1, y]);
             unit.unit.hit_points = hp;
             unit.unit.unit_class = Some(class);
             let (_, handle) = world.units_mut().insert(unit, false);
@@ -1826,8 +1816,7 @@ mod tests {
         let mut animal = Box::new(crate::world::Unit::new(true));
         animal.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         animal.complex.last_attacker = Some(attacker);
-        animal.rts.tile_x = 4;
-        animal.rts.tile_y = 5;
+        animal.rts.tile_xy = Some([4, 5]);
         let (_, unit) = w.units_mut().insert(animal, false);
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
         let ids = &[7, 8];
@@ -1922,8 +1911,7 @@ mod tests {
         std::sync::Arc::make_mut(&mut w.data).animals = vec![(species, 0)];
         let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(3), crate::world::UnitClass::new());
         let mut mother = Box::new(crate::world::Unit::new(true));
-        mother.rts.tile_x = 8;
-        mother.rts.tile_y = 4;
+        mother.rts.tile_xy = Some([8, 4]);
         let (id, parent) = w.units_mut().insert(mother, false);
         assert!(Birth { parent, animal: 0 }.select_in(&w).is_none());
         let plan = Birth { parent, animal: 1 }.select_in(&w).unwrap();
@@ -2176,7 +2164,7 @@ mod tests {
         FilterUnit {
             on_map: true,
             domains: Domains::SEA,
-            unit_type: 0x6c,
+            unit_type: ClassId::new(0x6c),
             category: Some(EEUnitCategory::kUnitCategoryResource),
             player_id: 2,
             hit_points: 5,
@@ -2187,13 +2175,13 @@ mod tests {
     fn the_filter_takes_living_sea_units_of_its_kind() {
         let b = boat();
         assert!(herd_filter(true, false, 0, &b, || unreachable!(), || unreachable!()));
-        assert!(herd_filter(true, false, 0, &FilterUnit { unit_type: 0xd3, ..b }, || 0, || 0));
-        assert!(!herd_filter(true, false, 0, &FilterUnit { unit_type: 0x6e, ..b }, || 0, || 0));
+        assert!(herd_filter(true, false, 0, &FilterUnit { unit_type: ClassId::new(0xd3), ..b }, || 0, || 0));
+        assert!(!herd_filter(true, false, 0, &FilterUnit { unit_type: ClassId::new(0x6e), ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { domains: Domains::AIR, ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { on_map: false, ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { hit_points: 0, ..b }, || 0, || 0));
         // not huntable: any non-gaia ship but submarines and sea animals
-        assert!(herd_filter(false, false, 0, &FilterUnit { unit_type: 9, ..b }, || 0, || 0));
+        assert!(herd_filter(false, false, 0, &FilterUnit { unit_type: ClassId::new(9), ..b }, || 0, || 0));
         assert!(!herd_filter(false, false, 0, &FilterUnit { player_id: 0, ..b }, || 0, || 0));
         assert!(!herd_filter(
             false,

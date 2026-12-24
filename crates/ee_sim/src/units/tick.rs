@@ -7,6 +7,7 @@ use super::rec::UnitRef;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::World;
+use ee_data::known;
 
 /// The collision budget is sampled once before the player sweep. Movement
 /// reads the flags at each unit step, including changes since that sweep.
@@ -155,15 +156,15 @@ fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
 pub(super) fn swim(world: &mut World, unit: UnitRef) -> bool {
     let Some(row) = unit.get_in(world.units()) else { return false };
     let Some(class) = row.unit.unit_class.and_then(|class| world.class(class)) else { return false };
-    let fish = class.fields.category == EEUnitCategory::kUnitCategoryNaval
-        && class.fields.unit_type == ee_data::known::unit::RES_FISH as u32;
+    let fish =
+        class.fields.category == EEUnitCategory::kUnitCategoryNaval && class.fields.unit_type == known::unit::RES_FISH;
     if !fish {
         return false;
     }
     let state = &row.complex;
     let undisturbed = row.unit.hit_points > 0
         && row.unit.resource_amount == class.fields.resource_amount
-        && row.rts.tile_x != super::update::OFF_MAP
+        && row.rts.tile_xy.is_some()
         && !row.rts.is_queued_for_delete
         && !state.is_disabled
         && state.num_attackers == 0

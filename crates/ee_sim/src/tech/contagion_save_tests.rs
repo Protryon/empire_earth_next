@@ -42,10 +42,14 @@ impl ManagerLoad for MockIo {
         self.ops += 1;
         self.cleared = true;
     }
-    fn load_helper(&mut self, calamity_index: u32) {
+    fn load_helper(&mut self, calamity_index: u32) -> i32 {
         self.ops += 1;
         self.loaded.push(calamity_index);
+        if self.fail_at == Some(self.ops - 1) {
+            return 9;
+        }
         self.at += 1; // the helper's own words: one here
+        0
     }
 }
 
@@ -127,6 +131,16 @@ fn the_manager_saves_indexes_and_helpers_and_loads_them() {
     let mut io = MockIo { words: vec![0, 99], ..MockIo::default() };
     assert_eq!(manager_load(&mut io, &mut next, false, sim_world), 0);
     assert_eq!(next, 0);
+}
+
+/// The clear, the count, an index, then the helper: nothing more is read after one that does not load.
+#[test]
+fn the_first_helper_that_does_not_load_ends_the_manager() {
+    let words = vec![2, 5, 0xabcd, 6, 0xabcd, 17];
+    let mut io = MockIo { words, fail_at: Some(3), ..MockIo::default() };
+    let mut next = -5;
+    assert_eq!(manager_load(&mut io, &mut next, true, &mut crate::World::new()), 9);
+    assert_eq!((io.loaded, io.ops, next), (vec![5], 4, 0));
 }
 
 #[test]

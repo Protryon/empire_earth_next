@@ -13,10 +13,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
 
-use crate::gfx::mesh::{
-    EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL, EE_GFX_MESH_OPACITY,
-    EE_GFX_MESH_POINT,
-};
+use crate::gfx::mesh::{MeshTriangle, MeshVertex};
 use crate::renderer::model_geom;
 use crate::renderer::vertex_color::{unit_to_byte, with_alpha, with_rgb};
 
@@ -279,29 +276,32 @@ impl BuiltModels {
     /// `EEEffectMesh::Store`: a built mesh's set values into the vertices (colours and opacities only where the
     /// vertices have them, packed as `GEVertexArray` packs them) and the triangles (16-bit, as the polygon array's);
     /// a value past the arrays is dropped.
-    pub fn store_mesh(&mut self, id: BuiltModelId, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+    pub fn store_mesh(&mut self, id: BuiltModelId, vertices: &[MeshVertex], triangles: &[MeshTriangle]) {
         let Some(m) = self.models.get_mut(id) else { return };
         let colored = m.colored;
         for (v, out) in vertices.iter().zip(m.vertices.iter_mut()) {
-            if v.set & EE_GFX_MESH_POINT != 0 {
-                out.point = [v.point.x, v.point.y, v.point.z];
+            if let Some(p) = v.point {
+                out.point = [p.x, p.y, p.z];
             }
-            if v.set & EE_GFX_MESH_NORMAL != 0 {
-                out.normal = [v.normal.x, v.normal.y, v.normal.z];
+            if let Some(n) = v.normal {
+                out.normal = [n.x, n.y, n.z];
             }
-            if v.set & EE_GFX_MESH_COORD != 0 {
-                out.uv = [v.coord.u, v.coord.v];
+            if let Some(c) = v.coord {
+                out.uv = [c.u, c.v];
             }
-            if colored && v.set & EE_GFX_MESH_COLOR != 0 {
-                out.color = with_rgb(out.color, [v.color.red, v.color.green, v.color.blue].map(unit_to_byte));
+            if !colored {
+                continue;
             }
-            if colored && v.set & EE_GFX_MESH_OPACITY != 0 {
-                out.color = with_alpha(out.color, unit_to_byte(v.opacity));
+            if let Some(c) = v.color {
+                out.color = with_rgb(out.color, [c.red, c.green, c.blue].map(unit_to_byte));
+            }
+            if let Some(opacity) = v.opacity {
+                out.color = with_alpha(out.color, unit_to_byte(opacity));
             }
         }
         for (t, out) in triangles.iter().zip(m.indices.as_chunks_mut::<3>().0) {
-            if t.set != 0 {
-                for (o, &i) in out.iter_mut().zip(&t.v) {
+            if let Some(t) = t {
+                for (o, &i) in out.iter_mut().zip(t) {
                     *o = i as u16;
                 }
             }

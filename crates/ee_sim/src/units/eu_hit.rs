@@ -1,8 +1,10 @@
 //! EEUnit::TakeHit. Record borrows end before actions, AI notifications or
 //! effects can re-enter combat. Each hit owns its captured formula result.
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Hit {
@@ -61,8 +63,6 @@ impl Loss {
         Some((self.credited_player, if building { 2 } else { 3 }))
     }
 }
-
-const CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)
@@ -160,8 +160,8 @@ impl Damage {
         matches!(self, Self::Survived(_)) && complex
     }
 
-    fn explodes(self, kind: u32) -> bool {
-        matches!(self, Self::Killed(0)) && kind == CP_ICBM
+    fn explodes(self, kind: ClassId) -> bool {
+        matches!(self, Self::Killed(0)) && kind == known::unit::CP_ICBM
     }
 }
 
@@ -270,7 +270,7 @@ pub mod game {
         if enemy.id() == 0 || player.enemy(enemy.id() as usize) == 0 {
             return;
         }
-        let (x, y) = target.tile_xy();
+        let (x, y) = target.tile_or_far();
         let now = WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
         let text = format!(
             "source={} victim={} owner={} x={x} y={y} hp={}",
@@ -619,7 +619,8 @@ pub mod game {
                         if matches!(damage, Damage::Killed(0)) {
                             let kind = rec::unit_and_class_in(world, unit)
                                 .and_then(|(_, c)| c)
-                                .map_or(0, |c| c.fields.unit_type);
+                                .map(|c| c.fields.unit_type)
+                                .unwrap_or_default();
                             if damage.explodes(kind) {
                                 let effect = world
                                     .shared
@@ -697,7 +698,7 @@ pub mod game {
         {
             return None;
         }
-        Some(source.map_or([0.; 2], |(unit, _)| [unit.rts.tile_x as f32, unit.rts.tile_y as f32]))
+        Some(source.map_or([0.; 2], |(unit, _)| unit.rts.tile_or_far().map(|v| v as f32)))
     }
     pub fn run_take_hit(
         owner: &dyn crate::world::game_hooks::GameWorld,

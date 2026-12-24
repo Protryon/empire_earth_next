@@ -21,6 +21,7 @@ to its own [result tables](results/).
 * [Follow the same attack from its orders to its last surviving gun](CLASSIC_SIEGE_ORDERS.md).
 * [Test Classic's default siege orders against standard and upgraded towers](CLASSIC_SIEGE_LIVE.md).
 * [Decide when an idle siege factory has an army to support](CLASSIC_SIEGE_PURCHASE.md).
+* [Measure Classic's default siege purchases, tower damage and gun losses](CLASSIC_SIEGE_RELEASE.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
 * [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
@@ -109,6 +110,7 @@ to its own [result tables](results/).
 * [Follow withdrawing citizens back to work and test repairs and guards together](CLASSIC_RETURN_TO_WORK.md).
 * [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
 * [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
+* [Follow cutters from a dangerous tree to a repair job and check the late economy](CLASSIC_CUTTER_REPAIRS.md).
 * [Repeat the miner test and play out the two apparent escapes](CLASSIC_MINER_REPEAT.md).
 * [Check live resources when paying for a mining upgrade or Hand Axe](CLASSIC_RESEARCH_PAYMENT.md).
 * [Keep a pending mining upgrade from changing the next shuffle](CLASSIC_MINING_QUEUE.md).

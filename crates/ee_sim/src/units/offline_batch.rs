@@ -3,6 +3,7 @@
 //! bytes (including float bit patterns), saved IDs and variable fields.
 //! EEIB v1 uses little-endian u32 lengths and the original u8 message IDs.
 use super::{Batch, PlayerId, Turn};
+use crate::message_ids::MessageKind;
 use crate::netmsg::{
     batch::TickHeader,
     bodies::replay::{Message, Supplement},
@@ -40,7 +41,7 @@ impl Batch<'_, '_> {
         out.push(turn.local.map_or(NO_PLAYER, PlayerId::raw));
         out.extend((turn.message_fields.len() as u32).to_le_bytes());
         for message in self.messages.iter() {
-            out.extend([message.slot, message.target, message.kind, message.fast]);
+            out.extend([message.slot, message.target, message.kind.byte(), message.fast]);
             out.extend(message.fields);
             put_bytes(&mut out, message.list)?;
         }
@@ -144,6 +145,7 @@ impl<'a> RestoredBatch<'a> {
         messages.try_reserve_exact(inputs as usize).map_err(|_| "command batch exceeds memory")?;
         for _ in 0..inputs {
             let [slot, target, kind, fast] = input.read::<4>()?;
+            let kind = MessageKind::from_byte(kind).ok_or("unknown message type")?;
             let fields = input.read::<RECORD_SIZE>()?;
             messages.push(Message { slot, target, kind, fast, fields, list: input.bytes()? });
         }

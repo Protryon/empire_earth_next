@@ -50,7 +50,7 @@ impl Editor for OpenEditor<'_> {
             x: place.m[0][3],
             y: place.m[1][3],
             facing: place.yaw(),
-            unit_class: class.fields.unit_type as i32,
+            unit_class: i32::from(class.fields.unit_type.raw()),
             player: unit.rts.player.map_or(0, |player| player.index() as i32),
             size: class.fields.inner_collision_sphere,
         })
