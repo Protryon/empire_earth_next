@@ -4,7 +4,8 @@
 //! receive threads are real threads here too, handed the baton where the record's `sw` lines say; the client's state
 //! after each step must be the recorded one. The file transfers were taken out of the record with their code; where a
 //! transfer's bytes woke the receive thread it now has a failed wait (-2), which leaves the same silence timing.
-//! The freeing of the events and the naming of the threads were taken out, too: neither is a step of its own now.
+//! The freeing of the events and the naming of the threads were taken out, too: neither is a step of its own now. So was the clock's
+//! reading at the start, the seed of the artificial loss, which is gone.
 
 use std::cell::Cell;
 use std::collections::HashMap;

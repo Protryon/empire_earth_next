@@ -1187,11 +1187,16 @@ pub(crate) mod tests {
         let count = lost_answers.clone();
         let letter = move |kind| Arc::new(Letter { kind, lost: count.clone() });
         let request = letter(MSG_CLIENT_CONNECTION_REQUEST);
+        let loses = Arc::new(AtomicBool::new(lost > 0));
+        let losing = loses.clone();
         let messages = MessageIo {
             export: |m: &Arc<Letter>| vec![0, m.kind, 0xff, 0xff],
             export_size: |_| 4,
             // (the test server makes all its own messages 0: its keep-alives are no messages here)
-            import: Box::new(move |bytes| (bytes[1] != 0).then(|| letter(bytes[1]))),
+            import: Box::new(move |bytes| {
+                let message = (bytes[1] != 0).then(|| letter(bytes[1]));
+                message.filter(|_| !losing.load(SeqCst))
+            }),
             make_fixed: |_, _| panic!("the joining player makes no message"),
             wait_id: |_| None,
             player_input: |_, _| None,
@@ -1201,15 +1206,6 @@ pub(crate) mod tests {
         let services = Box::new(joiner.clone());
         let client = ClientHandle::new(plugin, services, messages, Arc::new(Comms::new(0)));
         let state = || *joiner.state.lock().unwrap();
-        let loses = |on: bool| {
-            let client = client.downgrade().upgrade().unwrap();
-            if on {
-                client.lag().enable_receive_loss(101.);
-            } else {
-                client.lag().disable_receive_loss();
-            }
-        };
-        loses(lost > 0);
         assert_eq!(client.start_threads(), Ok(()));
         assert_eq!(client.connect(b"127.0.0.1"), Ok(()));
         assert_eq!(client.set_max_num_connection_trys(3), Ok(()));
@@ -1220,7 +1216,7 @@ pub(crate) mod tests {
         while state() == Some(ConnectionState::Connecting) {
             assert!(std::time::Instant::now() < patience);
             if lost_answers.load(SeqCst) >= lost {
-                loses(false);
+                loses.store(false, SeqCst);
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

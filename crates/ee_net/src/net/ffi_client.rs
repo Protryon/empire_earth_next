@@ -213,7 +213,7 @@ impl<M: Message> fmt::Debug for ClientHandle<M> {
 }
 
 impl<M: Message> ClientHandle<M> {
-    /// The constructor (the events, the lag simulator): the client connects through its session's
+    /// The constructor (the events): the client connects through its session's
     /// `plugin` ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(plugin: Arc<Plugin>, services: Box<dyn ClientServices<M>>, io: MessageIo<M>, comms: Arc<Comms>) -> Self {
         let q = QueueAdapter { io };

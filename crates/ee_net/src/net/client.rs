@@ -1,9 +1,9 @@
 //! `NESynchronousClient` whole (the original NESynchronousClient.cpp, LLE 0x1004607d..0x100472cf, with its inline
-//! members): the lock-step multiplayer client. Its main thread ("CommMain") hands the received messages to the lag
-//! simulator (and so to `process_message`) and retries or fails a connect request on its timeout; its receive thread
-//! ("CommRecv") reads the game connection's packets and reports a lost connection after 75 s of silence. The lag
-//! simulator (`lagloss`) is this object's own, its callbacks its methods. (The original's file transfer connection is
-//! gone, see `msgmgr`, and so is its recorder of the messages, which nothing in the game started.)
+//! members): the lock-step multiplayer client. Its main thread ("CommMain") takes the received messages in
+//! (`process_message`) and retries or fails a connect request on its timeout; its receive thread ("CommRecv") reads the
+//! game connection's packets and reports a lost connection after 75 s of silence. (The original's file transfer
+//! connection is gone, see `msgmgr`, and so are its recorder of the messages and its artificial lag and loss, which
+//! nothing in the game started.)
 //!
 //! The original's critical section around the incoming queue is a re-entrant lock held where it held it (across the main
 //! thread's whole hand-over). The queues themselves are never locked across a call out. What several threads share is
@@ -12,13 +12,12 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
-use crate::net::lagloss::LagLoss;
 pub use crate::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use crate::net::qhost::*;
 use crate::net::server;
@@ -30,8 +29,7 @@ pub const UNIT: u32 = 3;
 /// `kConnectionAccepted`
 pub const CONNECTION_ACCEPTED: i32 = 1;
 
-/// The thread kinds this object starts (`QHost::thread_new`; 0 and 1 are the lone queues' own)
-pub const THREAD_CL_LAG: u32 = 2;
+/// The threads this object starts (`QHost::thread_new`), as the record tells them apart
 pub const THREAD_CL_MAIN: u32 = 4;
 pub const THREAD_CL_RECEIVE: u32 = 5;
 
@@ -149,76 +147,6 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     }
 }
 
-/// The queues' host: the client's, except that their callbacks are the client's methods and their threads the
-/// client's kinds.
-pub struct ClientQ<H: ClientHost> {
-    client: Weak<Client<H>>,
-}
-
-impl<H: ClientHost> ClientQ<H> {
-    fn c(&self) -> Arc<Client<H>> {
-        self.client.upgrade().expect("client outlives its queues")
-    }
-}
-
-impl<H: ClientHost> QHost for ClientQ<H> {
-    type Event = H::Event;
-    type Thread = H::Thread;
-    type Msg = H::Msg;
-    fn time(&self) -> u32 {
-        self.c().host.time()
-    }
-    fn verify(&self, unit: u32, line: u32) {
-        self.c().host.verify(unit, line)
-    }
-    fn round_to_nearest(&self) {
-        self.c().host.round_to_nearest()
-    }
-    fn event_new(&self) -> H::Event {
-        self.c().host.event_new()
-    }
-    fn event_set(&self, e: &H::Event) {
-        self.c().host.event_set(e)
-    }
-    fn event_clear(&self, e: &H::Event) {
-        self.c().host.event_clear(e)
-    }
-    fn event_wait(&self, e: &H::Event, timeout: Option<Duration>) -> Wait {
-        self.c().host.event_wait(e, timeout)
-    }
-    fn thread_new(&self, _kind: u32, name: &str, body: ThreadBody) -> Option<H::Thread> {
-        let c = self.c();
-        // the queue calls its client through a weak reference: the thread keeps the client until its body has ended
-        let client = Arc::clone(&c);
-        c.host.thread_new(
-            THREAD_CL_LAG,
-            name,
-            Box::new(move || {
-                body();
-                drop(client);
-            }),
-        )
-    }
-    fn thread_free(&self, t: H::Thread) {
-        self.c().host.thread_free(t)
-    }
-    fn msg_export_size(&self, m: &H::Msg) -> u32 {
-        self.c().host.msg_export_size(m)
-    }
-    fn msg_from_bytes(&self, data: &[u8]) -> Option<H::Msg> {
-        self.c().host.msg_from_bytes(data)
-    }
-}
-
-impl<H: ClientHost> LagHost for ClientQ<H> {
-    fn received(&self, m: H::Msg) {
-        self.c().lag_receive_loss_callback(m);
-    }
-    fn send(&self, m: H::Msg) -> Result<(), NetError> {
-        self.c().lag_send_loss_callback(m)
-    }
-}
-
 /// The events the client's threads wait for, and those that say how far they are.
 struct Events<E> {
     incoming_message_available: E,
@@ -298,7 +226,6 @@ pub struct Client<H: ClientHost> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
-    lag: OnceLock<LagLoss<ClientQ<H>>>,
     incoming_lock: ReentrantMutex<()>,
     incoming: Mutex<VecDeque<H::Msg>>,
     /// The guaranteed inputs. Anyone appends; only the main thread takes them, from the front.
@@ -320,14 +247,12 @@ pub struct Client<H: ClientHost> {
 }
 
 impl<H: ClientHost> Client<H> {
-    /// The constructor: the threads' events, the lag simulator with lag and loss off, the
-    /// receive thread allowed to go.
+    /// The constructor: the threads' events, the receive thread allowed to go.
     pub fn new(host: H, comms: Arc<Comms>) -> Arc<Self> {
         let events = Events::new(|| host.event_new());
         let c = Arc::new(Client {
             host,
             comms,
-            lag: OnceLock::new(),
             incoming_lock: ReentrantMutex::new(()),
             incoming: Mutex::new(VecDeque::new()),
             outgoing: Mutex::new(VecDeque::new()),
@@ -345,28 +270,17 @@ impl<H: ClientHost> Client<H> {
             num_connection_trys: AtomicU32::new(0),
             my_send_to_slot: AtomicU8::new(SLOT_NONE),
         });
-        let me = Arc::downgrade(&c);
-        let lag = LagLoss::new(ClientQ { client: me });
-        let _ = c.lag.set(lag);
-        c.lag().disable_lag(false);
-        c.lag().disable_receive_loss();
-        c.lag().disable_send_loss();
         c.host.event_set(&c.events.receive_can_go);
         c
     }
 
-    /// The destructor's work: the last tick reply dropped, the threads and the lag
-    /// simulator freed.
+    /// The destructor's work: the last tick reply dropped, the threads freed.
     pub fn release(&self) {
         drop(lock(&self.last_tick_response).take());
         self.receive_thread.free(&self.host);
         self.main_thread.free(&self.host);
-        self.lag().release();
     }
 
-    pub fn lag(&self) -> &LagLoss<ClientQ<H>> {
-        self.lag.get().unwrap()
-    }
     fn verify(&self, ok: bool, line: u32) {
         if !ok {
             self.host.verify(UNIT, line);
@@ -474,11 +388,9 @@ impl<H: ClientHost> Client<H> {
         }
     }
 
-    // ---- the queues' callbacks
-
-    /// `LagReceiveLossCallback`: a message processed, except a send-to-all-and-wait message of a tick already seen
+    /// `LagReceiveLossCallback`: a received message processed, except a send-to-all-and-wait message of a tick already seen
     /// (dropped).
-    fn lag_receive_loss_callback(&self, m: H::Msg) {
+    fn take_received(&self, m: H::Msg) {
         match self.host.msg_s2aw_id(&m) {
             None => self.process_message(m),
             Some(tick) if tick > self.last_s2aw_tick.load(SeqCst) => {
@@ -489,8 +401,8 @@ impl<H: ClientHost> Client<H> {
         }
     }
 
-    /// `LagSendLossCallback`: a message exported and sent on the connection.
-    fn lag_send_loss_callback(&self, m: H::Msg) -> Result<(), NetError> {
+    /// `SendAMessage`: a message exported and sent on the connection.
+    fn send_a_message(&self, m: H::Msg) -> Result<(), NetError> {
         let mut data = self.host.msg_export_bytes(&m);
         self.verify(!data.is_empty(), 296);
         let sent = self.connection().map_or(Ok(()), |c| self.host.conn_send(c, &mut data));
@@ -500,7 +412,7 @@ impl<H: ClientHost> Client<H> {
 
     // ---- the threads
 
-    /// `Main`: the received messages handed to the lag simulator (dropped when not connected), the exit, and the
+    /// `Main`: the received messages taken in (dropped when not connected), the exit, and the
     /// connect request's timing: 10 s after its start, then a retry every 5 s while tries are left, else it fails.
     pub fn main_thread(&self) {
         let mut timeout = None;
@@ -520,7 +432,7 @@ impl<H: ClientHost> Client<H> {
                         let _g = self.incoming_lock.lock();
                         while let Some(m) = self.with_incoming(|q| q.pop_front()) {
                             if self.connection().is_some() {
-                                self.lag().process(m);
+                                self.take_received(m);
                             }
                         }
                     }
@@ -696,11 +608,6 @@ impl<H: ClientHost> Client<H> {
             }
         }
         result
-    }
-
-    /// `SendAMessage`: through the lag simulator.
-    fn send_a_message(&self, m: H::Msg) -> Result<(), NetError> {
-        self.lag().send(m)
     }
 
     /// An answer to the server. One that is lost is asked for again: the server repeats what has no answer.

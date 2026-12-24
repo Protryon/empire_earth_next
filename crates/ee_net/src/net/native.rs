@@ -1,5 +1,6 @@
 //! The engine's clock, events and threads, called directly by the game's server and client.
 
+use crate::net::client;
 use crate::net::qhost::{ThreadBody, Wait, WaitAny};
 use ee_base::plat_core::sim_clock::Scale;
 use ee_base::ts::{self, MessageThread};
@@ -111,18 +112,9 @@ pub fn thread_free(t: Thread) {
     drop(t);
 }
 
-/// The original units a verification names (`QHost::verify`'s unit), the first out of range
-const UNITS: [&str; 5] = [
-    "NELagLossSimulator.cpp",
-    "NERecordPlayback.cpp",
-    "NETimestampedMessage.cpp",
-    "NESynchronousClient.cpp",
-    "NESynchronousServer.cpp",
-];
-
-/// `ESVerify(unit, line, "(ee_net)")`: a failed verification of a queue
+/// `ESVerify(unit, line, "(ee_net)")`: a failed verification of the client or the server (`QHost::verify`'s unit)
 pub fn verify(unit: u32, line: u32) {
-    let file = UNITS[if (unit as usize) < UNITS.len() { unit as usize } else { 0 }];
+    let file = if unit == client::UNIT { "NESynchronousClient.cpp" } else { "NESynchronousServer.cpp" };
     ee_base::error::verify(file, line, "(ee_net)")
 }
 
