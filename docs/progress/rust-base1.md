@@ -213,12 +213,10 @@ all 140 again. In the first game none of the 140 was left in the old view after 
 nearer target, the old block was gone and they stood in the long rows of a formation, after both orders. No order was
 refused. (No single view holds the formation, so nobody counted 140 at the target.)
 
-Fixed after that: **a client's answer to a tick could be longer than the server reads.** What a client sends with
-certainty (the lobby's options, player names, the start of loading) waits for the next tick and goes with the answer to it.
-All that waited went into one answer. The server reads 512 bytes: a longer answer was no message to it, it asked again,
-and the client repeated the same answer, so nothing sent this way arrived any more. The answer now takes what fits, the
-rest goes with the next one, and an input too large alone is left out with a line in the game log. (It was noted here
-as a queue that stops at a message that does not fit. The queue never stopped; it did not look at the size at all.)
+**A client's answer to a tick holds what the server reads in one packet**, 512 bytes. What a client sends with certainty
+(the lobby's options, player names, the start of loading) goes with the answer to the next tick, in its order: as much as
+fits, the rest with the answer after it. An input that does not fit into any answer is left out, with a line in the game
+log. (An earlier note here, that this queue stops at such a message, was wrong.)
 
 Open, found while the large selections were fixed:
 

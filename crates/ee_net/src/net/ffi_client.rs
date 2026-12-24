@@ -546,8 +546,7 @@ mod tests {
     }
 
     /// What waits for the next tick goes with the answers to it and to those after it, as much as the server reads of
-    /// one packet each time. An input that is longer than that alone is left out. All of them went into one answer: the
-    /// server could not read it, asked for it again, and got the same one.
+    /// one packet each time. An input that is longer than that alone is left out.
     #[test]
     fn waiting_inputs_go_in_answers_that_the_server_can_read() {
         use crate::net::client::{MSG_COMMUNICATIONS_TICK, MSG_COMMUNICATIONS_TICK_RESPONSE};
