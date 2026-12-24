@@ -764,7 +764,7 @@ fn fill_live(
             };
             let r = fill_unit_fields(sim_world, view, &mut list_u, &frame, &mut host);
             // (its class and its hit points are the unit's own: what the original looked up again after the fill)
-            list_u.second_full_opacity = list_u.unit_class_index == RO_TYPE_ROBOTIC_FARM && record.unit.hit_points == 1;
+            list_u.second_full_opacity = list_u.unit_class_index == known::unit::B_ROBOTIC_FARM && record.unit.hit_points == 1;
             let slot = lists.add_unit(list_u);
             host.file(lists, slot);
             // A normal complex unit is its own physical model. Keep the
@@ -816,7 +816,7 @@ fn fill_live(
             let filled = lists.unit(slot);
             let own = graphic.texture(filled.animation as usize);
             let player = usize::try_from(filled.player_id).ok().and_then(PlayerId::from_index);
-            let class = filled.unit_class_index as i32;
+            let class = filled.unit_class_index;
             let drawn = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
             let (opacity, transformation) = (filled.opacity, filled.transformation);
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
@@ -996,7 +996,7 @@ fn remembered_unit(
         next_frame: frame,
         player_id: seat_of(image.owner, sim_world).map_or(-1, |seat| seat.index() as i32),
         is_fogged: true,
-        second_full_opacity: class.kind == RO_TYPE_ROBOTIC_FARM && hit_points == 1,
+        second_full_opacity: class.kind == known::unit::B_ROBOTIC_FARM && hit_points == 1,
         inner_collision_sphere: class.collision,
         class_scale: class.scale,
         air: class.air,

@@ -231,7 +231,7 @@ pub fn fill_unit_fields<H: FillHost>(
     out.grid_size = tile_size(class);
     out.player_color = owner.color();
     out.category = category;
-    out.unit_class_index = class.unit_type().raw() as u32;
+    out.unit_class_index = class.unit_type();
     let alive = unit.hit_points() > 0;
     let class_fields = &class.unit_class().fields;
     out.shadow_scale = if alive { class_fields.shadow_scale } else { 0.0 };

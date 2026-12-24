@@ -693,7 +693,7 @@ fn parse_entry(g: &Golden, t: &[String]) -> Entry {
     h.power = (f[6] != -1.0).then_some(f[6]);
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
     h.category = EEUnitCategory::from_id(n[0] as u32).unwrap();
-    h.unit_class_index = n[1] as u32;
+    h.unit_class_index = ClassId::new(n[1] as u16);
     h.command_type = known_action(n[3]) as i32;
     h.animation = n[5] as i32;
     h.grid_size = n[6] as i32;
@@ -734,7 +734,7 @@ fn words(h: &RenderUnit) -> Vec<String> {
     }
     for n in [
         h.category as i64,
-        h.unit_class_index as i64,
+        h.unit_class_index.raw().into(),
         h.command_type as i64,
         h.animation as i64,
         h.grid_size as i64,
