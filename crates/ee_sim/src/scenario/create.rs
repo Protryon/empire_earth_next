@@ -3,6 +3,8 @@
 //! maximum) of a picked class for one chosen owner each; otherwise each of its units is copied once for the first
 //! existing unit's player. The input list and player buckets are borrowed only up to placement.
 
+#[cfg(not(test))]
+use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
 use crate::scenario::condition::choose_player_recorded;

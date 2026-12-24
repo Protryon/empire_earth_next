@@ -336,7 +336,7 @@ impl EeScenarioAreaRecord {
 /// The towns whose hull holds the anchor, from the last player down to player 1 and each player's last town down.
 fn anchor_towns<H: AreaMap>(host: &mut H, a: &EeScenarioAreaRecord) -> Vec<(PlayerId, i32)> {
     let mut towns = Vec::new();
-    for i in seats(host) {
+    for i in seats(host.players()) {
         let mut j = host.towns(i) - 1;
         while j >= 0 {
             if host.contains(i, j, (a.anchor_x, a.anchor_y)) {
@@ -349,8 +349,8 @@ fn anchor_towns<H: AreaMap>(host: &mut H, a: &EeScenarioAreaRecord) -> Vec<(Play
 }
 
 /// The players from the last down to player 1. Nature has no towns.
-fn seats(host: &impl AreaMap) -> impl Iterator<Item = PlayerId> + use<> {
-    (1..host.players()).rev().filter_map(PlayerId::from_index)
+fn seats(players: usize) -> impl Iterator<Item = PlayerId> {
+    (1..players).rev().filter_map(PlayerId::from_index)
 }
 
 /// `EESMArea::ContainsTile`.
@@ -415,7 +415,7 @@ pub(super) fn center_tile<H: AreaMap>(host: &mut H, a: &mut EeScenarioAreaRecord
         (a.center_x, a.center_y) = host.continent_center(continent);
     } else {
         let mut found = false;
-        'players: for i in seats(host) {
+        'players: for i in seats(host.players()) {
             for j in (0..host.towns(i)).rev() {
                 if host.contains(i, j, (a.anchor_x, a.anchor_y)) {
                     (a.center_x, a.center_y) = host.town_center(i, j);
@@ -584,8 +584,8 @@ mod tests {
         let world = crate::World::new();
         let mut map = Geography::new(&world, None);
         assert!(!map.tile_exists(0, 0));
-        assert!(!map.contains(1, 0, (1, 1)));
-        assert!(map.town_tiles(-1, 2).is_empty());
+        assert!(!map.contains(PlayerId::new(1).unwrap(), 0, (1, 1)));
+        assert!(map.town_tiles(PlayerId::new(16).unwrap(), 2).is_empty());
         let mut area =
             EeScenarioAreaRecord { select_mode: 2, anchor_x: 4, anchor_y: 7, center_x: -10000, ..Default::default() };
         assert_eq!(tiles(&mut map, &area), [(4, 7)]);
