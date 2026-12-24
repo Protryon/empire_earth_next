@@ -707,7 +707,7 @@ Its first runs failed on what the test expected, not on the game:
 
 These are borders. A number here is the format, so it is read into a handle or an id right behind the border and not before it.
 
-- **Messages:** the fields of a record up to `decode_order` (`ee_sim::netmsg::bodies`), and the network slots (`NESlot`) of `ee_net`. A slot is a machine and not a player.
+- **Messages:** the fields of a record up to `decode_order` (`ee_sim::netmsg::bodies`), and the number of a `NetSlot`. A slot is a machine and not a player.
 - **Lua:** the arguments and results in `ai/units_bind.rs` and in `ee_mods`. A script sees numbers.
 - **Files:** saved games, `config.yaml`, the rows and ids of the db tables in `ee_data`, and the places a scenario saves.
 - **The test driver:** the lines of `test.command`, the simulation driver's dumps and digests, and the recorded traces that the golden tests replay.

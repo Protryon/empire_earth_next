@@ -14,7 +14,7 @@ use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_render::camera::GameCamera;
 
-use ee_net::net::server::{STATE_OPEN, STATE_PAUSED, STATE_RUNNING};
+use ee_net::net::server::GameState;
 use ee_sim::game_ids::EEGraphicEffectID;
 use ee_sim::ids::{NetSlot, PlayerId, UnitHandleKey};
 use ee_sim::netmsg::session::Leaver;
@@ -321,8 +321,8 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
             }
         }
     } else {
-        let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as u8;
-        if matches!(state, STATE_OPEN | STATE_RUNNING | STATE_PAUSED) {
+        let state = super::net::global().game_state();
+        if matches!(state, GameState::Open | GameState::Running | GameState::Paused) {
             super::post_action(super::app_direct::remove_player_action(NetSlot::Host, true));
         }
     }

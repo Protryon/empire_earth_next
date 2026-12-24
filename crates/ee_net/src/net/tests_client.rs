@@ -18,6 +18,7 @@ use crate::net::client::*;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::tests_held::{Held, Record};
+use ee_base::net_slot::NetSlot;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 const GOLDEN: &str = include_str!("golden_client.txt");
@@ -251,8 +252,11 @@ impl ClientHost for Replay {
     fn msg_flag(&self, m: &Held, f: MsgFlag) -> bool {
         self.num(format!("c17 {m} {}", f as u32)) != 0
     }
-    fn msg_set_slot(&self, m: &mut Held, originating: bool, slot: u8) {
-        self.num(format!("c18 {m} {} {slot}", originating as u32));
+    fn msg_set_sender(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("c18 {m} 1 {}", NetSlot::to_wire(slot)));
+    }
+    fn msg_set_receiver(&self, m: &mut Held, slot: Option<NetSlot>) {
+        self.num(format!("c18 {m} 0 {}", NetSlot::to_wire(slot)));
     }
     fn msg_s2aw_id(&self, m: &Held) -> Option<u32> {
         // (the original passed a variable that held 0)
@@ -326,14 +330,14 @@ impl ClientHost for Replay {
     fn handle_connection_timeout_warning(&self, remaining: u32) {
         self.num(format!("c40 {remaining}"));
     }
-    fn process_local_user_input(&self, m: Held, player: u8) -> Result<(), NetError> {
-        let want = format!("op c41 {m} {player}");
+    fn process_local_user_input(&self, m: Held, receiver: Option<NetSlot>) -> Result<(), NetError> {
+        let want = format!("op c41 {m} {}", NetSlot::to_wire(receiver));
         let line = self.pop();
         if line != want {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
         }
         // the virtual is the client's own: its ops are the record's next ones, then the answer
-        let r = self.client().process_user_input(m, player, false);
+        let r = self.client().process_user_input(m, receiver, false);
         let a = self.answer();
         if a != crate::net::status_code(r).to_string() {
             self.fail(format!("ProcessLocalUserInput answered {r:?}, the record {a}"));
@@ -376,10 +380,9 @@ fn replay(lines: Vec<String>) {
         if let Some(state) = line.strip_prefix("state ") {
             let c = client.as_ref().unwrap();
             let have = format!(
-                "{} {} {} {} c{}",
+                "{} {} {} c{}",
                 c.current_communications_tick(),
-                c.current_physics_tick(),
-                c.my_send_to_slot(),
+                NetSlot::to_wire(c.my_send_to_slot()),
                 c.num_connection_trys(),
                 c.connection().unwrap_or(0)
             );
@@ -418,18 +421,22 @@ fn replay(lines: Vec<String>) {
             "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the last tick received, paused, multiplayer, the average, the CTs processed
-                let f = [
-                    BaseField::LastTickReceived,
-                    BaseField::IsGamePaused,
-                    BaseField::IsMultiplayerSession,
-                    BaseField::AveragePhysicsUpdateTime,
-                    BaseField::CtsProcessed,
-                ][w[1].parse::<usize>().unwrap()];
-                comms.set(f, w[2].parse::<i64>().unwrap() as u32);
+                let value = w[2].parse::<i64>().unwrap() as u32;
+                match w[1] {
+                    "0" => comms.set_next_tick((value as i32 != -2).then_some(value.wrapping_add(1))),
+                    "1" => comms.set_paused(value != 0),
+                    "2" => comms.set_multiplayer(value != 0),
+                    "3" => comms.set_average_physics_update(value),
+                    _ => comms.set_cts_processed(value),
+                }
             }
             "input" => {
                 let c = client.as_ref().unwrap();
-                let r = c.process_user_input(host.0.record.message(w[1]), w[3].parse().unwrap(), w[2] == "1");
+                let r = c.process_user_input(
+                    host.0.record.message(w[1]),
+                    NetSlot::from_wire(w[3].parse().unwrap()),
+                    w[2] == "1",
+                );
                 expect_ret(&host, crate::net::status_code(r).into());
             }
             "connect" => {
@@ -449,9 +456,8 @@ fn replay(lines: Vec<String>) {
                 let v: u32 = w[2].parse().unwrap();
                 match w[1] {
                     "0" => c.set_current_communications_tick(v),
-                    "1" => c.set_current_physics_tick(v),
                     "2" => c.set_max_num_connection_trys(v),
-                    _ => c.set_my_send_to_slot(v as u8),
+                    _ => c.set_my_send_to_slot(NetSlot::from_wire(v as u8)),
                 }
                 expect_ret(&host, 0);
             }

@@ -96,8 +96,8 @@ fn the_loads() {
     assert!(load_saved_game(&mut f, b"g.sav", b"Saved Games\\", sim_world, crate::sim_world::cell()));
     assert_eq!(
         f.calls(),
-        "open_save_game_file(\"g.sav\", \"Saved Games\\\\\")\ndata_file_open(DataFile(\"9\"))\nshim_message_reset()\n\
-         validate_save_game(DataFile(\"9\"))\nlobby_options_set_defaults()\n\
+        "open_save_game_file(\"g.sav\", \"Saved Games\\\\\")\ndata_file_open(DataFile(\"9\"))\n\
+         validate_save_game(DataFile(\"9\"), out)\nlobby_options_set_defaults()\n\
          lobby_options_set_load_type(2)\nlobby_options_set_map_type(\"9\")\n\
          load_saved_game_name_from_file(\"9\")\ngame_state_single()\ndelete_communications()\n\
          new_local_server()\nserver_start_threads()\nserver_set_load_responses(false)\nset_game_state_load_type(2)\n\
@@ -105,9 +105,9 @@ fn the_loads() {
     );
     // an invalid one: its reason shown
     let mut f = Fake::default();
-    f.answer("open_save_game_file", &[9]);
+    f.answer("open_save_game_file", &[9]).text("validate_save_game", b"too old");
     assert!(!load_saved_game(&mut f, b"g.sav", b"d", sim_world, crate::sim_world::cell()));
-    assert_eq!(f.log[3..], ["validate_save_game(DataFile(\"9\"))", "display_shim_message()"]);
+    assert_eq!(f.log[2..], ["validate_save_game(DataFile(\"9\"), out)", "display_message(\"too old\", true)"]);
     // not opened
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[9]).answer("data_file_open", &[1]);

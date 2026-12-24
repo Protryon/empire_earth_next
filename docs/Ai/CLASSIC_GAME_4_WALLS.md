@@ -86,6 +86,9 @@ for siege, marching with a group and hitting the structure. The
 playtest proves the missing purchases. A replay with additional
 observers is needed to explain a particular decision.
 
+See the [placement and repair tests](CLASSIC_FORWARD_TOWERS.md)
+and [purchases against those defenses](CLASSIC_SIEGE_PRODUCTION.md).
+
 ## Reproduce from the local log
 
 Use an empty output directory. The script writes orders, walls,

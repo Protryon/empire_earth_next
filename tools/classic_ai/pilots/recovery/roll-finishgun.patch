@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4204,8 +4204,17 @@
+             end
+         end
+         local alive = #g.units
++        local elapsed = view.time - (g.raid_sent or 0)
++        -- Give a battery that is still reducing a fort up to two more
++        -- minutes. Peace, retreat, losses and the deadline still win.
++        local line = g.line
++        local firing = line and line.firing and view.time - line.firing <= 2200 and view.time - line.last <= 14000
+         local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
+-            or view.time - (g.raid_sent or 0) >= o.out_ms
++            or (elapsed >= o.out_ms and (not firing or elapsed >= o.out_ms + 120000))
++        if not over and elapsed >= o.out_ms and not g.extra_fire then
++            g.extra_fire = true
++            print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, line.id, line.x, line.y))
++        end
+         if over then
+             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
