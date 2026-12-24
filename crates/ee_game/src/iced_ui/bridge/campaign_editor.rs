@@ -98,7 +98,7 @@ fn model_action(model: &mut Model, action: Action) -> Option<MenuEvent> {
 #[cfg(not(test))]
 pub(crate) fn dispatch_campaign_editor_action(action: Action, sim_world: &mut ee_sim::World) {
     if let Some(Some(event)) = crate::iced_ui::with_nav_model(ScreenId::CampaignEditor, |m| model_action(m, action)) {
-        crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
+        crate::menu::menus_ffi::dispatch_screen_event(event, None, sim_world);
     }
 }
 

@@ -65,7 +65,7 @@ pub fn packet_factory(data: &[u8]) {
     // the two factories `ee_game::lle::nemsg::convert_memory` picks from, by the same type byte
     let message = match data.get(1) {
         Some(0x20..=0x3a) => ee_game::lle::netrecord::build(data, None),
-        Some(0x41..=0xfd) => ee_game::gamecpp::msg_objs::ee_gamecpp_msg_build(data),
+        Some(0x41..=0xfd) => ee_game::gamecpp::msg_objs::msg_build(data),
         _ => None,
     };
     if let Some(message) = message {

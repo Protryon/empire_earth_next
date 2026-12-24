@@ -266,8 +266,8 @@ mod tests {
         assert_eq!(
             lightning(&world, [UnitHandle::fixture(5), UnitHandle::fixture(7)], graphic(0x40)).place,
             EffectPlace::BetweenUnits {
-                from: crate::ids::UnitHandle::from_u64(5),
-                to: crate::ids::UnitHandle::from_u64(7)
+                from: Some(crate::ids::UnitHandle::fixture(5)),
+                to: Some(crate::ids::UnitHandle::fixture(7))
             }
         );
     }

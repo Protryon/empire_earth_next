@@ -113,7 +113,7 @@ impl Drop for Writer<'_> {
 
 /// A `UWideString` member's text (its UTF-8 bytes).
 fn wide_text(member: P) -> String {
-    String::from_utf8_lossy(&crate::gamecpp::preferences::get_text(member, true)).into_owned()
+    String::from_utf8_lossy(&crate::gamecpp::wstr::bytes(member)).into_owned()
 }
 
 /// The log's file name in local time, without its ".log": "game-%Y%m%d-%H%M%S".
@@ -387,13 +387,8 @@ pub fn unit_value(player: PlayerHandle, technology: i32, unit_type: u32, sim_wor
     if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
         for r in 2..=6 {
             // kResourceFood .. kResourceIron
-            value = value.wrapping_add(crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
-                node,
-                r,
-                unit_type as i32,
-                1.0,
-                sim_world,
-            ));
+            value =
+                value.wrapping_add(crate::tech_tree::objects::tech_obj_cost(node, r, unit_type as i32, 1.0, sim_world));
         }
     }
     value
@@ -543,7 +538,7 @@ fn sample(
 }
 
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-pub fn ee_game_log_tick(
+pub fn log_tick(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     log: &Arc<GameLog>,
     tick: &ee_sim::units::tick_driver::TickLog<'_>,
@@ -602,7 +597,7 @@ fn chat_text(bytes: &[u8]) -> String {
 }
 
 /// Record an in-game chat message as a single line.
-pub fn ee_game_log_chat(world: &ee_sim::World, player: u32, bytes: &[u8]) {
+pub fn log_chat(world: &ee_sim::World, player: u32, bytes: &[u8]) {
     message(world, player, "chat", bytes);
 }
 
@@ -678,8 +673,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("ee-chat-{}.log", std::process::id()));
         let file = std::fs::File::create_new(&path).unwrap();
         start(&first.shared.log, file);
-        ee_game_log_chat(&other, 1, b"elsewhere");
-        ee_game_log_chat(&first, 2, b"here");
+        log_chat(&other, 1, b"elsewhere");
+        log_chat(&first, 2, b"here");
         first.shared.log.close();
         first.shared.log.sync();
         let line = std::fs::read_to_string(&path).unwrap();

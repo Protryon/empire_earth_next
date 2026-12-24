@@ -8,7 +8,6 @@
 //! slots' names are `WideText`s reached by address. The saves' gate (saveload) reads `Load` and `Save`.
 
 use super::global_objects as gobj;
-use super::preferences::set_text;
 use super::wstr::{self, WStr};
 use super::P;
 use crate::app::game_options::{
@@ -89,7 +88,7 @@ fn limits(epochs: i32, load: bool) -> EeAppOptionsLimits {
         unit_limit_minimum: rule_long(&r.unit_limit_minimum),
         unit_limit_maximum: rule_long(&r.unit_limit_maximum),
         unit_limit_default: rule_long(&r.unit_limit_default),
-        engine_choices: if load { crate::cp_engine::ee_cp_engine_choice_count() as u32 } else { 0 },
+        engine_choices: if load { crate::cp_engine::engine_choice_count() as u32 } else { 0 },
     }
 }
 
@@ -119,7 +118,7 @@ fn construct(epochs: i32, o: P) {
 /// The four strings "" and the sixteen slots empty (`EEGameOptionsPlayer()`).
 fn clear_strings_and_slots(o: P) {
     for off in [gobj::OPT_MAP_TYPE, gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_NAME] {
-        set_text(o + off, true, b"");
+        wstr::assign(o + off, b"");
     }
     for i in 0..EE_APP_OPTIONS_SLOTS {
         slot_empty(o, i);
@@ -173,7 +172,7 @@ fn first_generator(o: P, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
     if let Some(name) = first {
         wstr::assign_from(map_type, WStr::from_text(name.as_bytes()).0);
     } else {
-        set_text(map_type, true, b"");
+        wstr::assign(map_type, b"");
     }
 }
 
@@ -199,7 +198,7 @@ pub(super) fn set_defaults(
     crate::gamecpp::records::edit_options(o, |r| game_options::set_defaults(r, &l, difficulty as u32));
     first_generator(o, catalog);
     for op in STRINGS {
-        set_text(o + op, true, b"");
+        wstr::assign(o + op, b"");
     }
     for i in 0..EE_APP_OPTIONS_SLOTS {
         slot_empty(o, i);
@@ -227,7 +226,7 @@ pub fn campaign_map_name(o: P, name: P) -> bool {
     if found {
         wstr::assign_from(name, o + gobj::OPT_MAP_NAME);
     } else {
-        set_text(name, true, b"");
+        wstr::assign(name, b"");
     }
     found
 }

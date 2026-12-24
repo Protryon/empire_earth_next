@@ -1575,7 +1575,7 @@ mod tests {
         goals.set_kind_state(
             goal,
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                target: crate::ids::UnitHandle::from_raw(99),
+                target: Some(crate::ids::UnitHandle::fixture(99)),
                 sidestep: 11,
                 ..Default::default()
             }),
@@ -1588,7 +1588,7 @@ mod tests {
             let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!() };
             assert_eq!(
                 (a.attacker, a.target, a.sidestep),
-                (crate::ids::UnitHandle::from_u64(owner), crate::ids::UnitHandle::from_raw(99), 11)
+                (crate::ids::UnitHandle::from_u64(owner), Some(crate::ids::UnitHandle::fixture(99)), 11)
             );
         };
         check(&world, 77);
@@ -1910,13 +1910,13 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::default());
         assert_eq!(
             QueueChange::Restore(0, queue(UnitHandle::fixture(7), &tagged([8]))).apply(&mut world, unit),
-            Some(UnitHandle::from_u64(7))
+            Some(Some(UnitHandle::fixture(7)))
         );
         for (at, tag) in [(0, 6), (usize::MAX, 9)] {
             let goal = GoalId::tagged(tag);
             assert_eq!(
                 (QueueChange::Insert { index: 0, at, goal }).apply(&mut world, unit),
-                Some(UnitHandle::from_u64(7))
+                Some(Some(UnitHandle::fixture(7)))
             );
         }
         for (reset, delay, now, remaining) in [(true, 11, 20, 11), (false, 5, 22, 14), (true, 2, 25, 2)] {
@@ -1935,7 +1935,7 @@ mod tests {
             assert_eq!(current.goals, tagged([6, 8, 9]));
         }
         assert_eq!(QueueChange::Empty(1).apply(&mut world, unit), None);
-        assert_eq!(QueueChange::Empty(0).apply(&mut world, unit), Some(UnitHandle::from_u64(7)));
+        assert_eq!(QueueChange::Empty(0).apply(&mut world, unit), Some(Some(UnitHandle::fixture(7))));
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(UnitHandle::fixture(7), &[])));
     }
 
@@ -1980,7 +1980,7 @@ mod tests {
         q.assign_from(&other, &mut w, sim_world);
         assert_eq!(w.log, ["delete 5", "clone 3", "owner 103 7", "clone 2", "owner 102 7"]);
         assert_eq!(q.goals, tagged([102, 103]));
-        assert_eq!((q.unit, q.timer), (UnitHandle::from_u64(7), other.timer));
+        assert_eq!((q.unit, q.timer), (Some(UnitHandle::fixture(7)), other.timer));
     }
 
     #[test]

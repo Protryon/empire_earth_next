@@ -62,6 +62,26 @@ class GameExit(unittest.TestCase):
         self.assertTrue(summary['error'].startswith('a step; the game'))
 
 
+class RejectedClick(unittest.TestCase):
+    """The index of a widget comes from a listing, which may be of the panel shown just before."""
+
+    def click(self, verdicts, listings):
+        g = Mock()
+        g.command.side_effect = range(1, 9)
+        g.verdict.side_effect = lambda seq: verdicts[seq - 1]
+        with patch.object(fg, 'settled_widget', side_effect=listings):
+            return fg.click_widget(g, None, 27, 'load', 'the quick load'), [c.args[0] for c in g.command.call_args_list]
+
+    def test_a_rejected_click_looks_the_widget_up_again(self):
+        listings = [(26, {26: dict(key='load')}), (4, {4: dict(key='load')})]
+        seq, commands = self.click(['rejected', 'iced-clicked'], listings)
+        self.assertEqual((seq, commands), (2, ['iclick 27 26', 'iclick 27 4']))
+
+    def test_a_widget_that_stays_rejected_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "the fixture says 'rejected'"):
+            self.click(['rejected'] * 3, [(26, {26: dict(key='load')})] * 3)
+
+
 class WindowFocus(unittest.TestCase):
     def test_never_override_explicit_focus(self):
         import ctypes
@@ -278,7 +298,7 @@ class FixtureRoutes(unittest.TestCase):
                     g.command.assert_not_called()
 
     def test_rejected_click_does_not_count_for_coverage(self):
-        g = game(state(fg.SETTINGS, 'audio_tab'), state(fg.SETTINGS, 'audio_tab'), verdict='rejected')
+        g = game(*[state(fg.SETTINGS, 'audio_tab')] * 6, verdict='rejected')   # two listings for each of three tries
         coverage = {}
         with self.assertRaisesRegex(RuntimeError, 'rejected'):
             fg.press(g, coverage, fg.SETTINGS, 'audio_tab', (fg.SETTINGS,), 'audio')

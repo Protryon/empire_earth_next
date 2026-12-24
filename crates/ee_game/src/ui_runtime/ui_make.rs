@@ -46,7 +46,7 @@ pub(crate) fn new_hud(
 pub(crate) fn um_new_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     let Some(owner) = crate::ui_runtime::ui_objects::manager_for(manager) else { return };
     let mut editor = crate::civilization::EeGameCivFields::default();
-    crate::civilization::ee_gamecpp_civ_init(&mut editor);
+    crate::civilization::civ_init(&mut editor);
     let form = world_form::register_editor(editor);
     crate::editor::editor_form_ffi::construct_editor(form, owner.owner, owner.session.clone(), sim_world);
     if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {

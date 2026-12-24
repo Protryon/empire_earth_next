@@ -90,13 +90,7 @@ pub(crate) fn is_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool 
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
-pub fn ee_gamecpp_tech_obj_cost(
-    node: TechNodeId,
-    resource: i32,
-    unit_class: i32,
-    scale: f32,
-    sim_world: &ee_sim::World,
-) -> i32 {
+pub fn tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32, sim_world: &ee_sim::World) -> i32 {
     ee_sim::tech::pricing::PreparedCost::in_world(sim_world, node, unit_class).resource(sim_world, resource, scale)
 }
 
