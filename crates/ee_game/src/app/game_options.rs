@@ -51,9 +51,6 @@ pub const EE_APP_OPTIONS_CAMPAIGN: u32 = 0;
 pub const EE_APP_OPTIONS_SCENARIO: u32 = 1;
 pub const EE_APP_OPTIONS_MAP_NAME: u32 = 2;
 
-/// The sixteen slots.
-pub const EE_APP_OPTIONS_SLOTS: u32 = 16;
-
 const OK: i32 = 0;
 const CHOICE_CLASSIC: u32 = 0;
 const CHOICE_RANDOM: u32 = 1;

@@ -110,7 +110,7 @@ impl ImpactHost for Terrain<'_> {
         crate::units::cls_answers::class_can_move_on_terrain(
             class.fields().get(),
             me.stats().map(|s| s.fields().get()),
-            tile.terrain_type() as i32,
+            tile.terrain_type(),
         ) != 0
     }
 }
@@ -188,8 +188,7 @@ impl ImpactRequest {
         }
         let goal = actor.and_then(|u| u.complex.goal_state);
         if matches!(input.kind, ImpactKind::ProjectileGround | ImpactKind::MissileGround) {
-            input.has_goal = i32::from(goal.is_some());
-            input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal));
+            input.goal = crate::combat::impact::HeldGoal(world.goals().kind(goal));
             input.shell_hole = i32::from(
                 actor
                     .and_then(|u| world.class(u.unit.unit_class?))

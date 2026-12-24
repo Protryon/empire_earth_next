@@ -30,13 +30,13 @@ const NO_SEAT: u8 = 0xff;
 pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> NetMessage {
     let build = super::session_objs::current_build_identity();
     crate::lle::netrecord::new_filled(
-        ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
+        ee_net::msgid::MSG_CLIENT_CONNECTION_REQUEST,
         &[i64::from(behind_firewall), i64::from(build.checksum)],
         &[&build.version, name],
     )
 }
 
-/// The answer to a client's request to join (`kNetMessageClientConnectionRequestResponse`): the error, the seat, the
+/// The answer to a client's request to join (`MSG_CLIENT_CONNECTION_REQUEST_RESPONSE`): the error, the seat, the
 /// connection and the current communications tick, then the version.
 pub(crate) fn new_connection_response(
     server: super::session_objs::SessionId,
@@ -46,7 +46,7 @@ pub(crate) fn new_connection_response(
 ) -> NetMessage {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
-        ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
+        ee_net::msgid::MSG_CLIENT_CONNECTION_REQUEST_RESPONSE,
         &[
             i64::from(error as u32),
             i64::from(seat.map_or(NO_SEAT, LobbySeat::raw)),

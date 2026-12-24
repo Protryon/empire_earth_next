@@ -28,6 +28,7 @@ pub fn sum_costs(view: &mut impl SumCostsView, id: i32, unit_class: i32, costs: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::ResourceType;
     use crate::tech::tree::SumCostsNode;
 
     struct TestView {
@@ -44,9 +45,9 @@ mod tests {
                 prerequisites: [0; 4],
             })
         }
-        fn cost(&mut self, _id: i32, resource: i32, _unit_class: i32) -> i32 {
+        fn cost(&mut self, _id: i32, resource: ResourceType, _unit_class: i32) -> i32 {
             self.calls += 1;
-            resource * 10
+            resource.raw() * 10
         }
         fn class_technology(&mut self, _unit_class: i32) -> i32 {
             tree::TECH_NONE

@@ -11,19 +11,6 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 
-/// `kErrorOK`.
-#[cfg(test)]
-pub(crate) const OK: i32 = 0;
-/// `kErrorNotFound` and `kErrorFailed`: the engine's codes, for [`MixerError::code`].
-pub(crate) const NOT_FOUND: i32 = 3;
-/// `kErrorNoMoreFiles`: the end of the original's module walk.
-#[cfg(test)]
-pub(crate) const NO_MORE_FILES: i32 = 7;
-pub(crate) const FAILED: i32 = 9;
-/// `kErrorBeyondEnd`: `GetMixer` past the last mixer (here a `None`).
-#[cfg(test)]
-pub(crate) const BEYOND_END: i32 = 10;
-
 /// A mixer (`SEMixer*`): a handle that is never 0, so `Option<MixerId>` stands for a nullable mixer pointer. Handles
 /// are not reused after a mixer is deleted, so a stale handle names no mixer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,19 +43,8 @@ pub enum MixerError {
     Failed,
     /// The handle names no mixer: never made, or deleted.
     Invalid,
-    /// The plug-in table's walk failed with this engine code.
-    ModuleWalk(i32),
-}
-
-impl MixerError {
-    /// The engine's code: `kErrorNotFound`, `kErrorFailed` (also for an invalid handle) or the walk's own.
-    pub const fn code(self) -> i32 {
-        match self {
-            MixerError::NotFound => NOT_FOUND,
-            MixerError::Failed | MixerError::Invalid => FAILED,
-            MixerError::ModuleWalk(code) => code,
-        }
-    }
+    /// The plug-in table's walk failed.
+    ModuleWalk,
 }
 
 impl fmt::Display for MixerError {
@@ -77,18 +53,12 @@ impl fmt::Display for MixerError {
             MixerError::NotFound => f.write_str("no valid sound plug-in"),
             MixerError::Failed => f.write_str("the active mixer could not be changed"),
             MixerError::Invalid => f.write_str("no such mixer"),
-            MixerError::ModuleWalk(code) => write!(f, "the plug-in table's walk failed ({code})"),
+            MixerError::ModuleWalk => f.write_str("the plug-in table's walk failed"),
         }
     }
 }
 
 impl std::error::Error for MixerError {}
-
-/// A result as the engine's code (`kErrorOK` for success).
-#[cfg(test)]
-pub fn result_code(r: Result<(), MixerError>) -> i32 {
-    r.map_or_else(MixerError::code, |()| OK)
-}
 
 /// One step of the plug-in table's walk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,20 +67,8 @@ pub enum ModuleStep {
     Found,
     /// The table holds no more (`kErrorNoMoreFiles`).
     End,
-    /// The walk failed with this engine code.
-    Failed(i32),
-}
-
-impl ModuleStep {
-    /// `PIMModule::GetFirstModule`'s or `GetNextModule`'s result, as the goldens' fake table answers.
-    #[cfg(test)]
-    pub const fn from_code(code: i32) -> Self {
-        match code {
-            OK => ModuleStep::Found,
-            NO_MORE_FILES => ModuleStep::End,
-            code => ModuleStep::Failed(code),
-        }
-    }
+    /// The walk failed.
+    Failed,
 }
 
 /// What the mixer decisions ask of the objects.
@@ -183,7 +141,7 @@ pub fn initialize_mixers(h: &mut impl EngineHost) -> Result<(), MixerError> {
         step = h.next_module();
     }
     match step {
-        ModuleStep::Failed(code) => Err(MixerError::ModuleWalk(code)),
+        ModuleStep::Failed => Err(MixerError::ModuleWalk),
         _ if h.count() > 0 => Ok(()),
         _ => Err(MixerError::NotFound),
     }
@@ -212,16 +170,5 @@ mod tests {
         assert_eq!(MixerId::from_raw(0), None);
         assert_eq!(m(5).raw(), 5);
         assert_eq!(std::mem::size_of::<Option<MixerId>>(), std::mem::size_of::<usize>());
-    }
-
-    #[test]
-    fn errors_keep_the_engine_codes() {
-        assert_eq!(result_code(Ok(())), OK);
-        assert_eq!(result_code(Err(MixerError::NotFound)), NOT_FOUND);
-        assert_eq!(result_code(Err(MixerError::Failed)), FAILED);
-        assert_eq!(result_code(Err(MixerError::ModuleWalk(4))), 4);
-        assert_eq!(ModuleStep::from_code(OK), ModuleStep::Found);
-        assert_eq!(ModuleStep::from_code(NO_MORE_FILES), ModuleStep::End);
-        assert_eq!(ModuleStep::from_code(NOT_FOUND), ModuleStep::Failed(NOT_FOUND));
     }
 }

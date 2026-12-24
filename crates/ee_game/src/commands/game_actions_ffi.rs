@@ -7,6 +7,7 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
@@ -294,7 +295,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.stats()).map_or(0, |stats| stats.max_hit_points())
     }
     fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.resource_type() as u32 != 0)
+        unit_view(unit, world).is_some_and(|unit| unit.resource_type() != ResourceType::NONE)
     }
     fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
@@ -636,7 +637,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
     }
     fn start_migrated_server(&mut self, state: ClientState) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
@@ -703,7 +704,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn start_server(&mut self) {
         let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        let network = Some(ee_net::net::server_handle::NetworkGame { adapter });
         session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
     }
@@ -804,7 +805,7 @@ impl SessionHost for CommandContext<'_> {
         }
         let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
-        let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
+        let kind = ee_net::msgid::MSG_CLIENT_RECONNECTION_REQUEST;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, None).ok();
     }

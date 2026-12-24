@@ -1341,7 +1341,7 @@ fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
     use crate::world::{GoalKind, Unit, UnitClassUpgrade};
 
     let mut world = crate::World::new();
-    let ground = world.goals_mut().alloc(K::kGoalAttackGround as u8, true, 0);
+    let ground = world.goals_mut().alloc(K::kGoalAttackGround, true, 0);
     world.goals_mut().set_kind_state(
         ground,
         GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal {
@@ -1364,7 +1364,7 @@ fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
     assert_eq!(LastAttack.resolve(&world, Some(unit)), Threat::Forget);
 
     world.goals_mut().remove(ground);
-    let direct = world.goals_mut().alloc(K::kGoalAttackUnit as u8, true, 0);
+    let direct = world.goals_mut().alloc(K::kGoalAttackUnit, true, 0);
     world.goals_mut().set_kind_state(
         direct,
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {

@@ -17,7 +17,7 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{CalamityId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityId, LobbySeat, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -293,7 +293,7 @@ pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::Wor
     loaded
 }
 
-/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
+/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(MSG_CLIENT_CONNECTION_REQUEST, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let m = server_direct::connection_request(false, shim_bytes(name));
     es_direct::send_local(m);
@@ -1400,13 +1400,8 @@ pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
 }
 
 /// `gWorld.GetLobbyOptions().players[slot] = EEGameOptionsPlayer()`.
-pub(crate) fn lobby_player_reset(slot: u32, sim_world: &mut ee_sim::World) {
-    if let Some(slot) = sim_world.lobby_options.players.get_mut(slot as usize) {
-        *slot = ee_sim::app::options::GameOptionsPlayer {
-            fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields::open(),
-            ..Default::default()
-        };
-    }
+pub(crate) fn lobby_player_reset(seat: LobbySeat, sim_world: &mut ee_sim::World) {
+    *sim_world.lobby_options.seat_mut(seat) = Default::default();
 }
 
 /// Only the HUD and editor have world records.

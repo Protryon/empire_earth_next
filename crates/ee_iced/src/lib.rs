@@ -133,12 +133,6 @@ pub fn load_host_fallback_font(path: impl Into<String>, bytes: Vec<u8>) -> Optio
     Some(HostFallbackFont { path, families, face_ids })
 }
 
-/// Loads owned font face bytes (e.g. a CJK fallback font read from disk) into iced's text system and returns its
-/// [`HostFallbackFont`] handle when at least one face was registered.
-pub fn load_font_owned(bytes: Vec<u8>) -> Option<HostFallbackFont> {
-    load_host_fallback_font("<owned>", bytes)
-}
-
 /// Removes the given caller-owned [`HostFallbackFont`] faces from iced's text system.
 pub fn forget_host_fallback_fonts(host_fonts: &[HostFallbackFont]) {
     if host_fonts.is_empty() {

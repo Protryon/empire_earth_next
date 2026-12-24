@@ -3,6 +3,7 @@
 //! and cannot run here.
 
 use super::{carries, UnitEdit, UnitId};
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::units::world_save::{self, GhostInit, GhostRequest};
 use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
@@ -312,7 +313,7 @@ impl RecordUpdate for Resource {
         };
         let Some(id) = id else { return };
         let resource = world.units().get(id).expect("resolved resource");
-        if resource.rts.unit_id == 0 && resource.unit.resource_type == 0 {
+        if resource.rts.unit_id == 0 && resource.unit.resource_type == ResourceType::NONE {
             return;
         }
         match self {
@@ -496,7 +497,7 @@ mod tests {
         let mut source = Box::new(Unit::new(false));
         source.rts.unit_id = 0;
         source.rts.object_kind.value = kinds::EE_OBJECT_UNIT;
-        source.unit.resource_type = 2;
+        source.unit.resource_type = ResourceType::FOOD;
         let (resource, _) = world.units_mut().insert(source, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0), resource);
         let mut owner = Box::new(Unit::new(true));

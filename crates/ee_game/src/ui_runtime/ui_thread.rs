@@ -14,14 +14,15 @@ use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::ids::LobbySeat;
 use ee_sim::World;
 
 /// What changed in the lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LobbyUpdate {
-    /// A slot's one value, or (`None`) its whole row.
+    /// A seat's one value, or (`None`) its whole row.
     Player {
-        slot: i32,
+        seat: LobbySeat,
         field: Option<SlotField>,
     },
     Options,

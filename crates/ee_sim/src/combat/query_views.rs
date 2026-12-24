@@ -8,11 +8,13 @@ use super::world::EeCombatWorldHost;
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
 #[cfg(test)]
-use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitGoalKind};
 
 /// A class's category, None without a class. The macro below takes a type of one word.
 #[cfg(test)]
 type OptCategory = Option<EEUnitCategory>;
+#[cfg(test)]
+type OptGoalKind = Option<EEUnitGoalKind>;
 
 // Keep the store fallback, world-host forwarding and test recorder tied to
 // the same method signatures. No operation tags are passed at runtime.
@@ -138,6 +140,9 @@ macro_rules! fixture_value {
     (OptCategory,$x:expr) => {
         EEUnitCategory::from_id($x)
     };
+    (OptGoalKind,$x:expr) => {
+        EEUnitGoalKind::from_id($x)
+    };
     (EEUnitActionID,$x:expr) => {
         EEUnitActionID::from_id($x).unwrap_or_default()
     };
@@ -159,7 +164,7 @@ query_reads! {
         Command command_type(object:Option<UnitHandle>) -> EEUnitActionID |w| store::unit_of_in(w,object).map(|r|r.command);
         Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|u32::from(r.domains.bits()));
         Container has_container(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.container!=0);
-        GoalKind goal_kind(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.goal_kind as u32);
+        GoalKind goal_kind(object:Option<UnitHandle>) -> OptGoalKind |w| store::unit_of_in(w,object).map(|r|r.goal_kind);
         LandBuilding land_building(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.land_building!=0);
         ReloadTimer reload_timer(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.reload_timer);
         ResourceAmount resource_amount(object:Option<UnitHandle>) -> i32 |w| store::unit_of_in(w,object).map(|r|r.resource_amount);

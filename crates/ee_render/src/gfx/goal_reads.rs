@@ -44,8 +44,8 @@ pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {
     let on_tile = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
     EeGfxGoalUnit {
         category: class.category,
-        unit_type: class.unit_type as u32,
-        air_traffic_type: class.air_traffic_type as i32,
+        unit_type: class.unit_type,
+        air_traffic_type: class.air_traffic_type,
         on_tile,
         held: unit.complex.container.is_some(),
         queue_count: if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -88,8 +88,7 @@ fn goal_step(world: &World, unit: &Unit, segment: GoalSegment) -> Option<EeGfxGo
     use ee_sim::units::goal_calls;
     let queue = unit.owned_goal_queue(segment.queue as usize)?;
     let goal = queue.goal(segment.goal as usize).flatten();
-    let kind = world.goals().get(goal).map_or(0, |r| i64::from(r.kind));
-    let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), ..Default::default() };
+    let mut step = EeGfxGoalStep { kind: GoalKind::of(world.goals().kind(goal)), ..Default::default() };
     if step.kind == GoalKind::Location && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
         step.auto_waypoint = true;
         return Some(step);

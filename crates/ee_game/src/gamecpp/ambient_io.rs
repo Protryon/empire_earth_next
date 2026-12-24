@@ -5,7 +5,7 @@
 //! The tour exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_sim::game_ids::EEResourceType;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -55,7 +55,7 @@ fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
     crate::preload_media::sound_sample_id(object)
 }
 
-// ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
+// ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h
 const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
 const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
@@ -221,7 +221,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     let k = super::records::try_with_unit_class_in(u, |c| c.fields, sim_world).expect("live unit class");
     count_class(c, &k);
     let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.goal_state, sim_world);
-    let goal_kind = goal.and_then(|goal| EEUnitGoalKind::from_id(crate::gamecpp::goal_kind(goal, sim_world) as u32));
+    let goal_kind = goal.and_then(|goal| crate::gamecpp::goal_kind(goal, sim_world));
     if is_attacker(goal_kind, &k, sim_world.tech().era(k.epoch)) {
         c.num_attackers += 1;
     }
@@ -260,7 +260,7 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
         super::records::UnitKey::of(u),
         |world, unit| {
             let class = world.class(unit.unit.unit_class?)?;
-            if class.fields.resource_type == EEResourceType::kResourceWood as i32 {
+            if class.fields.resource_type == ResourceType::WOOD {
                 c.num_trees += 1;
                 if c.forest_type == 0 {
                     let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.tile_x, y: unit.rts.tile_y };

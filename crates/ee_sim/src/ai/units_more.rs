@@ -12,6 +12,7 @@
 //! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
+use crate::game_ids::ResourceType;
 use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, Domains};
@@ -148,7 +149,6 @@ impl Default for EeAiUnitsTuning {
 }
 
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
-const RESOURCE_GOLD: i32 = 5;
 const FAMILY_MINES: u64 = 0x16;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
@@ -1261,8 +1261,8 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     result(l, OK, 1, 0)
 }
 
-fn resource_of(g: &CommandSeat<'_>, k: i32) -> i32 {
-    g.me.caps[k as usize]
+fn resource_of(g: &CommandSeat<'_>, resource: ResourceType) -> i32 {
+    g.me.caps[resource.index()]
 }
 
 /// `ai.stock()` returns the calling player's five balances after any earlier
@@ -1271,8 +1271,8 @@ pub(super) fn lua_stock(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let _state = StateRef::charged(l, input.player, COST_RECORD);
     let Some(g) = input.command_seat(l) else { return 0 };
     l.create_table(0, RESOURCE_NAMES.len() as i32);
-    for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        set_int(l, name, resource_of(&g, RESOURCE_FOOD as i32 + i as i32));
+    for (resource, name) in ResourceType::STOCKED.into_iter().zip(RESOURCE_NAMES) {
+        set_int(l, name, resource_of(&g, resource));
     }
     1
 }
@@ -1310,7 +1310,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let mut total: i32 = 0;
     for k in 0..5 {
         amount[k] = units_lua::opt_amount(l, 2, RESOURCE_NAMES[k]);
-        if amount[k] > resource_of(&g, RESOURCE_FOOD as i32 + k as i32) {
+        if amount[k] > resource_of(&g, ResourceType::STOCKED[k]) {
             trace_cmd(&g, s, "tribute", CANNOT_AFFORD, 0, other, amount[k]);
             return result(l, CANNOT_AFFORD, 0, 0);
         }
@@ -1368,25 +1368,25 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::direct_command(l, me_handle);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let mut resource: i32 = -1;
-    if l.type_of(1) == LUA_TSTRING {
-        resource = match l.to_cstr(1).map_or(&b""[..], CStr::to_bytes) {
-            b"food" => 2,
-            b"wood" => 3,
-            b"stone" => 4,
-            b"iron" => 6,
-            _ => -1,
-        };
-    }
+    let resource = match l.type_of(1) == LUA_TSTRING {
+        true => match l.to_cstr(1).map_or(&b""[..], CStr::to_bytes) {
+            b"food" => Some(ResourceType::FOOD),
+            b"wood" => Some(ResourceType::WOOD),
+            b"stone" => Some(ResourceType::STONE),
+            b"iron" => Some(ResourceType::IRON),
+            _ => None,
+        },
+        false => None,
+    };
     let way: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
     let sell = way == b"sell";
     let n = if is_int(l, 3) { int_at(l, 3) } else { 1 };
-    if resource < 0 || (!sell && way != b"buy") || (n != 1 && n != 5) {
+    let Some(resource) = resource.filter(|_| (sell || way == b"buy") && (n == 1 || n == 5)) else {
         return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let stock = if sell { resource_of(&g, resource) } else { resource_of(&g, RESOURCE_GOLD) };
+    };
+    let stock = if sell { resource_of(&g, resource) } else { resource_of(&g, ResourceType::GOLD) };
     if stock <= 0 {
-        trace_cmd(&g, s, "trade", CANNOT_AFFORD, 0, resource, n);
+        trace_cmd(&g, s, "trade", CANNOT_AFFORD, 0, resource.raw(), n);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
     exec(
@@ -1394,9 +1394,9 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         s,
         Execution::BorrowedChecked,
         EEMessageID::kMessageExchangeResources,
-        &[V::I(sell as i64), V::I(resource as i64), V::I((n == 5) as i64)],
+        &[V::I(sell as i64), V::I(resource.raw() as i64), V::I((n == 5) as i64)],
     );
-    trace_cmd(&g, s, "trade", OK, n, resource, sell as i32);
+    trace_cmd(&g, s, "trade", OK, n, resource.raw(), sell as i32);
     result(l, OK, n, 0)
 }
 

@@ -309,7 +309,7 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
                 }
             } else {
                 let val: u32 = 1;
-                let msg = crate::lle::nemsg::make_fixed(36, &[val]);
+                let msg = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &[val]);
                 super::net::global().local_input(msg, None).ok();
             }
         }

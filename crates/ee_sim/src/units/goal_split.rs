@@ -1,10 +1,9 @@
 //! Goal decisions that need two or more records from the same simulation tick.
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::Ge3DPoint;
 
-/// `kResourceStone`
-const RESOURCE_STONE: u64 = 4;
 /// The carrier and destination belong to the same simulation tick. Release
 /// both records before depositing, which can change the load and play audio.
 pub(super) fn deposit_allowed(
@@ -20,16 +19,13 @@ pub(super) fn deposit_allowed(
             carrier.unit.resource_amount > 0
                 && world.units().get_by_handle(container).is_some_and(|target| {
                     let accepted = target.unit.resource_type;
-                    u64::from(accepted) == RESOURCE_ANY || accepted == carrier.unit.resource_type
+                    accepted == ResourceType::ANY || accepted == carrier.unit.resource_type
                 })
         },
         sim_world,
     )
     .unwrap_or(false)
 }
-
-/// `kResourceAny`
-pub(super) const RESOURCE_ANY: u64 = 1;
 
 #[derive(Clone, Copy, Default)]
 pub struct GatherTime {
@@ -49,7 +45,7 @@ impl GatherTime {
             .and_then(|u| u.stats())
             .and_then(|s| s.upgrade().fields.gather_times.get(index as usize).copied())
             .unwrap_or_default();
-        let work_factor = (kind != RESOURCE_STONE)
+        let work_factor = (kind != ResourceType::STONE)
             .then(|| crate::world::view::game_variant(world).unwrap_or_default().work_time_factor);
         Self { ticks, work_factor }
     }

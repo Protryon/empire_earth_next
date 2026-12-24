@@ -38,7 +38,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
         id,
         object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
         complex: StoredComplex::Itself,
-        goal_kind: -1,
+        goal_kind: None,
         unit_type: Some(0x10),
         category: Some(EEUnitCategory::kUnitCategoryAirplane),
         ..Default::default()
@@ -49,7 +49,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
 fn the_condition_record_takes_the_stores_fields() {
     let mut w = crate::World::new();
     let mut u = complex(Some(UnitHandle::fixture(0x100)), 41, Some(PlayerHandle::fixture(0x9000)));
-    u.goal_kind = 2;
+    u.goal_kind = Some(EEUnitGoalKind::kGoalAttackUnit);
     u.reload_timer = 1500;
     u.herd = 1;
     u.crusader = 1;
@@ -89,7 +89,7 @@ fn the_condition_record_takes_the_stores_fields() {
         kind: 2,
         event: EEUnitTriggerID::kTriggerNoMoreWaypoints,
         unit_id: 41,
-        goal_kind: 2,
+        goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit),
         reload_timer: 1500,
         herd: 1,
         crusader: 1,
@@ -144,7 +144,7 @@ fn the_condition_record_without_target_complex_class_or_players() {
             kind: 1,
             event: EEUnitTriggerID::kTriggerObstacleDetected,
             unit_id: 51,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         }
     );
@@ -362,7 +362,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     upg.fields.can_fire_over_walls = true;
     let stats_handle = w.register_upgrade(upg);
 
-    let gid = w.goals_mut().alloc(2, true, 55);
+    let gid = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, true, 55);
 
     let mut unit1 = Box::new(Unit::new(true));
     unit1.rts.unit_id = 101;
@@ -397,7 +397,10 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     w.units_mut().get_mut(uid2).unwrap().unit.complex_unit = Some(uid2);
 
     let r1 = unit_of_in(&w, Some(u1_handle)).expect("u1 record");
-    assert_eq!((r1.id, r1.player, r1.goal_kind, r1.crusader), (101, p1_handle, 2, 1));
+    assert_eq!(
+        (r1.id, r1.player, r1.goal_kind, r1.crusader),
+        (101, p1_handle, Some(EEUnitGoalKind::kGoalAttackUnit), 1)
+    );
     assert_eq!(
         (r1.category, r1.unit_type, r1.family, r1.cloak_radius),
         (Some(EEUnitCategory::kUnitCategoryHelicopter), Some(0x2e6), 11, 4)

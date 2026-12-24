@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::tests::{Call, MockHost};
 use crate::units::host::ConstructionHost;
 use ee_data::known;
@@ -86,20 +87,31 @@ fn route_queries_use_the_dry_selection_and_skip_missing_slots() {
 #[test]
 fn a_carrier_part_logs_the_complex_id_before_its_load_goal() {
     let sim_world = &mut crate::World::new();
-    use crate::units::{boarding::GOAL_LOAD_TRANSPORT, host::LoadTraits};
+    use crate::units::host::LoadTraits;
     let transport = LoadTraits { transport: true, ..Default::default() };
     let mut h = dry(&[]);
     h.game.complex_of.insert(5, 9);
     h.game.load_traits.insert(9, transport);
     h.game.load_goals.insert(9, 0x7000);
-    let carrier = h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).unwrap();
+    let carrier = h.load_carrier(5, EEUnitGoalKind::kGoalLoadTransport, sim_world).unwrap();
     assert_eq!((carrier.id, carrier.traits), (9, transport));
     assert_eq!(h.load_goal(carrier.goal).real.index(), 0x7000);
     h.game.complex_of.insert(5, EE_UNIT_ID_NONE);
-    assert!(h.load_carrier(5, GOAL_LOAD_TRANSPORT, sim_world).is_none());
+    assert!(h.load_carrier(5, EEUnitGoalKind::kGoalLoadTransport, sim_world).is_none());
     assert_eq!(
         h.finish().0,
-        vec![COMPLEX_OF, 5, 9, LOAD_GOAL, 9, u32::from(GOAL_LOAD_TRANSPORT), 1, COMPLEX_OF, 5, EE_UNIT_ID_NONE,]
+        vec![
+            COMPLEX_OF,
+            5,
+            9,
+            LOAD_GOAL,
+            9,
+            EEUnitGoalKind::kGoalLoadTransport as u32,
+            1,
+            COMPLEX_OF,
+            5,
+            EE_UNIT_ID_NONE,
+        ]
     );
 }
 
@@ -213,9 +225,9 @@ fn the_dry_answers_never_ask_the_game() {
 fn a_load_goal_the_dry_host_made_reads_its_carrier() {
     let sim_world = &mut crate::World::new();
     let mut h = dry(&[]);
-    let goal = h.load_goal_new(12, 8, &[1, 2], true, sim_world);
+    let goal = h.load_goal_new(EEUnitGoalKind::kGoalLoadGarrison, 8, &[1, 2], true, sim_world);
     assert_eq!(h.load_goal_fields(goal, sim_world), (true, 8, 9));
-    let odd = h.load_goal_new(12, 9, &[], false, sim_world);
+    let odd = h.load_goal_new(EEUnitGoalKind::kGoalLoadGarrison, 9, &[], false, sim_world);
     assert!(!h.load_goal_fields(odd, sim_world).0);
     let (log, _) = h.finish();
     assert_eq!(&log[..8], &[NEW_LOAD, 12, 8, 1, 2, 1, 2, LOAD_FIELDS]);
@@ -349,7 +361,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     unit.rts.tile_x = 3;
     unit.rts.tile_y = 7;
     unit.rts.unit_id = 41;
-    let goal = world.goals_mut().alloc(9, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalPatrol, false, 0);
     unit.complex.goal_state = Some(goal);
     let (id, handle) = world.units_mut().insert(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle)], false);
@@ -358,7 +370,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     world.units_mut().get_mut(id).unwrap().rts.tile_y = 99;
     world.patrol_groups_mut().remove(group);
     let row = &inputs.live[&41];
-    assert_eq!((row.tile, row.goal), ((3, 7), 9));
+    assert_eq!((row.tile, row.goal), ((3, 7), Some(EEUnitGoalKind::kGoalPatrol)));
     assert_eq!(inputs.route_words(Some(group)), [3, 41]);
     assert_eq!(inputs.route_words(None), [0, EE_UNIT_ID_NONE]);
     let later = SweepInputs::read(&world, [41].into_iter());

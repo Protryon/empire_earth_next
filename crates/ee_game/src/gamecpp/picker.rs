@@ -4,8 +4,8 @@
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_data::unit_roles::Role;
-use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
-use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
+use ee_render::view::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
+use ee_render::view::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};

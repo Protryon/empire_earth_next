@@ -18,8 +18,7 @@ use super::server_direct as sd;
 use super::wstr;
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
-use ee_net::msgid::NEMessageID;
-use ee_net::net::ffi_server as sv;
+use ee_net::msgid;
 
 /// The network engine's handles of the session's communications object (the frame's).
 fn n(f: &session_objs::Frame) -> net::Net {
@@ -50,7 +49,7 @@ pub fn client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlayerFields) {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
     } else {
-        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
+        super::msg_direct::ui_lobby_update_player(seat, None);
     }
 }
 
@@ -168,11 +167,11 @@ impl SessHost for session_objs::Frame {
         &self.incoming
     }
     fn load_slot(&self, seat: LobbySeat, sim_world: &ee_sim::World) -> LobbyPlayer {
-        let slot = &sim_world.lobby_options.players[seat.index()];
+        let slot = sim_world.lobby_options.seat(seat);
         LobbyPlayer { fields: slot.fields, name: slot.name.bytes_vec() }
     }
     fn store_slot(&mut self, seat: LobbySeat, player: &LobbyPlayer, sim_world: &mut ee_sim::World) {
-        let slot = &mut sim_world.lobby_options.players[seat.index()];
+        let slot = sim_world.lobby_options.seat_mut(seat);
         slot.fields = player.fields;
         slot.name.assign_bytes(&player.name);
     }
@@ -235,10 +234,10 @@ impl SessHost for session_objs::Frame {
         net::global().local_input(message, None).ok();
     }
     fn physics_tick(&mut self, values: [u32; 5]) -> NetMessage {
-        nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values)
+        nemsg::make_fixed(msgid::MSG_PHYSICS_TICK, &values)
     }
     fn check_response(&mut self, id: u32) {
-        let response = nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
+        let response = nemsg::make_fixed(msgid::MSG_PLAYER_CONNECTION_CHECK_RESPONSE, &[id]);
         n(self).local_input(response, None).ok();
     }
 
@@ -410,7 +409,7 @@ impl SessHost for session_objs::Frame {
     }
     fn start_game(&mut self) {
         if let Some(s) = n(self).server {
-            s.set_event(sv::EeNetSvEvent::StartGame).ok();
+            s.set_event(ee_net::net::server::SvEvent::StartGame).ok();
         }
     }
     fn pause_game(&mut self) {
@@ -475,7 +474,7 @@ impl SessHost for session_objs::Frame {
     }
 
     fn lobby_player(&mut self, seat: LobbySeat) {
-        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
+        super::msg_direct::ui_lobby_update_player(seat, None);
     }
     fn post_remove(&mut self, slot: NetSlot, exiting: bool, _: &mut ee_sim::World) {
         super::post_action(super::app_direct::remove_player_action(slot, exiting));

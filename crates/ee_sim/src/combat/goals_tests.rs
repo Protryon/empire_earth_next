@@ -91,7 +91,7 @@ impl Triggers for Answers {
     }
 }
 fn rec(kind: CombatGoal, event: Trigger) -> EeCombatConditionIn {
-    EeCombatConditionIn { kind: kind as i32, event, goal_kind: -1, ..Default::default() }
+    EeCombatConditionIn { kind: kind as i32, event, goal_kind: None, ..Default::default() }
 }
 
 fn target(mut r: EeCombatConditionIn) -> EeCombatConditionIn {
@@ -457,7 +457,7 @@ fn the_shots_other_triggers() {
             Trigger::kTriggerResourcesRottedAway,
             Trigger::kTriggerUnitRottedAway,
         ] {
-            let attacking = EeCombatConditionIn { goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..base };
+            let attacking = EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..base };
             let (out, asked, _) = at(event, attacking, &[]);
             assert_eq!((out.result, asked.len()), (1, 0));
             assert_eq!(at(event, base, &[(Read::Base, 5)]).0.result, 1, "the base test's long as a flag");
@@ -467,7 +467,7 @@ fn the_shots_other_triggers() {
         assert_eq!(at(Trigger::kTriggerProjectileHitWater, base, &[]).1, vec![Read::WaterImpact]);
         assert_eq!(at(Trigger::kTriggerNewTargetSelected, base, &[]).0.result, 1);
         // a target no longer valid: dead, or put into a container; only under an attack-unit goal
-        let goal = target(EeCombatConditionIn { goal_kind: EEUnitGoalKind::kGoalAttackUnit as i32, ..base });
+        let goal = target(EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..base });
         assert_eq!(at(Trigger::kTriggerUnitTargetNoLongerValid, goal, &[]).0.result, 0);
         assert_eq!(
             at(Trigger::kTriggerUnitTargetNoLongerValid, EeCombatConditionIn { target_hp: 0, ..goal }, &[]).0.result,
@@ -479,7 +479,7 @@ fn the_shots_other_triggers() {
                 .result,
             1
         );
-        let other = EeCombatConditionIn { goal_kind: 3, target_hp: 0, ..goal };
+        let other = EeCombatConditionIn { goal_kind: Some(EEUnitGoalKind::kGoalAttackGround), target_hp: 0, ..goal };
         assert_eq!(at(Trigger::kTriggerUnitTargetNoLongerValid, other, &[]).0.result, 0);
         // the base class's long, returned as it is
         let (out, asked, _) =
@@ -613,13 +613,7 @@ fn plan(
     answers: &[(Step, i32)],
     sim_world: &mut crate::World,
 ) -> (Vec<(Step, i32)>, EeCombatStepIn) {
-    let mut r = EeCombatStepIn {
-        kind: kind as i32,
-        command: command,
-        reload_time: 1500,
-        fire_over_walls,
-        ..Default::default()
-    };
+    let mut r = EeCombatStepIn { kind: kind as i32, command, reload_time: 1500, fire_over_walls, ..Default::default() };
     let mut world = World { answers: answers.to_vec(), issued: Vec::new() };
     step(StepAction::select(kind, &r), &mut r, &mut world, sim_world);
     let logged: Vec<_> = r.log[..r.count as usize].iter().map(|o| (o.op, o.arg)).collect();
@@ -631,7 +625,7 @@ fn plan(
 fn path_end_resets_only_the_fields_owned_by_the_current_action() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, true, 9);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, true, 9);
     world.goals_mut().get_mut(goal).unwrap().path_attempts = 3;
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.current_physics_action = 2;
@@ -780,7 +774,7 @@ fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
         let row = world.units_mut().get_mut(key).unwrap();
         row.complex.animation = 6;
         row.complex.current_physics_action = 3;
-        let action = StepAction::select(kind, &EeCombatStepIn { command: command, ..Default::default() });
+        let action = StepAction::select(kind, &EeCombatStepIn { command, ..Default::default() });
         let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
         assert_eq!(anim, if stops { 6 } else { 0 });
         assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, if stops { 1 } else { 3 });

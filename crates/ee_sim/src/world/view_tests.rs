@@ -5,6 +5,8 @@ use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::unit_ids::EEUnitCategory;
@@ -92,8 +94,9 @@ pub(crate) fn fixture(sim_world: &mut crate::World) -> Fixture {
 }
 
 pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut crate::World) -> Fixture {
-    let goal =
-        crate::world::game_hooks::with_world_mut(|sim_world| crate::units::goal_obj::goal_new(11, false, sim_world));
+    let goal = crate::world::game_hooks::with_world_mut(|sim_world| {
+        crate::units::goal_obj::goal_new(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity, false, sim_world)
+    });
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
     let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, _cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
         let (tid, th) = w.units_mut().insert(Box::new(Unit::new(false)), false);
@@ -127,7 +130,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         let (idx, handle) = map.take_next_tile(0.5 * i as f32).unwrap();
         map.set_grid_slot(slot.0, slot.1, Some(idx));
         let t = map.tile_by_array_index_mut(idx as usize).unwrap();
-        t.set_terrain_type(i as i32 + 1);
+        t.set_terrain_type(TerrainType::new(i as i32 + 1));
         t.set_ai_value(-3 + i as i8);
         tiles[i] = handle;
     }
@@ -203,7 +206,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         tree.rts.tile = Some(crate::ids::TilePos::new(0, 0));
         tree.unit.hit_points = 40;
         tree.unit.resource_amount = 300;
-        tree.unit.resource_type = 2;
+        tree.unit.resource_type = ResourceType::FOOD;
         tree.hidden_flags.mark_moved();
         let soldier = w.units_mut().get_mut(soldier_id).unwrap();
         soldier.rts.object_kind.value = 2;
@@ -359,7 +362,11 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert_eq!(s.location(), [10.0, 20.0, 30.0]);
         assert_eq!(
             (s.command_type(), s.goal(), s.active_goal()),
-            (crate::unit_ids::EEUnitActionID::kActionIdle, Some((11, 0x1234)), None)
+            (
+                crate::unit_ids::EEUnitActionID::kActionIdle,
+                Some((Some(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity), 0x1234)),
+                None
+            )
         );
         assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
@@ -384,14 +391,17 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         let st = s.stats().unwrap();
         assert_eq!((st.range(), st.scale(), st.max_hit_points()), (5.5, 1.25, 150));
         assert_eq!(s.player().map(|p| p.id()), Some(1));
-        assert_eq!(s.tile().map(|t| t.terrain_type()), Some(3));
+        assert_eq!(s.tile().map(|t| t.terrain_type()), Some(TerrainType::new(3)));
         // a record member through the record accessor
         let flags: u32 = s.complex().get().facing;
         assert_eq!(flags, 3);
         // an EEUnit: no class, its plain members
         let tree = UnitView::from_world_key(t.arena().unwrap(), f.tree_id).unwrap();
         assert!(tree.is_unit() && !tree.is_complex());
-        assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags().bits()), (300, 2, 0x10));
+        assert_eq!(
+            (tree.resource_amount(), tree.resource_type(), tree.hidden_flags().bits()),
+            (300, ResourceType::FOOD, 0x10)
+        );
         assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
         // SAFETY: none
         assert!({ UnitView::from_world_key(t.arena().unwrap(), None::<UnitHandle>) }.is_none());
@@ -497,14 +507,17 @@ fn players_world_map_and_tiles() {
         assert_eq!((m.size(), m.player_count(), m.visibility_words()), (2, 3, 2));
         assert!(m.tile(1, 0).is_none() && m.tile(2, 0).is_none() && m.tile(-1, 0).is_none() && m.tile(0, 2).is_none());
         let t0 = m.tile(0, 0).unwrap();
-        assert_eq!((t0.terrain_type(), t0.height(), t0.ai_value()), (1, 0.0, -3));
+        assert_eq!((t0.terrain_type(), t0.height(), t0.ai_value()), (TerrainType::DEEP_WATER, 0.0, -3));
         // the players' counts, two to a word, masked to a byte as GetVisibility does
         assert_eq!((t0.visibility(0), t0.visibility(1), t0.visibility(2), t0.visibility(3)), (2, 2, 0xff, 0));
         let on_tile: Vec<Option<u32>> = t0.units_in(arena).map(|u| u.map(|u| u.id())).collect();
         assert_eq!(on_tile, [Some(0x0100_0001), None]);
         assert_eq!(m.tile(1, 1).unwrap().units_in(arena).count(), 0);
         // SAFETY: the fixture's
-        assert_eq!({ TileView::from_world_handle(arena, f.tile_array[3]) }.map(|t| t.terrain_type()), Some(3));
+        assert_eq!(
+            { TileView::from_world_handle(arena, f.tile_array[3]) }.map(|t| t.terrain_type()),
+            Some(TerrainType::new(3))
+        );
         // SAFETY: as above
         assert_eq!({ MapView::from_world_handle(arena, f.map_key) }.map(|m| m.size()), Some(2));
     });
@@ -733,7 +746,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     let pos = crate::ids::TilePos::new(1, 1);
     let (tile_idx, tile_handle) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(1, 1, Some(tile_idx));
-    map.tile_by_array_index_mut(tile_idx as usize).unwrap().set_terrain_type(5);
+    map.tile_by_array_index_mut(tile_idx as usize).unwrap().set_terrain_type(TerrainType::SNOW);
     let map_handle = world.install_map(map);
 
     let mut u = Box::new(Unit::new(true));
@@ -758,8 +771,8 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(PlayerView::from_world_handle(&world, pl_handle).map(|p| p.id()), Some(2));
     assert_eq!(MapView::from_world(&world).map(|m| m.size()), Some(2));
     assert_eq!(MapView::from_world_handle(&world, map_handle).map(|m| m.size()), Some(2));
-    assert_eq!(TileView::from_world(&world, pos).map(|t| t.terrain_type()), Some(5));
-    assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(5));
+    assert_eq!(TileView::from_world(&world, pos).map(|t| t.terrain_type()), Some(TerrainType::SNOW));
+    assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(TerrainType::SNOW));
     // Follow links across multiple hops with no global world installed.
     assert_eq!(uv.next().map(|u| u.key()), Some(next_handle));
     assert_eq!(uv.next_in(&world).and_then(|u| u.class()).map(|c| c.family()), Some(7));
@@ -771,10 +784,10 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert!(uv.next_in(&other).is_none());
     assert_eq!(uv.next().and_then(|u| u.class()).map(|c| c.family()), Some(7));
     assert_eq!(uv.player().map(|p| p.id()), Some(2));
-    assert_eq!(uv.tile().map(|t| t.terrain_type()), Some(5));
+    assert_eq!(uv.tile().map(|t| t.terrain_type()), Some(TerrainType::SNOW));
     assert_eq!(uv.class_in(&world).map(|c| c.family()), Some(7));
     assert_eq!(uv.player_in(&world).map(|p| p.id()), Some(2));
-    assert_eq!(uv.tile_in(&world).map(|t| t.terrain_type()), Some(5));
+    assert_eq!(uv.tile_in(&world).map(|t| t.terrain_type()), Some(TerrainType::SNOW));
 
     // A unit outside the arena is never dereferenced by with_unit / from_world_handle.
     other.skip_handles(9);
@@ -1146,4 +1159,25 @@ fn script_commands_reject_another_arenas_player_binding() {
     let replacement = Rc::new(WorldStore::default());
     let token = super::view::WorldPublication::none().read_for_vm(&Rc::downgrade(&original));
     let _command = token.script_command(&Rc::downgrade(&replacement));
+}
+
+/// The AI scripts, the checksums and the wall builders tell a unit without a goal from one whose goal is gone.
+#[test]
+fn a_goal_that_is_gone_is_still_a_goal_without_a_kind() {
+    use crate::unit_ids::EEUnitGoalKind;
+    let mut world = crate::World::new();
+    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let read = |world: &crate::World| {
+        let unit = UnitView::from_world_id(world, id).unwrap();
+        (unit.goal_in(world), unit.active_goal_in(world))
+    };
+    assert_eq!(read(&world), (None, None));
+    let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 12);
+    let complex = &mut world.units_mut().get_mut(id).unwrap().complex;
+    (complex.goal_state, complex.active_goal) = (Some(goal), Some(goal));
+    let number = world.goals().get(goal).unwrap().id;
+    let live = Some((Some(EEUnitGoalKind::kGoalPatrol), number));
+    assert_eq!(read(&world), (live, live));
+    crate::units::goal_obj::dealloc_in(&mut world, goal);
+    assert_eq!(read(&world), (Some((None, 0)), Some((None, 0))));
 }

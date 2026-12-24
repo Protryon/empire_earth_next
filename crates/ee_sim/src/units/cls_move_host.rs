@@ -290,7 +290,7 @@ impl MoveHost for ClsGame<'_> {
                             .world
                             .goals()
                             .get(attack)
-                            .filter(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8)
+                            .filter(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit)
                         {
                             let first = match &goal.state {
                                 crate::world::GoalKind::AttackUnit(a) => a.sidestep == 0,

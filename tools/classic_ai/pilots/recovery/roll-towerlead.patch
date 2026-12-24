@@ -1,0 +1,12 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -986,6 +986,9 @@
+         end
+     end
+     if nearby or threat > g.strength or (threat > 0 and not tower and not wall) then return end
++    if not tower and not (g.shot_at and now - g.shot_at < 45000) and not (line and line.wall)
++        and now >= (g.through_t or 0) then return end
++    if tower then g.shot_at = now end
+     if line and line.wall and not blocked and not ai.unit(line.id) then
+         local tile = ai.tile(line.x, line.y)
+         if tile and tile.visible then

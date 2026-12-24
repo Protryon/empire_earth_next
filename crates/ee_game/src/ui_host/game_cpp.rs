@@ -27,8 +27,8 @@ use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{
-    CalamityId, ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, TechnologyId, UnitClassHandle,
-    UnitHandle,
+    CalamityId, ClassId, LobbySeat, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, TechnologyId,
+    UnitClassHandle, UnitHandle,
 };
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::unit_ids::UnitKinds;
@@ -326,6 +326,7 @@ macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
 plain_args!(
+    LobbySeat,
     IntroFlag,
     MouseMode,
     PhysicsTimer,
@@ -1021,7 +1022,7 @@ shims! {
     fn post_remove_host() = ui15a_direct::post_remove_host;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
     fn server_set_loading() = es_direct::server_set_loading;
-    @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
+    @sim_world: &ee_sim::World; fn send_full_player(seat: LobbySeat) = es_direct::send_full_player;
     @sim_world: &ee_sim::World; fn find_generator(source: LobbySource, line: EeScreensShimULongOut) -> i32 = lobby_form_ffi::find_generator;
     fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
     fn lobby_keep_save(header: SaveHeader) = lobby_form_ffi::keep_save;
@@ -1317,13 +1318,13 @@ shims! {
     @sim_world: &mut ee_sim::World; fn lobby_set_epoch_prehistoric() = uit_lobby::lobby_set_epoch_prehistoric;
     @sim_world: &mut ee_sim::World; fn lobby_set_variant(value: u32) = uit_lobby::lobby_set_variant;
     fn um_player_name(id: u32, out: EeScreensShimOut) = ui15a_direct::um_player_name;
-    @sim_world: &mut ee_sim::World; fn lobby_player_reset(slot: u32) = ui15a_direct::lobby_player_reset;
-    @sim_world: &mut ee_sim::World; fn lobby_player_set_type(slot: u32, kind: PlayerKind) = uit_lobby::lobby_player_set_type;
-    @sim_world: &mut ee_sim::World; fn lobby_player_set_slot(slot: u32, value: u32) = uit_lobby::lobby_player_set_slot;
-    @sim_world: &mut ee_sim::World; fn lobby_player_set_color(slot: u32, value: u32) = uit_lobby::lobby_player_set_color;
-    @sim_world: &mut ee_sim::World; fn lobby_player_set_citizens(slot: u32, value: u32) = uit_lobby::lobby_player_set_citizens;
-    @sim_world: &mut ee_sim::World; fn lobby_player_set_local(slot: u32, value: bool) = uit_lobby::lobby_player_set_local;
-    @sim_world: &mut ee_sim::World; fn lobby_player_set_ready(slot: u32, value: bool) = uit_lobby::lobby_player_set_ready;
+    @sim_world: &mut ee_sim::World; fn lobby_player_reset(seat: LobbySeat) = ui15a_direct::lobby_player_reset;
+    @sim_world: &mut ee_sim::World; fn lobby_player_set_type(seat: LobbySeat, kind: PlayerKind) = uit_lobby::lobby_player_set_type;
+    @sim_world: &mut ee_sim::World; fn lobby_player_set_slot(seat: LobbySeat, value: u32) = uit_lobby::lobby_player_set_slot;
+    @sim_world: &mut ee_sim::World; fn lobby_player_set_color(seat: LobbySeat, value: u32) = uit_lobby::lobby_player_set_color;
+    @sim_world: &mut ee_sim::World; fn lobby_player_set_citizens(seat: LobbySeat, value: u32) = uit_lobby::lobby_player_set_citizens;
+    @sim_world: &mut ee_sim::World; fn lobby_player_set_local(seat: LobbySeat, value: bool) = uit_lobby::lobby_player_set_local;
+    @sim_world: &mut ee_sim::World; fn lobby_player_set_ready(seat: LobbySeat, value: bool) = uit_lobby::lobby_player_set_ready;
     fn comms_start_loading() = es_direct::send_scenario_start_loading;
     @sim_world: &ee_sim::World; fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
     @sim_world: &ee_sim::World; fn game_screen_active() -> bool = uit_direct::game_screen_active;
@@ -1547,7 +1548,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn lobby_set_option(option: LobbyOption, value: i64) = crate::lobby::lobby_form_ffi::set_option;
     @sim_world: &ee_sim::World; fn send_full_options() = es_direct::send_full_options;
     @sim_world: &mut ee_sim::World; fn world_lobby_single() = scr_rec::world_lobby_single;
-    @sim_world: &mut ee_sim::World; fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
+    @sim_world: &mut ee_sim::World; fn lobby_player_set_name(seat: LobbySeat, name: EeScreensShimText) = es_direct::lobby_player_set_name;
     @sim_world: &ee_sim::World; fn ll_problems(header: &SaveHeader, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
     fn lobby_missing_set(lines: &[Vec<u8>]) = crate::lobby::lobby_form_ffi::set_missing;
     @sim_world: &ee_sim::World; fn le_map_display(source: LobbySource, out: EeScreensShimOut) = lobby_form_ffi::map_display;

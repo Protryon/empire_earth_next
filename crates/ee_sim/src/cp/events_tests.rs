@@ -3,10 +3,11 @@
 use super::events::*;
 use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
+use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
 use crate::ai::switches::AiCheats;
+use crate::game_ids::ResourceType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -191,7 +192,7 @@ fn regroup_uses_the_scanned_fishing_threshold_even_if_the_roster_changed() {
 fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
     let mut layout = Fake { town: [1, 2], ..Default::default() }.layout();
     let forage = EeCpUnitInfo { unit_type: known::unit::RES_FORAGE_BUSH, resource_amount: 10, ..Default::default() };
-    let gold = EeCpUnitInfo { resource_type: CP_RESOURCE_GOLD, ..forage };
+    let gold = EeCpUnitInfo { resource_type: ResourceType::GOLD, ..forage };
     let [seven, three, two] = [7, 3, 2].map(UnitHandle::fixture);
     let resources = [(seven, gold), (three, EeCpUnitInfo { resource_amount: 0, ..gold }), (two, forage)];
     let mut seen = Vec::new();

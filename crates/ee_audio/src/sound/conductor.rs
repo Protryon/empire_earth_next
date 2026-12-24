@@ -10,9 +10,6 @@ use std::fmt;
 
 use crate::sound::mixers::MixerId;
 
-/// `kErrorOK` (`lle/LowLevelEngine.h`): [`result_code`]'s success.
-pub const OK: i32 = 0;
-
 /// A mixer's conductor (`SEConductor*`), by its mixer: a handle that is never 0, so `Option<ConductorId>` stands for a
 /// nullable conductor pointer. Mixer handles are not reused, so a stale handle names no conductor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,18 +69,6 @@ pub enum ConductorError {
     Invalid,
 }
 
-impl ConductorError {
-    /// The engine's code: 1, `kErrorNotFound` (3), `kErrorBusy` (5) or `kErrorFailed` (9).
-    pub const fn code(self) -> i32 {
-        match self {
-            ConductorError::Music => 1,
-            ConductorError::NotFound => 3,
-            ConductorError::Busy => 5,
-            ConductorError::Secondary | ConductorError::Invalid => 9,
-        }
-    }
-}
-
 impl fmt::Display for ConductorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -97,11 +82,6 @@ impl fmt::Display for ConductorError {
 }
 
 impl std::error::Error for ConductorError {}
-
-/// A result as the engine's code (`kErrorOK` for success).
-pub fn result_code<T>(r: Result<T, ConductorError>) -> i32 {
-    r.map_or_else(ConductorError::code, |_| OK)
-}
 
 /// The conductor's scalar members, read and written around each call.
 #[derive(Clone, Copy, Debug, PartialEq)]

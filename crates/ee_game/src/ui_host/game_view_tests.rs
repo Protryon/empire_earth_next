@@ -3,6 +3,7 @@ use crate::hud::hud_views::with_test_world;
 use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::ui_host::game_cpp::Fake;
 use ee_sim::app::options_fields::PlayerKind;
+use ee_sim::ids::LobbySeat;
 
 fn rasterizers() -> Fake {
     let mut f = Fake::default();
@@ -75,7 +76,8 @@ fn a_world_without_players_has_no_current_one() {
 #[test]
 fn the_sounds_do_nothing_without_their_objects() {
     let mut f = Fake::default();
-    assert_eq!((set_conductor_volume(&mut f, 0.5), set_master_volume(&mut f, 0.5)), (0, 0));
+    set_conductor_volume(&mut f, 0.5);
+    set_master_volume(&mut f, 0.5);
     assert_eq!((conductor_volume(&mut f), master_volume(&mut f), max_channels(&mut f)), (0., 0., 0));
     set_reverb(&mut f, true);
     set_conductor_enabled(&mut f, true);
@@ -93,13 +95,13 @@ fn a_slot_shows_its_own_colour() {
     let r = EeScreensLobbyPlayerRecord { color: 5, ..Default::default() };
     f.players.push_back(LobbyPlayer { r, ..Default::default() });
     f.answer("gv_red", &[1]).answer("gv_green", &[2]).answer("gv_blue", &[3]);
-    assert_eq!(slot_colour(&mut f, 2, world), [1., 2., 3.]);
+    assert_eq!(slot_colour(&mut f, LobbySeat::HOST, world), [1., 2., 3.]);
     let calls = f.calls();
     assert!(calls.ends_with("gv_red(5)\ngv_green(5)\ngv_blue(5)"), "{calls}");
     // an empty slot is a slot of kind 0, not the local player's, without a name
     let mut f = Fake::default();
-    assert_eq!(loading_slot(&mut f, 2, world), SplashSlot { kind: PlayerKind::Computer, local: false });
-    assert!(slot_name(&mut f, 2, world).is_empty());
+    assert_eq!(loading_slot(&mut f, LobbySeat::HOST, world), SplashSlot { kind: PlayerKind::Computer, local: false });
+    assert!(slot_name(&mut f, LobbySeat::HOST, world).is_empty());
 }
 
 #[test]

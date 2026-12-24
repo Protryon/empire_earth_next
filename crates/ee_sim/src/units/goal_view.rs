@@ -8,7 +8,6 @@ use crate::tech_tree_ids::EETechKind;
 use crate::world::game_hooks::GameWorld;
 use ee_data::known;
 
-pub(super) use super::goal_split::RESOURCE_ANY;
 const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
