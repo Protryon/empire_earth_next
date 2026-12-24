@@ -166,7 +166,7 @@ pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
     wstr::assign(out, &c_format(format, args));
 }
 
-// ---- the C++ objects the UI thread takes (EEARust actions and EEHumanPlayer's name stay Empire Earth.cpp's cases)
+// ---- the objects the UI thread takes
 
 // ---- the sounds
 

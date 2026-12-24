@@ -29,7 +29,7 @@ pub struct SliderFields {
     pub is_dragging: bool,
 }
 
-/// The slider's way back into its C++ object.
+/// The slider's way back into its owner.
 pub trait SliderHost {
     /// Reads the record.
     fn load(&self) -> SliderFields;
@@ -241,8 +241,8 @@ pub fn set_current_range_value(h: &mut impl SliderHost, value: i32) {
     h.store(&f);
 }
 
-/// `SetLocation`: moves the control (the base class's move), then recomputes the track pixels, the scale and the
-/// thumb -> the thumb's thickness, which the C++ uses to rescale the thumb bitmap.
+/// `SetLocation`: moves the control (the base class's move), then recomputes the track pixels, the scale and the thumb
+/// -> the thumb's thickness, which the owner uses to rescale the thumb bitmap.
 pub fn set_location(h: &mut impl SliderHost, at: UiPoint) -> f32 {
     h.base_set_location(at);
     let rectangle = h.rectangle();

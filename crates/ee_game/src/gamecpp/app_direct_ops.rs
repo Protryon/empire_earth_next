@@ -67,7 +67,6 @@ mod imp {
     use super::super::{wstr, P};
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
-    /// cbindgen:ignore
     mod sys {
         pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_construct;
         pub(crate) use crate::ui_runtime::ui_objects_ffi::ui_destroy;

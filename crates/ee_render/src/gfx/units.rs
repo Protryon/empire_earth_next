@@ -1,7 +1,7 @@
 //! The units' render object's geometry (`src/Empire Earth/Graphics Thread/EEROUnits.cpp`): `GetScreenPoint` (a world
-//! point to window coordinates in the game view), the bars' sizes from the window (`DrawBars`), a unit bar's origin
-//! and rectangle split (`DrawBar`: the filled part and the rest, each a pair of rhombi at least a pixel wide) and an
-//! object's health bar (`DrawObjectBars`), with the bar tags' world points. The C++ keeps every GE call: the rhombi,
+//! point to window coordinates in the game view), the bars' sizes from the window (`DrawBars`), a unit bar's origin and
+//! rectangle split (`DrawBar`: the filled part and the rest, each a pair of rhombi at least a pixel wide) and an
+//! object's health bar (`DrawObjectBars`), with the bar tags' world points. The caller makes every GE call: the rhombi,
 //! their colours and the rasterizer's draws, in the original's order; it hands these functions plain values.
 //!
 //! This is the renderer's, not the simulation's: nothing here is simulation state.

@@ -1146,7 +1146,7 @@ fn select_group(units: &[i64], worker: &'static crate::sim_world::WorldCell) -> 
     false
 }
 
-/// A marker action run by the UI thread (ee_fixture_mark).
+/// A marker action run by the UI thread.
 pub fn mark() {
     MARKS.fetch_add(1, Ordering::SeqCst);
 }

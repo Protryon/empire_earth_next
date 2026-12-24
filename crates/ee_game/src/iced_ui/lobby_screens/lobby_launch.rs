@@ -5,7 +5,7 @@
 //!
 //! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::open` blocks on the runtime)
 //!    and becomes the socket layer of the next network session (`Protocol::begin_session`, when the session's
-//!    server or client is made). A LAN or Direct Connect launch ([`Route::Direct`]) keeps `tokio_host`'s own LAN
+//!    server or client is made). A LAN or Direct Connect launch (`LaunchRoute::Direct`) keeps `tokio_host`'s own LAN
 //!    sockets: the host's server listens on the game port (33334 plus the harness offset), a client
 //!    connects to the host's address as it reached the host's pocket lobby, a moment after the launch (the host's
 //!    server is made on its own UI thread at the same time).

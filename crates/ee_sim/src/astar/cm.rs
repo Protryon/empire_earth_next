@@ -81,7 +81,7 @@ pub struct SectorTiles {
     pub tiles: Vec<EeHullPoint>,
 }
 
-/// The tables (opaque to C++).
+/// The tables.
 #[derive(Clone, Debug, Default)]
 pub struct EeAStarCmTables {
     /// Bound at registration, outside the manager's fixed scalar layout.

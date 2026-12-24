@@ -14,7 +14,6 @@ use super::more::EeAiUnitsTuning;
 use super::*;
 use crate::world::UnitView;
 
-/// cbindgen:ignore
 mod k {
     pub(super) const CATEGORY_WATER: i32 = 2;
     /// `kAITileCliff`, `kAITileForest`

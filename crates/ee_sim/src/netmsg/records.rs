@@ -1,13 +1,12 @@
 //! The game messages without a C++ class of their own (RUST_PLAN R5b.4, game messages round 3): `EEMRecord`
-//! (ee/EEMessage.h) carries any of these types: its codec class's fixed members after the selection id, packed in
-//! wire order in a byte record, and at most one string (round 4: the chat lines, the lobby's options and slots),
-//! which the C++ object keeps beside the record (`mString`); round 5: at most one list (records of a size: unit ids,
-//! civilization upgrades) or blob (the box selection's compressed units), kept beside it too (`mList`), and members
-//! that are not on the wire (`locals`: the box selection's rectangle and unit type, which the scenario editor reads).
-//! The C++ asks here for the layout, the type's flags, its send-to-all-and-wait member, its response rule and its
-//! debug label. The classes these types had (`EEMCheatCode`,
-//! `EEMPayTribute`, ...) were touched only by their senders' constructors, their own `Execute` and the capture (which
-//! reads every message through its codec slots).
+//! (ee/EEMessage.h) carries any of these types: its codec class's fixed members after the selection id, packed in wire
+//! order in a byte record, and at most one string (round 4: the chat lines, the lobby's options and slots), kept beside
+//! the record (`mString`); round 5: at most one list (records of a size: unit ids, civilization upgrades) or blob (the
+//! box selection's compressed units), kept beside it too (`mList`), and members that are not on the wire (`locals`: the
+//! box selection's rectangle and unit type, which the scenario editor reads). The callers ask here for the layout, the
+//! type's flags, its send-to-all-and-wait member, its response rule and its debug label. The classes these types had
+//! (`EEMCheatCode`, `EEMPayTribute`, ...) were touched only by their senders' constructors, their own `Execute` and the
+//! capture (which reads every message through its codec slots).
 
 use crate::netmsg::classes::*;
 use crate::netmsg::schema::{Field, Kind};
@@ -216,11 +215,11 @@ pub const EE_NETMSG_RECORD_FIELD_FLOAT: u8 = 3;
 pub const EE_NETMSG_RECORD_FIELD_POINT: u8 = 4;
 /// A `GEVector` (three floats).
 pub const EE_NETMSG_RECORD_FIELD_VECTOR: u8 = 5;
-/// The type's string (`UWideString`; the C++ object's `mString`, not in the record: offset and size 0 of it).
+/// The type's string (the message's `mString`, not in the record: offset and size 0 of it).
 pub const EE_NETMSG_RECORD_FIELD_STRING: u8 = 6;
-/// The type's list (the C++ object's `mList`, not in the record: offset 0, size one record's).
+/// The type's list (the message's `mList`, not in the record: offset 0, size one record's).
 pub const EE_NETMSG_RECORD_FIELD_LIST: u8 = 7;
-/// The type's blob (the C++ object's `mList`, as many bytes as the member before it says: offset 0, size 1).
+/// The type's blob (the message's `mList`, as many bytes as the member before it says: offset 0, size 1).
 pub const EE_NETMSG_RECORD_FIELD_BLOB: u8 = 8;
 /// A member that is not on the wire, as bytes (the box selection's rectangle).
 pub const EE_NETMSG_RECORD_FIELD_RAW: u8 = 9;

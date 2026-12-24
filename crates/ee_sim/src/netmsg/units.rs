@@ -52,7 +52,7 @@ pub fn compress(ids: &[u32], owner: u32, out: &mut [u8; 256]) -> u8 {
 }
 
 /// The ids of a buffer of `size` bytes (`DecompressUnits`), as the 32-bit values the original's `long` holds on
-/// Windows (on LP64 its `long` is the same value sign-extended, which the C++ caller does).
+/// Windows.
 ///
 /// The original reads on until its index equals `size` exactly, trusting the buffer; on a buffer `compress` did not
 /// make (an index past `size` or past the 256 bytes) this stops where the original would read out of bounds.

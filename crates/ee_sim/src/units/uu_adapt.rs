@@ -151,7 +151,6 @@ pub fn can_place<U: PlacementQueries + ?Sized>(
     can_place_on_tile(u, player, None, unit_type, tile, skip, ignore, &mut flag)
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod game {
     use super::*;

@@ -19,29 +19,18 @@
 //! host supplies game input, actions, picking, selection and lobby access. World views
 //! supply simulation fields under the world read lock.
 
-/// cbindgen:ignore
 pub mod boxsel;
-/// cbindgen:ignore
 pub mod cast;
-/// cbindgen:ignore
 pub mod comms;
-/// cbindgen:ignore
 pub mod compound;
-/// cbindgen:ignore
 mod effect;
 pub mod ffi;
-/// cbindgen:ignore
 pub mod force;
 pub mod host;
-/// cbindgen:ignore
 pub mod lobby;
-/// cbindgen:ignore
 pub mod orders;
-/// cbindgen:ignore
 pub mod poll;
-/// cbindgen:ignore
 pub mod scene;
-/// cbindgen:ignore
 pub mod text;
 
 #[cfg(test)]

@@ -3,8 +3,6 @@
 //! grows (or, flag 1, shrinks) additively over its duration and dims over its second half; the shield scrolls its
 //! texture between params 2 and 3, flashes to param 6 when its unit loses hit points and fades towards param 5,
 //! fading out over its last tenth. Both on `EEE3DRust` like `effect_rising.rs`.
-//!
-//! The record is reached through its raw pointer field by field, as there: the C++ reads it in the host calls.
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;

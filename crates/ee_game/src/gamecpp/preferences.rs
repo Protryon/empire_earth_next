@@ -158,7 +158,6 @@ pub fn set_last_lobby_options(sim_world: &ee_sim::World) {
 }
 
 // The renderer's and the mixer's settings.
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
 

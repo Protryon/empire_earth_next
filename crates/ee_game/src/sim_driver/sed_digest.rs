@@ -1,8 +1,8 @@
-//! TEST ONLY: the scripted scenario editor's digests (was EESimEditor.cpp's): the save's chunks and a saved file's,
-//! the world's, the scenario lists' state and texts, the area screen, the trigger screens' controls, the form's
-//! controls, the players, the terrain tab, the tech lists, the form's own state, the trigger-only save's report, the
-//! open trigger and object. Each reads the C++ objects through the editor host ([`super::sed_host`]); the lines and
-//! their formats are the C++'s.
+//! TEST ONLY: the scripted scenario editor's digests (was EESimEditor.cpp's): the save's chunks and a saved file's, the
+//! world's, the scenario lists' state and texts, the area screen, the trigger screens' controls, the form's controls,
+//! the players, the terrain tab, the tech lists, the form's own state, the trigger-only save's report, the open trigger
+//! and object. Each reads the objects through the editor host ([`super::sed_host`]); the lines and their formats are
+//! those of the C++ game.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;

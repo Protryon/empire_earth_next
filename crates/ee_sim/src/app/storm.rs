@@ -36,7 +36,7 @@ pub enum StormKind {
 /// `kStormMaximumStay`.
 const MAXIMUM_STAY: f32 = 45000.0;
 
-/// The storm's plain members (names and order the C++ class's).
+/// The storm's plain members, in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppStormFields {
     /// = 1; clamped to [0, 2]

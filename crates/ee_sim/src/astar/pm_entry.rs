@@ -1,7 +1,6 @@
 //! The path manager's two bounded searches as their callers make them (the paths lane's round 1; were
-//! `EEPathManager::FindPath` and `FindBoundedPath` in EEPathManager.cpp): each one its PMRQ record (kinds 3 and 4:
-//! the inputs, then the outputs, in the C++'s word order) around the manager's call (27, 28). The results are Rust
-//! lists; the C++ callers left (the storm, the classic_lua wall planner) take them through `ee_path_find_path`.
+//! `EEPathManager::FindPath` and `FindBoundedPath` in EEPathManager.cpp): each one its PMRQ record (kinds 3 and 4: the
+//! inputs, then the outputs, in the C++'s word order) around the manager's call (27, 28).
 
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::path_splice::EePathPoint;

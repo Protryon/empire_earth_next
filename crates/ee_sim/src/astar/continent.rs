@@ -1,9 +1,8 @@
-//! A continent's record (`EEAIContinent`, `ee/EEAIContinent.h`): the continent's own members (the area's are
-//! `area`'s), the C++ class's first base: its shore tiles, its choke point indices, its seven id lists (forests,
-//! path areas, hills and the four region id lists the path area fill collects), the seven chain counts, the
-//! category and the id. The lists' upkeep (`AddPathAreaID`, `RemovePathAreaID`, `AddChokePoint`, `AddForestID`,
-//! `AddHillID`, `RemoveForestID`, `AddIDBC`..`AddIDEC`) is here; the C++ keeps the neighbours (pointers to its
-//! objects) and reads the lists through views of these vectors.
+//! A continent's record (`EEAIContinent`, `ee/EEAIContinent.h`): the continent's own members (the area's are `area`'s),
+//! its shore tiles, its choke point indices, its seven id lists (forests, path areas, hills and the four region id
+//! lists the path area fill collects), the seven chain counts, the category and the id. The lists' upkeep
+//! (`AddPathAreaID`, `RemovePathAreaID`, `AddChokePoint`, `AddForestID`, `AddHillID`, `RemoveForestID`,
+//! `AddIDBC`..`AddIDEC`) is here.
 //!
 //! RUST_PLAN 2.1: the sorts are the C++'s `std::sort` over `unsigned short`s and `long`s (a total order: any sort
 //! gives the same list), `binary_search`/`lower_bound` over the sorted lists, `std::find` from the front.
@@ -30,7 +29,7 @@ pub enum EeAStarContinentList {
     IdsEc = 6,
 }
 
-/// The lists (opaque to C++).
+/// The lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarContinentLists {
     shore: Vec<EeHullPoint>,

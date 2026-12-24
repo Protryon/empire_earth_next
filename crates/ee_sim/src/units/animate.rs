@@ -1,9 +1,8 @@
-//! `EEUnitClass::Animate` (0x6385a7)'s decisions: the animation clock of one unit for one tick. The C++ gathers the
-//! unit's and its model's numbers for the current state ([`EeUnitsAnimateIn`]), this decides the frame, the time,
-//! the pause, the interpolation fraction, the next frame and the sound slot ([`EeUnitsAnimateOut`]), and the C++
-//! applies them in the original's order (pause, frame, time, the sound's stop, the fraction, the next frame) and keeps
-//! the world's parts: the
-//! idle animation's random pick with the horse's breath, and the sound's play.
+//! `EEUnitClass::Animate` (0x6385a7)'s decisions: the animation clock of one unit for one tick. The caller gathers the
+//! unit's and its model's numbers for the current state ([`EeUnitsAnimateIn`]), this decides the frame, the time, the
+//! pause, the interpolation fraction, the next frame and the sound slot ([`EeUnitsAnimateOut`]), and the caller applies
+//! them in the original's order (pause, frame, time, the sound's stop, the fraction, the next frame) and keeps the
+//! world's parts: the idle animation's random pick with the horse's breath, and the sound's play.
 //!
 //! Determinism: the original's `unsigned long` arithmetic wrapping, its `float` operations in order, `UMFloatToLong`
 //! as the UCRT's `lrintf` (ee_ge), no random draw here (the C++ draws for [`EeUnitsAnimateOut::idle_pick`]).
