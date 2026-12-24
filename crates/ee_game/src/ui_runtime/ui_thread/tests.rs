@@ -180,7 +180,7 @@ impl<R: RecordHost> MessageHost for R {
     fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32) {
         self.ask(Op::StatusValueId, &[screen.number().into(), bar.into(), value.into()]);
     }
-    fn show_loading_text(&mut self, text: i32) {
+    fn show_loading_text(&mut self, text: u32) {
         self.ask(Op::LoadingText, &[text.into()]);
     }
     fn select_editor_tab(&mut self, tab: u8, page: i32, _: &mut World) {
@@ -420,7 +420,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x404 => UiSignal::ShowEpochName,
         0x407 => UiSignal::StartLoading,
         0x40a => UiSignal::LoadPercent(p1 as u32),
-        0x40b => UiSignal::LoadingText(p1 as i32),
+        0x40b => UiSignal::LoadingText(p1 as u32),
         0x40c => UiSignal::QuickLoad,
         0x40d => UiSignal::OpenForm(form),
         0x40e => UiSignal::Event(UiEvent::new(Nothing)),

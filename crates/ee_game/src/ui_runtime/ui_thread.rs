@@ -85,7 +85,7 @@ pub(crate) trait MessageHost {
     /// The status bar `bar` of the form `id`'s screen.
     fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32);
     /// The string `text` on the loading screen while it is the current one.
-    fn show_loading_text(&mut self, text: i32);
+    fn show_loading_text(&mut self, text: u32);
     fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World);
 
     // ---- the main game form

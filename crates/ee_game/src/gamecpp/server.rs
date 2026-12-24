@@ -9,6 +9,7 @@ use crate::lle::netrecord;
 use crate::rts::physics::TickBatch;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::UiSignal;
+use ee_base::string_ids;
 
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
@@ -24,12 +25,6 @@ use ee_net::msgid;
 fn n(f: &session_objs::Frame) -> net::Net {
     session_objs::handles(f.comms)
 }
-
-/// The strings the session's lines show (ee/EEStringIDs.h; cpp_consts_tests.rs checks them): `IDS_MSG_GAME`,
-/// `IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT`, `IDS_SECONDS`.
-pub const SS_IDS_MSG_GAME: i64 = 31813;
-pub const SS_IDS_HOST_IS_NOT_RESPONDING: i64 = 30621;
-pub const SS_IDS_SECONDS: i64 = 30379;
 
 /// A string resource shown in the UI manager's message box (`cancel`: the cancel-game callback).
 fn display(text: i64, cancel: bool, flag: bool) {
@@ -501,9 +496,9 @@ impl SessHost for session_objs::Frame {
     }
     fn timeout_warning(&mut self, remaining: u32) {
         // text + "  (%d " + seconds + ")", formatted with the seconds left
-        let mut format = wstr::text(SS_IDS_HOST_IS_NOT_RESPONDING);
+        let mut format = wstr::text(string_ids::IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT);
         format.extend_from_slice(b"  (%d ");
-        format.extend_from_slice(&wstr::text(SS_IDS_SECONDS));
+        format.extend_from_slice(&wstr::text(string_ids::IDS_SECONDS));
         format.push(b')');
         wstr::add_chat_text(&wstr::formatted(&format, &[Arg::Number((remaining / 1000) as i64)]));
     }

@@ -215,7 +215,7 @@ fn create_loaded(
     sim_world: &mut ee_sim::World,
 ) -> Result<Launch, Vec<u8>> {
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
-    crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_LOADING_GAME as i32);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_LOADING_GAME);
     let map_type = options.map_type.bytes();
     let in_folder = |folder: &[u8]| {
         let mut file = DataFile(TempSpec::startup_file(folder, b""));
@@ -309,7 +309,7 @@ fn scenario_seats(
 /// A new game's players, teams, managers and (for a random map) map made from the options (`load_type` 0, 3).
 fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions, sim_world: &mut ee_sim::World) {
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
-    crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_CREATING_WORLD as i32);
+    crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_CREATING_WORLD);
     let mut used = [false; 16];
     for slot in &options.players {
         if slot.fields.kind() == PlayerKind::Human {
