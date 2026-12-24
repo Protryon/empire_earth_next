@@ -35,7 +35,7 @@ pub(super) fn assist(
     let clone = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
-    let action = start_action(owner, clone, sim_world);
+    let action = crate::units::goal_obj::start_action_in(owner, clone, sim_world);
     if !rec::with_unit_and_class_in(
         owner,
         helper,
@@ -56,17 +56,11 @@ pub(super) fn assist(
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
         helper,
-        start_action(owner, clone, sim_world) as i64,
+        crate::units::goal_obj::start_action_in(owner, clone, sim_world),
         sim_world,
     );
     // The goal or action may have changed the helper's class.
     crate::units::uck_kinds::game::current_action(owner, helper, true, sim_world);
-}
-
-/// `mHelpGoal->GetStartAction()`
-fn start_action(owner: &dyn GameWorld, help_goal: Option<GoalId>, sim_world: &mut crate::World) -> i32 {
-    let what = GoalAction::StartAction;
-    crate::units::goal_obj::invoke_in(owner, help_goal, what, crate::units::rust_goal::GoalArgs::None, sim_world) as i32
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).

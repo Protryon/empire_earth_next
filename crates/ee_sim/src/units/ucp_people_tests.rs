@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -30,13 +31,13 @@ impl UcHost for Citizen {
     fn stop_unit_effect(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.base.stop_unit_effect(u, sim_world)
     }
-    fn unit_command(&mut self, u: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
+    fn unit_command(&mut self, u: Option<UnitHandle>, sim_world: &crate::World) -> EEUnitActionID {
         self.base.unit_command(u, sim_world)
     }
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: EEUnitActionID, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
     fn unit_action_changed(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -160,7 +161,7 @@ fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let sim_world = &mut crate::World::new();
     let mut h = Citizen { base: Mock::default().with_life(&[true, true]), goals: vec![4, 1], ..Default::default() };
     update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::ExplicitEffect(77), sim_world);
-    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
+    assert_eq!(h.base.start_actions, [(2, EEUnitActionID::kActionIdle)]);
     assert_eq!(h.completed, [77]);
     assert_eq!(h.base.stopped_effects, [2]);
     assert_eq!(h.base.life_reads, [2, 2]);
@@ -200,9 +201,11 @@ fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
 fn work_callbacks_restart_the_timer_before_color_and_research() {
     let sim_world = &mut crate::World::new();
     use crate::world::graphic_effects::EffectRow;
-    for (command, tick, expected) in
-        [(ACTION_REPAIR_BUILDING, 400, 1), (ACTION_GATHER_RESOURCE, 100, 250), (ACTION_IDLE, 400, 0)]
-    {
+    for (command, tick, expected) in [
+        (EEUnitActionID::kActionRepairBuilding, 400, 1),
+        (EEUnitActionID::kActionGatherResource, 100, 250),
+        (EEUnitActionID::kActionIdle, 400, 0),
+    ] {
         let mut world = Box::new(crate::World::new());
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, true, 0);
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -235,8 +238,8 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!(fields.work_timer, expected);
         assert_eq!(fields.production_time, 0);
-        assert_eq!(h.worked, (command != ACTION_IDLE).then_some(goal));
-        if command == ACTION_IDLE {
+        assert_eq!(h.worked, (command != EEUnitActionID::kActionIdle).then_some(goal));
+        if command == EEUnitActionID::kActionIdle {
             assert_eq!(world.fanaticism_colors.time, u32::MAX);
         } else {
             assert_eq!(world.fanaticism_colors.time, 0);
@@ -303,7 +306,7 @@ impl UcHost for Priest {
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: EEUnitActionID, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
     fn unit_action_changed(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -505,7 +508,7 @@ fn a_priest_stops_converting_an_ally() {
     let mut h = Priest::default();
     update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), convert, sim_world);
     assert_eq!(h.events, [Release, Clear]);
-    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
+    assert_eq!(h.base.start_actions, [(2, EEUnitActionID::kActionIdle)]);
 }
 
 #[test]

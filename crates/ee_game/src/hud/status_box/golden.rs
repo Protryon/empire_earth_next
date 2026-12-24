@@ -375,6 +375,18 @@ impl Numbered for Replay<'_> {
     }
 }
 
+/// The driver gave its buttons any of 16 improvements, but 13 is none and nothing sets it. An operation of the recording
+/// that has it is read as one of the area effect: the box passes on what the button holds, whichever it is.
+fn named_improvement(op: (u32, i64, i64, i64, i64)) -> (u32, i64, i64, i64, i64) {
+    const NAMELESS: i64 = 13;
+    let named = EEImprovementKind::kImprovementAreaEffect as i64;
+    match op {
+        (OP_ATTRIBUTE, a, b, c, NAMELESS) => (OP_ATTRIBUTE, a, b, c, named),
+        (OP_COUNT_QUEUED, a, NAMELESS, c, r) => (OP_COUNT_QUEUED, a, named, c, r),
+        op => op,
+    }
+}
+
 /// Two f32s as one argument (`lo` in the low 32 bits).
 fn pack(lo: f32, hi: f32) -> i64 {
     ((hi.to_bits() as u64) << 32 | lo.to_bits() as u64) as i64
@@ -500,7 +512,7 @@ fn golden_status_box() {
                 ops.push((0, 0, 0, 0, 0));
             } else {
                 let v: Vec<i64> = f.iter().map(|s| s.parse().unwrap()).collect();
-                ops.push((v[0] as u32, v[1], v[2], v[3], v[4]));
+                ops.push(named_improvement((v[0] as u32, v[1], v[2], v[3], v[4])));
             }
         }
         let mut h = Replay { ops: ops.into_iter(), views: views.into_iter(), line, held: None };

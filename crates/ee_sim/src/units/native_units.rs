@@ -5,6 +5,7 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
+use crate::unit_ids::EEUnitActionID;
 use crate::{
     ids::{PlayerId, SavedUnitId},
     save_versions::LoadSource,
@@ -25,7 +26,7 @@ impl NativeSetup {
         self.world.units().get_by_saved(id)
     }
 
-    pub fn action(&self, id: SavedUnitId) -> Option<u32> {
+    pub fn action(&self, id: SavedUnitId) -> Option<EEUnitActionID> {
         script::registered_command(&self.world, self.unit(id)?.complex.command)
     }
 
@@ -258,10 +259,10 @@ fn allocate(
     // repeating that transition against the already restored fields.
     let mut command = None;
     if let Some(cx) = complex {
-        let find = |id: u32| script::class_action(world, class, id as i32);
+        let find = |action| script::class_action(world, class, action);
         match unit_load::saved_action(cx.action, |id| find(id).is_some()) {
             Some(action) => {
-                command = find(action as u32);
+                command = find(action);
                 if command.is_none() {
                     return Err("missing native idle action");
                 }

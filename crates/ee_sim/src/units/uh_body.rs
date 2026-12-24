@@ -9,13 +9,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const GOAL_LOAD_GARRISON: u8 = 12;
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
@@ -63,17 +62,17 @@ impl ResearchProperties {
 }
 
 pub enum OrderAction {
-    Linked(i64),
-    Explicit(i64),
+    Linked(EEUnitActionID),
+    Explicit(EEUnitActionID),
     GarrisonLoad,
 }
 
 impl OrderAction {
-    pub(super) fn resolve(self, max_velocity: impl FnOnce() -> f32) -> i64 {
+    pub(super) fn resolve(self, max_velocity: impl FnOnce() -> f32) -> EEUnitActionID {
         match self {
             Self::Explicit(action) | Self::Linked(action) => action,
-            Self::GarrisonLoad if max_velocity() > 0.0 => ACTION_PREPARE_TO_MOVE,
-            Self::GarrisonLoad => ACTION_PICKED_UP_LOADABLE_UNITS,
+            Self::GarrisonLoad if max_velocity() > 0.0 => EEUnitActionID::kActionPrepareToMove,
+            Self::GarrisonLoad => EEUnitActionID::kActionPickedUpLoadableUnits,
         }
     }
 }
@@ -200,12 +199,17 @@ pub fn unit_add_build_target<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u
 /// `ee_units_host_unit_order_repair`: the repair ordered, the unit idle.
 pub fn unit_order_repair<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u32, sim_world: &mut crate::World) {
     h.order_repair(unit, target, sim_world);
-    h.start_unit_action(unit, OrderAction::Linked(5000), sim_world);
+    h.start_unit_action(unit, OrderAction::Linked(EEUnitActionID::kActionIdle), sim_world);
 }
 
 /// `ee_units_host_unit_start_action`
-pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32, sim_world: &mut crate::World) {
-    h.start_unit_action(unit, OrderAction::Explicit(i64::from(action)), sim_world);
+pub fn unit_start_action<H: UhHost + ?Sized>(
+    h: &mut H,
+    unit: u32,
+    action: EEUnitActionID,
+    sim_world: &mut crate::World,
+) {
+    h.start_unit_action(unit, OrderAction::Explicit(action), sim_world);
 }
 
 /// `ee_units_host_patrol_new_lone`: a lone patrol group with the point, registered with the player.

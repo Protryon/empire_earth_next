@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -642,14 +643,14 @@ fn completion_resolves_the_live_granary_id_after_notification() {
 fn a_dying_unit_refuses_other_actions() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::HasCommand), 0, 1).answer(Trace::CommandType, 0, 6001);
-    start_action(&mut h, Some(UnitHandle::fixture(1)), 2000, sim_world);
+    start_action(&mut h, Some(UnitHandle::fixture(1)), EEUnitActionID::kActionAttackEnemyBuilding, sim_world);
     assert_eq!(h.count(Trace::SetCommand), 0);
     h = h.answer(Trace::SetCommand, 0, 73);
-    start_action(&mut h, Some(UnitHandle::fixture(1)), 6005, sim_world);
+    start_action(&mut h, Some(UnitHandle::fixture(1)), EEUnitActionID::kActionKill, sim_world);
     assert_eq!(h.log.last(), Some(&(Trace::ApplyCommand, 73, 0, 0)));
     assert!(h.log.contains(&(Trace::SetCommand, 0, 6005, 0)));
     let mut h = h.answer(Trace::IsLandBuilding, 0, 1);
-    start_action(&mut h, Some(UnitHandle::fixture(1)), 2000, sim_world);
+    start_action(&mut h, Some(UnitHandle::fixture(1)), EEUnitActionID::kActionAttackEnemyBuilding, sim_world);
     assert!(h.log.contains(&(Trace::SetCommand, 0, 2000, 0)));
 }
 
@@ -790,7 +791,7 @@ fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
     unit.complex.command = crate::ids::ActionHandle::from_u64(7);
     unit.complex.sound = crate::ids::SoundInstanceHandle::from_raw(2);
     let (id, handle) = world.units_mut().insert(unit, true);
-    UnitStep::new(&mut world, handle, false).install_command(5);
+    UnitStep::new(&mut world, handle, false).install_command(EEUnitActionID::kActionIdle);
     assert!(world.units().get(id).unwrap().complex.command.is_none());
     assert_eq!(UnitStep::new(&mut world, handle, false).switch_part(0xd, true), Some(true));
     assert_eq!(UnitStep::new(&mut world, handle, false).switch_part(0xd, false), None);
@@ -959,8 +960,8 @@ fn location_resets_search_before_even_a_rejected_command() {
     step.world.units_mut().get_mut(id).unwrap().complex.target_search_timer = 7;
     let destination = crate::units::location::EeUnitsLocationGoal { location: [8., 5., 0.], ..Default::default() };
     let movement = MovementCommand::Location(destination).request(&mut step);
-    assert_eq!(movement, 8000);
-    assert!(!accepts_action(ACTION_DYING, movement as u32));
+    assert_eq!(movement, EEUnitActionID::kActionPrepareToMove);
+    assert!(!accepts_action(EEUnitActionID::kActionDying, movement));
     assert_eq!(step.world.units().get(id).unwrap().complex.target_search_timer, 0);
 }
 
@@ -974,11 +975,11 @@ fn displacement_drops_the_path_before_even_a_rejected_idle_change() {
     actor.waypoints.as_mut().unwrap().add([4., 1., 0.], [0.; 3]);
     let (id, unit) = world.units_mut().insert(actor, false);
     let mut step = UnitStep::for_tick(&mut world, unit);
-    assert_eq!(MovementCommand::Prepare.request(&mut step), 8000);
+    assert_eq!(MovementCommand::Prepare.request(&mut step), EEUnitActionID::kActionPrepareToMove);
     assert!(!step.world.units().get(id).unwrap().waypoints.as_ref().unwrap().is_empty());
     let wanted = MovementCommand::Displaced.request(&mut step);
-    assert_eq!(wanted, 5000);
-    assert!(!accepts_action(ACTION_DYING, wanted as u32));
+    assert_eq!(wanted, EEUnitActionID::kActionIdle);
+    assert!(!accepts_action(EEUnitActionID::kActionDying, wanted));
     let row = world.units().get(id).unwrap();
     assert!(row.waypoints.as_ref().unwrap().is_empty());
     assert_eq!(row.complex.collision_resolution_count, 0.);

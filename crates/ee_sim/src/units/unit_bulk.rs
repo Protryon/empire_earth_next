@@ -330,7 +330,7 @@ pub fn dump(
 }
 
 /// `ResetEEComplexUnit`'s record members.
-pub fn ee_units_complex_reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
+pub fn complex_reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
     reset(cx, input);
 }
 

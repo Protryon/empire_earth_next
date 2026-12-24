@@ -3,6 +3,7 @@
 use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitActionID;
 /// Stance changes that need no gameplay callback. The selected part must be
 /// alive, while the changes themselves belong to its complex root.
 #[derive(Clone, Copy)]
@@ -150,11 +151,11 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
         complex_handle: Some(UnitHandle::fixture(3)),
         turns: true,
         has_goal: true,
-        command: 0,
+        command: EEUnitActionID::kActionInvalid,
         ..Default::default()
     };
     assert!(!can_face(unit));
-    unit.command = crate::unit_ids::EEUnitActionID::kActionIdle as u32;
+    unit.command = crate::unit_ids::EEUnitActionID::kActionIdle;
     assert!(can_face(unit));
     unit.hit_points = 0;
     assert!(!can_face(unit));
@@ -174,7 +175,7 @@ pub enum RenameResult {
 pub trait UnitEffects {
     fn clear_goals(&mut self, id: u32, queue: u32, sim_world: &mut crate::World);
     fn clear_queue(&mut self, id: u32, queue: u32, sim_world: &mut crate::World);
-    fn unit_action(&mut self, id: u32, action: i32, sim_world: &mut crate::World);
+    fn unit_action(&mut self, id: u32, action: crate::unit_ids::EEUnitActionID, sim_world: &mut crate::World);
     fn change_members(&mut self, object: u32, effect: MemberEffect, sim_world: &mut crate::World);
     fn apply_unit_goal(&mut self, id: u32, sim_world: &mut crate::World);
     fn convert_unit(&mut self, id: u32, player: i32, sim_world: &mut crate::World);
@@ -202,8 +203,8 @@ impl<T: super::host::Host> UnitEffects for T {
     fn clear_queue(&mut self, id: u32, queue: u32, _sim_world: &mut crate::World) {
         self.record(Trace::ClearQueue, &[i64::from(id), i64::from(queue)]);
     }
-    fn unit_action(&mut self, id: u32, action: i32, _sim_world: &mut crate::World) {
-        self.record(Trace::Action, &[i64::from(id), i64::from(action)]);
+    fn unit_action(&mut self, id: u32, action: crate::unit_ids::EEUnitActionID, _sim_world: &mut crate::World) {
+        self.record(Trace::Action, &[i64::from(id), action as i64]);
     }
     fn change_members(&mut self, object: u32, effect: MemberEffect, sim_world: &mut crate::World) {
         use super::effect::{alive_complex, count, unit, unit_at};
@@ -448,7 +449,7 @@ mod live {
                 sim_world,
             );
         }
-        fn unit_action(&mut self, id: u32, action: i32, sim_world: &mut crate::World) {
+        fn unit_action(&mut self, id: u32, action: crate::unit_ids::EEUnitActionID, sim_world: &mut crate::World) {
             crate::units::cu_body::start_saved_action(self.scene.owner(), id, action, sim_world);
         }
         fn change_members(&mut self, object: u32, effect: MemberEffect, sim_world: &mut crate::World) {
@@ -553,7 +554,7 @@ mod live {
                             self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
                         }
                         self.apply_unit_goal(id, sim_world);
-                        self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE, sim_world);
+                        self.unit_action(id, crate::unit_ids::EEUnitActionID::kActionPrepareToMove, sim_world);
                         if scan.finished() {
                             break;
                         }
@@ -700,7 +701,7 @@ impl AttributeWalk {
     }
 }
 
-fn freeze_action(target: super::effect::EffectUnit) -> Option<i32> {
+fn freeze_action(target: super::effect::EffectUnit) -> Option<EEUnitActionID> {
     use crate::unit_ids::{EEUnitActionID::*, EEUnitCategory::kUnitCategoryGate};
     let action = if target.flies() && !target.idle() {
         kActionCircle
@@ -711,7 +712,7 @@ fn freeze_action(target: super::effect::EffectUnit) -> Option<i32> {
     } else {
         return None;
     };
-    Some(action as i32)
+    Some(action)
 }
 
 #[derive(Clone, Copy)]
@@ -724,7 +725,7 @@ pub enum MemberEffect {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum MemberAction {
     Clear(u32),
-    Start(u32, i32),
+    Start(u32, EEUnitActionID),
     Airport(u32, (Option<UnitHandle>, i64)),
     Kill(UnitHandle, bool),
 }
@@ -936,7 +937,11 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(
         actions,
-        [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Airport(saved, (Some(held), 1))]
+        [
+            MemberAction::Clear(saved),
+            MemberAction::Start(saved, EEUnitActionID::kActionIdle),
+            MemberAction::Airport(saved, (Some(held), 1))
+        ]
     );
     assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.is_commandable));
     assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.is_disabled));

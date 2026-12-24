@@ -2,6 +2,7 @@
 #![cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{ClassId, UnitClassHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -168,8 +169,10 @@ impl TickData for LiveTick<'_> {
     fn tile_x(&self) -> i32 {
         self.unit().map_or(0, |u| u.rts.tile_x)
     }
-    fn command(&self) -> u32 {
-        self.unit().map_or(0, |u| crate::units::script::command_kind(self.world, u.complex.command))
+    fn command(&self) -> EEUnitActionID {
+        self.unit().map_or(EEUnitActionID::kActionInvalid, |u| {
+            crate::units::script::command_kind(self.world, u.complex.command)
+        })
     }
     fn goal_kind(&self) -> i32 {
         let goals = self.world.goals();
@@ -425,7 +428,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn camouflage_timer(&mut self, sim_world: &mut crate::World) {
         self.note(28, 0, 0, sim_world);
-        crate::units::cls_status_host::ee_units_st_camouflage_in(
+        crate::units::cls_status_host::class_camouflage(
             self.owner,
             self.queries.class,
             self.queries.unit.handle,

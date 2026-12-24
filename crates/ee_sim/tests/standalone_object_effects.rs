@@ -4,6 +4,7 @@ use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::CalamityClassHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
+use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{PlayerId, SavedUnitId, ScenarioElementId, UnitId},
@@ -2985,7 +2986,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             (b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"GetNextPatrolPoint"),
         ] {
             let id = script::action_id(name);
-            let mut action = script::Action::new(id as u32);
+            let mut action = script::Action::new(id);
             action.push_trigger(script::Trigger {
                 conditions: vec![script::trigger_id(event)],
                 any_of: true,
@@ -2995,8 +2996,8 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             });
             movement.actions.insert(id, Box::new(action));
         }
-        let point = kActionGetNextPatrolPoint as i32;
-        movement.actions.insert(point, Box::new(script::Action::new(point as u32)));
+        let point = kActionGetNextPatrolPoint;
+        movement.actions.insert(point, Box::new(script::Action::new(point)));
         script::link(&mut movement);
         let installed = movement.install(w, b"scenario patrol");
         let links = &mut w.class_mut(class).unwrap().links;
@@ -3118,18 +3119,18 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let handle = w.units().get_by_saved(mover).unwrap().complex.command;
         script::registered_command(w, handle)
     };
-    assert_eq!(s.owner.inspect(command), Some(kActionPrepareToMove as u32));
+    assert_eq!(s.owner.inspect(command), Some(kActionPrepareToMove));
     // On arrival at the first point the patrol step reads the active script
     // command to decide whether to advance. Save before that step runs.
     s.owner.update(|sim_world| {
         start_action(
             &mut Game::for_owner(&s.owner),
             ee_sim::ids::UnitHandle::from_u64(actor),
-            kActionGetNextPatrolPoint as i64,
+            kActionGetNextPatrolPoint,
             sim_world,
         )
     });
-    assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint as u32));
+    assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint));
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     // Locate the member's serialized goal from its live fields. Keep the
     // route valid but substitute the mover, a real unit outside the route.
@@ -3139,7 +3140,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let target = w.units().get_by_handle(first).unwrap();
         [
             goal.id,
-            goal.action,
+            goal.action as u32,
             goal.start_time,
             goal.creation_time,
             goal.path_attempts as u32,
@@ -3194,7 +3195,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             install_patrol_graph(world, naval);
         });
         let (member, actor, [_, second, _]) = store.inspect(inspect);
-        assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
+        assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint));
         store.update(|sim_world| {
             invoke_in(
                 store,
@@ -3205,7 +3206,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             )
         });
         assert_eq!(store.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), Some(second));
-        assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
+        assert_eq!(store.inspect(command), Some(kActionPrepareToMove));
     }
     assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), restored.inspect(|world| world.gameplay_seed()));
     walk_patrol(s.owner, restored, mover, naval, reload);
@@ -3246,7 +3247,7 @@ fn walk_patrol(
         bob_phase: u32,
         water_state: i32,
         speed: f32,
-        command: Option<u32>,
+        command: Option<EEUnitActionID>,
         updates: u32,
         trigger: u32,
         requests: i32,

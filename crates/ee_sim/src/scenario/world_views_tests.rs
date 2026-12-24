@@ -111,7 +111,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(u.tile, (1, 1));
     assert_eq!((u.player, u.player_index), (1, 1));
     assert_eq!((u.unit_type, u.category), (0x2e7, Some(EEUnitCategory::kUnitCategoryLandCitizen)));
-    assert_eq!(u.command, 5000);
+    assert_eq!(u.command, crate::unit_ids::EEUnitActionID::kActionIdle);
     assert!(u.wall && u.has_goal);
     assert_eq!(u.id, SOLDIER as u32);
     assert_eq!(u.container, Some(TREE as u32));

@@ -534,9 +534,22 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     e.release(sim_world);
 }
 
+/// What a camera ten tiles before the edge `y = 0` of the map sees of it, looking at the edge's tile `x`.
+fn view_of_the_edge(x: f32) -> ee_sim::geom::viewport::GeViewport {
+    use ee_base::math::types::GeRectangle;
+    let window = GeRectangle { left: 0.0, top: 0.0, right: 800.0, bottom: 600.0 };
+    let flat = GeRectangle { left: -40.0, top: -30.0, right: 40.0, bottom: 30.0 };
+    let mut camera = GeTransformation::IDENTITY;
+    (camera.m[0][3], camera.m[1][3]) = (x, -10.0);
+    let mut view = ee_sim::geom::viewport::GeViewport::new(window, flat, camera, 1.0, 50.0, 1.0);
+    view.camera_inverse = camera.inverse();
+    view
+}
+
 #[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let graphics = &stage();
+    graphics.media().camera.edit_viewport(|viewport| *viewport = view_of_the_edge(5.0));
     let sim_world = &mut world_with_a_map();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
@@ -573,8 +586,11 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     assert_eq!(base_queue(token, e, true, sim_world), Ok(()), "the session's free camera can see unseen tiles");
     token.session.camera.set_free(false);
     see_all(sim_world, true);
-    fx(e, |o| o.record.base.bounding_radius = 200.0);
-    assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "out of view");
+    fx(e, |o| o.record.base.transformation.m[0][3] = 25.0);
+    fx(e, |o| o.record.base.bounding_radius = 1.0);
+    assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "beside the picture");
+    fx(e, |o| o.record.base.bounding_radius = 30.0);
+    assert_eq!(base_queue(token, e, true, sim_world), Ok(()), "its sphere reaches into the picture");
     fx(e, |o| o.record.base.transformation.m[0][3] = -3.0);
     assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "off the map");
     // SAFETY: the last reference

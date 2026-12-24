@@ -10,6 +10,7 @@
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
 use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::ag::CommandMarker;
 use crate::units::group::unit_type;
@@ -25,10 +26,6 @@ const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 const FAMILY_FISH: i64 = 0x12;
 /// `kGoalLoadGarrison` (ee/EEUnitGoal.h)
 const GOAL_LOAD_GARRISON: i32 = 12;
-/// `kActionTakeoff`, `kActionPrepareToMove`, `kActionIdle` (ee/EEUnitAction.h)
-const ACTION_TAKEOFF: i32 = 1000;
-const ACTION_PREPARE_TO_MOVE: i32 = 8000;
-const ACTION_IDLE: i64 = 5000;
 
 /// the airport commands' and rally points' timed queues: 60 s
 const QUEUE_TIME_MS: i64 = 60000;
@@ -389,8 +386,12 @@ pub fn set_rally_goal(
                 if listed {
                     clone_into(host, unit, rally.goal.as_ref(), 0, sim_world);
                     clone_into(host, unit, rally.goal.as_ref(), 1, sim_world);
-                    let command = host.unit(unit, sim_world).map_or(0, |u| u.command);
-                    let action = if command == ACTION_IDLE { ACTION_TAKEOFF } else { ACTION_PREPARE_TO_MOVE };
+                    let command = host.unit(unit, sim_world).map_or(EEUnitActionID::kActionInvalid, |u| u.command);
+                    let action = if command == EEUnitActionID::kActionIdle {
+                        EEUnitActionID::kActionTakeoff
+                    } else {
+                        EEUnitActionID::kActionPrepareToMove
+                    };
                     host.unit_start_action(unit, action, sim_world);
                 }
             } else {
@@ -425,10 +426,6 @@ fn clone_into(host: &mut impl Host, unit: u32, goal: Option<&GoalHandle>, q: i64
         queue(host, unit, c, q, sim_world);
     }
 }
-
-/// `kActionAirportOpen`, `kActionFly`
-const ACTION_AIRPORT_OPEN: i32 = 13000;
-const ACTION_FLY: i64 = 1006;
 
 /// A selected unit's plain state: the store's record, else (a unit already out of its list) the object's.
 pub(crate) fn selected(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Option<EeUnitRecord> {
@@ -468,7 +465,7 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
             for &q in queues {
                 host.unit_queue_clear(unit, q, sim_world);
             }
-            host.unit_start_action(unit, ACTION_AIRPORT_OPEN, sim_world);
+            host.unit_start_action(unit, EEUnitActionID::kActionAirportOpen, sim_world);
             host.unit_clear_air_traffic(unit, sim_world);
         } else if airplane {
             host.unit_queue_clear(unit, 1, sim_world);
@@ -478,10 +475,11 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
 }
 
 /// An aircraft's command that keeps it as it is when stopped (taking off, taxiing, climbing, flying on, circling,
-/// waiting for or requesting landing, holding, landing, descending, braking, boarding, searching): `kActionTakeoff`
-/// and 1002-1005, 1007-1022 (`kActionFly`, 1006, is not one).
-fn airborne(command: i64) -> bool {
-    command == 1000 || (1002..=1005).contains(&command) || (1007..=1022).contains(&command)
+/// waiting for or requesting landing, holding, landing, descending, braking, boarding, searching): from
+/// `kActionTakeoff` to `kActionCircleAirtrafficController`, but not `kActionFly`.
+fn airborne(command: EEUnitActionID) -> bool {
+    use EEUnitActionID::*;
+    command != kActionFly && (kActionTakeoff..=kActionCircleAirtrafficController).contains(&command)
 }
 
 /// `EEMStopActiveGroup::Execute`: when the sender's selection has a first unit, each of its living units stops: an
@@ -510,13 +508,13 @@ pub fn stop_active_group(host: &mut impl Host, selection: GroupRef, sim_world: &
         host.unit_clear_build_targets(unit, sim_world);
         host.unit_clear_goal_queue(unit, 0, sim_world);
         host.unit_clear_goals(unit, sim_world);
-        if record.command == ACTION_FLY || !airborne(record.command) {
+        if !airborne(record.command) {
             let spec = EeGoalSpec::Move { point: [record.tile_x as f32, record.tile_y as f32], b1c: false };
             if let Some(goal) = host.goal_new(&spec, sim_world) {
                 host.unit_set_goal(unit, goal, sim_world);
             }
             // StartAction(PrepareToMove), then the class's ActionChanged
-            host.unit_start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+            host.unit_start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
         } else {
             host.unit_action_changed(unit, sim_world);
         }
@@ -770,7 +768,7 @@ mod tests {
         let tower = 0x0100_0003;
         h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, EEUnitCategory::kUnitCategoryBuilding19));
         let mut p = unit(plane, P, 0x101, EEUnitCategory::kUnitCategoryAirplane);
-        p.command = ACTION_IDLE;
+        p.command = EEUnitActionID::kActionIdle;
         h.units.insert(plane, p);
         h.units.insert(tower, unit(tower, P, 0x31, EEUnitCategory::kUnitCategoryBuilding19));
         h.groups.insert(S, vec![airport, plane]);
@@ -813,7 +811,7 @@ mod tests {
         h.calls.clear();
         set_rally_goal(&mut h, r(P), SavedUnitId::new(carrier), 1.0, 2.0, None, false, sim_world);
         assert_eq!(queues(&h), vec![(carrier, 1, 1), (plane, 1, 0), (plane, 1, 1)]);
-        assert!(h.calls.contains(&Call::StartAction(plane, ACTION_TAKEOFF)));
+        assert!(h.calls.contains(&Call::StartAction(plane, EEUnitActionID::kActionTakeoff)));
         h.groups.insert(S, vec![airport, plane]);
         // the tower already loading: its goal's clone
         h.units.get_mut(&tower).unwrap().goal_kind = GOAL_LOAD_GARRISON;
@@ -882,17 +880,17 @@ mod tests {
                 QueueClear(airport, 2),
                 QueueClear(airport, 3),
                 QueueClear(airport, 4),
-                StartAction(airport, ACTION_AIRPORT_OPEN),
+                StartAction(airport, EEUnitActionID::kActionAirportOpen),
                 ClearAirTraffic(airport),
                 RefreshGoals(airport),
                 QueueClear(carrier, 0),
                 QueueClear(carrier, 1),
-                StartAction(carrier, ACTION_AIRPORT_OPEN),
+                StartAction(carrier, EEUnitActionID::kActionAirportOpen),
                 ClearAirTraffic(carrier),
                 RefreshGoals(carrier),
                 QueueClear(yard, 0),
                 QueueClear(yard, 2),
-                StartAction(yard, ACTION_AIRPORT_OPEN),
+                StartAction(yard, EEUnitActionID::kActionAirportOpen),
                 ClearAirTraffic(yard),
                 RefreshGoals(yard),
                 QueueClear(plane, 1),
@@ -915,12 +913,12 @@ mod tests {
         let soldier = 0x0100_0003;
         let dead = 0x0100_0004;
         let mut f = unit(flying, P, 0x101, EEUnitCategory::kUnitCategoryAirplane);
-        f.command = ACTION_FLY;
+        f.command = EEUnitActionID::kActionFly;
         f.tile_x = 7;
         f.tile_y = 9;
         h.units.insert(flying, f);
         let mut l = unit(landing, P, 0x101, EEUnitCategory::kUnitCategoryPlanetSpaceship);
-        l.command = 1011;
+        l.command = EEUnitActionID::kActionLand;
         h.units.insert(landing, l);
         h.units.insert(soldier, unit(soldier, P, 0x10, EEUnitCategory::kUnitCategoryResource));
         let mut d = unit(dead, P, 0x10, EEUnitCategory::kUnitCategoryResource);
@@ -941,7 +939,7 @@ mod tests {
                 GoalNew(10, 0),
                 Spec(10, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, [seven, nine, 0], 0, 0),
                 UnitSetGoal(flying, 1),
-                StartAction(flying, ACTION_PREPARE_TO_MOVE),
+                StartAction(flying, EEUnitActionID::kActionPrepareToMove),
                 ClearBuildTargets(landing),
                 ClearQueue(landing, 0),
                 ClearGoals(landing),
@@ -949,7 +947,14 @@ mod tests {
                 Halt(soldier),
             ]
         );
-        assert!(airborne(1000) && !airborne(1001) && !airborne(1006) && airborne(1022) && !airborne(1023));
+        use EEUnitActionID::*;
+        for command in [kActionTakeoff, kActionTaxi, kActionContinueToClimb, kActionContinueToFly] {
+            assert!(airborne(command), "{command:?}");
+        }
+        assert!(airborne(kActionCircleAirtrafficController));
+        for command in [kActionInvalid, kActionFly, kActionSendParatrooperPlaneOffMap, kActionIdle] {
+            assert!(!airborne(command), "{command:?}");
+        }
         h.calls.clear();
         h.groups.insert(S, vec![]);
         stop_active_group(&mut h, r(S), sim_world);

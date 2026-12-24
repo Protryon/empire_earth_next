@@ -167,7 +167,8 @@ pub(crate) fn restore_cloaks(
             && world.tech().civ.power(POWER_CAMOUFLAGE).is_some_and(|power| {
                 let cx = &record.complex;
                 crate::tech::area_effect::camouflage_active(
-                    crate::units::script::command_kind(world, cx.command) == 5000,
+                    crate::units::script::command_kind(world, cx.command)
+                        == crate::unit_ids::EEUnitActionID::kActionIdle,
                     cx.camouflage_timer,
                     cx.u32c > 0,
                 ) && crate::app::unit_sets::contains_in(
