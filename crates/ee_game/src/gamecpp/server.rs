@@ -146,10 +146,6 @@ impl SessHost for session_objs::Frame {
     fn player_number(&self) -> u32 {
         n(self).get(EeNetCommsField::PlayerNumber)
     }
-    fn current_pt(&self) -> u32 {
-        // (no live client: the tick a game starts at)
-        n(self).client.and_then(|c| c.current_physics_tick()).unwrap_or(0)
-    }
     fn my_send_to_slot(&self) -> u8 {
         // (without a live client nothing reaches a slot)
         Seat::byte_of(n(self).client.and_then(|c| c.my_send_to_slot()))
@@ -412,11 +408,6 @@ impl SessHost for session_objs::Frame {
     }
     fn set_humans(&mut self, count: u8) {
         n(self).set(EeNetCommsField::NumHumanPlayers, u32::from(count));
-    }
-    fn set_pt(&mut self, tick: u32) {
-        if let Some(c) = n(self).client {
-            c.set_current_physics_tick(tick).ok();
-        }
     }
     fn register(&mut self, slot: u8) {
         if let (Some(s), Some(client)) = (n(self).server, Seat::from_byte(slot)) {

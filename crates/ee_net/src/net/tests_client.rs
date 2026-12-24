@@ -380,9 +380,8 @@ fn replay(lines: Vec<String>) {
         if let Some(state) = line.strip_prefix("state ") {
             let c = client.as_ref().unwrap();
             let have = format!(
-                "{} {} {} {} c{}",
+                "{} {} {} c{}",
                 c.current_communications_tick(),
-                c.current_physics_tick(),
                 Seat::byte_of(c.my_send_to_slot()),
                 c.num_connection_trys(),
                 c.connection().unwrap_or(0)
@@ -457,7 +456,6 @@ fn replay(lines: Vec<String>) {
                 let v: u32 = w[2].parse().unwrap();
                 match w[1] {
                     "0" => c.set_current_communications_tick(v),
-                    "1" => c.set_current_physics_tick(v),
                     "2" => c.set_max_num_connection_trys(v),
                     _ => c.set_my_send_to_slot(Seat::from_byte(v as u8)),
                 }

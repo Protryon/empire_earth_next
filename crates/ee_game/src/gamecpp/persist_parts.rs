@@ -578,8 +578,8 @@ pub(super) fn pmh_load(
         let comms = super::net::global();
         if comms.is_server() {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
-        } else if let Some(client) = &comms.client {
-            client.set_current_physics_tick(v[2] as u32).ok();
+        } else if comms.is_client() {
+            super::session_objs::with_current_client(|t| t.current_physics_tick = v[2] as u32);
         }
     }
     Ok(())
@@ -610,8 +610,10 @@ pub(super) fn pmh_save(
         v[0] = server.message_manager_current_number().unwrap_or(0);
     } else {
         v[1] = comms.current_ct() as u32;
-        // (no live client: the tick a game starts at)
-        v[2] = comms.client.as_ref().and_then(|c| c.current_physics_tick()).unwrap_or(0);
+        // (no client: the tick a game starts at)
+        if comms.is_client() {
+            v[2] = super::session_objs::with_current_client(|t| t.current_physics_tick);
+        }
     }
     let Some(worker) = worker else { return Err(Error::Failed) };
     Error::check(physics::physics_save(worker.worker(), file, sim_world))?;

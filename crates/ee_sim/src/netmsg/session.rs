@@ -142,6 +142,7 @@ pub fn client_record() -> EeClientFields {
         has_loaded: false,
         server_lost_after_loading: false,
         was_booted: false,
+        current_physics_tick: 0,
     }
 }
 
@@ -169,7 +170,6 @@ pub trait SessHost {
     fn humans(&self) -> u8;
     fn mp_session(&self) -> bool;
     fn player_number(&self) -> u32;
-    fn current_pt(&self) -> u32;
     fn my_send_to_slot(&self) -> u8;
     fn world_players(&self, sim_world: &crate::World) -> u32;
     fn time(&self) -> u32;
@@ -245,7 +245,6 @@ pub trait SessHost {
     fn increment_cts(&mut self);
     fn set_mp_session(&mut self, active: bool);
     fn set_humans(&mut self, count: u8);
-    fn set_pt(&mut self, tick: u32);
     fn register(&mut self, slot: u8);
     fn unregister(&mut self, slot: u8);
     fn clear_slots(&mut self);
@@ -778,8 +777,7 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim
             }
         }
         if !s.server {
-            let pt = s.h.current_pt();
-            s.h.set_pt(pt.wrapping_add(ticks as u32));
+            s.h.client(|t| t.current_physics_tick = t.current_physics_tick.wrapping_add(ticks as u32));
         }
         let checksum = u32::from(s.h.value(m, 3) != 0);
         let dump = u32::from(s.h.value(m, 4) != 0);
@@ -1417,7 +1415,7 @@ pub fn connection_silent<H: SessHost + ?Sized>(s: &mut Session<H>, remaining: u3
 /// `EEClient::HandleConnectionLost`: in a game the server migration (if allowed); after loading the game cancelled;
 /// in the lobby back to the game list.
 pub fn connection_lost<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &mut crate::World) {
-    if s.h.current_pt() > 0 {
+    if s.h.client(|t| t.current_physics_tick) > 0 {
         if s.h.client(|t| t.allow_server_migration) {
             s.h.chat_text(IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT);
             s.h.sleep(500);
@@ -1474,7 +1472,6 @@ mod tests {
         open_slot: Option<usize>,
         new_message: u64,
         tick: Option<[u32; 5]>,
-        physics_time: u32,
         inputs: Vec<u64>,
         destination: u8,
         origin: u8,
@@ -1549,9 +1546,6 @@ mod tests {
         }
         fn player_number(&self) -> u32 {
             0
-        }
-        fn current_pt(&self) -> u32 {
-            self.physics_time
         }
         fn my_send_to_slot(&self) -> u8 {
             0
@@ -1713,9 +1707,6 @@ mod tests {
         fn increment_cts(&mut self) {}
         fn set_mp_session(&mut self, _: bool) {}
         fn set_humans(&mut self, _: u8) {}
-        fn set_pt(&mut self, tick: u32) {
-            self.physics_time = tick;
-        }
         fn register(&mut self, slot: u8) {
             self.registered = Some(slot);
         }
@@ -1792,7 +1783,6 @@ mod tests {
             open_slot: None,
             new_message: 0,
             tick: None,
-            physics_time: 0,
             inputs: Vec::new(),
             origin: 0,
             destination: 0,
@@ -2264,10 +2254,10 @@ mod tests {
     fn client_tick_wraps_the_physics_clock_and_uses_the_wire_bytes() {
         let sim_world = &mut crate::World::new();
         let mut h = script();
-        h.physics_time = u32::MAX - 1;
+        h.client.current_physics_tick = u32::MAX - 1;
         h.values = [0, 0x103, 0x113, 1, 1];
         communications_tick(&mut Session::new(&mut h, false), &55, sim_world);
-        assert_eq!(h.physics_time, 1);
+        assert_eq!(h.client.current_physics_tick, 1);
         assert_eq!(h.tick, Some([0, 3, 1, 1, 19]));
     }
 

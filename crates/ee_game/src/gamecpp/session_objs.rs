@@ -379,6 +379,7 @@ pub fn client_members(t: &mut EeGamecppClientTail) {
     t.has_loaded = false;
     t.server_lost_after_loading = false;
     t.was_booted = false;
+    t.current_physics_tick = 0;
 }
 
 /// EEClient::ResetFastSelection.
@@ -1027,6 +1028,8 @@ mod tests {
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, uf2), 18);
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, is_executing_selection), 20);
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, was_booted), 27);
+        // (the engine's client had this one)
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, current_physics_tick), 28);
     }
 
     #[test]

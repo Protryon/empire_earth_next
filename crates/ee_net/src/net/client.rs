@@ -259,7 +259,6 @@ pub struct Client<H: ClientHost> {
     main_thread: ThreadSlot<H::Thread>,
     receive_thread: ThreadSlot<H::Thread>,
     events: Events<H::Event>,
-    current_physics_tick: AtomicU32,
     current_communications_tick: AtomicU32,
     throttle: Mutex<Throttle>,
     my_send_to_slot: AtomicU8,
@@ -281,7 +280,6 @@ impl<H: ClientHost> Client<H> {
             main_thread: ThreadSlot::new(),
             receive_thread: ThreadSlot::new(),
             events,
-            current_physics_tick: AtomicU32::new(0),
             current_communications_tick: AtomicU32::new(0),
             throttle: Mutex::default(),
             my_send_to_slot: AtomicU8::new(Seat::byte_of(None)),
@@ -318,12 +316,6 @@ impl<H: ClientHost> Client<H> {
     }
     pub fn set_current_communications_tick(&self, tick: u32) {
         self.current_communications_tick.store(tick, SeqCst)
-    }
-    pub fn current_physics_tick(&self) -> u32 {
-        self.current_physics_tick.load(SeqCst)
-    }
-    pub fn set_current_physics_tick(&self, tick: u32) {
-        self.current_physics_tick.store(tick, SeqCst)
     }
     pub fn my_send_to_slot(&self) -> Option<Seat> {
         Seat::from_byte(self.my_send_to_slot.load(SeqCst))

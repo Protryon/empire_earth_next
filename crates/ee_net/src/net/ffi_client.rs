@@ -285,12 +285,6 @@ impl<M: Message> ClientHandle<M> {
     pub fn set_current_communications_tick(&self, tick: u32) -> Result<(), NetError> {
         self.op(|client| client.set_current_communications_tick(tick))
     }
-    pub fn current_physics_tick(&self) -> Option<u32> {
-        self.live().map(|client| client.current_physics_tick())
-    }
-    pub fn set_current_physics_tick(&self, tick: u32) -> Result<(), NetError> {
-        self.op(|client| client.set_current_physics_tick(tick))
-    }
     pub fn my_send_to_slot(&self) -> Option<Seat> {
         self.live().and_then(|client| client.my_send_to_slot())
     }
@@ -422,7 +416,6 @@ mod tests {
         assert_eq!(gone.process_user_input(5, None, true), Err(NetError::Gone));
         assert!(!gone.is_connected());
         assert_eq!(gone.current_communications_tick(), None);
-        assert_eq!(gone.current_physics_tick(), None);
         assert_eq!(gone.my_send_to_slot(), None);
         assert_eq!(gone.num_connection_trys(), None);
         assert!(gone.downgrade().upgrade().is_none());
@@ -430,7 +423,6 @@ mod tests {
         assert_eq!(gone.stop_threads(), Err(NetError::Gone));
         assert_eq!(gone.send_start_connect_message(5), Err(NetError::Gone));
         assert_eq!(gone.set_current_communications_tick(1), Err(NetError::Gone));
-        assert_eq!(gone.set_current_physics_tick(1), Err(NetError::Gone));
         assert_eq!(gone.set_my_send_to_slot(None), Err(NetError::Gone));
         assert_eq!(gone.set_max_num_connection_trys(1), Err(NetError::Gone));
         gone.free();
