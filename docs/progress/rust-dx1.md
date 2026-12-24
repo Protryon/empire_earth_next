@@ -494,6 +494,13 @@ pictures, and each commit says what a mod could do or no longer do after it.
     more, and seven blend factors that no draw asks for are gone. The comments of the scene and the effects say what the
     code does; the addresses and class names of the original are gone where they explained nothing.
     - For a mod later: nothing changes. No table names any of these values.
+23. Done. The game's camera holds its two units by their ids (`CameraSlot`, `Option<SavedUnitId>`), and its update says
+    what is left to do (`CameraUpdate`) instead of a number and a size beside it.
+24. Done. What an effect may lack is an `Option` or a variant instead of a flag beside a value that then means nothing:
+    a tag point, the icons' unit, a goal's target. The rain's thunder and a unit's command have types as well.
+25. Done. The terrain plan of a frame (`renderer/terrain_visible.rs`) says what it holds: a corner is a point of the window,
+    of the skirt or of a cliff, a row of tiles is a `TileRow`, the cliffs' directions and the ground's sets are types.
+    The click's choice ranks by `PickPriority`, an effect's region is an `Option`.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
@@ -562,6 +569,9 @@ The second and third group, against the first, paced, on the same base:
 - `seen-through`: only `seen-through-mid` differs (9694 pixels, at most 50 levels), on purpose: what is far is blended
   first. The owner has seen the pair of pictures and said yes.
 - The scaffolding of a remembered building shows in no picture; it rests on its unit test.
+
+Steps 14 to 20 against the flag's repair (505ef0e8f9), paced, on the same base: all sets, 89 pictures, are the same, with
+the editor, `seen-through` and `remembered` with the mod's textures.
 
 The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
 without ground under every rally flag"). Both sides had the fault, and a comparison shows only what changed. So a new
