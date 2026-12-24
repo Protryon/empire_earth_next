@@ -1258,7 +1258,10 @@ PARK_ON_PANEL = (0.4, 0.9)
 EDITOR_TEST_STEPS = ('tab 0', 'blank 40 40 3', 'tab 2', 'terrain 39 36 45 45 36', 'tab 3', 'place 1 32 40.5 40.5 0',
                      'radio %56', 'fire %56', 'radio %64', 'fire %64',
                      'unitpick Stone', 'ghost 0 38 43 40 0', 'placeghost 0', 'ghost 0 38 37 43 0', 'placeghost 0',
-                     'unitpick Gold', 'ghost 0 50 44 44 0', 'placeghost 0', 'ghost 0 50 38 36 0', 'placeghost 0')
+                     'unitpick Gold', 'ghost 0 50 44 44 0', 'placeghost 0', 'ghost 0 50 38 36 0', 'placeghost 0',
+                     # three clubmen and two stone throwers of player 1, for the orders a random map's start has no unit for
+                     'place 1 20 38.5 47.5 0', 'place 1 20 40.5 47.5 0', 'place 1 20 42.5 47.5 0',
+                     'place 1 14 39.5 50.5 0', 'place 1 14 42.5 50.5 0')
 
 
 SKY = (178, 228, 251)   # the sky's colour at the test's hour: what shows where the terrain draws nothing
@@ -1278,9 +1281,10 @@ def sky_holes(frame, h):
 
 def editor_test_play(g, results, form):
     """A scenario made through the fixture's editorstep, the editor's Test (the scenario played as a game: its view
-    must not show the sky through the terrain) and the in-game menu's Return to Editor (an editor form again with the
-    game alive). Issue #8's two bugs: textures reloaded at the screen change with their files' zero alpha, and a
-    loaded unit freed while the test game's world was cleared."""
+    must not show the sky through the terrain), an army's move, patrol and attack ground orders, and the in-game menu's
+    Return to Editor (an editor form again with the game alive); then a second test with one more unit. The units moved
+    in no test that came after a load in the editor (the quick load of editor_lists_saved, a return from a test). Issue #8's two bugs: textures reloaded at the screen
+    change with their files' zero alpha, and a loaded unit freed while the test game's world was cleared."""
     # off the map: while a unit is chosen the editor keeps its ghost under the pointer, also between `ghost` and `placeghost`
     fixture_driver.pointer(g, form, *PARK_ON_PANEL)
     placed = [line for words in EDITOR_TEST_STEPS for line in editor_step(g, form, words) if line.startswith('placed')]
@@ -1298,13 +1302,41 @@ def editor_test_play(g, results, form):
     results[-1]['sky_holes'] = holes
     if holes > 100:
         raise RuntimeError(f'the test game: {holes} sampled pixels of the view show the sky through the terrain')
+    army = results[-1]['orders'] = army_orders(g, ('move', 'patrol', 'attack-ground'), 5)
+    form = return_to_editor(g)
+    milestone(g, results, 'editor-returned', form, differ='editor-test')
+    # The return has loaded the scenario again. A unit placed after a load must move in the next test like the others.
+    for words in ('tab 3', 'place 1 20 44.5 47.5 0'):
+        editor_step(g, form, words)
+    time.sleep(2)
+    seq = g.command(f'screenevent {form} {TEST_SCENARIO}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the second test game', 300)
+    time.sleep(5)
+    results[-1]['orders'] = army_orders(g, ('move',), 6)
+    form = return_to_editor(g)
+    g.check_alive()
+    g.note(f'EDITOR TEST PASS: tested (sky holes {holes}, orders {" ".join(army["ran"])}), returned to the editor, '
+           'a unit added, tested and returned again')
+    return form
+
+
+def army_orders(g, names, units):
+    """Orders for all the units placed in the editor, in its test game: each of the `units` must move -> the evidence."""
+    army = fixture_driver.orders(g, GAME, names)
+    if army['skipped']:
+        raise RuntimeError(f'the test game: orders not reached: {army["skipped"]}')
+    moved = army['steps'][0]['moved']
+    if len(moved) != units:
+        raise RuntimeError(f'the test game: {len(moved)} of the {units} units placed in the editor moved: {moved}')
+    return army
+
+
+def return_to_editor(g):
+    """The test game left through the in-game menu's Return to Editor -> the editor's form."""
     seq = g.command(f'screenevent {GAME} {RETURN_TO_EDITOR_YES}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in EDITOR_FORMS, 'the editor after the test', 300)
     time.sleep(5)
     g.check_alive()
-    milestone(g, results, 'editor-returned', st['form'], differ='editor-test')
-    g.check_alive()
-    g.note(f'EDITOR TEST PASS: tested (sky holes {holes}), returned to the editor')
     return st['form']
 
 
