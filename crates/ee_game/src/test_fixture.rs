@@ -23,6 +23,24 @@ mod sys {
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
+/// Seat a test's players, the first in slot 0, as the start of a game does.
+#[cfg(not(test))]
+pub fn seat_players(
+    owner: &crate::sim_world::WorldCell,
+    players: impl IntoIterator<Item = Box<ee_sim::world::Player>>,
+    sim_world: &mut ee_sim::World,
+) {
+    use crate::rts::world::ffi::{set_num_players_direct, set_player_direct};
+    use ee_sim::units::player_body::TreeBinding;
+    let mut count = 0;
+    for (slot, player) in players.into_iter().enumerate() {
+        let player = sim_world.register_unplaced_player(player);
+        set_player_direct(owner, 0, slot, Some(player), TreeBinding::Keep, sim_world);
+        count += 1;
+    }
+    set_num_players_direct(owner, 0, count, sim_world);
+}
+
 /// Where a test's right click goes.
 #[cfg(not(test))]
 #[derive(Clone, Copy, Debug)]
@@ -45,7 +63,7 @@ pub fn right_click(
     use crate::commands::game_actions::{ActionKind, Click, Ga};
     use crate::commands::game_actions_ffi::{CommandContext, GivenOrder};
     use ee_sim::netmsg::bodies::{decode_order, Record};
-    let mut given = GivenOrder::default();
+    let mut given = GivenOrder { tile: [point.x as i32, point.y as i32], ..Default::default() };
     if let OrderAt::Map(unit) = to {
         given.under_pointer = unit;
     }

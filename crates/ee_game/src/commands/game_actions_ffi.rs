@@ -44,10 +44,11 @@ pub(crate) struct CommandContext<'a> {
     given: Option<&'a mut GivenOrder>,
 }
 
-/// A test's order without a picture and a network: it names the unit under the pointer, and the messages stay with it.
+/// A test's order without a picture and a network: it names what is under the pointer, and the messages stay with it.
 #[derive(Debug, Default)]
 pub(crate) struct GivenOrder {
     pub(crate) under_pointer: Option<UnitHandle>,
+    pub(crate) tile: [i32; 2],
     pub(crate) messages: Vec<NetMessage>,
 }
 
@@ -405,6 +406,11 @@ impl OrderHost for CommandContext<'_> {
     }
 
     fn point_tile(&mut self, [x, y]: [f32; 2], water: bool, world: &World) -> PointedTile {
+        if let Some(GivenOrder { tile: at @ [x, y], .. }) = self.given.as_deref() {
+            let map = WorldView::from_world(world).and_then(|world| world.map());
+            let tile = map.and_then(|map| map.tile((*x).into(), (*y).into())).and_then(|tile| tile.as_tile().key());
+            return PointedTile { hit: tile.is_some(), tile, at: *at };
+        }
         let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, water, world);
         let tile = pick.tile.and_then(|tile| tile.key());
         PointedTile { hit: pick.hit, tile, at: pick.position }

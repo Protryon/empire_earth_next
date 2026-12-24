@@ -3,8 +3,8 @@
 
 use ee_base::math::types::Ge2DPoint;
 use ee_game::sim_world::WorldCell;
-use ee_game::test_fixture::{right_click, OrderAt};
-use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
+use ee_game::test_fixture::{right_click, seat_players, OrderAt};
+use ee_sim::ids::{ClassId, PlayerId, TilePos, UnitHandle, UnitId};
 use ee_sim::netmsg::bodies::Order;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::obj_fields::{DoppelgangerObj, ImageLink};
@@ -20,6 +20,8 @@ const ME: u8 = 1;
 const ENEMY: u8 = 2;
 const POINT: Ge2DPoint = Ge2DPoint { x: 5.5, y: 5.25 };
 const SHIFT: u32 = 1;
+/// Units on foot walk through a forest.
+const FOREST: u32 = 1 << 14;
 
 /// What every player knows of every tile (two players a word).
 const SEEN: u32 = 0x0002_0002;
@@ -65,10 +67,9 @@ fn id(player: u8) -> PlayerId {
 }
 
 /// Three players on a small map. The local one is at war with the others.
-fn start(w: &mut World) {
-    w.rts_record.mNumPlayers = 3;
+fn start(owner: &WorldCell, w: &mut World) {
     w.world_record.mCurrentPlayer = ME.into();
-    for player in [NATURE, ME, ENEMY] {
+    let players = [NATURE, ME, ENEMY].map(|player| {
         let mut record = Box::new(Player::new());
         record.rts.mPlayerID = player as _;
         record.rts.mSaveVisMap = true;
@@ -76,9 +77,9 @@ fn start(w: &mut World) {
             record.saved.mEnemies[usize::from(NATURE)] = 1;
             record.saved.mEnemies[usize::from(ENEMY)] = 1;
         }
-        w.set_player(id(player), record);
-        w.rts_record.mPlayers[usize::from(player)] = w.player_key(id(player));
-    }
+        record
+    });
+    seat_players(owner, players, w);
     let mut map = Box::new(Map::new(1.0));
     map.rts.mSize = SIZE as _;
     map.reserve_tiles(SIZE * SIZE);
@@ -119,10 +120,13 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
     let mut record = UnitClass::new();
     record.fields.mCategory = thing.category;
     record.fields.mResourceType = thing.stores;
+    record.fields.mIsTree = !thing.complex;
+    record.fields.mCanSetRallyPoint = thing.category == EEUnitCategory::kUnitCategoryBuilding;
     w.unit_classes_mut().insert(class, record);
     let mut stats = UnitClassUpgrade::new(Some(class));
     stats.fields.mMaxHitPoints = 50;
     stats.fields.mCarryAmount = 10;
+    stats.fields.mTerrainMask = FOREST;
     let stats = w.register_upgrade(stats);
     let mut unit = Box::new(Unit::new(thing.complex));
     unit.rts.mIsValid = true;
@@ -130,6 +134,7 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
     unit.rts.mUnitID = 100 + u32::from(number);
     unit.rts.mPlayer = PlayerId::new(thing.player);
     (unit.rts.mTileX, unit.rts.mTileY) = (5, 5);
+    unit.rts.mTile = Some(TilePos::new(5, 5));
     unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
     unit.unit.mUnitClass = Some(class);
     unit.unit.mStats = Some(stats);
@@ -163,7 +168,7 @@ fn walks_to(order: Order, at: (f32, f32)) {
 fn a_right_click_gives_the_order_for_what_it_points_at() {
     let (owner, _session) = ee_game::init_with_owner(|_| {});
     owner.command(|w| {
-        start(w);
+        start(owner, w);
 
         select(w, &CITIZEN, UnitKinds::CITIZEN);
         let (tree, tree_id) = put(w, &TREE);
