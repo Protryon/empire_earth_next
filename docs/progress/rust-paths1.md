@@ -113,6 +113,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 28. `EEUnitCategory` lives in `ee_data::unit_category`, and `ee_sim::unit_ids` exports it as before. So the rules documents (`only_category`, `except_category`, the three lists of the elevation rule) and the roles (`Role::is_of`, `Role::is_given`, `Roles::given`) can hold a category too, with `None` for "no category". They had numbers, -1 and 26 constants of their own. The schema has the types `unit_category` and `unit_category_list` for it. The dump of the rules, which `cppgate` compares with the Python side, still writes the numbers.
 
+29. The path finder's recordings name what a record is about: `EntryPoint` (PMRQ) and `Splice` (PMSP) instead of 19 constants and two bare numbers.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.
