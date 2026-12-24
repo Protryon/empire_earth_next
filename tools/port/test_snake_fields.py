@@ -58,6 +58,23 @@ class Texts(unittest.TestCase):
         self.assertNotEqual(sf.meaning('"mID"'), sf.meaning('"id"'))
 
 
+class Functions(unittest.TestCase):
+    def test_a_name_that_stands_by_itself(self):
+        for text, alone in (('x.load(); a::load(); Self::load()', False), ('let load = 1;', True),
+                            ('fn load() {}', True), ('use a::load;', True), ('use a::{b, load}; x::load()', True),
+                            ('use a::load::b;', False), ('load::<u8>()', True), ('// load\n"load"', False)):
+            self.assertEqual(sf.stands_alone(text, 'load'), alone, text)
+
+    def test_the_order_of_imports_does_not_count(self):
+        sf.know_functions('# all\nee_sim ee_units_map_load map_load')
+        old = 'use a::{ee_units_map_load, get};\npub use b::c;\nuse a::z;\n// use of ee_units_map_load; b a\nfn f() {}'
+        new = 'use a::{get, map_load};\nuse a::z;\npub use b::c;\n// use of map_load; b a\nfn f() {}'
+        self.assertEqual(sf.meaning(old), sf.meaning(new))
+        for other in (new.replace('a::z', 'a::y'), new.replace('b a', 'a b'), new.replace('pub use', 'use'),
+                      new.replace('fn f', 'pub fn f')):
+            self.assertNotEqual(sf.meaning(old), sf.meaning(other))
+
+
 class Allowances(unittest.TestCase):
     def test_the_nearest_one_that_covers_a_line(self):
         own, item = '#![allow(non_snake_case)]\n', '#[allow(dead_code)]\n#[allow(non_snake_case)]\n'

@@ -141,16 +141,28 @@ error[E0560]: struct `LoadedGraphic` has no field named `mModel`
 ```
 
 - With the merge still open, because it conflicts: `git merge --abort`, then `follow` as above.
-- With the merge committed: run this for each crate in `tools/port/snake_fields.txt`, about 6 to 10 minutes each, then
-  look at `git diff` and commit it:
+- With the merge committed, all four renames in it: one run for all crates, about 6 to 10 minutes. Then look at
+  `git diff` and commit it:
 
   ```
-  python -I tools/port/snake_fields.py rename ee_game --target x86_64-pc-windows-msvc --target aarch64-apple-darwin
+  python -I tools/port/snake_fields.py rename ee_sim --target x86_64-pc-windows-msvc --target aarch64-apple-darwin
   ```
+
+  It may end with `NOT DONE: these errors name no old field`. The names are changed all the same; the errors it prints
+  are what else the merge broke, such as a function with another name or a field with another type. Repair those by
+  hand and run it once more.
 
   Give both targets. The tool also takes away each `allow(non_snake_case)` that nothing needs any more. Without the
   targets it does not see the names in code for other systems and takes away some that are still needed.
   It says `0 names` when the crate's own fields are all renamed; it still repairs the uses.
+
+### The functions' new names
+
+Functions such as `ee_units_map_load` lose the `ee_` and the old crate's word: `map_load`. The names are in
+`tools/port/ee_functions.txt`, and each crate's commit is listed in `snake_fields.txt` like the fields', so `follow` takes
+a branch over both. After an ordinary merge run `snake_fields.py functions CRATE`, with the two targets as above, for each
+crate whose functions the merge renamed. It stops when a file of the branch has something else with the new name:
+rename that by hand.
 
 ### Rules
 
@@ -317,8 +329,8 @@ The **full check** before a `main` merge runs all of them.
 | Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_pocket -p ee_lobby_rooms -p ee_lobby_server -p ee_lobby_bot` (the server's, client's and bot's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
 | Network | `cargo test -p ee_net -p ee_net_tcp` | All tests pass. Check `RESULT PASS lan-game` in the live gate too. |
 | Data (when tables, rules or the text compiler changed) | `python -I tools/eedata/eedata.py check` and `cppgate` | PASS |
-| Live gates | `bash tools/gates.sh` | `GATES PASS` (tour, a 2-AI game, a LAN game) |
-| UI tours (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS` |
+| Live gates | `bash tools/gates.sh` | `GATES PASS` (its head lists the runs: the tour, orders and building, the screens, both editors, a 2-AI game, a LAN game) |
+| UI tours alone (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --build --scroll-check --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS`. The live gates have both. |
 | LAN pictures (when the lobby's screens changed) | `python -I tools/lan_capture_compare.py A B` with the baseline and candidate `lan_game.py --out` directories | Inspect any reported lobby differences. Only the blinking caret and the slot digit in the game name should vary. |
 
 The Rust gate starts with `python -I tools/rust_build.py sim-deps`. Run it separately to check the

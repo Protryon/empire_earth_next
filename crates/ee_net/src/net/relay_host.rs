@@ -443,7 +443,6 @@ impl Host for RelayHost {
     /// This side's own name is its virtual address, a virtual address is itself, and on a client any other name is
     /// the host (the only peer it reaches).
     fn resolve_ipv4(&self, name: &[u8]) -> Vec<Ipv4Addr> {
-        let name = name.split(|&b| b == 0).next().unwrap_or_default();
         let parsed = parse_ipv4(name).filter(|&parsed| peer_of(parsed).is_some());
         let address = if name == peer_name(self.peer).as_bytes() {
             Some(virtual_address(self.peer))

@@ -140,7 +140,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 
     };
     let result = super::entry::run(owner, &line);
     if ee_base::plat_core::sim::SIM_MODE.get() {
-        crate::sim_driver::ffi::ee_sim_driver_game_ended(result); // (does not return)
+        crate::sim_driver::ffi::sim_driver_game_ended(result); // (does not return)
     }
     result
 }
@@ -209,7 +209,7 @@ fn smoke_test(graphics: &ee_render::renderer::system::Graphics) -> i32 {
 
 /// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the
 /// window's shape at 768 high (rounded, even), at least the original's 1024 (a 5:4 screen: 1024x768).
-pub fn ee_gamecpp_menu_width(width: u32, height: u32) -> u32 {
+pub fn menu_width_for(width: u32, height: u32) -> u32 {
     if height <= 768 || height == 0 {
         return width;
     }
@@ -218,10 +218,10 @@ pub fn ee_gamecpp_menu_width(width: u32, height: u32) -> u32 {
 }
 
 /// EEMenuWidth (was Empire Earth.cpp's): the menus' width at the game window's size (the C++ callers call
-/// [`ee_gamecpp_menu_width`] with the window's size).
+/// [`menu_width_for`] with the window's size).
 pub fn menu_width() -> u32 {
     let s = super::records::settings_snapshot();
-    ee_gamecpp_menu_width(s.game_window_width, s.game_window_height)
+    menu_width_for(s.game_window_width, s.game_window_height)
 }
 
 /// EEMenuHeight (likewise): the menus' height, the game window's up to 768 (the menus' controls are laid out for
@@ -246,10 +246,10 @@ mod tests {
 
     #[test]
     fn the_menu_width() {
-        assert_eq!(ee_gamecpp_menu_width(1024, 768), 1024);
-        assert_eq!(ee_gamecpp_menu_width(1920, 1080), 1364); // 1365.8 truncated, even
-        assert_eq!(ee_gamecpp_menu_width(1280, 1024), 1024); // 960 -> at least 1024
-        assert_eq!(ee_gamecpp_menu_width(800, 0), 800);
+        assert_eq!(menu_width_for(1024, 768), 1024);
+        assert_eq!(menu_width_for(1920, 1080), 1364); // 1365.8 truncated, even
+        assert_eq!(menu_width_for(1280, 1024), 1024); // 960 -> at least 1024
+        assert_eq!(menu_width_for(800, 0), 800);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle};
 
 use crate::app::minimap::{CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
-use crate::app::world_capture::ee_app_capture_minimap_pixels;
+use crate::app::world_capture::capture_minimap_pixels;
 
 use ee_sim::app::minimap::{pack_a4r4g4b4, Change, Dot, PlayerColors};
 use ee_sim::units::obj_fields::DoppelgangerView;
@@ -124,7 +124,7 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 });
 
 /// The world has another map, or its map another size.
-pub fn ee_gamecpp_minimap_set_map(
+pub fn minimap_set_map(
     minimap: &crate::rts::minimap::Published,
     map: Option<MapHandle>,
     sim_world: &mut ee_sim::World,
@@ -132,13 +132,13 @@ pub fn ee_gamecpp_minimap_set_map(
     let r = super::map::rts(map, sim_world);
     sim_world.minimap.push(Change::Extent { height: r.l195610, width: r.l195614, size: r.size as i32 });
     #[cfg(not(test))]
-    crate::hud::mini_map_calls::ffi::ee_screens_mm_update(minimap, sim_world);
+    crate::hud::mini_map_calls::ffi::minimap_update(minimap, sim_world);
     #[cfg(test)]
     let _ = minimap;
 }
 
 /// The sight, the units and the buildings are drawn again from the world.
-pub fn ee_gamecpp_minimap_redraw(sim_world: &mut ee_sim::World) {
+pub fn minimap_redraw(sim_world: &mut ee_sim::World) {
     sim_world.minimap.redraw();
 }
 
@@ -158,7 +158,7 @@ pub(crate) fn settle(layers: &mut EeAppMiniMap, sim_world: &ee_sim::World) -> bo
 }
 
 /// Recolor: every player's dots in their current colours (units in the player colour, buildings in the shade).
-pub fn ee_gamecpp_minimap_recolor(sim_world: &mut ee_sim::World) {
+pub fn minimap_recolor(sim_world: &mut ee_sim::World) {
     let mut colors = Box::new(PlayerColors { units: [0; 17], buildings: [0; 17] });
     let world = PublishedWorld::from_world(sim_world);
     for i in 0..world.count as usize {
@@ -170,12 +170,12 @@ pub fn ee_gamecpp_minimap_recolor(sim_world: &mut ee_sim::World) {
     sim_world.minimap.push(Change::Colors(colors));
 }
 
-pub fn ee_gamecpp_minimap_redraw_all(sim_world: &mut ee_sim::World) {
+pub fn minimap_redraw_all(sim_world: &mut ee_sim::World) {
     sim_world.minimap.push(Change::Terrain(None));
 }
 
 /// The tiles' rectangle `[left, right, bottom, top]` redrawn.
-pub fn ee_gamecpp_minimap_redraw_rect(tiles: [i32; 4], sim_world: &mut ee_sim::World) {
+pub fn minimap_redraw_rect(tiles: [i32; 4], sim_world: &mut ee_sim::World) {
     sim_world.minimap.push(Change::Terrain(Some(tiles)));
 }
 
@@ -185,7 +185,7 @@ pub(crate) fn redraw_terrain(layers: &mut EeAppMiniMap, rect: [i32; 4], sim_worl
         let world = PublishedWorld::from_world(sim_world);
         let mut host = MiniMapIoHost::new(&world, &sim_world.shared.camera, sim_world);
         layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
-            ee_app_capture_minimap_pixels(&sim_world.shared.recording, rect, bits, pitch);
+            capture_minimap_pixels(&sim_world.shared.recording, rect, bits, pitch);
         });
     }
     #[cfg(test)]

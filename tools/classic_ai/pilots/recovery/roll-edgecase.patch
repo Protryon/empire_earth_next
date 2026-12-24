@@ -1,0 +1,22 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -971,7 +971,9 @@
+     -- A guard on home duty can be drawn farther out on each
+     -- step by targets near the previous fight. Leave outposts alone.
+     local cap = view.claim_range or 0
+-    if full_post and g.task == "defend" and not g.sea and (g.role == "army" or g.role == "pool")
++    -- Diagnostic for a single return, never use in a strategy.
++    if full_post and g.task == "defend" and not g.sea and g.role == "pool"
++        and view.time >= 5297696 and view.time <= 5361308
+         and tx >= 0 and cap > 0
+         and near(g.x, g.y, tx, ty, cap) then
+         local k = 1
+@@ -980,6 +982,8 @@
+             -- weapon range plus three tiles, even across the town border.
+             if not near(c.u.x, c.u.y, tx, ty, cap) and ((c.u.attack or 0) <= 0 or
+                 #ai.units{category = "citizen", near = {c.u.x, c.u.y, (c.u.range or 0) // 100 + 3}, limit = 1} == 0) then
++                print(string.format("classic_lua pool.border id=%d target=%d class=%s at=%d,%d n=%d",
++                    g.id, c.u.id, c.u.type, c.u.x, c.u.y, #recs))
+                 cands.protected = cands.protected or {}
+                 cands.protected[c.u.id] = true
+             else

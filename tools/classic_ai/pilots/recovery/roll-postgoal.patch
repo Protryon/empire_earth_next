@@ -1,0 +1,93 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1735,6 +1735,27 @@
+     return best
+ end
+
++-- Losing the last finished building can leave an outpost with just
++-- a foundation. Keep an active builder covered, but do not draw the
++-- home guard away once the crew is gone or withdrawing.
++local function defense_site(view, memory, tw)
++    if not tw or tw.ally or tw.value ~= 1 or view.era < ERA.copper or memory.t.deathmatch
++        or view.town_x < 0 or d2(tw.cx, tw.cy, view.town_x, view.town_y) <= (2 * GUARD_RADIUS)^2 then
++        return tw
++    end
++    local u = R.unit(tw.id)
++    if not u or u.built then return tw end
++    for _, id in ipairs(ai.units{category = "citizen", near = {tw.cx, tw.cy, GUARD_RADIUS}}) do
++        local worker = ai.unit(id)
++        if not worker or worker.action ~= "move" or not worker.tx or not worker.ty
++            or worker.tx < 0 or worker.ty < 0 or d2(worker.tx, worker.ty, tw.cx, tw.cy) <= GUARD_RADIUS^2 then
++            return tw
++        end
++    end
++    print(string.format("classic_lua aid.empty town=%d x=%d y=%d", tw.id, tw.cx, tw.cy))
++    return nil
++end
++
+ -- FindThreatenedTown: the most threatened own town (a package's threat for a town that has one)
+ local function threatened_town(memory)
+     local a = army(memory)
+@@ -1903,7 +1924,7 @@
+         end
+     end
+     if T.random_k() < b.guard_town_percentage_k then
+-        local tw = threatened_town(memory)
++        local tw = defense_site(view, memory, threatened_town(memory))
+         if tw ~= nil then
+             add_to_package(memory, tw.id, g)
+             g.mission = 3
+@@ -2041,7 +2062,7 @@
+         return assign_sea_task(view, memory, g)
+     end
+     local why = nil
+-    local home = g.mission == 3 and g.task_town ~= nil and town_by_id(g.task_town) or nil
++    local home = g.mission == 3 and g.task_town ~= nil and defense_site(view, memory, town_by_id(g.task_town)) or nil
+     if home ~= nil then
+         -- (CounterAttack's task: the town, in combat mode)
+         guard_town(g, home)
+@@ -3200,10 +3221,6 @@
+     if pk.player == 0 or unit_allowance(view, memory) <= 0 then
+         return false
+     end
+-    local tw = town_by_id(pk.town)
+-    if tw == nil then
+-        return false
+-    end
+     local g = create_group(view, memory, 1, 3, pk.player, "counter")
+     if g == nil then
+         return false
+@@ -3216,12 +3233,8 @@
+
+ -- SendBestSubGroup: a free land sub-group (not attacking, in no package) best matching the net threat (else the
+ -- nearest) goes to the town (mission 3)
+-local function send_best(view, memory, pk)
++local function send_best(view, memory, pk, tw)
+     local a = army(memory)
+-    local tw = town_by_id(pk.town)
+-    if tw == nil then
+-        return false
+-    end
+     local inpkg = {}
+     for _, key in ipairs(ai.keys(a.packages)) do
+         for _, id in ipairs(a.packages[key].groups) do
+@@ -3267,7 +3280,9 @@
+
+ -- AssignSubGroups: a free sub-group (unless counter-attack only), else a counter-attack group
+ local function assign_subgroups(view, memory, pk, counter_only)
+-    if not counter_only and send_best(view, memory, pk) then
++    local tw = defense_site(view, memory, town_by_id(pk.town))
++    if tw == nil then return false end
++    if not counter_only and send_best(view, memory, pk, tw) then
+         return true
+     end
+     return counter_attack(view, memory, pk)
+@@ -3408,7 +3423,7 @@
+         if view.time >= pk.next_update then
+             local delay = 35000
+             if #pk.groups > 0 then
+-                if tw == nil then
++                if not defense_site(view, memory, tw) then
+                     for _, id in ipairs(pk.groups) do
+                         local g = a.groups[id]
+                         if g ~= nil then

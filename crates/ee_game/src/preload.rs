@@ -212,7 +212,7 @@ fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
 }
 
 /// `Main`: the thread handles its messages as they come (1 ms apart) until told to quit.
-fn ee_preload_main(dispatch: Dispatch<'_>) {
+fn preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
     loader.created.set();
@@ -234,7 +234,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
 
 /// Publish the worker before its first receive. The worker takes the same
 /// mutex at startup. No event wait holds this mutex.
-pub fn ee_preload_construct(
+pub fn preload_construct(
     owner: &'static crate::sim_world::WorldCell,
     priority: ee_base::ts::ThreadPriority,
     _sim_world: &mut ee_sim::World,
@@ -244,7 +244,7 @@ pub fn ee_preload_construct(
     let loader = owner.preload.start(|| {
         let queue = owner.preload.clone();
         let thread = MessageThread::spawn("loader", 0, move || {
-            ee_preload_main(Dispatch { owner, queue: &queue });
+            preload_main(Dispatch { owner, queue: &queue });
         })
         .map_err(|_| ())?;
         Ok(Worker { thread, created, done, queue_done })
@@ -261,7 +261,7 @@ pub fn ee_preload_construct(
 }
 
 /// Forget the preloader that was shut down.
-pub fn ee_preload_destruct(preload: &PreloadQueue) {
+pub fn preload_destruct(preload: &PreloadQueue) {
     if let Some(worker) = preload.current() {
         drop(preload.remove(&worker));
     }
@@ -269,7 +269,7 @@ pub fn ee_preload_destruct(preload: &PreloadQueue) {
 
 /// `WaitForMessageQueue`: waits until the session's thread has handled every message posted so far -> the post's
 /// result. The queued media take the World, so the caller must not have it.
-pub fn ee_preload_wait_for_queue(queue: &PreloadQueue, _: &mut ReleasedWorld<'_>) -> i64 {
+pub fn wait_for_queue(queue: &PreloadQueue, _: &mut ReleasedWorld<'_>) -> i64 {
     let Some(loader) = queue.current() else {
         return i64::from(crate::preload_queue::POST_NOT_FOUND);
     };
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn queue_wait_rejects_a_missing_worker() {
         assert_eq!(
-            ee_preload_wait_for_queue(&PreloadQueue::default(), &mut released()),
+            wait_for_queue(&PreloadQueue::default(), &mut released()),
             i64::from(crate::preload_queue::POST_NOT_FOUND)
         );
     }
@@ -313,12 +313,12 @@ mod tests {
             })
         };
         let other = first.start(start).unwrap();
-        let waited = ee_preload_wait_for_queue(&second, &mut released());
+        let waited = wait_for_queue(&second, &mut released());
         assert_eq!(waited, i64::from(crate::preload_queue::POST_NOT_FOUND));
         // The first session's thread got no barrier: its own post is the next message.
         assert_eq!(first.load_game(true, false), crate::preload_queue::POST_OK);
         assert_eq!(thread.receive().unwrap().message, MESSAGE_LOAD_GAME);
-        ee_preload_destruct(&second);
+        preload_destruct(&second);
         assert!(first.current().is_some_and(|worker| std::sync::Arc::ptr_eq(&worker, &other)));
     }
 
@@ -341,7 +341,7 @@ mod tests {
             let own = queue.clone();
             let worker = queue
                 .start(|| {
-                    let run = move || ee_preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &own });
+                    let run = move || preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &own });
                     let thread = MessageThread::spawn("loader", 0, run).map_err(|_| ())?;
                     let [created, done, queue_done] = std::array::from_fn(|_| Event::new(true));
                     Ok::<_, ()>(Worker { thread, created, done, queue_done })
@@ -357,7 +357,7 @@ mod tests {
             assert!(worker.done.wait_timeout(LIMIT));
             assert!(worker.queue_done.wait_timeout(LIMIT));
             assert_eq!(queue.barrier(&worker), crate::preload_queue::POST_NOT_FOUND);
-            ee_preload_destruct(&queue);
+            preload_destruct(&queue);
         }
     }
 }
