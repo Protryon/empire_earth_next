@@ -99,8 +99,8 @@ pub(crate) fn mouse_suspend() {
 pub(crate) fn mouse_refresh_and_update(owner: &crate::sim_world::WorldCell) {
     owner.mouse.refresh_and_update();
 }
-pub(crate) fn mm_pointer(owner: &crate::sim_world::WorldCell) -> crate::rts::mouse::PointerShape {
-    owner.mouse.pointer()
+pub(crate) fn mm_pointer() -> crate::rts::mouse::PointerShape {
+    crate::ui_runtime::ui_objects::mouse().map_or_else(Default::default, |mouse| mouse.pointer())
 }
 pub(crate) fn sc_mg_pointer(pointer: crate::rts::mouse::PointerShape, owner: &crate::sim_world::WorldCell) {
     owner.mouse.set_pointer(pointer);

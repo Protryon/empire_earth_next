@@ -251,7 +251,6 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 event,
                 size_fraction,
                 border,
-                manager.owner,
                 sim_world,
             ) else {
                 return;

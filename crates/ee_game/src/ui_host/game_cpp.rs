@@ -1456,7 +1456,7 @@ shims! {
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
     @sim_world: &ee_sim::World; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
-    @world_cell: &crate::sim_world::WorldCell; fn mm_pointer() -> PointerShape = input_direct::mm_pointer;
+    fn mm_pointer() -> PointerShape = input_direct::mm_pointer;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_string(id: u32, out: EeScreensShimOut) -> i32 = str_direct::language_string;
     fn cem_set_name(text: EeScreensShimText) = es_direct::cem_set_name;
