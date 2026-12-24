@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_gun_positions as guns
@@ -37,6 +38,11 @@ class GunTests(unittest.TestCase):
             guns.lost([loss(30000)], self.game)
         with self.assertRaisesRegex(ValueError, "duplicate weapon"):
             guns.lost([loss(1), loss(2)], self.game)
+
+    def test_distinguish_mixed_case_policies(self):
+        with patch.object(guns.panel.audit.LOG, "path_lines", return_value=[]) as lookup:
+            self.assertEqual(list(guns.collect([dict(self.game, policy="catSight", guns_dead=0)], [Path("a")])), [])
+            lookup.assert_called_once_with(Path("a/rngcatSight00/42/game.log"))
 
     def test_reject_unknown_seat_and_unsafe_paths_before_opening_logs(self):
         for fields in (dict(seat="0"), dict(policy="../a"), dict(offset="-1")):
