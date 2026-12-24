@@ -198,7 +198,7 @@ def measure(a):
             time.sleep(a.settle)
             if a.shots and a.gpu:
                 fixture_driver.capture_frame(g, f"zoom-{zoom}")
-            for state in ("held", "running", "moving"):
+            for state in a.states:
                 if state == "running":
                     command(f"freeze {form} 0 0", "frozen")
                     command(f"halt {form} 0 0", "halted")
@@ -211,7 +211,8 @@ def measure(a):
                 print("  ".join(f"{k} {v}" for k, v in row.items()), flush=True)
                 if a.profile:
                     profile(g.proc, pathlib.Path(a.exe), a.seconds, out / f"stacks-{zoom}-{state}.txt")
-            command(f"pan {form} 0 0", "panning")
+            if "moving" in a.states:
+                command(f"pan {form} 0 0", "panning")
         ran = g.state()["telemetry"]["ticks"] - begin
     finally:
         g.stop()
@@ -227,6 +228,7 @@ def main():
     ap.add_argument("--at", type=lambda t: tuple(float(v) for v in t.split(",")), help="the camera's focus: X,Y in tiles")
     ap.add_argument("--zoom", type=lambda t: [int(v) for v in t.split(",")], default=[70, 100], help="default 70,100")
     ap.add_argument("--seconds", type=float, default=10, help="how long each view is timed (default 10)")
+    ap.add_argument("--states", type=lambda t: t.split(","), default=["held", "running", "moving"], help="default held,running,moving")
     ap.add_argument("--pan", type=lambda t: tuple(float(v) for v in t.split(",")), default=(.25, 40), metavar="TILES,TICKS",
                     help="moving: the scroll at each camera update, and the updates before it turns back (default 0.25,40)")
     ap.add_argument("--settle", type=float, default=3, help="seconds between moving the camera and timing (default 3)")
