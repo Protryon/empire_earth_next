@@ -710,7 +710,7 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
 fn only_purchase_compares_wrapped_improvement_points_as_unsigned() {
     let offer = Offer {
         class: crate::ids::UnitClassHandle::fixture(17),
-        tech: Some(TechnologyId::new(1)),
+        tech: TechnologyId::new(1),
         level: 1,
         points: i32::MAX,
         improvement: Improvement {

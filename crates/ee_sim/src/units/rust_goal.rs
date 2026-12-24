@@ -751,6 +751,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
     f.complex = u.complex_key_in(world);
     f.unit_class = class.map(|c| c.handle());
     f.player = player.map(|p| p.key());
+    f.table_technology = Some(TechnologyId::of_epoch(0));
     if let Some(c) = class {
         f.unit_type = c.unit_type() as i32;
         f.set_roles = c.unit_class().fields.set_roles;
