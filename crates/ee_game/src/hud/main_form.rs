@@ -415,8 +415,8 @@ pub(crate) trait FormHost {
     fn apply_master_volume(&mut self);
     /// `gSoundManager->Play(EESoundObject::Get(sound)->GetSampleID(), ...)`.
     fn play_sound(&mut self, sound: EESoundID);
-    /// `GetTotalPlayTimeInMilli(sample)`.
-    fn play_time(&mut self, sample: SampleId) -> i32;
+    /// `GetTotalPlayTimeInMilli(sample)` (None: it loops, or there is no sound manager).
+    fn play_time(&mut self, sample: SampleId) -> Option<i32>;
 
     // ---- the dialog message
 
@@ -831,7 +831,8 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
         }
     }
     if let Some(sound) = h.load_message_sound() {
-        let time = h.play_time(sound).wrapping_add(300);
+        // (the original added to the engine's -1 for none)
+        let time = h.play_time(sound).unwrap_or(-1).wrapping_add(300);
         let duration = h.message_duration();
         h.scroll_message(time as u32, duration);
     } else {
