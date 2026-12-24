@@ -1,7 +1,7 @@
 //! Exercise production spell payment and effects without a connected output sink.
 use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitId};
+use ee_sim::ids::{CalamityClassHandle, CalamityId, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
@@ -681,7 +681,7 @@ impl Session {
         session
     }
 
-    fn check_bomb(&self, held: Option<u32>, reason: Option<u32>) {
+    fn check_bomb(&self, held: Option<u32>, reason: Option<CalamityId>) {
         self.store.inspect(|world| {
             let db = &world.active_casts;
             assert_eq!(db.active_count(), usize::from(held.is_some()));
@@ -698,7 +698,7 @@ impl Session {
             let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
             assert!(!caster.is_disabled && !part.is_disabled);
             assert_eq!(target.is_disabled, reason.is_some());
-            assert_eq!(target.disabled_reason, reason.unwrap_or_default());
+            assert_eq!(target.disabled_reason, reason);
             assert_eq!(target.is_tinted, reason.is_some());
         });
     }
@@ -715,9 +715,9 @@ fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at
         session.advance_casts(2.);
         session.check_bomb(Some(target), None);
         session.advance_casts(1.);
-        session.check_bomb(Some(target), Some(0x1c));
+        session.check_bomb(Some(target), Some(known::calamity::LOGIC_BOMB));
         session.advance_casts(3.);
-        session.check_bomb(Some(target), Some(0x1c));
+        session.check_bomb(Some(target), Some(known::calamity::LOGIC_BOMB));
         session.advance_casts(1.);
         session.check_bomb(None, None);
     }
@@ -725,12 +725,12 @@ fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at
 
 #[test]
 fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
-    for reason in [0x1a, 0x1c] {
+    for reason in [known::calamity::MIND_CONTROL, known::calamity::LOGIC_BOMB] {
         let session = Session::with_queued_target(LOGIC_BOMB);
         session.store.update(|world| {
             let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
             target.is_disabled = true;
-            target.disabled_reason = reason;
+            target.disabled_reason = Some(reason);
             target.is_tinted = true;
         });
         // Creation resolves the part, then Start checks its parent's protection.
@@ -747,7 +747,7 @@ fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
         let session = Session::with_queued_target(LOGIC_BOMB);
         session.issue(PART, true);
         session.advance_casts(elapsed);
-        session.check_bomb(Some(PART), (elapsed >= 5.).then_some(0x1c));
+        session.check_bomb(Some(PART), (elapsed >= 5.).then_some(known::calamity::LOGIC_BOMB));
         session.store.update(|world| {
             let [_, parent, part] = session.ids;
             world.units_mut().get_mut(parent).unwrap().unit.hit_points = 0;
@@ -767,7 +767,7 @@ fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
         let age = if fired { 6. } else { 4. };
         restore_cast(&session, 0, age, [true, fired]);
         session.advance_casts(1.);
-        session.check_bomb(Some(PART), (!fired).then_some(0x1c));
+        session.check_bomb(Some(PART), (!fired).then_some(known::calamity::LOGIC_BOMB));
         session.advance_casts(8. - age);
         session.check_bomb(None, None);
     }
@@ -1036,7 +1036,7 @@ impl Session {
             assert_eq!(db.active_count(), usize::from(active));
             let caster = world.units().get(self.ids[0]).unwrap();
             assert_eq!(caster.complex.is_disabled, disabled);
-            assert_eq!(caster.complex.disabled_reason, if disabled { 0x10 } else { 0 });
+            assert_eq!(caster.complex.disabled_reason, disabled.then_some(known::calamity::TELEPORT));
             assert_eq!(caster.unit.hit_points, hp);
             assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
         });
@@ -1140,7 +1140,7 @@ impl Session {
         session
     }
 
-    fn check_warp(&self, active: bool, disabled: Option<u32>, tinted: bool) {
+    fn check_warp(&self, active: bool, disabled: Option<CalamityId>, tinted: bool) {
         self.store.inspect(|world| {
             let db = &world.active_casts;
             assert_eq!(db.is_active(TIME_WARP), active);
@@ -1150,7 +1150,7 @@ impl Session {
             let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
             assert!(!caster.is_disabled && !part.is_disabled);
             assert_eq!(target.is_disabled, disabled.is_some());
-            assert_eq!(target.disabled_reason, disabled.unwrap_or_default());
+            assert_eq!(target.disabled_reason, disabled);
             assert_eq!(target.is_tinted, tinted);
         });
     }
@@ -1160,11 +1160,11 @@ impl Session {
 fn time_warp_tints_the_linked_parent_on_schedule_and_clears_it_on_stop() {
     let session = Session::with_time_warp();
     session.issue(PART, true);
-    session.check_warp(true, Some(0xf), false);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), false);
     session.advance_casts(1.);
-    session.check_warp(true, Some(0xf), false);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), false);
     session.advance_casts(1.);
-    session.check_warp(true, Some(0xf), true);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), true);
     let color = || {
         session.store.inspect(|world| {
             let color = world.units().get(session.ids[1]).unwrap().complex.color;
@@ -1182,12 +1182,12 @@ fn time_warp_tints_the_linked_parent_on_schedule_and_clears_it_on_stop() {
 
 #[test]
 fn time_warp_accepts_protected_targets_and_preserves_the_existing_reason_until_stop() {
-    for reason in [0x1a, 0x1c] {
+    for reason in [known::calamity::MIND_CONTROL, known::calamity::LOGIC_BOMB] {
         let session = Session::with_time_warp();
         session.store.update(|world| {
             let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
             target.is_disabled = true;
-            target.disabled_reason = reason;
+            target.disabled_reason = Some(reason);
             target.is_tinted = true;
         });
         session.issue(PART, true);
@@ -1216,10 +1216,10 @@ fn time_warp_releases_dead_targets_without_reenabling_them() {
         if dead_at_start {
             session.check_warp(false, None, false);
         } else {
-            session.check_warp(true, Some(0xf), false);
+            session.check_warp(true, Some(known::calamity::TIME_WARP), false);
             kill_parent();
             session.advance_casts(1.);
-            session.check_warp(false, Some(0xf), false);
+            session.check_warp(false, Some(known::calamity::TIME_WARP), false);
         }
     }
 }
@@ -1230,12 +1230,12 @@ fn restored_time_warp_skips_both_crossed_thresholds_and_releases_at_expiry() {
     session.store.update(|world| {
         let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
         target.is_disabled = true;
-        target.disabled_reason = 0xf;
+        target.disabled_reason = Some(known::calamity::TIME_WARP);
         target.is_tinted = true;
     });
     restore_cast(&session, 0, 10., [true, true]);
     session.advance_casts(3.);
-    session.check_warp(true, Some(0xf), true);
+    session.check_warp(true, Some(known::calamity::TIME_WARP), true);
     session.advance_casts(1.);
     session.check_warp(false, None, false);
     session.store.inspect(|world| {

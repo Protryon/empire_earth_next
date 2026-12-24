@@ -150,7 +150,7 @@ fn publish(
             let record = w.units_mut().get_mut(id).expect("new unit");
             prepare_complex(record);
             record.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
-            record.complex.disabled_reason = 0;
+            record.complex.disabled_reason = None;
             reset_base(record);
         }
     }

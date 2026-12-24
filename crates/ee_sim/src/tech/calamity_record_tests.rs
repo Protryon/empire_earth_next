@@ -1159,7 +1159,7 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
                             assert_eq!(world.units().holders(self.1), Some(2));
                             let target = &mut world.units_mut().get_mut(self.1).unwrap().complex;
                             target.is_disabled = true;
-                            target.disabled_reason = 0x1a;
+                            target.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
                         }
                     };
                 }
@@ -1823,7 +1823,7 @@ fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.complex_unit = Some(key);
     unit.complex.is_disabled = true;
-    unit.complex.disabled_reason = 0x1a;
+    unit.complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: Some(Calamity::kCalamityLogicBomb),

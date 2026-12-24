@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(Collection::generated(&w, Some(source), &records, 0).unwrap().0, scaled);
         let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
         cx.is_disabled = true;
-        cx.disabled_reason = 0x1c;
+        cx.disabled_reason = Some(ee_data::known::calamity::LOGIC_BOMB);
         assert!(Collection::generated(&w, Some(source), &records, 0).is_none());
         assert_eq!(Collection::generated(&w, Some(source), &records, 1).unwrap().0, plain);
     }

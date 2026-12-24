@@ -178,7 +178,8 @@ pub struct EeUnitsComplexUnitFields {
     pub is_special_attack: bool,
     /// untouched by the constructor and Load/Save
     pub u356: u16,
-    pub disabled_reason: u32,
+    /// the calamity or spell that disabled it, `None` for an order of the scenario
+    pub disabled_reason: Option<crate::ids::CalamityId>,
     pub planet_id: u16,
     pub u35e: u16,
     pub roll: f32,
@@ -284,7 +285,7 @@ impl EeUnitsComplexUnitFields {
     /// Disabled by a priest's or a hacker's spell: such a unit is left alone.
     pub fn is_in_a_spell(&self) -> bool {
         use ee_data::known::calamity::{LOGIC_BOMB, MIND_CONTROL};
-        self.is_disabled && matches!(self.disabled_reason as i32, MIND_CONTROL | LOGIC_BOMB)
+        self.is_disabled && matches!(self.disabled_reason, Some(MIND_CONTROL | LOGIC_BOMB))
     }
 }
 

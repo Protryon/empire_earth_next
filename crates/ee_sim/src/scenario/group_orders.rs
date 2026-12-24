@@ -229,7 +229,7 @@ impl TaskScan {
                 if let Some((id, part)) = next {
                     let complex = DetachTask.apply(world, part);
                     if let Some(key) = world.units().id_of_handle(complex) {
-                        crate::units::step::UnitStep::retained(world, key).enable(0);
+                        crate::units::step::UnitStep::retained(world, key).enable();
                     }
                     if matches!(self.destination, TaskDestination::Object(_)) {
                         TaskPermissions { installed: manager.is_some() }.apply(world, part);

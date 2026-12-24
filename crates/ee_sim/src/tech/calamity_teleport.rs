@@ -2,7 +2,7 @@
 //! Its current complex unit is the object that leaves and reenters the map.
 
 use super::{calamity_class::ClassSnapshot, calamity_placement};
-use crate::ids::UnitHandle;
+use crate::ids::{CalamityId, UnitHandle};
 use crate::units::{
     rec,
     step::{StepUnit, UnitStep},
@@ -28,7 +28,7 @@ struct Departure {
 }
 
 impl Departure {
-    fn begin(world: &mut crate::World, caster: Option<UnitHandle>, reason: i32) -> Option<Self> {
+    fn begin(world: &mut crate::World, caster: Option<UnitHandle>, reason: CalamityId) -> Option<Self> {
         let part = rec::unit_in(world, caster)?;
         if part.unit.hit_points <= 0 {
             return None;
@@ -36,17 +36,22 @@ impl Departure {
         let key = part.unit.complex_unit?;
         let step = UnitStep::retained(world, key);
         step.key?;
-        let airport = step.disable(reason).filter(|&(_, traffic)| traffic != 0);
+        let airport = step.disable(Some(reason)).filter(|&(_, traffic)| traffic != 0);
         Some(Self { key, airport })
     }
 }
 
-fn notify_airport(owner: &dyn GameWorld, change: (Option<UnitHandle>, i64), reason: i32, sim_world: &mut crate::World) {
+fn notify_airport(
+    owner: &dyn GameWorld,
+    change: (Option<UnitHandle>, i64),
+    reason: CalamityId,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     crate::units::cu_misc::finish_disabled(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
         change,
-        reason,
+        Some(reason),
         sim_world,
     );
     #[cfg(test)]
@@ -168,7 +173,7 @@ impl Arrival {
             Landing::Enable => {}
             Landing::Done => unreachable!("arrival completed"),
         }
-        step.enable(0);
+        step.enable();
         None
     }
 
@@ -242,7 +247,7 @@ pub(super) fn jump(
 }
 
 pub(super) fn stop(world: &mut crate::World, caster: Option<UnitHandle>) {
-    UnitStep::resolve(world, StepUnit::ComplexOf(caster)).enable(0);
+    UnitStep::resolve(world, StepUnit::ComplexOf(caster)).enable();
 }
 
 #[cfg(test)]
@@ -280,7 +285,7 @@ mod tests {
         owner.inspect(|w| {
             let cx = &w.units().get(head).unwrap().complex;
             assert!(cx.is_disabled);
-            assert_eq!(cx.disabled_reason, 0x10);
+            assert_eq!(cx.disabled_reason, Some(TELEPORT));
             assert_eq!([cx.u0dc.x, cx.u0dc.y], [7.25, 8.75]);
         });
         owner.update(|world| stop(world, Some(caster)));
@@ -316,7 +321,7 @@ mod tests {
         owner.update(|world| {
             let departure = Departure::begin(world, Some(caster), 0).unwrap();
             assert!(departure.airport.is_none());
-            assert_eq!(world.units().get(key).unwrap().complex.disabled_reason, 0x10);
+            assert_eq!(world.units().get(key).unwrap().complex.disabled_reason, Some(TELEPORT));
         });
     }
 

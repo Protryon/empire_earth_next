@@ -180,7 +180,7 @@ mod tests {
         owner.update(|world| {
             let head = &mut world.units_mut().get_mut(id).unwrap().complex;
             head.is_disabled = true;
-            head.disabled_reason = 0x1a;
+            head.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
         });
         assert_eq!(launch(owner, &links, &ClassSnapshot::default()), None);
         assert_eq!(launch(owner, &links, &class), None);

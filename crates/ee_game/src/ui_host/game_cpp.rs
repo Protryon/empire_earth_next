@@ -307,7 +307,7 @@ impl ShimRet for Option<TechnologyId> {
 #[cfg(test)]
 impl ShimRet for Option<CalamityId> {
     fn from_fake(v: i64) -> Self {
-        CalamityId::of_technology(v as i32)
+        CalamityId::from_record(v as i32)
     }
 }
 

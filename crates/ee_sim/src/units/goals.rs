@@ -1166,7 +1166,7 @@ impl RecordUpdate<UnitHandle> for &mut QueuePass {
             }
             match &mut self.after {
                 AfterQueue::Done => {}
-                AfterQueue::Enable => super::step::UnitStep::for_tick(world, unit).enable(0),
+                AfterQueue::Enable => super::step::UnitStep::for_tick(world, unit).enable(),
                 AfterQueue::Flight(command) => {
                     *command = crate::world::UnitView::from_world_handle(world, unit)
                         .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type());

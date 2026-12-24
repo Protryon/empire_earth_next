@@ -293,7 +293,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     assert!(pass(&world, Some(enemy)));
     world.units_mut().get_mut(gate).unwrap().complex.is_disabled = true;
     assert!(!pass(&world, Some(enemy)));
-    world.units_mut().get_mut(gate).unwrap().complex.disabled_reason = 0x1a;
+    world.units_mut().get_mut(gate).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     assert!(pass(&world, Some(enemy)));
     let class = world.class_mut(gate_class).unwrap();
     class.fields.category = EEUnitCategory::kUnitCategoryAmbient;

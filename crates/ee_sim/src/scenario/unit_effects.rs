@@ -462,7 +462,7 @@ mod live {
                     MemberAction::Clear(id) => self.clear_goals(id, 0, sim_world),
                     MemberAction::Start(id, action) => self.unit_action(id, action, sim_world),
                     MemberAction::Airport(_, change) => {
-                        cu_misc::finish_disabled(&mut Game::for_owner(self.scene.owner()), change, 0, sim_world)
+                        cu_misc::finish_disabled(&mut Game::for_owner(self.scene.owner()), change, None, sim_world)
                     }
                     MemberAction::Kill(handle, kill) => {
                         crate::units::unit_calls::game::kill_for(
@@ -772,7 +772,7 @@ impl MemberEffect {
                 ComplexEdit::Deletable(false).apply(world, handle);
                 if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.complex_unit) {
                     if let Some(change) = crate::units::step::UnitStep::retained(world, key)
-                        .disable(0)
+                        .disable(None)
                         .filter(|&(_, traffic)| traffic != 0)
                     {
                         return Some(MemberAction::Airport(id, change));
@@ -813,7 +813,7 @@ impl MemberEffect {
             }
             ComplexEdit::Deletable(deletable).apply(world, handle);
             if let Some(key) = world.units().get_by_handle(handle).and_then(|u| u.unit.complex_unit) {
-                crate::units::step::UnitStep::retained(world, key).enable(0);
+                crate::units::step::UnitStep::retained(world, key).enable();
             }
             ComplexEdit::Commandable(true).apply(world, handle);
         }

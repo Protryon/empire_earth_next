@@ -591,7 +591,7 @@ fn unit_state(r: &mut Record, unit: Option<UnitHandle>, sim_world: &ee_sim::Worl
     let Some(cx) = cx else { return };
     let f = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.clone(), sim_world);
     r.u32(f.is_disabled as u32 | (f.is_tinted as u32) << 1 | (f.is_deletable as u32) << 2);
-    r.u32(f.disabled_reason as u32);
+    r.u32(CalamityId::to_record(f.disabled_reason).into());
     r.f32(f.sight);
     r.i32(f.positive_morale as i32);
     r.i32(f.negative_morale as i32);

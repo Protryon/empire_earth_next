@@ -273,7 +273,7 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         cloaked: 15,
         camouflage_timer: 8,
         is_special_attack: true,
-        disabled_reason: 4,
+        disabled_reason: Some(crate::ids::CalamityId::new(4)),
         planet_id: 3,
         sight: 1.0,
         u32c: 99,

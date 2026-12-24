@@ -562,7 +562,7 @@ fn complex_status_follows_saved_ids_and_rejects_corrupt_values() {
         cx.open_fraction = opening;
         cx.gate_direction = 3;
         cx.is_disabled = true;
-        cx.disabled_reason = 0x10;
+        cx.disabled_reason = Some(ee_data::known::calamity::TELEPORT);
         cx.is_tinted = true;
         cx.experience = 137;
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();

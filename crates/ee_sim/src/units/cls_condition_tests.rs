@@ -1168,7 +1168,7 @@ fn the_attack_goal_flags() {
             ..Default::default()
         });
     assert_eq!(info(&world), Some(AttackGoal { valid: false, conversion: true, friendly: false }));
-    world.units_mut().get_mut(tid).unwrap().complex.disabled_reason = 0x1a;
+    world.units_mut().get_mut(tid).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     world.player_mut(pid).unwrap().saved.enemies[2] = 0;
     assert_eq!(info(&world), Some(AttackGoal { valid: true, conversion: true, friendly: true }));
     world.goals_mut().remove(goal);

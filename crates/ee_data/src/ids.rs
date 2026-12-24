@@ -111,9 +111,14 @@ impl CalamityId {
         self.0
     }
 
-    /// Reads a technology's number, where 0 and those below it name no calamity. No table has a row past `u16`.
-    pub fn of_technology(number: i32) -> Option<Self> {
+    /// Reads a number of a record, where 0 and those below it name no calamity. No table has a row past `u16`.
+    pub fn from_record(number: i32) -> Option<Self> {
         u16::try_from(number).ok().filter(|&row| row > 0).map(Self)
+    }
+
+    /// The number as a record holds it: 0 for none.
+    pub fn to_record(calamity: Option<Self>) -> u16 {
+        calamity.map_or(0, Self::raw)
     }
 }
 
@@ -142,9 +147,9 @@ mod tests {
     #[test]
     fn a_technology_without_a_calamity_names_none() {
         for number in [i32::MIN, -1, 0, 65_536, i32::MAX] {
-            assert_eq!(CalamityId::of_technology(number), None, "{number}");
+            assert_eq!(CalamityId::from_record(number), None, "{number}");
         }
-        assert_eq!(CalamityId::of_technology(28).map(CalamityId::raw), Some(28));
+        assert_eq!(CalamityId::from_record(28).map(CalamityId::raw), Some(28));
     }
 
     #[test]

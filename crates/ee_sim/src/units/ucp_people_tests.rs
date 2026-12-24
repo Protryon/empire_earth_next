@@ -868,10 +868,10 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     victim.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     victim.unit.complex_unit = Some(id);
     victim.complex.is_disabled = true;
-    victim.complex.disabled_reason = 1;
+    victim.complex.disabled_reason = Some(crate::ids::CalamityId::new(1));
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), None);
     assert!(!world.has_outputs());
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::LOGIC_BOMB);
     let owner = world.player_key(slot);
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), Some((owner, true)));
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(19))]);
