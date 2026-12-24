@@ -5,6 +5,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
@@ -88,13 +89,10 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn active_resource(&mut self, goal: Option<GoalId>) -> Option<UnitHandle> {
         crate::units::gather::active_resource_in(&self.0, goal)
     }
-    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32> {
+    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<ClassId> {
         let world = self.0.deref();
         let (kind, class) = crate::units::build::target_type_and_class_in(world, goal);
-        crate::units::host_fwd::class_fields_in(world, class)
-            .expect("a build target's class")
-            .is_wall
-            .then_some(kind as u32)
+        crate::units::host_fwd::class_fields_in(world, class).expect("a build target's class").is_wall.then_some(kind)
     }
     fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: ResourceType) -> bool {
         // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one
@@ -142,7 +140,7 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
     };
     if let Some(c) = class {
         o.category = c.category();
-        o.unit_type = c.unit_type() as u32;
+        o.unit_type = c.unit_type();
         o.set_roles = c.unit_class().fields.set_roles;
         o.family = c.family();
         o.tile_size = c.tile_size() as i32;

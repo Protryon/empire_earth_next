@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::FamilyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -856,7 +856,7 @@ pub(super) fn add_to_repatrol(world: &mut crate::World, unit: UnitHandle) {
 pub fn forget_loaded_units(world: &mut crate::World, player: PlayerHandle) {
     let Some(owner) = world.player_by_handle_mut(player) else { return };
     if let Some(lists) = owner.computer_mut().and_then(|cp| cp.fields.lists.as_deref_mut()) {
-        lists.centers.clear();
+        drop(lists.centers.take());
         lists.kill.clear();
     }
     let herds = owner.lists.as_deref().map(|lists| lists.herds.clone()).unwrap_or_default();
@@ -914,10 +914,9 @@ pub fn set_player_color(
 /// `EEAddDeadUnitStatistic`: the statistics series a dead unit counts in (14 a citizen, 15 a hero, 13 another moving
 /// unit that is not a shot; 0 none: a resource, an ambient object, an animal, a path point) from its class's category,
 /// family and type and its upgrade's maximum velocity.
-pub fn dead_unit_statistic(category: EEUnitCategory, family: FamilyId, unit_type: u64, max_velocity: f32) -> i32 {
+pub fn dead_unit_statistic(category: EEUnitCategory, family: FamilyId, unit_type: ClassId, max_velocity: f32) -> i32 {
     use EEUnitCategory as C;
-    const TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-    if family == known::family::ANIMAL || unit_type == TYPE_PATH_POINT {
+    if family == known::family::ANIMAL || unit_type == known::unit::PATHPOINT {
         return 0;
     }
     match category {

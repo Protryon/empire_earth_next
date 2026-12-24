@@ -6,6 +6,9 @@
 #[cfg(test)]
 use super::cu_records::Trace;
 use super::cu_records::{Query, RecordQuery};
+use crate::ids::CalamityId;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};
 use crate::tech::nodes::BoundTree;
@@ -435,7 +438,10 @@ impl RecordQuery for ResearchOffer {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Offer {
         let (player, kind) = rec::unit_and_class_in(world, unit)
             .map(|(u, class)| {
-                (u.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type as i32))
+                (
+                    u.rts.player.and_then(|id| world.player_key(id)),
+                    class.map_or(0, |c| i32::from(c.fields.unit_type.raw())),
+                )
             })
             .unwrap_or_default();
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
@@ -455,7 +461,7 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: UnitHandle) ->
     let Some(owner) = ResearchOwner::read(world, handle) else { return false };
     let Some(node) = owner.technology(world, known::tech::CITIZEN) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
-    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.unit_type as i32))
+    world.tech().node_data(node).is_some_and(|data| data.contains_class(i32::from(class.fields.unit_type.raw())))
 }
 
 #[cfg(not(test))]
@@ -498,10 +504,7 @@ impl super::player::PlayerQuery for GateResearch {
 #[cfg(not(test))]
 pub(crate) fn space_gates(world: &crate::World, node: Option<TechNodeId>, class: Option<UnitClassHandle>) -> bool {
     node.is_some_and(|node| world.tech_available(node))
-        && world
-            .unit_classes()
-            .by_handle(class)
-            .is_some_and(|c| c.fields.unit_type != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as u32)
+        && world.unit_classes().by_handle(class).is_some_and(|c| c.fields.unit_type != known::unit::B_GATE_PALISADES)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).
@@ -536,17 +539,16 @@ pub(super) fn repair_technology(
     true
 }
 
-/// Keep the index when the technology exists but its calamity slot is empty.
-/// A missing node leaves the caller's output untouched.
+/// The calamity that a technology casts, also one without a class. A missing node leaves the caller's output untouched.
 pub(super) struct TechnologyCalamity(pub TechnologyId);
 
 impl PlayerQuery for TechnologyCalamity {
-    type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
+    type Output = Option<(Option<CalamityId>, Option<crate::tech::calamity_class::ClassSnapshot>)>;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
-        let index = world.tech().node_data(node).map_or(0, |data| data.fields.calamity);
-        let class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(index));
-        Some((index, class))
+        let calamity = world.tech().node_data(node).and_then(|data| data.fields.calamity);
+        let key = crate::tech::calamity_class::ClassKey::Index;
+        Some((calamity, calamity.and_then(|id| world.calamity_classes.class(key(id)))))
     }
 }
 
@@ -590,7 +592,7 @@ pub(crate) fn node_info(world: &crate::World, node: TechNodeId) -> (TechnologyId
 /// leaves the technology's index intact but requires reaching the target.
 pub(super) struct Caster {
     pub origin: [f32; 3],
-    pub index: u32,
+    pub calamity: Option<CalamityId>,
     pub class: Option<crate::tech::calamity_class::ClassSnapshot>,
 }
 
@@ -598,8 +600,8 @@ impl Caster {
     pub(crate) fn read_in(world: &crate::World, handle: UnitHandle, technology: TechnologyId) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;
         let owner = world.player_key(source.rts.player?)?;
-        let (index, class) = TechnologyCalamity(technology).read(world, Some(owner))?;
-        Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
+        let (calamity, class) = TechnologyCalamity(technology).read(world, Some(owner))?;
+        Some(Self { origin: super::uu_cases::unit_position_in(world, source), calamity, class })
     }
 }
 
@@ -774,7 +776,7 @@ mod slot_tests {
         world.set_player(pid, player);
         let class_id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 11;
+        class.fields.unit_type = ClassId::new(11);
         class.fields.technology = Some(TechnologyId::new(18));
         world.unit_classes_mut().insert(class_id, class);
         let mut producer = Box::new(crate::world::Unit::new(true));

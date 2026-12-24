@@ -1,7 +1,7 @@
-//! TEST ONLY: every constant of this crate that copies one of the original's (an action, unit type, resource
-//! or tech) is checked against the enum it copies by name. A constant written from
+//! TEST ONLY: every constant of this crate that copies one of the original's (an action, resource or tech)
+//! is checked against the enum it copies by name. A constant written from
 //! memory was wrong once (the heal goal's kind 13 for 15; the goal kinds are an enum now): this test reads every `const` of `src/*.rs`, maps its
-//! name to the header's (`ACTION_GET_NEXT_MOVE_WAYPOINT` -> `kActionGetNextMoveWaypoint`; the exceptions below),
+//! name to the header's (`ACTION_GET_NEXT_MOVE_WAYPOINT` -> `kActionGetNextMoveWaypoint`),
 //! evaluates both sides and fails on a value that differs or a name the headers do not define.
 
 #[cfg(test)]
@@ -10,22 +10,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     /// the Rust prefixes of copied constants and the headers' (longest first)
-    const PREFIXES: &[(&str, &str)] = &[
-        ("EE_UNIT_TYPE_", "kUnitType"),
-        ("EE_ACTION_", "kAction"),
-        ("EE_TECH_", "kTech"),
-        ("UNIT_TYPE_", "kUnitType"),
-        ("ACTION_", "kAction"),
-    ];
-
-    /// names that do not follow the rule: the Rust name and the header's
-    const RENAMES: &[(&str, &str)] = &[
-        ("UNIT_TYPE_RADIO_MAN", "kUnitTypeInf10RadioMan"),
-        ("UNIT_TYPE_MARKET_CP", "kUnitTypeMarketCP"),
-        ("UNIT_TYPE_CP_ICBM", "kUnitTypeCpICBM"),
-        ("UNIT_TYPE_CP_ICBM", "kUnitTypeCpICBM"),
-        ("UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT", "kUnitTypeBombForSASExplosiveExpert"),
-    ];
+    const PREFIXES: &[(&str, &str)] = &[("EE_ACTION_", "kAction"), ("EE_TECH_", "kTech"), ("ACTION_", "kAction")];
 
     fn camel(rest: &str) -> String {
         rest.split('_')
@@ -40,18 +25,12 @@ mod tests {
     }
 
     fn header_name(name: &str) -> Option<String> {
-        if let Some((_, h)) = RENAMES.iter().find(|(r, _)| *r == name) {
-            return Some((*h).to_string());
-        }
         PREFIXES.iter().find(|(p, _)| name.starts_with(p)).map(|(p, h)| format!("{h}{}", camel(&name[p.len()..])))
     }
 
     /// an integer expression: literals (decimal, hex, `_`), names, `|`, `+`, unary `-`, `<<`, parentheses
     fn eval(expr: &str, names: &dyn Fn(&str) -> Option<i64>) -> Option<i64> {
         let e = expr.trim();
-        if e.starts_with("ee_data::known::") {
-            return names(e);
-        }
         let e = e.trim_end_matches(['L', 'u', 'U']);
         if e.starts_with('(') && e.ends_with(')') {
             // only when the outer parentheses match each other
@@ -165,10 +144,7 @@ mod tests {
             return Vec::new();
         }
         let Some(exprs) = defs.get(name) else { return Vec::new() };
-        exprs
-            .iter()
-            .filter_map(|e| eval(e, &|n| known_row(n).or_else(|| header_value(defs, n, depth + 1).first().copied())))
-            .collect()
+        exprs.iter().filter_map(|e| eval(e, &|n| header_value(defs, n, depth + 1).first().copied())).collect()
     }
 
     /// every `const NAME: T = expr;` of this crate's sources: (file, name, the Rust expression)
@@ -233,21 +209,18 @@ mod tests {
             }
             return header_value(defs, name, 0).first().copied();
         }
-        eval(expr, &known_row)
-    }
-
-    /// `ee_data::known::unit::NAME`, also with a cast: the row's number
-    fn known_row(expr: &str) -> Option<i64> {
-        ee_data::known::number_of_path(expr.split(" as ").next()?)
+        eval(expr, &|_| None)
     }
 
     #[test]
     fn copied_constants_equal_the_headers() {
         let defs = header_definitions();
         assert!(defs.contains_key("kGoalHealUnit") && defs.contains_key("kActionIdle"), "headers not read");
-        let mut checked = 0;
+        // No copy is left (the unit types are `known::unit`): what the walk finds shows that it still reads the sources.
+        let constants = rust_constants();
+        assert!(constants.len() > 100, "only {} constants read", constants.len());
         let mut errors = Vec::new();
-        for (file, name, expr) in rust_constants() {
+        for (file, name, expr) in constants {
             let Some(cpp) = header_name(&name) else { continue };
             let Some(rust) = rust_value(&defs, &cpp, &expr) else {
                 errors.push(format!("{file}: {name} = {expr}: not an integer expression"));
@@ -259,10 +232,8 @@ mod tests {
             } else if !values.contains(&rust) {
                 errors.push(format!("{file}: {name} = {rust}, but {cpp} = {values:?}"));
             }
-            checked += 1;
         }
         assert!(errors.is_empty(), "{} constants differ from the headers:\n{}", errors.len(), errors.join("\n"));
-        assert!(checked > 100, "only {checked} constants checked");
     }
 
     #[test]

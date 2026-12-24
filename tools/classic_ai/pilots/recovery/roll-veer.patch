@@ -1,0 +1,43 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -410,6 +410,16 @@
+     return false
+ end
+
++-- A raid may have started walking before a Priest Tower was seen.
++local function conversion_cover(x, y)
++    for _, m in ipairs(ai.memory{buildings = true, near = {x, y, M.TOWER_AVOID}}) do
++        if m.type == "b_priest_tower" then
++            local c = ai.class(m.type)
++            if c and near(x, y, m.x, m.y, (c.range or 0) // 100 + 1) then return m end
++        end
++    end
++end
++
+ -- the candidates a group would fight now: records with kind and priority, nearest first
+ local function candidates(g, cx, cy, radius)
+     local r = radius
+@@ -969,6 +979,23 @@
+             return
+         end
+     end
++    if full_post and g.task == "raid" and not g.sea and home_x >= 0 and g.x >= 0
++        and near(cx, cy, g.x, g.y, M.LEASH_SCAN) then
++        local tower = conversion_cover(g.x, g.y)
++        if tower then
++            local x, y = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
++            if not x or conversion_cover(x, y) then
++                x, y, g.task = home_x, home_y, "retreat"
++            end
++            print(string.format("classic_lua temple.veer id=%d tower=%d at=%d,%d from=%d,%d to=%d,%d task=%s",
++                g.id, tower.id, cx, cy, g.x, g.y, x, y, g.task))
++            g.x, g.y = x, y
++            g.way_t, g.aims = 0, {}
++            set_state(g, "moving")
++            move(g, cx, cy, x, y, true)
++            return
++        end
++    end
+     local radius = g.task == "defend" and 6 or M.ENGAGE
+     -- At its exact post a guard uses one search for both circles.
+     -- Include the whole assigned area even when it exceeds six tiles.

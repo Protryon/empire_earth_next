@@ -1,5 +1,7 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::game_ids::TerrainType;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -88,7 +90,6 @@ pub(super) fn production_entry(technology: TechnologyId, flag: i64) -> EeUnitsPr
 pub enum ClassField {
     Inactive,
     UnitType,
-    UnsignedType,
     Category,
     Circles,
     UnloadsAnywhere,
@@ -118,8 +119,7 @@ impl ClassField {
     fn get(self, cls: &crate::world::UnitClass) -> i64 {
         match self {
             Self::Inactive => i64::from(cls.fields.is_inactive),
-            Self::UnitType => i64::from(cls.fields.unit_type as i32),
-            Self::UnsignedType => i64::from(cls.fields.unit_type),
+            Self::UnitType => cls.fields.unit_type.raw().into(),
             Self::Category => cls.fields.category as i64,
             Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
             Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
@@ -462,6 +462,11 @@ pub enum FloatField {
     ConversionResistance,
 }
 
+/// The type in the answer of [`ClassField::UnitType`]; a unit without a class answers 0.
+pub(super) fn unit_type_in(answer: i64) -> Option<crate::ids::ClassId> {
+    crate::ids::ClassId::from_record(i32::try_from(answer).ok()?)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct AffectingGraphic(pub i64);
 
@@ -591,7 +596,8 @@ impl Query {
                 let ty = units
                     .get_by_handle(handle)
                     .and_then(|u| world.class(u.unit.unit_class?))
-                    .map_or(0, |c| c.fields.unit_type);
+                    .map(|c| c.fields.unit_type)
+                    .unwrap_or_default();
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, set, ty));
             }
             Self::NumPlayers => {
@@ -915,7 +921,7 @@ pub enum Field {
     GarrisonPopulation(i32),
     WaterState(i32),
     Disabled(bool),
-    DisabledReason(u32),
+    DisabledReason(Option<crate::ids::CalamityId>),
     CamouflageTimer(u32),
     U32C(u32),
     Growth(f32),
@@ -1796,7 +1802,9 @@ mod recording {
                     Field::GarrisonPopulation(x) => (Trace::SetGarrisonPopulation, 0, i64::from(x), 0),
                     Field::WaterState(x) => (Trace::SetWaterState, 0, i64::from(x), 0),
                     Field::Disabled(x) => (Trace::SetDisabled, 0, i64::from(x), 0),
-                    Field::DisabledReason(x) => (Trace::SetDisabledReason, 0, i64::from(x), 0),
+                    Field::DisabledReason(x) => {
+                        (Trace::SetDisabledReason, 0, i64::from(crate::ids::CalamityId::to_record(x)), 0)
+                    }
                     Field::CamouflageTimer(x) => (Trace::SetCamouflageTimer, 0, i64::from(x), 0),
                     Field::U32C(x) => (Trace::SetU32C, 0, i64::from(x), 0),
                     Field::Growth(x) => (Trace::SetGrowth, 0, i64::from(x.to_bits()), 0),
@@ -2034,7 +2042,7 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = u32::MAX;
+        class.fields.unit_type = ClassId::new(u16::MAX);
         class.fields.weight = -7;
         let handle = world.unit_classes_mut().insert(id, class);
         assert_eq!(Query::LookupClass(2).get(&world, None::<UnitHandle>) as u64, handle.raw_u64());
@@ -2045,8 +2053,7 @@ mod tests {
         unit.unit.unit_class = Some(id);
         let (_, source) = world.units_mut().insert(unit, true);
         assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, source), -7);
-        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), -1);
-        assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), i64::from(u32::MAX));
+        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), 0xffff);
     }
 
     #[test]
@@ -2113,14 +2120,14 @@ mod tests {
         let mut world = World::new();
         let mut linked = Box::new(Unit::new(true));
         linked.complex.is_disabled = true;
-        linked.complex.disabled_reason = 0x1c;
+        linked.complex.disabled_reason = Some(known::calamity::LOGIC_BOMB);
         let (id, _) = world.units_mut().insert(linked, true);
         let mut record = Box::new(Unit::new(false));
         record.unit.complex_unit = Some(id);
         let (_, unit) = world.units_mut().insert(record, false);
         assert_eq!(Query::ComplexDisabled.get(&world, unit), 1);
         assert_eq!(Query::ComplexProtected.get(&world, unit), 1);
-        world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
+        world.units_mut().get_mut(id).unwrap().complex.disabled_reason = None;
         assert_eq!(Query::ComplexProtected.get(&world, unit), 0);
     }
 

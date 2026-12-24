@@ -4,17 +4,10 @@
 use super::rec::MapSource;
 use crate::ids::{MapHandle, UnitClassHandle, UnitHandle};
 use crate::World;
+use ee_data::known;
 
 /// Unit types with special terrain rules.
 mod k {
-    pub const T_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-    pub const T_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
-    pub const T_AIRPORT_RUNWAY: u64 = ee_data::known::unit::B_AIRPORT_RUNWAY as u64;
-    pub const T_CAMERA_OBJECT: u64 = ee_data::known::unit::X_CAMERA_OBJECT as u64;
-    pub const T_VOLCANO: u64 = ee_data::known::unit::VOLCANO as u64;
-    pub const T_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
-    pub const T_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
-    pub const T_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
     /// `kBuildingZOffset`, the turret's and the station's heights (0x4cc9fc, 0x4cca00)
     pub const BUILDING_Z_OFFSET: f32 = 0.01;
     pub const WALL_HEIGHT: f32 = 0.7;
@@ -41,10 +34,10 @@ pub fn level_ground(
     let Some(class) = world.unit_classes().by_handle(cls) else { return };
     let c = &class.fields;
     let land = super::cls_dispatch::is_land_building(c.category);
-    let unit_type = u64::from(c.unit_type);
+    let unit_type = c.unit_type;
     let size = c.tile_size as u64;
     let (xe, ye) = (x0.wrapping_add(size), y0.wrapping_add(size));
-    if matches!(unit_type, T_GRANARY | T_GRANARY_IMPROVED) {
+    if matches!(unit_type, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED) {
         let terrain = &world.map_by_handle(mesh).expect("level terrain").terrain;
         let mut sum = 0.0f32;
         let mut count = 0u32;
@@ -55,7 +48,7 @@ pub fn level_ground(
             }
         }
         *z = sum / count as f32 + BUILDING_Z_OFFSET;
-    } else if land && c.tile_size > 1 && !matches!(unit_type, T_FARM | T_VOLCANO) {
+    } else if land && c.tile_size > 1 && !matches!(unit_type, known::unit::B_FARM | known::unit::VOLCANO) {
         let terrain = &mut world.map_by_handle_mut(mesh).expect("level terrain").terrain;
         let mut minimum = f32::MAX;
         for x in x0..=xe {
@@ -90,12 +83,15 @@ pub fn level_ground(
         }
         *z = BUILDING_Z_OFFSET + minimum;
         world.shared.camera.set_following(false);
-    } else if land && c.tile_size == 1 && !matches!(unit_type, T_FARM | T_VOLCANO | T_CAMERA_OBJECT) {
+    } else if land
+        && c.tile_size == 1
+        && !matches!(unit_type, known::unit::B_FARM | known::unit::VOLCANO | known::unit::X_CAMERA_OBJECT)
+    {
         *z = world.map_by_handle(mesh).expect("level terrain").terrain.z(x0 as u32, y0 as u32);
     }
-    if unit_type == T_SPACE_TURRET {
+    if unit_type == known::unit::B_SPACE_TURRET {
         *z += WALL_HEIGHT;
-    } else if unit_type == T_ORBITAL_SPACE_STATION {
+    } else if unit_type == known::unit::W_ORBITAL_SPACE_STATION {
         *z += TOWER_HEIGHT;
     }
 }
@@ -239,7 +235,7 @@ pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: Op
     });
     // The dispatch class controls spacing. The airport's class controls levelling.
     let size = world.unit_classes().by_handle(cls).map_or(0, |c| i64::from(c.fields.tile_size));
-    let runway = world.unit_classes().handle_at(T_AIRPORT_RUNWAY as usize);
+    let runway = world.unit_classes().get(known::unit::B_AIRPORT_RUNWAY).map(crate::world::UnitClass::as_handle);
     level_runway(world, origin, footprint, heading);
     let step = match heading {
         0 => [0, size],

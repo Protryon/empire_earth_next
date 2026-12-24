@@ -40,7 +40,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
         object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
         complex: StoredComplex::Itself,
         goal_kind: None,
-        unit_type: Some(0x10),
+        unit_type: Some(ClassId::new(0x10)),
         category: Some(EEUnitCategory::kUnitCategoryAirplane),
         ..Default::default()
     }
@@ -344,7 +344,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let cid = ClassId::new(1);
     let mut cls = UnitClass::new();
     cls.fields.category = EEUnitCategory::kUnitCategoryHelicopter;
-    cls.fields.unit_type = 0x2e6; // crusader
+    cls.fields.unit_type = ClassId::new(0x2e6); // crusader
     cls.fields.domains = Domains::AIR | Domains::LAND;
     cls.fields.is_land_building_class = true;
     cls.fields.family = FamilyId::new(11);
@@ -402,7 +402,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     );
     assert_eq!(
         (r1.category, r1.unit_type, r1.family, r1.cloak_radius),
-        (Some(EEUnitCategory::kUnitCategoryHelicopter), Some(0x2e6), FamilyId::new(11), 4)
+        (Some(EEUnitCategory::kUnitCategoryHelicopter), Some(ClassId::new(0x2e6)), FamilyId::new(11), 4)
     );
     assert_eq!(r1.location, [3.25f32.to_bits(), (-1.5f32).to_bits(), 0.75f32.to_bits()]);
     assert_eq!(player_of_in(&w, p2_handle).unwrap().id, 2);

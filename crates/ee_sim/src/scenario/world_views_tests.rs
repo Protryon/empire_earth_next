@@ -112,7 +112,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(u.hit_points, 90);
     assert_eq!(u.tile, Some((1, 1)));
     assert_eq!((u.player, u.player_index), (1, 1));
-    assert_eq!((u.unit_type, u.category), (0x2e7, Some(EEUnitCategory::kUnitCategoryLandCitizen)));
+    assert_eq!((u.unit_type, u.category), (ClassId::new(0x2e7), Some(EEUnitCategory::kUnitCategoryLandCitizen)));
     assert_eq!(u.command, crate::unit_ids::EEUnitActionID::kActionIdle);
     assert!(u.wall && u.has_goal);
     assert_eq!(u.id, SOLDIER as u32);
@@ -122,7 +122,7 @@ fn a_unit_s_values_by_id() {
     let tree = effect_target(&f, f.tree_addr);
     assert_eq!(tree.container, Some(0));
     assert!(!tree.complex());
-    assert_eq!((tree.unit_type, tree.hit_points), (0, 40));
+    assert_eq!((tree.unit_type, tree.hit_points), (ClassId::new(0), 40));
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(first.next, Some(soldier));
         assert_eq!(first.complex, None);
         let second = crate::scenario::event::EventUnit::read(w, soldier);
-        assert_eq!(second.view.unit_type, 0x2e7);
+        assert_eq!(second.view.unit_type, ClassId::new(0x2e7));
         assert_eq!(second.complex, Some(soldier));
     });
     let w = WorldView::fixture(&f.world);
@@ -317,14 +317,15 @@ fn the_events_rounds_and_host_reads_from_the_views() {
                     records
                         .retained_unit(id)
                         .and_then(|unit| unit.class_in(records.world))
-                        .map_or(0, |class| class.unit_type())
+                        .map(|class| class.unit_type())
+                        .unwrap_or_default()
                 },
                 sim_world,
             )
         })
     };
-    assert_eq!(class(u32::MAX), 0);
-    assert_eq!(class(SOLDIER as u32 + 128), 0);
+    assert_eq!(class(u32::MAX), ClassId::new(0));
+    assert_eq!(class(SOLDIER as u32 + 128), ClassId::new(0));
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),
@@ -376,7 +377,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     });
     assert_eq!(read_world(|world| line_of_sight(world, None::<crate::ids::UnitHandle>)), 0.0);
     assert_eq!(read_world(|world| unit_tile(world, soldier)), Some((1, 1)));
-    assert_eq!(class(SOLDIER as u32), 0x2e7);
+    assert_eq!(class(SOLDIER as u32), ClassId::new(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
         assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));

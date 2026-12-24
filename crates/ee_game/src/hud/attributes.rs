@@ -8,8 +8,10 @@
 
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
+use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// `GetAttributeText`: the base and the bonus shown as "base+bonus", each rounded half up (`(long)(x + 0.5f)`, the
@@ -40,7 +42,7 @@ pub fn armor_attribute(stat: f32, class_base: i32, stats_class_base: i32) -> (f3
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensHudUnit {
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     /// Hit points: the class's, the unit's, the stats' maximum, the stats' class's.
     pub class_hit_points: i32,
     pub hit_points: i32,
@@ -115,11 +117,11 @@ pub struct EeScreensHudIcons {
 
 // The unit categories and types the box tests (`ee/EEUnitClassIDs.h`).
 /// The flaming archers and the royal cuirassier (their power on the fourth bar).
-const FLAMING_TYPES: [u32; 4] = [
-    ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as u32,
-    ee_data::known::unit::ARCH05_COMPOSITE_BOW_FLAMING as u32,
-    ee_data::known::unit::ARCH06_LONG_BOW_FLAMING as u32,
-    ee_data::known::unit::CAV07_ROYAL_CUIRASSIER_SWORD as u32,
+const FLAMING_TYPES: [ClassId; 4] = [
+    known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING,
+    known::unit::ARCH05_COMPOSITE_BOW_FLAMING,
+    known::unit::ARCH06_LONG_BOW_FLAMING,
+    known::unit::CAV07_ROYAL_CUIRASSIER_SWORD,
 ];
 
 fn group(start: i32, entries: &[(u32, bool, u32, EEImprovementKind)], armor: bool) -> EeScreensHudIcons {
@@ -420,9 +422,9 @@ mod tests {
             EeScreensHudUnit { complex: true, stats_power: 50, power: 20, two_bars: true, ..Default::default() };
         let power = |bar| Some(ComplexBar::Power(bar));
         assert_eq!(fill_bars(&unit).complex, power(BoxBar::Middle));
-        unit.unit_type = 0x2d9;
+        unit.unit_type = ClassId::new(0x2d9);
         assert_eq!(fill_bars(&unit).complex, power(BoxBar::Fourth));
-        unit.unit_type = 1;
+        unit.unit_type = ClassId::new(1);
         unit.class_garrison = 5;
         assert_eq!(fill_bars(&unit).complex, power(BoxBar::Middle), "Fill asks for a friendly owner");
         assert_eq!(refresh(&unit).complex, power(BoxBar::Third), "Refresh does not");

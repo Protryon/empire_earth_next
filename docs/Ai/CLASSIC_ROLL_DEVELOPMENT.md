@@ -3205,6 +3205,7 @@ make_arm loneaid roll-loneaid
 make_arm outaid roll-loneaid roll-outaid
 make_arm postcare roll-withdrawtime roll-postcare
 make_arm postgoal roll-postgoal
+make_arm brace roll-postgoal roll-brace
 make_arm oneguard roll-oneguard
 make_arm standpay roll-oneguard roll-standpay
 make_arm drypay roll-oneguard roll-drypay
@@ -3226,7 +3227,16 @@ make_arm trail roll-draft roll-map
 make_arm homemap roll-draft roll-homescan roll-map
 make_arm minister turnwatch vigilwatch convertnear roll-vestry
 make_arm chantry turnwatch vigilwatch vigil convertnear
+make_arm shrine turnwatch vigilwatch convertnear roll-vestry roll-receive roll-shrine
+make_arm ward turnwatch vigilwatch convertnear roll-vestry roll-ward
+make_arm veer turnwatch vigilwatch convertnear roll-vestry roll-ward roll-veer
+make_arm rideby turnwatch vigilwatch convertnear roll-vestry roll-ward roll-veer roll-rideby
+make_arm spire turnwatch vigilwatch convertnear roll-vestry roll-ward roll-veer roll-rideby roll-spire roll-spirepost
 ```
+
+Use `brace` for the [engaged guard comparison](CLASSIC_GUARD_DECISIONS.md#keeping-a-fighting-guard-at-home).
+Run `shrine` in the receiving seat for the
+[Priest Tower comparison](CLASSIC_TEMPLE_DEFENSE.md#priest-towers-on-the-way-into-town).
 
 The [first replacement results](CLASSIC_PRESSURE_PILOTS.md) include the
 paired clocks, costs and short term changes. `copper_frontier.py` checks

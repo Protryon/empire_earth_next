@@ -7,7 +7,7 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -23,12 +23,6 @@ pub(super) use marker::MarkerOrder;
 pub use marker::{CommandMarker, GroupMarker, MarkerPlacement};
 
 // ---- the original's constants (checked against the headers by header_consts.rs)
-const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-#[cfg(test)]
-const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
-#[cfg(test)]
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
 const FULL_SLOT_SIZE: f32 = 1.0;
@@ -62,7 +56,7 @@ pub struct EeUnitsAgUnit {
     pub detached: u8,
     // the class's
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub set_roles: Option<Roles>,
     pub ai_kind: AiKind,
     pub family: FamilyId,
@@ -97,7 +91,7 @@ impl EeUnitsAgUnit {
 
 impl EeUnitsAgUnit {
     fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
+        role.is_of(self.set_roles, self.unit_type, Some(self.category))
     }
     fn flies(&self) -> bool {
         self.has_role(Role::Airplane)
@@ -591,7 +585,7 @@ fn attacker(s: &EeUnitsAgUnit) -> bool {
 }
 
 fn mobile(s: &EeUnitsAgUnit) -> bool {
-    s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == UNIT_TYPE_AIRPORT)
+    s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == known::unit::B_AIRPORT)
 }
 
 pub enum Departure {
@@ -650,7 +644,7 @@ impl FilterWalk {
                         if s.hit_points <= 0 {
                             Some(Departure::Remove)
                         } else {
-                            let attacks = s.unit_type == UNIT_TYPE_AIRPORT
+                            let attacks = s.unit_type == known::unit::B_AIRPORT
                                 || s.carrier()
                                 || s.has_role(Role::StoresMissiles)
                                 || r.can_attack_class(unit, t.class_obj);
@@ -1196,7 +1190,7 @@ impl Orders {
                 }
                 GroupTask::Explore if held => MemberOrder::HeldGoal { behind: false },
                 GroupTask::Explore => MemberOrder::Explore {
-                    airport: (s.unit_type == UNIT_TYPE_AIRPORT).then_some(s.tile_or_far()),
+                    airport: (s.unit_type == known::unit::B_AIRPORT).then_some(s.tile_or_far()),
                     takeoff: s.flies() && s.landed(),
                 },
                 GroupTask::Patrol => {
@@ -1453,7 +1447,7 @@ impl AttackPlan {
         queued: bool,
     ) -> Self {
         let (unit, s) = member;
-        if s.unit_type == UNIT_TYPE_AIRPORT {
+        if s.unit_type == known::unit::B_AIRPORT {
             Self::Airport
         } else if s.flies() && s.container.is_some() {
             Self::Held
@@ -1797,13 +1791,13 @@ fn give_slot_goals<H: AgHost + ?Sized>(
                 h.set_goal(u, QueueEntry { goal: Some(goal), index: 1 }, sim_world);
                 h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
-        } else if s.unit_type == UNIT_TYPE_AIRPORT {
+        } else if s.unit_type == known::unit::B_AIRPORT {
             h.squadron(u, Some(goal), false, queued, sim_world);
             if !queued {
                 h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
             replaced.push(u);
-        } else if s.unit_type == UNIT_TYPE_NAVY_YARD {
+        } else if s.unit_type == known::unit::B_NAVY_YARD {
             if queued {
                 if s.goal_state.is_some() {
                     h.queue_goal(u, QueueEntry { goal: Some(goal), index: 0 }, sim_world);

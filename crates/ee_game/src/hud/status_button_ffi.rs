@@ -73,7 +73,7 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn node_makes_unit(&mut self, world: &World) -> bool {
         self.node(world).is_some_and(|node| uit_direct::sbt_node_makes_unit(node, world))
     }
-    fn node_contains(&mut self, unit_type: i64, world: &World) -> bool {
+    fn node_contains(&mut self, unit_type: ClassId, world: &World) -> bool {
         self.node(world).is_some_and(|node| game::sbt_node_contains(node, unit_type, world))
     }
     fn node_name_id(&mut self, world: &World) -> i32 {
@@ -114,8 +114,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn has_unit(&mut self, index: u32, world: &World) -> bool {
         views::group_unit_type(index, world).is_some()
     }
-    fn unit_type(&mut self, index: u32, world: &World) -> i64 {
-        views::group_unit_type(index, world).unwrap_or(0)
+    fn unit_type(&mut self, index: u32, world: &World) -> ClassId {
+        views::group_unit_type(index, world).unwrap_or_default()
     }
     fn held_power(&mut self, index: u32, world: &World) -> i64 {
         self.power(index, world)
@@ -132,7 +132,7 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn conversion_cost(&mut self, index: u32, world: &World) -> i32 {
         Ffi.sbt_unit(index, world).map_or(0, |unit| Ffi.sbt_conversion_cost(unit, world) as i32)
     }
-    fn in_fanatic_set(&mut self, unit_type: i64, world: &World) -> bool {
+    fn in_fanatic_set(&mut self, unit_type: ClassId, world: &World) -> bool {
         Ffi.sbt_in_fanatic_set(self.call, unit_type, world)
     }
     fn find_transport(&mut self, world: &mut World) -> bool {
@@ -141,7 +141,7 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn transport_category(&mut self, world: &World) -> EEUnitCategory {
         Ffi.sbt_first_category(self.call, world)
     }
-    fn transport_type(&mut self, world: &World) -> i64 {
+    fn transport_type(&mut self, world: &World) -> ClassId {
         Ffi.sbt_first_type(self.call, world)
     }
 

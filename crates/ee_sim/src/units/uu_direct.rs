@@ -5,7 +5,7 @@
 #![allow(clippy::missing_panics_doc)]
 #![cfg_attr(test, allow(unused_variables, unused_mut, unreachable_code))]
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_tiles::Tile;
 use crate::world::game_hooks::GameWorld;
 
@@ -141,13 +141,13 @@ impl super::world::SiteRecords for super::uu_cases::View<'_> {
             units
         })
     }
-    fn blocking_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle> {
+    fn blocking_units(&mut self, player: Option<PlayerHandle>, unit_type: ClassId, x: i32, y: i32) -> Vec<UnitHandle> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
             ffi::standing_units(self, (player, tile), (unit_type, 2), false, self.0).finish(self.0).1
         })
     }
-    fn movable_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle> {
+    fn movable_units(&mut self, player: Option<PlayerHandle>, unit_type: ClassId, x: i32, y: i32) -> Vec<UnitHandle> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
             ffi::standing_units(self, (player, tile), (unit_type, 1), false, self.0).finish(self.0).1
@@ -157,7 +157,7 @@ impl super::world::SiteRecords for super::uu_cases::View<'_> {
         &mut self,
         unit: UnitHandle,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         sim_world: &crate::World,
     ) -> i32 {
         game!(ffi::tile_unit_standing_in(self, (Some(unit), player), unit_type, sim_world))
@@ -177,7 +177,7 @@ pub(crate) fn pick_adjacent(
 /// `EEGetPlayerUnitsOfType` (into an empty list).
 pub fn player_units_of_type(
     owner: &dyn GameWorld,
-    unit_type: i32,
+    unit_type: ClassId,
     index: i32,
     sim_world: &crate::World,
 ) -> Vec<UnitHandle> {

@@ -49,7 +49,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use ee_sim::ids::{GoalId, UnitHandle};
+use ee_sim::ids::{ClassId, GoalId, UnitHandle};
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -69,9 +69,6 @@ const EE_FIXTURE_TYPES: [u64; 6] = [0x51, 0x57, 0x57, 0x73, 0x9f, 0x4d];
 /// dbbuttons.csv row 18 "patrol" (EEUIFMGStatusButton::Command 0x12), row 6 "attack_ground"
 const EE_FIXTURE_BUTTON_PATROL: i64 = 18;
 const EE_FIXTURE_BUTTON_ATTACK_GROUND: i64 = 6;
-const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
-const EE_FIXTURE_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
-const EE_FIXTURE_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 
 /// A unit's state before the message, as the rule reads it.
 #[derive(Clone, Debug, Default)]
@@ -170,8 +167,8 @@ fn category(u: &UnitView) -> Option<EEUnitCategory> {
     u.class().map(|c| c.category())
 }
 
-fn unit_type(u: &UnitView) -> u64 {
-    u.class().map_or(u64::MAX, |c| c.unit_type())
+fn unit_type(u: &UnitView) -> Option<ClassId> {
+    u.class().map(|c| c.unit_type())
 }
 
 fn is_citizen(u: &UnitView) -> bool {
@@ -189,7 +186,7 @@ fn is_transport_in_container(u: &UnitView) -> bool {
 
 fn is_mobile(u: &UnitView) -> bool {
     let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.max_velocity);
-    velocity != 0.0 || unit_type(u) == EE_FIXTURE_TYPE_AIRPORT
+    velocity != 0.0 || unit_type(u) == Some(known::unit::B_AIRPORT)
 }
 
 fn can_attack_ground(u: &UnitView) -> bool {
@@ -389,7 +386,7 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
                 (
                     u.key(),
                     u.goal_id(),
-                    unit_type(&u) == boxsel::EE_FIXTURE_TYPE_PATH_POINT,
+                    unit_type(&u) == Some(known::unit::PATHPOINT),
                     is_living(&u) && in_some_slot(&u),
                     u.commandable() && is_mobile(&u),
                     is_transport_in_container(&u),
@@ -747,8 +744,8 @@ fn home_building(player: &PlayerView, plan: &mut OrderPlan, sim_world: &ee_sim::
         }
         let Some(at) = u.tile_xy() else { continue };
         let unit_rank = match unit_type(&u) {
-            EE_FIXTURE_TYPE_TOWN_CENTER => 0,
-            EE_FIXTURE_TYPE_CAPITOL => 1,
+            Some(known::unit::B_TOWN_CENTER) => 0,
+            Some(known::unit::B_CAPITOL) => 1,
             _ => 2,
         };
         if unit_rank >= rank {
@@ -826,7 +823,7 @@ fn choose(
         if !is_living(&u)
             || !u.is_built()
             || !u.commandable()
-            || unit_type(&u) == boxsel::EE_FIXTURE_TYPE_PATH_POINT
+            || unit_type(&u) == Some(known::unit::PATHPOINT)
             || u.tile_xy().is_none()
         {
             continue;
@@ -1486,7 +1483,7 @@ pub fn pick_select(
                             .unit
                             .unit_class
                             .and_then(|id| world.class(id))
-                            .map_or(u64::MAX, |c| c.fields.unit_type as u64);
+                            .map_or(u64::MAX, |c| c.fields.unit_type.raw() as u64);
                         Some(
                             is_own_complex(world, u)
                                 && kind == wanted

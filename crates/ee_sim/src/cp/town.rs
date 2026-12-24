@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use crate::astar::kinds::ContinentCategory;
-use crate::ids::{PlayerHandle, TownHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, TownHandle, UnitHandle};
 use ee_data::known;
 
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
@@ -123,7 +123,7 @@ pub struct EeTownUnit {
     /// the unit's technology is a wonder
     pub wonder: bool,
     pub wall: bool,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     /// `FindAreaTile(true, 1)`
     pub area_x: i32,
     pub area_y: i32,

@@ -12,6 +12,7 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
+use ee_data::known;
 
 use crate::units::msvc_sort;
 use crate::units::player::PlayerMutation;
@@ -23,7 +24,7 @@ use ee_data::unit_roles::{Role, Roles};
 use std::collections::BTreeMap;
 
 use crate::ids::{
-    FormationHandle, GoalId, GroupId, PathRequestId, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle,
+    ClassId, FormationHandle, GoalId, GroupId, PathRequestId, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle,
     UnitHandleKey,
 };
 
@@ -206,7 +207,7 @@ pub struct GroupUnit {
     pub complex: Option<UnitHandle>,
     pub active_group: Option<GroupId>,
     pub class: Option<UnitClassHandle>,
-    pub unit_type: i64,
+    pub unit_type: ClassId,
     pub kind_flags: UnitKinds,
     pub category: Option<EEUnitCategory>,
     pub land_building: bool,
@@ -829,10 +830,6 @@ pub trait GroupHost: super::group_host::GroupWorld {
 
 const KEEP_FORMATION: u32 = 8;
 const OK: i32 = 0;
-/// `kUnitTypeS10NavalMine`, `kUnitTypeAirport`, `kUnitTypeSpaceDock`
-const TYPE_NAVAL_MINE: i64 = ee_data::known::unit::S10_NAVAL_MINE as i64;
-const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
 
@@ -1184,17 +1181,17 @@ pub fn contains(world: &World, g: GroupId, unit: impl UnitHandleKey) -> bool {
 }
 
 /// `HasUnitType(type)`.
-pub fn has_unit_type(world: &World, g: GroupId, unit_type: i64) -> bool {
+pub fn has_unit_type(world: &World, g: GroupId, unit_type: ClassId) -> bool {
     world.groups().get(g).is_some_and(|gr| gr.type_counts.contains_key(&unit_type))
 }
 
 /// `GetUnitTypeCount(type)`: 0 when absent.
-pub fn unit_type_count(world: &World, g: GroupId, unit_type: i64) -> i64 {
+pub fn unit_type_count(world: &World, g: GroupId, unit_type: ClassId) -> i64 {
     world.groups().get(g).and_then(|gr| gr.type_counts.get(&unit_type).copied()).unwrap_or(0)
 }
 
 /// The type counts in their order (the active groups' save, tests).
-pub fn type_counts(world: &World, g: GroupId) -> Vec<(i64, i64)> {
+pub fn type_counts(world: &World, g: GroupId) -> Vec<(ClassId, i64)> {
     world.groups().get(g).map(|gr| gr.type_counts.iter().map(|(&k, &v)| (k, v)).collect()).unwrap_or_default()
 }
 
@@ -1343,7 +1340,7 @@ pub(super) fn clear_saved_button(
 pub struct RemoveMember {
     pub(super) group: GroupId,
     pub(super) unit: UnitHandle,
-    pub(super) slot: Option<(usize, i64)>,
+    pub(super) slot: Option<(usize, ClassId)>,
     pub(super) active: bool,
 }
 
@@ -1931,7 +1928,7 @@ impl PlayerMutation for GroupSetup<'_> {
                 let source = FormationSource::Saved { kind: s.formation_kind as i32, fields: s.formation };
                 formations::replace_group_in(world, group, source);
                 let gr = world.groups_mut().get_mut(group).unwrap();
-                gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
+                gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k, v.into())).collect();
                 gr.kind_flags = s.kind_flags;
                 gr.fields.action = s.action;
                 for &(id, p) in &s.destinations {
@@ -2570,7 +2567,7 @@ fn keep_member(kind: GroupKind, player: Option<PlayerHandle>, u: &GroupUnit) -> 
             u.valid
                 || u.has_tile
                 || (u.category.is_some()
-                    && Role::Airplane.is_of(u.set_roles, u.unit_type as i32, u.category)
+                    && Role::Airplane.is_of(u.set_roles, u.unit_type, u.category)
                     && u.container.is_some())
         }
         GroupKind::Active => u.valid && u.hit_points > 0,
@@ -2846,14 +2843,14 @@ pub fn selection_less(a: &GroupUnit, b: &GroupUnit) -> bool {
         } else if a.scale > b.scale {
             false
         } else {
-            (a.unit_type as u32) < (b.unit_type as u32)
+            (a.unit_type) < (b.unit_type)
         }
     } else if a.attack > b.attack {
         true
     } else if a.attack < b.attack {
         false
     } else {
-        (a.unit_type as u32) < (b.unit_type as u32)
+        (a.unit_type) < (b.unit_type)
     }
 }
 
@@ -2967,7 +2964,10 @@ pub(super) fn selection_outlines(
     let building = world.groups().get(selected).and_then(|group| {
         group.units.iter().find_map(|&unit| {
             let u = records.snapshot(unit);
-            if u.category != Some(EEUnitCategory::kUnitCategoryBuilding) || !u.built || u.unit_type == TYPE_AIRPORT {
+            if u.category != Some(EEUnitCategory::kUnitCategoryBuilding)
+                || !u.built
+                || u.unit_type == known::unit::B_AIRPORT
+            {
                 return None;
             }
             let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
@@ -2994,7 +2994,7 @@ pub(super) fn selection_outlines(
             um_floor(y - radius) as i64,
             um_floor(y + radius) as i64,
         ]);
-        continents.push(if c.unit_type == TYPE_SPACE_DOCK {
+        continents.push(if c.unit_type == known::unit::B_SPACE_DOCK {
             0
         } else {
             records.continent_at(um_floor(x) as i64, um_floor(y) as i64)
@@ -3023,7 +3023,7 @@ pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: GroupI
 // ---- the active group (EEActiveGroup)
 
 fn admissible(unit: &GroupUnit) -> bool {
-    unit.hit_points > 0 && unit.class.is_some() && unit.unit_type != TYPE_NAVAL_MINE
+    unit.hit_points > 0 && unit.class.is_some() && unit.unit_type != known::unit::S10_NAVAL_MINE
 }
 
 /// Admission is checked exactly once. Removing a previous member or
@@ -3656,7 +3656,7 @@ pub struct SavedGroup {
     pub units: Vec<(i32, bool)>,
     pub formation_kind: u32,
     pub formation: FormationState,
-    pub type_counts: Vec<(i32, i32)>,
+    pub type_counts: Vec<(ClassId, i32)>,
     pub kind_flags: UnitKinds,
     pub action: EEUnitActionID,
     pub destinations: Vec<(u32, [f32; 3])>,
@@ -3716,7 +3716,7 @@ struct ActiveSave {
     units: Vec<(i32, bool)>,
     formation_kind: u32,
     formation: Option<FormationState>,
-    counts: Vec<(i64, i64)>,
+    counts: Vec<(ClassId, i64)>,
     kind_flags: UnitKinds,
     fields: EeUnitsActiveGroupFields,
     u48: Vec<[f32; 3]>,
@@ -3782,7 +3782,7 @@ impl ActiveSave {
         let counts = self.counts;
         file.write_ulong(counts.len() as u32);
         for (k, v) in counts {
-            file.write_long(k as i32);
+            file.write_long(k.raw().into());
             file.write_long(v as i32);
         }
         let f = self.fields;
@@ -3868,7 +3868,8 @@ pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedG
         if result == OK {
             result = file.read_long(&mut v);
         }
-        g.type_counts.push((k, v));
+        // a count of a number that names no type counts nothing
+        g.type_counts.extend(ClassId::from_record(k).map(|k| (k, v)));
         i += 1;
     }
     if result == OK {

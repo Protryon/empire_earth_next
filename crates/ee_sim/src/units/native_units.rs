@@ -250,7 +250,7 @@ fn allocate(
     }
     let player = world.player_key(owner);
     let class = world.class(base.class).ok_or("unknown native unit class")?;
-    if class.fields.unit_type as usize != base.class.index()
+    if class.fields.unit_type.index() != base.class.index()
         || !crate::units::player_save::class_fits(Some((class.fields.unit_type, class.fields.is_complex)), base.complex)
     {
         return Err("incompatible native unit class");

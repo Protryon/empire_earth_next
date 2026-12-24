@@ -4,7 +4,7 @@
 //! all three 0 the float form gives 0 and the integer form 0.
 
 use crate::game_ids::TerrainType;
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, TechnologyId};
 use crate::tech::{ftol, um_ceil};
 use crate::tech_tree_ids::EETechEffectKind;
 
@@ -285,7 +285,7 @@ pub fn effect_handler(
 /// What an effect reads of one unit it walks (`EEUnit` and its `EEComplexUnit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechUnitView {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub hit_points: i32,
     /// The complex unit's flight time (0 without one).
     pub flight_time: i32,
@@ -328,7 +328,7 @@ pub struct EeTechUnitStep {
 pub fn unit_step(
     walk: EeTechUnitWalk,
     unit: &EeTechUnitView,
-    class_type: i32,
+    class_type: ClassId,
     old_maximum: u32,
     new_maximum: i32,
 ) -> EeTechUnitStep {
@@ -352,12 +352,12 @@ pub fn unit_step(
 }
 
 /// The line of sight walk (attribute 3): the units of the class's type turn their sight off and on.
-pub fn sight_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
+pub fn sight_applies(unit: &EeTechUnitView, class_type: ClassId) -> bool {
     unit.unit_type == class_type
 }
 
 /// `SetEventAreaEffect`'s walk: the living complex units of the class's type rebuild their area effects.
-pub fn area_effect_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
+pub fn area_effect_applies(unit: &EeTechUnitView, class_type: ClassId) -> bool {
     unit.unit_type == class_type && unit.complex && unit.hit_points > 0
 }
 
@@ -530,24 +530,55 @@ mod tests {
         let complex = EeTechUnitView { complex: true, ..plain };
         let built = EeTechUnitView { built: true, ..complex };
         // a built unit of the class: rescaled 50 of 100 -> 150, written
-        let s = unit_step(EeTechUnitWalk::HitPoints, &unit(7, 50, 0, built), 7, 100, 150);
+        let s = unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, built), ClassId::new(7), 100, 150);
         assert!(s.rescaled && s.applies);
         assert_eq!((s.amount, s.value), (rescale(50, 100, 150), crate::tech::ftol(rescale(50, 100, 150))));
         // another class, a dead unit, an unbuilt complex unit: not visited
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(8, 50, 0, built), 7, 100, 150).rescaled);
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(7, 0, 0, built), 7, 100, 150).rescaled);
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(7, 50, 0, complex), 7, 100, 150).rescaled);
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(8), 50, 0, built), ClassId::new(7), 100, 150)
+                .rescaled
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 0, 0, built), ClassId::new(7), 100, 150)
+                .rescaled
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::HitPoints, &unit(ClassId::new(7), 50, 0, complex), ClassId::new(7), 100, 150)
+                .rescaled
+        );
         // a pending unbuilt unit is rescaled but not written
-        let s = unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, complex), 7, 100, 150);
+        let s = unit_step(
+            EeTechUnitWalk::PendingHitPoints,
+            &unit(ClassId::new(7), 50, 0, complex),
+            ClassId::new(7),
+            100,
+            150,
+        );
         assert!(s.rescaled && !s.applies);
         // a plain (not complex) pending unit is written
-        assert!(unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, plain), 7, 100, 150).applies);
+        assert!(
+            unit_step(
+                EeTechUnitWalk::PendingHitPoints,
+                &unit(ClassId::new(7), 50, 0, plain),
+                ClassId::new(7),
+                100,
+                150
+            )
+            .applies
+        );
         // flight time: complex units only, written while it flies
-        let s = unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, complex), 7, 600, 900);
+        let s =
+            unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, complex), ClassId::new(7), 600, 900);
         assert!(s.rescaled && s.applies);
         assert_eq!(s.value, crate::tech::ftol(rescale(300, 600, 900)));
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 0, complex), 7, 600, 900).applies);
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, plain), 7, 600, 900).rescaled);
+        assert!(
+            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 0, complex), ClassId::new(7), 600, 900)
+                .applies
+        );
+        assert!(
+            !unit_step(EeTechUnitWalk::FlightTime, &unit(ClassId::new(7), 10, 300, plain), ClassId::new(7), 600, 900)
+                .rescaled
+        );
     }
 
     #[test]
@@ -556,11 +587,11 @@ mod tests {
         let plain = EeTechUnitView::default();
         let complex = EeTechUnitView { complex: true, ..plain };
         let on_tile = EeTechUnitView { on_tile: true, ..plain };
-        assert!(sight_applies(&unit(3, 0, plain), 3));
-        assert!(!sight_applies(&unit(4, 10, plain), 3));
-        assert!(area_effect_applies(&unit(3, 1, complex), 3));
-        assert!(!area_effect_applies(&unit(3, 1, plain), 3));
-        assert!(!area_effect_applies(&unit(3, 0, complex), 3));
+        assert!(sight_applies(&unit(ClassId::new(3), 0, plain), ClassId::new(3)));
+        assert!(!sight_applies(&unit(ClassId::new(4), 10, plain), ClassId::new(3)));
+        assert!(area_effect_applies(&unit(ClassId::new(3), 1, complex), ClassId::new(3)));
+        assert!(!area_effect_applies(&unit(ClassId::new(3), 1, plain), ClassId::new(3)));
+        assert!(!area_effect_applies(&unit(ClassId::new(3), 0, complex), ClassId::new(3)));
         let c = conversion(true, true, true, TechnologyId::new(0x413));
         assert_eq!(c, EeTechConversion { single: true, delay_new_class: true, move_queued: false, set_behavior: true });
         let c = conversion(true, false, true, TechnologyId::new(5));
@@ -570,9 +601,9 @@ mod tests {
         );
         assert!(conversion(false, true, true, TechnologyId::new(0x138d)).set_behavior);
         assert!(!conversion(true, true, false, TechnologyId::new(1)).delay_new_class);
-        assert_eq!(conversion_unit(&unit(1, 0, plain)), 0);
-        assert_eq!(conversion_unit(&unit(1, 5, on_tile)), 2);
-        assert_eq!(conversion_unit(&unit(1, 5, EeTechUnitView { carried: true, ..plain })), 2);
-        assert_eq!(conversion_unit(&unit(1, 5, EeTechUnitView { carried: true, ..on_tile })), 1);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 0, plain)), 0);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 5, on_tile)), 2);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 5, EeTechUnitView { carried: true, ..plain })), 2);
+        assert_eq!(conversion_unit(&unit(ClassId::new(1), 5, EeTechUnitView { carried: true, ..on_tile })), 1);
     }
 }

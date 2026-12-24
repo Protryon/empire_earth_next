@@ -5,10 +5,11 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::world::unit::RtsUnitLink;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
+use ee_data::known;
 
 /// The outcome of one candidate, as the capture's trace numbers it (`SearchHost::trace`).
 #[repr(i32)]
@@ -72,7 +73,7 @@ pub struct EeCombatSearchTarget {
     /// its class's `tile_size > 1`
     pub multiple: i32,
     /// its class's `unit_type`
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     /// its stats' attack and maximum velocity
     pub attack: f32,
     pub max_velocity: f32,
@@ -324,12 +325,12 @@ impl Search {
             return host.trace(unit, CandidateOutcome::Rejected, 0, sim_world);
         }
         let row = self.row(i);
-        let preferred = t.unit_type == row[5];
+        let preferred = i32::from(t.unit_type.raw()) == row[5];
         let (threshold, mut score) = (row[9], 0);
         if !preferred {
             let attacks_unit = host.attacks_unit(unit, sim_world);
             // the anti missile battery is always scored as a still target
-            let still = t.max_velocity == 0.0 || t.unit_type == ee_data::known::unit::N14_ANTI_MISSILE_BATTERY;
+            let still = t.max_velocity == 0.0 || t.unit_type == known::unit::N14_ANTI_MISSILE_BATTERY;
             score = self.sum(i, &t, attacks_unit, distance, to_hit, still);
             if score <= self.best_score {
                 return host.trace(unit, CandidateOutcome::NotBetter, score, sim_world);
@@ -554,7 +555,7 @@ impl Search {
             return false;
         }
         let t = host.target(unit, sim_world);
-        if t.unit_type == row[5] {
+        if i32::from(t.unit_type.raw()) == row[5] {
             host.trace(unit, CandidateOutcome::Preferred, 0, sim_world);
             self.best = unit;
             self.done = true;
