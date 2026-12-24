@@ -120,15 +120,7 @@ pub(crate) fn glow_area(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> EeGfxGlo
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = unit_of(ask, world).expect("live unit");
-    EeGfxGlowArea {
-        x,
-        y,
-        width,
-        height,
-        rows: window.rows,
-        tile_x: unit.rts.tile_x as i32,
-        tile_y: unit.rts.tile_y as i32,
-    }
+    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x: unit.rts.tile_x, tile_y: unit.rts.tile_y }
 }
 
 // ---- the effect's unit

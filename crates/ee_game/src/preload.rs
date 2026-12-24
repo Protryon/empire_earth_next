@@ -101,7 +101,7 @@ fn load_game(
     let error = match created {
         Ok(launch) => {
             if matches!(launch.start, crate::gamecpp::state::Start::New) && options.fields.load_type == 3 {
-                owner.command(|sim_world| crate::gamecpp::state::set_default_scenario(sim_world));
+                owner.command(crate::gamecpp::state::set_default_scenario);
             }
             if clear_world {
                 // `gGraphics->PostReleaseScene()`

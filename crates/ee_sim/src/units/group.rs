@@ -12,8 +12,8 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::ids::PlayerHandle;
 use crate::ids::TechnologyId;
+use crate::ids::{PlayerHandle, SavedUnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;
@@ -152,13 +152,13 @@ impl crate::World {
         crate::world::UnitView::from_world_id(self, key)
     }
 
-    pub(super) fn rally_source(&self, id: u32, target: Option<u32>) -> Option<RallySource> {
-        let part = self.unit_record(id).filter(|u| u.owner == id >> 24)?;
+    pub(super) fn rally_source(&self, id: SavedUnitId, target: Option<SavedUnitId>) -> Option<RallySource> {
+        let part = self.unit_record(id.raw()).filter(|u| u.owner == u32::from(id.player_slot()))?;
         let complex =
             self.command_member(part.id).and_then(|u| u.complex_unit_in(self)).map_or(EE_UNIT_ID_NONE, |u| u.id());
         let building = self.unit_record(complex)?;
         let target = match target {
-            Some(id) => Some(self.command_unit(id, building.player).target(id)?),
+            Some(id) => Some(self.command_unit(id.raw(), building.player).target(id.raw())?),
             None => None,
         };
         Some(RallySource { building, target })
@@ -207,9 +207,8 @@ pub fn keeps_ground_attacker(unit: Option<&EeUnitRecord>) -> bool {
 /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))` over the store: `RTSWorld::GetUnit` looks in the list of the
 /// player whose index is the id's top byte (`RTSPlayer::GetUnit`: its buckets), so the unit is found when its record
 /// is in that player's list; then it must be a complex unit.
-pub fn world_complex_unit(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Option<u32> {
-    let unit = host.unit(id, sim_world)?;
-    (unit.owner == id >> 24 && unit.object_kind == EE_OBJECT_COMPLEX_UNIT).then_some(id)
+pub fn world_complex_unit(host: &mut impl Host, id: SavedUnitId, sim_world: &crate::World) -> Option<u32> {
+    world_unit(host, id, sim_world).filter(|unit| unit.object_kind == EE_OBJECT_COMPLEX_UNIT).map(|_| id.raw())
 }
 
 /// A unit's class's type (`mUnitClass->mUnitType`): the store's, else (a selected unit already out of its list)
@@ -273,11 +272,11 @@ pub fn patrol(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    target_id: i32,
+    named: Option<SavedUnitId>,
     sim_world: &mut crate::World,
 ) {
-    let target = world_complex_unit(host, target_id as u32, sim_world);
-    let Some((first, point)) = host.patrol_leader(OrderMember::Slot(selection, 0), target_id == -1, sim_world) else {
+    let target = named.and_then(|id| world_complex_unit(host, id, sim_world));
+    let Some((first, point)) = host.patrol_leader(OrderMember::Slot(selection, 0), named.is_none(), sim_world) else {
         return;
     };
     let Some(target) = (match point {
@@ -314,8 +313,8 @@ pub fn patrol(
 
 /// `gWorld.GetUnit(id)` over the store: the unit when its record is in the list of the player whose index is the
 /// id's top byte (`RTSWorld::GetUnit` -> `RTSPlayer::GetUnit`).
-pub fn world_unit(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Option<EeUnitRecord> {
-    host.unit(id, sim_world).filter(|unit| unit.owner == id >> 24)
+pub fn world_unit(host: &mut impl Host, id: SavedUnitId, sim_world: &crate::World) -> Option<EeUnitRecord> {
+    host.unit(id.raw(), sim_world).filter(|unit| unit.owner == u32::from(id.player_slot()))
 }
 
 /// `EEMGatherResource::Execute`: with a selection and a target that has resources left (`resource_amount > 0`), one
@@ -327,13 +326,14 @@ pub fn gather(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    target_id: u32,
+    target: SavedUnitId,
     queued: bool,
     sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids, sim_world);
-    let Some(target) = world_unit(host, target_id, sim_world) else { return };
+    let target_id = target.raw();
+    let Some(target) = world_unit(host, target, sim_world) else { return };
     if ids.is_empty() || target.resource_amount <= 0 {
         return;
     }
@@ -367,13 +367,14 @@ pub fn repair(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    target_id: u32,
+    target: SavedUnitId,
     queued: bool,
     sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids, sim_world);
-    let Some(target) = world_unit(host, target_id, sim_world) else { return };
+    let target_id = target.raw();
+    let Some(target) = world_unit(host, target, sim_world) else { return };
     if ids.is_empty() {
         return;
     }
@@ -486,7 +487,7 @@ pub fn attack_unit(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    target_id: u32,
+    target: SavedUnitId,
     queued: bool,
     convert: bool,
     sim_world: &mut crate::World,
@@ -496,7 +497,8 @@ pub fn attack_unit(
     if ids.is_empty() {
         return;
     }
-    let Some(target) = world_unit(host, target_id, sim_world) else { return };
+    let target_id = target.raw();
+    let Some(target) = world_unit(host, target, sim_world) else { return };
     if target.hit_points <= 0 {
         return;
     }
@@ -528,13 +530,13 @@ pub fn heal_unit(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    target_id: u32,
+    target: SavedUnitId,
     sim_world: &mut crate::World,
 ) {
-    if world_unit(host, target_id, sim_world).is_none() {
+    if world_unit(host, target, sim_world).is_none() {
         return;
     }
-    let complex = host.unit_complex_id(target_id, sim_world);
+    let complex = host.unit_complex_id(target.raw(), sim_world);
     if complex == EE_UNIT_ID_NONE {
         return;
     }
@@ -620,14 +622,13 @@ pub fn dropoff_resource(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    dropoff_id: u32,
+    dropoff: SavedUnitId,
     sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids, sim_world);
-    let dropoff = host
-        .unit(dropoff_id, sim_world)
-        .filter(|u| u.owner == dropoff_id >> 24 && u.object_kind == EE_OBJECT_COMPLEX_UNIT);
+    let dropoff_id = dropoff.raw();
+    let dropoff = world_unit(host, dropoff, sim_world).filter(|u| u.object_kind == EE_OBJECT_COMPLEX_UNIT);
     let Some(dropoff) = dropoff else { return };
     if ids.is_empty() {
         return;
@@ -805,16 +806,16 @@ mod tests {
         assert_eq!(w.rally_member(7, 0x41), Some(false));
         w.unit_classes_mut().get_mut(cid).unwrap().fields.category = EEUnitCategory::kUnitCategoryLand;
         crate::units::us_fill::insert(&mut w, member, Some((0, None)));
-        assert!(w.rally_source(7, None).is_none());
+        assert!(w.rally_source(SavedUnitId::new(7), None).is_none());
         crate::units::us_fill::insert(&mut w, handle, Some((0, None)));
-        assert_eq!(w.rally_source(7, None).unwrap().building.id, 9);
-        assert!(w.rally_source(7, Some(8)).is_none());
-        assert_eq!(w.rally_source(7, Some(7)).unwrap().target.unwrap().0.id, 7);
+        assert_eq!(w.rally_source(SavedUnitId::new(7), None).unwrap().building.id, 9);
+        assert!(w.rally_source(SavedUnitId::new(7), Some(SavedUnitId::new(8))).is_none());
+        assert_eq!(w.rally_source(SavedUnitId::new(7), Some(SavedUnitId::new(7))).unwrap().target.unwrap().0.id, 7);
         assert_eq!(w.rally_member(7, 0x24), Some(false));
         assert_eq!(w.rally_member(7, 0x41), Some(false));
         assert_eq!(w.rally_member(7, 0x42), None);
         crate::units::us_fill::insert(&mut w, member, Some((2, None)));
-        assert!(w.rally_source(7, None).is_none());
+        assert!(w.rally_source(SavedUnitId::new(7), None).is_none());
     }
 
     #[test]
@@ -1083,7 +1084,7 @@ mod tests {
         host.fills.insert(4, vec![0x0100_0001, 0x0100_0002]);
         host.mobile = vec![0x0100_0001, 0x0100_0002];
         host.draws = vec![1];
-        patrol(&mut host, player, selection, target as i32, sim_world);
+        patrol(&mut host, player, selection, Some(SavedUnitId::new(target)), sim_world);
         let g = |n: usize| r(0x1000 + n);
         let mut expected = vec![Call::Route(target)];
         for slot in 1..6 {
@@ -1136,7 +1137,7 @@ mod tests {
             if let Some(rec) = rec {
                 host.units.insert(id, rec);
             }
-            patrol(&mut host, player, selection, id as i32, sim_world);
+            patrol(&mut host, player, selection, Some(SavedUnitId::new(id)), sim_world);
             assert!(host.calls.is_empty(), "{id:x}");
         }
         // -1: the nearest town's point; a town without a route keeps the target (none); a route without points
@@ -1148,7 +1149,7 @@ mod tests {
         ] {
             let mut host = base();
             host.town_point = point;
-            patrol(&mut host, player, selection, -1, sim_world);
+            patrol(&mut host, player, selection, None, sim_world);
             let head: Vec<_> = host.calls.iter().take(calls.len()).collect();
             assert_eq!(head, calls.iter().collect::<Vec<_>>());
             if point.is_none_or(|p| p == EE_UNIT_ID_NONE) {
@@ -1157,19 +1158,19 @@ mod tests {
         }
         // -1 without a selection: no town asked
         let mut host = MockHost { town_point: Some(0x0100_0005), ..Default::default() };
-        patrol(&mut host, player, selection, -1, sim_world);
+        patrol(&mut host, player, selection, None, sim_world);
         assert!(host.calls.is_empty());
         // a selected path point takes the target's tile; a path point out of the store is read on the object
         let mut host = base();
         host.units.insert(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
         host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
-        patrol(&mut host, player, selection, 0x0100_0002, sim_world);
+        patrol(&mut host, player, selection, Some(SavedUnitId::new(0x0100_0002)), sim_world);
         assert_eq!(host.calls, vec![Call::AddUnitTile(first, 0x0100_0002, player)]);
         let mut host = base();
         host.units.remove(&first);
         host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
         host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
-        patrol(&mut host, player, selection, 0x0100_0002, sim_world);
+        patrol(&mut host, player, selection, Some(SavedUnitId::new(0x0100_0002)), sim_world);
         assert_eq!(host.calls, vec![Call::ObjectType(first), Call::AddUnitTile(first, 0x0100_0002, player)]);
     }
 
@@ -1190,7 +1191,7 @@ mod tests {
             host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002]);
             host.fills.insert(0, vec![0x0100_0001, 0x0100_0002]);
             host.draws = vec![1];
-            gather(&mut host, player, selection, target, queued, sim_world);
+            gather(&mut host, player, selection, SavedUnitId::new(target), queued, sim_world);
             let group = r(0x1001);
             assert_eq!(
                 host.calls,
@@ -1226,7 +1227,7 @@ mod tests {
                 host.groups.insert(0x600, vec![0x0100_0001]);
             }
             host.fills.insert(0, vec![0x0100_0001]);
-            gather(&mut host, player, selection, 0x42, false, sim_world);
+            gather(&mut host, player, selection, SavedUnitId::new(0x42), false, sim_world);
             assert!(host.calls.is_empty(), "{amount} {selected} {owner}");
         }
         // the spread left no unit: pending, no goal
@@ -1234,7 +1235,7 @@ mod tests {
         host.units.insert(0x42, resource(0x42, 5));
         host.groups.insert(0x600, vec![0x0100_0001]);
         host.fills.insert(0, vec![0x0100_0001]);
-        gather(&mut host, player, selection, 0x42, false, sim_world);
+        gather(&mut host, player, selection, SavedUnitId::new(0x42), false, sim_world);
         assert!(matches!(host.calls.last(), Some(Call::SpreadResource(..))));
     }
 
@@ -1251,7 +1252,7 @@ mod tests {
             host.units.insert(target, resource(target, 0));
             host.groups.insert(0x600, units.to_vec());
             host.fills.insert(0, units.to_vec());
-            repair(&mut host, player, selection, target, queued, sim_world);
+            repair(&mut host, player, selection, SavedUnitId::new(target), queued, sim_world);
             let group = r(0x1001);
             let mut expected = vec![
                 Call::NewGroup(player, group),
@@ -1271,11 +1272,11 @@ mod tests {
         // no target, no selection: nothing
         let mut host = MockHost::default();
         host.groups.insert(0x600, units.to_vec());
-        repair(&mut host, player, selection, 0x0100_0099, false, sim_world);
+        repair(&mut host, player, selection, SavedUnitId::new(0x0100_0099), false, sim_world);
         assert!(host.calls.is_empty());
         let mut host = MockHost::default();
         host.units.insert(target, resource(target, 0));
-        repair(&mut host, player, selection, target, false, sim_world);
+        repair(&mut host, player, selection, SavedUnitId::new(target), false, sim_world);
         assert!(host.calls.is_empty());
     }
     /// `EEMAddPatrolPoint::Execute`'s calls: the keeps, the new patrol's point before the clear, the draw last
@@ -1389,7 +1390,7 @@ mod tests {
             host.fills.insert(4, vec![0x0100_0005]);
             host.mobile = vec![0x0100_0001, 0x0100_0003];
             host.draws = vec![1];
-            attack_unit(&mut host, player, selection, target, queued, convert, sim_world);
+            attack_unit(&mut host, player, selection, SavedUnitId::new(target), queued, convert, sim_world);
             let g = |n: usize| r(0x1000 + n);
             let mut expected = Vec::new();
             for slot in 1..6 {
@@ -1432,7 +1433,7 @@ mod tests {
                 host.groups.insert(0x600, vec![0x0100_0001]);
             }
             host.fills.insert(1, vec![0x0100_0001]);
-            attack_unit(&mut host, player, selection, target, false, false, sim_world);
+            attack_unit(&mut host, player, selection, SavedUnitId::new(target), false, false, sim_world);
             assert!(host.calls.is_empty(), "{hit_points} {selected} {owner}");
         }
     }
@@ -1449,7 +1450,7 @@ mod tests {
         host.complex_of.insert(target, 0x0100_0008);
         host.fills.insert(5, vec![0x0100_0001, 0x0100_0002]);
         host.draws = vec![1];
-        heal_unit(&mut host, player, selection, target, sim_world);
+        heal_unit(&mut host, player, selection, SavedUnitId::new(target), sim_world);
         let g = |n: usize| r(0x1000 + n);
         let mut expected = vec![Call::ComplexOf(target)];
         for slot in 1..6 {
@@ -1480,13 +1481,13 @@ mod tests {
             if let Some(owner) = owner {
                 host.units.insert(target, EeUnitRecord { owner, ..complex(target, 5) });
             }
-            heal_unit(&mut host, player, selection, target, sim_world);
+            heal_unit(&mut host, player, selection, SavedUnitId::new(target), sim_world);
             assert!(host.calls.is_empty());
         }
         let mut host = MockHost::default();
         host.units.insert(target, complex(target, 5));
         host.complex_of.insert(target, EE_UNIT_ID_NONE);
-        heal_unit(&mut host, player, selection, target, sim_world);
+        heal_unit(&mut host, player, selection, SavedUnitId::new(target), sim_world);
         assert_eq!(host.calls, vec![Call::ComplexOf(target)]);
     }
     /// `EEMPathTo::Execute`'s calls: the point adjusted once, the goal before the paths' reset and the clear, the
@@ -1553,7 +1554,7 @@ mod tests {
         host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002]);
         host.fills.insert(0, vec![0x0100_0001, 0x0100_0002]);
         host.draws = vec![1];
-        dropoff_resource(&mut host, player, selection, dropoff, sim_world);
+        dropoff_resource(&mut host, player, selection, SavedUnitId::new(dropoff), sim_world);
         let group = r(0x1001);
         assert_eq!(
             host.calls,
@@ -1582,18 +1583,18 @@ mod tests {
             let mut host = MockHost::default();
             host.units.insert(dropoff, record);
             host.groups.insert(0x600, vec![0x0100_0001]);
-            dropoff_resource(&mut host, player, selection, id, sim_world);
+            dropoff_resource(&mut host, player, selection, SavedUnitId::new(id), sim_world);
             assert!(host.calls.is_empty());
         }
         let mut host = MockHost::default();
         host.units.insert(dropoff, complex(dropoff, 0x50));
-        dropoff_resource(&mut host, player, selection, dropoff, sim_world);
+        dropoff_resource(&mut host, player, selection, SavedUnitId::new(dropoff), sim_world);
         assert!(host.calls.is_empty());
         // the group is empty after the spread (here: Fill took nobody): pending, no goal, no draw
         let mut host = MockHost::default();
         host.units.insert(dropoff, complex(dropoff, 0x50));
         host.groups.insert(0x600, vec![0x0100_0001]);
-        dropoff_resource(&mut host, player, selection, dropoff, sim_world);
+        dropoff_resource(&mut host, player, selection, SavedUnitId::new(dropoff), sim_world);
         let group = r(0x1001);
         assert_eq!(
             host.calls,

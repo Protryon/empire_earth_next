@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::VecDeque;
@@ -251,7 +251,7 @@ fn a_gate_is_built_from_the_five_walls() {
     h.sides[2] = Some(handles(&[10, 11, 12, 13, 14]));
     let completion = build_gate(
         &mut h,
-        GateOrder { tile: [7, 8], player: 1, technology: TechnologyId::new(99), direction: 3 },
+        GateOrder { tile: [7, 8], player: PlayerId::new(1), technology: TechnologyId::new(99), direction: 3 },
         replace,
         sim_world,
     );
@@ -281,7 +281,7 @@ fn no_wall_no_gate() {
     let mut h = Mock::default();
     let completion = build_gate(
         &mut h,
-        GateOrder { tile: [7, 8], player: 1, technology: TechnologyId::new(99), direction: 3 },
+        GateOrder { tile: [7, 8], player: PlayerId::new(1), technology: TechnologyId::new(99), direction: 3 },
         replace,
         sim_world,
     );

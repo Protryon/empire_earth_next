@@ -13,6 +13,7 @@ pub mod camera;
 /// The C library's number parsing and formatting, as the environment switches and the editor's texts use them.
 pub mod cformat;
 /// The Graphics Engine's named render-state, pixel-format and surface constants.
+pub mod frame;
 pub mod gestate;
 /// The graphics thread: the scene's draw lists, effects, picking.
 pub mod gfx;
@@ -28,4 +29,5 @@ pub mod openformats;
 /// The new renderer (docs/progress/renderer-simplification-plan.md R2): the frame description, the passes on wgpu.
 pub mod renderer;
 /// The game window and its size.
+pub mod view;
 pub mod window;

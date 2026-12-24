@@ -4,8 +4,8 @@
 
 use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
-use crate::ids::PlayerHandle;
 use crate::ids::TechnologyId;
+use crate::ids::{PlayerHandle, SavedUnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::group::{unit_type, world_complex_unit, world_unit};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
@@ -336,13 +336,13 @@ pub fn smart_farmers(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    target_id: u32,
+    target: SavedUnitId,
     sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids, sim_world);
     let first = ids.first().copied();
-    let target = world_complex_unit(host, target_id, sim_world);
+    let target = world_complex_unit(host, target, sim_world);
     let (Some(_), Some(target)) = (first, target) else { return };
     let group =
         host.form_group(player, selection, Formation::Whole, sim_world).expect("whole selection keeps empty groups");
@@ -426,24 +426,22 @@ pub fn cast_calamity(
     host: &mut impl Host,
     player: Option<PlayerHandle>,
     selection: GroupRef,
-    caster_id: u32,
-    target_id: i32,
+    caster: SavedUnitId,
+    target: Option<SavedUnitId>,
     x: i32,
     y: i32,
     technology: TechnologyId,
     sim_world: &mut crate::World,
 ) {
-    let Some(caster) = world_complex_unit(host, caster_id, sim_world) else { return };
+    let Some(caster) = world_complex_unit(host, caster, sim_world) else { return };
     if host.unit(caster, sim_world).map_or(0, |u| u.hit_points) <= 0 {
         return;
     }
     // Behaviour change: a node without a calamity class is refused (the original read through NULL)
     let Some((class, kind, cast_by_all)) = host.calamity_of(player, technology, sim_world) else { return };
-    let target = if target_id != -1 {
-        world_unit(host, target_id as u32, sim_world).map_or(EE_UNIT_ID_NONE, |_| target_id as u32)
-    } else {
-        EE_UNIT_ID_NONE
-    };
+    let target = target
+        .filter(|&target| world_unit(host, target, sim_world).is_some())
+        .map_or(EE_UNIT_ID_NONE, SavedUnitId::raw);
     let mut ids = Vec::new();
     let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class, technology, scope };
     // every selected caster takes a copy of this cast
@@ -767,7 +765,7 @@ mod tests {
         host.drop_sites.insert(0x0100_0071, vec![0x0100_0090]);
         host.takes = vec![a, d];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), target, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -810,7 +808,7 @@ mod tests {
         host.load_farms.insert(b, abandoned);
         host.drop_sites.insert(farm, vec![target]);
         host.takes = vec![a, b];
-        smart_farmers(&mut host, r(P), r(S), target, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
         assert!(host.calls.contains(&Call::DropGathered(a)));
         assert!(!host.calls.contains(&Call::DropGathered(b)));
         assert!(host.calls.contains(&Call::WorkFarm(farm, b)));
@@ -829,7 +827,7 @@ mod tests {
         host.citizens = vec![a, b];
         host.takes = vec![a];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), target, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             &host.calls[4..],
@@ -859,12 +857,12 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let a = 0x0100_0001;
         let mut host = host_with(&[a]);
-        smart_farmers(&mut host, r(P), r(S), 0x0100_0040, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), sim_world);
         assert!(host.calls.is_empty());
         // no citizen: the group still goes to the pending groups and finishes
         let mut host = host_with(&[a]);
         host.units.insert(0x0100_0040, complex(0x0100_0040));
-        smart_farmers(&mut host, r(P), r(S), 0x0100_0040, sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), sim_world);
         assert_eq!(&host.calls[2..], &[Call::KeepCitizens(r(G)), Call::Pending(r(P), r(G)), Call::Finish(r(G))]);
     }
 
@@ -898,7 +896,7 @@ mod tests {
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             host.calls,
@@ -932,7 +930,17 @@ mod tests {
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
         host.cast_at.insert(b, 0);
         host.contains = vec![3];
-        cast_calamity(&mut host, r(P), r(S), caster, 0x0100_0001, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(
+            &mut host,
+            r(P),
+            r(S),
+            SavedUnitId::new(caster),
+            Some(SavedUnitId::new(0x0100_0001)),
+            5,
+            6,
+            TechnologyId::new(900),
+            sim_world,
+        );
         assert_eq!(
             &host.calls[3..],
             &[
@@ -957,7 +965,7 @@ mod tests {
         host.cast_at.insert(caster, 0);
         host.fills.insert(0, vec![a, b]);
         host.mobile = vec![b];
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -980,7 +988,7 @@ mod tests {
         let mut host = host_with(&[a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamitySpecialAttack), false));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
         assert_eq!(host.calls.len(), 2);
     }
 
@@ -990,13 +998,13 @@ mod tests {
         let caster = 0x0100_0009;
         // no caster, a dead caster, no class
         let mut host = host_with(&[]);
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, EeUnitRecord { hit_points: 0, ..complex(caster) });
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
         assert!(host.calls.is_empty());
         host.units.insert(caster, complex(caster));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
         assert_eq!(host.calls, vec![Call::CalamityOf(900)]);
         // a selected unit out of its list: its hit points read on the object
         let a = 0x0100_0001;
@@ -1004,7 +1012,7 @@ mod tests {
         host.groups.insert(0x10, vec![a]);
         host.units.insert(caster, complex(caster));
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), true));
-        cast_calamity(&mut host, r(P), r(S), caster, -1, 5, 6, TechnologyId::new(900), sim_world);
+        cast_calamity(&mut host, r(P), r(S), SavedUnitId::new(caster), None, 5, 6, TechnologyId::new(900), sim_world);
         assert_eq!(host.calls[3], Call::ObjectHitPoints(a));
         assert_eq!(host.calls.len(), 5);
     }

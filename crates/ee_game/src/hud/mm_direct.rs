@@ -13,7 +13,7 @@ mod round13 {
         rect: (f32, f32),
     ) -> [[f32; 4]; 4] {
         let (viewport, orthographic) = camera.projection();
-        let view = ee_render::gfx::minimap::view_trapezoid(&viewport, orthographic, &map.map_to_pixel);
+        let view = ee_render::view::minimap::view_trapezoid(&viewport, orthographic, &map.map_to_pixel);
         crate::hud::mini_map::camera_outline(view.corners.map(|p| [p.x, p.y]), window.0, window.1, rect.0, rect.1)
     }
 }

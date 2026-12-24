@@ -232,12 +232,14 @@ SETS = {
             + effect_steps('fx-flash', 2260, [(285, ON_UNIT, 0, 0)], zoom=MID)
         )),
         # models with parts that circle around them, which the program that draws must supply: the rally flags of a
-        # building, a fighter, a bomber, an atomic bomber and a paratrooper, and the priest tower's swirl
-        dict(name='effects-turning', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
-            effect_steps('fx-turning', 60, [
+        # building, a fighter, a bomber, an atomic bomber and a paratrooper, and the swirl on top of a priest tower
+        dict(name='effects-turning', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(units=[(752, 4, 0)])]
+            + effect_steps('fx-turning', 80, [
                 (210, PLACED, -4, -3), (212, PLACED, 0, -4), (213, PLACED, 4, 3), (214, PLACED, -4, 4),
-                (245, PLACED, 0, 4), (247, PLACED, 3, -1)], zoom=FAR)
-        )),
+                (245, PLACED, 0, 4), (247, ON_UNIT, 4, 0)], zoom=FAR)
+        ),
         # the kinds made for one sort of building: venting, shield battery, cloaked capitol
         dict(name='effects-buildings', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
             effect_steps('fx-buildings', 60, [
@@ -309,6 +311,19 @@ SETS = {
             dict(shot='airport-mid', at=(0, 9), zoom=MID),
             dict(halt=200),
             dict(shot='airport-later', at=(0, 9), zoom=MID),
+        ]),
+    ],
+    # buildings that are seen through (the HUD's button, always transparent), one behind the other: each is blended over
+    # what stands behind it
+    'seen-through': [
+        dict(name='seen-through', lobby={183: 'Middle Ages'}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(units=[(39, -4, 5), (34, 0, 5), (64, 4, 5), (62, -4, 9), (54, 0, 9), (39, 4, 9), (34, 0, 13)]),
+            dict(halt=80),
+            dict(shot='solid-near', at=(0, 8), zoom=NEAR),
+            dict(lclick=(0.944, 0.975), what='buildings always transparent', sleep=0.8),
+            dict(shot='seen-through-near', at=(0, 8), zoom=NEAR),
+            dict(shot='seen-through-mid', at=(0, 8), zoom=MID),
         ]),
     ],
     # a first look: where things are (the home, the zooms) for a new seed or map type

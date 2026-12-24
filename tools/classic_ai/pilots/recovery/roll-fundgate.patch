@@ -1,0 +1,36 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -756,9 +756,19 @@
+         or room < 3 or not M.hire_for_jobs(memory) or view.army_count < 16
+         or M.workers(view, memory) < RECOVERY then return end
+     if #ai.units{type = C.siege_factory, built = true, limit = 1} == 0 then return end
+-    local wall
+-    for _, m in ipairs(ai.memory{buildings = true}) do
+-        if m.type:find("^b_wall_") or m.type:find("^b_gate_") then wall = m; break end
++    -- Only spend for a fortified approach. Do not react to a lone
++    -- piece of wall, another player's tower or an allied fort.
++    local wall, tower
++    for _, m in ipairs(ai.memory{enemy=true, buildings=true}) do
++        if m.type:find("^b_guard_tower_") then
++            for _, t in ipairs(ai.memory{player=m.player, buildings=true, near={m.x, m.y, 9}}) do
++                if t.type:find("^b_wall_") or t.type:find("^b_gate_") then
++                    wall, tower = t, m
++                    break
++                end
++            end
++            if wall then break end
++        end
+     end
+     if not wall then return end
+     local guns = require("lib.tactics").SIEGE
+@@ -813,8 +823,8 @@
+     if delayed then um.gun_age = memory.rs.pending end
+     um.gun_next = view.time + 300000
+     print(string.format("classic_lua fort.battery class=%s tech=%d army=%d wall=%d at=%d,%d"
+-        .. " stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
+-        class, live.id, view.army_count, wall.id, wall.x, wall.y, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
++        .. " tower=%d face=%d,%d stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
++        class, live.id, view.army_count, wall.id, wall.x, wall.y, tower.id, tower.x, tower.y, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,
+         share, delayed and um.gun_age or 0, queue and 1 or 0,
+         view.income.food, view.income.wood, view.income.stone, view.income.gold, view.income.iron,
+         cost.food or 0, cost.wood or 0, cost.stone or 0, cost.gold or 0, cost.iron or 0,

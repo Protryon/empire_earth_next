@@ -5,7 +5,7 @@
 
 use crate::game_ids::EECalamityEnum;
 use crate::ids::TechnologyId;
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitActionID;
@@ -389,12 +389,17 @@ pub trait Host {
         sim_world: &mut crate::World,
     ) -> Option<(EeUnitRecord, bool)>;
     /// Resolve the selected part and then its complex building in the player's list.
-    fn rally_source(&mut self, id: u32, target: Option<u32>, sim_world: &crate::World) -> Option<RallySource> {
-        let part = self.unit(id, sim_world).filter(|u| u.owner == id >> 24)?;
+    fn rally_source(
+        &mut self,
+        id: SavedUnitId,
+        target: Option<SavedUnitId>,
+        sim_world: &crate::World,
+    ) -> Option<RallySource> {
+        let part = self.unit(id.raw(), sim_world).filter(|u| u.owner == u32::from(id.player_slot()))?;
         let complex = self.unit_complex_id(part.id, sim_world);
         let building = self.unit(complex, sim_world)?;
         let target = match target {
-            Some(id) => Some(self.command_unit(id, building.player, sim_world).target(id)?),
+            Some(id) => Some(self.command_unit(id.raw(), building.player, sim_world).target(id.raw())?),
             None => None,
         };
         Some(RallySource { building, target })
@@ -763,7 +768,7 @@ pub trait Host {
     ) -> (i32, Option<hack::Placement>);
     /// The cheat's unit of the class for the player at the point's ground, facing pi (its reload cleared, its power
     /// full; the creation sound for the current player)
-    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, sim_world: &mut crate::World);
+    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player: PlayerId, sim_world: &mut crate::World);
 }
 
 /// Construction commands can create foundations and complete buildings.
@@ -786,7 +791,7 @@ pub trait ConstructionHost: Host {
     ) -> u32;
     /// The cheat's building of the class for the player at its lower left corner, built (the creation sound for the
     /// current player)
-    fn hack_create_building(&mut self, unit_type: i32, tile: [i64; 2], player_id: i64, sim_world: &mut crate::World);
+    fn hack_create_building(&mut self, unit_type: i32, tile: [i64; 2], player: PlayerId, sim_world: &mut crate::World);
 }
 
 /// What the load orders ask of a unit.
@@ -935,7 +940,12 @@ pub mod game {
             self.read_group(selection, ids, GroupRead::Airport { player, target, result: &mut result }, sim_world);
             result
         }
-        fn rally_source(&mut self, id: u32, target: Option<u32>, sim_world: &crate::World) -> Option<RallySource> {
+        fn rally_source(
+            &mut self,
+            id: SavedUnitId,
+            target: Option<SavedUnitId>,
+            sim_world: &crate::World,
+        ) -> Option<RallySource> {
             sim_world.rally_source(id, target)
         }
         fn unload_goal(
@@ -1770,8 +1780,8 @@ pub mod game {
         ) -> (i32, Option<hack::Placement>) {
             request.read(sim_world, sender)
         }
-        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, sim_world: &mut crate::World) {
-            uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player_id, sim_world)
+        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player: PlayerId, sim_world: &mut crate::World) {
+            uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player, sim_world)
         }
     }
 
@@ -1862,7 +1872,7 @@ pub mod game {
             &mut self,
             unit_type: i32,
             [x, y]: [i64; 2],
-            player_id: i64,
+            player: PlayerId,
             sim_world: &mut crate::World,
         ) {
             uh::hack_create_building(
@@ -1870,7 +1880,7 @@ pub mod game {
                 unit_type,
                 x,
                 y,
-                player_id,
+                player,
                 |complex, sim_world| {
                     crate::units::cu_body::game::complete_building(self.owner, Some(complex), false, sim_world);
                 },
@@ -2679,7 +2689,7 @@ pub(crate) mod tests {
                 self.group_ids(selection, ids, sim_world);
             }
             let request = target?;
-            let (target, hostile) = self.command_unit(request.id, player, sim_world).target(request.id)?;
+            let (target, hostile) = self.command_unit(request.id.raw(), player, sim_world).target(request.id.raw())?;
             let attack = hostile
                 && {
                     self.calls.push(Call::SeenBy(target.id, player));
@@ -2896,8 +2906,15 @@ pub(crate) mod tests {
             });
             (unit_type, placement)
         }
-        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, _sim_world: &mut crate::World) {
-            self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));
+        fn hack_create_unit(
+            &mut self,
+            unit_type: i32,
+            x: f32,
+            y: f32,
+            player: PlayerId,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player.raw().into()));
         }
     }
     impl crate::units::research::ResearchRead for MockHost {
@@ -2929,7 +2946,9 @@ pub(crate) mod tests {
 
         fn building(&mut self, id: u32) -> Option<i64> {
             let sim_world = &mut crate::World::new();
-            crate::units::group::world_unit(self, id, sim_world).filter(|u| u.hit_points > 0).map(|u| u.unit_type)
+            crate::units::group::world_unit(self, SavedUnitId::new(id), sim_world)
+                .filter(|u| u.hit_points > 0)
+                .map(|u| u.unit_type)
         }
         fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>) {
             let sim_world = &mut crate::World::new();
@@ -2956,10 +2975,10 @@ pub(crate) mod tests {
             &mut self,
             unit_type: i32,
             [x, y]: [i64; 2],
-            player_id: i64,
+            player: PlayerId,
             _sim_world: &mut crate::World,
         ) {
-            self.calls.push(Call::HackBuilding(unit_type, x, y, player_id));
+            self.calls.push(Call::HackBuilding(unit_type, x, y, player.raw().into()));
         }
     }
 

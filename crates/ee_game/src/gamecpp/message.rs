@@ -527,11 +527,10 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             md::ui_set_load_percent(player as i32, percent as u32);
         }
         WorldCommand::OptionsChanged => md::ui_lobby_update_options(),
-        WorldCommand::PlayerInfo { slot_index, field, raw, ping } => {
-            // lobby slot i1's field i2 set to i3, the ping f0
+        WorldCommand::PlayerInfo { seat, field, raw, ping } => {
+            // the seat's field i2 set to i3, the ping f0
             let value = raw as u32;
-            let slot = usize::try_from(slot_index).ok().and_then(|i| sim_world.lobby_options.players.get_mut(i));
-            let Some(slot) = slot.map(|slot| &mut slot.fields) else { return };
+            let slot = &mut sim_world.lobby_options.seat_mut(seat).fields;
             match field {
                 SlotField::Engine => {
                     let listed = i64::from(value) < crate::cp_engine::engine_choice_count() as u32 as i64;
@@ -545,7 +544,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
                 // (as it comes: a number that names no kind is kept)
                 SlotField::Kind => slot.kind = value,
             }
-            md::ui_lobby_update_player(slot_index as i32, Some(field));
+            md::ui_lobby_update_player(seat, Some(field));
         }
         WorldCommand::TimerExpired => {
             md::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(
@@ -555,9 +554,8 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time
             let time = ee_base::time::current_time() as i64;
-            // new NEMRecord(kNetMessageStartGame, {(unsigned long)time})
-            let message =
-                crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
+            // new NEMRecord(MSG_START_GAME, {(unsigned long)time})
+            let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_START_GAME, &[(time as u32)]);
             with_host_tail(|t| t.load_state = 0);
             super::net::global().local_input(message, None).ok();
             super::net::global().set_game_state(ee_net::net::server::GameState::Loading);

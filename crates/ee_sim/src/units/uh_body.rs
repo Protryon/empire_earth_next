@@ -10,7 +10,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::LoadTraits;
 
@@ -103,7 +103,7 @@ pub trait UnitOrders {
 
 pub trait PlacementServices {
     /// Complete unit readiness and return any sound for the local player.
-    fn finish_placement(&mut self, source: Creation, player: i64, sim_world: &mut crate::World);
+    fn finish_placement(&mut self, source: Creation, player: PlayerId, sim_world: &mut crate::World);
 }
 
 /// Services used by unit orders, placement, patrol and research.
@@ -533,11 +533,11 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(
     unit_type: i32,
     x: f32,
     y: f32,
-    player_id: i64,
+    player: PlayerId,
     sim_world: &mut crate::World,
 ) {
-    let unit = h.create_on_ground(unit_type, player_id as i32, [x, y], sim_world);
-    h.finish_placement(Creation::Unit { kind: unit_type, unit }, player_id, sim_world);
+    let unit = h.create_on_ground(unit_type, player.raw().into(), [x, y], sim_world);
+    h.finish_placement(Creation::Unit { kind: unit_type, unit }, player, sim_world);
 }
 
 /// `ee_units_host_hack_create_building` (the cheat's building): at its lower left corner, built; its creation sound
@@ -547,15 +547,15 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     unit_type: i32,
     x: i64,
     y: i64,
-    player_id: i64,
+    player: PlayerId,
     complete: impl FnOnce(UnitHandle, &mut crate::World),
     sim_world: &mut crate::World,
 ) {
-    let unit = h.create_building(unit_type, player_id as i32, [x as i32, y as i32], sim_world);
+    let unit = h.create_building(unit_type, player.raw().into(), [x as i32, y as i32], sim_world);
     if let Some(complex) = h.placed_building(unit, sim_world) {
         complete(complex, sim_world);
     }
-    h.finish_placement(Creation::Building(unit), player_id, sim_world);
+    h.finish_placement(Creation::Building(unit), player, sim_world);
 }
 
 #[cfg(not(test))]

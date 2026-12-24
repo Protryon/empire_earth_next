@@ -10,7 +10,7 @@
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
 use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::ag::CommandMarker;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
@@ -424,7 +424,7 @@ impl<'s, G: SweepReads> DryHost<'s, G> {
         &mut self,
         #[cfg(test)] records: &mut impl super::research::ResearchRead,
         player: Option<PlayerHandle>,
-        building: u32,
+        building: SavedUnitId,
         technology: TechnologyId,
         five: bool,
         sim_world: &mut crate::World,
@@ -1242,8 +1242,8 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     ) -> (i32, Option<hack::Placement>) {
         self.game.hack_placement(sender, request, sim_world)
     }
-    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, _sim_world: &mut crate::World) {
-        self.log(&[HACK_UNIT, unit_type as u32, bits(x), bits(y), player_id as u32]);
+    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player: PlayerId, _sim_world: &mut crate::World) {
+        self.log(&[HACK_UNIT, unit_type as u32, bits(x), bits(y), player.raw().into()]);
     }
 }
 
@@ -1262,10 +1262,10 @@ impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<'_, G> {
         &mut self,
         unit_type: i32,
         [x, y]: [i64; 2],
-        player_id: i64,
+        player: PlayerId,
         _sim_world: &mut crate::World,
     ) {
-        self.log(&[HACK_BUILDING, unit_type as u32, x as u32, y as u32, player_id as u32]);
+        self.log(&[HACK_BUILDING, unit_type as u32, x as u32, y as u32, player.raw().into()]);
     }
 }
 

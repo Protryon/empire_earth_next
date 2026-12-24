@@ -669,21 +669,24 @@ def xvfb_window(x, dpy, pid):
     return matches[0]
 
 
-def focus_xvfb_game(x, dpy, pid):
+def focus_xvfb_game(x, dpy, pid, take=False):
     """Supply the missing FocusIn on bare Xvfb before injecting native keys.
 
     Without a window manager X11 can leave focus at PointerRoot even when the
     pointer is inside the game. Winit discards keys until it receives FocusIn.
-    Leave explicit focus alone and identify the game by its own process ID.
+    Leave explicit focus alone, unless `take` (keys for this game while another
+    one has it), and identify the game by its own process ID.
     """
     import ctypes as ct
     ptr, win = ct.c_void_p, ct.c_ulong
     x.XGetInputFocus.argtypes = [ptr, ptr, ptr]
     focus = win()
     x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
-    if focus.value != 1:  # PointerRoot
+    if focus.value != 1 and not take:  # PointerRoot
         return
     window = xvfb_window(x, dpy, pid)
+    if focus.value == window:
+        return
     x.XSetInputFocus.argtypes = [ptr, win, ct.c_int, win]
     x.XSetInputFocus(dpy, window, 2, 0)  # RevertToParent, CurrentTime
     x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
@@ -691,8 +694,9 @@ def focus_xvfb_game(x, dpy, pid):
         raise RuntimeError(f'X11 focus: game window did not get focus ({focus.value} != {window})')
 
 
-def focus_game(g):
-    """The game's window focused on a bare Xvfb: until then winit gives the game no key and no mouse button."""
+def focus_game(g, take=False):
+    """The game's window focused on a bare Xvfb: until then winit gives the game no key and no mouse button. `take`:
+    also from another game's window."""
     if not sys.platform.startswith('linux') or getattr(g, 'proc', None) is None:
         return
     import ctypes as ct
@@ -705,7 +709,7 @@ def focus_game(g):
     if not dpy:
         return   # no X11 display: the game's own platform gives it the focus
     try:
-        focus_xvfb_game(x, dpy, g.proc.pid)
+        focus_xvfb_game(x, dpy, g.proc.pid, take)
         x.XSync(dpy, 0)
     finally:
         x.XCloseDisplay(dpy)
@@ -907,8 +911,9 @@ def order_step(g, form, name, timeout=None):
     return row
 
 
-def press_key(g, letter):
-    """One letter pressed and released in the game's window (XTest on Linux, WM_KEYDOWN and WM_KEYUP on Windows)."""
+def press_key(g, key):
+    """A letter or 'Escape' pressed and released in the game's window (XTest on Linux, WM_KEYDOWN and WM_KEYUP on
+    Windows)."""
     import ctypes as ct
     hold, settle = 0.4, 0.8   # a hot key acts at the release; the press must live through a pass of the UI
     if sys.platform == 'win32':
@@ -916,7 +921,7 @@ def press_key(g, letter):
         hwnd = game_window(g.proc.pid)
         if not hwnd:
             raise RuntimeError('key press: no visible game window')
-        code = ord(letter.upper())
+        code = 0x1B if key == 'Escape' else ord(key.upper())
         scan = ct.windll.user32.MapVirtualKeyW(code, 0) << 16
         ct.windll.user32.PostMessageW(hwnd, 0x100, code, 1 | scan)
         time.sleep(hold)
@@ -925,7 +930,8 @@ def press_key(g, letter):
         return
     if not sys.platform.startswith('linux'):
         raise RuntimeError('key press: Windows and Linux/X11 only')
-    focus_game(g)
+    focus_game(g, take=True)
+    time.sleep(0.3)   # the window hears of its focus
     x, xtst = ct.CDLL('libX11.so.6'), ct.CDLL('libXtst.so.6')
     x.XOpenDisplay.restype = ct.c_void_p
     x.XOpenDisplay.argtypes = [ct.c_char_p]
@@ -938,7 +944,7 @@ def press_key(g, letter):
     if not dpy:
         raise RuntimeError('key press: XOpenDisplay failed')
     try:
-        keycode = x.XKeysymToKeycode(dpy, ord(letter.lower()))
+        keycode = x.XKeysymToKeycode(dpy, 0xFF1B if key == 'Escape' else ord(key.lower()))
         for down, wait in ((1, hold), (0, settle)):
             xtst.XTestFakeKeyEvent(dpy, keycode, down, 0)
             x.XSync(dpy, 0)

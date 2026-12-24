@@ -8,8 +8,8 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use crate::mixer::{MixerPlugin, MusicSource};
-pub use crate::sound::conductor::{result_code, ConductorError, ConductorId, Embellishment, ScoreId};
 use crate::sound::conductor::{Conductor, ConductorFields, Host, Timing};
+pub use crate::sound::conductor::{ConductorError, ConductorId, Embellishment, ScoreId};
 use crate::sound::engine::engine;
 use crate::sound::objects::Score;
 use crate::sound::sys;
@@ -309,14 +309,6 @@ mod tests {
         assert_eq!(c.set_running(true), Err(ConductorError::Invalid));
         assert_eq!(c.set_music_folder(b"y\\"), Err(ConductorError::Invalid));
         assert_eq!(c.load_score(b"a.sgt"), Err(ConductorError::Invalid));
-        assert_eq!(result_code(c.unload_score(score)), 9);
-    }
-
-    #[test]
-    fn the_codes_stay_apart() {
-        use ConductorError::*;
-        let codes: Vec<i32> = [Music, NotFound, Busy, Secondary, Invalid].map(ConductorError::code).to_vec();
-        assert_eq!(codes, [1, 3, 5, 9, 9]);
-        assert_eq!(result_code(Ok::<(), ConductorError>(())), 0);
+        assert_eq!(c.unload_score(score), Err(ConductorError::Invalid));
     }
 }

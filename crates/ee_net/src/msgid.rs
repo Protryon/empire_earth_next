@@ -1,104 +1,27 @@
-//! The LLE's named integer constants; each comment gives the evidence for its name, "(provisional name)" marks an
-//! inferred one.
-#![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
+//! The network engine's own messages, by the type byte they begin with. The game's messages have the other numbers
+//! (`ee_sim::netmsg`).
 
-/// NEMClientConnectionRequestResponse::mError: the server's answer to a connection request (EEServer::ProcessConnectionRequest / BootPlayer / RefuseClient send it; EEClient::HandleMessage case 0x23 reacts).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NEConnectionResult {
-    /// EEServer::ProcessConnectionRequest posts it locally after registering the new player's slot; EEClient::FnB80EF case 0x23 then PostLobbyUpdateForm + PlayerJoined (provisional name)
-    kConnectionPlayerJoined = 0,
-    /// sent when the join succeeds; EEClient opens the lobby form (0x1a), NESynchronousClient takes its next tick from its CT (provisional name)
-    kConnectionAccepted = 1,
-    /// sent when a player of the same name exists (_mbsicmp); client shows string 10001 'Player name already exist in game.' (provisional name)
-    kConnectionNameInUse = 2,
-    /// sent when theIndex >= 16 / no saved-game seat; client shows string 10002 'No open slots left in game!' (provisional name)
-    kConnectionGameFull = 3,
-    /// sent when inVersion != gGameVersion; client shows string 10008 'To join this game you need version %s' (provisional name)
-    kConnectionVersionMismatch = 4,
-    /// BootPlayer(inA) / RefuseClient; client posts EEABootClientFromCanceledGame(10007 'The server has removed you from the game.') (provisional name)
-    kConnectionRemovedByHost = 5,
-    /// BootPlayer of the host slot 0xfe sends it to every client; client posts EEABootClientFromCanceledGame(10011 'The host of this game has gone away!') (provisional name)
-    kConnectionHostGone = 7,
-    /// sent when inChecksum != gBinaryChecksum; client shows string 30445 'One or more of your files are not the correct version or corrupt.' (provisional name)
-    kConnectionBadChecksum = 8,
-    /// client shows string 10065 'The Game Is In Progress' (the server sends 0x2751 instead: original bug at 0x4caad8) (provisional name)
-    kConnectionGameInProgress = 9,
-    /// what EEServer::ProcessConnectionRequest actually sends for a closed (running) game: string id 10065 in place of kConnectionGameInProgress; kept on the wire for compatibility, the client accepts both
-    kConnectionGameInProgressAsSent = 0x2751,
-}
-
-/// Engine network message type ids (NEMessage::mType): NEMessage::BuildNEMessage case -> new NEM<Name>; each NEM ctor passes its id.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NEMessageID {
-    /// RTTI .?AVNEMAddPlayer@@; NEMAddPlayer ctor passes 0x20 / NEMessage::BuildNEMessage case 0x20 -> new NEMAddPlayer
-    kNetMessageAddPlayer = 0x20,
-    /// RTTI .?AVNEMAddPlayerResponse@@; NEMAddPlayerResponse ctor passes 0x21 / NEMessage::BuildNEMessage case 0x21 -> new NEMAddPlayerResponse
-    kNetMessageAddPlayerResponse = 0x21,
-    /// RTTI .?AVNEMClientConnectionRequest@@; NEMClientConnectionRequest ctor passes 0x22 / NEMessage::BuildNEMessage case 0x22 -> new NEMClientConnectionRequest
-    kNetMessageClientConnectionRequest = 0x22,
-    /// RTTI .?AVNEMClientConnectionRequestResponse@@; NEMClientConnectionRequestResponse ctor passes 0x23 / NEMessage::BuildNEMessage case 0x23 -> new NEMClientConnectionRequestResponse
-    kNetMessageClientConnectionRequestResponse = 0x23,
-    /// RTTI .?AVNEMClientDisconnectionNotification@@; NEMClientDisconnectionNotification ctor passes 0x24 / NEMessage::BuildNEMessage case 0x24 -> new NEMClientDisconnectionNotification
-    kNetMessageClientDisconnectionNotification = 0x24,
-    /// RTTI .?AVNEMClientDisconnectionNotificationResponse@@; NEMClientDisconnectionNotificationResponse ctor passes 0x25 / NEMessage::BuildNEMessage case 0x25 -> new NEMClientDisconnectionNotificationResponse
-    kNetMessageClientDisconnectionNotificationResponse = 0x25,
-    /// RTTI .?AVNEMCommunicationsTick@@; NEMCommunicationsTick ctor passes 0x26 / NEMessage::BuildNEMessage case 0x26 -> new NEMCommunicationsTick
-    kNetMessageCommunicationsTick = 0x26,
-    /// RTTI .?AVNEMCommunicationsTickResponse@@; NEMCommunicationsTickResponse ctor passes 0x27 / NEMessage::BuildNEMessage case 0x27 -> new NEMCommunicationsTickResponse
-    kNetMessageCommunicationsTickResponse = 0x27,
-    /// RTTI .?AVNEMPhysicsTick@@; NEMPhysicsTick ctor passes 0x28 / NEMessage::BuildNEMessage case 0x28 -> new NEMPhysicsTick
-    kNetMessagePhysicsTick = 0x28,
-    /// RTTI .?AVNEMPlayerConnectionCheck@@; NEMPlayerConnectionCheck ctor passes 0x29 / NEMessage::BuildNEMessage case 0x29 -> new NEMPlayerConnectionCheck
-    kNetMessagePlayerConnectionCheck = 0x29,
-    /// RTTI .?AVNEMPlayerConnectionCheckResponse@@; NEMPlayerConnectionCheckResponse ctor passes 0x2a / NEMessage::BuildNEMessage case 0x2a -> new NEMPlayerConnectionCheckResponse
-    kNetMessagePlayerConnectionCheckResponse = 0x2a,
-    /// RTTI .?AVNEMRemovePlayer@@; NEMRemovePlayer ctor passes 0x2b / NEMessage::BuildNEMessage case 0x2b -> new NEMRemovePlayer
-    kNetMessageRemovePlayer = 0x2b,
-    /// RTTI .?AVNEMStartGame@@; NEMStartGame ctor passes 0x2d / NEMessage::BuildNEMessage case 0x2d -> new NEMStartGame
-    kNetMessageStartGame = 0x2d,
-    /// RTTI .?AVNEMStartGameResponse@@; NEMStartGameResponse ctor passes 0x2e / NEMessage::BuildNEMessage case 0x2e -> new NEMStartGameResponse
-    kNetMessageStartGameResponse = 0x2e,
-    /// RTTI .?AVNEMStopGame@@; NEMStopGame ctor passes 0x2f / NEMessage::BuildNEMessage case 0x2f -> new NEMStopGame
-    kNetMessageStopGame = 0x2f,
-    /// RTTI .?AVNEMStopGameResponse@@; NEMStopGameResponse ctor passes 0x30 / NEMessage::BuildNEMessage case 0x30 -> new NEMStopGameResponse
-    kNetMessageStopGameResponse = 0x30,
-    /// RTTI .?AVNEMWorldDatabaseChecksum@@; NEMWorldDatabaseChecksum ctor passes 0x31 / NEMessage::BuildNEMessage case 0x31 -> new NEMWorldDatabaseChecksum
-    kNetMessageWorldDatabaseChecksum = 0x31,
-    /// RTTI .?AVNEMWorldDatabaseChecksumResponse@@; NEMWorldDatabaseChecksumResponse ctor passes 0x32 / NEMessage::BuildNEMessage case 0x32 -> new NEMWorldDatabaseChecksumResponse
-    kNetMessageWorldDatabaseChecksumResponse = 0x32,
-    /// RTTI .?AVNEMPauseGame@@; NEMPauseGame ctor passes 0x33 / NEMessage::BuildNEMessage case 0x33 -> new NEMPauseGame
-    kNetMessagePauseGame = 0x33,
-    /// RTTI .?AVNEMPauseGameResponse@@; NEMPauseGameResponse ctor passes 0x34 / NEMessage::BuildNEMessage case 0x34 -> new NEMPauseGameResponse
-    kNetMessagePauseGameResponse = 0x34,
-    /// RTTI .?AVNEMUnPauseGame@@; NEMUnPauseGame ctor passes 0x35 / NEMessage::BuildNEMessage case 0x35 -> new NEMUnPauseGame
-    kNetMessageUnPauseGame = 0x35,
-    /// RTTI .?AVNEMUnPauseGameResponse@@; NEMUnPauseGameResponse ctor passes 0x36 / NEMessage::BuildNEMessage case 0x36 -> new NEMUnPauseGameResponse
-    kNetMessageUnPauseGameResponse = 0x36,
-    /// RTTI .?AVNEMClientReconnectionRequest@@; NEMClientReconnectionRequest ctor passes 0x37 / NEMessage::BuildNEMessage case 0x37 -> new NEMClientReconnectionRequest
-    kNetMessageClientReconnectionRequest = 0x37,
-    /// RTTI .?AVNEMClientReconnectionRequestResponse@@; NEMClientReconnectionRequestResponse ctor passes 0x38 / NEMessage::BuildNEMessage case 0x38 -> new NEMClientReconnectionRequestResponse
-    kNetMessageClientReconnectionRequestResponse = 0x38,
-    /// RTTI .?AVNEMClientRequestPause@@; NEMClientRequestPause ctor passes 0x39 / NEMessage::BuildNEMessage case 0x39 -> new NEMClientRequestPause
-    kNetMessageClientRequestPause = 0x39,
-    /// RTTI .?AVNEMServerIsAlive@@; NEMServerIsAlive ctor passes 0x3a / NEMessage::BuildNEMessage case 0x3a -> new NEMServerIsAlive
-    kNetMessageServerIsAlive = 0x3a,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_values_are_the_originals() {
-        for (value, original) in [
-            (NEMessageID::kNetMessageAddPlayer as u32, 0x20),
-            (NEMessageID::kNetMessageServerIsAlive as u32, 0x3a),
-            (NEConnectionResult::kConnectionGameInProgressAsSent as u32, 0x2751),
-        ] {
-            assert_eq!(value, original);
-        }
-        assert_eq!(std::mem::size_of::<NEMessageID>(), 4);
-    }
-}
+pub const MSG_ADD_PLAYER_RESPONSE: u8 = 0x21;
+pub const MSG_CLIENT_CONNECTION_REQUEST: u8 = 0x22;
+pub const MSG_CLIENT_CONNECTION_REQUEST_RESPONSE: u8 = 0x23;
+pub const MSG_CLIENT_DISCONNECTION_NOTIFICATION: u8 = 0x24;
+pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
+pub const MSG_COMMUNICATIONS_TICK_RESPONSE: u8 = 0x27;
+pub const MSG_PHYSICS_TICK: u8 = 0x28;
+pub const MSG_PLAYER_CONNECTION_CHECK: u8 = 0x29;
+pub const MSG_PLAYER_CONNECTION_CHECK_RESPONSE: u8 = 0x2a;
+pub const MSG_REMOVE_PLAYER: u8 = 0x2b;
+pub const MSG_START_GAME: u8 = 0x2d;
+pub const MSG_START_GAME_RESPONSE: u8 = 0x2e;
+pub const MSG_STOP_GAME: u8 = 0x2f;
+pub const MSG_STOP_GAME_RESPONSE: u8 = 0x30;
+pub const MSG_WORLD_DATABASE_CHECKSUM: u8 = 0x31;
+pub const MSG_WORLD_DATABASE_CHECKSUM_RESPONSE: u8 = 0x32;
+pub const MSG_PAUSE_GAME: u8 = 0x33;
+pub const MSG_PAUSE_GAME_RESPONSE: u8 = 0x34;
+pub const MSG_UNPAUSE_GAME: u8 = 0x35;
+pub const MSG_UNPAUSE_GAME_RESPONSE: u8 = 0x36;
+pub const MSG_CLIENT_RECONNECTION_REQUEST: u8 = 0x37;
+pub const MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE: u8 = 0x38;
+pub const MSG_CLIENT_REQUEST_PAUSE: u8 = 0x39;
+pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;

@@ -1,0 +1,20 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -1127,6 +1127,17 @@
+     if not ok then return end
+     if line and not blocked and not ai.unit(line.id) then
+         local tile = ai.tile(line.x, line.y)
++        -- Pulling the forward spotter out can hide a tower before the
++        -- gun reaches its firing position. Finish the move. Never fire
++        -- on a hidden unit or mistake loss of vision for a breach.
++        if not tower and not line.wall and line.px and tile and not tile.visible
++                and now-line.last <= 18000 then
++            local gun = ai.unit(line.gun)
++            if gun and gun.action == "move" and gun.tx and near(gun.tx, gun.ty, line.px, line.py, 1) then
++                line.firing = now
++                return "hold"
++            end
++        end
+         if tile and tile.visible then
+             if line.wall then
+                 passage(g, line.x, line.y, now)
