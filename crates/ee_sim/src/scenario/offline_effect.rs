@@ -357,7 +357,7 @@ fn check_object(
                     let saved = records.saved(id);
                     let Some(target) = saved.effect() else { continue };
                     if task == TaskAction::Patrol {
-                        let (x, y) = target.tile;
+                        let (x, y) = target.tile_or_far();
                         if target.on_tile
                             && !world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
                         {
@@ -424,7 +424,7 @@ fn check_object(
                 // on the terrain. A different tile would also trigger relocation.
                 let map = crate::units::rec::MapSource::Order.select(world).ok_or(unsupported)?;
                 let pose = &root.physical_model.location.m;
-                let (x, y) = (root.rts.tile_x, root.rts.tile_y);
+                let (x, y) = root.rts.tile_or_far().into();
                 if root.unit.unit_class.and_then(|id| world.class(id)).is_none()
                     || !pose[0][3].is_finite()
                     || !pose[1][3].is_finite()

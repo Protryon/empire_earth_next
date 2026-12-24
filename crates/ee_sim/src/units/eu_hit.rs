@@ -270,7 +270,7 @@ pub mod game {
         if enemy.id() == 0 || player.enemy(enemy.id() as usize) == 0 {
             return;
         }
-        let (x, y) = target.tile_xy();
+        let (x, y) = target.tile_or_far();
         let now = WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
         let text = format!(
             "source={} victim={} owner={} x={x} y={y} hp={}",
@@ -698,7 +698,7 @@ pub mod game {
         {
             return None;
         }
-        Some(source.map_or([0.; 2], |(unit, _)| [unit.rts.tile_x as f32, unit.rts.tile_y as f32]))
+        Some(source.map_or([0.; 2], |(unit, _)| unit.rts.tile_or_far().map(|v| v as f32)))
     }
     pub fn run_take_hit(
         owner: &dyn crate::world::game_hooks::GameWorld,

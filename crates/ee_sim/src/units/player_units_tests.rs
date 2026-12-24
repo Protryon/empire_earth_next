@@ -253,7 +253,7 @@ impl PlayerHost for World {
 }
 
 fn unit(unit_type: ClassId) -> EeUnitsPlayerUnit {
-    EeUnitsPlayerUnit { complex: None, unit_type, population: 1, hit_points: 10, ..Default::default() }
+    EeUnitsPlayerUnit { complex: None, unit_type, population: 1, hit_points: 10, on_map: true, ..Default::default() }
 }
 
 /// The unit the tables number `n`.
@@ -1032,32 +1032,29 @@ fn pending_tile_uses_the_supplied_map_and_preserves_off_map_coordinates() {
     lists.pending.push(unit);
     pl.lists = Some(lists);
     let player = w.register_unplaced_player(pl);
-    let mut check = |map, x, y| {
+    let mut check = |map, tile| {
         let f = &mut w.units_mut().get_mut(id).unwrap().rts;
-        f.tile_x = x;
-        f.tile_y = y;
+        f.tile_xy = tile;
         let mut pending = PendingPlacements::new(player);
         assert_eq!(pending.next_in(&mut w, map), Some(PendingPlacement { unit, linked: false }));
         assert_eq!(pending.next_in(&mut w, map), None);
         let f = &w.units().get(id).unwrap().rts;
-        (f.tile_x, f.tile_y, f.tile)
+        (f.tile_xy, f.tile)
     };
-    assert_eq!(check(staged, 4, 5), (4, 5, Some(crate::ids::TilePos::new(4, 5))));
-    assert_eq!(check(staged, -10000, 5), (-10000, 5, None));
-    assert_eq!(check(staged, 4, -10000), (4, -10000, None));
-    assert_eq!(check(staged, -3, 5), (-10000, -10000, None));
-    assert_eq!(check(staged, 4, 4), (-10000, -10000, None));
-    assert_eq!(check(active, 4, 5), (-10000, -10000, None));
+    assert_eq!(check(staged, Some([4, 5])), (Some([4, 5]), Some(crate::ids::TilePos::new(4, 5))));
+    assert_eq!(check(staged, None), (None, None));
+    assert_eq!(check(staged, Some([-3, 5])), (None, None));
+    assert_eq!(check(staged, Some([4, 4])), (None, None));
+    assert_eq!(check(active, Some([4, 5])), (None, None));
     w.remove_map(staged);
-    w.units_mut().get_mut(id).unwrap().rts.tile_x = 4;
-    w.units_mut().get_mut(id).unwrap().rts.tile_y = 5;
+    w.units_mut().get_mut(id).unwrap().rts.tile_xy = Some([4, 5]);
     let mut pending = PendingPlacements::new(player);
     assert_eq!(pending.next_in(&mut w, staged).unwrap().unit, unit);
     assert!(pending.next_in(&mut w, staged).is_none());
     w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap().pending.push(unit);
     w.units_mut().get_mut(id).unwrap().rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     assert_eq!(pending.next_in(&mut w, staged), Some(PendingPlacement { unit, linked: true }));
-    assert_eq!(w.units().get(id).unwrap().rts.tile_x, -10000);
+    assert_eq!(w.units().get(id).unwrap().rts.tile_or_far()[0], -10000);
 }
 
 #[test]
@@ -1181,10 +1178,10 @@ fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
     let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     CameraPlacement { unit, map, point: Ge3DPoint { x: 4.5, y: 5.5, z: 0.0 } }.place(&mut w);
     let f = &w.units().get(id).unwrap().rts;
-    assert_eq!((f.tile_x, f.tile_y, f.tile), (4, 5, Some(crate::ids::TilePos::new(4, 5))));
+    assert_eq!((f.tile_xy, f.tile), (Some([4, 5]), Some(crate::ids::TilePos::new(4, 5))));
     CameraPlacement { unit, map, point: Ge3DPoint { x: -2.5, y: 8.5, z: 0.0 } }.place(&mut w);
     let f = &w.units().get(id).unwrap().rts;
-    assert_eq!((f.tile_x, f.tile_y, f.tile), (-10000, -10000, None));
+    assert_eq!((f.tile_xy, f.tile), (None, None));
 }
 
 #[test]

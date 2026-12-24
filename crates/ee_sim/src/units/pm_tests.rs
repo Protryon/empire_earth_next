@@ -94,8 +94,7 @@ impl World {
         u.cx.is_collidable = 1;
         u.unit.hit_points = 100;
         u.rts.unit_id = self.units.len() as _;
-        u.rts.tile_x = location.x().floor() as _;
-        u.rts.tile_y = location.y().floor() as _;
+        u.rts.tile_xy = Some([location.x().floor() as _, location.y().floor() as _]);
         u.class.cruise_altitude = 1.0;
         u.class.max_velocity = 2.0;
         u.class.slope_penalty = 1.0;
@@ -113,7 +112,7 @@ impl World {
 
     fn tile_of(&self, obj: UnitHandle) -> TileHandle {
         let u = &self.units[obj.raw() - 1];
-        tile_key(u.rts.tile_x as i32, u.rts.tile_y as i32)
+        tile_key(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)
     }
     fn tile(&self, x: i32, y: i32) -> Option<TileHandle> {
         self.tiles.contains_key(&(x, y)).then(|| tile_key(x, y))
@@ -235,7 +234,7 @@ impl PmHost for World {
     }
     fn rts_summary(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (u32, i32, i32) {
         let u = self.u(obj);
-        (u.rts.unit_id as u32, u.rts.tile_x as i32, u.rts.tile_y as i32)
+        (u.rts.unit_id as u32, u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)
     }
     fn class(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> EeUnitsPmClass {
         self.u(obj).class
@@ -706,8 +705,7 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
 fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     let mut world = crate::World::new();
     let mut occupant = Box::new(crate::world::Unit::new(false));
-    occupant.rts.tile_x = 4;
-    occupant.rts.tile_y = 9;
+    occupant.rts.tile_xy = Some([4, 9]);
     let (part, handle) = world.units_mut().insert(occupant, false);
     let plain = AttackTarget::read(&world, Some(handle));
     assert!(!plain.complex);
@@ -1937,8 +1935,7 @@ fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[UnitHa
         );
         move_unit(&mut w.ctx(), kind, ship, (Default::default(), push), sim);
         let u = w.u(id);
-        u.rts.tile_x = u.location.x().floor() as _;
-        u.rts.tile_y = u.location.y().floor() as _;
+        u.rts.tile_xy = Some([u.location.x().floor() as _, u.location.y().floor() as _]);
         if u.cx.has_arrived && !u.waypoints.is_empty() {
             u.waypoints.remove(0);
             u.cx.has_arrived = false;

@@ -29,7 +29,7 @@ pub fn position(u: &UnitView) -> [f32; 3] {
     if u.is_complex() {
         return u.location();
     }
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     tile_position(x, y, u.tile().map_or(0.0, |t| t.height()))
 }
 
@@ -46,7 +46,7 @@ pub(crate) fn target_xy(world: &crate::World, target: Option<&crate::world::Unit
     let Some(unit) = target else { return [0.0; 2] };
     match unit.unit.complex_unit.and_then(|id| world.units().get(id)) {
         Some(complex) => physical_xy(Some(complex)),
-        None => [unit.rts.tile_x as f32, unit.rts.tile_y as f32],
+        None => unit.rts.tile_or_far().map(|v| v as f32),
     }
 }
 
@@ -59,7 +59,7 @@ pub fn distance_squared_to_unit(world: &crate::World, complex: &UnitView, other:
             [m[0], m[1]]
         }
         None => {
-            let (x, y) = other.tile_xy();
+            let (x, y) = other.tile_or_far();
             [x as i32 as f32, y as i32 as f32]
         }
     };
@@ -217,8 +217,7 @@ mod tests {
         let (id, _) = world.units_mut().insert(unit, false);
         let mut part = Box::new(crate::world::Unit::new(false));
         part.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
-        part.rts.tile_x = 4;
-        part.rts.tile_y = 6;
+        part.rts.tile_xy = Some([4, 6]);
         let (part_id, _) = world.units_mut().insert(part, false);
         let measure = |w: &crate::World| {
             let first = UnitView::from_world_id(w, id).unwrap();
@@ -274,8 +273,7 @@ mod tests {
 
                 let mut simple = Box::new(crate::world::Unit::new(false));
                 simple.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
-                simple.rts.tile_x = target_tile.0;
-                simple.rts.tile_y = target_tile.1;
+                simple.rts.tile_xy = Some([target_tile.0, target_tile.1]);
                 let (_, shandle) = w.units_mut().insert(simple, false);
 
                 let mut peer = Box::new(crate::world::Unit::new(true));

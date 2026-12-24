@@ -286,8 +286,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
-        unit.rts.tile_x = 8;
-        unit.rts.tile_y = 3;
+        unit.rts.tile_xy = Some([8, 3]);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle);

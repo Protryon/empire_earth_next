@@ -95,8 +95,7 @@ impl Writer for Mock {
 }
 fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFields) {
     let rts = EeUnitsRtsUnitFields {
-        tile_x: 12,
-        tile_y: -10000,
+        tile_xy: Some([12, -10000]),
         unit_id: 0x0200_0031,
         is_queued_for_delete: true,
         is_editor_selected: true,
@@ -158,6 +157,14 @@ fn base_unit_and_fraction_record_widths_and_order() {
     let mut m = fail(2);
     assert_eq!(rts_save(&mut m, &rts, &NOW), 1);
     assert_eq!(m.tape.log.len(), 2);
+}
+
+#[test]
+fn a_unit_off_the_map_writes_its_old_number_twice() {
+    let rts = EeUnitsRtsUnitFields { tile_xy: None, ..records().0 };
+    let mut m = Mock::default();
+    assert_eq!(rts_save(&mut m, &rts, &NOW), 0);
+    assert_eq!(m.tape.log[..2], [I32(-10000), I32(-10000)]);
 }
 #[test]
 fn complex_unit_writes_every_section_in_order() {

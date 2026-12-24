@@ -140,7 +140,7 @@ fn position(world: &crate::World, target: UnitHandle) -> [f32; 3] {
     if u.is_complex() {
         return u.location_in(world);
     }
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     [x as f32 + 0.5, y as f32 + 0.5, u.tile_in(world).map_or(0.0, |tile| tile.height())]
 }
 
@@ -148,7 +148,7 @@ fn anchor(world: &crate::World, player: PlayerView<'_>) -> Option<UnitHandle> {
     let mut first = None;
     for u in player.units_in(world) {
         let Some(complex) = u.complex_unit_in(world) else { continue };
-        if u.hit_points() <= 0 || !u.has_tile_node() || u.tile_xy().0 == -10000 {
+        if u.hit_points() <= 0 || !u.has_tile_node() || u.tile_xy().is_none() {
             continue;
         }
         if complex.class_in(world).is_some_and(|class| crate::units::cls_dispatch::is_building(class.category())) {
@@ -171,7 +171,7 @@ fn producer_plan(
         return None;
     }
     let class = world.unit_classes().handle_at(index)?;
-    Some((class, (i64::from(anchor.rts.tile_x), i64::from(anchor.rts.tile_y))))
+    Some((class, anchor.rts.tile_or_far().map(i64::from).into()))
 }
 
 /// Select the first anchor once, then validate its live unit after
@@ -221,7 +221,7 @@ fn producer_in(world: &crate::World, id: u32) -> Option<UnitHandle> {
     }
     UnitView::from_world_saved_id(world, id)
         .or_else(|| UnitView::from_world_handle(world, world.unit_store.object_of(id)?))
-        .filter(|u| u.hit_points() > 0 && u.has_tile_node() && u.tile_xy().0 != -10000)
+        .filter(|u| u.hit_points() > 0 && u.has_tile_node() && u.tile_xy().is_some())
         .and_then(|u| u.complex_unit_in(world))
         .map(|u| u.key())
 }

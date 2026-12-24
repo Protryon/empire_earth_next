@@ -64,8 +64,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         unit.rts.unit_id = id.raw();
         unit.rts.is_valid = true;
         unit.rts.object_kind = ObjectKind::ComplexUnit;
-        unit.rts.tile_x = i32::from(x);
-        unit.rts.tile_y = i32::from(y);
+        unit.rts.tile_xy = Some([i32::from(x), i32::from(y)]);
         unit.rts.tile = Some(TilePos::new(x, y));
         unit.unit.unit_class = Some(class);
         unit.unit.stats = stats;
@@ -787,7 +786,7 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
             let enemy = world.player(opponent()).unwrap();
             assert_eq!(enemy.fields.damage_from[1], 4);
             let cp = enemy.computer().unwrap();
-            assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), [9, 6]);
+            assert_eq!(cp.objects.placement.as_ref().unwrap().town, Some([9, 6]));
             assert!(cp.fields.lists().zones.is_empty(), "home defense should not mark a retreat zone");
         });
     }

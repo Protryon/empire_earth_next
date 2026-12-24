@@ -57,7 +57,7 @@ impl Defense {
     fn capture(cp: &crate::world::player::ComputerPlayer) -> Self {
         let place = cp.objects.placement.as_deref();
         Self {
-            town: place.map_or([CP_NO_TILE; 2], |p| p.town_tile()),
+            town: place.map_or([CP_NO_TILE; 2], |p| p.town_or_far()),
             placement: place.map_or_else(Default::default, |p| p.rust.clone()),
             centers: Centers::capture(cp),
             zones: cp.fields.lists.as_ref().map_or_else(Vec::new, |l| l.zones.clone()),
@@ -147,7 +147,7 @@ impl Defense {
         let cp = world.computer_player_mut(id).ok_or("missing AI controller")?;
         if let Some(p) = cp.objects.placement.as_mut() {
             let place = std::sync::Arc::make_mut(p);
-            place.town = self.town;
+            place.town = crate::cp::placement::named_tile(self.town);
             place.rust = self.placement;
         } else if !self.empty() {
             return Err("missing AI placement");

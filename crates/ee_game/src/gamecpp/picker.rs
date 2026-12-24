@@ -218,7 +218,7 @@ impl PickHost for Walk {
                         id: world.units().id_of_handle(u.key())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.category),
                     },
-                    EeGfxPickFindUnit { facts, tile_x: u.rts.tile_x },
+                    EeGfxPickFindUnit { facts, on_map: u.rts.tile_xy.is_some() },
                 ))
             },
             sim_world,

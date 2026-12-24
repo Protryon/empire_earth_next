@@ -539,8 +539,7 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
     w.set_player(id, player);
     let mut u = Box::new(Unit::new(true));
     u.rts.player = Some(id);
-    u.rts.tile_x = -1;
-    u.rts.tile_y = 5;
+    u.rts.tile_xy = Some([-1, 5]);
     u.physical_model.location.m[0][3] = 3.75;
     let (_, unit) = w.units_mut().insert(u, true);
     let query = crate::units::unit_queries::UnitQueries { class: Some(handle), unit };
@@ -715,8 +714,7 @@ fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
     let death = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
     let mut dying = Box::new(Unit::new(true));
     dying.rts.tile = Some(TilePos::new(1, 0));
-    dying.rts.tile_x = 1;
-    dying.rts.tile_y = 0;
+    dying.rts.tile_xy = Some([1, 0]);
     dying.rts.player = PlayerId::new(1);
     dying.unit.unit_class = Some(ClassId::new(2));
     let (id, unit) = world.units_mut().insert(dying, true);
@@ -744,12 +742,12 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     player.rts.player_id = 6;
     world.set_player(id, player);
     let mut container = Box::new(Unit::new(true));
-    container.rts.tile_x = 42;
+    container.rts.tile_xy.get_or_insert_default()[0] = 42;
     container.physical_model.location.m[1][3] = 18.0;
     let (carrier, _) = world.units_mut().insert(container, true);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.player = Some(id);
-    unit.rts.tile_x = -4;
+    unit.rts.tile_xy.get_or_insert_default()[0] = -4;
     unit.unit.unit_class = Some(ClassId::new(2));
     unit.complex.container = Some(carrier);
     let (_, u) = world.units_mut().insert(unit, true);
@@ -842,8 +840,7 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
     class.fields.technology = Some(TechnologyId::new(98));
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(42), class);
     let mut plot = Box::new(crate::world::Unit::new(true));
-    plot.rts.tile_x = -3;
-    plot.rts.tile_y = 7;
+    plot.rts.tile_xy = Some([-3, 7]);
     let (_, unit) = world.units_mut().insert(plot, true);
     let p = FarmPlot::read(&world, (Some(unit), None), ClassId::new(42)).unwrap();
     assert_eq!(

@@ -164,7 +164,8 @@ pub(super) fn impact_region(world: &crate::World, unit: Option<UnitHandle>) -> O
     let table = world.map()?.unit_regions_ref()?;
     let u = world.units().get_by_handle(unit)?;
     let size = table.size();
-    table.region(u.rts.tile_x.wrapping_div(size) as u32, u.rts.tile_y.wrapping_div(size) as u32).cloned()
+    let [x, y] = u.rts.tile_or_far().map(|v| v.wrapping_div(size) as u32);
+    table.region(x, y).cloned()
 }
 
 impl ImpactWalk for crate::World {
@@ -652,7 +653,7 @@ impl EnemyWalk for crate::World {
         let Some(u) = self.units().get_by_handle(object) else { return SearchTile::default() };
         let r = store::unit_record(self, u);
         SearchTile {
-            xy: (r.tile_x, r.tile_y),
+            xy: r.tile_or_far().into(),
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),

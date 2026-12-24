@@ -680,12 +680,11 @@ fn with_command(
                 let Some(p) = crate::gamecpp::records::player_in(sim_world, i as usize) else { continue };
                 let mut next = crate::gamecpp::records::first_unit(p, sim_world);
                 while let Some(u) = next {
+                    let [x, y] = crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
                     out.push(format!(
-                        "  unit {} type={} player={i} tile={},{}",
+                        "  unit {} type={} player={i} tile={x},{y}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type(u, sim_world).raw(),
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64) as i32
+                        super::dump::unit_type(u, sim_world).raw()
                     ));
                     next = crate::gamecpp::records::next_unit(u, sim_world);
                 }

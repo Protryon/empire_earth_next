@@ -440,8 +440,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
     for k in &f.units {
         let mut u = Box::new(Unit::new(k.complex.is_some()));
         u.rts.unit_id = k.id;
-        u.rts.tile_x = k.tile.0;
-        u.rts.tile_y = k.tile.1;
+        u.rts.tile_xy = ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(k.tile.0, k.tile.1);
         u.rts.is_editor_selected = k.editor;
         u.unit.resource_type = ResourceType::from_saved(k.resource.0);
         u.unit.resource_amount = k.resource.1;
@@ -930,8 +929,15 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     assert_eq!((vent.dead, vent.max_hit_points), (c.command == 6003, stats.max as f32));
                     let farm = effect_views::farm_unit(sw, u);
                     assert_eq!(
-                        (farm.tile_x, farm.tile_y, farm.tile_size, farm.built),
-                        (k.tile.0 as i32, k.tile.1 as i32, class.tile as i32, c.built)
+                        (farm.tile, farm.tile_size, farm.built),
+                        (
+                            ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(
+                                k.tile.0 as i32,
+                                k.tile.1 as i32
+                            ),
+                            class.tile as i32,
+                            c.built
+                        )
                     );
                     assert_eq!(
                         effect_views::market_unbuilt(sw, u),

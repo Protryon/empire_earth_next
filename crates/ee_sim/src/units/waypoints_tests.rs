@@ -283,8 +283,7 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
         assert_eq!(l.group_path_state, state);
     }
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.rts.tile_x = 5;
-    unit.rts.tile_y = 6;
+    unit.rts.tile_xy = Some([5, 6]);
     assert!(!ResumeRoute { replaced: false }.apply(&mut world, handle));
 }
 
@@ -348,8 +347,7 @@ fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-    unit.rts.tile_x = 3;
-    unit.rts.tile_y = 2;
+    unit.rts.tile_xy = Some([3, 2]);
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut path = vec![[5.5, 3.5, 0.], [4.5, 3.5, 0.], [3.1, 2.5, 0.]];
@@ -516,8 +514,7 @@ fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
         world.unit_classes_mut().insert(id, class);
         let mut ship = Box::new(crate::world::Unit::new(true));
         ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-        ship.rts.tile_x = 3;
-        ship.rts.tile_y = 2;
+        ship.rts.tile_xy = Some([3, 2]);
         ship.unit.unit_class = Some(id);
         ship.waypoints = Some(Box::default());
         let (key, unit) = world.units_mut().insert(ship, false);
@@ -777,8 +774,7 @@ fn fleet_berth_fixture(domain: Domains, terrain: TerrainType) -> (crate::World, 
     let mut ship = Box::new(crate::world::Unit::new(true));
     ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     ship.unit.unit_class = Some(class_id);
-    ship.rts.tile_x = 3;
-    ship.rts.tile_y = 4;
+    ship.rts.tile_xy = Some([3, 4]);
     ship.complex.goal_state = Some(goal);
     ship.complex.active_group = Some(world.groups_mut().alloc(Default::default()));
     let mut path = Box::<EeUnitsWaypoints>::default();
@@ -805,8 +801,7 @@ fn a_failed_search_at_the_start_tile_can_leave_a_crowded_fleet() {
         peer.rts.player = ship.rts.player;
         peer.unit.unit_class = ship.unit.unit_class;
         peer.complex.is_collidable = 1;
-        peer.rts.tile_x = 4;
-        peer.rts.tile_y = 4;
+        peer.rts.tile_xy = Some([4, 4]);
         let (_, other) = world.units_mut().insert(peer, true);
         world.map_mut().unwrap().tile_mut(4, 4).unwrap().add_unit_raw(other);
         world.units_mut().get_by_handle_mut(handle).unwrap().add_contact_head(other);
@@ -861,8 +856,7 @@ fn fleet_finishes_across_a_waypoint_boundary_only_on_a_clear_forward_approach() 
         // Physics accepted (3.5, 6.5) just after the bow crossed into tile 4.
         // The assigned berth is one tile ahead, still over 1.5 units away.
         let ship = world.units_mut().get_by_handle_mut(handle).unwrap();
-        ship.rts.tile_x = 4;
-        ship.rts.tile_y = 6;
+        ship.rts.tile_xy = Some([4, 6]);
         ship.complex.has_arrived = true;
         let m = &mut ship.physical_model.location.m;
         m[0][3] = 4.01;
@@ -894,7 +888,7 @@ fn fleet_approaches_an_occupied_berth_without_crossing_another_hull() {
         let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
         let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
         unit.rts.player = crate::ids::PlayerId::new(1);
-        unit.rts.tile_y = 7;
+        unit.rts.tile_xy.get_or_insert_default()[1] = 7;
         unit.physical_model.location.m[0][3] = 3.7;
         unit.physical_model.location.m[1][3] = 7.01;
         unit.complex.has_arrived = true;
@@ -916,15 +910,15 @@ fn fleet_approaches_an_occupied_berth_without_crossing_another_hull() {
         assert_eq!(approach.last(), Some(&[20.5, 7.5, 0.]));
         assert!(!approach.contains(&location));
         // A collision retry closer to the berth can use the same approach.
-        world.units_mut().get_by_handle_mut(handle).unwrap().rts.tile_x = 10;
+        world.units_mut().get_by_handle_mut(handle).unwrap().rts.tile_xy.get_or_insert_default()[0] = 10;
         assert!(UnitStep::for_tick(&mut world, handle).fleet_escape());
         let unit = world.units().get_by_handle(handle).unwrap();
         assert_eq!(unit.complex.goal_state, Some(goal));
         assert_eq!(unit.waypoints.as_deref().unwrap().back().unwrap().location, [20.5, 7.5, 0.]);
         // The existing short collision and enemy-blocker rules still apply.
-        world.units_mut().get_by_handle_mut(handle).unwrap().rts.tile_x = 18;
+        world.units_mut().get_by_handle_mut(handle).unwrap().rts.tile_xy.get_or_insert_default()[0] = 18;
         assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
-        world.units_mut().get_by_handle_mut(handle).unwrap().rts.tile_x = 10;
+        world.units_mut().get_by_handle_mut(handle).unwrap().rts.tile_xy.get_or_insert_default()[0] = 10;
         world.units_mut().get_by_handle_mut(other).unwrap().rts.player = crate::ids::PlayerId::new(2);
         assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
     }
@@ -936,7 +930,7 @@ fn long_fallback_continues_only_after_arrival_and_only_to_a_reachable_berth() {
     for (domain, terrain) in [(Domains::SEA, TerrainType::DEEP_WATER), (Domains::SPACE, TerrainType::SPACE)] {
         let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
         let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
-        unit.rts.tile_y = 6;
+        unit.rts.tile_xy.get_or_insert_default()[1] = 6;
         let goal = unit.complex.goal_state.unwrap();
         let location = [21.5, 6.5, 0.];
         world.goals_mut().set_kind_state(

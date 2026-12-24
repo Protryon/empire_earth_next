@@ -185,8 +185,7 @@ impl Mock {
         let id = self.units.len() as u64 + 1;
         self.units.push(MockUnit {
             rts: Box::new(EeUnitsRtsUnitFields {
-                tile_x: x as _,
-                tile_y: y as _,
+                tile_xy: Some([x as i32, y as i32]),
                 unit_id: (id * 10) as _,
                 ..Default::default()
             }),
@@ -273,7 +272,7 @@ impl SearchTerrain for Mock {
 
     fn surrounding_tiles(&mut self, target: Option<UnitHandle>, _virtual_call: bool) -> Vec<Tile> {
         let u = self.u(target.unwrap());
-        square_ring(u.rts.tile_x as i32, u.rts.tile_y as i32, 1, 1)
+        square_ring(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32, 1, 1)
     }
 
     fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> Option<AreaHandle> {
@@ -419,7 +418,7 @@ impl UuHost for Mock {
             class_obj: class_of(obj.unwrap()),
             complex: obj,
             player: Option::<PlayerHandle>::numbered(u.player as usize),
-            tile: Some(tile_handle(u.rts.tile_x as i32, u.rts.tile_y as i32)),
+            tile: Some(tile_handle(u.rts.tile_or_far()[0] as i32, u.rts.tile_or_far()[1] as i32)),
             player_id: u.player as i32,
             on_map: 1,
             location: u.position,

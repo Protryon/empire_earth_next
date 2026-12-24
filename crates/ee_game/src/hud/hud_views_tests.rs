@@ -131,8 +131,7 @@ fn hud_reads_over_the_views() {
                 u.unit.unit_class = Some(citizen_cid);
                 u.unit.stats = Some(stats_handle);
                 u.rts.unit_id = 77;
-                u.rts.tile_x = 5;
-                u.rts.tile_y = -3;
+                u.rts.tile_xy = Some([5, -3]);
                 u.unit.hit_points = 19;
                 u.complex.production_time = 1234;
                 u.complex.current_research = Some(TechnologyId::new(-1));
@@ -483,7 +482,7 @@ fn hud_reads_over_the_views() {
         citizen.complex.command = Some(action);
         citizen.complex.container = Some(container_id);
         citizen.complex.is_commandable = true;
-        citizen.rts.tile_x = -10000;
+        citizen.rts.tile_xy = None;
     });
     ee_sim::world::game_hooks::with_world_mut(|w| {
         w.upgrade_mut(stats_handle).unwrap().fields.max_velocity = 2.5;

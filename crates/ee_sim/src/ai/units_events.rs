@@ -8,8 +8,6 @@ use crate::unit_ids::EEUnitCategory;
 use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
 
-pub(super) const NO_TILE: i64 = -10000;
-
 /// `EEUnitClass::IsBuilding`: the class body table's answer for its category.
 pub(super) fn is_building(c: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_building(c.category())
@@ -198,7 +196,7 @@ pub(crate) fn receive_flare(
 }
 
 fn on_map(world: &World, u: &UnitView<'_>) -> bool {
-    u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()
+    u.tile_xy().is_some() && u.tile_in(world).is_some()
 }
 
 fn attacker_id(
@@ -218,7 +216,7 @@ fn attacker_id(
         .player_in(world)
         .is_some_and(|p| p.key() == me.key() || (Some(p.key()) != gaia && me.enemy(p.id() as usize) == 0));
     if friendly
-        || (a.tile_xy().0 != NO_TILE
+        || (a.tile_xy().is_some()
             && a.tile_in(world).is_some_and(|t| t.visibility(me.id() as usize) > 1 || me.sees_all()))
     {
         a.id() as i32
@@ -250,7 +248,7 @@ impl Notice {
                         EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
                     )
                 });
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 let mapped = on_map(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
                     s.on_damage(id, attacker_player, amount, lost, attacker, citizen, mapped, x as i32, y as i32, now);
@@ -261,7 +259,7 @@ impl Notice {
                 if p.key() == me.key() || Some(p.key()) == gaia || me.enemy(p.id() as usize) == 0 {
                     return;
                 }
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 let mapped = on_map(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
                     s.trade(mapped, x as i32, y as i32, 0, amount, now);
@@ -485,6 +483,7 @@ mod tests {
         attacker.rts.unit_id = 43;
         attacker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         attacker.rts.player = Some(me);
+        attacker.rts.tile_xy = Some([0, 0]);
         attacker.unit.hit_points = 0;
         let (attacker_id, _) = world.units_mut().insert(attacker, false);
         let mut unit = Box::new(Unit::new(true));
@@ -492,6 +491,7 @@ mod tests {
         unit.rts.unit_id = 42;
         unit.rts.player = Some(me);
         unit.rts.tile = Some(TilePos::new(0, 0));
+        unit.rts.tile_xy = Some([0, 0]);
         unit.unit.hit_points = 1;
         unit.unit.unit_class = Some(ClassId::new(3));
         unit.complex.last_attacker = Some(attacker_id);

@@ -877,8 +877,7 @@ mod gathering_tests {
         let mut resource = Box::new(crate::world::Unit::new(false));
         let class = crate::ids::ClassId::new(7);
         resource.unit.unit_class = Some(class);
-        resource.rts.tile_x = -3;
-        resource.rts.tile_y = 13;
+        resource.rts.tile_xy = Some([-3, 13]);
         let (_, target) = world.units_mut().insert(resource, false);
         let adopt = |world: &mut crate::World, face| {
             AdoptResource { kind: ResourceType::new(-1), face, beam: false }.apply(world, unit)

@@ -17,9 +17,8 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
-use ee_data::known;
-
 use crate::units::store::{EeUnitRecord, UnitView};
+use ee_data::known;
 
 /// `EEActiveGroup::IsInFormationSlot` over a record.
 pub fn in_formation_slot(unit: &EeUnitRecord, slot: i64) -> bool {

@@ -21,7 +21,7 @@ fn unit() -> EeAppMiniMapItem {
 fn a_snapshot_never_changes_and_a_new_one_follows_only_a_visible_change() {
     let (published, mut world, mut map) = placed();
     let first = published.latest().unwrap();
-    let show = Change::Unit { item: unit(), from: [ee_sim::app::minimap::OFF_MAP; 2], to: [64, 64] };
+    let show = Change::Unit { item: unit(), from: None, to: Some([64, 64]) };
     world.minimap.push(show);
     map.draw(&published, &mut world);
     let second = published.latest().unwrap();
@@ -44,7 +44,7 @@ fn a_snapshot_never_changes_and_a_new_one_follows_only_a_visible_change() {
 #[test]
 fn a_closed_worlds_map_is_gone_at_once_and_the_next_one_starts_empty() {
     let (published, mut world, mut map) = placed();
-    world.minimap.push(Change::Unit { item: unit(), from: [ee_sim::app::minimap::OFF_MAP; 2], to: [64, 64] });
+    world.minimap.push(Change::Unit { item: unit(), from: None, to: Some([64, 64]) });
     world.minimap.push(Change::Flare(Some([1.0, 1.0])));
     map.draw(&published, &mut world);
     world.minimap.push(Change::Sight { tile: [64, 64], on: true });

@@ -677,8 +677,7 @@ fn anti_air_search_uses_the_list_only_for_nearby_queries() {
     class.fields.ammo_type = AMMO_ANTI_AIR as i32;
     class.fields.category = EEUnitCategory::kUnitCategoryBuildingPriest;
     let mut u = crate::world::Unit::new(true);
-    u.rts.tile_x = 10;
-    u.rts.tile_y = 20;
+    u.rts.tile_xy = Some([10, 20]);
     u.complex.sight = 2.;
     let profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
     assert_eq!(profile.search(None, 1., |_, _| panic!("no influence lookup")), Some(TargetSearch::AlongList([10, 20])));
@@ -717,8 +716,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.unit_class = Some(class);
-    u.rts.tile_x = 6;
-    u.rts.tile_y = 6;
+    u.rts.tile_xy = Some([6, 6]);
     let original = u.physical_model.location.m;
     let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
     matrix[0][3] = 1.5;
@@ -734,7 +732,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     let (update, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
     assert_eq!(update.tile, [x, y]);
     let TileMove::Snap(origin) = movement else { panic!("expected cross-tile snap") };
-    assert_eq!(origin.coords, (6, 6));
+    assert_eq!(origin.coords, Some((6, 6)));
     assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
     assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), None);
     let point = [4., 5., 6.];
@@ -749,8 +747,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     // The nearest tile is already occupied by this unit. The pose still
     // changes, but no second movement or collision callbacks are needed.
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.tile_x = x;
-    u.rts.tile_y = y;
+    u.rts.tile_xy = Some([x, y]);
     matrix[0][0] = 0.5;
     let (same, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
     assert!(matches!(movement, TileMove::Snapped));
@@ -1190,8 +1187,7 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     unit.rts.player = Some(other);
     unit.rts.tile = Some(TilePos::new(2, 2));
     unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
-    unit.rts.tile_x = 2;
-    unit.rts.tile_y = 2;
+    unit.rts.tile_xy = Some([2, 2]);
     unit.unit.unit_class = Some(class);
     let (_, handle) = world.units_mut().insert(unit, false);
     map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
@@ -1253,8 +1249,8 @@ fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
         crate::units::uu_cases::gate_candidates(&world, world.units().get(last).unwrap(), Some(origin)),
         [(Some(carrier), 16.), (Some(tail), 9.)]
     );
-    world.units_mut().get_mut(last).unwrap().rts.tile_x = 6;
-    world.units_mut().get_mut(middle).unwrap().rts.tile_y = 7;
+    world.units_mut().get_mut(last).unwrap().rts.tile_xy.get_or_insert_default()[0] = 6;
+    world.units_mut().get_mut(middle).unwrap().rts.tile_xy.get_or_insert_default()[1] = 7;
     assert_eq!(
         TargetSite::Linked(Some(carrier)).search(&world, Some(origin), Some(tail)),
         (Some(carrier), [0, 7], 1, None)
@@ -1371,8 +1367,7 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(id);
-    unit.rts.tile_x = 12;
-    unit.rts.tile_y = 17;
+    unit.rts.tile_xy = Some([12, 17]);
     unit.complex.is_foundation = true;
     let (_, unit) = world.units_mut().insert(unit, true);
     let copy = Creation::copy(&world, &Replacement { unit: Some(unit), player: 3, class: None });

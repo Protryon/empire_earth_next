@@ -41,8 +41,8 @@ pub struct EeCombatStoredUnit {
     pub land_building: u8,
     /// `mGoalState->mKind`, -1 for none
     pub goal_kind: Option<EEUnitGoalKind>,
-    pub tile_x: i32,
-    pub tile_y: i32,
+    /// The tile, `None` off the map.
+    pub tile: Option<[i32; 2]>,
     pub hit_points: i32,
     /// No class is distinct from a class with a full-width type ID.
     pub unit_type: Option<ClassId>,
@@ -68,6 +68,14 @@ pub struct EeCombatStoredUnit {
     pub resource_amount: i32,
     /// `stats` (the upgrade's handle): the stats table's key ([`stats_of_in`])
     pub stats: Option<StatsHandle>,
+}
+
+impl EeCombatStoredUnit {
+    /// The tile for what measures from it: far from everything off the map, (0, 0) for no unit (the empty record).
+    pub fn tile_or_far(&self) -> [i32; 2] {
+        let none = if self.object.is_some() { crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP } else { 0 };
+        self.tile.unwrap_or([none; 2])
+    }
 }
 
 impl EeCombatStoredUnit {
@@ -134,8 +142,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         object_kind,
         goal_kind: None,
         unit_type: None,
-        tile_x: u.rts.tile_x,
-        tile_y: u.rts.tile_y,
+        tile: u.rts.tile_xy,
         ..Default::default()
     };
     if object_kind.is_unit() {
@@ -238,7 +245,8 @@ pub fn fill_condition(
     target: Option<UnitHandle>,
     complex: Option<UnitHandle>,
 ) {
-    *i = EeCombatConditionIn { kind, event, ..Default::default() };
+    // (without a target the record holds the tile (0, 0): no target is not one off the map)
+    *i = EeCombatConditionIn { kind, event, target_tile: Some([0; 2]), ..Default::default() };
     let u = unit_of_in(w, unit).unwrap_or_default();
     i.unit_id = u.id;
     i.goal_kind = u.goal_kind;
@@ -263,7 +271,7 @@ pub fn fill_condition(
     }
     i.target_id = t.id;
     i.target_hp = t.hit_points;
-    i.target_tile = [t.tile_x, t.tile_y];
+    i.target_tile = t.tile;
     if let Some(c) = unit_of_in(w, complex) {
         i.target_complex = 1;
         i.target_velocity = f32::from_bits(c.velocity);

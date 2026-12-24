@@ -149,7 +149,7 @@ impl Farms for FarmWalk<'_> {
         super::rec::complex_of(self.world, unit)
     }
     fn tile(&mut self, unit: UnitHandle) -> (i32, i32) {
-        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y))
+        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| u.rts.tile_or_far().into())
     }
     fn drop_sites(&mut self, farm: Option<UnitHandle>) -> Vec<UnitHandle> {
         self.notes.drop_sites(self.world, farm)
@@ -340,7 +340,7 @@ pub fn gather_near_building(
 impl ResourceSite for &crate::World {
     fn worker_tile(&mut self, unit: UnitHandle) -> (Option<UnitClassHandle>, (i32, i32)) {
         let worker = crate::world::UnitView::from_world_handle(self, unit).expect("a live gatherer");
-        let (x, y) = worker.tile_xy();
+        let (x, y) = worker.tile_or_far();
         (worker.class_in(self).map(|c| c.handle()), (x as i32, y as i32))
     }
     fn squared_distance_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {

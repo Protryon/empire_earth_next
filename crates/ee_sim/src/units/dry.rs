@@ -254,7 +254,7 @@ impl Member {
         });
         Some(Self {
             mobile,
-            tile: unit.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y))),
+            tile: unit.map_or((0, 0), |u| u.rts.tile_or_far().map(i64::from).into()),
             goal: unit.and_then(|u| u.complex.goal_state).and_then(|g| world.goals().kind(g)),
             ground: MemberFilter::GroundAttackers.matches_object(world, id),
             citizen: MemberFilter::Citizens.matches_object(world, id),

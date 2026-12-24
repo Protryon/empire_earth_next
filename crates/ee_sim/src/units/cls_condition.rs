@@ -92,7 +92,8 @@ impl MapCheck {
             }
             Self::Space => super::cu_records::Query::InSpace.get(world, source.and_then(crate::world::Unit::key)) != 0,
             Self::Stray => source.is_some_and(|u| {
-                let point = Ge3DPoint::new(u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, u.complex.height);
+                let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+                let point = Ge3DPoint::new(x, y, u.complex.height);
                 let distance = world
                     .data
                     .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)

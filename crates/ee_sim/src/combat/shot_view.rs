@@ -352,7 +352,7 @@ impl Shot<'_> {
         let health = target.as_ref().map_or(0, |u| u.hit_points() as i32);
         let mut out = AttackTarget { goal, health, ..Default::default() };
         if health < 1 {
-            let (x, y) = target.map_or((0, 0), |u| u.tile_xy());
+            let (x, y) = target.map_or((0, 0), |u| u.tile_or_far());
             let z = w.map().and_then(|m| m.tile(x, y)).map_or(0., |t| t.height());
             out.tile = [x as f32, y as f32, z];
         } else {
@@ -667,8 +667,7 @@ mod tests {
                 shot.rts.unit_id = 0x0100_0001;
                 shot.rts.is_valid = true;
                 shot.rts.player = PlayerId::new(1);
-                shot.rts.tile_x = 4 + seed_offset;
-                shot.rts.tile_y = 5;
+                shot.rts.tile_xy = Some([4 + seed_offset, 5]);
                 shot.unit.hit_points = 10 + seed_offset;
                 shot.unit.unit_class = Some(class_id);
                 shot.unit.stats = stats_handle;

@@ -1153,7 +1153,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut slots = 0..4;
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
     let u = world.units_mut().get_mut(id).unwrap();
-    assert_eq!((u.rts.tile_x, u.rts.tile_y), (2, 6));
+    assert_eq!(u.rts.tile_xy, Some([2, 6]));
     assert_eq!(u.complex.water_state, 3);
     assert_eq!(u.complex.is_collidable, 1);
     assert!(u.complex.can_be_hidden);

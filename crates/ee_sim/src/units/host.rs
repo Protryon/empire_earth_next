@@ -892,7 +892,7 @@ pub mod game {
 
     fn selected_object(world: &crate::World, unit: u32, u: &crate::world::UnitView) -> EeUnitRecord {
         let class = u.class_in(world);
-        let (x, y) = u.tile_xy();
+        let (x, y) = u.tile_or_far();
         EeUnitRecord {
             id: unit,
             hit_points: u.hit_points(),

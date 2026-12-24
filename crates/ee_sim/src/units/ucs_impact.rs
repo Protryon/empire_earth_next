@@ -29,7 +29,7 @@ impl<'a> ImpactTarget<'a> {
     }
 
     fn summary(&self) -> EeCombatImpactTarget {
-        let origin = |handle| super::rec::unit_in(self.world, handle).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let origin = |handle| super::rec::unit_in(self.world, handle).map_or([0, 0], |u| u.rts.tile_or_far());
         let class = super::rec::unit_and_class_in(self.world, self.target).and_then(|(_, class)| class);
         let building =
             class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category) || c.fields.is_wall);
@@ -56,8 +56,7 @@ impl<'a> ImpactTarget<'a> {
                 return projectile == rec::tile_of(self.world, part.rts.tile);
             }
             // Preserve the unsigned bounds, including empty wrapped ranges.
-            let x = part.rts.tile_x as u32;
-            let y = part.rts.tile_y as u32;
+            let [x, y] = part.rts.tile_or_far().map(|v| v as u32);
             (x..x.wrapping_add(size as u32)).any(|i| {
                 (y..y.wrapping_add(size as u32)).any(|j| {
                     let at = map.and_then(|m| m.tile(i64::from(i as i32), i64::from(j as i32)));

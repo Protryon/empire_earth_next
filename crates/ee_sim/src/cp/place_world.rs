@@ -121,7 +121,7 @@ pub(super) fn tower_chokes_in(
 fn footprint(world: &crate::World, handle: UnitHandle) -> ([i32; 2], u32, i32) {
     let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
     let size = u.unit.unit_class.and_then(|class| world.class(class)).map_or(0, |c| c.fields.tile_size);
-    ([u.rts.tile_x, u.rts.tile_y], u.rts.unit_id, size)
+    (u.rts.tile_or_far(), u.rts.unit_id, size)
 }
 
 /// A placement check for an earlier choke can re-enter gameplay. Resolve
@@ -209,7 +209,7 @@ pub(super) fn owned_placements_in(
         .units_in(w)
         .map(|u| {
             let class = u.class_in(w);
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             let complex = u.complex_unit_in(w);
             super::place_host::OwnedPlacement {
                 unit_type: class.map(|c| c.unit_type()).unwrap_or_default(),
@@ -217,7 +217,7 @@ pub(super) fn owned_placements_in(
                 hit_points: u.hit_points() as i32,
                 complex: complex.map(|unit| unit.key()),
                 foundation: complex.filter(|c| c.hit_points() == 1 && !c.is_built()).map(|c| {
-                    let (x, y) = c.tile_xy();
+                    let (x, y) = c.tile_or_far();
                     [x as i32, y as i32]
                 }),
                 land_building: class.is_some_and(|c| c.unit_class().fields.is_land_building_class),
@@ -230,7 +230,7 @@ pub(super) fn owned_placements_in(
 /// Read the unit, class and complex-unit links from one arena. The drop-site
 /// rule dispatches by category, independently of the class's placement flag.
 pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> super::place_host::EeCpUnitInfo {
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     let mut i = super::place_host::EeCpUnitInfo {
         tile: [x as i32, y as i32],
         id: u.id(),
@@ -257,8 +257,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
     }
     if let Some(c) = u.complex_unit_in(w) {
         i.complex = Some(c.key());
-        let (x, y) = c.tile_xy();
-        i.complex_tile = [x as i32, y as i32];
+        i.complex_tile = c.rts_fields().tile_xy;
         i.complex_hit_points = c.hit_points() as i32;
         i.complex_built = u8::from(c.is_built());
         i.facing = c.facing() as u32;
@@ -312,7 +311,7 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
             .era(player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch)),
         drop_off_distance: cp.fields.drop_off_distance as i32,
         tower_spacing: cp.fields.tower_spacing,
-        center: cp.objects.placement.as_ref().map(|p| p.town),
+        town: cp.objects.placement.as_ref().and_then(|p| p.town),
         map_flags: grid.map.map(|m| m.fields.map_characteristics),
     }
 }
@@ -362,7 +361,7 @@ impl<'w> Terrain<'w> {
                 if !u.valid() || u.tile_in(self.world).is_none() {
                     return None;
                 }
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 let size = u.class_in(self.world).map_or(0, |c| c.unit_class().fields.tile_size);
                 Some(([x as i32, y as i32], size))
             })
@@ -392,7 +391,7 @@ impl<'w> Terrain<'w> {
                 let Some(region) = regions.region(rx as u32, ry as u32) else { continue };
                 for &handle in region.iter().rev() {
                     let Some(u) = crate::world::UnitView::from_world_handle(self.world, handle) else { continue };
-                    let (x, y) = u.tile_xy();
+                    let (x, y) = u.tile_or_far();
                     if (i64::from(left)..=i64::from(right)).contains(&x)
                         && (i64::from(top)..=i64::from(bottom)).contains(&y)
                     {
@@ -557,8 +556,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class);
-        unit.rts.tile_x = 3;
-        unit.rts.tile_y = 2;
+        unit.rts.tile_xy = Some([3, 2]);
         unit.unit.hit_points = 1;
         let (key, handle) = w.units_mut().insert(unit, false);
         map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
@@ -577,7 +575,7 @@ mod tests {
             |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), ClassId::new(4), &mut Vec::new());
         w.set_standalone_rate(2, 1.);
         assert_eq!(open(&w), [[2, 2]]);
-        w.units_mut().get_mut(key).unwrap().rts.tile_x = 2;
+        w.units_mut().get_mut(key).unwrap().rts.tile_xy.get_or_insert_default()[0] = 2;
         assert!(open(&w).is_empty());
         w.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
         assert_eq!(open(&w), [[2, 2]]);
@@ -626,8 +624,7 @@ mod tests {
             u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.player = Some(owner);
             u.rts.unit_id = id;
-            u.rts.tile_x = x;
-            u.rts.tile_y = 2;
+            u.rts.tile_xy = Some([x, 2]);
             u.unit.unit_class = Some(class_id);
             u.unit.hit_points = health;
             u.complex.is_built = built;
@@ -668,7 +665,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(cid);
-        unit.rts.tile_x = 9;
+        unit.rts.tile_xy.get_or_insert_default()[0] = 9;
         unit.unit.hit_points = 100;
         let (id, h) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
@@ -695,7 +692,7 @@ mod tests {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.unit.unit_class = Some(class_id);
-            u.rts.tile_x = x;
+            u.rts.tile_xy.get_or_insert_default()[0] = x;
             u.unit.hit_points = 40;
             world.units_mut().insert(u, false)
         };
@@ -726,7 +723,7 @@ mod tests {
         fields.tower_spacing = 0.5;
         let first = layout_in(&world, &player);
         let mut placement = super::super::placement::EeCpPlacementObj::new(world.name_player(&mut player));
-        placement.town = [13, 17];
+        placement.town = Some([13, 17]);
         let computer = player.computer_mut().unwrap();
         computer.objects.placement = Some(placement.into());
         computer.fields.drop_off_distance = 12;
@@ -734,10 +731,10 @@ mod tests {
         let second = layout_in(&world, &player);
         assert!(!first.has_gaia);
         assert!(second.has_gaia);
-        assert_eq!(first.center, None);
+        assert_eq!(first.town, None);
         assert_eq!(first.map_flags, None);
         assert_eq!((first.drop_off_distance, first.tower_spacing), (9, 0.5));
-        assert_eq!((second.town(), second.drop_off_distance), ([13, 17], 12));
+        assert_eq!((second.town, second.drop_off_distance), (Some([13, 17]), 12));
     }
 
     #[test]
@@ -817,8 +814,7 @@ mod tests {
         complex.physical_model.location.m[1][3] = 6.0;
         let (id, _) = world.units_mut().insert(complex, false);
         let mut target = Unit::new(false);
-        target.rts.tile_x = 1;
-        target.rts.tile_y = 3;
+        target.rts.tile_xy = Some([1, 3]);
         assert_eq!(distance_squared_y_first([1.5, 2.0], target_xy(&world, Some(&target))), 1.25);
         target.unit.complex_unit = Some(id);
         assert_eq!(distance_squared_y_first(from, target_xy(&world, Some(&target))), 25.0);

@@ -755,7 +755,7 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     world.install_map(map);
     let u = world.units_mut().get_mut(actor).unwrap();
     u.rts.is_valid = true;
-    u.rts.tile_x = 1;
+    u.rts.tile_xy.get_or_insert_default()[0] = 1;
     u.tile_node = Some(Default::default());
     assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(None, 1).is_none());
     assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);

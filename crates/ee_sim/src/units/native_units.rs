@@ -280,7 +280,7 @@ fn allocate(
         eu_more::init_complex(world, unit, Some(class), player);
         unit
     } else {
-        eu_more::create_simple(world, Some(class), [-10000; 2], player)
+        eu_more::create_simple(world, Some(class), None, player)
     };
     let key = world.units().id_of_handle(handle).ok_or("missing native allocation")?;
     let unit = world.units().get(key).ok_or("stale native allocation")?;
@@ -292,7 +292,7 @@ fn allocate(
     }
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.rts.unit_id = id.raw();
-    [unit.rts.tile_x, unit.rts.tile_y] = base.tile;
+    unit.rts.tile_xy = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(base.tile[0], base.tile[1]);
     unit.rts.is_queued_for_delete = base.queued_for_delete;
     unit.rts.is_valid = base.valid;
     unit.unit.resource_amount = base.resource_amount;

@@ -245,7 +245,8 @@ impl SpatialSound {
             let height = crate::world::UnitView::from_world_handle(world, unit)
                 .and_then(|view| view.tile_in(world))
                 .map_or(0., |t| t.height());
-            source.map_or([0., 0., height], |u| [u.rts.tile_x as f32, u.rts.tile_y as f32, height])
+            let [x, y] = source.map_or([0.; 2], |u| u.rts.tile_or_far().map(|v| v as f32));
+            [x, y, height]
         };
         let camera = super::audio::sound_camera(world, Some(point));
         let motion = match kind {
@@ -439,7 +440,7 @@ fn begin_tiles(
 ) -> TileWork<impl Iterator<Item = [i32; 2]>> {
     let placement = tile_placement(class_kinds(world, actor.class), add);
     let source = super::rec::unit_in(world, actor.unit);
-    let origin = source.map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+    let origin = source.map_or([0, 0], |u| u.rts.tile_or_far());
     let (handle, at, size) = match placement {
         TilePlacement::Footprint => {
             let (record, note) = FootprintNote::begin(world, actor.unit, if add { 66 } else { 67 });
@@ -688,7 +689,7 @@ pub mod game {
                     return None;
                 }
                 let rts = &u?.rts;
-                Some(ucg_ground::approach_tile([rts.tile_x, rts.tile_y], |i, j| {
+                Some(ucg_ground::approach_tile(rts.tile_or_far(), |i, j| {
                     world.map().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
                 }))
             },

@@ -203,7 +203,7 @@ mod live {
         u: &UnitView<'a>,
     ) -> Option<(UnitView<'a>, crate::world::StatsView<'a>, crate::world::ClassView<'a>)> {
         let c = u.complex_unit_in(world)?;
-        if u.hit_points() <= 0 || !c.valid() || !c.has_tile_node() || c.tile_xy().0 == -10000 {
+        if u.hit_points() <= 0 || !c.valid() || !c.has_tile_node() || c.tile_xy().is_none() {
             return None;
         }
         let stats = c.stats()?;
@@ -286,7 +286,11 @@ mod live {
                 let mut near = position(&view(roster.mobile[0]));
                 near[0] += 2.;
                 near[1] += 2.;
-                return Some((roster, resource, CaseTargets { unit: target, far, near, tile: view(target).tile_xy() }));
+                return Some((
+                    roster,
+                    resource,
+                    CaseTargets { unit: target, far, near, tile: view(target).tile_or_far() },
+                ));
             }
             None
         }
@@ -395,7 +399,7 @@ mod live {
                 .group_when(
                     &all,
                     2,
-                    |world, _| Some(UnitView::from_world_handle(world, storage).expect("live storage").tile_xy()),
+                    |world, _| Some(UnitView::from_world_handle(world, storage).expect("live storage").tile_or_far()),
                     sim_world,
                 )
                 .unwrap();

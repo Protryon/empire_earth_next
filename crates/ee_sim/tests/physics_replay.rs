@@ -1107,7 +1107,7 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
         }),
         ("off the map", false, kActionIdle, |fish| {
             swimming(fish);
-            fish.rts.tile_x = -10000;
+            fish.rts.tile_xy = None;
         }),
         ("disabled", false, kActionIdle, |fish| {
             swimming(fish);
