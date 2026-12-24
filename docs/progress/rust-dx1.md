@@ -510,5 +510,5 @@ The second and third group, against the first, paced, on the same base:
 - The scaffolding of a remembered building shows in no picture; it rests on its unit test.
 
 The set `effects` did not notice that the turning parts of effects had lost their models (PORT_LEARNINGS.md, "A square
-without ground under every rally flag"): both sides had the fault, and a comparison shows only what changed. The rows that
-show it best, the rally flags (210, 212-214, 245) and the priest tower's swirl (247), are not in the set yet.
+without ground under every rally flag"). Both sides had the fault, and a comparison shows only what changed. So a new
+session needs a look at its pictures, not only a comparison: `effects-turning` shows the flags and the swirl now.
