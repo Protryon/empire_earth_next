@@ -511,10 +511,12 @@ fn the_list_io_reads_and_writes_until_a_failure() {
     assert_eq!(list[..3], loaded);
     assert_eq!(list[3..], [kImprovementLaserArmor]);
     // 13 and 16 name no improvement
-    let mut unnamed = WordFile { words: vec![4, 13, 2, 16, 15], at: 0 };
-    list.clear();
-    assert_eq!(load_list(&mut list, &mut unnamed), 0);
-    assert_eq!(list, [kImprovementArrowArmor, kImprovementTransport]);
+    for unnamed in [13, 16] {
+        let mut file = WordFile { words: vec![3, 2, unnamed, 15], at: 0 };
+        list.clear();
+        assert_ne!(load_list(&mut list, &mut file), 0);
+        assert_eq!((&list[..], file.at), (&[kImprovementArrowArmor][..], 3), "{unnamed}");
+    }
     let mut out = WordFile::default();
     assert_eq!(save_list(&[kImprovementLaserArmor, kImprovementMissileArmor], &mut out), 0);
     assert_eq!(out.words, [2, 4, 5]);

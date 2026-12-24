@@ -590,7 +590,7 @@ impl PlacementPhase {
                 // position as an ordinary failed effect-unit lookup.
                 let current = crate::world::WorldView::header_of(world)
                     .and_then(|view| super::world_views::effect_unit_in(world, Some(&view), handle))
-                    .unwrap_or_default();
+                    .unwrap_or_else(super::effect::EffectUnit::missing);
                 if super::task::on_map_or_carried(&current) {
                     return Some(PlacementAction::JoinGroup);
                 }
