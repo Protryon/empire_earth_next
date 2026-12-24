@@ -336,11 +336,11 @@ pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
 }
 
 pub(crate) fn options_player_new() -> P {
-    global_objects::opt_slot(global_objects::new_options(), 0)
+    global_objects::opt_slot(global_objects::new_options(), ee_sim::ids::LobbySeat::HOST)
 }
 pub(crate) fn options_player_delete(p: P) {
     if p != 0 {
-        global_objects::delete_game_options(p - global_objects::opt_slot(0, 0));
+        global_objects::delete_game_options(p - global_objects::opt_slot(0, ee_sim::ids::LobbySeat::HOST));
     }
 }
 

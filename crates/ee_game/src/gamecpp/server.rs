@@ -56,7 +56,7 @@ pub fn client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlayerFields) {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
     } else {
-        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
+        super::msg_direct::ui_lobby_update_player(seat, None);
     }
 }
 
@@ -510,7 +510,7 @@ impl SessHost for session_objs::Frame {
     }
 
     fn lobby_player(&mut self, seat: LobbySeat) {
-        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
+        super::msg_direct::ui_lobby_update_player(seat, None);
     }
     fn post_remove(&mut self, slot: NetSlot, exiting: bool, _: &mut ee_sim::World) {
         super::post_action(super::app_direct::remove_player_action(slot, exiting));

@@ -10,10 +10,9 @@
 use super::global_objects as gobj;
 use super::wstr::{self, WStr};
 use super::P;
-use crate::app::game_options::{
-    self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields, EE_APP_OPTIONS_SLOTS,
-};
+use crate::app::game_options::{self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields};
 use crate::app::save_io::{SaveHost, Text};
+use ee_sim::ids::LobbySeat;
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 
 /// `kLoadTypeCount` (ee/EEGameOptions.h).
@@ -93,20 +92,20 @@ fn limits(epochs: i32, load: bool) -> EeAppOptionsLimits {
 }
 
 /// `o->mPlayers[i] = EEGameOptionsPlayer()`: an empty, closed slot with no name.
-fn slot_empty(o: P, i: u32) {
-    crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i), |r| {
+fn slot_empty(o: P, seat: LobbySeat) {
+    crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, seat), |r| {
         *r = crate::app::game_options::player_default()
     });
-    wstr::assign(gobj::opt_slot_name(o, i), b"");
+    wstr::assign(gobj::opt_slot_name(o, seat), b"");
 }
 
 /// `o->mPlayers[i] = src->mPlayers[i]` (every member).
-fn slot_copy(o: P, src: P, i: u32) {
+fn slot_copy(o: P, src: P, seat: LobbySeat) {
     {
-        let value = crate::gamecpp::records::options_player(gobj::opt_slot(src, i));
-        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i), |r| *r = value);
+        let value = crate::gamecpp::records::options_player(gobj::opt_slot(src, seat));
+        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, seat), |r| *r = value);
     }
-    wstr::assign_from(gobj::opt_slot_name(o, i), gobj::opt_slot_name(src, i));
+    wstr::assign_from(gobj::opt_slot_name(o, seat), gobj::opt_slot_name(src, seat));
 }
 
 /// The defaults' plain members.
@@ -120,8 +119,8 @@ fn clear_strings_and_slots(o: P) {
     for off in [gobj::OPT_MAP_TYPE, gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_NAME] {
         wstr::assign(o + off, b"");
     }
-    for i in 0..EE_APP_OPTIONS_SLOTS {
-        slot_empty(o, i);
+    for seat in LobbySeat::all() {
+        slot_empty(o, seat);
     }
 }
 
@@ -160,8 +159,8 @@ fn assign_with(o: P, src: P, catalog: &ee_sim::rmap::object::GeneratorCatalog, l
     for op in STRINGS {
         wstr::assign_from(o + op, src + op);
     }
-    for i in 0..EE_APP_OPTIONS_SLOTS {
-        slot_copy(o, src, i);
+    for seat in LobbySeat::all() {
+        slot_copy(o, src, seat);
     }
 }
 
@@ -200,8 +199,8 @@ pub(super) fn set_defaults(
     for op in STRINGS {
         wstr::assign(o + op, b"");
     }
-    for i in 0..EE_APP_OPTIONS_SLOTS {
-        slot_empty(o, i);
+    for seat in LobbySeat::all() {
+        slot_empty(o, seat);
     }
 }
 
@@ -250,8 +249,7 @@ impl SaveIo for OptionsFile<'_> {
 impl OptionsFile<'_> {
     fn text(&self, text: Text) -> Option<P> {
         match text {
-            Text::Slot(index) if index < EE_APP_OPTIONS_SLOTS => Some(gobj::opt_slot_name(self.o, index)),
-            Text::Slot(_) => None,
+            Text::Slot(index) => LobbySeat::from_index(index as usize).map(|seat| gobj::opt_slot_name(self.o, seat)),
             Text::Option(index) => STRINGS.get(index as usize).map(|offset| self.o + *offset),
         }
     }
@@ -270,7 +268,7 @@ impl SaveHost for OptionsFile<'_> {
     }
 }
 fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {
-    (0..EE_APP_OPTIONS_SLOTS).map(|i| crate::gamecpp::records::options_player(gobj::opt_slot(o, i))).collect()
+    LobbySeat::all().map(|seat| crate::gamecpp::records::options_player(gobj::opt_slot(o, seat))).collect()
 }
 
 /// `Load`: the options and the sixteen slots from a saved game (game_options.rs load) -> the first read error.
@@ -280,8 +278,8 @@ pub fn load(o: P, major: u32, minor: u32, file: &mut ee_base::fs::GameFile, sim_
     let mut p = slots_in(o);
     let r = game_options::load(&mut OptionsFile { o, file }, &mut f, &mut p, major as u32, minor as u32, &l);
     crate::gamecpp::records::edit_options(o, |r| *r = f);
-    for (i, v) in p.iter().enumerate() {
-        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, i as u32), |r| *r = *v);
+    for (seat, v) in LobbySeat::all().zip(&p) {
+        crate::gamecpp::records::edit_options_player(gobj::opt_slot(o, seat), |r| *r = *v);
     }
     r as i32
 }
@@ -320,7 +318,7 @@ mod tests {
     fn invalid_string_indices_fail_before_reading_options_or_file() {
         let mut file = crate::gamecpp::persistent::MemFile::new(1, 1);
         let mut host = OptionsFile { o: 0, file: file.file() };
-        for text in [Text::Slot(EE_APP_OPTIONS_SLOTS), Text::Option(STRINGS.len() as u32)] {
+        for text in [Text::Slot(LobbySeat::COUNT as u32), Text::Option(STRINGS.len() as u32)] {
             assert_eq!(host.load_text(text), ee_base::fs::Error::Failed.code());
             assert_eq!(host.save_text(text), ee_base::fs::Error::Failed.code());
         }

@@ -6,7 +6,7 @@
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
 use crate::app::options_fields::{LobbyOption, SlotField};
-use crate::ids::{GroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GroupId, LobbySeat, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -147,7 +147,7 @@ pub enum WorldCommand {
     /// The lobby's options changed: its form shows them again.
     OptionsChanged,
     PlayerInfo {
-        slot_index: i64,
+        seat: LobbySeat,
         field: SlotField,
         raw: i64,
         ping: f32,
@@ -1671,20 +1671,14 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::PLAYER_INFORMATION => {
             // a field no slot has changes nothing
             let Some(field) = SlotField::from_number(b.m.i32(2) as i64) else { return };
-            let (slot, value) = (b.m.i32(4) as i64, b.m.u32(1) as i64);
-            b.h.world_command(
-                WorldCommand::PlayerInfo { slot_index: slot, field, raw: value, ping: b.m.f32(3) },
-                sim_world,
-            );
+            let Some(seat) = usize::try_from(b.m.i32(4)).ok().and_then(LobbySeat::from_index) else { return };
+            let value = b.m.u32(1) as i64;
+            b.h.world_command(WorldCommand::PlayerInfo { seat, field, raw: value, ping: b.m.f32(3) }, sim_world);
         }
         t::UPDATE_PING_STAT => {
+            let Some(seat) = LobbySeat::from_index(b.m.u8(1).into()) else { return };
             b.h.world_command(
-                WorldCommand::PlayerInfo {
-                    slot_index: b.m.u8(1) as i64,
-                    field: SlotField::Ping,
-                    raw: 0,
-                    ping: b.m.f32(2),
-                },
+                WorldCommand::PlayerInfo { seat, field: SlotField::Ping, raw: 0, ping: b.m.f32(2) },
                 sim_world,
             );
         }
@@ -3518,10 +3512,15 @@ mod tests {
         assert!([18, 19, u32::MAX].iter().all(|&number| option(number, 1).is_empty()));
         // the slot's index, the value's number, the value
         let mut slot = |number| one(t::PLAYER_INFORMATION, [(4, 3), (2, number), (1, 7)]).1;
-        let taken = |field| [WorldCommand::PlayerInfo { slot_index: 3, field, raw: 7, ping: 0. }];
+        let seat = LobbySeat::from_index(3).unwrap();
+        let taken = |field| [WorldCommand::PlayerInfo { seat, field, raw: 7, ping: 0. }];
         assert_eq!(slot(0), taken(SlotField::Kind));
         assert_eq!(slot(6), taken(SlotField::Engine));
         assert!([7, 8, u32::MAX].iter().all(|&number| slot(number).is_empty()));
+        // no seat has that number
+        assert!([16, u32::MAX]
+            .iter()
+            .all(|&seat| { one(t::PLAYER_INFORMATION, [(4, seat), (2, 0), (1, 7)]).1.is_empty() }));
     }
 
     #[test]

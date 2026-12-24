@@ -659,6 +659,19 @@ grep -rnE '\b(player|owner|local_player|viewer|enemy|player_(id|index|number))s?
 | A wall, a gate or a click's mark when the world has no current player | Sent or drawn for player 0 | Nothing is sent or drawn |
 | A line of the unit placer's player list past its end | The search never ended | No player, and nothing is placed |
 
+### The lobby's options by seat
+
+The game options keep sixteen players, one for each line of the lobby. Everything that picks one names it by a `LobbySeat`: `opt_slot` and its callers (the start of a game, a save's options, the statistics), the loading screen, the lobby's updates on the UI thread, and the message that changes one value of a seat (`WorldCommand::PlayerInfo`).
+
+- `LobbySeat::of_player` and `LobbySeat::player` hold the rule that player 1 has the first seat. It stood in six places as "less one".
+- `scenario_seats` answers with players. It takes the seats in their order and leaves out the ones kept for the computer, never the first.
+
+What is left with a number: the lobby's form itself (`lobby/lobby_form.rs`), the `slot` a player's record stores, and `GameOptionsM::player_mut`, which the editor asks by player.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A departure of player 0 or of no player (nothing sends one) | Looked for a player's options before the first | Changes no options |
+
 ### Technologies, improvements and calamities in the HUD and the commands
 
 The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:

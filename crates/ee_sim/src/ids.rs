@@ -126,9 +126,27 @@ impl LobbySeat {
         self.0
     }
 
+    /// The seat of a player of the game: player 1 has the first. Gaia has none.
+    pub const fn of_player(player: PlayerId) -> Option<Self> {
+        match player.raw() {
+            0 => None,
+            number => Some(Self(number - 1)),
+        }
+    }
+
+    /// The player who sits here in a game whose players are the seats' in their order.
+    pub const fn player(self) -> PlayerId {
+        PlayerId(self.0 + 1)
+    }
+
     /// Every seat, the host's first.
     pub fn all() -> impl Iterator<Item = Self> {
         (0..Self::COUNT as u8).map(Self)
+    }
+
+    /// A list with a value for each seat.
+    pub fn by_seat<T>(mut of: impl FnMut(Self) -> T) -> [T; Self::COUNT] {
+        core::array::from_fn(|index| of(Self(index as u8)))
     }
 }
 

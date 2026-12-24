@@ -18,6 +18,7 @@ pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::ui_thread::LobbyUpdate;
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::ids::LobbySeat;
 
 /// `gUserInterface->SetLagStatus(lag, status)` (0x442: the lag, status 1).
 pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
@@ -35,8 +36,8 @@ pub(crate) fn ui_lobby_update_options() {
 }
 
 /// `gUserInterface->PostLobbyUpdatePlayer` (0x436): a slot's one value, or (`None`) the whole row.
-pub(crate) fn ui_lobby_update_player(slot: i32, field: Option<SlotField>) {
-    UiSignal::Lobby(LobbyUpdate::Player { slot, field }).post();
+pub(crate) fn ui_lobby_update_player(seat: LobbySeat, field: Option<SlotField>) {
+    UiSignal::Lobby(LobbyUpdate::Player { seat, field }).post();
 }
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).
@@ -87,9 +88,9 @@ pub(crate) fn system_mouse_buffered(used: bool) {
 
 // ---- the lobby's options (`gWorld.lobby_options`)
 
-/// `&gWorld.lobby_options.players[i]`.
-pub(crate) fn lobby_slot(i: i64, sim_world: &ee_sim::World) -> P {
-    super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), i as u32)
+/// `&gWorld.lobby_options.players[seat]`.
+pub(crate) fn lobby_slot(seat: LobbySeat, sim_world: &ee_sim::World) -> P {
+    super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), seat)
 }
 
 // ---- the threads (the physics', the graphics', the data preloading's)

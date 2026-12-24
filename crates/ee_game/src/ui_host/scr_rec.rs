@@ -222,7 +222,7 @@ fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
         engine: 8,
     };
     let player = LobbyPlayer { r, name: "Zoé".into() };
-    let slots = [0, 1].map(|index| global_objects::opt_slot(o, index));
+    let slots = [0, 1].map(|index| global_objects::opt_slot(o, ee_sim::ids::LobbySeat::from_index(index).unwrap()));
     write_player(slots[1], &player);
     assert_eq!(read_player(slots[1]), player);
     assert_ne!(read_player(slots[0]), player);

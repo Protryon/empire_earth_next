@@ -67,6 +67,7 @@ pub fn read(mode: GameMode, name: &str) -> Result<Vec<u8>, String> {
 #[cfg(not(test))]
 pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Option<FileSeats> {
     use crate::gamecpp::{global_objects as gobj, persist_parts, records, wstr};
+    use ee_sim::ids::LobbySeat;
     let (folder, _) = folder(mode)?;
     let directory = format!("{folder}\\");
     let mut file = crate::ui_host::data_file::DataFile::find(&[directory.as_bytes(), name.as_bytes()].concat()).ok()?;
@@ -74,20 +75,21 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
     let loaded = persist_parts::load_header_file(&header, file.file(), sim_world).is_ok();
     let seats = loaded.then(|| {
         let options = header.options();
-        let player = |index: usize| records::options_player(gobj::opt_slot(options, index as u32));
+        let player = |seat: LobbySeat| records::options_player(gobj::opt_slot(options, seat));
         match mode {
             GameMode::Scenario => {
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count
                 // that is not kept for the computer (b36)
                 let count = header.read(|f| f.num_players).saturating_sub(1) as usize;
-                let open = (0..16.min(count)).filter(|&index| player(index).kind == 0 && !player(index).b36);
+                let open = LobbySeat::all().take(count).filter(|&seat| player(seat).kind == 0 && !player(seat).b36);
                 FileSeats::Scenario(1 + open.count())
             }
             _ => FileSeats::Saved(
-                (0..super::launch::ROOM_PLAYERS)
-                    .map(|index| {
-                        let slot = gobj::opt_slot(options, index as u32);
-                        let fields = player(index);
+                LobbySeat::all()
+                    .take(super::launch::ROOM_PLAYERS)
+                    .map(|seat| {
+                        let slot = gobj::opt_slot(options, seat);
+                        let fields = player(seat);
                         let name = String::from_utf8_lossy(&wstr::bytes(gobj::opt_player_name(slot))).into_owned();
                         SavedPlayer { kind: fields.kind, name, team: fields.team, color: fields.color }
                     })

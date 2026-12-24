@@ -17,7 +17,7 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{CalamityId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityId, LobbySeat, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -1403,8 +1403,8 @@ pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
 }
 
 /// `gWorld.GetLobbyOptions().players[slot] = EEGameOptionsPlayer()`.
-pub(crate) fn lobby_player_reset(slot: u32, sim_world: &ee_sim::World) {
-    let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(&sim_world.shared), slot);
+pub(crate) fn lobby_player_reset(seat: LobbySeat, sim_world: &ee_sim::World) {
+    let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(&sim_world.shared), seat);
     crate::gamecpp::records::edit_options_player(player, |r| *r = crate::app::game_options::player_default());
     es_direct::lp_set_name(player, EeScreensShimText::of(&[]));
 }

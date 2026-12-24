@@ -264,10 +264,10 @@ pub(crate) fn guaranteed_local(message: NetMessage) {
 }
 
 /// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.name), kSlotNone)` of the lobby
-/// options' slot `index`.
-pub fn send_full_player(index: u32, sim_world: &ee_sim::World) {
-    // The dispatch checks the slot range. The message builder reads the name from this same slot.
-    let slot = gobj::opt_slot(records::lobby_options_ptr(&sim_world.shared), index);
+/// options' slot of the seat.
+pub fn send_full_player(seat: LobbySeat, sim_world: &ee_sim::World) {
+    // The message builder reads the name from this same slot.
+    let slot = gobj::opt_slot(records::lobby_options_ptr(&sim_world.shared), seat);
     let message = crate::gamecpp::session_objs::new_player_info(slot);
     guaranteed_local(message);
 }
@@ -359,13 +359,13 @@ pub fn lp_set_name(p: usize, name: EeScreensShimText) {
 }
 
 /// `gWorld.GetLobbyOptions().players[slot].name = EEShimText(name)`.
-pub fn lobby_player_set_name(slot: u32, name: EeScreensShimText, sim_world: &ee_sim::World) {
-    lp_set_name(gobj::opt_slot(records::lobby_options_ptr(&sim_world.shared), slot), name);
+pub fn lobby_player_set_name(seat: LobbySeat, name: EeScreensShimText, sim_world: &ee_sim::World) {
+    lp_set_name(gobj::opt_slot(records::lobby_options_ptr(&sim_world.shared), seat), name);
 }
 
 /// `&GOPT(options)->mPlayers[index]`.
-pub fn options_player(options: usize, index: u32) -> usize {
-    gobj::opt_slot(options, index)
+pub fn options_player(options: usize, seat: LobbySeat) -> usize {
+    gobj::opt_slot(options, seat)
 }
 
 /// `gGamePreferences.settings.last_quick_save = EEShimText(name)`.

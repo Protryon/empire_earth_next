@@ -4,7 +4,7 @@
 #![allow(non_upper_case_globals)]
 
 use core::mem::offset_of;
-use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
+use ee_sim::ids::{HandleKey, LobbySeat, MapHandle, TileHandle};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -385,7 +385,7 @@ pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -
             OPT_MAP_NAME => &mut options.map_name,
             OPT_SCENARIO_NAME => &mut options.scenario_name,
             OPT_CAMPAIGN_NAME => &mut options.campaign_name,
-            _ => &mut options.players[player_index(offset, opt_slot_name(0, 0))].name,
+            _ => &mut options.players[player_index(offset, opt_slot_name(0, LobbySeat::HOST))].name,
         })
     })
 }
@@ -484,7 +484,7 @@ pub fn options(o: usize) -> EeAppOptionsFields {
 pub fn edit_options_player<R>(slot: usize, f: impl FnOnce(&mut EeAppOptionsPlayerFields) -> R) -> R {
     OPTIONS.edit(|all| {
         let (offset, record) = containing_options(all, slot);
-        f(&mut record.players[player_index(offset, opt_slot(0, 0))].base)
+        f(&mut record.players[player_index(offset, opt_slot(0, LobbySeat::HOST))].base)
     })
 }
 pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
@@ -521,13 +521,13 @@ pub const OPT_MAP_TYPE: usize = offset_of!(GameOptionsM, map_type);
 pub const OPT_MAP_NAME: usize = offset_of!(GameOptionsM, map_name);
 
 /// `&o->mPlayers[i]` (its plain members, the slot's base).
-pub fn opt_slot(o: usize, i: u32) -> usize {
-    o + offset_of!(GameOptionsM, players) + i as usize * core::mem::size_of::<GameOptionsPlayerM>()
+pub fn opt_slot(o: usize, seat: LobbySeat) -> usize {
+    o + offset_of!(GameOptionsM, players) + seat.index() * core::mem::size_of::<GameOptionsPlayerM>()
 }
 
 /// `&o->mPlayers[i].mName`.
-pub fn opt_slot_name(o: usize, i: u32) -> usize {
-    opt_slot(o, i) + offset_of!(GameOptionsPlayerM, name)
+pub fn opt_slot_name(o: usize, seat: LobbySeat) -> usize {
+    opt_slot(o, seat) + offset_of!(GameOptionsPlayerM, name)
 }
 
 /// `&player->mName` of an `EEGameOptionsPlayer`.
@@ -583,6 +583,10 @@ fn class_of(object: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    fn seat(index: usize) -> ee_sim::ids::LobbySeat {
+        ee_sim::ids::LobbySeat::from_index(index).unwrap()
+    }
+
     #[test]
     fn editor_scenario_defaults_keep_the_load_flag_until_world_publication() {
         let mut options = GameOptionsM::default();
@@ -681,7 +685,7 @@ mod tests {
     #[test]
     fn options_records_are_borrowed_one_writer_at_a_time() {
         let o = new_options();
-        let slot = opt_slot(o, 3);
+        let slot = opt_slot(o, seat(3));
         edit_options(o, |r| r.unit_limit = 75);
         edit_options_player(slot, |r| r.team = 2);
         assert_eq!(options(o).unit_limit, 75);
@@ -706,13 +710,13 @@ mod tests {
         let b = super::super::records::lobby_options_ptr(&second);
         edit_options(a, |r| r.unit_limit = 75);
         edit_options(b, |r| r.unit_limit = 100);
-        let old_name = opt_slot_name(a, 1);
+        let old_name = opt_slot_name(a, seat(1));
         edit_wide(old_name, |s| s.assign_bytes(b"old"));
         drop(first);
         assert!(panics(|| edit_options(a, |_| ())));
         assert!(panics(|| edit_wide(old_name, |_| ())));
         assert_eq!(options(b).unit_limit, 100);
-        assert!(edit_wide(opt_slot_name(b, 1), |s| s.bytes().is_empty()));
+        assert!(edit_wide(opt_slot_name(b, seat(1)), |s| s.bytes().is_empty()));
     }
 
     #[test]
@@ -774,10 +778,10 @@ mod tests {
     // 38 bytes of plain fields, the optional computer difficulty last, put the aligned name at byte 40.
     #[test]
     fn player_slot_and_standalone_player_share_the_name_offset_and_stride() {
-        let offset = opt_slot_name(0, 1) - opt_slot(0, 1);
+        let offset = opt_slot_name(0, seat(1)) - opt_slot(0, seat(1));
         assert_eq!(offset, 40);
         assert_eq!(offset, offset_of!(GameOptionsPlayerM, name));
-        assert_eq!(opt_slot(0, 2) - opt_slot(0, 1), core::mem::size_of::<GameOptionsPlayerM>());
+        assert_eq!(opt_slot(0, seat(2)) - opt_slot(0, seat(1)), core::mem::size_of::<GameOptionsPlayerM>());
     }
 
     /// The Windows build's record layouts (tools/harness/layout_gen.py: build/clang/layout.json), when a build left
@@ -814,7 +818,7 @@ mod tests {
             assert!(real as usize <= bytes * EE_GAME_STORAGE_FACTOR, "{name}: {class} is {real} bytes");
         }
         if layout.contains_key("EEGameOptions") {
-            assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
+            assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, seat(0))) as u64));
         }
         if layout.contains_key("EEGameState") {
             assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));

@@ -125,7 +125,7 @@ impl<T: RecordHost> EditorHost for T {
             EE_SCREENS_UM_OP_SET_PLAYER,
             0,
             0,
-            vec![p.slot, p.slot, p.human as u32, p.starting_citizens, flags],
+            vec![p.seat.raw().into(), p.seat.raw().into(), p.human as u32, p.starting_citizens, flags],
         );
     }
     fn start_loading(&mut self) {

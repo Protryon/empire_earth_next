@@ -7,6 +7,7 @@
 use ee_audio::sound::conductorobj::{self, ConductorId};
 use ee_audio::sound::managerobj::{self, InstanceId, SoundManagerId};
 use ee_base::ustring::until_nul;
+use ee_sim::ids::LobbySeat;
 use ee_sim::World;
 
 use crate::hud::hud_views::{airport_selected, of_current_player, world_state};
@@ -169,23 +170,26 @@ pub(crate) fn resign_hidden<C: Cpp + ?Sized>(c: &mut C, world: &World) -> bool {
     value("resign_hidden", 0, || observes(world) || c.gv_scenario_game(world))
 }
 /// The lobby's slot, as the loading screen shows it.
-pub(crate) fn loading_slot<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -> SplashSlot {
+pub(crate) fn loading_slot<C: Cpp + ?Sized>(c: &mut C, seat: LobbySeat, world: &World) -> SplashSlot {
     let begun = sgvw::begin();
-    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, index, world).r;
+    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, seat, world).r;
     if let Some(read) = begun {
-        sgvw::record(read, &format!("V loading_slot {index} -> {} {}", slot.kind as u8, u32::from(slot.is_local)));
+        sgvw::record(
+            read,
+            &format!("V loading_slot {} -> {} {}", seat.raw(), slot.kind as u8, u32::from(slot.is_local)),
+        );
     }
     SplashSlot { kind: slot.kind, local: slot.is_local }
 }
 /// The colour of the player in a lobby slot.
-pub(crate) fn slot_colour<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -> [f32; 3] {
-    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, index, world);
+pub(crate) fn slot_colour<C: Cpp + ?Sized>(c: &mut C, seat: LobbySeat, world: &World) -> [f32; 3] {
+    let slot = crate::lobby::lobby_calls::player(c, LobbySource::Lobby, seat, world);
     player_colour(c, slot.r.color)
 }
 /// The name in a lobby slot.
-pub(crate) fn slot_name<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -> Vec<u8> {
-    text("slot_name", index, |out| {
-        out.0.extend_from_slice(&crate::lobby::lobby_calls::player(c, LobbySource::Lobby, index, world).name)
+pub(crate) fn slot_name<C: Cpp + ?Sized>(c: &mut C, seat: LobbySeat, world: &World) -> Vec<u8> {
+    text("slot_name", seat.raw().into(), |out| {
+        out.0.extend_from_slice(&crate::lobby::lobby_calls::player(c, LobbySource::Lobby, seat, world).name)
     })
 }
 /// The chat log's lines, each its sender and its text; none without an interface.

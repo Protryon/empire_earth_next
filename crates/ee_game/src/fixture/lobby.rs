@@ -87,9 +87,9 @@ fn seats(sim_world: &ee_sim::World) -> String {
         return String::new();
     }
     let options = records::lobby_options_ptr(&sim_world.shared);
-    let seats = (0..8).map(|index| {
-        let player = gobj::options_player(gobj::opt_slot(options, index));
-        (player.kind, player.is_ready, wstr::bytes(gobj::opt_slot_name(options, index)))
+    let seats = ee_sim::ids::LobbySeat::all().take(8).map(|seat| {
+        let player = gobj::options_player(gobj::opt_slot(options, seat));
+        (player.kind, player.is_ready, wstr::bytes(gobj::opt_slot_name(options, seat)))
     });
     seats_line(net.is_server(), net.sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState), seats)
 }

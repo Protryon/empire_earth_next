@@ -201,12 +201,6 @@ pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C) {
     c.server_allow_new_players(false);
 }
 
-pub(crate) fn le_full_player<C: Cpp + ?Sized>(c: &mut C, slot: u32, sim_world: &mut ee_sim::World) {
-    if slot < 16 {
-        c.send_full_player(slot, sim_world);
-    }
-}
-
 pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &mut ee_sim::World) -> u32 {
     let mut line: u32 = 0;
     let options = crate::lobby::lobby_calls::options_of(c, source, sim_world);

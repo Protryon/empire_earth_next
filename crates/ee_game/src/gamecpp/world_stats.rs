@@ -2,7 +2,7 @@
 //! score calculation, resource changes and the physics random stream.
 
 use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, PlayerScore, ScoreSettings, ScoreSheet, StatsHistory};
-use ee_sim::ids::{PlayerHandle, PlayerKey};
+use ee_sim::ids::{LobbySeat, PlayerHandle, PlayerKey};
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
 
@@ -87,7 +87,7 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
     let scores = sheet.calculate(sim_world);
     let players = roster(count, sim_world);
     let archive = ArchiveSettings {
-        teams: std::array::from_fn(|i| crate::gamecpp::records::options_player(gobj::opt_slot(options, i as u32)).team),
+        teams: LobbySeat::by_seat(|seat| crate::gamecpp::records::options_player(gobj::opt_slot(options, seat)).team),
         recording: record_context(sim_world),
     };
     let result = scores.publish(sim_world, &players, archive);

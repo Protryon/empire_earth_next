@@ -14,6 +14,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
 use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::game_ids::EEPersistentTag;
+use ee_sim::ids::{LobbySeat, PlayerId};
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
 
@@ -494,10 +495,9 @@ enum PlayerSlot {
 
 impl Roster {
     pub(crate) fn read(options: P) -> Self {
-        let slots = std::array::from_fn(|i| {
-            let i = i as u32;
-            let slot = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, i));
-            let name = || super::wstr::bytes(super::global_objects::opt_slot_name(options, i));
+        let slots = LobbySeat::by_seat(|seat| {
+            let slot = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, seat));
+            let name = || super::wstr::bytes(super::global_objects::opt_slot_name(options, seat));
             match slot.kind {
                 0 => PlayerSlot::Open { optional: slot.b36 },
                 1 => PlayerSlot::Human(name()),
@@ -952,10 +952,10 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
         staged.closed.push(player);
         let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
         ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
-        let options = crate::gamecpp::records::state_options_ptr();
-        crate::gamecpp::records::edit_options_player(super::global_objects::opt_slot(options, i as u32 - 1), |r| {
-            r.kind = 4
-        });
+        if let Some(seat) = PlayerId::from_index(i).and_then(LobbySeat::of_player) {
+            let slot = super::global_objects::opt_slot(crate::gamecpp::records::state_options_ptr(), seat);
+            crate::gamecpp::records::edit_options_player(slot, |r| r.kind = 4);
+        }
     }
     if super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {

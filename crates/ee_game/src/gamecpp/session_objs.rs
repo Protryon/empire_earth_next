@@ -629,7 +629,9 @@ pub(crate) fn send_full_player_information(server: SessionId, options: P) {
     let name = wstr::bytes(sd::player_name_of(options));
     let info = super::mrecord::new_full_player(&player, &name);
     handles(server).local_input(info, None).ok();
-    super::msg_direct::ui_lobby_update_player(player.slot as i32, None);
+    if let Some(seat) = LobbySeat::from_index(player.slot as usize) {
+        super::msg_direct::ui_lobby_update_player(seat, None);
+    }
 }
 
 /// `EENewFullPlayer(player, player.name)`: a lobby slot player's message.
@@ -650,8 +652,7 @@ pub(crate) fn refuse_slot(server: SessionId, seat: LobbySeat) {
 /// A human player's connection quality sent to everyone (the caller holds the World).
 pub(super) fn send_ping_stat(server: SessionId, seat: LobbySeat, ping: f32, owner: &crate::sim_world::WorldCell) {
     let options = super::records::lobby_options_ptr(&owner.shared());
-    let kind =
-        crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, seat.raw().into())).kind();
+    let kind = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, seat)).kind();
     if kind.is_person() {
         // kMessageUpdatePingStat {the seat, the ping (a float)} to the server's local input
         let values = [

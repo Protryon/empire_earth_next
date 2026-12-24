@@ -16,6 +16,7 @@ use crate::menu::menus_ffi::{self, Form};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
 use ee_sim::app::options_fields::{LobbyOption, SlotField};
+use ee_sim::ids::LobbySeat;
 
 // The lobby's state, the UI thread's: a handler borrows it only around its own reads and writes, because the calls it
 // makes may run another handler.
@@ -321,14 +322,17 @@ impl LobbyHost for LobbyFormHost {
         if source == LobbySource::Boot {
             return self.boot.clone().unwrap_or_default();
         }
-        crate::lobby::lobby_calls::player(&mut Ffi, source, index, sim_world)
+        let seat = LobbySeat::from_index(index as usize);
+        seat.map_or_else(Default::default, |seat| crate::lobby::lobby_calls::player(&mut Ffi, source, seat, sim_world))
     }
     fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World) {
         if source == LobbySource::Boot {
             self.boot = Some(player.clone());
             return;
         }
-        crate::lobby::lobby_calls::put_player(&mut Ffi, source, index, player, sim_world)
+        if let Some(seat) = LobbySeat::from_index(index as usize) {
+            crate::lobby::lobby_calls::put_player(&mut Ffi, source, seat, player, sim_world);
+        }
     }
     fn options(&mut self, source: LobbySource, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         crate::lobby::lobby_calls::options(&mut Ffi, source, sim_world)
@@ -336,10 +340,10 @@ impl LobbyHost for LobbyFormHost {
 }
 
 /// `LobbyUpdatePlayer`: one slot's row, or the part of it that shows one value.
-pub fn lobby_update_player(slot: i32, part: Option<SlotField>, sim_world: &mut ee_sim::World) {
+pub fn lobby_update_player(seat: LobbySeat, part: Option<SlotField>, sim_world: &mut ee_sim::World) {
     on_model(
         LobbyFormHost::new(0),
-        |h, sim_world| with_form(|s| update_player(h, s, slot, part, sim_world)),
+        |h, sim_world| with_form(|s| update_player(h, s, seat.raw().into(), part, sim_world)),
         sim_world,
     );
 }

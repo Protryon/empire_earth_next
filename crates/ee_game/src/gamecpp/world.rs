@@ -27,7 +27,7 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, LobbySeat, NetSlot, PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
@@ -597,12 +597,9 @@ pub(crate) fn apply_engines(
         let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl) else {
             continue;
         };
-        // the options' slot is the seat's player id less one (the editor's player rows and the lobby use it so)
         let id = super::records::player_rts(pl, sim_world).player_id as u64;
-        if id == 0 || id > 16 {
-            continue;
-        }
-        let slot = super::global_objects::opt_slot(opt, (id - 1) as u32);
+        let Some(seat) = PlayerId::from_index(id as usize).and_then(LobbySeat::of_player) else { continue };
+        let slot = super::global_objects::opt_slot(opt, seat);
         // SAFETY: a live game options slot
         let choice = crate::gamecpp::records::options_player(slot).engine;
         let picked =
@@ -863,8 +860,10 @@ pub(crate) fn start_game(
             let pl = player(i, sim_world);
             let color = super::records::with_player(pl, |p| p.objects.color, sim_world);
             let idx = super::database::data().find_player_color([color.red, color.green, color.blue]) as u32;
-            let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
-            super::records::edit_options_player(slot, |s| s.color = idx);
+            if let Some(seat) = PlayerId::from_index(i as usize).and_then(LobbySeat::of_player) {
+                let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), seat);
+                super::records::edit_options_player(slot, |s| s.color = idx);
+            }
         }
     }
     if super::wstr::len(
@@ -1160,16 +1159,10 @@ fn install_roster_size(owner: &crate::sim_world::WorldCell, world: &mut ee_sim::
 
 /// Mirror the departed seat in the game's saved options.
 pub(super) fn mark_options_out(id: u32, sim_world: &ee_sim::World) {
-    let entry = super::options_player_new();
+    let Some(seat) = PlayerId::from_index(id as usize).and_then(LobbySeat::of_player) else { return };
     let world = crate::gamecpp::records::world_handle(&sim_world.shared);
-    if id > 0 {
-        let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
-        super::opt_player_assign(entry, src);
-    }
-    crate::gamecpp::records::edit_options_player(entry, |r| r.set_kind(PlayerKind::Observer));
-    let dst = super::global_objects::opt_slot(super::records::world_options_ptr(world), id.wrapping_sub(1));
-    super::opt_player_assign(dst, entry);
-    super::options_player_delete(entry);
+    let slot = super::global_objects::opt_slot(super::records::world_options_ptr(world), seat);
+    crate::gamecpp::records::edit_options_player(slot, |r| r.set_kind(PlayerKind::Observer));
 }
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.

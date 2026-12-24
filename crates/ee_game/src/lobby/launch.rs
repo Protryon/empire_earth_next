@@ -288,6 +288,7 @@ pub(crate) mod session {
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
     use ee_net::net::relay_host::HeldPeers;
     use ee_sim::app::options_fields::PlayerKind;
+    use ee_sim::ids::LobbySeat;
 
     /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
@@ -364,8 +365,8 @@ pub(crate) mod session {
     /// Each player written to its slot of the options. With a game file each player's loaded type is its type.
     fn fill_players(players: &[Player], file: bool, sim_world: &ee_sim::World) {
         let citizens = crate::gamecpp::session_objs::citizens_default();
-        for (index, player) in players.iter().enumerate() {
-            let slot = gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index as u32);
+        for (seat, player) in LobbySeat::all().zip(players) {
+            let slot = gobj::opt_slot(lobby_options_ptr(&sim_world.shared), seat);
             edit_options_player(slot, |fields| {
                 *fields = crate::app::game_options::player_default();
                 fields.set_kind(player.kind);
@@ -384,7 +385,7 @@ pub(crate) mod session {
                     fields.engine = player.engine;
                     fields.computer_difficulty = player.computer_difficulty;
                 }
-                fields.slot = index as u32;
+                fields.slot = seat.raw().into();
                 fields.is_local = player.is_local;
                 if file {
                     fields.loaded_type = player.kind as i32;
@@ -473,8 +474,8 @@ pub(crate) mod session {
 
     /// The host's wait: every human player and observer connected (the server marks a seated player ready).
     pub(crate) fn all_connected(sim_world: &ee_sim::World) -> bool {
-        (0..super::GAME_PLAYERS as u32).all(|index| {
-            let player = options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index));
+        LobbySeat::all().all(|seat| {
+            let player = options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), seat));
             !matches!(player.kind, 1 | 2) || player.is_ready
         })
     }
@@ -493,9 +494,9 @@ pub(crate) mod session {
         }
         net.sv_set(EeNetSvSet::GameState, 2);
         crate::editor::es_direct::server_set_load_responses(false);
-        let humans = (0..super::GAME_PLAYERS as u32)
-            .filter(|&index| {
-                matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index)).kind, 1 | 2)
+        let humans = LobbySeat::all()
+            .filter(|&seat| {
+                matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), seat)).kind, 1 | 2)
             })
             .count() as u8;
         net.sv_set(EeNetSvSet::Ping, 0);
