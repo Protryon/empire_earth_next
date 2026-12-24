@@ -2521,8 +2521,7 @@ fn completion_returns_the_position_before_any_detour_or_snap() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let (id, handle) = owner.update(|world| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.tile_x = 17;
-        unit.rts.tile_y = 21;
+        unit.rts.tile_xy = Some([17, 21]);
         unit.complex.is_path_done = false;
         unit.complex.bounded_path_tiles.push(Default::default());
         world.units_mut().insert(unit, false)
@@ -3706,8 +3705,7 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.tile_x = 1;
-        unit.rts.tile_y = 2;
+        unit.rts.tile_xy = Some([1, 2]);
         unit.complex.goal_state = Some(goal);
         let mut path = Box::<EeUnitsWaypoints>::default();
         path.push_back(EeUnitsWaypoint { location: [1., 2., 0.], distance: 1., start_distance: 0. });

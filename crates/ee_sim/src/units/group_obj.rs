@@ -196,8 +196,8 @@ pub struct GroupUnit {
     /// `tile_node != NULL` (on the map's tile lists)
     pub has_tile_node: bool,
     pub resource_amount: i64,
-    pub tile_x: i64,
-    pub tile_y: i64,
+    /// The tile, `None` off the map.
+    pub tile: Option<(i64, i64)>,
     pub location: [f32; 3],
     pub disabled: bool,
     pub built: bool,
@@ -221,6 +221,14 @@ pub struct GroupUnit {
     pub max_velocity: f32,
     pub ae_templates: [i64; 4],
     pub ae_scale: f32,
+}
+
+impl GroupUnit {
+    /// The tile for what measures from it, far from everything off the map.
+    pub(super) fn tile_or_far(&self) -> (i64, i64) {
+        let far = i64::from(crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP);
+        self.tile.unwrap_or((far, far))
+    }
 }
 
 /// A formation's saved state (its orientation, centre, heading and `b5c`).
@@ -567,9 +575,7 @@ impl MemberSource {
         {
             return Err(AddedMember::FillAfterRelease { unit, old: member.active_group });
         }
-        if matches!(self, Self::Copy { .. })
-            && (!member.valid || member.tile_x == UNIT_GONE || member.tile_y == UNIT_GONE)
-        {
+        if matches!(self, Self::Copy { .. }) && (!member.valid || member.tile.is_none()) {
             return Err(Done);
         }
         match group.kind {
@@ -821,7 +827,6 @@ pub trait GroupHost: super::group_host::GroupWorld {
     }
 }
 
-const UNIT_GONE: i64 = -10000;
 const KEEP_FORMATION: u32 = 8;
 const OK: i32 = 0;
 /// `kUnitTypeS10NavalMine`, `kUnitTypeAirport`, `kUnitTypeSpaceDock`
@@ -1823,7 +1828,7 @@ impl PlayerMutation for Arrange {
                     _ => (0, 0),
                 };
                 let origin = crate::world::UnitView::from_world_handle(world, first).map_or((0, 0), |unit| {
-                    let (x, y) = unit.tile_xy();
+                    let (x, y) = unit.tile_or_far();
                     (x as i32, y as i32)
                 });
                 Some(unload_heading(destination, origin))
@@ -1958,7 +1963,7 @@ pub(super) fn selected_bounds_in(world: &World, records: &impl GroupRecords, pla
     for &handle in &group.units {
         let u = records.snapshot(handle);
         let (x, y) = (u.location[0], u.location[1]);
-        if !u.has_tile || u.tile_x == UNIT_GONE {
+        if !u.has_tile || u.tile.is_none() {
             continue;
         }
         if first {
@@ -2360,7 +2365,7 @@ impl ClusterRequest {
         ids.extend(tail.iter().rev().map(|&u| records.snapshot(u).id as i32));
         ids.push(start.id as i32);
         let player = records.player_id(group_in(world, g).player);
-        Self { player, from: (start.tile_x, start.tile_y), ids, flags: cluster.flags }
+        Self { player, from: start.tile_or_far(), ids, flags: cluster.flags }
     }
 
     pub(super) fn call(&self, to: (i64, i64)) -> crate::astar::pm::PathCall {
@@ -2419,7 +2424,7 @@ pub(super) fn clusters_in(
             flyers.entry(continent).or_default().push(unit);
         } else {
             let flags = records.terrain_flags(unit);
-            let (tx, ty) = (u.tile_x, u.tile_y);
+            let (tx, ty) = u.tile_or_far();
             let mut new_cluster = true;
             for c in out.iter_mut().rev() {
                 if c.flags != flags {
@@ -4585,8 +4590,7 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     w.units_mut().get_mut(link).unwrap().unit.complex_unit = Some(link);
     let mut simple = Box::new(Unit::new(false));
     simple.rts.object_kind.value = EE_OBJECT_UNIT;
-    simple.rts.tile_x = 3;
-    simple.rts.tile_y = 4;
+    simple.rts.tile_xy = Some([3, 4]);
     simple.unit.unit_class = Some(id);
     simple.unit.complex_unit = Some(link);
     let (_, s) = w.units_mut().insert(simple, false);

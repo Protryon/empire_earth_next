@@ -55,8 +55,8 @@ impl EeGfxPickEntry {
 pub struct EeGfxPickFindUnit {
     /// `GetUnitPickPriority`'s facts
     pub facts: EeGfxPickUnit,
-    /// `GetTileX()` (-10000: off the map)
-    pub tile_x: i32,
+    /// it has a tile
+    pub on_map: bool,
 }
 
 /// What the box selection reads of an entry's unit (its own class; a part's carrier's id and class).
@@ -233,7 +233,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         let saved = entries[i].scale;
         let kind = priority(h, unit, &facts.facts, false);
         entries[i].scale = pick::pick_scale(kind == pick::PRIORITY_TREE, saved);
-        let hit = if facts.tile_x != -10000 { a.intersects(&entries[i], &line, 1) } else { None };
+        let hit = if facts.on_map { a.intersects(&entries[i], &line, 1) } else { None };
         if let Some(distance) = hit {
             let priority = priority(h, unit, &facts.facts, prefer_resources);
             hits.push(EeGfxPickHit {
@@ -632,10 +632,9 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let unit = EeGfxPickFindUnit {
             facts: EeGfxPickUnit { complex: true, hit_points: 5, ..Default::default() },
-            tile_x: 1,
+            on_map: true,
         };
-        let mut h =
-            Host { facts: vec![unit, unit, EeGfxPickFindUnit { tile_x: -10000, ..unit }], ..Default::default() };
+        let mut h = Host { facts: vec![unit, unit, EeGfxPickFindUnit { on_map: false, ..unit }], ..Default::default() };
         let mut entries = [entry(1, 3.0), entry(99, 1.0), entry(1, 0.5)];
         let a = Triangles { radius: 1.0, hit: vec![(1, true), (2, true)] };
         let got = find_unit(&mut h, &a, &mut entries, &view(), Ge2DPoint::default(), false, sim_world);
@@ -694,7 +693,7 @@ mod tests {
             units: vec![soldier(42, false)],
             facts: vec![EeGfxPickFindUnit {
                 facts: EeGfxPickUnit { complex: true, hit_points: 10, ..Default::default() },
-                tile_x: 1,
+                on_map: true,
             }],
             pixels: 1.0,
             ..Default::default()

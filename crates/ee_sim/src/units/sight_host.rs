@@ -31,8 +31,8 @@ impl PreparedSight {
         if fields.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        let (x, y) = at.unwrap_or((fields.tile_x as u32, fields.tile_y as u32));
-        Some((Self::from_view(world, view), [x, y]))
+        let at = at.map_or_else(|| fields.tile_or_far().map(|v| v as u32), Into::into);
+        Some((Self::from_view(world, view), at))
     }
 
     fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {

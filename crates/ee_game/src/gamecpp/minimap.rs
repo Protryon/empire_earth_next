@@ -27,7 +27,7 @@ fn item(
     let unit = world.units().get_by_handle(handle).expect("live mini map item");
     if matches!(dot, Dot::Unit)
         && (unit.unit.hit_points == 0
-            || [unit.rts.tile_x, unit.rts.tile_y] != cell
+            || unit.rts.tile_or_far() != cell
             || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player))
     {
         return None;

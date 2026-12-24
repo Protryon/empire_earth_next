@@ -146,8 +146,7 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.unit_class = Some(class_id);
     unit.rts.unit_id = 74;
-    unit.rts.tile_x = 5;
-    unit.rts.tile_y = 8;
+    unit.rts.tile_xy = Some([5, 8]);
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(91), key);
     let group = world

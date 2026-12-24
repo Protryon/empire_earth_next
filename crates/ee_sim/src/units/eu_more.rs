@@ -36,8 +36,7 @@ fn reset_rts(u: &mut crate::world::Unit) {
     f.unit_id = u32::MAX;
     f.tile_node = None;
     f.tile = None;
-    f.tile_x = -10000;
-    f.tile_y = -10000;
+    f.tile_xy = None;
     f.next = None;
     f.previous = None;
     f.player = None;
@@ -337,12 +336,12 @@ pub(super) fn init_complex(
 pub(super) fn create_simple(
     world: &mut crate::World,
     class: Option<UnitClassHandle>,
-    [x, y]: [i32; 2],
+    tile: Option<[i32; 2]>,
     player: Option<PlayerHandle>,
 ) -> UnitHandle {
     let unit = publish_simple(world);
     init_start(world, unit, class, player, false);
-    super::eu_body::begin_move(world, unit, (i64::from(x), i64::from(y)), false);
+    super::eu_body::begin_move(world, unit, tile.map(|xy| xy.map(i64::from).into()), false);
     unit
 }
 
@@ -351,8 +350,7 @@ pub(super) fn create_simple(
 fn new_record(complex: bool) -> Box<crate::world::Unit> {
     let mut unit = Box::new(crate::world::unit::Unit::new(complex));
     unit.rts.unit_id = u32::MAX;
-    unit.rts.tile_x = -10000;
-    unit.rts.tile_y = -10000;
+    unit.rts.tile_xy = None;
     unit.rts.is_node_freed = true;
     unit
 }

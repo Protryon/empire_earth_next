@@ -31,7 +31,9 @@ impl<T: crate::scenario::host::Host> PlacementEffects for T {
     fn assign_area(&mut self, unit: u32, unset: bool, sim_world: &mut crate::World) -> bool {
         if unset {
             self.record(Trace::AreaTakeOffMap, &[i64::from(unit)]);
-        } else if super::task::on_map_or_carried(&self.effect_unit(unit, sim_world).unwrap_or_default()) {
+        } else if super::task::on_map_or_carried(
+            &self.effect_unit(unit, sim_world).unwrap_or_else(super::effect::EffectUnit::missing),
+        ) {
             return true;
         } else {
             self.record(Trace::AreaPlace, &[i64::from(unit)]);
@@ -1022,6 +1024,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.rts.unit_id = 27;
+        unit.rts.tile_xy = Some([0, 0]);
         unit.rts.player = Some(slot);
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.unit_class = Some(class);

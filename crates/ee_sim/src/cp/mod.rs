@@ -267,8 +267,8 @@ mod access_tests {
                     prev
                 };
                 let unit = world.units_mut().get_mut(self.unit)?;
-                let old_x = unit.rts.tile_x;
-                unit.rts.tile_x = self.tile_x;
+                let old_x = unit.rts.tile_or_far()[0];
+                unit.rts.tile_xy.get_or_insert_default()[0] = self.tile_x;
                 unit.complex.is_detached_from_ai = true;
                 Some((old_cap, old_x))
             }
@@ -287,7 +287,7 @@ mod access_tests {
 
             let mut unit = Box::new(Unit::new(true));
             unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.tile_x = tile_x;
+            unit.rts.tile_xy.get_or_insert_default()[0] = tile_x;
             let (unit_id, unit_handle) = world.units_mut().insert(unit, false);
             (world, player_handle, unit_id, unit_handle)
         };
@@ -305,7 +305,7 @@ mod access_tests {
         assert!(selected_a.computer().unwrap().fields.active);
         assert_eq!(
             read_unit_in(&world_a, matched_uid_a, |_, u| (
-                u.rts_fields().tile_x,
+                u.rts_fields().tile_or_far()[0],
                 u.complex_fields().is_detached_from_ai
             )),
             Some((34, true))
@@ -317,7 +317,7 @@ mod access_tests {
         assert!(!selected_b.computer().unwrap().fields.active);
         assert_eq!(
             read_unit_in(&world_b, matched_uid_b, |_, u| (
-                u.rts_fields().tile_x,
+                u.rts_fields().tile_or_far()[0],
                 u.complex_fields().is_detached_from_ai
             )),
             Some((77, false))
@@ -346,8 +346,7 @@ mod access_tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.rts.player = Some(slot);
-            unit.rts.tile_x = tile_xy.0;
-            unit.rts.tile_y = tile_xy.1;
+            unit.rts.tile_xy = Some([tile_xy.0, tile_xy.1]);
             unit.unit.hit_points = hp;
             let (unit_id, unit_handle) = world.units_mut().insert(unit, false);
             (world, player_handle, unit_id, unit_handle)
@@ -363,8 +362,8 @@ mod access_tests {
                 (
                     player.handle(),
                     cap,
-                    view.rts_fields().tile_x,
-                    view.rts_fields().tile_y,
+                    view.rts_fields().tile_or_far()[0],
+                    view.rts_fields().tile_or_far()[1],
                     view.unit_fields().hit_points,
                 )
             })

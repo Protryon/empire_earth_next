@@ -18,7 +18,6 @@ use crate::app::camera::{
 };
 
 use super::records::UnitKey;
-use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{HandleKey, MapHandle, UnitHandle};
 
 fn publish(fields: &EeAppCameraFields, targets: &GameCamera) {
@@ -323,13 +322,13 @@ pub fn camera_follow(
 }
 
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
-pub fn unit_state(exists: bool, hit_points: i32, tile_x: i32, tile_y: i32) -> u32 {
+pub fn unit_state(exists: bool, hit_points: i32, on_map: bool) -> u32 {
     if !exists {
         return 0;
     }
     EE_APP_CAMERA_EXISTS
         | if hit_points > 0 { EE_APP_CAMERA_ALIVE } else { 0 }
-        | if tile_x != OFF_MAP && tile_y != OFF_MAP { EE_APP_CAMERA_ON_MAP } else { 0 }
+        | if on_map { EE_APP_CAMERA_ON_MAP } else { 0 }
 }
 
 /// The world's switches as the camera's flag bits.
@@ -554,7 +553,7 @@ impl CameraHost for CameraIoHost<'_> {
         crate::gamecpp::unit_dereference(self.owner, unit, sim_world);
     }
     fn unit_state(&mut self, id: u32, sim_world: &ee_sim::World) -> u32 {
-        self.read_active(id, |_, u| Some(unit_state(true, u.unit.hit_points, u.rts.tile_x, u.rts.tile_y)), sim_world)
+        self.read_active(id, |_, u| Some(unit_state(true, u.unit.hit_points, u.rts.tile_xy.is_some())), sim_world)
             .unwrap_or(0)
     }
     fn container(&mut self, id: u32, sim_world: &ee_sim::World) -> u32 {
@@ -703,10 +702,10 @@ mod tests {
 
     #[test]
     fn a_units_state_bits() {
-        assert_eq!(unit_state(false, 10, 0, 0), 0);
-        assert_eq!(unit_state(true, 10, 3, 4), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE | EE_APP_CAMERA_ON_MAP);
-        assert_eq!(unit_state(true, 0, OFF_MAP, 4), EE_APP_CAMERA_EXISTS);
-        assert_eq!(unit_state(true, 1, 4, OFF_MAP), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE);
+        assert_eq!(unit_state(false, 10, true), 0);
+        assert_eq!(unit_state(true, 10, true), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE | EE_APP_CAMERA_ON_MAP);
+        assert_eq!(unit_state(true, 0, false), EE_APP_CAMERA_EXISTS);
+        assert_eq!(unit_state(true, 1, false), EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ALIVE);
     }
 
     #[test]
@@ -775,7 +774,10 @@ mod reading_tests {
         use std::cell::RefCell;
         use std::collections::BTreeMap;
 
-        fn build_world(serial: u32, specs: &[(u32, i32, (i32, i32), f32)]) -> (TestOwner, Vec<Option<UnitHandle>>) {
+        fn build_world(
+            serial: u32,
+            specs: &[(u32, i32, Option<[i32; 2]>, f32)],
+        ) -> (TestOwner, Vec<Option<UnitHandle>>) {
             let mut world = ee_sim::World::new();
             // Two worlds number their records alike: the second one leaves out the first serials.
             world.skip_handles(serial);
@@ -803,11 +805,10 @@ mod reading_tests {
                 stats.fields.camera_focus = 0.5;
                 let stats_handle = w.register_upgrade(stats);
                 let mut out = Vec::new();
-                for &(id, hp, (tx, ty), pos_x) in specs {
+                for &(id, hp, tile, pos_x) in specs {
                     let mut unit = Box::new(ee_sim::world::Unit::new(true));
                     unit.rts.unit_id = id;
-                    unit.rts.tile_x = tx;
-                    unit.rts.tile_y = ty;
+                    unit.rts.tile_xy = tile;
                     unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                     unit.unit.hit_points = hp;
                     unit.unit.unit_class = Some(class_id);
@@ -838,8 +839,8 @@ mod reading_tests {
         let shared_id = 0x0100_0007;
         let next_id = 0x0100_0008;
         let (first_world, first_handles) =
-            build_world(0, &[(shared_id, 50, (3, 4), 12.0), (next_id, 25, (6, 7), 34.0)]);
-        let (second_world, second_handles) = build_world(9, &[(shared_id, 0, (OFF_MAP, 4), 99.0)]);
+            build_world(0, &[(shared_id, 50, Some([3, 4]), 12.0), (next_id, 25, Some([6, 7]), 34.0)]);
+        let (second_world, second_handles) = build_world(9, &[(shared_id, 0, None, 99.0)]);
         let first_shared = first_world.shared();
         let second_shared = second_world.shared();
 

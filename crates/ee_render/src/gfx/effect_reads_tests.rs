@@ -191,8 +191,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     u0.physical_model.frame = 7;
     u0.complex.animation = 2;
 
-    u1.rts.tile_x = 4;
-    u1.rts.tile_y = 6;
+    u1.rts.tile_xy = Some([4, 6]);
     let (id0, h0, id1, h1, stats) = owner.update(|w| {
         w.set_player(player_id, sim_player);
         w.unit_classes_mut().insert(class_id, class);

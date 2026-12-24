@@ -117,6 +117,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     airport.unit.unit_class = Some(ClassId::new(2));
     airport.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     airport.rts.unit_id = 42;
+    airport.rts.tile_xy = Some([0, 0]);
     let (id, handle) = world.units_mut().insert(airport, false);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.complex_unit = Some(id);

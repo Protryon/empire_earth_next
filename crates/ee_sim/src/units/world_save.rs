@@ -1011,7 +1011,7 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
         let unit = world.units().get_by_handle(handle)?;
         let placed = unit.tile_node?.prev.is_some()
             || world.units().first_placed().is_some_and(|head| head.key() == Some(handle));
-        placed.then_some((handle, unit.rts.tile_x))
+        placed.then_some((handle, unit.rts.tile_or_far()[0]))
     });
     let Some(order) = order else { return false };
     link_chain(world, order);
@@ -1480,7 +1480,7 @@ impl Pending {
             let unit = world.units().get(key)?;
             let node = unit.tile_node?;
             (unit.rts.is_valid && unit.rts.tile_node == Some(key) && node == Default::default())
-                .then_some((handle, unit.rts.tile_x))
+                .then_some((handle, unit.rts.tile_or_far()[0]))
         })
         .ok_or("invalid native unit chain")?;
         if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
@@ -1678,8 +1678,7 @@ impl RecordUpdate for EeUnitsWorldGhost {
         }
         u.rts.unit_id = g.id;
         u.unit.hit_points = g.hit_points;
-        u.rts.tile_x = g.tile_x;
-        u.rts.tile_y = g.tile_y;
+        u.rts.tile_xy = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(g.tile_x, g.tile_y);
         if g.resource_type != u32::MAX {
             u.unit.resource_type = ResourceType::from_saved(g.resource_type);
             u.unit.resource_amount = g.resource_amount;
@@ -1727,7 +1726,7 @@ impl GhostInit {
         if self.record.is_complex {
             return GhostRequest::Create(self);
         }
-        let unit = super::eu_more::create_simple(world, self.class, [-10000; 2], Some(self.player));
+        let unit = super::eu_more::create_simple(world, self.class, None, Some(self.player));
         GhostRequest::Ready(self.record.apply(world, unit))
     }
 }

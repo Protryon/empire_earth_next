@@ -54,7 +54,7 @@ impl PlaneRecords for Planes {
             .unwrap_or_default()
     }
     fn tile(&self, world: &crate::World, unit: UnitId) -> (i64, i64) {
-        complex(world, unit).map(|view| view.tile_xy()).unwrap_or_default()
+        complex(world, unit).map(|view| view.tile_or_far()).unwrap_or_default()
     }
     fn home_base(&self, world: &crate::World, unit: UnitId) -> Option<UnitId> {
         complex(world, unit)?.home_base_id()

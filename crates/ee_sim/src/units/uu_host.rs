@@ -154,7 +154,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     }
     fn unit_tile(&mut self, obj: Option<UnitHandle>) -> (bool, Tile) {
         crate::world::UnitView::from_world_handle(self.0, obj)
-            .map_or_else(Default::default, |u| (u.has_tile_node(), [u.rts_fields().tile_x, u.rts_fields().tile_y]))
+            .map_or_else(Default::default, |u| (u.has_tile_node(), u.rts_fields().tile_or_far()))
     }
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)

@@ -244,6 +244,7 @@ impl Session {
                 gate.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
                 gate.rts.unit_id = id;
                 gate.rts.is_valid = true;
+                gate.rts.tile_xy = Some([0, 0]);
                 gate.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
                 gate.unit.hit_points = 50;
                 gate.unit.unit_class = Some(class);
@@ -882,8 +883,7 @@ fn land_session_after(serial: u32) -> (Session, UnitHandle) {
         // can change its waypoint deque during this test.
         active_set_list_in(world, StepList::Activate, &[]);
         let walker = world.units_mut().get_by_handle_mut(unit).unwrap();
-        walker.rts.tile_x = from.0;
-        walker.rts.tile_y = from.1;
+        walker.rts.tile_xy = Some([from.0, from.1]);
         walker.physical_model.location.m[0][3] = from.0 as f32 + 0.5;
         walker.physical_model.location.m[1][3] = from.1 as f32 + 0.5;
         walker.waypoints = Some(Box::default());

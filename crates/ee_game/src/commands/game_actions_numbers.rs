@@ -514,7 +514,8 @@ impl<T: Numbered> ViewHost for T {
     }
     fn next_event(&mut self, _: &mut World) -> Option<[i32; 2]> {
         let (found, i, _) = self.call(PLAYER, 0, &[4], &[]);
-        (found != 0).then_some([i[0] as i32, i[1] as i32])
+        // (the recordings hold -10000 for the event of a unit off the map)
+        (found != 0 && !i[..2].contains(&-10000)).then_some([i[0] as i32, i[1] as i32])
     }
     fn container(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
         self.found_unit(UNIT, unit.raw(), &[U_CONTAINER, 1])

@@ -119,7 +119,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn motion(&mut self) -> Option<Motion<'_>> {
         let velocity_floor = crate::units::cu_inline::velocity_floor(self.world, self.key?);
         let u = self.world.units_mut().get_mut(self.key?)?;
-        Some(Motion { tile: [u.rts.tile_x, u.rts.tile_y], velocity_floor, cx: &mut u.complex })
+        Some(Motion { tile: u.rts.tile_or_far(), velocity_floor, cx: &mut u.complex })
     }
 
     /// A failed detour marks the first collision. Only a repeat stops
@@ -338,7 +338,7 @@ impl Escape {
         use super::uu_note::{tile_direction, Note};
         use crate::world::game_hooks::GameplayPair;
         let turn = |world: &mut crate::World, distance, spread: bool| {
-            let tile = |handle| super::rec::unit_in(world, handle).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+            let tile = |handle| super::rec::unit_in(world, handle).map_or((0, 0), |u| u.rts.tile_or_far().into());
             let direction = tile_direction(world, tile(unit), tile(enemy));
             let note = Note::begin(world, 32);
             note.i(direction.into()).i(i64::from(spread));
@@ -917,7 +917,7 @@ pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, 
         y: point.location[1],
         z: 0.0,
     });
-    value <= radius && ([unit.rts.tile_x, unit.rts.tile_y] == floor_tile(location) || value < 0.05)
+    value <= radius && (unit.rts.tile_or_far() == floor_tile(location) || value < 0.05)
 }
 
 /// Check the installed tile first. Only an off-map point with snapping
@@ -1050,7 +1050,7 @@ fn retry_final_leg(world: &crate::World, handle: Option<UnitHandle>, path: &mut 
     let Some(unit) = world.units().get_by_handle(handle) else { return true };
     let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return true };
     if !matches!(unit.complex.collision_state, 1 | 2)
-        || from != [unit.rts.tile_x, unit.rts.tile_y]
+        || from != unit.rts.tile_or_far()
         || view.class_in(world).is_none_or(|c| c.domains() != Domains::LAND)
         || view.goal_in(world).is_none_or(|g| g.0 != Some(EEUnitGoalKind::kGoalLocation))
         || super::location::get_in(world, view.goal_id()).auto_waypoint
@@ -1083,7 +1083,7 @@ impl RouteEdit {
                     return;
                 };
                 let previous = u.waypoints.as_deref().map(|w| w.locations()).unwrap_or_default();
-                let points = detour_points(path, &previous, trim, [u.rts.tile_x, u.rts.tile_y]);
+                let points = detour_points(path, &previous, trim, u.rts.tile_or_far());
                 step.drop_path();
                 for point in points {
                     step.append_waypoint(point, false);
@@ -1233,7 +1233,7 @@ impl crate::units::step::UnitStep<'_> {
 
     pub(super) fn finish_path_request(&mut self, goal: Option<GoalId>) -> (i32, i32) {
         crate::units::goal_obj::goal_add_path_attempts_in(self.world, goal, 1);
-        self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| (unit.rts.tile_x, unit.rts.tile_y))
+        self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| unit.rts.tile_or_far().into())
     }
 }
 

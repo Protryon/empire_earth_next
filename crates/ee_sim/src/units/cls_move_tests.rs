@@ -101,7 +101,10 @@ impl Mock {
     }
     pub(crate) fn add(&mut self, x: f32, y: f32, class: Option<UnitClassHandle>) -> UnitHandle {
         self.units.push(MockUnit {
-            rts: Box::new(EeUnitsRtsUnitFields { tile_x: floor(x) as _, tile_y: floor(y) as _, ..Default::default() }),
+            rts: Box::new(EeUnitsRtsUnitFields {
+                tile_xy: Some([floor(x) as i32, floor(y) as i32]),
+                ..Default::default()
+            }),
             cx: Box::default(),
             class,
             location: [x, y, 0.0],
@@ -224,7 +227,7 @@ impl MoveHost for Mock {
             return [0, 0];
         }
         let r = &self.u(obj).rts;
-        [r.tile_x as i32, r.tile_y as i32]
+        r.tile_or_far()
     }
     fn location(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> GeTransformation {
         let l = self.u(unit).location;
@@ -250,8 +253,8 @@ impl MoveHost for Mock {
         false
     }
     fn unit_tiles(&mut self, unit: Option<UnitHandle>, _margin: f32) -> Vec<Tile> {
-        let r = &self.u(unit).rts;
-        vec![[r.tile_x as i32, r.tile_y as i32], [r.tile_x as i32 + 1, r.tile_y as i32]]
+        let [x, y] = self.u(unit).rts.tile_or_far();
+        vec![[x, y], [x + 1, y]]
     }
     fn tile_line(
         &mut self,
@@ -721,8 +724,7 @@ fn detour_and_advance_record_collision_state_on_the_same_unit() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.tile_x = 2;
-    u.rts.tile_y = 3;
+    u.rts.tile_xy = Some([2, 3]);
     u.complex.collision_resolution_count = 7.;
     u.complex.has_arrived = true;
     let path = vec![Ge3DPoint { x: 2.1, y: 3., z: 0. }, Ge3DPoint { x: 4., y: 5., z: 1. }];
@@ -784,8 +786,7 @@ fn next_waypoint_cut_corners() {
 fn has_arrived_cases() {
     let mut world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
-    unit.rts.tile_x = 2;
-    unit.rts.tile_y = 2;
+    unit.rts.tile_xy = Some([2, 2]);
     assert!(!base_has_arrived(&world, &unit, 0.5, 0.01));
     unit.waypoints = Some(Box::default());
     unit.waypoints.as_mut().unwrap().add([2.6, 2.6, 0.0], [2.5, 2.5, 0.0]);
@@ -888,8 +889,7 @@ fn human_path_request_charges_original_goal_and_returns_source_tile_immediately(
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.player = Some(owner);
-    unit.rts.tile_x = -10;
-    unit.rts.tile_y = 16;
+    unit.rts.tile_xy = Some([-10, 16]);
     let (_, unit) = world.units_mut().insert(unit, false);
     let (origin, _) =
         UnitStep::new(&mut world, unit, false).begin_path_request(Some(goal), &GeTransformation::default());
@@ -927,7 +927,7 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
     world.goals_mut().remove(requested);
     let replacement = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     world.goals_mut().get_mut(replacement).unwrap().b1d = true;
-    world.units_mut().get_mut(id).unwrap().rts.tile_y = -9;
+    world.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[1] = -9;
     let tile = UnitStep::new(&mut world, unit, false).finish_path_request(Some(requested));
     assert_eq!(tile, (0, -9));
     assert_eq!(world.goals().get(replacement).unwrap().path_attempts, 0);
@@ -985,12 +985,15 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
     world.set_player(seat, player);
     let mut animal = Box::new(crate::world::Unit::new(true));
     animal.rts.player = Some(seat);
+    animal.rts.tile_xy = Some([0, 0]);
     let (_, unit) = world.units_mut().insert(animal, true);
-    let (pursuer, enemy) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut hunter = Box::new(crate::world::Unit::new(true));
+    hunter.rts.tile_xy = Some([0, 0]);
+    let (pursuer, enemy) = world.units_mut().insert(hunter, true);
     world.restore_gameplay_seed(42);
     world.observe_draws(move |_, world| {
         world.ignore_draws();
-        world.units_mut().get_mut(pursuer).unwrap().rts.tile_x = 4;
+        world.units_mut().get_mut(pursuer).unwrap().rts.tile_xy.get_or_insert_default()[0] = 4;
         world.restore_gameplay_seed(8000);
     });
     let session = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
@@ -1231,8 +1234,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.unit_class = Some(class);
-    unit.rts.tile_x = 5;
-    unit.rts.tile_y = 4;
+    unit.rts.tile_xy = Some([5, 4]);
     unit.complex.goal_state = Some(goal);
     unit.complex.collision_state = 1;
     let (id, handle) = world.units_mut().insert(unit, false);

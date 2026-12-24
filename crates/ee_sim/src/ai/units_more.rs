@@ -304,11 +304,11 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     }
                     let show_tile = handle == g.me.key()
                         || all
-                        || (c.tile_xy().0 != NO_TILE && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
+                        || (c.tile_xy().is_some() && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
                     Some((
                         c.id() as i32,
                         c.is_built(),
-                        c.tile_xy(),
+                        c.tile_or_far(),
                         TypeName::read(state, class.unit_type() as i32),
                         show_tile,
                     ))

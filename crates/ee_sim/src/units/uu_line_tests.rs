@@ -161,7 +161,7 @@ fn a_blocking_wall_is_the_blocker() {
     class.fields.is_melee = true;
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.unit_class = Some(id);
-    m.edit(b).rts.tile_x = 6;
+    m.edit(b).rts.tile_xy.get_or_insert_default()[0] = 6;
     let (blocked, blocker, _, _) =
         line_to_unit_blocked(&mut m, Some(a), Some(b), LineCheck::Shot, Mock::tile_top_above, sim_world);
     assert!(blocked);

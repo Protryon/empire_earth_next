@@ -412,7 +412,7 @@ fn loaded(ids: &[u32]) -> crate::World {
         u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.unit_id = id;
         u.rts.player = Some(seat);
-        u.rts.tile_x = if id == 9 { 3 } else { 1 };
+        u.rts.tile_xy.get_or_insert_default()[0] = if id == 9 { 3 } else { 1 };
         u.rts.is_valid = true;
         u.tile_node = Some(Default::default());
         u.rts.previous = previous;
@@ -449,7 +449,7 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
         key
     });
     // A detached node can have an active entry even while off the map.
-    w.units_mut().get_mut(keys[3]).unwrap().rts.tile_x = -10000;
+    w.units_mut().get_mut(keys[3]).unwrap().rts.tile_xy = None;
     let chain = vec![5, 2, 9];
     let lists = [vec![12, 2], vec![5], vec![2]];
     for bad in [
@@ -860,8 +860,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     let _snapshot = pm::install_standalone(&mut world, manager);
     world.set_standalone_rate(20, 1.);
     let mut tree = Box::new(crate::world::Unit::new(false));
-    tree.rts.tile_x = 2;
-    tree.rts.tile_y = 2;
+    tree.rts.tile_xy = Some([2, 2]);
     let (id, tree) = world.units_mut().insert(tree, false);
     world.restore_gameplay_seed(1);
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));

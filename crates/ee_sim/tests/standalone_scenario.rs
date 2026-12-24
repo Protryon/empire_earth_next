@@ -262,8 +262,7 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     let mut unit = Box::new(Unit::new(false));
     unit.rts.unit_id = id.raw();
     unit.rts.player = Some(seat);
-    unit.rts.tile_x = 2;
-    unit.rts.tile_y = 1;
+    unit.rts.tile_xy = Some([2, 1]);
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut player = Box::new(Player::new());
     player.rts.player_id = 2;
@@ -291,7 +290,7 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
 
     // Membership is live. The list of valid tiles only refreshes after
     // 3000 unread ticks, even when a map slot disappears in the meantime.
-    world.units_mut().get_mut(key).unwrap().rts.tile_x = 0;
+    world.units_mut().get_mut(key).unwrap().rts.tile_xy.get_or_insert_default()[0] = 0;
     world.map_mut().unwrap().set_grid_slot(1, 2, None);
     world.install_legacy_physics(EeUnitsPhysicsSaved { current_tick: 3009, ..world.saved_physics() });
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
@@ -535,8 +534,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
         unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
         unit.rts.unit_id = id.raw();
         unit.rts.player = Some(seat);
-        unit.rts.tile_x = x;
-        unit.rts.tile_y = 1;
+        unit.rts.tile_xy = Some([x, 1]);
         unit.unit.hit_points = 20;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -604,7 +602,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 2 << 16));
     // Two tiles apart fails the adjacency test even when visible.
     assert_eq!(session.update(|sim_world| input.evaluate_with_continents(&session, 0, &islands, sim_world)), Ok(false));
-    session.update(|w| w.units_mut().get_mut(key).unwrap().rts.tile_x = 2);
+    session.update(|w| w.units_mut().get_mut(key).unwrap().rts.tile_xy.get_or_insert_default()[0] = 2);
     islands.continent_ids.as_mut().unwrap()[5] = 2;
     assert_eq!(session.update(|sim_world| input.evaluate_with_continents(&session, 0, &islands, sim_world)), Ok(false));
     islands.continent_ids.as_mut().unwrap()[5] = 1;

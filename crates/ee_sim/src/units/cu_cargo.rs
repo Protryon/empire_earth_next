@@ -1662,8 +1662,9 @@ impl TransferStep {
                     match phase {
                         Placed => {
                             if LinkedUnit::PreviousPart.get(step.world, cargo).is_none() {
+                                // (cargo that is gone counts as on the map)
                                 let on_map =
-                                    Query::TileX.get(step.world, cargo) as i32 != super::eu_body::OFF_MAP as i32;
+                                    step.world.units().get_by_handle(cargo).is_none_or(|u| u.rts.tile_xy.is_some());
                                 crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
                             }
                             self = Self::Unload(passenger, CheckIdle);

@@ -73,7 +73,7 @@ mod live {
             return None;
         }
         Some(Wall {
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
             marked_direction: u
                 .unit
                 .complex_unit

@@ -171,8 +171,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     class.fields.tile_size = 3;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.tile_x = 0;
-    u.rts.tile_y = 0;
+    u.rts.tile_xy = Some([0, 0]);
     let (id, unit) = world.units_mut().insert(u, true);
     let actor = UnitQueries { unit: Some(unit), class: Some(class) };
     add_to_tiles(&mut world, actor);
@@ -219,8 +218,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     let class = world.unit_classes_mut().insert(id, building);
     let mut u = Box::new(crate::world::Unit::new(true));
     u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.tile_x = 0;
-    u.rts.tile_y = 0;
+    u.rts.tile_xy = Some([0, 0]);
     u.unit.unit_class = Some(id);
     let (key, unit) = world.units_mut().insert(u, true);
     let actor = UnitQueries { unit: Some(unit), class: Some(class) };
@@ -272,6 +270,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.unit.unit_class = Some(id);
+        u.rts.tile_xy = Some([0, 0]);
         let (key, unit) = world.units_mut().insert(u, true);
         let actor = UnitQueries { unit: Some(unit), class: Some(class) };
         add_to_tiles(world, actor);
@@ -352,8 +351,7 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
 fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     let mut w = crate::World::new();
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.rts.tile_x = 4;
-    part.rts.tile_y = 5;
+    part.rts.tile_xy = Some([4, 5]);
     let (id, unit) = w.units_mut().insert(part, false);
     let simple = SpatialSound::read(&w, Some(unit), DispatchClass::Own);
     assert_eq!(simple.point, [4., 5., 0.]);

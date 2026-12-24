@@ -134,7 +134,7 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, SavedUnitId) {
     unit.rts.object_kind.value = if thing.complex { 2 } else { 1 };
     unit.rts.unit_id = 100 + u32::from(number);
     unit.rts.player = PlayerId::new(thing.player);
-    (unit.rts.tile_x, unit.rts.tile_y) = (5, 5);
+    unit.rts.tile_xy = Some([5, 5]);
     unit.rts.tile = Some(TilePos::new(5, 5));
     unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
     unit.unit.unit_class = Some(class);

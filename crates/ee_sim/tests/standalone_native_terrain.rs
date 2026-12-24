@@ -323,7 +323,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 assert_eq!(cp.fields.next_attack_time, ai.fields.next_attack_time);
                 assert_eq!(cp.fields.next_expansion_time, ai.fields.next_expansion_time);
                 assert_eq!(cp.fields.lists().history, ai.fields.lists().history);
-                assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
+                assert_eq!(cp.objects.placement.as_ref().unwrap().town_or_far(), ai.town);
                 let centers = &cp.fields.lists().centers;
                 assert_eq!(centers.len(), ai.centers.len());
                 for (live, saved) in centers.iter().zip(&ai.centers) {

@@ -136,8 +136,9 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     hash.u32(row.unit_type);
     hash.u32(row.category as u32);
     hash.f32(row.inner_collision_sphere);
-    hash.i32(unit.rts.tile_x);
-    hash.i32(unit.rts.tile_y);
+    for v in unit.rts.tile_or_far() {
+        hash.i32(v);
+    }
     hash.i32(unit.complex.formation_rank);
     for i in 0..3 {
         hash.f32(unit.physical_model.location.m[i][3]);

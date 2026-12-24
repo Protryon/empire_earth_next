@@ -53,8 +53,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
     let actors = [A, B].map(|id| {
         let mut actor = Box::new(Unit::new(true));
         actor.rts.player = Some(slot());
-        actor.rts.tile_x = 1;
-        actor.rts.tile_y = 1;
+        actor.rts.tile_xy = Some([1, 1]);
         actor.rts.is_valid = true;
         actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
         actor.rts.unit_id = id;
@@ -244,7 +243,13 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
             assert_eq!(records[0].reason, 6);
         });
     }
-    assert_eq!(save(&source), save(&restored));
+    let bytes = save(&source);
+    assert_eq!(bytes, save(&restored));
+    // The passenger has no tile, also where the checkpoint is read.
+    let mut later = configured();
+    UnitArchive::decode(&bytes).unwrap().install(&mut later).unwrap();
+    let tile = |world: &World| world.units().get_by_saved(SavedUnitId::new(B)).unwrap().rts.tile_xy;
+    assert_eq!([source.inspect(tile), tile(&later)], [None; 2]);
 }
 
 #[test]

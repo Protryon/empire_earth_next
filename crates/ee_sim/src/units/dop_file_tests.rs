@@ -152,8 +152,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let mut source = Box::new(crate::world::Unit::new(false));
     source.unit.unit_class = Some(cid);
     source.unit.hit_points = 7;
-    source.rts.tile_x = 15;
-    source.rts.tile_y = 16;
+    source.rts.tile_xy = Some([15, 16]);
     let (_, unit) = w.units_mut().insert(source, false);
     let image = w.register_doppelganger(Default::default());
     let Some(model) = (ObserveUnit { unit: Some(unit), complex: Some(complex) }).apply(&mut w, image) else {

@@ -458,8 +458,7 @@ fn cast_holds_the_caster_first_and_samples_the_live_target_afterwards() {
     assert_eq!((targeting.head.links.class, targeting.missing_caster), (Some(CalamityClassHandle::fixture(17)), false));
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
-    unit.rts.tile_x = 5;
-    unit.rts.tile_y = 6;
+    unit.rts.tile_xy = Some([5, 6]);
     unit.unit.hit_points = 12;
     unit.unit.complex_unit = Some(target);
     let cast = targeting.bind_target(&mut w);
@@ -1218,7 +1217,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
                         assert_eq!(at.x, 7.);
                         {
                             let world = &mut *sim_world;
-                            world.units_mut().get_mut(self.1).unwrap().rts.tile_x = 42
+                            world.units_mut().get_mut(self.1).unwrap().rts.tile_xy.get_or_insert_default()[0] = 42
                         };
                         "point"
                     }
@@ -1238,7 +1237,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     unit.unit.complex_unit = Some(key);
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.hit_points = 10;
-    unit.rts.tile_x = 7;
+    unit.rts.tile_xy.get_or_insert_default()[0] = 7;
     let graphic = Some(
         world
             .shared

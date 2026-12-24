@@ -48,7 +48,7 @@ impl Default for Host {
             farm: None,
             installed: None,
             session: ee_sim::world::game_hooks::SharedWorld::default().effect_resources().clone(),
-            unit: EeGfxFarmUnit { tile_x: 10, tile_y: 20, tile_size: 2, built: false, cloaked: 0 },
+            unit: EeGfxFarmUnit { tile: Some([10, 20]), tile_size: 2, built: false, cloaked: 0 },
             drop_site: None,
             doppelganger: None,
             loops: false,
@@ -498,7 +498,7 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         let before = saved(&mut r, &mut h);
         let original = r.base.transformation;
         shown(&mut r, &mut h, &mut x);
-        h.unit.tile_x = 14;
+        h.unit.tile = Some([14, 20]);
         h.drop_site = Some((0, 2));
         h.calls.clear();
         let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
@@ -538,10 +538,10 @@ fn a_field_moved_back_is_shown_as_before_the_preview() {
     };
     let field = frame(&mut h);
     h.terrain.0 = 0.5;
-    h.unit.tile_x += 4;
+    h.unit.tile = Some([14, 20]);
     let preview = frame(&mut h);
     assert_ne!(field, preview);
     assert_eq!(frame(&mut h), preview);
-    h.unit.tile_x -= 4;
+    h.unit.tile = Some([10, 20]);
     assert_eq!(frame(&mut h), field);
 }

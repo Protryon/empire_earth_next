@@ -187,14 +187,14 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     w.unit_classes_mut().insert(ClassId::new(1), owner_class);
     let mut owner = Box::new(Unit::new(true));
     owner.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    owner.rts.tile_x = 9;
+    owner.rts.tile_xy.get_or_insert_default()[0] = 9;
     owner.complex.planet_id = 37;
     owner.unit.unit_class = Some(ClassId::new(1));
     let (owner_id, owner_handle) = w.units_mut().insert(owner, false);
     let mut part = Box::new(Unit::new(false));
     part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
     part.rts.unit_id = 41;
-    part.rts.tile_y = 7;
+    part.rts.tile_xy.get_or_insert_default()[1] = 7;
     part.unit.unit_class = Some(ClassId::new(0));
     part.unit.complex_unit = Some(owner_id);
     let handle = Some(w.units_mut().insert(part, false).1);

@@ -370,7 +370,7 @@ mod tests {
         let (id, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.unit.hit_points = 1;
-        unit.rts.tile_x = 1;
+        unit.rts.tile_xy.get_or_insert_default()[0] = 1;
         let mut part = Box::new(Unit::new(false));
         part.unit.complex_unit = Some(id);
         let (part_id, handle) = world.units_mut().insert(part, false);

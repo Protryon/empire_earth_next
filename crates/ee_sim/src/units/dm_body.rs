@@ -768,8 +768,7 @@ mod multi_world_tests {
         u.rts.is_valid = true;
         u.rts.player = Some(player_id);
         u.rts.tile = Some(TilePos::new(0, 0));
-        u.rts.tile_x = 0;
-        u.rts.tile_y = 0;
+        u.rts.tile_xy = Some([0, 0]);
         u.unit.hit_points = hit_points;
         u.unit.unit_class = Some(class_id);
         u.complex.is_built = true;

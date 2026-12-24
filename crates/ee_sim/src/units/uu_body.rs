@@ -312,7 +312,7 @@ impl TargetProfile {
         let stats = w.upgrade(u.unit.stats);
         let player = crate::units::rec::player_key_in(w, u.rts.player);
         Self {
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
             player_id: w.player_by_handle(player).map_or(0, |p| p.raw_id()),
             range: stats.map_or(0., |s| s.fields.range),
             // Unlike the subsequent search walk, a missing upgrade gives no sight bonus here.
@@ -430,7 +430,7 @@ impl TargetSite {
         let Some(unit) = units.get_by_handle(handle) else { return Self::Single([0; 2]) };
         if units.key_of_opt(unit.complex.previous_part).is_none() && units.key_of_opt(unit.complex.next_part).is_none()
         {
-            return Self::Single([unit.rts.tile_x, unit.rts.tile_y]);
+            return Self::Single(unit.rts.tile_or_far());
         }
         let head = crate::units::cu_inline::outermost_carrier(units, unit);
         Self::Linked(head.complex.next_part.and_then(|id| units.key_of(id)))
@@ -483,7 +483,7 @@ impl TargetSite {
                         .unwrap_or_default(),
                 )
             },
-            |selected| units.get_by_handle(selected).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]),
+            |selected| units.get_by_handle(selected).map_or([0; 2], |u| u.rts.tile_or_far()),
         );
         let goal = units.get_by_handle(unit).and_then(|u| u.complex.active_goal);
         (selected, tile, radius, goal)
@@ -505,7 +505,7 @@ impl Placement {
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>) -> Self {
         let Some(u) = w.units().get_by_handle(unit) else { return Self::default() };
         Self {
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
             placed: u.rts.tile_node.is_some(),
             foundation: u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
                 && u.complex.is_foundation,
@@ -1584,7 +1584,7 @@ impl TileUpdate {
         let map = MapSource::Order.select(world).expect("terrain map");
         let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
         let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
-        let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);
+        let origin = super::eu_body::begin_move(world, unit, Some((x.into(), y.into())), true);
         (Self { note, tile: [x, y] }, origin.map_or(TileMove::Snapped, TileMove::Snap))
     }
 
@@ -2029,7 +2029,9 @@ pub mod game {
                 }
                 TileMove::Snap(origin) => {
                     let [x, y] = update.tile;
-                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()), sim_world);
+                    let to = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+                        .map(|xy| xy.map(i64::from).into());
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, to, sim_world);
                     pending = Some(update);
                 }
                 TileMove::Snapped => unreachable!("a snapped move has returned"),

@@ -699,7 +699,7 @@ fn plain_reads_come_from_the_unit_store() {
         player: Some(PlayerHandle::fixture(0x500)),
         id: 900_061,
         object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-        tile_x: 9,
+        tile: Some([9, 0]),
         hit_points: -3,
         location: [7.5f32.to_bits(), 0, 0],
         target_search_timer: 250,

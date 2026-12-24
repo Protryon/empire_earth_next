@@ -137,7 +137,9 @@ impl RouteInfo {
                 summary.tiles = route
                     .points()
                     .iter()
-                    .map(|&u| crate::world::UnitView::from_world_handle(world, u).expect("a patrol point").tile_xy())
+                    .map(|&u| {
+                        crate::world::UnitView::from_world_handle(world, u).expect("a patrol point").tile_or_far()
+                    })
                     .collect();
             }
         }
@@ -272,7 +274,8 @@ impl SelectPoint {
             PatrolPoint::Nearest { unit } => {
                 patrol.target = Held::None;
                 world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
-                let (x, y) = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").tile_xy();
+                let (x, y) =
+                    crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").tile_or_far();
                 let route = patrol.group.object().and_then(|group| world.patrol_groups().get(group));
                 route.and_then(|route| route.closest(world.units(), [x as i32, y as i32]))
             }
@@ -491,7 +494,7 @@ pub(super) fn advance_in(
     if route.is_some_and(|r| r.points().len() == 1)
         && current
             .and_then(|current| crate::world::UnitView::from_world_handle(world, current))
-            .is_some_and(|point| point.tile_xy() == unit.tile_xy())
+            .is_some_and(|point| point.tile_or_far() == unit.tile_or_far())
     {
         return None;
     }
@@ -973,12 +976,12 @@ mod tests {
         actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         actor.complex.command =
             Some(crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionGetNextPatrolPoint));
-        actor.rts.tile_x = 12;
+        actor.rts.tile_xy.get_or_insert_default()[0] = 12;
         let (_, mover) = world.units_mut().insert(actor, true);
         let point = |world: &mut crate::World, x| {
             let mut p = Box::new(crate::world::Unit::new(true));
             p.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            p.rts.tile_x = x;
+            p.rts.tile_xy.get_or_insert_default()[0] = x;
             world.units_mut().insert(p, true).1
         };
         let first = point(&mut world, 8);

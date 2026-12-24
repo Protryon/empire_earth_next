@@ -40,9 +40,8 @@ mod live {
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
 
-    /// A unit's fields the bodies read, over the views (zeros for 0).
+    /// A unit's fields the bodies read, over the views.
     fn unit_of(world: &crate::World, v: &UnitView) -> GroupUnit {
-        let (x, y) = v.tile_xy();
         let mut u = GroupUnit {
             id: v.id(),
             hit_points: v.hit_points(),
@@ -50,8 +49,7 @@ mod live {
             has_tile: v.tile_in(world).is_some(),
             has_tile_node: v.has_tile_node(),
             resource_amount: if v.is_unit() { v.resource_amount() } else { 0 },
-            tile_x: x,
-            tile_y: y,
+            tile: v.tile_xy(),
             player: v.player_in(world).map(|p| p.key()),
             complex: if v.is_unit() { v.complex_key_in(world) } else { None },
             ..GroupUnit::default()
@@ -137,7 +135,11 @@ mod live {
             }
         }
         fn snapshot(&self, unit: impl UnitHandleKey) -> GroupUnit {
-            UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
+            UnitView::from_world_handle(self, unit).map_or_else(
+                // (no unit: all zeros, its tile too)
+                || GroupUnit { tile: Some((0, 0)), ..GroupUnit::default() },
+                |view| unit_of(self, &view),
+            )
         }
 
         fn player_group_slots(&self, player: impl PlayerKey) -> go::PlayerGroupSlots {
@@ -584,8 +586,7 @@ mod tests {
                 unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
                 unit.rts.is_valid = true;
                 unit.rts.unit_id = id;
-                unit.rts.tile_x = 2;
-                unit.rts.tile_y = 3;
+                unit.rts.tile_xy = Some([2, 3]);
                 world.units_mut().insert(unit, true).1
             });
             world.groups_mut().get_mut(slot).unwrap().units.extend(expected);

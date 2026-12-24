@@ -90,8 +90,7 @@ fn properties_rebind_by_saved_id_without_moving_the_destination_roster() {
     let (mut source, [first, second]) = installed(false);
     source.units_mut().get_mut(first).unwrap().unit.hit_points = 7;
     let actor = source.units_mut().get_mut(second).unwrap();
-    actor.rts.tile_x = 37;
-    actor.rts.tile_y = 12;
+    actor.rts.tile_xy = Some([37, 12]);
     actor.rts.is_valid = true;
     actor.unit.hit_points = 67_108_865;
     actor.unit.resource_type = ResourceType::STONE;
@@ -278,8 +277,7 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         let u = world.units_mut().get_mut(key).unwrap();
         u.rts.is_valid = true;
         u.rts.tile = tiled.then_some(TilePos::new(2, 1));
-        u.rts.tile_x = 2;
-        u.rts.tile_y = 1;
+        u.rts.tile_xy = Some([2, 1]);
         u.rts.tile_node = Some(key);
         u.tile_node = Some(Default::default());
         let handle = u.key().unwrap();
@@ -644,8 +642,7 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
         let unit = source.units_mut().get_mut(key).unwrap();
         unit.rts.is_valid = true;
         unit.rts.tile = Some(TilePos::new(2, 1));
-        unit.rts.tile_x = 2;
-        unit.rts.tile_y = 1;
+        unit.rts.tile_xy = Some([2, 1]);
         let h = unit.key().unwrap();
         let count = if key == keys[0] { 1 } else { 3 };
         for (x, y) in [(2, 1), (3, 1), (2, 2)].into_iter().take(count) {
@@ -1259,8 +1256,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         unit.rts.unit_id = saved.raw();
         unit.rts.player = Some(seat());
         unit.rts.object_kind.value = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
-        unit.rts.tile_x = 2;
-        unit.rts.tile_y = 1;
+        unit.rts.tile_xy = Some([2, 1]);
         unit.unit.unit_class = Some(class);
         if complex {
             unit.complex.command = script::class_action(&source, source.class(SHOT).unwrap(), kActionDead);

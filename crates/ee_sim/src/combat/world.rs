@@ -2,7 +2,6 @@
 //! World borrows finish before callbacks that may change the current target or class.
 
 use super::damage::{HitKind, HitResult};
-use crate::app::minimap::OFF_MAP;
 #[cfg(not(test))]
 use crate::astar::kinds::MachineType;
 use crate::astar::pm_entry::EePathWindow;
@@ -307,7 +306,7 @@ struct IgnoreTarget {
 
 impl IgnoreTarget {
     fn read(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
-        let tile = |handle| world.units().get_by_handle(handle).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+        let tile = |handle| world.units().get_by_handle(handle).map_or((0, 0), |u| u.rts.tile_or_far().into());
         Self {
             here: tile(unit),
             from: tile(target),
@@ -391,7 +390,7 @@ fn linked_reach_in(world: &crate::World, unit: &crate::world::Unit, target: Opti
     use crate::astar::continent_grid::TilePoint;
     let Some(r) = crate::units::rec::order_terrain(world) else { return false };
     let continent = |unit: &crate::world::Unit| {
-        let (x, y) = (unit.rts.tile_x, unit.rts.tile_y);
+        let (x, y) = unit.rts.tile_or_far().into();
         if x as u32 >= r.width || y as u32 >= r.height {
             return None;
         }
@@ -430,8 +429,8 @@ impl AttackTiles {
         target: &super::store::EeCombatStoredUnit,
     ) -> Self {
         Self {
-            from: (source.tile_x, source.tile_y),
-            to: (target.tile_x, target.tile_y),
+            from: source.tile_or_far().into(),
+            to: target.tile_or_far().into(),
             size: super::query_views::class_value(world, target.object, false, |_, c| c.tile_size() as i32)
                 .unwrap_or_default(),
             range: super::store::stats_of_in(world, source.stats).map_or(0., |s| f32::from_bits(s.range)),
@@ -525,7 +524,7 @@ enum Destination {
 impl Destination {
     fn read(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
         use crate::units::cu_world::Continent;
-        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == OFF_MAP) {
+        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile.is_none()) {
             return Self::Unavailable;
         }
         match Continent::target(world, unit, target) {
@@ -666,7 +665,7 @@ pub(super) fn can_reach_unit_in(
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
 ) -> bool {
-    let tile = world.units().get_by_handle(target).map(|u| (u.rts.tile_x, u.rts.tile_y));
+    let tile = world.units().get_by_handle(target).map(|u| u.rts.tile_or_far().into());
     tile.is_some_and(|at| crate::astar::cm_unit::can_get_to_in(world, unit, at))
         || world.units().get_by_handle(unit).is_some_and(|source| linked_reach_in(world, source, target))
 }
@@ -762,7 +761,9 @@ pub fn attack_reachable(
     target: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> (bool, Option<(i32, i32)>) {
-    if h.tile_x(target) == OFF_MAP || h.other_continent(unit, target, sim_world) {
+    if h.tile_x(target) == crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP
+        || h.other_continent(unit, target, sim_world)
+    {
         return (false, None);
     }
     let approach = Approach::recorded(h, unit, target, sim_world);

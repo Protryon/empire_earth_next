@@ -37,7 +37,7 @@ pub(super) enum Departure {
 /// Departure leaves an invalid target's tint untouched.
 pub(super) fn depart(world: &mut World, target: rec::UnitKey) -> Departure {
     let Some((key, unit)) = target.resolve(world) else { return Departure::Absent };
-    if unit.rts.tile_x == -10000 || unit.unit.hit_points <= 0 {
+    if unit.rts.tile_xy.is_none() || unit.unit.hit_points <= 0 {
         return Departure::Finished;
     }
     let Some(complex) = unit.key() else { return Departure::Absent };
@@ -183,7 +183,7 @@ mod tests {
         let mut world = terrain();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.tile_x = 4;
+        unit.rts.tile_xy.get_or_insert_default()[0] = 4;
         unit.unit.hit_points = 1;
         unit.complex.is_tinted = true;
         let mut t = placement(5.);
@@ -202,11 +202,11 @@ mod tests {
             Departure::Away { complex, position: Ge3DPoint::new(4.5, 4.5, 5.), height: 3., yaw: t.yaw() }
         );
         assert!(!owner.0.lock().unwrap().units().get(id).unwrap().complex.is_tinted);
-        for (tile, hp) in [(-10000, 1), (4, 0)] {
+        for (tile, hp) in [(None, 1), (Some([4, 0]), 0)] {
             {
                 let mut world = owner.0.lock().unwrap();
                 let unit = world.units_mut().get_mut(id).unwrap();
-                unit.rts.tile_x = tile;
+                unit.rts.tile_xy = tile;
                 unit.unit.hit_points = hp;
                 unit.complex.is_tinted = true;
             }

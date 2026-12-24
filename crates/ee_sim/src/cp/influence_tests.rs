@@ -115,8 +115,7 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
     let set = |value| {
         crate::world::game_hooks::with_world_mut(|world| {
             let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
-            unit.rts.tile_x = 1;
-            unit.rts.tile_y = 3;
+            unit.rts.tile_xy = Some([1, 3]);
             let class = unit.unit.unit_class.unwrap();
             world.class_mut(class).unwrap().fields.influence = value;
         })
@@ -184,8 +183,7 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     unit.rts.player = Some(id);
     unit.unit.unit_class = Some(class);
     unit.rts.tile = Some(TilePos::new(2, 2));
-    unit.rts.tile_x = 2;
-    unit.rts.tile_y = 2;
+    unit.rts.tile_xy = Some([2, 2]);
     let (key, handle) = world.units_mut().insert(unit, false);
     let snapshot = |w: &mut crate::World| {
         EeCpInfluence::ensure_installed(w).unwrap();
@@ -207,7 +205,7 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     assert!(!matches_placement(&world));
     assert!(InfluenceChange::Enter(11, 2).apply_in(&mut world, handle));
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.rts.tile_x = 11;
+    unit.rts.tile_xy.get_or_insert_default()[0] = 11;
     unit.rts.tile = Some(TilePos::new(11, 2));
     assert_eq!(snapshot(&mut world), (0, 7));
     assert!(matches_placement(&world));

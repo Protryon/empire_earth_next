@@ -50,11 +50,10 @@ fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: UnitHandle, other: O
     };
     let f = fields(c, unit);
     line += &format!(
-        "unit {:#x} id {:08x} x {} y {} valid {} node {:#x} {}",
+        "unit {:#x} id {:08x} tile {:?} valid {} node {:#x} {}",
         unit.raw(),
         f.unit_id,
-        f.tile_x,
-        f.tile_y,
+        f.tile_xy,
         f.is_valid as i32,
         f.tile_node.map_or(0, |node| node.to_raw()),
         links(unit)
@@ -65,10 +64,10 @@ fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: UnitHandle, other: O
         Some(Before::Unit(other)) => {
             let f = fields(c, other);
             line += &format!(
-                "; other {:#x} id {:08x} x {} valid {} {}",
+                "; other {:#x} id {:08x} tile {:?} valid {} {}",
                 other.raw(),
                 f.unit_id,
-                f.tile_x,
+                f.tile_xy,
                 f.is_valid as i32,
                 links(other)
             );
@@ -192,6 +191,11 @@ fn unlink_in(c: &mut Units, unit: UnitHandle) {
     edit_link(c, unit, |link| *link = RtsUnitLink::default());
 }
 
+/// What the chain of placed units is sorted by: the tile's x, the units off the map before all others.
+fn chain_x(unit: &crate::world::Unit) -> i32 {
+    unit.rts.tile_or_far()[0]
+}
+
 /// Locate the insertion point from the current neighbours. Resorting
 /// stops between equal keys; fresh placements stop before the next equal
 /// key.
@@ -204,12 +208,12 @@ fn resort_after(units: &Units, x: i32, prev: Before, next: Option<UnitHandle>) -
     };
     while let (Before::Unit(before), Some(after)) = (at, next) {
         let left = units.get_by_handle(before).expect("live left neighbour");
-        if left.rts.tile_x > x {
+        if chain_x(left) > x {
             next = Some(before);
             at = left.tile_node.and_then(|link| link.prev).expect("linked neighbour");
         } else {
             let right = units.get_by_handle(after).expect("live right neighbour");
-            if right.rts.tile_x >= x {
+            if chain_x(right) >= x {
                 break;
             }
             at = Before::Unit(after);
@@ -225,13 +229,13 @@ fn place_after(units: &Units, creator: Option<UnitHandle>, x: i32) -> Before {
     if let Some(creator) = creator {
         at = Before::Unit(creator);
         let anchor = units.get_by_handle(creator).expect("live creator");
-        match x.cmp(&anchor.rts.tile_x) {
+        match x.cmp(&chain_x(anchor)) {
             std::cmp::Ordering::Equal => return at,
             std::cmp::Ordering::Less => {
                 at = anchor.tile_node.and_then(|link| link.prev).expect("linked creator");
                 while let Before::Unit(before) = at {
                     let u = units.get_by_handle(before).expect("live previous unit");
-                    if x >= u.rts.tile_x {
+                    if x >= chain_x(u) {
                         break;
                     }
                     at = u.tile_node.and_then(|link| link.prev).expect("linked unit");
@@ -243,7 +247,7 @@ fn place_after(units: &Units, creator: Option<UnitHandle>, x: i32) -> Before {
     }
     while let Some(unit) = next {
         let u = units.get_by_handle(unit).expect("live next unit");
-        if x <= u.rts.tile_x {
+        if x <= chain_x(u) {
             break;
         }
         at = Before::Unit(unit);
@@ -289,7 +293,7 @@ impl Change {
                 if prev == Before::Head && link.next.is_none() {
                     return;
                 }
-                let x = cx.rts.tile_x;
+                let x = chain_x(cx);
                 unlink_in(units, unit);
                 let at = resort_after(units, x, prev, link.next);
                 link_after(units, unit, at);
@@ -350,7 +354,7 @@ impl PlacementEntry {
         let u = w.units().get_by_handle(unit)?;
         let cls = u.unit.unit_class.and_then(|id| w.class(id));
         if !u.rts.is_valid {
-            let (id, x, y) = (u.rts.unit_id, u.rts.tile_x, u.rts.tile_y);
+            let (id, [x, y]) = (u.rts.unit_id, u.rts.tile_or_far());
             let name = cls.map_or("", |cls| cls.name_str());
             eprintln!("EE-UNITLIST: placement skips a removed unit (id {id:08x}, {name}, tile {x},{y})");
             return None;
@@ -364,7 +368,7 @@ impl PlacementEntry {
                 None
             }
         });
-        Some(Self { unit, class: cls.map(|c| c.as_handle()), x: u.rts.tile_x, anchor })
+        Some(Self { unit, class: cls.map(|c| c.as_handle()), x: chain_x(u), anchor })
     }
 }
 
@@ -487,7 +491,7 @@ mod tests {
         let mut units = Units::new();
         let [a, b, c] = [10, 20, 30].map(|x| {
             let mut unit = Unit::new(true);
-            unit.rts.tile_x = x;
+            unit.rts.tile_xy.get_or_insert_default()[0] = x;
             units.insert(Box::new(unit), false).1
         });
         set_first(&mut units, Some(a));
@@ -520,7 +524,7 @@ mod tests {
         assert_eq!(batch.next(&w).unwrap().unit, a);
         w.set_player(crate::ids::PlayerId::new(4).unwrap(), Box::default());
         w.units_mut().get_mut(first).unwrap().rts.is_valid = false;
-        w.units_mut().get_mut(second).unwrap().rts.tile_x = 73;
+        w.units_mut().get_mut(second).unwrap().rts.tile_xy.get_or_insert_default()[0] = 73;
         queue_in(&mut w, Some(b), None);
         assert_eq!(batch.next(&w), Some(PlacementEntry { unit: b, class: None, x: 73, anchor: None }));
         assert_eq!(batch.next(&w), None);
@@ -568,6 +572,7 @@ mod tests {
         let [a, b, c] = [(); 3].map(|_| {
             let mut u = crate::world::Unit::new(true);
             u.rts.is_valid = true;
+            u.rts.tile_xy = Some([0, 0]);
             u.tile_node = Some(Default::default());
             w.units_mut().insert(Box::new(u), true).1
         });
@@ -588,10 +593,10 @@ mod tests {
         let id = w.units().id_of_handle(b).unwrap();
         let moving = w.units_mut().get_mut(id).unwrap();
         moving.unit.complex_unit = Some(id);
-        moving.rts.tile_x = 1;
+        moving.rts.tile_xy.get_or_insert_default()[0] = 1;
         Change::Resort.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [c, a, b]);
-        w.units_mut().get_mut(id).unwrap().rts.tile_x = -1;
+        w.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[0] = -1;
         Change::Resort.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [b, c, a]);
         // No unit: every change leaves the chain and the queue alone.
@@ -606,7 +611,7 @@ mod tests {
         assert_eq!(chain(&w), [c, a]);
         // A unit out of the chain stays out, wherever its tile would put it.
         for x in [-1, 0, 1] {
-            w.units_mut().get_mut(id).unwrap().rts.tile_x = x;
+            w.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[0] = x;
             Change::Resort.apply_in(&mut w, Some(b));
             assert_eq!(chain(&w), [c, a]);
             assert_eq!(link_of(w.units(), b), Some(RtsUnitLink::default()));

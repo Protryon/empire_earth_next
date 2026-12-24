@@ -166,7 +166,8 @@ pub(super) fn unit_position_in(w: &crate::World, u: &crate::world::Unit) -> [f32
         })
     } else {
         let h = u.rts.tile.and_then(|pos| w.map()?.tile_at_pos(pos)).map_or(0.0, |tile| tile.height());
-        [u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, h]
+        let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+        [x, y, h]
     }
 }
 

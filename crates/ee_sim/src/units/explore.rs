@@ -21,8 +21,6 @@ use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
 mod checkpoint;
-/// a tile off the map
-const TILE_NONE: i32 = -10000;
 /// a group of this size or more searches no ring and keeps looking for unexplored areas
 const GROUP_LARGE: i64 = 5;
 
@@ -169,21 +167,17 @@ impl Explore {
         }) {
             return None;
         }
-        let (x, y) = u.tile_xy();
-        let mut center = (x as i32, y as i32);
-        if center.0 == TILE_NONE || center.1 == TILE_NONE {
-            if let Some(container) = u.container_id().and_then(|id| crate::world::UnitView::from_world_id(world, id)) {
-                let (x, y) = container.tile_xy();
-                center = (x as i32, y as i32);
-            }
-        }
+        // A unit off the map explores from the one that carries it.
+        let container = || u.container_id().and_then(|id| crate::world::UnitView::from_world_id(world, id));
+        let place = if u.tile_xy().is_none() { container() } else { None };
+        let center = place.as_ref().unwrap_or(u).rts_fields().tile_or_far().into();
         let bounds = if small_group(world, u) { area_bounds(world, u.key()) } else { None };
         Some(RingSearch { center, maximum: widest(bounds), sight: super::unit_geom::line_of_sight(u) })
     }
 
     pub(super) fn fallback_in(&mut self, world: &crate::World, u: &crate::world::UnitView) -> Fallback {
         self.no_unexplored |= small_group(world, u);
-        let (x, y) = u.tile_xy();
+        let (x, y) = u.tile_or_far();
         let map = crate::astar::world_view::search_map_in(world);
         let (width, height) = map.dimensions.unwrap_or_default();
         if (x as u32) < width && (y as u32) < height {
@@ -703,8 +697,7 @@ mod tests {
         crate::astar::pm::install_standalone(&mut w, cm);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.tile_x = 1;
-        unit.rts.tile_y = 1;
+        unit.rts.tile_xy = Some([1, 1]);
         let (_, handle) = w.units_mut().insert(unit, false);
 
         assert_eq!(area_bounds(&w, handle), None);
@@ -873,7 +866,7 @@ mod tests {
                 return RingOutcome::Fallback;
             }
             let (x, y) = self.unit_tile(unit, sim_world);
-            let center = if x as i32 == TILE_NONE || y as i32 == TILE_NONE { (7, 7) } else { (x as i32, y as i32) };
+            let center = if x == -10000 { (7, 7) } else { (x as i32, y as i32) };
             RingSearch {
                 center,
                 maximum: widest(if self.group < GROUP_LARGE { self.bounds } else { None }),
@@ -1055,13 +1048,12 @@ mod tests {
         player.rts.sees_all = false;
         world.set_player(id, player);
         let mut carrier = Box::new(crate::world::Unit::new(true));
-        carrier.rts.tile_x = 7;
-        carrier.rts.tile_y = 9;
+        carrier.rts.tile_xy = Some([7, 9]);
         let (container, _) = world.units_mut().insert(carrier, false);
         let mut actor = Box::new(crate::world::Unit::new(true));
         actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         actor.rts.player = Some(id);
-        actor.rts.tile_x = TILE_NONE;
+        actor.rts.tile_xy = None;
         actor.complex.sight = 3.;
         actor.complex.container = Some(container);
         let (key, _) = world.units_mut().insert(actor, true);

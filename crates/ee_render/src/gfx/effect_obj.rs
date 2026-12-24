@@ -565,7 +565,7 @@ fn tile_visible(
         let unit = attached_unit(token, &ask.head());
         let (alive, size, (tx, ty)) = unit.read(sim_world, |w, u| {
             let size = u.class_in(w).expect("a unit's class").unit_class().fields.tile_size;
-            (u.hit_points() > 0, size as u64, u.tile_xy())
+            (u.hit_points() > 0, size as u64, u.tile_or_far())
         });
         if alive {
             'tiles: for dy in 0..size {
@@ -1172,7 +1172,7 @@ fn create_parts(
             let point = match physical {
                 Some(p) => Ge3DPoint { x: p.location.x(), y: p.location.y(), z: p.location.z() },
                 None => {
-                    let (x, y) = u.tile_xy();
+                    let (x, y) = u.tile_or_far();
                     Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: u.tile_in(w).map_or(0.0, |t| t.height()) }
                 }
             };
@@ -1625,7 +1625,7 @@ pub(super) fn a_emitter_place(
     let flag1 = token.graphic(g).fields().flag1;
     let (location, size, (tx, ty)) = attached_unit(token, &ask.head()).read(sim_world, |w, u| {
         let size = u.class_in(w).expect("a unit's class").unit_class().fields.tile_size;
-        (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
+        (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_or_far())
     });
     let t = match location {
         Some(l) => {

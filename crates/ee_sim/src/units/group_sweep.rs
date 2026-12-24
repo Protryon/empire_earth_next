@@ -695,7 +695,7 @@ fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {
     OwnUnit {
         id: u.id(),
         class,
-        tile: u.tile_xy(),
+        tile: u.tile_or_far(),
         power: u.power(),
         damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
     }

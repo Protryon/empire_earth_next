@@ -19,7 +19,10 @@ use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 
 /// A unit's id (-1 for none) and tile (`tile_x`, `tile_y`) read from `w`.
 pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> (i64, i32, i32) {
-    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.unit_id), u.rts.tile_x, u.rts.tile_y))
+    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| {
+        let [x, y] = u.rts.tile_or_far();
+        (i64::from(u.rts.unit_id), x, y)
+    })
 }
 
 /// Resolve the manager and its forest from the same world as the tile.
@@ -383,12 +386,14 @@ mod tests {
         manager.width = 2;
         manager.height = 2;
         manager.continent_ids = Some(Box::new([1, 1, 2, 2]));
-        let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut one = Box::new(crate::world::Unit::new(false));
+        one.rts.tile_xy = Some([0, 0]);
+        let (_, first) = world.units_mut().insert(one, false);
         let mut other = Box::new(crate::world::Unit::new(false));
-        other.rts.tile_x = 1;
+        other.rts.tile_xy.get_or_insert_default()[0] = 1;
         let (id, second) = world.units_mut().insert(other, false);
         assert!(!in_same_continent(&world, &manager, Some(first), Some(second)));
-        world.units_mut().get_mut(id).unwrap().rts.tile_x = 0;
+        world.units_mut().get_mut(id).unwrap().rts.tile_xy.get_or_insert_default()[0] = 0;
         assert!(in_same_continent(&world, &manager, Some(first), Some(second)));
     }
 }

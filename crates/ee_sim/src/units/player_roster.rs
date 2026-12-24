@@ -968,7 +968,7 @@ mod tests {
         w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
         let u = w.units_mut().get_mut(id).unwrap();
         u.unit.unit_class = Some(class);
-        u.rts.tile_x = 4;
+        u.rts.tile_xy.get_or_insert_default()[0] = 4;
         u.rts.unit_id = 0x0200_0009;
         assert!(!RosterWalk::single(player, next).advance(&mut w));
         assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [0x0200_0009]);
