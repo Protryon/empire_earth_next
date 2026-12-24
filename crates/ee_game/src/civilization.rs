@@ -15,7 +15,6 @@ use ee_sim::tech::civ_session::{Replay, ReplayKind};
 #[cfg(test)]
 use ee_sim::tech::civilization::UpgradeBudget;
 
-
 pub use ee_sim::units::player_civ::EeGameCivFields;
 
 pub(crate) mod profile;
