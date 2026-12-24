@@ -2,7 +2,9 @@
 //! next engine's view ask of a unit class. Pure over the class's category, type and speed, read through
 //! `ee_sim::world`'s view.
 
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// The categories of a military class (`EEUnitCategory`): air, naval and land fighters, priests, transports, the
 /// naval building, the hero, the animals that fight, the space units
@@ -29,8 +31,6 @@ const MILITARY: [EEUnitCategory; 21] = [
     EEUnitCategory::kUnitCategorySpaceTransport,
     EEUnitCategory::kUnitCategoryPlanetSpaceship,
 ];
-/// `kUnitTypeS10NavalMine`
-const TYPE_NAVAL_MINE: u64 = ee_data::known::unit::S10_NAVAL_MINE as u64;
 
 /// `IsMilitaryType`: the class's category is a military one
 pub fn military_category(category: EEUnitCategory) -> bool {
@@ -38,13 +38,13 @@ pub fn military_category(category: EEUnitCategory) -> bool {
 }
 
 /// `IsMilitaryClass`: a mobile military class (not a citizen, a building, a projectile or a naval mine)
-pub fn military_class(category: EEUnitCategory, unit_type: u64, max_velocity: f32, projectile: bool) -> bool {
+pub fn military_class(category: EEUnitCategory, unit_type: ClassId, max_velocity: f32, projectile: bool) -> bool {
     max_velocity > 0.0
         && category != EEUnitCategory::kUnitCategoryLandCitizen
         && category != EEUnitCategory::kUnitCategoryNavalCitizen
         && !projectile
         && military_category(category)
-        && unit_type != TYPE_NAVAL_MINE
+        && unit_type != known::unit::S10_NAVAL_MINE
 }
 
 #[cfg(test)]
@@ -63,16 +63,16 @@ mod tests {
 
     #[test]
     fn classes() {
-        assert!(military_class(EEUnitCategory::kUnitCategoryLand, 0x10, 2.0, false));
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, 0x10, 0.0, false)); // does not move
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, 0x10, -1.0, false));
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLandCitizen, 0x20, 2.0, false)); // a citizen
-        assert!(!military_class(EEUnitCategory::kUnitCategoryNavalCitizen, 0x21, 2.0, false)); // a fishing boat
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, 0x10, 2.0, true)); // a projectile class
-        assert!(!military_class(EEUnitCategory::kUnitCategorySubmergedNaval, TYPE_NAVAL_MINE, 2.0, false)); // the naval mine
-        assert!(military_class(EEUnitCategory::kUnitCategorySubmergedNaval, 0x181, 2.0, false));
-        assert!(!military_class(EEUnitCategory::kUnitCategoryBuilding, 0x23, 2.0, false)); // a building
-        assert!(!military_class(EEUnitCategory::kUnitCategoryGate, 0x30, 2.0, false));
+        assert!(military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), 2.0, false));
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), 0.0, false)); // does not move
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), -1.0, false));
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(0x20), 2.0, false)); // a citizen
+        assert!(!military_class(EEUnitCategory::kUnitCategoryNavalCitizen, ClassId::new(0x21), 2.0, false)); // a fishing boat
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), 2.0, true)); // a projectile class
+        assert!(!military_class(EEUnitCategory::kUnitCategorySubmergedNaval, known::unit::S10_NAVAL_MINE, 2.0, false)); // the naval mine
+        assert!(military_class(EEUnitCategory::kUnitCategorySubmergedNaval, ClassId::new(0x181), 2.0, false));
+        assert!(!military_class(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(0x23), 2.0, false)); // a building
+        assert!(!military_class(EEUnitCategory::kUnitCategoryGate, ClassId::new(0x30), 2.0, false));
         // a gate
     }
 }

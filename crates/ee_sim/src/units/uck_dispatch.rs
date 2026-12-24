@@ -1,10 +1,11 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
 use super::unit_queries::DispatchClass;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
+use ee_data::known;
 
 #[derive(Debug, PartialEq, Eq)]
 enum TilePlacement {
@@ -154,7 +155,7 @@ pub(super) const SURFACE_SHIPS: ClassKinds =
 /// provide a terrain sampler, used only for submerged objects.
 pub fn project_ground(
     category: EEUnitCategory,
-    unit_type: u32,
+    unit_type: ClassId,
     cruise: f32,
     p: &mut [f32; 3],
     mesh_z: impl FnOnce(f32, f32) -> f32,
@@ -169,11 +170,11 @@ pub fn project_ground(
     } else if k.is(ClassKinds::SPACE_BUILDING) {
         p[2] = cruise;
     } else if k.is(ClassKinds::AMBIENT) {
-        if unit_type as i32 == ee_data::known::unit::AMB_CATTAILS_1 {
+        if unit_type == known::unit::AMB_CATTAILS_1 {
             p[2] = 0.;
         }
     } else if k.is(ClassKinds::BUILDING) {
-        if [ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
+        if [known::unit::B_DOCK, known::unit::B_NAVY_YARD].contains(&unit_type) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;

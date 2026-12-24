@@ -8,6 +8,7 @@ use crate::ids::FamilyId;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,7 +179,7 @@ impl AreaRead for TestArea<'_> {
 }
 impl World {
     fn immune(&mut self, unit: Option<UnitHandle>, victim: Option<UnitHandle>) -> bool {
-        if self.unit_type(unit) != TYPE_VOLCANO_PROJECTILE || victim.is_none() {
+        if self.unit_type(unit) != Some(known::unit::VOLCANO_PROJECTILE) || victim.is_none() {
             return false;
         }
         self.log.push((Event::Immunity, victim, None, 0));
@@ -401,7 +402,7 @@ fn a_hit_damages_the_target_and_its_class_reacts() {
 fn the_volcano_projectile_only_plays_the_targets_effect() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
-    w.set(Field::UnitType, UNIT, TYPE_VOLCANO_PROJECTILE);
+    w.set(Field::UnitType, UNIT, known::unit::VOLCANO_PROJECTILE.raw().into());
     w.effect = true;
     apply_hit(&mut w, UNIT, TARGET, HitKind::Direct, sim_world);
     assert_eq!(w.ops(), vec![Event::Immunity, Event::EndHit]);

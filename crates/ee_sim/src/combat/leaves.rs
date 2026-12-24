@@ -4,8 +4,9 @@
 
 use crate::combat::decide::{drop_point, DropKind, EeCombatDropIn};
 use crate::combat::reads::{QueryHost, Stored};
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
+use ee_data::known;
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::world::WorldHost;
@@ -17,18 +18,6 @@ use ee_base::math::um::{sqrt, um_quadratic};
 const TAG_RANGE: u32 = u32::from_le_bytes(*b"CBRH");
 const TAG_REACH: u32 = u32::from_le_bytes(*b"CBRC");
 
-/// The unit types the bodies compare (ee/EEUnitClassIDs.h).
-#[cfg(test)]
-const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const TYPE_BALLOON_OBSERVATION: u32 = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as u32;
-const TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
-const TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
-const TYPE_TANK_OBSTACLE: u32 = ee_data::known::unit::B_TANK_OBSTACLE as u32;
-const TYPE_VOLCANO: u32 = ee_data::known::unit::VOLCANO as u32;
-const TYPE_X11_PROPHET: u32 = ee_data::known::unit::X11_HAUPTMANN_DURER_PROPHET as u32;
-const TYPE_FLARE2: u32 = ee_data::known::unit::X_FLARE_2 as u32;
-const TYPE_BALLOON_HOT_AIR: u32 = ee_data::known::unit::A_BALLOON09_HOT_AIR_BALLOON as u32;
-const TYPE_ANTI_MATTER_STORM: u32 = ee_data::known::unit::ANTI_MATTER_STORM as u32;
 /// the anti-air ammunition (`ammo_type` 0x3c): its targets by the damage table
 pub(crate) const AMMO_ANTI_AIR: i32 = 0x3c;
 
@@ -324,7 +313,8 @@ impl ReachKind {
         purpose: ReachUse,
         sim_world: &mut crate::World,
     ) -> Self {
-        let special = h.unit_type(unit) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit);
+        let special =
+            h.unit_type(unit) == Some(known::unit::X04_ROMAN_LEGIONNAIRE) && h.special_attack(sim_world, unit);
         let reach = if special { h.heal_range(sim_world, unit) } else { h.range(unit) };
         if purpose == ReachUse::Check && (reach == 0. || h.hit_points(target) <= 0) {
             return Self::Unavailable;
@@ -958,7 +948,7 @@ pub struct EeCombatTargetableIn {
     pub computer: i32,
     /// the class's `category`, `unit_type`, `family`, `CanBeAttacked()`
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub anti_air_damage: f32,
     pub can_be_attacked: i32,
 }
@@ -980,16 +970,25 @@ pub fn targetable(i: &EeCombatTargetableIn) -> bool {
         return false;
     }
     let t = i.unit_type;
-    if t == TYPE_HURRICANE || t == TYPE_WAYPOINT || t == TYPE_TANK_OBSTACLE || t == TYPE_VOLCANO {
+    if t == known::unit::HURRICANE
+        || t == known::unit::WAYPOINT
+        || t == known::unit::B_TANK_OBSTACLE
+        || t == known::unit::VOLCANO
+    {
         return false;
     }
-    !(t > TYPE_X11_PROPHET && (t <= TYPE_FLARE2 || t == TYPE_ANTI_MATTER_STORM))
+    !(t > known::unit::X11_HAUPTMANN_DURER_PROPHET
+        && (t <= known::unit::X_FLARE_2 || t == known::unit::ANTI_MATTER_STORM))
 }
 
 /// `EECanTargetClass(unit, class)`: targetable, and the balloons only by buildings or computer players.
 pub fn can_target_class(i: &EeCombatTargetableIn) -> bool {
     let result = targetable(i);
-    if !result || i.attacker == 0 || (i.unit_type != TYPE_BALLOON_OBSERVATION && i.unit_type != TYPE_BALLOON_HOT_AIR) {
+    if !result
+        || i.attacker == 0
+        || (i.unit_type != known::unit::A_BALLOON10_OBSERVATION_BALLOON
+            && i.unit_type != known::unit::A_BALLOON09_HOT_AIR_BALLOON)
+    {
         return result;
     }
     i.land_building != 0 || i.computer != 0

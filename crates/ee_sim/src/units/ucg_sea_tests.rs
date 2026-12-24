@@ -1,5 +1,6 @@
 use super::*;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
 
 #[derive(Default)]
 pub(crate) struct Sea {
@@ -46,8 +47,8 @@ impl UcgSeaRust for Mock {
 #[test]
 fn only_cattails_find_their_water_tile() {
     use crate::units::kinds::ClassKinds;
-    assert!(Projection::for_class(ClassKinds::AMBIENT, 7, 0.0).is_none());
-    let cattails = Projection::for_class(ClassKinds::AMBIENT, UNIT_TYPE_AMB_CATTAILS_1, 0.0).unwrap();
+    assert!(Projection::for_class(ClassKinds::AMBIENT, ClassId::new(7), 0.0).is_none());
+    let cattails = Projection::for_class(ClassKinds::AMBIENT, known::unit::AMB_CATTAILS_1, 0.0).unwrap();
     assert_eq!(cattails.tile(Ge3DLine::default(), [2.5, 3.5, 4.0], |_| panic!("no terrain projection")), [0, 0]);
 }
 
@@ -70,7 +71,8 @@ fn a_submarine_stays_over_the_sea_floor() {
 
 #[test]
 fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
-    let projection = Projection::for_class(crate::units::kinds::ClassKinds::SUBMERGED_NAVAL, 0, 1.0).unwrap();
+    let projection =
+        Projection::for_class(crate::units::kinds::ClassKinds::SUBMERGED_NAVAL, ClassId::new(0), 1.0).unwrap();
     let tile = projection.tile(sloped_line(), [6.5, 7.5, 3.0], |p| {
         assert_eq!([p.x, p.y, p.z], [10.5, 3.5, -1.0]);
         0.5
@@ -189,7 +191,7 @@ fn adjust_depth(
             Ok((self.1)(low, high))
         }
     }
-    let kind = if dolphin { UNIT_TYPE_RES_DOLPHIN as u32 } else { 0 };
+    let kind = if dolphin { known::unit::RES_DOLPHIN } else { ClassId::new(0) };
     assert!(SeaDepth::new(depth, kind, path.len()).adjust(&mut Source(ground, draw), path, None).is_ok());
 }
 
@@ -272,7 +274,7 @@ fn each_wheel_updates() {
 fn the_water_and_cruise_tiles() {
     use crate::units::kinds::ClassKinds;
     for (kind, expected) in [(ClassKinds::SPACE_BUILDING, [6, 7]), (ClassKinds::NAVAL, [9, 4])] {
-        let p = Projection::for_class(kind, 0, 3.0).unwrap();
+        let p = Projection::for_class(kind, ClassId::new(0), 3.0).unwrap();
         assert_eq!(p.tile(sloped_line(), [6.5, 7.5, 3.0], |_| panic!("no terrain projection")), expected);
     }
 }
@@ -317,7 +319,7 @@ fn water_units_are_made_on_the_water_plane() {
 fn docks_sit_on_the_water_and_buildings_just_above_the_ground() {
     let sim_world = &mut crate::World::new();
     let mut p = [1.0f32, 2.0, 3.0];
-    let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK);
+    let mut h = Mock::default().unit_type(known::unit::B_DOCK);
     building_ground_location(&mut h, UnitClassHandle::fixture(1), &mut p, sim_world);
     assert_eq!(p[2], 0.0);
     let mut h = Mock::default();
@@ -340,7 +342,7 @@ fn sea_animal_paths_use_the_installed_seabed_without_extra_draws() {
     let mut random = ee_base::random::URandom::new(23);
     world.restore_gameplay_seed(random.seed);
     let mut path = [[2.5, 3.5, 0.], [4.5, 3.5, 0.]];
-    assert!(SeaDepth::new(-1., 0, path.len()).advance(&mut world, &mut path, None).is_ok());
+    assert!(SeaDepth::new(-1., ClassId::new(0), path.len()).advance(&mut world, &mut path, None).is_ok());
     assert_eq!(path[0][2], -0.25 + SEA_ANIMAL_BOTTOM_CLEARANCE);
     assert_eq!(path[1][2], -0.5 + SEA_ANIMAL_BOTTOM_CLEARANCE);
     for _ in 0..4 {

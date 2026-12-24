@@ -1,6 +1,7 @@
 //! The HUD's reads over synthetic world/player/unit fixtures.
 
-use ee_sim::ids::TechnologyId;
+use ee_data::known;
+use ee_sim::ids::{ClassId, TechnologyId};
 use ee_sim::world::unit::Unit;
 
 use super::*;
@@ -73,7 +74,7 @@ fn hud_reads_over_the_views() {
 
     let mut citizen_class = FakeClass::new();
     citizen_class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
-    citizen_class.fields.unit_type = 7;
+    citizen_class.fields.unit_type = ClassId::new(7);
     citizen_class.fields.l294 = -5;
     citizen_class.fields.commands = [1, 2, 3, 4, 5, 6, 7, 8, 9];
     citizen_class.fields.name_string_id = 4321;
@@ -90,7 +91,7 @@ fn hud_reads_over_the_views() {
     stats.fields.attack = 3.25;
     stats.fields.power = 11;
     let mut airport_class = FakeClass::new();
-    airport_class.fields.unit_type = TYPE_AIRPORT as u32;
+    airport_class.fields.unit_type = known::unit::B_AIRPORT;
     airport_class.fields.category = EEUnitCategory::kUnitCategoryGate;
 
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
@@ -275,7 +276,7 @@ fn hud_reads_over_the_views() {
         assert_eq!(citizen.0.raw_u64(), c as u64);
         assert_eq!(citizen.cargo_count(world), 1);
         assert_eq!(citizen.cargo(0, world).unwrap().0.raw_u64(), cargo_h.raw_u64());
-        assert_eq!(citizen.unit_type(world), 7);
+        assert_eq!(citizen.unit_type(world), ClassId::new(7));
         assert_eq!(citizen.id(world).raw(), 77);
         assert_eq!(citizen.tile(world), (5, -3));
         assert_eq!(citizen.icon(world), (ButtonHandle::from_raw(0xb00), 19.0 / 40.0));
@@ -289,7 +290,7 @@ fn hud_reads_over_the_views() {
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
     ee_sim::world::game_hooks::with_world(|w| {
         use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
-        assert_eq!(group_unit_type(1, w), Some(TYPE_AIRPORT as i64));
+        assert_eq!(group_unit_type(1, w), Some(known::unit::B_AIRPORT));
         assert_eq!(group_unit_type(2, w), None);
         let [citizen, airport] = [citizen_cid, airport_cid];
         assert!(!class_present(&form, citizen, w));
@@ -351,7 +352,7 @@ fn hud_reads_over_the_views() {
         ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(Some(citizen_unit), true, true, sim_world));
     assert_eq!(
         (v.category, v.unit_type, v.class_hit_points, v.hit_points),
-        (EEUnitCategory::kUnitCategoryLandCitizen, 7, 25, 19)
+        (EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(7), 25, 19)
     );
     assert_eq!((v.max_hit_points, v.stats_attack, v.stats_class_attack, v.stats_class_range), (40, 3.25, 9, 1.5));
     assert_eq!(v.upgrades_armor, [false, false, false, true, false, false]);
@@ -495,7 +496,7 @@ fn hud_reads_over_the_views() {
     let u = units[0];
     assert_eq!(
         (u.unit_id, u.complex_id, u.unit_type, u.category),
-        (77, 77, 7, EEUnitCategory::kUnitCategoryLandCitizen)
+        (77, 77, ClassId::new(7), EEUnitCategory::kUnitCategoryLandCitizen)
     );
     assert!(u.has_complex && u.alive && u.on_tile && u.selected && u.c_commandable && u.c_contained);
     assert!(!u.c_on_tile && !u.c_disabled && !u.c_has_previous_part);

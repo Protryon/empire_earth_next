@@ -22,7 +22,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     roster.install(&mut world).unwrap();
     let class = ClassId::new(52);
     let mut data = UnitClass::new();
-    data.fields.unit_type = 52;
+    data.fields.unit_type = ClassId::new(52);
     // Registering the completed producer must not research epoch zero
     // before the first paid order starts.
     data.fields.technology = None;
@@ -178,7 +178,7 @@ fn training_ground(world: &mut World) {
     world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields.tile_size = 2;
     let mut class = UnitClass::new();
     let f = &mut class.fields;
-    f.unit_type = 31;
+    f.unit_type = ClassId::new(31);
     f.category = EEUnitCategory::kUnitCategoryLand;
     f.tile_size = 1;
     f.is_complex = 1;

@@ -2,8 +2,8 @@
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
 use super::{ambient::Ambient, flight::Flight, orders::Orders, worker::Worker};
-use crate::ids::TechnologyId;
 use crate::ids::{ActionHandle, BehaviorId, SavedUnitId};
+use crate::ids::{CalamityId, TechnologyId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
@@ -91,7 +91,7 @@ pub(super) struct Status {
     opening: u32,
     direction: u32,
     disabled: bool,
-    reason: u32,
+    reason: Option<CalamityId>,
     tinted: bool,
     experience: u16,
     // Counts include both the active casts and any unrelated bonuses.
@@ -114,7 +114,7 @@ impl Status {
     pub(super) fn write(self, file: &mut MemoryBuffer) -> Result<()> {
         file.write_u32(self.opening)?;
         file.write_u32(self.direction)?;
-        file.write_u32(self.reason)?;
+        file.write_u32(CalamityId::to_record(self.reason).into())?;
         file.write_u16(self.experience)?;
         let has_scalars = self.scalars != Scalars::default();
         let has_morale = self.morale != [0; 2];
@@ -152,7 +152,10 @@ impl Status {
     pub(super) fn read(file: &mut MemoryBuffer, idle: &Idle) -> Result<Self> {
         let opening = file.read_u32()?;
         let direction = file.read_u32()?;
-        let reason = file.read_u32()?;
+        let reason = match file.read_u32()? {
+            0 => None,
+            row => Some(CalamityId::new(u16::try_from(row).map_err(|_| Error::Failed)?)),
+        };
         let experience = file.read_u16()?;
         let flags = file.read_u8()?;
         if !f32::from_bits(opening).is_finite() {

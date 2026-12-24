@@ -22,7 +22,7 @@ const WITH_MODELS: &[u8; 5] = b"EEUP\x02";
 const MAX_CLASSES: usize = u16::MAX as usize + 1;
 
 type Seats = Vec<(PlayerId, Vec<u32>)>;
-type Definition = Option<(ClassId, u32)>;
+type Definition = Option<(ClassId, ClassId)>;
 
 fn tables(world: &World) -> Result<(Seats, Vec<StatsHandle>), &'static str> {
     let mut indices = BTreeMap::new();
@@ -139,7 +139,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
         out.push(u8::from(base.is_some()));
         if let Some((id, kind)) = base {
             out.extend(id.raw().to_le_bytes());
-            out.extend(kind.to_le_bytes());
+            out.extend(u32::from(kind.raw()).to_le_bytes());
         }
         check_levels(&upgrade.levels)?;
         for level in upgrade.levels {
@@ -220,7 +220,9 @@ fn decode(bytes: &[u8]) -> Result<(Seats, Vec<Row<'_>>), &'static str> {
     let mut rows = Vec::new();
     for _ in 0..records {
         let base = if flag(&mut input)? {
-            Some((ClassId::new(u16::from_le_bytes(input.read()?)), u32::from_le_bytes(input.read()?)))
+            let id = ClassId::new(u16::from_le_bytes(input.read()?));
+            let kind = ClassId::from_record(i32::from_le_bytes(input.read()?)).ok_or("invalid upgrade unit type")?;
+            Some((id, kind))
         } else {
             None
         };

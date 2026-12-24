@@ -24,13 +24,14 @@
 
 use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_data::known;
 
 /// What `EvaluateCondition` answers for a class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,7 +187,7 @@ impl ActiveGoal {
 #[derive(Clone, Copy, Default)]
 pub struct ClassFacts {
     kinds: ClassKinds,
-    unit_type: u32,
+    unit_type: ClassId,
     heal_delay: f32,
     min_range: f32,
 }
@@ -720,9 +721,6 @@ fn asks_citizen_goal(event: EEUnitTriggerID) -> bool {
             | EEUnitTriggerID::kTriggerGoalIsWaitingArea
     )
 }
-const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-#[cfg(test)]
-const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
 /// the "no heading" marker of `initial_contact_heading` (EEUnitAI.cpp `kUnitAINoHeading`)
 const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIDiveDepth`: the bottom of space
@@ -1190,7 +1188,7 @@ fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
         EEUnitTriggerID::kTriggerAirplaneAvailableToLaunch => return Check::Member(Member::SelectRelease),
         EEUnitTriggerID::kTriggerChooseRandomVolcanoTarget => return Check::Member(Member::EruptVolcano),
         EEUnitTriggerID::kTriggerSecondaryTargetFound => r.state(u, Focus::Orders).secondary_target,
-        EEUnitTriggerID::kTriggerCalamityTargetStillValid => x.cls.unit_type == UNIT_TYPE_CAPITOL,
+        EEUnitTriggerID::kTriggerCalamityTargetStillValid => x.cls.unit_type == known::unit::B_CAPITOL,
         EEUnitTriggerID::kTriggerNoLaunchRequests => return Check::Launch { clearance: false },
         EEUnitTriggerID::kTriggerTakeoffClearanceGranted => return Check::Launch { clearance: true },
         EEUnitTriggerID::kTriggerLaunchedAirplane => true,

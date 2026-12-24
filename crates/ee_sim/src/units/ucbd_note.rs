@@ -4,6 +4,7 @@
 
 use super::notes::{Call, CallNotes, Output};
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 
@@ -20,7 +21,7 @@ pub trait NoteWorld {
     /// `((const RTSUnit*)unit)->mUnitID` of a live unit
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32;
     /// `class->mUnitType` of a live class
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32;
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId;
     /// the complex unit's waypoints: location x, y, z, distance, start distance
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]>;
     /// `mPhysicalModel.GetLocation()`'s x, y, z
@@ -39,8 +40,8 @@ impl NoteWorld for crate::World {
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
         self.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id)
     }
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
-        self.unit_classes().by_handle(class).map_or(0, |c| c.fields.unit_type)
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId {
+        self.unit_classes().by_handle(class).map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]> {
         let Some(list) = self.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
@@ -123,7 +124,7 @@ impl Note {
         if self.call.is_none() {
             return self;
         }
-        let v = if class.is_none() { -2 } else { i64::from(n.class_type(class)) };
+        let v = if class.is_none() { -2 } else { i64::from(n.class_type(class).raw()) };
         self.i(v)
     }
     /// `Ts`: a tile vector's length and tiles

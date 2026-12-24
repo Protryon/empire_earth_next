@@ -217,7 +217,7 @@ mod tests {
         let seat = PlayerId::new(1).unwrap();
         let other = PlayerId::new(2).unwrap();
         let mut class = UnitClass::new();
-        class.fields.unit_type = 2;
+        class.fields.unit_type = ClassId::new(2);
         class.fields.kind_flags = UnitKinds::PRIEST;
         world.unit_classes_mut().insert(ClassId::new(2), class);
         for owner in [seat, other] {
@@ -261,7 +261,7 @@ mod tests {
             let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, handles);
             assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));
-            assert_eq!(group.type_counts[&2], 3);
+            assert_eq!(group.type_counts[&ClassId::new(2)], 3);
             assert_eq!(group.kind_flags, UnitKinds::PRIEST);
             assert!(group.needs_sort);
             assert_eq!(formation_fields_in(&world, group.formation).kind, kind);

@@ -61,7 +61,7 @@ pub struct EeUnitsUnitClassFields {
     pub unload_range: f32,
     pub is_complex: i32,
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub combat_reaction: i32,
     pub weapon: i32,
     pub family: FamilyId,
@@ -210,7 +210,7 @@ impl EeUnitsUnitClassFields {
         self.animal_id != NO_ANIMAL
     }
     pub fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
+        role.is_of(self.set_roles, self.unit_type, Some(self.category))
     }
 }
 

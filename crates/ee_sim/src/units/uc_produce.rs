@@ -8,10 +8,8 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
+use ee_data::known;
 
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 /// `k447AFC` (the location's rings per outer sphere)
 const RINGS_PER_SPHERE: f32 = 10.0;
 
@@ -115,7 +113,7 @@ impl Boarding {
         let base = producer.and_then(|(_, class)| class);
         let category = product.fields.category;
         let missile = category == EEUnitCategory::kUnitCategoryMissile
-            && base.is_some_and(|c| c.fields.unit_type == UNIT_TYPE_CP_MISSILE_BASE);
+            && base.is_some_and(|c| c.fields.unit_type == known::unit::CP_MISSILE_BASE);
         if !missile
             && !crate::units::cls_dispatch::is_aircraft(product)
             && category != EEUnitCategory::kUnitCategoryProjectile
@@ -147,7 +145,7 @@ impl Orientation {
     fn read(world: &crate::World, class: Option<UnitClassHandle>, first: Option<GoalId>) -> Self {
         let Some(first) = first else { return Self::None };
         let airport =
-            world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.unit_type) == UNIT_TYPE_AIRPORT);
+            world.unit_classes().by_handle(class).is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
         if !airport || super::goal_obj::goal_kind_at_in(world, first) != Some(EEUnitGoalKind::kGoalAttackUnit) {
             return Self::Goal { first, face: !airport };
         }
@@ -235,7 +233,7 @@ impl ProductionRoute {
         let target = producer.resolve(world);
         let base = target.unit().and_then(|u| world.class(u.unit.unit_class?));
         let queue = if product.is_some_and(|c| c.fields.family == ee_data::known::family::HELICOPTER)
-            && base.is_none_or(|c| c.fields.unit_type != UNIT_TYPE_NAVY_YARD)
+            && base.is_none_or(|c| c.fields.unit_type != known::unit::B_NAVY_YARD)
         {
             2
         } else {

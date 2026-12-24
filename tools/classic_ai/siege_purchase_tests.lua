@@ -1,9 +1,9 @@
--- Run on the version of units.lua built by the siege purchase pilot.
+-- Exercise Classic's siege purchase. Pass a pilot module to check the same rules there.
 package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 local C = require("classic_lua.tune").C
 local R = require("classic_lua.resource")
-local U = dofile(assert(arg[1], "pass the pilot units.lua"))
+local U = dofile(arg and arg[1] or "data/ai/classic_lua/units.lua")
 local CAT, TREB = "gun_siege04_catapult", "gun_siege06_trebuchet"
 local v, m, factory, costs, stock, known, available, own, workers
 local share, goal, tech, accept, calls, made, spend, logs
@@ -72,9 +72,10 @@ local function waiting()
     u.waiting[CAT]=2
 end
 
--- Keep normal hiring and recovery ahead of the experimental purchase.
+-- Keep normal hiring and recovery ahead of the purchase.
 for _, change in ipairs({
     function() v.era=ERA.copper end, function() v.army_count=31 end,
+    function() m.t.personality.demand_split=false end, function() v.time=301050 end,
     function() v.population_cap=57 end, function() workers=11 end,
     function() m.t.deathmatch=true end, function() m.t.island=true end, function() m.t.planets=true end,
     function() known={} end, function() known[1].type="b_guard_tower_bronze" end,
@@ -106,6 +107,26 @@ tech[TREB]={id=6029, epoch=5, makes=TREB, producible=true}
 v.epoch=5
 update()
 assert(#made==2 and made[2]==TREB)
+
+-- Keep the older weapon in service even after the factory can make a newer one.
+state=start()
+v.epoch=5
+tech[TREB]={id=6029, epoch=5, makes=TREB, producible=true}
+tech[CAT].obsolete=true
+own=CAT
+update()
+assert(calls==0 and not state.gun_next)
+
+-- The advance becomes distant just beyond two windows. A payment can
+-- consume exactly one window of the newly reserved gold.
+state=start()
+save_for_age()
+goal.food=1501
+workers=12
+v.population_cap=58
+v.time=301049
+update()
+assert(calls==1 and made[1]==CAT and state.gun_age==4)
 
 -- Rejecting a train command must leave the paid queue and advance untouched.
 state=start()

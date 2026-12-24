@@ -265,8 +265,8 @@ impl<T: Numbered> OrderHost for T {
     fn group_unit(&mut self, index: usize, _: &World) -> Option<UnitHandle> {
         self.found_unit(GROUP, 0, &[3, index as i64])
     }
-    fn group_type_count(&mut self, unit_type: i64, _: &World) -> i64 {
-        self.ask(GROUP, 0, &[4, unit_type])
+    fn group_type_count(&mut self, unit_type: ClassId, _: &World) -> i64 {
+        self.ask(GROUP, 0, &[4, unit_type.raw().into()])
     }
     fn group_first_of(&mut self, category: EEUnitCategory, _: &World) -> Option<UnitHandle> {
         self.found_unit(GROUP, 0, &[5, category as i64])
@@ -367,8 +367,8 @@ impl<T: Numbered> OrderHost for T {
     fn class(&mut self, unit: UnitHandle, _: &World) -> Option<UnitClassHandle> {
         UnitClassHandle::from_raw(self.of_unit(unit, 19) as usize)
     }
-    fn unit_type(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_class(unit, C_TYPE)
+    fn unit_type(&mut self, unit: UnitHandle, _: &World) -> ClassId {
+        ClassId::from_record(self.of_class(unit, C_TYPE) as i32).unwrap_or_default()
     }
     fn category(&mut self, unit: UnitHandle, _: &World) -> Option<EEUnitCategory> {
         EEUnitCategory::from_id(self.of_class(unit, 1) as u32)
@@ -455,8 +455,8 @@ impl<T: Numbered> CalamityHost for T {
     fn tile_size(&mut self, technology: TechnologyId, _: &World) -> Option<i64> {
         Some(self.ask(TECH, 0, &[K_TILE_SIZE, technology.raw().into()]))
     }
-    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, _: &World) -> bool {
-        self.ask(TECH, 0, &[2, technology.raw().into(), unit_type]) != 0
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: ClassId, _: &World) -> bool {
+        self.ask(TECH, 0, &[2, technology.raw().into(), unit_type.raw().into()]) != 0
     }
     fn world_point(&mut self, screen: [f32; 2], _: &World) -> [f32; 3] {
         let (_, _, f) = self.call(CALAMITY, 0, &[A_WORLD_POINT], &screen);

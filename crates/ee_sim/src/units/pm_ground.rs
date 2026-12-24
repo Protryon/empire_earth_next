@@ -18,8 +18,9 @@
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
+use ee_data::known;
 
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::units::pm::*;
 
 /// The unit or point a step turns to (`Step1`): the attacked unit (its location, or its tile's centre when it is no
@@ -980,7 +981,7 @@ pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
     let (mut target, mut air) = step1_target(c, u, false, false, sim_world);
     target.z = t.z();
     let class = c.h.class(u.obj, sim_world);
-    if (class.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || class.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO)
+    if (class.unit_type == known::unit::SP15_CAPITAL_SHIP || class.unit_type == known::unit::X_CAPITAL_SHIP_YAMATO)
         && rb!(sim_world, c, u, is_special_attack)
     {
         air = false;
@@ -1015,14 +1016,14 @@ pub(crate) fn spaceship_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &mu
 
 fn collapse_pose(
     original: GeTransformation,
-    unit_type: u32,
+    unit_type: ClassId,
     step: f32,
     epsilon: f32,
     [dx, dy]: [f32; 2],
 ) -> GeTransformation {
     let mut t = original;
     let mut l = position(&t);
-    if unit_type != UNIT_TYPE_AIRPORT {
+    if unit_type != known::unit::B_AIRPORT {
         let r = forward(&t);
         let yaw = um_arctan2(-r.x, r.y);
         let pitch = um_arccos(-r.z) - HALF_PI - step * 0.03;
@@ -1042,7 +1043,7 @@ fn collapse_pose(
 pub(super) struct Collapse {
     unit: UnitHandle,
     original: GeTransformation,
-    unit_type: u32,
+    unit_type: ClassId,
     gate: bool,
     jitter: crate::world::game_hooks::GameplayPair,
     tick: EeUnitsPmTick,
@@ -1069,7 +1070,7 @@ impl Collapse {
         Self {
             unit,
             original: row.map(|u| u.physical_model.location).unwrap_or_default(),
-            unit_type: class.map_or(0, |c| c.fields.unit_type),
+            unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
             gate: class.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryGate),
             jitter: crate::world::game_hooks::GameplayPair::begin(world),
             tick,

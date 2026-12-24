@@ -7,6 +7,7 @@ use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+use ee_sim::ids::{CalamityId, ClassId};
 use ee_sim::rmap::kinds::MapCharacteristics;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
@@ -1143,7 +1144,7 @@ fn resource_on_map(world: &mut World) -> UnitHandle {
     let gaia = PlayerId::new(0).unwrap();
     let class = ClassId::new(3);
     let mut row = UnitClass::new();
-    row.fields.unit_type = 3;
+    row.fields.unit_type = ClassId::new(3);
     world.unit_classes_mut().insert(class, row);
     let mut resource = Box::new(Unit::new(false));
     resource.rts.object_kind = ObjectKind::Unit;
@@ -1407,7 +1408,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             world.initialize_player_groups(other);
             let class = ClassId::new(3);
             let mut row = UnitClass::new();
-            row.fields.unit_type = 3;
+            row.fields.unit_type = ClassId::new(3);
             row.fields.category = EEUnitCategory::kUnitCategoryLand;
             row.fields.max_velocity = 1.;
             row.fields.terrain_types[9] = true;
@@ -1571,9 +1572,9 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
 #[test]
 fn the_first_search_for_a_dock_collects_the_shore_tiles() {
     use ee_sim::cp::placement::EeCpPlacementObj;
-    let dock = ee_data::known::unit::B_DOCK;
+    let dock = known::unit::B_DOCK;
     let house = r#"ai.place(33, "classic")"#.to_owned();
-    for (script, collected) in [(house, false), (format!(r#"ai.place({dock}, "classic")"#), true)] {
+    for (script, collected) in [(house, false), (format!(r#"ai.place({}, "classic")"#, dock.raw()), true)] {
         let (store, player, _) = citizen_with_micro(12, false, Some(&script));
         store.update(|world| {
             let mut sites = EeCpPlacementObj::new(player);
@@ -1868,7 +1869,7 @@ fn citizen_fixture(
         ] {
             let mut row = UnitClass::new();
             row.fields.category = kind;
-            row.fields.unit_type = class;
+            row.fields.unit_type = ClassId::new(class as u16);
             row.fields.technology = Some(tech);
             row.fields.is_wall = class == 32;
             row.fields.tile_size = 1;
@@ -1994,7 +1995,7 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHan
     let granary = store.update(|world| {
         let class = ClassId::new(52);
         let mut row = UnitClass::new();
-        row.fields.unit_type = 52;
+        row.fields.unit_type = ClassId::new(52);
         row.fields.tile_size = 2;
         row.fields.is_complex = 1;
         world.unit_classes_mut().insert(class, row);
@@ -2237,7 +2238,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
 fn installed_patrol_checks_every_point_before_creating_route_units() {
     use ee_sim::{
         ids::{ClassId, TilePos},
-        unit_ids::{EEUnitCategory, EEUnitTypeID},
+        unit_ids::EEUnitCategory,
         world::{UnitClass, UnitClassUpgrade},
     };
     let seat = PlayerId::new(1).unwrap();
@@ -2251,9 +2252,9 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
             actor.rts.tile = Some(TilePos::new(16, 16));
             actor.rts.tile_xy = Some([16, 16]);
             if available {
-                let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+                let id = known::unit::PATHPOINT;
                 let mut point = UnitClass::new();
-                point.fields.unit_type = id.index() as u32;
+                point.fields.unit_type = id;
                 point.fields.category = EEUnitCategory::kUnitCategoryAmbient;
                 point.fields.tile_size = 1;
                 point.fields.hit_points = 1;
@@ -2443,7 +2444,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         row.fields.transport_capacity = 8;
         row.fields.load_range = 2.25;
         row.fields.unload_range = 3.5;
-        row.fields.unit_type = if garrison { 0x29 } else { 52 };
+        row.fields.unit_type = if garrison { ClassId::new(0x29) } else { ClassId::new(52) };
         if !garrison {
             row.fields.category = EEUnitCategory::kUnitCategoryLandTransport;
             row.fields.is_land_building_class = false;
@@ -2596,7 +2597,8 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHand
     let node = world.tech_mut().prepare_node(epoch);
     let data = world.tech_mut().node_data_mut(node).unwrap();
     data.fields.id = TechnologyId::new(1700);
-    data.fields.calamity = 0;
+    // Row 1: a technology with 0 has no calamity.
+    data.fields.calamity = CalamityId::from_record(1);
     data.classes.classes.push(17);
     world.tech_mut().index_database_node(epoch, 0, node);
     if installed {
@@ -2610,7 +2612,7 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: UnitHand
         };
         world
             .calamity_classes
-            .replace_classes(vec![Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
+            .replace_classes(vec![None, Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.power = 5;
 }
@@ -2668,7 +2670,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
         let class = ClassId::new(42);
         if world.class(class).is_none() {
             let mut row = UnitClass::new();
-            row.fields.unit_type = 42;
+            row.fields.unit_type = ClassId::new(42);
             row.fields.tile_size = 2;
             row.fields.is_complex = 1;
             world.unit_classes_mut().insert(class, row);
@@ -3261,14 +3263,14 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             (Some(epoch), Some(research))
         });
         let wood = || store.inspect(|world| world.player(slot).unwrap().saved.resource_caps[3]);
-        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player, epoch, ClassId::new(32), 1., sim_world));
         let after_epoch = if live { 40 } else { 50 };
         assert_eq!(wood(), after_epoch);
-        store.update(|sim_world| pay(store.as_ref(), player, research, 32, 0.5, sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player, research, ClassId::new(32), 0.5, sim_world));
         assert_eq!(wood(), after_epoch - 5);
         // A staged human with computer data still attached pays the ordinary price.
         store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Human);
-        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player, epoch, ClassId::new(32), 1., sim_world));
         assert_eq!(wood(), after_epoch - 15);
         store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer);
         retire(&store, player);
@@ -3367,7 +3369,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
 
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = 1;
+            kind.fields.unit_type = ClassId::new(1);
             kind.fields.category = EEUnitCategory::kUnitCategoryLand;
             kind.fields.technology = Some(TechnologyId::new(120));
             kind.fields.hit_points = 50;
@@ -3471,7 +3473,7 @@ fn a_kept_technology_list_equals_one_read_anew() {
         tech.finish_database(tree, 1);
         for id in [1, 2] {
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = id.into();
+            kind.fields.unit_type = ClassId::new(id);
             kind.fields.technology = Some(TechnologyId::new(120));
             world.unit_classes_mut().insert(ClassId::new(id), kind);
         }
@@ -3681,7 +3683,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             tech.finish_database(tree, 1);
             let class = ClassId::new(2);
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = 2;
+            kind.fields.unit_type = ClassId::new(2);
             kind.fields.category = EEUnitCategory::kUnitCategoryBuilding;
             kind.fields.technology = Some(TechnologyId::new(120));
             world.unit_classes_mut().insert(class, kind);
@@ -3781,7 +3783,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.enemies[5] = 1;
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = 1;
+            kind.fields.unit_type = ClassId::new(1);
             kind.fields.category = EEUnitCategory::kUnitCategoryLand;
             kind.fields.attack = 4;
             kind.fields.influence = 11;
@@ -4152,7 +4154,7 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
         world.units_mut().get_by_handle_mut(granary).unwrap().rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
         let mut row = UnitClass::new();
         row.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-        row.fields.unit_type = farm.index() as u32;
+        row.fields.unit_type = farm;
         row.fields.technology = Some(TechnologyId::new(1701));
         row.fields.tile_size = 2;
         row.fields.is_complex = 1;
@@ -4532,7 +4534,7 @@ fn cast_on_a_unit(ready: impl Fn(&mut World, PlayerHandle, UnitHandle)) -> (bool
             ..Default::default()
         };
         let class = ClassSnapshot::read(CalamityClassHandle::from_u64(1), &morale);
-        world.calamity_classes.replace_classes(vec![Some(class)]);
+        world.calamity_classes.replace_classes(vec![None, Some(class)]);
         // The wait leaves room for `ready` between the order and the cast.
         let asked: [&[u8]; 2] = [b"OneAndAHalfSecondsElapsed", b"CalamityTargetStillValid"];
         install_worker_action_after(world, &asked, b"CastCalamity");
@@ -4700,7 +4702,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         world.start_offline_projectiles();
         let mut definition = UnitClass::new();
         definition.fields.is_complex = 1;
-        definition.fields.unit_type = 91;
+        definition.fields.unit_type = ClassId::new(91);
         definition.fields.is_inactive = false;
         world.unit_classes_mut().insert(class, definition);
         world

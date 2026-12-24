@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use std::collections::HashMap;
 
@@ -44,7 +45,7 @@ impl SearchData for Mock {
         (2.25, 3.5)
     }
     fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget {
-        EeCombatSearchTarget { unit_type: UnitHandle::opt_u64(t) as i32, ..Default::default() }
+        EeCombatSearchTarget { unit_type: ClassId::new(UnitHandle::opt_u64(t) as u16), ..Default::default() }
     }
     fn nature(&self, _t: Option<UnitHandle>) -> bool {
         self.candidate.nature
@@ -270,13 +271,13 @@ fn protected_disabled_units_and_sight_without_stats() {
     let mut target = Box::new(crate::world::Unit::new(true));
     target.complex.is_disabled = true;
     target.complex.sight = 1.25;
-    target.complex.disabled_reason = 0x1a;
+    target.complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     let (id, t) = world.units_mut().insert(target, true);
     assert_eq!(search_stats(&world, world.units().get(id).unwrap(), None).reach, 1.25);
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::LOGIC_BOMB);
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = None;
     assert!(candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
 }
 
@@ -655,7 +656,7 @@ fn region_checks_share_one_borrow_and_revalidate_after_sorting() {
     area.left = 3;
     assert!(s.region_target(Some(UnitHandle::fixture(5)), Some(&area), sim_world).is_none());
     assert_eq!(s.h.candidate_reads, 1);
-    assert_eq!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).unwrap().unit_type, 5);
+    assert_eq!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).unwrap().unit_type, ClassId::new(5));
     s.h.candidate.hp = 0;
     assert!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).is_none());
     assert_eq!((s.h.reads, s.h.candidate_reads), (4, 3));

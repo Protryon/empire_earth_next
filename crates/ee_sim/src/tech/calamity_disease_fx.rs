@@ -7,6 +7,8 @@ use super::{
 };
 use crate::game_ids::EECalamityEnum as Calamity;
 #[cfg(test)]
+use crate::ids::CalamityId;
+#[cfg(test)]
 use crate::world::game_hooks::GameWorld;
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
@@ -460,7 +462,8 @@ mod tests {
             functor: Some(Default::default()),
             ..Default::default()
         })]);
-        let order = CastOrder { class: 0, caster: u32::MAX, player: 5, target: CastTarget::Location(3, 4) };
+        let order =
+            CastOrder { class: CalamityId::new(0), caster: u32::MAX, player: 5, target: CastTarget::Location(3, 4) };
         let admission = order.issue(&mut world);
         assert!(admission.accepted());
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
