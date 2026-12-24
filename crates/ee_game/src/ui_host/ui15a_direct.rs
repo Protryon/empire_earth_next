@@ -249,8 +249,7 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
 
 /// The header's media strings, for the introduction.
 pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
-    let media = header.media.each_ref().map(|s| s.bytes().to_vec());
-    crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
+    crate::iced_ui::with_scenario_intro(|intro| intro.set_media(&header.media));
 }
 
 /// `gCheatCodes->ParseCheatCode(EEShimText(text), *code, *parameter)`.
@@ -1510,12 +1509,8 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
     let Some(mid) = sim_world.world_record.scenario_manager else {
         return;
     };
-    let media = {
-        let world = sim_world;
-        world.scenario().manager(mid).map(|mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()))
-    };
-    if let Some(media) = media {
-        crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
+    if let Some(manager) = sim_world.scenario().manager(mid) {
+        crate::iced_ui::with_scenario_intro(|intro| intro.set_media(&manager.media_strings));
     }
 }
 
