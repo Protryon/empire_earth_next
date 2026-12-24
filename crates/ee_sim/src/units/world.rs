@@ -402,7 +402,7 @@ mod tests {
         // a gate's own parts do not block it
         let g = w.unit(b);
         (g.category, g.first) = (EEUnitCategory::kUnitCategoryGate, Some(UnitHandle::fixture(0x50)));
-        w.unit(0x50_u64).next = Some(UnitHandle::fixture(0x40));
+        w.unit(UnitHandle::fixture(0x50)).next = Some(UnitHandle::fixture(0x40));
         assert!(footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
 
         // site free: the building, the player's runway under 0x42 and the gate's parts excepted
@@ -418,9 +418,9 @@ mod tests {
         // a foundation above 1 hit point is in the way even when it stands aside
         w.footprint_units = vec![UnitHandle::fixture(0x41)];
         assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
-        w.unit(0x41_u64).foundation = true;
+        w.unit(UnitHandle::fixture(0x41)).foundation = true;
         assert!(!site_free(&mut w, Some(b), Some(P), 5, sim_world));
-        w.unit(0x41_u64).hit_points = 1;
+        w.unit(UnitHandle::fixture(0x41)).hit_points = 1;
         assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
     }
 }

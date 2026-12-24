@@ -551,7 +551,12 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
         .with_count(21)
         .with_number(42);
     assert_eq!(
-        h.finish_tick(1.into(), Some(Some(UnitClassHandle::fixture(100))), Some(CommandTick::Body), sim_world),
+        h.finish_tick(
+            UnitHandle::fixture(1).into(),
+            Some(Some(UnitClassHandle::fixture(100))),
+            Some(CommandTick::Body),
+            sim_world
+        ),
         ACTION_UNIT_ROTTING
     );
     assert_eq!(h.adjusted.len(), 1);
@@ -572,22 +577,22 @@ fn the_sound_is_refreshed_on_its_ticks() {
     let sim_world = &mut crate::World::new();
     let base = || Mock { playing: Some(9), ..Default::default() }.with_count(21).with_number(42);
     let mut h = base();
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!(h.audio_view_checks, 0, "42 and 21 agree mod 21");
     assert_eq!(h.queries, [(100, 1, 80)]);
     assert_eq!(h.adjusted, [(1, [0.5, 0., 0.])]);
     let mut h = base().with_count(22);
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!((h.audio_view_checks, h.audio_samples), (0, 0), "not this unit's tick");
     let mut h = base().with_count(24);
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!((h.audio_view_checks, h.audio_samples), (1, 0), "offscreen");
     h.audible = true;
     h.playing = Some(7);
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!(h.queries, [(100, 1, 70)]);
     h.playing = None;
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!(h.audio_view_checks, 2, "inactive voices skip the camera test");
 }
 

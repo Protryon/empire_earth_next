@@ -531,14 +531,6 @@ impl UnitHandleKey for Option<UnitHandle> {
     }
 }
 
-/// Tests alone still name a unit by the integer that `Units::insert` returns. This goes with that integer.
-impl UnitHandleKey for u64 {
-    #[inline]
-    fn key(self) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self)
-    }
-}
-
 /// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, a handle
 /// that may be missing, or the integer that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
 pub trait HandleKey<H>: Copy {

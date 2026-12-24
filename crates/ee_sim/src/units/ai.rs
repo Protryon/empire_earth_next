@@ -547,14 +547,17 @@ mod tests {
         w.scripts.publish_action(&kind.to_le_bytes(), script, triggers)
     }
 
-    fn add_unit(w: &mut crate::World, command: Option<crate::ids::ActionHandle>) -> (crate::ids::UnitId, u64) {
+    fn add_unit(
+        w: &mut crate::World,
+        command: Option<crate::ids::ActionHandle>,
+    ) -> (crate::ids::UnitId, crate::ids::UnitHandle) {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mUnitID = 17;
         u.complex.mNextTriggerTime = 0;
         let (id, handle) = w.units_mut().insert(u, true);
         UnitEdit::Command(command).apply_in(w, handle);
-        (id, handle.raw_u64())
+        (id, handle)
     }
 
     fn command(tag: usize) -> crate::ids::ActionHandle {

@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn action_changed_is_bracketed_by_its_notes() {
         let events = std::cell::RefCell::new(Vec::new());
-        let target = UpdateTarget { unit: 32.into(), id: 33, frame: 17 };
+        let target = UpdateTarget { unit: crate::ids::UnitHandle::fixture(32).into(), id: 33, frame: 17 };
         let handled = action_scope(
             target,
             &mut crate::World::new(),

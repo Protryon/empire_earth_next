@@ -1090,7 +1090,7 @@ fn fleeing_preserves_only_the_original_explore_generation() {
 fn starting_a_route_does_not_reset_an_unrelated_goal() {
     let mut world = crate::World::new();
     let explore = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
-    let step = crate::units::step::UnitStep::for_tick(&mut world, 0);
+    let step = crate::units::step::UnitStep::for_tick(&mut world, None::<UnitHandle>);
     let (count, first) = step.begin_route(None, Some(explore));
     assert_eq!(count, 0);
     assert!(first.is_none());

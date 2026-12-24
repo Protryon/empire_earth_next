@@ -7,7 +7,7 @@ fn a_paused_unit_only_counts_its_hold() {
     // a paused, non-looping state: the clock asks nothing more than the reads; no sound
     let mut h = Mock::default().with_ms(100);
     h.animation_paused = true;
-    let steps = animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    let steps = animate(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(steps, 0);
     assert!(h.foundation_reads.is_empty());
     assert!(h.velocity_reads.is_empty());
@@ -22,7 +22,7 @@ fn a_running_unit_steps_its_frames_and_sets_the_next() {
         0,
         EeUnitsAnimateIn { frame_time: 50, frame_count: 10, last_frame: 9, loops: true, ..Default::default() },
     );
-    animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    animate(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(h.model_reads, [(2, 0)]);
     assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
     assert!(h.foundation_reads.is_empty());
@@ -141,19 +141,19 @@ fn the_trail_timer_counts_down_then_fires() {
 fn ripples_wait_on_land_and_count_on_water() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().on_tile(4);
-    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.wake_reads.is_empty());
     let mut h = Mock::default().on_tile(4).with_ms(100);
     h.terrain = TERRAIN_DEEP_WATER;
     h.ripple_interval = [100, 1000];
-    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::WakeTimer(100)));
     let mut h = Mock::default().on_tile(4).with_velocity(2.);
     h.terrain = TERRAIN_SHALLOW_WATER;
     h.ripple_interval = [100, 1000];
     h.group_inverse = Some(0.25);
     h.wake = 550;
-    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(h.ripple_sources, [2]);
     assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::WakeTimer(0)));
 }
@@ -165,14 +165,14 @@ fn ripples_appear_only_under_water() {
     h.ripple_points = vec![[1., 2., -0.5], [3., 4., 0.], [5., 6., -0.25]];
     h.current_tile = 4;
     h.terrain = TERRAIN_DEEP_WATER;
-    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
     let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(1).unwrap();
     assert_eq!(h.ripple_emissions, [(graphic, [1., 2., -0.5]), (graphic, [5., 6., -0.25])]);
     let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
     h.current_tile = 4;
     h.terrain = TERRAIN_DEEP_WATER;
-    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.transform_reads.is_empty());
 }
 
@@ -379,7 +379,10 @@ fn horse_weather_preserves_daylight_edges_and_distinguishes_snow_from_storms() {
     assert_eq!(UnitStep::new(&mut w, handle, false).breath_weather(0.1), BreathWeather::CheckStorm([-2, 7]));
     w.units_mut().get_mut(id).unwrap().rts.mTile = Some(crate::ids::TilePos::new(0, 0));
     assert_eq!(UnitStep::new(&mut w, handle, false).breath_weather(0.1), BreathWeather::Cold);
-    assert_eq!(UnitStep::new(&mut w, 0, false).breath_weather(0.1), BreathWeather::MissingUnit);
+    assert_eq!(
+        UnitStep::new(&mut w, None::<crate::ids::UnitHandle>, false).breath_weather(0.1),
+        BreathWeather::MissingUnit
+    );
 }
 
 #[test]
@@ -496,12 +499,12 @@ fn only_a_due_idle_loop_draws_from_its_animation_stream() {
     h.animation_state = 7;
     h.animation_models.insert(7, EeUnitsAnimateIn { loops: true, hold_time: 101, ..Default::default() });
     h.animation_random.seed = 0x1234;
-    animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    animate(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(h.animation_random.seed, 0x1234);
     h.animation_models.get_mut(&7).unwrap().hold_time = 100;
     let mut expected = ee_base::random::URandom::new(0x1234);
     let index = if expected.generate() < 0.5 { 7 } else { 8 };
-    animate(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    animate(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(h.animations, [(2, index)]);
     assert_eq!(h.animation_random.seed, expected.seed);
 }

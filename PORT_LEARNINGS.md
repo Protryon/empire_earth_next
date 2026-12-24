@@ -49091,6 +49091,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
   again.
 - **One round does not show every place.** rustc names one element of an array at a time, and it checks a crate only
   when the crates below it compile.
+- **`cargo check --workspace --all-targets` does not compile every test.** `ee_game` turns on `ee_sim`'s `test-world`
+  for the whole workspace, so a test under `cfg(not(feature = "test-world"))` is left out and its error shows only when
+  `ee_sim`'s own tests are built. Check `-p ee_sim --all-targets --features ee_sim/test-rng` as well.
 - **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
   changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.
 

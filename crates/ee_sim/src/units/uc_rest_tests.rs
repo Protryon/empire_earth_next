@@ -673,7 +673,7 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
     update_orbitals(&mut h, handle, sim_world);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
-    edit.apply_in(&mut world, target).unwrap();
+    edit.apply_in(&mut world, UnitHandle::from_u64(target)).unwrap();
     let angles: Vec<_> = world.units().get(id).unwrap().complex.mOrbitals.iter().map(|o| o.angle).collect();
     assert_eq!(angles, [4.0 - TWO_PI, -4.0 + TWO_PI, PI, 1.0]);
 }

@@ -326,11 +326,11 @@ fn record_checksum_follows_live_kind_and_missing_unit_fallbacks() {
     use crate::units::cu_life::tile_physics_checksum;
     let f = crate::world::view_tests::fixture(sim_world);
     write_world(|world| {
-        let handle = f.soldier_addr as u64;
+        let handle = f.soldier_addr;
         assert_eq!(tile_physics_checksum(world, None), 0);
-        assert_eq!(tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(handle)), soldier_checksum());
+        assert_eq!(tile_physics_checksum(world, Some(handle)), soldier_checksum());
         world.units_mut().get_mut(f.soldier_id).unwrap().rts.mObjectKind.mValue = 1;
-        assert_eq!(tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(handle)), 0);
+        assert_eq!(tile_physics_checksum(world, Some(handle)), 0);
     });
 }
 
@@ -353,8 +353,7 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
     owner.update(|world| {
         world.units_mut().chain_first = Some(f.soldier_id);
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
-        unit.tile_node =
-            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_raw(f.tree_addr), prev: None });
+        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: Some(f.tree_addr), prev: None });
     });
     let mut header = crate::world::view_tests::FakeWorld::default();
     header.rts.mGameSpeed = 2.0;
@@ -565,7 +564,7 @@ fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
 fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
     let sim_world = &mut crate::World::new();
     let f = crate::world::view_tests::fixture(sim_world);
-    let unit = f.soldier_addr as u64;
+    let unit = f.soldier_addr;
     write_world(|world| {
         let u = world.units_mut().get_mut(f.soldier_id).unwrap();
         u.complex.mTimesUpdated = 0xfabcde01u32.wrapping_sub(soldier_checksum());

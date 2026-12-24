@@ -120,7 +120,7 @@ impl UcbRust for Mock {
             Some((UnitHandle::opt_u64(unit), id, [location.m[0][3], location.m[1][3], location.m[2][3]]));
         let cargo = self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0;
         self.edit_unit(
-            cargo,
+            UnitHandle::from_u64(cargo),
             UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0., roll: 0. }),
             sim_world,
         );

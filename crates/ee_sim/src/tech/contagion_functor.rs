@@ -205,7 +205,7 @@ struct Victim {
 
 impl Victim {
     #[cfg(test)]
-    fn read(world: &World, unit: u64) -> Option<Self> {
+    fn read(world: &World, unit: UnitHandle) -> Option<Self> {
         Self::resolve(world, world.units().id_of_handle(unit)?)
     }
 

@@ -155,7 +155,7 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     u.complex.mIsDeletable = true;
     let (id, unit) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
+    let victim = Victim::read(&world, unit).unwrap();
     let mut functor = ContagionFunctor::default();
     functor.fields.mKind = FunctorKind::Plague;
     assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterEffect::Plague);
@@ -188,7 +188,7 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     u.complex.mIsDeletable = true;
     let (id, unit) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
+    let victim = Victim::read(&world, unit).unwrap();
     let fields = EeContagionFunctorFields { mKind: FunctorKind::Fire, mBurn: 25, ..Default::default() };
     world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     world.shared.graphic_effects.replace(vec![Some(crate::world::graphic_effects::EffectRow {
@@ -233,7 +233,7 @@ fn area_tick_uses_live_attack_and_drops_damage_if_the_victim_is_removed_during_d
     let fields =
         EeContagionFunctorFields { mKind: FunctorKind::AreaEffect, mUpdates: 2, mDamage: 3, ..Default::default() };
     let area = ContagionFunctor { fields, effects: [None, None, GraphicEffectId::from_handle(83)] };
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
+    let victim = Victim::read(&world, unit).unwrap();
     let Tick { victim, after } = area.tick_in(&mut world, unit, victim).unwrap();
     assert_eq!(after, AfterEffect::TickDamage(9));
     assert_eq!(
@@ -257,7 +257,7 @@ fn plague_rechecks_the_flag_after_damage_even_when_no_discrete_update_fired() {
     u.complex.mIsDeletable = true;
     let mut plague = ContagionFunctor::default();
     plague.fields.mKind = FunctorKind::Plague;
-    let victim = Victim::read(&world, unit.raw_u64()).unwrap();
+    let victim = Victim::read(&world, unit).unwrap();
     let Tick { victim, after } = plague.tick_in(&mut world, unit, victim).unwrap();
     assert_eq!(after, AfterEffect::Done);
     assert_eq!(victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::Plague), None);

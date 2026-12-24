@@ -689,8 +689,7 @@ mod tests {
             _f: &mut [f32; 4],
             _sim_world: &crate::World,
         ) -> i64 {
-            let unit = UnitHandle::opt_u64(unit);
-            assert_eq!(unit, self.live.unwrap_or(1));
+            assert_eq!(UnitHandle::opt_u64(unit), self.live.unwrap_or(1));
             if self.live.is_some() {
                 rec::with_unit(unit, |u| {
                     let cleared = op == Trace::ClearModel;
