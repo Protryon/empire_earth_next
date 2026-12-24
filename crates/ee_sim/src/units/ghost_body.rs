@@ -2,6 +2,7 @@
 //! Editor simulation fills the same squares without querying a viewport.
 use super::obj_fields::{GhostEdit, GhostObj};
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -103,7 +104,7 @@ pub trait GhostRecords {
         self.classes([index])[0]
     }
     fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class;
-    fn wall_class(&self, player: Option<PlayerHandle>, tech: i64) -> Class;
+    fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class;
     fn farm_type(&self, player: Option<PlayerHandle>) -> i64;
     fn orient_wall(&mut self, g: GhostId, corner: i32);
     fn animate(&mut self, g: GhostId, index: i32);

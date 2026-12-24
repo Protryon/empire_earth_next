@@ -8,6 +8,7 @@ use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
 use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -227,7 +228,7 @@ fn civilizations_by_epoch() {
     let mut expected = ee_base::random::RandomStream::default();
     let file = CP_CIVILIZATIONS[expected.generate_int(0, 5) as usize].trim_end_matches('\0');
     assert_eq!(choose_civilization(&mut world, 0, false, false), Some(file.as_bytes().into()));
-    assert_eq!(choose_civilization(&mut world, CP_TECH_NONE, false, false), None);
+    assert_eq!(choose_civilization(&mut world, 100_000, false, false), None);
     assert_eq!(choose_civilization(&mut world, 15, false, false), None);
     assert_eq!(world.gameplay_seed(), expected.seed());
     assert_eq!(CP_CIVILIZATIONS[21], "Japan\0");
@@ -292,23 +293,19 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.unit_class = Some(class_id);
     unit.unit.hit_points = 10;
-    unit.complex.current_research = CP_TECH_NONE;
+    unit.complex.current_research = None;
     let (id, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     player.objects.first_unit = Some(handle);
-    assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
-    world
-        .units_mut()
-        .get_mut(id)
-        .unwrap()
-        .complex
-        .build_queue
-        .extend([2000, 7].map(|tech| crate::world::unit_fields::EeUnitsProductionEntry { technology: tech, flag: 0 }));
-    assert_eq!(pending_epoch(&world, &player), 7);
-    world.units_mut().get_mut(id).unwrap().complex.current_research = 4;
-    assert_eq!(pending_epoch(&world, &player), 4);
+    assert_eq!(pending_epoch(&world, &player), None);
+    world.units_mut().get_mut(id).unwrap().complex.build_queue.extend([2000, 7].map(|tech| {
+        crate::world::unit_fields::EeUnitsProductionEntry { technology: TechnologyId::new(tech), flag: 0 }
+    }));
+    assert_eq!(pending_epoch(&world, &player), Some(TechnologyId::new(7)));
+    world.units_mut().get_mut(id).unwrap().complex.current_research = Some(TechnologyId::new(4));
+    assert_eq!(pending_epoch(&world, &player), Some(TechnologyId::new(4)));
     world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
-    assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
+    assert_eq!(pending_epoch(&world, &player), None);
 }
 
 #[test]
@@ -329,7 +326,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     let tree = store.new_tree();
     let epoch = store.prepare_epoch(tree, 0);
     let node = store.prepare_node(epoch);
-    store.node_data_mut(node).unwrap().fields.id = 120;
+    store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(120);
     store.index_database_node(epoch, 0, node);
     store.finish_database(tree, 1);
     store.tree_fields_mut(tree).current_epoch = 9;
@@ -337,7 +334,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
     row.fields.unit_type = 0x8b;
-    row.fields.technology = 120;
+    row.fields.technology = Some(TechnologyId::new(120));
     world.unit_classes_mut().insert(class, row);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

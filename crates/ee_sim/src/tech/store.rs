@@ -7,6 +7,7 @@
 //! Tree walks borrow the store from the world for one phase at a time: a host call into ee_game may re-enter the
 //! world, so no borrow of the store lives across one.
 
+use crate::ids::TechnologyId;
 use std::collections::BTreeMap;
 
 use crate::arena::Arena;
@@ -17,7 +18,7 @@ use crate::tech::tech_ids;
 /// An epoch's containers: its nodes by id (in the map's order).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EpochLists {
-    pub nodes: BTreeMap<i32, TechNodeId>,
+    pub nodes: BTreeMap<TechnologyId, TechNodeId>,
 }
 
 /// A node or an epoch: its plain members and, for an epoch, its lists.
@@ -133,7 +134,7 @@ impl TechStore {
         self.trees.get_mut(id).expect("live tech tree")
     }
     /// GetNodeIDs enumerates the lookup keys in epoch order, never the epoch nodes.
-    pub fn node_keys(&self, tree: TechTreeId, epoch: Option<i32>) -> impl Iterator<Item = i32> + '_ {
+    pub fn node_keys(&self, tree: TechTreeId, epoch: Option<i32>) -> impl Iterator<Item = TechnologyId> + '_ {
         self.tree_fields(tree)
             .epochs()
             .iter()
@@ -145,7 +146,7 @@ impl TechStore {
 
     /// Lua lists technologies from the requested epoch back to the first.
     /// Reverse only the epochs, preserving each epoch's ascending node keys.
-    pub fn node_keys_through(&self, tree: TechTreeId, last: i32) -> impl Iterator<Item = i32> + '_ {
+    pub fn node_keys_through(&self, tree: TechTreeId, last: i32) -> impl Iterator<Item = TechnologyId> + '_ {
         let count = usize::try_from(last).map_or(0, |i| i + 1);
         self.tree_fields(tree)
             .epochs()
@@ -157,12 +158,12 @@ impl TechStore {
     }
 
     /// Resolve a technology using this store's epoch catalogue.
-    pub fn tree_get(&self, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
+    pub fn tree_get(&self, tree: TechTreeId, id: TechnologyId) -> Option<TechNodeId> {
         self.tree_get_in_epoch(tree, id, self.epochs.epoch_of(id))
     }
 
     /// `EETechTree::Get` for a tree in this store: the node (or epoch) of `node_id` in `epoch`, or `None`.
-    pub fn tree_get_in_epoch(&self, tree: TechTreeId, node_id: i32, epoch: i32) -> Option<TechNodeId> {
+    pub fn tree_get_in_epoch(&self, tree: TechTreeId, node_id: TechnologyId, epoch: i32) -> Option<TechNodeId> {
         let e = self.trees.get(tree)?.epoch(epoch as i64)?;
         if self.node_data(e).is_some_and(|d| d.fields.id == node_id) {
             Some(e)
@@ -259,7 +260,7 @@ impl TechStore {
         let fields = self.trees.get(tree).expect("live tech tree");
         if let Some(saved) = fields.saved.as_ref() {
             for &(epoch, sol) in &saved.sols {
-                if let Some(node) = fields.epoch(epoch.into()) {
+                if let Some(node) = fields.epoch(epoch.raw().into()) {
                     self.nodes.get_mut(node).expect("live epoch").fields.current_sol = sol;
                 }
             }
@@ -370,14 +371,14 @@ mod tests {
             store.tree_fields_mut(tree).epochs_mut().push(epoch);
             for key in keys {
                 let node = store.new_node(false);
-                store.lists_mut(epoch).unwrap().nodes.insert(key, node);
+                store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(key), node);
             }
         }
         let through = |last| store.node_keys_through(tree, last).collect::<Vec<_>>();
         assert!(through(-1).is_empty());
-        assert_eq!(through(0), [10, 20]);
-        assert_eq!(through(i32::MAX), [20, 40, 10, 20]);
-        assert_eq!(store.node_keys(tree, None).collect::<Vec<_>>(), [10, 20, 20, 40]);
+        assert_eq!(through(0), [10, 20].map(TechnologyId::new));
+        assert_eq!(through(i32::MAX), [20, 40, 10, 20].map(TechnologyId::new));
+        assert_eq!(store.node_keys(tree, None).collect::<Vec<_>>(), [10, 20, 20, 40].map(TechnologyId::new));
     }
 
     #[test]
@@ -387,12 +388,12 @@ mod tests {
         let other = store.new_tree();
         let epoch = store.new_node(true);
         let data = store.new_data();
-        store.data_mut(data).unwrap().fields.id = 0;
+        store.data_mut(data).unwrap().fields.id = TechnologyId::new(0);
         store.fields_mut(epoch).data = Some(data);
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
-        assert_eq!(store.tree_get(tree, 0), Some(epoch));
-        assert_eq!(store.tree_get(other, 0), None);
-        assert_eq!(store.tree_get(tree, -1), None);
+        assert_eq!(store.tree_get(tree, TechnologyId::new(0)), Some(epoch));
+        assert_eq!(store.tree_get(other, TechnologyId::new(0)), None);
+        assert_eq!(store.tree_get(tree, TechnologyId::new(-1)), None);
     }
 
     #[test]
@@ -403,10 +404,10 @@ mod tests {
         assert!(!s.node(n).unwrap().is_epoch() && s.node(e).unwrap().is_epoch());
         assert!(s.fields(n).is_allowed && s.fields(n).obsolete_epoch == 14 && s.fields(n).data.is_none());
         let d = s.new_data();
-        s.data_mut(d).unwrap().fields.id = 3;
+        s.data_mut(d).unwrap().fields.id = TechnologyId::new(3);
         s.fields_mut(e).data = Some(d);
-        s.lists_mut(e).unwrap().nodes.insert(2, n);
-        assert_eq!(s.node_data(e).map(|d| d.fields.id), Some(3));
+        s.lists_mut(e).unwrap().nodes.insert(TechnologyId::new(2), n);
+        assert_eq!(s.node_data(e).map(|d| d.fields.id), Some(TechnologyId::new(3)));
         assert!(s.node_data(n).is_none());
         assert!(s.remove_data(d).is_some());
         assert!(s.node_data(e).is_none());

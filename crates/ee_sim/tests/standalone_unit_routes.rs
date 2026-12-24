@@ -1,6 +1,8 @@
 //! A completed path can resume without any live path manager or goal arena.
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::EEUnitGoalKind;
@@ -244,16 +246,15 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
 
 #[test]
 fn cleared_research_is_distinct_from_zero_and_excludes_active_research() {
-    use ee_sim::tech_tree_ids::EETechTreeTechID;
     let (mut source, key) = actor();
-    for value in [0, EETechTreeTechID::kTechNone as i32] {
+    for value in [Some(TechnologyId::new(0)), None] {
         source.units_mut().get_mut(key).unwrap().complex.current_research = value;
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
         let mut target = prepared();
         UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
         assert_eq!(target.units().get_by_saved(saved()).unwrap().complex.current_research, value);
     }
-    source.units_mut().get_mut(key).unwrap().complex.current_research = 17;
+    source.units_mut().get_mut(key).unwrap().complex.current_research = Some(TechnologyId::new(17));
     assert!(UnitArchive::capture(&source).is_err());
 }
 
@@ -1037,7 +1038,6 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
 fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     use ee_sim::{
         game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam,
-        tech_tree_ids::EETechTreeTechID,
         units::{
             cu_body,
             cu_body::game::Game,
@@ -1071,7 +1071,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 // The player asks the citizen's technology when a unit dies.
                 let first = w.tech_mut().prepare_epoch(tree, 0);
                 let node = w.tech_mut().prepare_node(first);
-                w.tech_mut().node_data_mut(node).unwrap().fields.id = EETechTreeTechID::kTechCitizen as i32;
+                w.tech_mut().node_data_mut(node).unwrap().fields.id = known::tech::CITIZEN;
                 w.tech_mut().index_database_node(first, 0, node);
                 w.tech_mut().tree_mut(tree).unwrap().current_epoch = epoch;
                 w.player_mut(owner()).unwrap().objects.technologies = Some(tree);
@@ -1154,7 +1154,7 @@ fn building_content(w: &mut World, time: i32) {
     let mut site = UnitClass::new();
     site.fields.is_complex = 1;
     site.fields.unit_type = 19;
-    site.fields.technology = 42;
+    site.fields.technology = Some(TechnologyId::new(42));
     site.fields.tile_size = 2;
     w.unit_classes_mut().insert(ClassId::new(19), site);
     let tree = w.tech_mut().new_tree();
@@ -1162,7 +1162,7 @@ fn building_content(w: &mut World, time: i32) {
     let epoch = w.tech_mut().prepare_epoch(tree, 0);
     let node = w.tech_mut().prepare_node(epoch);
     let data = &mut w.tech_mut().node_data_mut(node).unwrap().fields;
-    data.id = 42;
+    data.id = TechnologyId::new(42);
     data.build_time = time;
     w.tech_mut().index_database_node(epoch, 0, node);
     for (unit, kind) in [(saved(), 18), (victim_id(), 19)] {
@@ -1242,7 +1242,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
     assert_eq!(archive.install(&mut dest), Err("mismatched construction time"));
     assert!(dest.units().get_by_saved(saved()).is_none());
     let tree = dest.player(owner()).unwrap().objects.technologies.unwrap();
-    let node = dest.tech().tree_get(tree, 42).unwrap();
+    let node = dest.tech().tree_get(tree, TechnologyId::new(42)).unwrap();
     dest.tech_mut().node_data_mut(node).unwrap().fields.build_time = 1000;
     archive.install(&mut dest).unwrap();
     let site = dest.units().id_by_saved(victim_id()).unwrap();
@@ -1251,7 +1251,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
     let new_goal = builder.complex.goal_state.unwrap();
     for _ in 0..2 {
         archive.restore(&mut dest).unwrap();
-        assert_eq!(build::technology_in(&dest, new_goal), 42);
+        assert_eq!(build::technology_in(&dest, new_goal), Some(TechnologyId::new(42)));
         assert_eq!(
             build::target_type_and_class_in(&dest, new_goal),
             (19, dest.class(ClassId::new(19)).map(|class| class.as_handle()))
@@ -1721,8 +1721,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     player.lists.get_or_insert_with(Default::default);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
     let citizen = world.tech_mut().prepare_node(epoch);
-    world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
     world.tech_mut().index_database_node(epoch, 0, citizen);
     let inner_id = SavedUnitId::from_parts(owner(), 8);
     let outer_id = SavedUnitId::from_parts(owner(), 9);

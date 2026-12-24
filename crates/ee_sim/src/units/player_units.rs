@@ -27,12 +27,14 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
+use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 #[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
+use ee_data::known;
 #[cfg(not(test))]
 use ee_data::mod_events::SimEvent;
 
@@ -49,7 +51,7 @@ pub struct EeUnitsPlayerUnit {
     /// the class (`unit_class`): `unit_type`, `technology`, `GetPopulationCost()`, `category`, `ai_kind`,
     /// `wonder_bonus`, `wonder_unit_set`
     pub unit_type: u32,
-    pub technology: i32,
+    pub technology: Option<TechnologyId>,
     pub population: i32,
     pub category: Option<EEUnitCategory>,
     pub ai_kind: AiKind,
@@ -74,7 +76,7 @@ pub struct EeUnitsPlayerUnit {
     /// the complex unit's container (`container`, not followed: a unit being loaded holds its saved id there),
     /// `current_research`, `GetBuildQueueSize()`
     pub container: Option<UnitHandle>,
-    pub current_research: i32,
+    pub current_research: Option<TechnologyId>,
     pub build_queue: i32,
 }
 
@@ -268,11 +270,6 @@ const TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 pub(super) const TYPE_TOWN_CENTER: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
 pub(super) const TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
 const TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
-/// `kTechSettlement`, `kTechTownCenter`, `kTechCapitol`, `kTechNone`
-const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
-const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
-const TECH_CAPITOL: i64 = ee_data::known::tech::B_CAPITOL as i64;
-const TECH_NONE: i32 = 100_000;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
 pub(super) const POWER_EXPLORATION: i32 = 0x2c;
 pub(super) const POWER_SLAVERY: i32 = 0x27;
@@ -1069,7 +1066,7 @@ impl HeroCounts {
         };
         let tree = owner.objects.technologies;
         let store = w.tech();
-        let makes_hero = |tech: i32| {
+        let makes_hero = |tech: TechnologyId| {
             let Some(node) = tree.and_then(|id| store.tree_get(id, tech)).and_then(|id| store.node_data(id)) else {
                 return false;
             };
@@ -1084,9 +1081,9 @@ impl HeroCounts {
                 continue;
             }
             let fields = unit.complex_fields();
-            let current = fields.current_research as i32;
-            let orders = std::iter::once(current)
-                .filter(|&id| id != TECH_NONE)
+            let orders = fields
+                .current_research
+                .into_iter()
                 .chain(fields.build_queue.iter().rev().map(|entry| entry.technology));
             counts.add(
                 source.class_in(w).map_or(0, |c| c.unit_type() as u32),
@@ -1212,27 +1209,28 @@ impl CapitolChange {
         }
     }
 
-    fn permissions(self, obsolete: bool, mut allow: impl FnMut(i64, bool)) {
+    fn permissions(self, obsolete: bool, mut allow: impl FnMut(TechnologyId, bool)) {
         match self {
             Self::Placed => {
                 if !obsolete {
-                    allow(TECH_SETTLEMENT, true);
+                    allow(known::tech::B_SETTLEMENT, true);
                 }
-                allow(TECH_TOWN_CENTER, obsolete);
-                allow(TECH_CAPITOL, false);
+                allow(known::tech::B_TOWN_CENTER, obsolete);
+                allow(known::tech::B_CAPITOL, false);
             }
             Self::Taken => {
-                allow(TECH_CAPITOL, true);
-                allow(if obsolete { TECH_TOWN_CENTER } else { TECH_SETTLEMENT }, false);
+                allow(known::tech::B_CAPITOL, true);
+                allow(if obsolete { known::tech::B_TOWN_CENTER } else { known::tech::B_SETTLEMENT }, false);
             }
         }
     }
 
     fn apply_permissions(self, world: &mut crate::World, player: Option<PlayerHandle>) {
         let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.technologies) else { return };
-        let obsolete = world.tech().tree_get(tree, TECH_SETTLEMENT as i32).is_some_and(|n| world.tech().is_obsolete(n));
+        let obsolete =
+            world.tech().tree_get(tree, known::tech::B_SETTLEMENT).is_some_and(|n| world.tech().is_obsolete(n));
         self.permissions(obsolete, |id, allowed| {
-            if let Some(node) = world.tech().tree_get(tree, id as i32) {
+            if let Some(node) = world.tech().tree_get(tree, id) {
                 world.tech_mut().fields_mut(node).is_allowed = allowed;
             }
         });
@@ -1668,7 +1666,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     return;
                 }
                 self.h.refresh_group();
-                let obsolete = self.h.obsolete(TECH_SETTLEMENT);
+                let obsolete = self.h.obsolete(known::tech::B_SETTLEMENT);
                 change.permissions(obsolete, |id, allowed| self.h.allow(id, allowed));
             }
             #[cfg(not(test))]
@@ -1884,7 +1882,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(test)]
         let work = {
             let tech = self.unit(c).technology;
-            let node = self.h.node(tech);
+            let node = tech.and_then(|tech| self.h.node(tech));
             if self.is_wonder_node(node) {
                 self.h.changes().register_wonder(owner, c);
             }

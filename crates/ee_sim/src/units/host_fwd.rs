@@ -106,11 +106,11 @@ pub(super) fn pay_class(
         player,
         |edit| {
             let world = &mut *edit.world;
-            let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.technology);
+            let technology = super::rec::ClassRef::Handle(class).resolve(world).and_then(|c| c.fields.technology);
             let node = world
                 .player_by_handle(player)
                 .and_then(|p| p.objects.technologies)
-                .and_then(|tree| world.tech().tree_get(tree, technology));
+                .and_then(|tree| world.tech().tree_get(tree, technology?));
             if let Some(player) = Some(player) {
                 crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
             }

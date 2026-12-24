@@ -7,6 +7,7 @@
 #![allow(clippy::too_many_lines)]
 
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -464,7 +465,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.open_fraction = c.open;
             u.complex.animation_fraction = c.fraction;
             u.complex.power = c.power;
-            u.complex.current_research = c.research;
+            u.complex.current_research = TechnologyId::from_record(c.research);
             u.complex.production_time = c.production;
             u.complex.next_frame = c.next_frame;
             u.complex.animation = c.animation;
