@@ -333,10 +333,8 @@ These are the ones that keep coming back:
 | `tools/port/game_statics.py` | The locks, atomics and statics of `ee_game`, by directory ([progress/rust-game1.md](progress/rust-game1.md)). |
 | `tools/port/gemini_sweep.py handles\|hoist\|release\|ops\|tls\|all` | The bug patterns of the fast end of the port (2026-12-01..05): handle-table values dereferenced as pointers, an op's argument read before its `match`, a member released by a free fn and the type's `Drop`, op variants sent that no arm matches, object tables made `thread_local`. Candidates only: each hit needs a verdict. `hoist` and `tls` compare with d1e58522c (`--base`). |
 | `tools/port/unsafe_census.py` | The per-crate census and ratchet: unsafe forms, "crust" forms and global World access (`[world]`: `world_hook`, `world_token`, `world_wrapped`; `--world-sites [CRATE]` lists them; docs/progress/world-threading-plan.md). `--selftest` checks the tool. |
-| `tools/port/vtable_census.py`, `records_census/census.py`, `cbindgen_union.py`, `tools/rust_includes.py` | C++-era tools with no input left: they read C++ classes, headers and `rust/cbindgen.toml`. |
 | `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). `test_sim_globals.py` allows none at all; the Rust gate runs it. |
 | `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
 | `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
 | `tools/build_game.py`, `tools/xbuild.py` | Cargo build wrappers (`build/game/`, `build/game-test/`, and macOS `.app` bundling). |
-| `tools/ge_census.py`, `winapi_census.py` | C++-era censuses (the Graphics Engine, Win32 API use), with no input left. |
