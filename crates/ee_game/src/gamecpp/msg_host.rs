@@ -251,12 +251,13 @@ mod tests {
             }
             world.set_player(ee_sim::ids::PlayerId::new(index).unwrap(), player);
         }
-        let mut host = Network { owner, shared: &shared };
         let kind = ee_sim::message_ids::EEMessageID::kMessageImproveUnit as u8;
+        let message = crate::gamecpp::mrecord::new_record(kind, &[]);
+        let mut host = Network { owner, shared: &shared, message: &message };
         for unit in [THEIRS + 1, THEIRS, THEIRS] {
             let mut fields = [0; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES];
             Record::new(kind, &mut fields).set_u32(1, unit);
-            host.apply(Frame { message: 0, kind, slot: 3, fast: 0, fields: &mut fields, list: &[] }, &mut world);
+            host.apply(Frame { kind, slot: 3, fast: 0, fields: &mut fields, list: &[] }, &mut world);
         }
         let lines: Vec<_> = records
             .try_iter()
