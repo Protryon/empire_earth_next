@@ -26,7 +26,7 @@ fn contact_distance_includes_height_and_reads_both_units_in_one_session() {
     };
     let a = insert([1., 2., 3.]);
     let b = insert([4., 6., 15.]);
-    assert_eq!(contact_distance(&world, UnitHandle::from_u64(a), UnitHandle::from_u64(b)), 169.);
+    assert_eq!(contact_distance(&world, Some(a), Some(b)), 169.);
 }
 
 #[test]
@@ -42,13 +42,10 @@ fn health_is_resolved_again_after_a_building_part_changes() {
     let mut outer = Box::new(Unit::new(true));
     outer.complex.mNextPart = Some(id);
     let (key, outer) = world.units_mut().insert(outer, false);
-    assert_eq!(
-        next_part_health(&world, UnitHandle::from_u64(outer).unwrap()),
-        Some((UnitHandle::from_u64(part).unwrap(), Some(250)))
-    );
-    assert_eq!(next_part_health(&world, UnitHandle::from_u64(part).unwrap()), None);
+    assert_eq!(next_part_health(&world, outer), Some((part, Some(250))));
+    assert_eq!(next_part_health(&world, part), None);
     world.units_mut().get_mut(key).unwrap().complex.mNextPart = None;
-    assert_eq!(next_part_health(&world, UnitHandle::from_u64(outer).unwrap()), None);
+    assert_eq!(next_part_health(&world, outer), None);
 }
 
 #[test]
@@ -65,8 +62,8 @@ fn a_deposit_needs_a_load_the_container_takes() {
         assert_eq!(
             (&session as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| deposit_allowed(
                 &session,
-                UnitHandle::from_u64(source).unwrap(),
-                UnitHandle::from_u64(container),
+                source,
+                Some(container),
                 sim_world
             )),
             allowed
@@ -74,12 +71,8 @@ fn a_deposit_needs_a_load_the_container_takes() {
         world = session.0.into_inner().unwrap();
     }
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    assert!(!(&session as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| deposit_allowed(
-        &session,
-        UnitHandle::from_u64(source).unwrap(),
-        None,
-        sim_world
-    )));
+    assert!(!(&session as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| deposit_allowed(&session, source, None, sim_world)));
 }
 
 #[test]
@@ -87,7 +80,7 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
     use crate::world::{Unit, UnitClassUpgrade};
     use ee_data::tables::{EeDataGameVariantFields, SimulationData};
 
-    fn fixture(factor: f32) -> (crate::World, u64, u64) {
+    fn fixture(factor: f32) -> (crate::World, UnitHandle, UnitHandle) {
         let mut world = crate::World::new();
         let mut data = SimulationData::default();
         data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: factor, ..Default::default() });
@@ -107,8 +100,8 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
 
     let (mut a, worker_a, wood_a) = fixture(1.5);
     let (mut b, worker_b, wood_b) = fixture(0.5);
-    GatherTime::start(&mut a, UnitHandle::from_u64(worker_a).unwrap(), UnitHandle::from_u64(wood_a));
-    GatherTime::start(&mut b, UnitHandle::from_u64(worker_b).unwrap(), UnitHandle::from_u64(wood_b));
+    GatherTime::start(&mut a, worker_a, Some(wood_a));
+    GatherTime::start(&mut b, worker_b, Some(wood_b));
     assert_eq!(b.units().get_by_handle(worker_b).unwrap().complex.mWorkTimer, 4);
     assert_eq!(a.units().get_by_handle(worker_a).unwrap().complex.mWorkTimer, 12);
 }
@@ -120,12 +113,12 @@ fn a_resource_without_a_rate_still_controls_variant_scaling() {
     resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     resource.unit.mResourceType = RESOURCE_STONE as u32;
     let (id, handle) = world.units_mut().insert(resource, false);
-    let stone = GatherTime::read(&world, UnitHandle::fixture(999), UnitHandle::from_u64(handle));
+    let stone = GatherTime::read(&world, UnitHandle::fixture(999), Some(handle));
     assert_eq!(stone.work_factor, None);
     assert_eq!(stone.work_ticks(), 0);
     assert_eq!(stone.ticks, 0);
     world.units_mut().get_mut(id).unwrap().unit.mResourceType = u32::MAX;
-    let unknown = GatherTime::read(&world, UnitHandle::fixture(999), UnitHandle::from_u64(handle));
+    let unknown = GatherTime::read(&world, UnitHandle::fixture(999), Some(handle));
     assert!(unknown.work_factor.is_some());
     assert_eq!(unknown.ticks, 0);
 }

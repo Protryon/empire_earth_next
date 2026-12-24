@@ -184,7 +184,7 @@ mod tests {
         unit.rts.mTileY = y;
         unit.physical_model.location.m[0][3] = x as f32;
         unit.physical_model.location.m[1][3] = y as f32;
-        world.units_mut().insert_unit(unit, false).1
+        world.units_mut().insert(unit, false).1
     }
 
     #[test]

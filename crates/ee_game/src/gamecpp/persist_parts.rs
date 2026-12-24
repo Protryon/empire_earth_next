@@ -972,7 +972,7 @@ pub(super) fn save_checksum(set: &ErrorChecksum, file: &mut Pf<'_>) -> i32 {
 mod tests {
     use super::*;
     use ee_sim::game_ids::EECalamityEnum as Calamity;
-    use ee_sim::ids::{CalamityClassHandle, UnitHandle};
+    use ee_sim::ids::CalamityClassHandle;
     use ee_sim::tech::calamity_class::EeCalamityClassFields;
 
     #[test]
@@ -1146,7 +1146,7 @@ mod tests {
         let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
         let mut storm = Box::new(CalamityHead::empty());
         storm.links.mClass = snapshot.handle;
-        storm.links.mTargetUnit = UnitHandle::from_u64(target);
+        storm.links.mTargetUnit = Some(target);
         storm.fields.mHasTargetUnit = true;
         let (handle, _) = world.update(caller, |world| world.active_casts.activate_order(storm, &snapshot));
         // The roster assigns an ID after the pending storm is bound.

@@ -1497,8 +1497,8 @@ mod tests {
         use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
         let mut world = World::new();
         world.goals_mut().enable_fixture_orders();
-        let (parent, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        let (part, child) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (parent, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (part, child) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(parent);
         world.unit_ids.register(41, child);
         let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
@@ -1530,7 +1530,7 @@ mod tests {
         let mut add = || {
             let mut carrier = Box::new(crate::world::Unit::new(true));
             carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (key, handle) = world.units_mut().insert_unit(carrier, true);
+            let (key, handle) = world.units_mut().insert(carrier, true);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             (key, handle)
         };
@@ -1603,7 +1603,7 @@ mod tests {
             patient.rts.mUnitID = 41;
             patient.physical_model.location.m[0][3] = -0.;
             patient.physical_model.location.m[1][3] = 8.5;
-            let (id, target) = world.units_mut().insert_unit(patient, false);
+            let (id, target) = world.units_mut().insert(patient, false);
             let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
             let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
             world.goals_mut().get_mut(attack).unwrap().path_attempts = i32::MAX;
@@ -1711,7 +1711,7 @@ mod tests {
         let id = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mGoalState = Some(id);
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         let call = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Work);
         world.goals_mut().remove(id);
         let other = world.goals_mut().alloc(GOAL_GATHER, true, 0);
@@ -1732,7 +1732,7 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 123);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mGoalState = Some(goal);
-        let (_, handle) = world.units_mut().insert_unit(unit, false);
+        let (_, handle) = world.units_mut().insert(unit, false);
         world.goals_mut().get_mut(goal).unwrap().start_time = 42;
         start_current(&mut world, handle);
         assert_eq!(goal_start_time_in(&world, goal), 0);
@@ -1805,7 +1805,7 @@ mod tests {
         world.units_mut().name(&mut shipyard);
         crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
         shipyard.owned_goal_queue_mut(2).unwrap().goals.push(Some(goal));
-        let (_, unit) = world.units_mut().insert_unit(shipyard, false);
+        let (_, unit) = world.units_mut().insert(shipyard, false);
         for (index, expected) in [(0, false), (2, true)] {
             let order = CloneOrder { goal: Some(goal), dispatch_missing: false };
             let (clone, append) = (order, Some((unit, index))).prepare_in(&mut world);
@@ -2183,7 +2183,7 @@ mod tests {
                 u.unit.mUnitClass = Some(cid);
                 u.complex.mGoalState = Some(goal);
                 u.complex.mCommand = Some(crate::units::script::fixture_command(w, 11002));
-                let (uid, uh) = w.units_mut().insert_unit(u, true);
+                let (uid, uh) = w.units_mut().insert(u, true);
                 w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
                 (goal, uh)
             });
@@ -2249,7 +2249,7 @@ mod tests {
                     u.rts.mTileX = tx;
                     u.rts.mTileY = ty;
                     u.unit.mUnitClass = Some(cid);
-                    let (id, handle) = w.units_mut().insert_unit(u, true);
+                    let (id, handle) = w.units_mut().insert(u, true);
                     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
                     handle
                 };
@@ -2442,7 +2442,7 @@ mod tests {
                 u.physical_model.location.m[0][3] = pos[0];
                 u.physical_model.location.m[1][3] = pos[1];
                 u.physical_model.location.m[2][3] = pos[2];
-                let (id, handle) = w.units_mut().insert_unit(u, true);
+                let (id, handle) = w.units_mut().insert(u, true);
                 let u_mut = w.units_mut().get_mut(id).unwrap();
                 u_mut.unit.mComplexUnit = Some(id);
                 u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(handle), ..Default::default() }));

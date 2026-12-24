@@ -767,7 +767,7 @@ mod tests {
             ship.unit.mUnitClass = Some(id);
             ship.complex.mGoalState = Some(goal);
             ship.complex.mActiveGroup = Some(world.groups_mut().alloc(Default::default()));
-            let (_, handle) = world.units_mut().insert_unit(ship, true);
+            let (_, handle) = world.units_mut().insert(ship, true);
             assert_eq!(path_budget(&world, Some(handle), [(6, 4), (6, 6)]), 96);
             assert_eq!(path_budget(&world, Some(handle), [(6, 2), (6, 6)]), 1500);
             assert_eq!(path_budget(&world, Some(handle), [(5, 4), (5, 6)]), 750);

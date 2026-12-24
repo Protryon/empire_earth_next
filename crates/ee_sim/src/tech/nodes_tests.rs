@@ -1194,7 +1194,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         title_base: i32,
         civ_cost: i32,
         civ_value: f32,
-    ) -> (u64, u64, TechTreeId, TechNodeId, TechNodeId) {
+    ) -> (u64, UnitHandle, TechTreeId, TechNodeId, TechNodeId) {
         let epoch_slots = 4usize;
         let store = world.tech_mut();
         let global = store.global_tree();
@@ -1387,8 +1387,8 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                 vec![EeScenarioEvEffect { mNewUnitClass: 1, ..Default::default() }],
             );
             assert_eq!(node_info(w, id), (1074, 2, 37));
-            assert_eq!(garrison_upgrade(w, UnitHandle::from_u64(unit).unwrap(), 1074), Some((1, available)));
-            assert_eq!(garrison_upgrade(w, UnitHandle::from_u64(unit).unwrap(), 9999), None);
+            assert_eq!(garrison_upgrade(w, unit, 1074), Some((1, available)));
+            assert_eq!(garrison_upgrade(w, unit, 9999), None);
             w.tech_mut().node_data_mut(id).unwrap().fields.mResearchedEvent = 0;
             w.tech_mut().events = Default::default();
         });
@@ -1399,17 +1399,14 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     second_owner.update(|sim_world| bound_second.walk_in(second_owner).make_obsolete(2080, sim_world));
     second_owner.update(|sim_world| {
         let w = &*sim_world;
-        Completion::Explicit(2080).plan(w, UnitHandle::from_u64(u2).unwrap()).unwrap().finish(second_owner, sim_world)
+        Completion::Explicit(2080).plan(w, u2).unwrap().finish(second_owner, sim_world)
     });
     assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).mIsResearched));
     assert_eq!(
         first_owner
             .update(|sim_world| {
                 let w = &*sim_world;
-                Completion::Building(UnitHandle::from_u64(u1).unwrap())
-                    .plan(w, UnitHandle::from_u64(u1).unwrap())
-                    .unwrap()
-                    .finish(first_owner, sim_world)
+                Completion::Building(u1).plan(w, u1).unwrap().finish(first_owner, sim_world)
             })
             .player,
         PlayerHandle::from_u64(p1)

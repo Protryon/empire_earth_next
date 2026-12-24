@@ -98,7 +98,7 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
         w.units_mut().insert(unit, false)
     });
     f.soldier_id = new_id;
-    assert_eq!(handle, reused);
+    assert_eq!(handle, reused.raw_u64());
     assert_ne!(old_id, new_id);
     assert!(crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, old_id, |_, _| ())).is_none());
     assert_eq!(

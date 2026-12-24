@@ -2,7 +2,6 @@
 //! publishing an RTS header or prepopulating the live unit registry.
 use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::app::{active::StepList, active_ffi};
-use ee_sim::ids::UnitHandle;
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
@@ -34,17 +33,17 @@ fn session(ids: [u32; 2]) -> WorldStore {
         unit.tile_node = Some(Default::default());
         let (key, handle) = world.units_mut().insert(unit, false);
         let bucket = &mut player.buckets[id as usize & 127];
-        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+        bucket.first = Some(handle);
         bucket.count = 1;
         (key, handle)
     });
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
     world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(a);
-    player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(b);
+    player.objects.mFirstUnit = Some(a);
+    player.objects.mLastUnit = Some(b);
     world.set_player(slot, player);
-    placement::link_in(&mut world, UnitHandle::from_u64(a).unwrap(), Before::Head);
-    placement::link_in(&mut world, UnitHandle::from_u64(b).unwrap(), Before::Unit(UnitHandle::from_u64(a).unwrap()));
+    placement::link_in(&mut world, a, Before::Head);
+    placement::link_in(&mut world, b, Before::Unit(a));
     let mut map = Box::new(Map::new(1.));
     map.rts.mSize = 1;
     map.reserve_tiles(1);
@@ -52,12 +51,12 @@ fn session(ids: [u32; 2]) -> WorldStore {
     let (tile, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(0, 0, Some(tile));
     let tile = map.tile_by_grid_index_mut(0).unwrap();
-    tile.add_unit_raw(UnitHandle::from_u64(a).unwrap());
-    tile.add_unit_raw(UnitHandle::from_u64(b).unwrap());
+    tile.add_unit_raw(a);
+    tile.add_unit_raw(b);
     map.init_unit_regions(1, 1);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(a));
-    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(b));
+    regions.add(0, 0, Some(a));
+    regions.add(0, 0, Some(b));
     world.install_map(map);
     WorldStore::new(world)
 }

@@ -1538,7 +1538,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     use std::ops::ControlFlow::{Break, Continue};
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (_, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (holder, parent) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().add_contact_head(peer);
     let mut plain = UnitRelease::Links(LinkDrain::default());
@@ -1550,7 +1550,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     else {
         panic!("expected contact destruction");
     };
-    assert_eq!((original, last.unit), (UnitHandle::from_u64(unit), Some(peer)));
+    assert_eq!((original, last.unit), (Some(unit), Some(peer)));
     assert!(world.units().get(key).unwrap().contacts().is_empty());
     // The contact destructor installs a holder. The resumed edit must
     // account for that link before clearing ignored units and sound.
@@ -1562,7 +1562,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     else {
         panic!("expected parent destruction");
     };
-    assert_eq!((original, last.unit), (key, UnitHandle::from_u64(parent)));
+    assert_eq!((original, last.unit), (key, Some(parent)));
     assert!(world.units().get(holder).unwrap().complex.mHeldUnits.is_empty());
     assert!(matches!(pass.advance(UnitStep::retained(&mut world, key), &[]), Break(false)));
     assert!(world.units().get(key).unwrap().complex.mHolder.is_none());

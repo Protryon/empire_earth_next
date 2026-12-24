@@ -113,7 +113,7 @@ fn copy_from_scales_the_health_fraction() {
     u.unit.mHitPoints = 7;
     u.unit.mResourceType = 3;
     u.unit.mResourceAmount = 91;
-    let [from, to] = [from, to].map(|unit| UnitHandle::from_u64(unit).unwrap());
+    let [from, to] = [from, to].map(|unit| unit);
     copy_from(&mut h.world, to, Some(from));
     let u = &h.unit(to).unit;
     assert_eq!((u.mHitPoints, u.mResourceType, u.mResourceAmount), (10, 3, 91));
@@ -297,7 +297,7 @@ fn replacement_after_verification_keeps_its_link() {
     let old = h.world.units_mut().remove(id).unwrap();
     let (new, handle) = h.world.units_mut().insert(old.unit, false);
     assert_ne!(new, id);
-    assert_eq!(handle, unit.raw_u64());
+    assert_eq!(handle, unit);
     let handle = unit;
     initialize_rts(&mut h.world, handle, true);
     h.world.units_mut().set_holders(new, 2);
@@ -411,7 +411,7 @@ fn release_resumes_after_model_and_verification_without_restarting_either() {
     assert_eq!(h.world.units().holders(key), Some(0));
     let old = h.world.units_mut().remove(key).unwrap();
     let (other, reused) = h.world.units_mut().insert(old.unit, false);
-    assert_eq!(unit.raw_u64(), reused);
+    assert_eq!(unit, reused);
     initialize_rts(&mut h.world, unit, true);
     assert!(matches!(
         NodeEdit::Verified(key).apply(UnitStep::for_tick(&mut h.world, unit), true, true),

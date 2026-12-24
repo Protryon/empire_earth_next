@@ -1079,10 +1079,10 @@ mod tests {
             w.unit_classes_mut().insert(class_id, class);
             let mut matching = Box::new(Unit::new(false));
             matching.unit.mUnitClass = Some(class_id);
-            let (id, target) = w.units_mut().insert_unit(matching, false);
+            let (id, target) = w.units_mut().insert(matching, false);
             let mut other = Box::new(Unit::new(false));
             other.rts.mNext = Some(id);
-            let (_, head) = w.units_mut().insert_unit(other, false);
+            let (_, head) = w.units_mut().insert(other, false);
             w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = Some(head);
             target
         });
@@ -1096,7 +1096,7 @@ mod tests {
                 appended = Some(owner.update(|w| {
                     let mut added = Box::new(Unit::new(false));
                     added.unit.mUnitClass = Some(ClassId::new(1));
-                    let (id, unit) = w.units_mut().insert_unit(added, false);
+                    let (id, unit) = w.units_mut().insert(added, false);
                     w.units_mut().get_by_handle_mut(u).unwrap().rts.mNext = Some(id);
                     unit
                 }));

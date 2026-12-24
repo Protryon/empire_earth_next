@@ -126,7 +126,7 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
     record.unit.mUnitClass = Some(class);
     let (key, unit) = world.units_mut().insert(record, false);
     let id = 0xf1000001;
-    world.unit_ids.register(id, UnitHandle::from_u64(unit));
+    world.unit_ids.register(id, Some(unit));
     world.update_order.reset(&[id]);
     assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Ai));
     world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;

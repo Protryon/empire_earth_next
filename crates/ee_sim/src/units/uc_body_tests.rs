@@ -401,7 +401,7 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     use crate::units::step::UnitStep;
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
-    let (target, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
     world.goals_mut().set_kind_state(
         goal,
@@ -685,7 +685,7 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mResourceAmount = 18;
     unit.complex.mLauncherClass = Some(class);
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 18);
     world.unit_classes_mut().get_mut(class).unwrap().fields.mResourceType = 2;
@@ -815,7 +815,7 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     u.unit.mHitPoints = 5;
     u.complex.mProductionTime = 23;
     u.rts.mPlayer = Some(pid);
-    let (key, unit) = w.units_mut().insert_unit(Box::new(u), true);
+    let (key, unit) = w.units_mut().insert(Box::new(u), true);
     let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, Some(unit)) else { panic!("instant order") };
     assert_eq!(plan.player, w.player_key(pid));
     assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 23);
@@ -841,7 +841,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
         let mut parent = Box::new(crate::world::Unit::new(false));
         parent.unit.mComplexUnit = Some(part);
         let (_, handle) = world.units_mut().insert(parent, false);
-        world.unit_ids.register(editor_id, UnitHandle::from_u64(handle));
+        world.unit_ids.register(editor_id, Some(handle));
         (world, part)
     };
     let (old, old_part) = session(7);
@@ -855,7 +855,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
 fn goal_edits_keep_optional_slots_and_replace_the_load() {
     let sim_world = &mut crate::World::new();
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let record = world.units_mut().get_mut(id).unwrap();
     record.unit.mResourceAmount = 7;
     for edit in [
@@ -947,7 +947,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         let wall = w.units().get_by_handle(unit).unwrap();
         assert_eq!(wall.complex.mCurrentPhysicsAction, 2);
         assert!(!wall.complex.mIsCommandable);
-        copy_rot_time(w, UnitHandle::from_u64(unit), 17);
+        copy_rot_time(w, Some(unit), 17);
     });
     let linked_time =
         || host.action_owner().inspect(|w| w.units().get_by_handle(part).unwrap().complex.mRottingAwayTime);
@@ -955,10 +955,10 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
 
     other.action_owner().update(|w| {
         assert!(ActionAnimation::Dying.begin(&mut UnitStep::for_tick(w, unit)).is_some());
-        copy_rot_time(w, UnitHandle::from_u64(unit), 33);
+        copy_rot_time(w, Some(unit), 33);
     });
     assert_eq!(linked_time(), 17);
-    let centre = crate::units::uc_create::TileCentre(UnitHandle::from_u64(unit));
+    let centre = crate::units::uc_create::TileCentre(Some(unit));
     assert_eq!(host.action_owner().inspect(|w| centre.point(w)[2]), 2.5);
     assert_eq!(other.action_owner().inspect(|w| centre.point(w)[2]), 0.);
     host.action_owner().update(|w| {
@@ -994,7 +994,7 @@ fn linked_rot_time_and_class_loadout_use_live_records() {
     let (tail, _) = add();
     world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(middle);
     world.units_mut().get_mut(middle).unwrap().complex.mNextPart = Some(tail);
-    copy_rot_time(&mut world, UnitHandle::from_u64(unit), 313);
+    copy_rot_time(&mut world, Some(unit), 313);
     for id in [middle, tail] {
         assert_eq!(world.units().get(id).unwrap().complex.mRottingAwayTime, 313);
     }
@@ -1035,7 +1035,7 @@ fn creation_uses_the_current_producers_gameplay_id() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     let slot = crate::ids::PlayerId::new(2).unwrap();
     unit.rts.mPlayer = Some(slot);
-    let (_, handle) = world.units_mut().insert_unit(unit, true);
+    let (_, handle) = world.units_mut().insert(unit, true);
     assert_eq!(spawn_owner_in(&world, Some(handle)), None);
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 7;
@@ -1071,7 +1071,7 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     world.shared.graphic_effects.replace(vec![Some(row)]);
     let effect = world.shared.graphic_effects.id(0);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert!(emit_trail_if_due(&mut world, Some(handle), Some(unit)));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = effect;
@@ -1113,7 +1113,7 @@ fn standalone_production_pauses_only_for_the_active_cinematic_manager() {
     building.unit.mHitPoints = 100;
     building.complex.mIsDisabled = false;
     building.complex.mProductionTime = 2000;
-    let (id, handle) = world.units_mut().insert_unit(building, false);
+    let (id, handle) = world.units_mut().insert(building, false);
     let tick = |world: &mut crate::World| {
         assert!(matches!(ProductionTick::begin(world, Some(handle)), ProductionTick::Running));
         world.units().get(id).unwrap().complex.mProductionTime

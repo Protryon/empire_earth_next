@@ -37,7 +37,8 @@
 //!   attack   a commandable, living unit that can attack the ground: an Attack Ground goal at the message's point;
 //!   move     a commandable, living unit with a movement domain: a Location goal; immobile ones: skip.
 //! A click that gives no message within 10 s is retried once (note "retry", then "retried"); "no-message" when the
-//! second click gives none either ("retry-no-pick" when the new view has no target).
+//! second click gives none either ("retry-no-pick" when the new view has no target). "mouse-suspended": the window is
+//! without the focus, so the game would never see the click.
 //! Every poll writes "order seq <s> kind <k> phase <p> type <t> target <id> point <x> <y> queued <q> units <n> ok <n>
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
 //! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>".
@@ -1363,6 +1364,11 @@ fn refused(kind: i32, seq: u64, note: &str) {
 }
 
 fn run(seq: u64, kind: i32, worker: &'static crate::sim_world::WorldCell) {
+    // the clicks go into the mouse device, which drops them all while the window is without the focus
+    if ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended()) {
+        refused(kind, seq, "mouse-suspended");
+        return;
+    }
     let mut plan = choose_locked(kind, worker);
     let camera = worker.command(|world| camera_text(worker, world));
     diag(&format!(

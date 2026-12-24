@@ -382,7 +382,7 @@ pub(super) struct ClassUnit<'w> {
 #[cfg(test)]
 mod terrain_tests {
     use super::{MapSource, MapWrite, TileSource};
-    use crate::ids::{TileHandle, UnitHandle};
+    use crate::ids::TileHandle;
 
     #[test]
     fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {
@@ -414,7 +414,7 @@ mod terrain_tests {
     #[test]
     fn units_follow_the_stored_position_on_the_active_map() {
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let source = TileSource::Unit(Some(unit));
         let resolve = |w: &crate::World| {
             let map = source.source().select(w)?;
@@ -476,16 +476,11 @@ mod terrain_tests {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let (_, handle) = world.units_mut().insert(unit, true);
-            world
-                .map_mut()
-                .unwrap()
-                .tile_mut(0, 0)
-                .unwrap()
-                .add_unit_raw(crate::ids::UnitHandle::from_u64(handle).unwrap());
+            world.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(handle);
             handle
         });
         b.update(|world| world.set_standalone_rate(10, 1.));
-        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![UnitHandle::from_u64(occupant)]));
+        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![Some(occupant)]));
         assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
         let source = MapSource::Installed(Some(map));
         assert!(source.read(b, |_, _| (), sim_world).is_none());

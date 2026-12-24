@@ -458,16 +458,13 @@ mod tests {
             let mut record = Box::new(ee_sim::world::Unit::new(true));
             record.rts.mUnitID = id;
             let (_, handle) = world.units_mut().insert(record, false);
-            player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
+            player.buckets[5].first = Some(handle);
             player.buckets[5].count = 1;
             roster.mPlayers[3] = Some(world.name_player(&mut player));
             world.register_unplaced_player(player);
             handle
         });
-        assert_eq!(
-            simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)),
-            UnitHandle::from_u64(handle)
-        );
+        assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)), Some(handle));
         assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id + 128, w)), None);
         roster.mNumPlayers = 3;
         assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)), None);

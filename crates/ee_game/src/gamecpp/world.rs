@@ -1344,7 +1344,7 @@ mod tests {
             for pair in units.windows(2) {
                 world.units_mut().get_mut(pair[0].0).unwrap().rts.mNext = Some(pair[1].0);
             }
-            world.player_mut(seat).unwrap().objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(units[0].1);
+            world.player_mut(seat).unwrap().objects.mFirstUnit = Some(units[0].1);
 
             let start = world.player_key(seat).unwrap();
             install_unit_models(owner, start, world);
