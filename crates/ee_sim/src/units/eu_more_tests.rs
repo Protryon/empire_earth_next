@@ -7,7 +7,7 @@ use crate::world::Unit;
 #[derive(Debug, PartialEq)]
 enum Event {
     ComplexReset,
-    Free(u8),
+    Free(ObjectKind),
     Removed,
     Deactivate,
     Invalidate,
@@ -38,15 +38,15 @@ impl UnitRecords for Fixture {
 impl Lifecycle for Fixture {
     fn reset_complex(&mut self, u: UnitHandle) {
         let unit = self.unit(u);
-        assert_eq!(unit.rts.object_kind.value, EE_OBJECT_COMPLEX_UNIT);
+        assert_eq!(unit.rts.object_kind, ObjectKind::ComplexUnit);
         assert_eq!(unit.rts.unit_id, u32::MAX);
-        assert_eq!(unit.rts.tile_x, -10000);
+        assert_eq!(unit.rts.tile_or_far()[0], -10000);
         assert_eq!(unit.unit.hit_points, 0);
         assert!(unit.waypoints.is_some());
         self.log.push(ComplexReset)
     }
     fn free_node(&mut self, u: UnitHandle) {
-        self.log.push(Free(self.unit(u).rts.object_kind.value))
+        self.log.push(Free(self.unit(u).rts.object_kind))
     }
     fn removed(&mut self, unit: UnitHandle, _sim_world: &mut crate::World) {
         self.log.push(Removed);
@@ -107,7 +107,7 @@ fn copy_from_scales_the_health_fraction() {
         let mut u = Box::new(Unit::new(false));
         u.unit.unit_class = Some(id);
         u.rts.player = PlayerId::new(1);
-        u.rts.object_kind.value = EE_OBJECT_UNIT;
+        u.rts.object_kind = ObjectKind::Unit;
         h.world.units_mut().insert(u, false).1
     });
     h.world.set_player(PlayerId::new(1).unwrap(), owner);
@@ -123,10 +123,10 @@ fn copy_from_scales_the_health_fraction() {
 #[test]
 fn the_inits() {
     let mut h = Fixture::new();
-    let u = create_simple(&mut h.world, None, [-2, 3], None);
+    let u = create_simple(&mut h.world, None, Some([-2, 3]), None);
     let id = h.world.units().id_of_handle(u).unwrap();
-    assert_eq!((h.unit(u).rts.tile_x, h.unit(u).rts.tile_y), (-2, 3));
-    assert_eq!(h.unit(u).rts.object_kind.value, EE_OBJECT_UNIT);
+    assert_eq!(h.unit(u).rts.tile_xy, Some([-2, 3]));
+    assert_eq!(h.unit(u).rts.object_kind, ObjectKind::Unit);
     assert!(h.unit(u).rts.is_valid);
     assert!(h.unit(u).rts.tile_node.is_none());
     assert_eq!(h.world.units().holders(id), Some(1));
@@ -148,14 +148,14 @@ fn clear_and_last_dereference_in_the_originals_order() {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.is_valid = true;
     let (id, u) = publish(&mut h.world, unit, false, true);
-    assert_eq!(h.unit(u).rts.object_kind.value, EE_OBJECT_UNIT);
-    assert_eq!(h.unit(u).rts.tile_y, -10000);
+    assert_eq!(h.unit(u).rts.object_kind, ObjectKind::Unit);
+    assert_eq!(h.unit(u).rts.tile_or_far()[1], -10000);
     h.world.units_mut().get_mut(id).unwrap().rts.is_valid = true;
     h.log.clear();
     clear(rec::unit_mut_in(&mut h.world, u).unwrap());
     assert!(!h.unit(u).rts.is_valid);
     last_dereference(&mut h, u, sim_world);
-    assert_eq!(h.log, [Free(EE_OBJECT_UNIT)]);
+    assert_eq!(h.log, [Free(ObjectKind::Unit)]);
     assert!(h.world.units().get(id).is_none());
 }
 
@@ -186,7 +186,7 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     assert_eq!(h.unit(u).complex.flight_time, 12);
     UnitEdit::SurvivedHit(1).apply_in(&mut h.world, u);
     assert_eq!(h.unit(u).unit.hit_points, 1);
-    UnitEdit::Tile(10, 20).apply_in(&mut h.world, u);
+    UnitEdit::Tile(Some((10, 20))).apply_in(&mut h.world, u);
     assert_eq!(h.unit(u).complex.flight_time, 0);
     assert_eq!(h.unit(u).rts.tile, None);
     h.world.units_mut().get_mut(id).unwrap().rts.is_valid = false;
@@ -209,7 +209,7 @@ fn base_release_resets_holders_and_detaches_the_deferred_id_in_the_same_edit() {
         panic!("invalidated unit should detach without verification");
     };
     assert_eq!(detached.holders, 0);
-    assert_eq!(detached.unit.rts.object_kind.value, 0);
+    assert_eq!(detached.unit.rts.object_kind, ObjectKind::RtsUnit);
     assert!(detached.unit.rts.is_node_freed);
     assert!(h.world.units().get(id).is_none());
     assert_eq!(h.world.unit_ids.resolve(123, crate::units::ffi::UnitLookup::Held), None);
@@ -224,12 +224,12 @@ fn retirement_revalidates_the_generation_after_each_verification() {
         let Err(retry @ Retirement::RetryNode(_)) = Retirement::Begin(id).advance(&mut h.world) else {
             panic!("live base node needs verification");
         };
-        assert_eq!(h.unit(handle).rts.object_kind.value, EE_OBJECT_UNIT);
+        assert_eq!(h.unit(handle).rts.object_kind, ObjectKind::Unit);
         let retry = if replaced_after_node {
             let Err(detach @ Retirement::RetryDetach(_)) = retry.advance(&mut h.world) else {
                 panic!("still valid after node release");
             };
-            assert_eq!(h.unit(handle).rts.object_kind.value, 0);
+            assert_eq!(h.unit(handle).rts.object_kind, ObjectKind::RtsUnit);
             assert!(h.unit(handle).rts.is_node_freed);
             detach
         } else {
@@ -315,7 +315,7 @@ fn rts_and_unit_resets_apply_independently_and_keep_the_dynamic_kind() {
     let mut h = Fixture::new();
     let (id, unit) = h.add();
     let record = h.world.units_mut().get_mut(id).unwrap();
-    record.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    record.rts.object_kind = ObjectKind::ComplexUnit;
     record.unit.hit_points = 25;
     record.rts.unit_id = 55;
     reset_rts(rec::unit_mut_in(&mut h.world, unit).unwrap());
@@ -323,7 +323,7 @@ fn rts_and_unit_resets_apply_independently_and_keep_the_dynamic_kind() {
     assert_eq!(h.unit(unit).unit.hit_points, 25);
     reset_unit(rec::unit_mut_in(&mut h.world, unit).unwrap());
     assert_eq!(h.unit(unit).unit.hit_points, 0);
-    assert_eq!(h.unit(unit).rts.object_kind.value, EE_OBJECT_COMPLEX_UNIT);
+    assert_eq!(h.unit(unit).rts.object_kind, ObjectKind::ComplexUnit);
 }
 
 #[test]
@@ -352,9 +352,9 @@ fn simple_free_and_base_retirement_share_one_borrow_only_on_last_release() {
     let unit = h.world.units_mut().get_mut(id).unwrap();
     assert!(unit.rts.tile_node.is_some());
     unit.rts.is_valid = false;
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     assert!(matches!(begin(&mut h.world, true), NodeRelease::Model(model) if model.key == id));
-    h.world.units_mut().get_mut(id).unwrap().rts.object_kind.value = EE_OBJECT_UNIT;
+    h.world.units_mut().get_mut(id).unwrap().rts.object_kind = ObjectKind::Unit;
     assert!(matches!(begin(&mut h.world, false), NodeRelease::Done));
     assert!(h.unit(handle).rts.is_node_freed);
     assert!(h.world.units().contains(id));
@@ -363,7 +363,7 @@ fn simple_free_and_base_retirement_share_one_borrow_only_on_last_release() {
     };
     assert!(!h.world.units().contains(id));
     assert_eq!(entry.holders, 0);
-    assert_eq!(entry.unit.rts.object_kind.value, 0);
+    assert_eq!(entry.unit.rts.object_kind, ObjectKind::RtsUnit);
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
     let (id, unit) = h.add();
     let key = 137;
     let row = h.world.units_mut().get_mut(id).unwrap();
-    row.rts.object_kind.value = EE_OBJECT_UNIT;
+    row.rts.object_kind = ObjectKind::Unit;
     row.rts.unit_id = key;
     row.rts.is_valid = false;
     h.world.unit_ids.register(key, unit);
@@ -398,7 +398,7 @@ fn release_resumes_after_model_and_verification_without_restarting_either() {
     let mut h = Fixture::new();
     let (key, unit) = h.add();
     initialize_rts(&mut h.world, unit, true);
-    h.world.units_mut().get_mut(key).unwrap().rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    h.world.units_mut().get_mut(key).unwrap().rts.object_kind = ObjectKind::ComplexUnit;
     let advance = |world: &mut crate::World, edit: NodeEdit| edit.apply(UnitStep::for_tick(world, unit), true, false);
     let NodeRelease::Model(model) = advance(&mut h.world, NodeEdit::Begin) else { panic!("expected model release") };
     let NodeRelease::Verify(verified) = advance(&mut h.world, NodeEdit::Cleared(model, ModelPlacement::cleared()))

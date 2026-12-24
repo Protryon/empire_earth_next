@@ -7,9 +7,6 @@ use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::pixel::PixelFormatId::A4R4G4B4;
 
-/// "Not on the map" (`MoveUnit`'s -10000).
-pub const OFF_MAP: i32 = -10000;
-
 /// What the C++ says of a doppelganger or unit: its dot (colour packed, flag), its class's tile size, a wall's
 /// facing, and whether it gets a dot at all (a class with a mini map colour; for a unit also not another player's
 /// foundation).
@@ -86,8 +83,7 @@ impl EeAppMiniMapItem {
             }
             Dot::Unit => {
                 item.unit = true;
-                item.x = unit.rts.tile_x;
-                item.y = unit.rts.tile_y;
+                [item.x, item.y] = unit.rts.tile_or_far();
                 if item.shown && complex.is_some_and(|c| c.complex.is_foundation) {
                     let current =
                         crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
@@ -165,8 +161,8 @@ pub enum Change {
     Extent { height: i32, width: i32, size: i32 },
     /// `CountCellOn` / `CountCellOff`: one sight source more or less on a tile.
     Sight { tile: [i32; 2], on: bool },
-    /// `MoveUnit`: a unit's dot between tiles, [`OFF_MAP`] for none.
-    Unit { item: EeAppMiniMapItem, from: [i32; 2], to: [i32; 2] },
+    /// `MoveUnit`: a unit's dot between tiles, `None` off the map.
+    Unit { item: EeAppMiniMapItem, from: Option<[i32; 2]>, to: Option<[i32; 2]> },
     /// `AddDoppelganger` / `RemoveDoppelganger`: a building image's dot.
     Building { item: EeAppMiniMapItem, at: [i32; 2], add: bool },
     /// `Recolor`: the dots take the players' new colours.
@@ -325,7 +321,10 @@ pub mod live {
     use super::*;
 
     /// A unit's dot, read before the change that moves it.
-    pub(crate) struct UnitDot(EeAppMiniMapItem);
+    pub(crate) struct UnitDot {
+        item: EeAppMiniMapItem,
+        at: Option<[i32; 2]>,
+    }
 
     pub(crate) enum Building {
         AddAt(crate::ids::UnitHandle),
@@ -335,7 +334,7 @@ pub mod live {
     pub enum Movement {
         Show,
         Hide,
-        MoveTo([i32; 2]),
+        MoveTo(Option<[i32; 2]>),
     }
 
     pub fn move_unit(
@@ -361,16 +360,15 @@ pub mod live {
 
     impl UnitDot {
         pub(crate) fn read(world: &crate::World, record: &crate::world::Unit) -> Option<Self> {
-            EeAppMiniMapItem::read(world, record, Dot::Unit).map(Self)
+            EeAppMiniMapItem::read(world, record, Dot::Unit).map(|item| Self { item, at: record.rts.tile_xy })
         }
 
         pub(crate) fn apply(self, movement: Movement, sim_world: &mut crate::World) {
-            let item = self.0;
-            let current = [item.x, item.y];
+            let Self { item, at } = self;
             let (from, to) = match movement {
-                Movement::Show => ([OFF_MAP; 2], current),
-                Movement::Hide => (current, [OFF_MAP; 2]),
-                Movement::MoveTo(to) => (current, to),
+                Movement::Show => (None, at),
+                Movement::Hide => (at, None),
+                Movement::MoveTo(to) => (at, to),
             };
             sim_world.minimap.push(Change::Unit { item, from, to });
         }
@@ -395,7 +393,7 @@ pub mod live {
             |world, unit, class| {
                 let at = match change {
                     Building::AddAt(source) => {
-                        world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y])
+                        world.units().get_by_handle(source).map_or([0, 0], |u| u.rts.tile_or_far())
                     }
                     Building::RemoveAt(at) => at,
                 };

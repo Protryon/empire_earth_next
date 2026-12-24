@@ -405,10 +405,10 @@ mod tests {
         let owner = TestOwner::new();
         let (part, handle, original) = owner.update(|world| {
             let mut complex = Box::new(crate::world::Unit::new(true));
-            complex.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            complex.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             let (original, _) = world.units_mut().insert(complex, false);
             let mut unit = Box::new(crate::world::Unit::new(false));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             unit.unit.complex_unit = Some(original);
             let (part, handle) = world.units_mut().insert(unit, false);
             let change = AttributeChange { attribute: 1, percent: false, amount: 8, mode: 2 };
@@ -418,7 +418,7 @@ mod tests {
         let replacement = owner.update(|world| {
             assert_eq!(world.units().get(part).unwrap().unit.resource_amount, 8);
             let mut complex = Box::new(crate::world::Unit::new(true));
-            complex.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            complex.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             let (replacement, _) = world.units_mut().insert(complex, false);
             world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(replacement);
             replacement
@@ -446,14 +446,13 @@ mod tests {
         let owner = TestOwner::new();
         let (part, handle, first, second) = owner.update(|world| {
             let (part, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-            world.units_mut().get_mut(part).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            world.units_mut().get_mut(part).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             let (id, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             world.units_mut().get_mut(part).unwrap().unit.complex_unit = Some(id);
             world.units_mut().get_mut(id).unwrap().complex.garrison_count = 3;
             let second = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(second.0).unwrap().rts.object_kind.value =
-                crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            world.units_mut().get_mut(second.0).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             (part, handle, first, second)
         });
         let step =

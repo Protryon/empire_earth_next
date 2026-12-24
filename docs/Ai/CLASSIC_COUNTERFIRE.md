@@ -13,6 +13,8 @@ parties killed 15 more enemy citizens and destroyed one more tower.
 Most of the saving came from two raids on a single map. This is a
 combat experiment with five selected encounters on three maps.
 It cannot estimate the change in win rate or the frequency of such raids.
+The [next comparison](CLASSIC_SIEGE_RETURNS.md) follows what happens
+when the remaining soldiers get their orders and the raid times out.
 
 ## What changed in each branch?
 

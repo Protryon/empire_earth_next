@@ -701,7 +701,7 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
     world.unit_classes_mut().damage = crate::combat::damage_table::DamageTables::build(&rows, 1., 1., 1.);
     let mut add = |id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(id);
         world.units_mut().insert(unit, true)
     };
@@ -1152,7 +1152,7 @@ fn the_attack_goal_flags() {
     world.units_mut().get_mut(tid).unwrap().unit.complex_unit = Some(tid);
     let mut s = Box::new(crate::world::Unit::new(true));
     s.rts.player = Some(pid);
-    s.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    s.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (uid, unit) = world.units_mut().insert(s, true);
     let info =
         |world: &crate::World| TriggerState::read(world, world.units().get_by_handle(unit), Focus::Attack).attack;
@@ -1178,7 +1178,7 @@ fn the_attack_goal_flags() {
 fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let mut world = crate::World::new();
     let mut source = Box::new(crate::world::Unit::new(true));
-    source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    source.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (key, handle) = world.units_mut().insert(source, true);
     let (foe, attacker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().complex.last_attacker = Some(foe);
@@ -1203,7 +1203,7 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
 fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     let mut world = crate::World::new();
     let mut source = Box::new(crate::world::Unit::new(true));
-    source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    source.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut cp = Box::new(crate::world::Player::new_computer());
     cp.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
@@ -1216,7 +1216,7 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     source.complex.sight = 2.75;
     source.complex.initial_contact_location.x = 7.;
     let mut target = Box::new(crate::world::Unit::new(true));
-    target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    target.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (id, handle) = world.units_mut().insert(target, false);
     let state = TriggerState::read(&world, Some(&source), Focus::Contact);
     assert_eq!(state.initial_contact[0], 7.);
@@ -1250,7 +1250,7 @@ fn installed_scripts_observe_map_bounds_ground_and_space_before_a_live_header_ta
     map.tile_mut(6, 6).unwrap().set_terrain_type(TerrainType::SPACE);
     world.install_map(map);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.physical_model.location.m[0][3] = 6.5;
     unit.physical_model.location.m[1][3] = 6.5;
     unit.physical_model.location.m[2][3] = -1.;

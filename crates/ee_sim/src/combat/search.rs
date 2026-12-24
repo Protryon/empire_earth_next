@@ -127,7 +127,12 @@ pub trait SearchHost {
     /// The candidate's own values.
     fn target(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchTarget;
     /// `EEGetHitDistanceSquared(unit, candidate, x, y)`.
-    fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
+    fn hit_distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        center: Option<[f32; 2]>,
+        sim_world: &mut crate::World,
+    ) -> f32;
     /// `gToHitTable.GetAttackFactor(the unit's ammo, the candidate's class, the players)`.
     fn attack_factor(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32;
     /// `EEIsLineToUnitBlocked(unit, candidate, ...)`.
@@ -246,9 +251,9 @@ impl Search {
         sim_world: &mut crate::World,
     ) -> f32 {
         if i.unit_x == i.x && i.unit_y == i.y {
-            host.hit_distance_squared(unit, -10000.0, -10000.0, sim_world)
+            host.hit_distance_squared(unit, None, sim_world)
         } else {
-            host.hit_distance_squared(unit, self.center_x, self.center_y, sim_world)
+            host.hit_distance_squared(unit, Some([self.center_x, self.center_y]), sim_world)
         }
     }
 

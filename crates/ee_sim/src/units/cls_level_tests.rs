@@ -205,8 +205,7 @@ fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.unit_class = Some(ClassId::new(2));
     unit.complex.facing = 1;
-    unit.rts.tile_x = 16;
-    unit.rts.tile_y = 17;
+    unit.rts.tile_xy = Some([16, 17]);
     let (_, unit) = world.units_mut().insert(unit, true);
     world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
     let plan = prepare_runways(&mut world, class, Some(unit));
@@ -239,8 +238,7 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
     let (_header, mut world, _, mesh) = fixture(T_GRANARY, 1);
     world.map_mut().unwrap().terrain.set_z(16, 16, 3.);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.tile_x = 16;
-    unit.rts.tile_y = 16;
+    unit.rts.tile_xy = Some([16, 16]);
     unit.unit.unit_class = Some(ClassId::new(1));
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut z = 9.;
@@ -257,7 +255,7 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
 fn a_preview_levels_the_asked_tile_by_the_class_of_the_complex_unit() {
     let (_header, mut world, _, mesh) = fixture(0x40, 2);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    (unit.rts.tile_x, unit.rts.tile_y) = (-10000, -10000);
+    unit.rts.tile_xy = None;
     unit.unit.unit_class = Some(ClassId::new(1));
     let (complex, _) = world.units_mut().insert(unit, false);
     let mut part = Box::new(crate::world::Unit::new(false));

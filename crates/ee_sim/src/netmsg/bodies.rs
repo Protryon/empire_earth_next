@@ -1060,7 +1060,7 @@ impl PlacementMap {
         use crate::units::rec::MapSource;
         let Some(unit) = world.units().get_by_handle(request.unit) else { return false };
         let Some(class) = world.unit_classes().by_handle(request.class) else { return false };
-        let at = [unit.rts.tile_x, unit.rts.tile_y];
+        let at = unit.rts.tile_or_far();
         let map = match self {
             Self::Published => MapSource::Published.select(world),
             Self::Active => world.map(),
@@ -1854,12 +1854,8 @@ pub trait Simulation {
 pub struct View<'a>(pub &'a crate::World);
 impl Simulation for View<'_> {
     fn is_complex(&mut self, unit: Option<UnitHandle>) -> bool {
-        use crate::units::kinds;
         // Casting tests the selected object's kind, not its linked complex unit.
-        self.0
-            .units()
-            .get_by_handle(unit)
-            .is_some_and(|u| kinds::object_kinds_of(u.rts.object_kind.value) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
+        self.0.units().get_by_handle(unit).is_some_and(|u| u.rts.object_kind.is_complex())
     }
     fn can_delete(&mut self, unit: Option<UnitHandle>) -> bool {
         crate::units::cu_world::can_delete(self.0, unit)
@@ -3110,7 +3106,7 @@ mod tests {
         class.fields.unit_type = 55;
         world.unit_classes_mut().insert(class_id, class);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.unit_id = id;
         unit.rts.player = Some(slot);
         unit.unit.hit_points = 1;

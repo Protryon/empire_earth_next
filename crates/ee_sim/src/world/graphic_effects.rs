@@ -33,9 +33,9 @@ impl GraphicEffectId {
     }
 }
 
-/// Database effect kinds can include modded values outside the stock enum.
-/// Only the first 72 kinds have a corresponding graphic media list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a graphic effect is: the class that the database's row names. The known ones have names (`graphic_kinds.rs`).
+/// Not an enum: a mod's row may name another, which is no effect. Only the first 72 have a list of graphic objects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GraphicKind(pub i32);
 
 impl GraphicKind {

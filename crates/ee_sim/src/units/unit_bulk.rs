@@ -327,11 +327,6 @@ pub fn dump(
     s
 }
 
-/// `ResetEEComplexUnit`'s record members.
-pub fn complex_reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
-    reset(cx, input);
-}
-
 #[cfg(test)]
 #[path = "unit_bulk_tests.rs"]
 mod tests;

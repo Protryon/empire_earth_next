@@ -55,7 +55,7 @@ fn part(tag: usize) -> UnitHandle {
 fn complex_me(x: i64, y: i64) -> HiddenSelf {
     HiddenSelf {
         complex: true,
-        tile: (x, y),
+        tile: Some((x, y)),
         tile_size: 1,
         can_be_hidden: true,
         seen_by_local: true,
@@ -136,7 +136,7 @@ fn cloaked_enemy_rechecks_behind_obstacles_in_phase() {
 #[test]
 fn simple_unit_hidden_by_a_moving_object_or_an_unowned_food_source() {
     let mut m = Mock { time: 3000, ..Default::default() };
-    let me = HiddenSelf { tile: (3, 3), tile_size: 1, foundation: false, ..Default::default() };
+    let me = HiddenSelf { tile: Some((3, 3)), tile_size: 1, foundation: false, ..Default::default() };
     m.flags.insert(1, bits(HIDDEN));
     // a moving object (no complex unit, no obstacle)
     m.tiles.insert((3, 4), vec![40]);
@@ -181,7 +181,7 @@ fn foundations_are_never_reported_hidden() {
 
 #[test]
 fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
-    use crate::units::{eu_body::write_position, kinds::EE_OBJECT_COMPLEX_UNIT};
+    use crate::units::{eu_body::write_position, kinds::ObjectKind};
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Unit, UnitClass};
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
@@ -193,12 +193,12 @@ fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
     obstacle.fields.tile_size = 1;
     world.unit_classes_mut().insert(class, obstacle);
     let mut item = Box::new(Unit::new(true));
-    item.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    item.rts.object_kind = ObjectKind::ComplexUnit;
     item.unit.unit_class = Some(class);
     item.complex.can_be_hidden = false;
     let (_, moving) = world.units_mut().insert(item, false);
     let mut blocker = Box::new(Unit::new(true));
-    blocker.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    blocker.rts.object_kind = ObjectKind::ComplexUnit;
     blocker.complex.can_be_hidden = true;
     blocker.unit.hit_points = 5;
     let (key, other) = world.units_mut().insert(blocker, false);
@@ -216,7 +216,7 @@ fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
     let check = |world: &mut crate::World| {
         let view = UnitView::from_world_handle(world, moving).unwrap();
         view.set_hidden_flags(HiddenFlags::HIDDEN);
-        let linked = write_position(world, moving, (1, 1));
+        let linked = write_position(world, moving, Some((1, 1)));
         let flags = UnitView::from_world_handle(world, moving).unwrap().hidden_flags();
         (linked, flags.hidden())
     };

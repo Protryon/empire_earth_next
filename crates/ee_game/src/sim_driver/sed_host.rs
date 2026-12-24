@@ -219,10 +219,8 @@ pub fn has_tile(x: i32, y: i32, sim_world: &ee_sim::World) -> bool {
 }
 
 /// The window's pointer put at (x, y).
-pub fn set_mouse(x: f32, y: f32) {
-    if crate::rts::mouse::present() {
-        crate::rts::mouse::with(|m| m.restore_position(ee_base::math::types::Ge2DPoint { x, y }));
-    }
+pub fn set_mouse(owner: &crate::sim_world::WorldCell, x: f32, y: f32) {
+    owner.mouse.with(|m| m.restore_position(ee_base::math::types::Ge2DPoint { x, y }));
 }
 
 /// The name that a scenario saved under `text` gets, or that of its trigger text file.

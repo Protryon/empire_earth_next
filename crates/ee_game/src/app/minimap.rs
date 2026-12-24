@@ -14,7 +14,7 @@ use ee_base::math::types::GeTransformation;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeVector};
 use ee_base::math::um::lrintf;
 use ee_data::pixel::PixelFormatId::R5G6B5;
-pub use ee_sim::app::minimap::{EeAppMiniMapItem, OFF_MAP};
+pub use ee_sim::app::minimap::EeAppMiniMapItem;
 
 /// The cells per side and in all.
 pub(crate) const SIDE: i32 = 0x40;
@@ -320,45 +320,37 @@ impl EeAppMiniMap {
         }
     }
 
-    /// `MoveUnit(unit, old x, old y, x, y)`: the unit's dot between cells (or its tile within one); -10000 is off
+    /// `MoveUnit(unit, old x, old y, x, y)`: the unit's dot between cells (or its tile within one); `None` is off
     /// the map.
-    pub fn move_unit(&mut self, item: &EeAppMiniMapItem, [old_x, old_y]: [i32; 2], [x, y]: [i32; 2]) {
-        if !item.shown || (old_x == x && old_y == y) {
+    pub fn move_unit(&mut self, item: &EeAppMiniMapItem, old: Option<[i32; 2]>, new: Option<[i32; 2]>) {
+        if !item.shown || old == new {
             return;
         }
         let mut dot = EeAppMiniMapUnitDot { player: item.player, color: item.color, flag: item.flag, x: 0, y: 0 };
-        let (mut ocx, mut ocy) = (OFF_MAP, OFF_MAP);
-        let (mut cx, mut cy) = (OFF_MAP, OFF_MAP);
-        if old_x != OFF_MAP {
-            (ocx, ocy) = self.item_cell(item.tile_size, [old_x, old_y]);
-        }
-        if x != OFF_MAP {
-            (cx, cy) = self.item_cell(item.tile_size, [x, y]);
-        }
+        // Each tile with its cell.
+        let [old, new] = [old, new].map(|tile| tile.map(|tile| (tile, self.item_cell(item.tile_size, tile))));
         let same = |a: &EeAppMiniMapUnitDot, b: &EeAppMiniMapUnitDot| {
             a.player == b.player && a.color == b.color && a.x == b.x && a.y == b.y
         };
-        if cx == ocx && cy == ocy {
-            dot.x = old_x;
-            dot.y = old_y;
-            if let Some(d) = self.units[index(ocx, ocy)].iter_mut().find(|d| same(d, &dot)) {
-                d.x = x;
-                d.y = y;
+        if let (Some((from, (ocx, ocy))), Some((to, cell))) = (old, new) {
+            if cell == (ocx, ocy) {
+                [dot.x, dot.y] = from;
+                if let Some(d) = self.units[index(ocx, ocy)].iter_mut().find(|d| same(d, &dot)) {
+                    [d.x, d.y] = to;
+                }
+                return;
             }
-            return;
         }
-        if old_x != OFF_MAP {
-            dot.x = old_x;
-            dot.y = old_y;
+        if let Some((from, (ocx, ocy))) = old {
+            [dot.x, dot.y] = from;
             let list = &mut self.units[index(ocx, ocy)];
             if let Some(at) = list.iter().position(|d| same(d, &dot)) {
                 list.remove(at);
             }
             self.mark(ocx, ocy);
         }
-        if x != OFF_MAP {
-            dot.x = x;
-            dot.y = y;
+        if let Some((to, (cx, cy))) = new {
+            [dot.x, dot.y] = to;
             let list = &mut self.units[index(cx, cy)];
             if list.first().is_some_and(|d| d.flag != 0) {
                 list.insert(1, dot);
@@ -423,7 +415,7 @@ impl EeAppMiniMap {
             h.tile_items(x, y, &mut items, sim_world);
             for item in &items {
                 if item.unit {
-                    self.move_unit(item, [OFF_MAP; 2], [item.x, item.y]);
+                    self.move_unit(item, None, Some([item.x, item.y]));
                 } else {
                     self.building(item, x, y, true);
                 }

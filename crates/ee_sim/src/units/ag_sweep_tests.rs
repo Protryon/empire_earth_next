@@ -45,7 +45,7 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     world.set_player(slot, player);
     let goal = moving([1., 2., 3.], true, 0.).insert_in(&mut world, true).unwrap();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.goal_state = Some(goal);
     let (id, _) = world.units_mut().insert(unit, true);
     let members = [world.units().key_of(id).unwrap()];
@@ -147,7 +147,7 @@ fn reserves_all_members_in_id_order_but_probes_the_first_five_in_roster_order() 
     for id in (1..=6).rev() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.unit_id = id;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.physical_model.location.m[0][3] = id as f32;
         let id = world.units_mut().insert(unit, false).0;
         members.push(world.units().key_of(id).unwrap());

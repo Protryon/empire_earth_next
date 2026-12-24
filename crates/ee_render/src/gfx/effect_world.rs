@@ -7,7 +7,6 @@ use ee_base::math::um;
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
-use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::units::uu_body::{foundation_graphic, unit_graphic};
 use ee_sim::units::uu_cloak::Appearance;
 use ee_sim::units::uu_ffi::{can_stand_on_in, farm_drop_sites_in, units_on_tile_in};
@@ -15,11 +14,11 @@ use ee_sim::world::unit::Units;
 use ee_sim::world::{TileView, Unit, UnitView, WorldView};
 
 use crate::gfx::effect_confirm::EeGfxConfirmGoal;
+use crate::gfx::effect_damage::EeGfxDamagedTick;
 use crate::gfx::effect_glow::EeGfxGlowArea;
 use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
 use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::EeGfxDamagedTick;
 
 /// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
 const TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;
@@ -120,7 +119,8 @@ pub(crate) fn glow_area(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> EeGfxGlo
     let (x, y) = window.origin;
     let (width, height) = window.size;
     let unit = unit_of(ask, world).expect("live unit");
-    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x: unit.rts.tile_x, tile_y: unit.rts.tile_y }
+    let [tile_x, tile_y] = unit.rts.tile_or_far();
+    EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
 }
 
 // ---- the effect's unit
@@ -162,7 +162,7 @@ pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::W
     let mut height = None;
     for handle in units_on_tile_in(world, [x, y]) {
         let Some(other) = units.get_by_handle(handle) else { continue };
-        if other.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT
+        if !other.rts.object_kind.is_complex()
             || owner_of(other) != owner
             || other.unit.hit_points <= 0
             || other.complex.is_foundation
@@ -197,7 +197,7 @@ pub(crate) fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Opt
     let sites = farm_drop_sites_in(world, Some(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.complex_unit?)?;
-    Some((site.rts.tile_x, site.rts.tile_y))
+    Some(site.rts.tile_or_far().into())
 }
 
 /// The farm unit's crop variant stored (`cloaked`).
@@ -301,7 +301,7 @@ pub(crate) fn damaged_tick(
     tick.hit_points = damaged.unit.hit_points;
     let stats = world.upgrade(damaged.unit.stats).expect("live damaged unit");
     tick.max_hit_points = stats.fields.max_hit_points;
-    let is_foundation = damaged.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && damaged.complex.is_foundation;
+    let is_foundation = damaged.rts.object_kind.is_complex() && damaged.complex.is_foundation;
     let model = if is_foundation {
         let class = damaged.unit.unit_class.and_then(|id| world.class(id));
         foundation_graphic(world, damaged.rts.player, class)

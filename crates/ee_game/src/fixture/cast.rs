@@ -48,7 +48,7 @@ pub(super) fn nearest(
         visit_player_units_in(
             &p,
             |_, u| {
-                let (ux, uy) = u.tile_xy();
+                let (ux, uy) = u.tile_or_far();
                 let (dx, dy) = (ux - x, uy - y);
                 let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
                 if u.complex_key().is_some() && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {

@@ -35,14 +35,14 @@ pub(crate) fn portrait_unit_alive(unit: UnitHandle, sim_world: &ee_sim::World) -
     .unwrap_or(false)
 }
 
-pub(crate) fn um_set_in_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
-    if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
-        fields.set_in_editor(true, sim_world);
+pub(crate) fn um_set_in_editor(sim_world: &mut ee_sim::World) {
+    if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
+        manager.set_in_editor(true, sim_world);
     }
 }
-pub(crate) fn um_clear_editor(manager: crate::ui_runtime::ui_objects::ManagerKey) {
-    if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
-        fields.set_editor_form(None);
+pub(crate) fn um_clear_editor() {
+    if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
+        manager.set_editor_form(None);
     }
 }
 
@@ -77,16 +77,14 @@ pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
 // ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are their owners')
 
-use crate::rts::graphics::is_paused as graphics_paused;
-
-pub(crate) fn ug_graphics_paused() -> bool {
-    graphics_paused()
+pub(crate) fn ug_graphics_paused(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.graphics_thread.is_paused()
 }
-pub(crate) fn gfx_paused() -> bool {
-    graphics_paused()
+pub(crate) fn gfx_paused(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.graphics_thread.is_paused()
 }
-pub(crate) fn mouse_shift_off() {
-    crate::rts::mouse::with(|m| m.set_shift_mode(false));
+pub(crate) fn mouse_shift_off(owner: &crate::sim_world::WorldCell) {
+    owner.mouse.with(|m| m.set_shift_mode(false));
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {
@@ -140,10 +138,16 @@ pub(crate) fn mf_picked_is_wall(rec: &FormCallHead, sim_world: &ee_sim::World) -
         .unwrap_or(false)
 }
 pub(crate) fn mf_picked_tile_x(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_x as i64), sim_world)).unwrap_or(0)
+    rec.o
+        .picked
+        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[0] as i64), sim_world))
+        .unwrap_or(0)
 }
 pub(crate) fn mf_picked_tile_y(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_y as i64), sim_world)).unwrap_or(0)
+    rec.o
+        .picked
+        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[1] as i64), sim_world))
+        .unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
     records::try_with_unit_in(complex, |u| u.complex.is_built, sim_world).unwrap_or(false)
@@ -645,7 +649,7 @@ pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead, _: &mut ee_sim::World) {
     if rec.owner.or(rec.scope.owner).is_some() {
-        placement::wall_terminate()
+        crate::ui_host::ui14a_direct::pl_unlock_cursor()
     }
 }
 #[cfg(not(test))]

@@ -73,7 +73,6 @@ const EE_FIXTURE_BUTTON_ATTACK_GROUND: i64 = 6;
 const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const EE_FIXTURE_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const EE_FIXTURE_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const EE_FIXTURE_OFF_MAP: i64 = ee_sim::app::minimap::OFF_MAP as i64;
 
 /// A unit's state before the message, as the rule reads it.
 #[derive(Clone, Debug, Default)]
@@ -285,7 +284,7 @@ fn judge_unchanged(
 }
 
 fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState, sim_world: &mut ee_sim::World) {
-    let target = unit_by_id(s.target, sim_world).map(|u| (u.key(), u.tile_xy()));
+    let target = unit_by_id(s.target, sim_world).map(|u| (u.key(), u.tile_or_far()));
     let (no_resource, queued_order) = (s.note == "no-resource", s.queued != 0);
     let target_id = s.target;
     for row in &mut s.units {
@@ -538,8 +537,8 @@ pub fn message(
 
 // ---- the input (the order's own thread, without the World)
 
-fn pointer(x: f32, y: f32) {
-    game::mouse_set(x, y);
+fn pointer(owner: &crate::sim_world::WorldCell, x: f32, y: f32) {
+    game::mouse_set(owner, x, y);
     host::ui_update();
 }
 
@@ -548,7 +547,7 @@ fn click(fixture_owner: &crate::sim_world::WorldCell, x: f32, y: f32, button: i6
     const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
 
     // Let the UI acquire the world between the press and release.
-    fixture_owner.command(|_| pointer(x, y));
+    fixture_owner.command(|_| pointer(fixture_owner, x, y));
     host::sleep_ms(300);
     if shift {
         host::input(host::EE_FIXTURE_KEY_DOWN, LEFT_SHIFT);
@@ -709,14 +708,10 @@ fn home_building(player: &PlayerView, plan: &mut OrderPlan, sim_world: &ee_sim::
     let mut rank = 3;
     for id in player_unit_ids(player, sim_world) {
         let Some(u) = own_complex(id, sim_world) else { continue };
-        if !u.class().is_some_and(|c| c.land_building())
-            || !u.is_built()
-            || !is_living(&u)
-            || u.tile_xy().0 == EE_FIXTURE_OFF_MAP
-            || max_hit_points(&u) < 2
-        {
+        if !u.class().is_some_and(|c| c.land_building()) || !u.is_built() || !is_living(&u) || max_hit_points(&u) < 2 {
             continue;
         }
+        let Some(at) = u.tile_xy() else { continue };
         let unit_rank = match unit_type(&u) {
             EE_FIXTURE_TYPE_TOWN_CENTER => 0,
             EE_FIXTURE_TYPE_CAPITOL => 1,
@@ -727,7 +722,7 @@ fn home_building(player: &PlayerView, plan: &mut OrderPlan, sim_world: &ee_sim::
         }
         rank = unit_rank;
         plan.home = i64::from(u.id());
-        plan.home_at = u.tile_xy();
+        plan.home_at = at;
     }
 }
 
@@ -751,10 +746,9 @@ fn scout_target(header: Header, worker: (UnitHandle, (i64, i64)), plan: &mut Ord
     crate::gamecpp::records::visit_player_units(&nature, |_, u| targets.extend(u.unit_id()), sim_world);
     for id in targets {
         let Some(u) = UnitView::from_world_id(sim_world, id) else { continue };
-        let (x, y) = u.tile_xy();
+        let Some((x, y)) = u.tile_xy() else { continue };
         let target_id = i64::from(u.id());
         if !u.valid()
-            || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
             || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
             || !can_gather(worker.0, &u, (x, y), true, sim_world)
@@ -793,7 +787,7 @@ fn choose(
             || !u.is_built()
             || !u.commandable()
             || unit_type(&u) == boxsel::EE_FIXTURE_TYPE_PATH_POINT
-            || u.tile_xy().0 == EE_FIXTURE_OFF_MAP
+            || u.tile_xy().is_none()
         {
             continue;
         }
@@ -834,7 +828,7 @@ fn choose(
         return;
     };
     if kind == EE_FIXTURE_GATHER {
-        let Some(worker) = own_complex(plan.units[0], sim_world).map(|u| (u.key(), u.tile_xy())) else { return };
+        let Some(worker) = own_complex(plan.units[0], sim_world).map(|u| (u.key(), u.tile_or_far())) else { return };
         for (&id, at) in &points {
             let Some(u) = unit_by_id(id, sim_world) else { continue };
             let owner = u.player();
@@ -844,7 +838,7 @@ fn choose(
                 || u.class().map(|c| c.family()).unwrap_or_default() == known::family::ANIMAL
                 || !seen_by(scope, &u, &player, sim_world)
                 || !{
-                    let (x, y) = u.tile_xy();
+                    let (x, y) = u.tile_or_far();
                     can_gather(worker.0, &u, (x, y), false, sim_world)
                 }
             {
@@ -1036,7 +1030,7 @@ fn scout(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_world::Wor
         let (wx, wy) = worker.command(|sim_world| {
             crate::gamecpp::records::read_unit_in(
                 order_key(worker_id, sim_world),
-                |world, u| is_own_complex(world, u).then_some((u.rts.tile_x as i64, u.rts.tile_y as i64)),
+                |world, u| is_own_complex(world, u).then(|| u.rts.tile_or_far().map(i64::from).into()),
                 sim_world,
             )
             .unwrap_or((-1, -1))
@@ -1110,8 +1104,8 @@ fn ui_round_trip() -> bool {
 }
 
 /// The index of the game form's control under the pointer (-1: none, the game view).
-fn pointer_over_view() -> Option<i64> {
-    crate::iced_ui::fixture_mouseover()
+fn pointer_over_view(owner: &crate::sim_world::WorldCell) -> Option<i64> {
+    crate::iced_ui::fixture_mouseover(owner)
 }
 
 /// The click point checked just before the click: the pointer there taken by the UI (two round trips), the game view
@@ -1133,9 +1127,9 @@ fn verify_click(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_wor
         }
         for (i, &at) in candidates.iter().take(8).enumerate() {
             tried += 1;
-            worker.command(|_| pointer(at.0, at.1));
+            worker.command(|_| pointer(worker, at.0, at.1));
             let trip = ui_round_trip() && ui_round_trip();
-            let over = pointer_over_view();
+            let over = pointer_over_view(worker);
             let (good, pick) = worker.command(|sim_world| {
                 let pick = game::pick(worker, at, targeted, sim_world);
                 let good = if targeted {
@@ -1176,7 +1170,7 @@ fn verify_click(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_wor
 fn target_tile(id: i64, sim_world: &ee_sim::World) -> Option<(i64, i64)> {
     crate::gamecpp::records::read_unit_in(
         order_key(id, sim_world),
-        |_, u| Some((u.rts.tile_x as i64, u.rts.tile_y as i64)),
+        |_, u| Some(u.rts.tile_xy?.map(i64::from).into()),
         sim_world,
     )
 }
@@ -1187,9 +1181,7 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point, worker: &'static c
     if kind != EE_FIXTURE_PATROL && !verify_click(kind, plan, worker) && plan.target > 0 {
         // no point of the target outside the HUD: the camera centred on it, as the retry does, and the plan's point
         // chosen there
-        if let Some((x, y)) =
-            worker.command(|sim_world| target_tile(plan.target, sim_world)).filter(|&(x, _)| x != EE_FIXTURE_OFF_MAP)
-        {
+        if let Some((x, y)) = worker.command(|sim_world| target_tile(plan.target, sim_world)) {
             let next = centre_and_choose(kind, (x, y), worker);
             if next.target == plan.target {
                 plan.click = next.click;
@@ -1263,15 +1255,14 @@ fn retry_plan(
 ) -> Option<&'static str> {
     set_note("retry");
     let at = if plan.target >= 0 { worker.command(|sim_world| target_tile(plan.target, sim_world)) } else { None };
-    let (x, y) = at.unwrap_or((EE_FIXTURE_OFF_MAP, EE_FIXTURE_OFF_MAP));
-    let next = if x != EE_FIXTURE_OFF_MAP {
-        centre_and_choose(kind, (x, y), worker)
+    let next = if let Some(at) = at {
+        centre_and_choose(kind, at, worker)
     } else {
         host::sleep_ms(1500); // frames drawn from the new view fill the picker
         choose_locked(kind, worker)
     };
     diag(&format!(
-        "retry kind {kind}: target was {} at {x},{y}; new target {} at {:.0},{:.0} refusal {}",
+        "retry kind {kind}: target was {} at {at:?}; new target {} at {:.0},{:.0} refusal {}",
         plan.target,
         next.target,
         next.click.0,

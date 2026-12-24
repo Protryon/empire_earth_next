@@ -1049,7 +1049,7 @@ impl EeUnitsAtc {
             listed
                 .live()
                 .and_then(|unit| world.units().get(unit))
-                .filter(|unit| unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+                .filter(|unit| unit.rts.object_kind.is_complex())
                 .map_or(0, |unit| unit.rts.unit_id)
         })
     }

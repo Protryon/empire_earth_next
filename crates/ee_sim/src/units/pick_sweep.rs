@@ -188,7 +188,7 @@ mod tests {
                 built: true,
                 valid: true,
                 hit_points: 10,
-                object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+                object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
                 complex: true,
                 goal_kind: None,
                 // of the class that a staged unit gets
@@ -218,7 +218,7 @@ mod tests {
                     built: true,
                     valid: true,
                     hit_points: 10,
-                    object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+                    object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
                     complex: true,
                     ..Default::default()
                 },

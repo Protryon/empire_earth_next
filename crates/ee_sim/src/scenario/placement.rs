@@ -95,7 +95,8 @@ pub struct NearScan {
 pub(super) trait Proximity {
     fn members(&self, object: i32) -> &[u32];
     fn exists(&self, id: i32) -> bool;
-    fn unit_tile(&self, id: i32) -> (i32, i32);
+    /// The unit's tile, `None` off the map ((0, 0) without a unit).
+    fn unit_tile(&self, id: i32) -> Option<(i32, i32)>;
     fn line_of_sight(&self, id: i32) -> f32;
     fn nearest_tile(&self, id: i32, other: i32) -> (i32, i32);
     fn footprint_distance(&self, id: i32, tile: (i32, i32)) -> f32;
@@ -112,7 +113,7 @@ impl Proximity for super::world_views::ScenarioRecords<'_> {
     fn exists(&self, id: i32) -> bool {
         self.saved(id as u32).object_unit().is_some()
     }
-    fn unit_tile(&self, id: i32) -> (i32, i32) {
+    fn unit_tile(&self, id: i32) -> Option<(i32, i32)> {
         self.saved(id as u32).unit_tile()
     }
     fn line_of_sight(&self, id: i32) -> f32 {
@@ -143,7 +144,7 @@ impl NearScan {
 
     pub(super) fn step(&mut self, records: &impl Proximity) -> NearStep {
         if let Some(id) = self.evaluate_from.take() {
-            if records.unit_tile(id).0 == NO_TILE {
+            if records.unit_tile(id).is_none() {
                 return NearStep::Done(false);
             }
             return NearStep::Evaluate(self.object);
@@ -158,7 +159,7 @@ impl NearScan {
             }
             let (source, target, distance) = match self.target {
                 Target::Unit { id, from_unit } => {
-                    if other == id || records.unit_tile(other).0 == NO_TILE {
+                    if other == id || records.unit_tile(other).is_none() {
                         continue;
                     }
                     let (ox, oy) = records.nearest_tile(id, other);
@@ -482,17 +483,17 @@ mod tests {
         fn handle(&self, id: i32) -> Option<UnitHandle> {
             UnitHandle::from_u64(id as u64)
         }
-        fn unit_tile(&self, id: i32) -> (i32, i32) {
-            self.units.get(&id).map_or((0, 0), |u| u.1)
+        fn unit_tile(&self, id: i32) -> Option<(i32, i32)> {
+            self.units.get(&id).map_or(Some((0, 0)), |u| (u.1 .0 != NO_TILE).then_some(u.1))
         }
         fn line_of_sight(&self, id: i32) -> f32 {
             self.units.get(&id).map_or(0.0, |u| u.2)
         }
         fn nearest_tile(&self, id: i32, _: i32) -> (i32, i32) {
-            self.unit_tile(id)
+            self.unit_tile(id).expect("a placed unit")
         }
         fn footprint_distance(&self, id: i32, (x, y): (i32, i32)) -> f32 {
-            let (tx, ty) = self.unit_tile(id);
+            let (tx, ty) = self.unit_tile(id).expect("a placed unit");
             let (dx, dy) = ((tx - x) as f32, (ty - y) as f32);
             dx * dx + dy * dy
         }

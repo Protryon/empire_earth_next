@@ -449,11 +449,6 @@ pub fn folder_hash() -> u32 {
     })
 }
 
-/// `EECPAIFolderHash`
-pub fn cp_engine_folder_hash() -> u32 {
-    folder_hash()
-}
-
 // ---- the resolve
 
 /// EE_AI_ENGINE (TEST ONLY): the choices in turn by player id from player 1 (empty: unset); an unknown name is logged

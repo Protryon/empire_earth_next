@@ -269,7 +269,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
             let pl_handle = w.name_player(&mut pl);
             w.set_player(pid, pl);
             let mut u = Box::new(ee_sim::world::Unit::new(true));
-            u.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             u.rts.player = Some(pid);
             u.unit.hit_points = 100;
             u.unit.unit_class = Some(ClassId::new(1));
@@ -492,7 +492,7 @@ mod goals {
     fn add_unit(owner: &WorldStore, id: u32, x: f32) -> UnitHandle {
         owner.update(|w| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
-            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             unit.rts.unit_id = id;
             unit.physical_model.location.m[0][3] = x;
             let (key, handle) = w.units_mut().insert(unit, true);
@@ -632,7 +632,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         let owner: &dyn GameWorld = store;
         let mut effects = EffectStore::new();
         let (id, unit) = store.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
-        assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
+        assert!(plan(EffectEntry::Unit, GraphicKind::MUZZLE_FLASH, true, true, false).create);
         let first = effects.add(1, true, 0);
         let held = store.update(|sim_world| owner.retain_effect_unit(Some(unit), sim_world));
         assert_eq!(held, Some(id));

@@ -62,7 +62,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     #[cfg(not(test))]
     fn cancel_drags(&self) {
-        crate::ui_host::ui14a_direct::cancel_selection();
+        if let Some(owner) = self.rec.owner {
+            crate::ui_host::ui14a_direct::cancel_selection(owner);
+        }
         crate::ui_host::ui14a_direct::cancel_command();
     }
     #[cfg(test)]
@@ -295,7 +297,9 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn mouse_tile(&mut self, world: &mut World) -> [i64; 2] {
         let (mut x, mut y) = (0, 0);
-        self.c.mouse_tile(OutL::of(&mut x), OutL::of(&mut y), world);
+        if let Some(owner) = self.rec.owner {
+            self.c.mouse_tile(OutL::of(&mut x), OutL::of(&mut y), world, owner);
+        }
         [x.into(), y.into()]
     }
     fn gate_direction(&mut self) -> i64 {
@@ -629,25 +633,33 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.cancel_drags();
     }
     fn freeze_mouse(&mut self, frozen: bool) {
-        self.c.sc_cam_freeze(frozen);
+        if let Some(owner) = self.rec.owner {
+            self.c.sc_cam_freeze(frozen, owner);
+        }
     }
     fn reset_mouse(&mut self, [left, top, right, bottom]: [f32; 4]) {
-        self.c.mouse_shift_off();
-        self.c.sc_mg_pointer(PointerShape::Normal);
-        self.c.mouse_set_bounds(left, top, right, bottom);
+        if let Some(owner) = self.rec.owner {
+            self.c.mouse_shift_off(owner);
+            self.c.sc_mg_pointer(PointerShape::Normal, owner);
+            self.c.mouse_set_bounds(left, top, right, bottom, owner);
+        }
     }
     fn place_mouse(&mut self, [x, y]: [f32; 2]) {
-        self.c.mf_mouse_position(x, y);
+        if let Some(owner) = self.rec.owner {
+            self.c.mf_mouse_position(x, y, owner);
+        }
     }
     fn post_ui_render_object(&mut self) {
-        if self.c.has_graphics() {
-            self.c.gfx_clear_render_objects();
-            self.c.gfx_push_ui_render_object();
+        if let Some(owner) = self.rec.owner.filter(|owner| self.c.has_graphics(owner)) {
+            self.c.gfx_clear_render_objects(owner);
+            self.c.gfx_push_ui_render_object(owner);
         }
     }
     fn fade_in(&mut self) {
-        self.c.post_graphics_all();
-        self.c.gfx_fade_in(0);
+        if let Some(owner) = self.rec.owner {
+            self.c.post_graphics_all(owner);
+            self.c.gfx_fade_in(0, owner);
+        }
     }
     fn blink_civ_builder_button(&mut self, blinking: bool, world: &mut World) {
         self.c.civ_builder_button_blinking(blinking, world);
@@ -694,7 +706,9 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
     }
     fn set_pointer(&mut self, pointer: PointerShape) {
-        self.c.sc_mg_pointer(pointer);
+        if let Some(owner) = self.rec.owner {
+            self.c.sc_mg_pointer(pointer, owner);
+        }
     }
     #[cfg(not(test))]
     fn update_controls(&mut self, world: &mut World) -> i64 {

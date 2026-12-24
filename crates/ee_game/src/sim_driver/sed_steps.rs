@@ -15,7 +15,6 @@ use crate::editor::editor_players::SliderField;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_base::fs::spec::TempSpec;
-use std::cell::RefCell;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeRectangle, GeTransformation};
@@ -28,6 +27,7 @@ use super::editor::Step;
 use super::options::c_atol;
 use super::sed_digest::{self as d, g, head_of, rect_text};
 use super::sed_host as x;
+use super::sed_run::EditorScript;
 use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_records::Edit;
@@ -43,31 +43,29 @@ use crate::hud::hud_ctl::EeScreensPoint;
 use crate::input::placement_ffi;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
-/// The editor's long-lived actions (the tabs keep one of each and post it again).
-#[derive(Default)]
-struct Kept {
+/// The editor's long-lived actions (the tabs keep one of each and post it again). They travel with the script: each step
+/// takes them to the UI thread, and its answer brings them back.
+#[derive(Debug, Default)]
+pub(crate) struct Kept {
     rotate: Option<SewActionRef>,
     moving: Option<SewActionRef>,
     place: Option<SewActionRef>,
 }
 
-thread_local! {
-    // the steps run on the UI thread
-    static KEPT: RefCell<Kept> = RefCell::default();
+#[cfg(test)]
+impl Kept {
+    pub(super) fn is_moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
+    pub(super) fn pick_up(&mut self) {
+        self.moving = Some(SewActionRef::empty_for_test());
+    }
 }
 
 /// The action in `slot`, made of `kind` the first time.
-fn kept(
-    slot: fn(&mut Kept) -> &mut Option<SewActionRef>,
-    kind: SewKind,
-    sim_world: &mut ee_sim::World,
-) -> SewActionRef {
-    KEPT.with_borrow_mut(|kept| slot(kept).get_or_insert_with(|| sea_new(kind, sim_world)).clone())
-}
-
-/// The move a step picked a unit up with.
-fn moving() -> Option<SewActionRef> {
-    KEPT.with_borrow(|kept| kept.moving.clone())
+fn kept(slot: &mut Option<SewActionRef>, kind: SewKind, sim_world: &mut ee_sim::World) -> SewActionRef {
+    slot.get_or_insert_with(|| sea_new(kind, sim_world)).clone()
 }
 
 // the paints (kSEAPaint*)
@@ -516,17 +514,17 @@ type Code<'a> = Box<dyn FnOnce(&mut Vec<String>, &mut ee_sim::World) + 'a>;
 /// did not finish within a minute).
 /// The waiting driver must not own the world. The UI thread acquires it
 /// when it executes this command, including any actions posted by the command.
-pub fn step(w: &[String]) -> Step {
+pub(super) fn step(w: &[String], script: &mut EditorScript) -> Step {
     let Some(c) = w.first().map(String::as_str) else { return Step::Unknown };
     // Reject unknown commands before waiting on the UI. The closure only borrows
     // these words, so rebuild it on the UI thread from its owned copy.
-    with_command(w, None, |_| {
+    with_command(w, None, &mut Kept::default(), |_| {
         // Drain load text actions before queuing a form read. Synchronizing from
         // inside the step would leave those actions behind the read.
         if matches!(c, "form" | "players" | "unittab" | "formstate") {
             d::sync_load_thread();
         }
-        super::sed_run::run(w)
+        script.run(w)
     })
 }
 
@@ -534,9 +532,10 @@ pub(super) fn execute(
     w: &[String],
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
+    keep: &mut Kept,
     sim_world: &mut ee_sim::World,
 ) -> Step {
-    with_command(w, Some((owner, session)), |code| {
+    with_command(w, Some((owner, session)), keep, |code| {
         // The units placed by the steps before are in the world, as a person finds them: the physics thread puts them
         // there on its own clock.
         ee_sim::app::active::flush_world(owner, sim_world);
@@ -551,6 +550,7 @@ pub(super) fn execute(
 fn with_command(
     w: &[String],
     session: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::game_hooks::SharedWorld)>,
+    keep: &mut Kept,
     run: impl FnOnce(Code<'_>) -> Step,
 ) -> Step {
     let l = |i: usize| if i < w.len() { c_atol(&w[i]) } else { 0 };
@@ -637,7 +637,7 @@ fn with_command(
         }),
         "mouseclick" => Box::new(|_, sim_world| {
             // mouseclick X Y [ROTATING]: EESEAMouseClick::Execute with the mouse at (X, Y)
-            x::set_mouse(f(1), f(2));
+            x::set_mouse(target().0, f(1), f(2));
             #[cfg(not(test))]
             crate::commands::game_actions_ffi::click_execute(
                 target().0,
@@ -682,12 +682,11 @@ fn with_command(
                 let Some(p) = crate::gamecpp::records::player_in(sim_world, i as usize) else { continue };
                 let mut next = crate::gamecpp::records::first_unit(p, sim_world);
                 while let Some(u) = next {
+                    let [x, y] = crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
                     out.push(format!(
-                        "  unit {} type={} player={i} tile={},{}",
+                        "  unit {} type={} player={i} tile={x},{y}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type_raw(u, sim_world) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64) as i32
+                        super::dump::unit_type_raw(u, sim_world) as i32
                     ));
                     next = crate::gamecpp::records::next_unit(u, sim_world);
                 }
@@ -695,7 +694,7 @@ fn with_command(
         }),
         "selection" => Box::new(|out, sim_world| out.push(d::selection_line(sim_world))),
         "rotate" => Box::new(|_, sim_world| {
-            let a = kept(|kept| &mut kept.rotate, SewKind::Rotate { yaw: 0. }, sim_world);
+            let a = kept(&mut keep.rotate, SewKind::Rotate { yaw: 0. }, sim_world);
             #[cfg(not(test))]
             a.rotate(f(1));
             #[cfg(test)]
@@ -711,7 +710,7 @@ fn with_command(
         }),
         "pickup" => Box::new(|_, sim_world| {
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
-            let a = kept(|kept| &mut kept.moving, SewKind::MoveUnit(Default::default()), sim_world);
+            let a = kept(&mut keep.moving, SewKind::MoveUnit(Default::default()), sim_world);
             #[cfg(not(test))]
             a.pick_up(SavedUnitId::new(unit_ref(w1, sim_world)), placement(), sim_world);
             #[cfg(test)]
@@ -719,7 +718,7 @@ fn with_command(
         }),
         "putdown" => Box::new(|_, sim_world| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
-            let Some(a) = moving() else { return };
+            let Some(a) = keep.moving.clone() else { return };
             let count = ee_sim::app::ghosts::count_in(sim_world);
             for k in 0..count {
                 let id = {
@@ -825,11 +824,11 @@ fn with_command(
             let mut placed = true;
             if c == "drop" {
                 #[cfg(not(test))]
-                if let Some(action) = moving() {
+                if let Some(action) = keep.moving.clone() {
                     action.put_down(placement(), sim_world);
                 }
             } else {
-                let a = kept(|kept| &mut kept.place, SewKind::PlaceUnit(Default::default()), sim_world);
+                let a = kept(&mut keep.place, SewKind::PlaceUnit(Default::default()), sim_world);
                 #[cfg(not(test))]
                 {
                     placed = a.place_unit(player_slot(l(1)), placement(), sim_world);
@@ -843,7 +842,7 @@ fn with_command(
         }),
         "cancelmove" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
-            if let Some(action) = moving() {
+            if let Some(action) = keep.moving.clone() {
                 action.cancel(sim_world);
             }
             clear_ghosts(sim_world);
@@ -2107,8 +2106,9 @@ mod tests {
 
     #[test]
     fn unknown_commands_do_not_require_a_live_ui_queue() {
-        assert_eq!(step(&[]), Step::Unknown);
-        assert_eq!(step(&["unknown-command".into()]), Step::Unknown);
+        let script = &mut EditorScript::default();
+        assert_eq!(step(&[], script), Step::Unknown);
+        assert_eq!(step(&["unknown-command".into()], script), Step::Unknown);
     }
 
     #[test]

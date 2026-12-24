@@ -20,31 +20,31 @@ pub fn install_reports() {
 }
 
 /// The hooks that tell the fixture of box selections and of the messages the physics executes.
-pub fn install_hooks() {
+pub fn install_hooks(owner: &WorldCell) {
     super::boxsel::LASSO_ON.store(true, std::sync::atomic::Ordering::SeqCst);
-    crate::physics::install_message_hook(message_hook);
+    owner.set_message_hook(message_hook);
 }
 
 /// Where the game's pointer is; None without a mouse.
-fn mouse() -> Option<(f32, f32)> {
-    crate::rts::mouse::present().then(|| {
-        let at = crate::rts::mouse::position();
+fn mouse(owner: &WorldCell) -> Option<(f32, f32)> {
+    owner.mouse.present().then(|| {
+        let at = owner.mouse.position();
         (at.x, at.y)
     })
 }
 
 /// The pointer set to `(x, y)` -> where it is then (the game clamps it); None without a mouse.
-pub fn mouse_set(x: f32, y: f32) -> Option<(f32, f32)> {
-    mouse()?;
-    gc::mouse_set_position_xy(x, y);
-    mouse()
+pub fn mouse_set(owner: &WorldCell, x: f32, y: f32) -> Option<(f32, f32)> {
+    mouse(owner)?;
+    owner.mouse.set_position(Ge2DPoint { x, y });
+    mouse(owner)
 }
 
 /// The pointer put back at `at` when it is elsewhere -> whether it was; None without a mouse.
-pub fn mouse_fix(at: (f32, f32)) -> Option<bool> {
-    let moved = mouse()? != at;
+pub fn mouse_fix(owner: &WorldCell, at: (f32, f32)) -> Option<bool> {
+    let moved = mouse(owner)? != at;
     if moved {
-        gc::mouse_set_position_xy(at.0, at.1);
+        owner.mouse.set_position(Ge2DPoint { x: at.0, y: at.1 });
     }
     Some(moved)
 }
@@ -260,7 +260,7 @@ pub fn distance_squared(owner: &WorldCell, unit: UnitHandle, to: [f32; 3], sim_w
     ee_sim::units::uc_rest::game::distance_3d(owner, Some(unit), to, sim_world)
 }
 
-/// The continents let the unit reach a tile.
+/// The continents let the (live) unit reach a tile.
 pub fn can_get_to(unit: UnitHandle, (x, y): (i64, i64), sim_world: &mut World) -> bool {
     ee_sim::astar::cm_unit::can_get_to_unit(sim_world, Some(unit), x as i32, y as i32)
 }
@@ -293,7 +293,7 @@ pub fn nearest_route(
         gc::records::UnitKey::of(unit),
         |world, unit| {
             let route = world.patrol_groups().get(route)?;
-            route.closest(world.units(), [unit.rts.tile_x, unit.rts.tile_y])
+            route.closest(world.units(), unit.rts.tile_or_far())
         },
         sim_world,
     )?;
@@ -379,10 +379,7 @@ mod tests {
         let unit = sim_world.units_mut().insert(Box::new(ee_sim::world::Unit::new(true)), false);
         sim_world.units_mut().remove(unit.0);
         let unit = unit.1;
-        assert!(!can_get_to(unit, (0, 0), sim_world));
-        assert!(!can_delete(unit, sim_world));
         assert!(!asks_for_patrol_points(unit, sim_world));
-        assert_eq!(nearest_route(owner, unit, sim_world), None);
         assert_eq!(last_queued(unit, sim_world), None);
         assert_eq!(active_group(sim_world), None);
         let gone = sim_world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, true, 0);

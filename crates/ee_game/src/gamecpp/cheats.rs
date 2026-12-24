@@ -58,8 +58,8 @@ impl CheatHost for Host<'_> {
     fn find(&mut self, id: u32, sim_world: &mut ee_sim::World) {
         // the camera to the unit's tile
         if let Some(u) = super::map::unit_by_id(id, sim_world) {
-            let r = super::records::with_unit(u, |rec| rec.rts, sim_world);
-            camera_to(self.1.expect("cheat session"), r.tile_x as f32, r.tile_y as f32, sim_world);
+            let [x, y] = super::records::with_unit(u, |rec| rec.rts.tile_or_far(), sim_world);
+            camera_to(self.1.expect("cheat session"), x as f32, y as f32, sim_world);
         }
     }
 }

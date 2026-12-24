@@ -277,7 +277,7 @@ fn drag(
         wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits)
     };
     if reached {
-        worker.command(|_| game::mouse_set(x0, y0));
+        worker.command(|_| game::mouse_set(worker, x0, y0));
         host::ui_update();
         host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
@@ -285,7 +285,9 @@ fn drag(
     if reached {
         for k in 1..=12 {
             // as a player drags (the UI may see any number of these points)
-            worker.command(|_| game::mouse_set(x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0));
+            worker.command(|_| {
+                game::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0)
+            });
             host::sleep_ms(50);
         }
         let end = ee_render::view::select::drag_end(Ge2DPoint { x: x1, y: y1 }, &game::view_rect(worker));
@@ -371,7 +373,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
     let mut waits = String::new();
     let mut reached = wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits);
     if reached {
-        worker.command(|_| game::mouse_set(x0, y0));
+        worker.command(|_| game::mouse_set(worker, x0, y0));
         host::ui_update();
         host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
@@ -379,7 +381,9 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
     let mut end = Ge2DPoint { x: x1, y: y1 };
     if reached {
         for k in 1..=12 {
-            worker.command(|_| game::mouse_set(x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0));
+            worker.command(|_| {
+                game::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0)
+            });
             host::sleep_ms(30);
         }
         end = ee_render::view::select::drag_end(Ge2DPoint { x: x1, y: y1 }, &game::view_rect(worker));
@@ -400,7 +404,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
     if reached {
         let hold_start = Instant::now();
         while !DRAG_HOLD_RELEASE.load(Ordering::SeqCst) && hold_start.elapsed() < Duration::from_secs(60) {
-            worker.command(|_| game::mouse_fix((end.x, end.y)));
+            worker.command(|_| game::mouse_fix(worker, (end.x, end.y)));
             host::sleep_ms(10);
         }
     }

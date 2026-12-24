@@ -118,6 +118,10 @@ struct Live {
 
 /// The player gave the seat up and waits for the lobby's answer. What a reload says about the game meanwhile no longer
 /// counts: the lobby may have forgotten the player already.
+///
+/// A kick, and a host who dissolves the game under a joiner, can bring the same `Unauthorized` just before the event
+/// that says why. That one still becomes a notice (`Refused` for `Resync`), because the client can't tell yet; the
+/// LAN screens drop it. A test of a kick that fails on such a notice has met this, not a new fault.
 struct Leaving {
     /// The session the leave belongs to: with the session's end it is over too.
     session: u64,

@@ -304,7 +304,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let id = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     actor.unit.unit_class = Some(id);
     let (key, unit) = world.units_mut().insert(actor, true);
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -467,7 +467,7 @@ fn healing_uses_base_sight_before_the_zero_range_fallback() {
     let stats = world.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.stats = Some(stats);
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.sight = 1.5;
     let (_, handle) = world.units_mut().insert(unit, false);
     assert_eq!(HealingRange::FromStats.resolve(&world, Some(handle)), 4.);

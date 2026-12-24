@@ -360,6 +360,8 @@ pub struct EditorForm {
     /// The load thread, from the form's opening to its exit.
     load_thread: RefCell<Option<Loader>>,
     pub(crate) model: SharedEditorModel,
+    /// What the mods' handlers asked of this editor.
+    pub(crate) requests: crate::editor::editor_mods::Requests,
     #[cfg(not(test))]
     pub(super) tabs: crate::editor::editor_groups_ffi::Tabs,
     #[cfg(not(test))]
@@ -392,6 +394,7 @@ impl EditorForm {
             shell,
             session,
             model: SharedEditorModel::default(),
+            requests: Default::default(),
             #[cfg(not(test))]
             tabs: Default::default(),
             #[cfg(not(test))]

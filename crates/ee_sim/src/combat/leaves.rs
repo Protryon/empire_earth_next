@@ -355,7 +355,7 @@ impl RangeSample {
 
     #[cfg(not(test))]
     fn resolve(mut self, h: &mut Stored<'_, impl WorldHost>, sim_world: &mut crate::World) -> EeCombatRangeIn {
-        self.input.distance_squared = hit_distance_squared(h, -10000., -10000., self.positions, sim_world);
+        self.input.distance_squared = hit_distance_squared(h, None, self.positions, sim_world);
         // Only target zero can invoke a location goal. Its building
         // and sphere fields are always zero, even if the goal changed.
         self.input
@@ -409,7 +409,7 @@ impl ReachSample {
             Self::Unavailable => ReachResult::Direct(false),
             Self::Contact(mut input, positions) => {
                 // Melee always measures to the unit, never a reentrant drop goal.
-                input.distance_squared = hit_distance_squared(h, -10000., -10000., positions, sim_world);
+                input.distance_squared = hit_distance_squared(h, None, positions, sim_world);
                 ReachResult::Contact(finish_contact(h, input))
             }
             Self::Direct(sample) => {
@@ -417,7 +417,7 @@ impl ReachSample {
                 ReachResult::Direct(finish_range(h, unit, target, input, sim_world))
             }
             Self::Ballistic { radius, reach, positions } => {
-                let distance = hit_distance_squared(h, -10000., -10000., positions, sim_world);
+                let distance = hit_distance_squared(h, None, positions, sim_world);
                 let second_radius = if purpose == ReachUse::FiringPosition
                     && matches!(positions.1, HitAim::Ranged(DropPlan::Goal(_)))
                 {
@@ -470,7 +470,7 @@ impl FiringPoint {
                 [at.x, at.y, at.z].map(f32::to_bits)
             }
             Self::Tile(target) => {
-                let (x, y) = super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default();
+                let [x, y] = super::store::unit_of_in(w, target).map_or([0; 2], |r| r.tile_or_far());
                 point[0] = (x as f32 + 0.5).to_bits();
                 point[1] = (y as f32 + 0.5).to_bits();
                 point
@@ -588,12 +588,7 @@ pub(super) fn sight_in(
     if large || record.category == Some(EEUnitCategory::kUnitCategoryGate) {
         return Sight::Footprint(player);
     }
-    Sight::Visible(crate::units::tile_sight::sees_tile_in(
-        world,
-        Some(player),
-        [record.tile_x, record.tile_y],
-        explored,
-    ))
+    Sight::Visible(crate::units::tile_sight::sees_tile_in(world, Some(player), record.tile_or_far(), explored))
 }
 
 pub(super) fn footprint_seen(
@@ -711,13 +706,8 @@ pub(super) fn drop_input_in(
             ..Default::default()
         }
     } else if let Some(tile) = UnitView::from_world_handle(world, target).and_then(|u| u.tile_in(world)) {
-        EeCombatDropIn {
-            kind: DropKind::Tile,
-            tile_x: record.tile_x,
-            tile_y: record.tile_y,
-            tile_height: tile.height(),
-            ..Default::default()
-        }
+        let [tile_x, tile_y] = record.tile_or_far();
+        EeCombatDropIn { kind: DropKind::Tile, tile_x, tile_y, tile_height: tile.height(), ..Default::default() }
     } else {
         EeCombatDropIn { kind: DropKind::None, ..Default::default() }
     }
@@ -885,7 +875,7 @@ fn hit_position(w: &crate::World, target: Option<UnitHandle>) -> Ge3DPoint {
             if u.is_complex() {
                 return u.location_in(w);
             }
-            let (x, y) = u.tile_xy();
+            let (x, y) = u.tile_or_far();
             crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height()))
         })
         .unwrap_or_default();
@@ -913,8 +903,7 @@ fn hit_positions(world: &crate::World, unit: Option<UnitHandle>, target: Option<
 /// Drop resolution can call into goals and must record CBDP before CBHD.
 fn hit_distance_squared(
     h: &mut impl WorldHost,
-    x: f32,
-    y: f32,
+    center: Option<[f32; 2]>,
     (from, aim): (Ge3DPoint, HitAim),
     sim_world: &mut crate::World,
 ) -> f32 {
@@ -922,7 +911,7 @@ fn hit_distance_squared(
         HitAim::Melee(to) => to,
         HitAim::Ranged(plan) => plan.resolve(h, sim_world).1,
     };
-    let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], x, y };
+    let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], center };
     let distance = screen_hit_distance(&input);
     h.capture_bytes(TAG_HIT_DISTANCE, &input, &distance);
     distance
@@ -945,19 +934,18 @@ pub fn host_find_drop_location(
     target
 }
 
-/// `EEGetHitDistanceSquared(unit, target, x, y)` over `host`.
+/// `EEGetHitDistanceSquared` of the unit, or of a point instead of it, and the target over `host`.
 pub fn host_hit_distance_squared(
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
-    x: f32,
-    y: f32,
+    center: Option<[f32; 2]>,
     host: &crate::combat::world::EeCombatWorldHost,
     sim_world: &mut crate::World,
 ) -> f32 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
     let positions = h.read_records(|w| hit_positions(w, unit, target), sim_world);
-    hit_distance_squared(h, x, y, positions, sim_world)
+    hit_distance_squared(h, center, positions, sim_world)
 }
 
 /// Class and attacker facts resolved from a single world snapshot.

@@ -65,8 +65,6 @@ impl HiddenCell {
     }
 }
 
-const OFF_MAP: i64 = -10000;
-
 /// What the walk reads of a unit on a tile (an `EEUnit*` of a tile node).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HiddenFacts {
@@ -92,7 +90,8 @@ pub struct HiddenFacts {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HiddenSelf {
     pub complex: bool,
-    pub tile: (i64, i64),
+    /// `None`: off the map
+    pub tile: Option<(i64, i64)>,
     /// its class's `tile_size`
     pub tile_size: i64,
     /// (complex only) `can_be_hidden`, `is_cloakable && is_cloaked`, `is_foundation`
@@ -180,7 +179,7 @@ fn blocks(host: &dyn HiddenHost, node_unit: UnitHandle) -> bool {
 fn check(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf, chain: bool) {
     clear(host, unit, HiddenFlags(HiddenFlags::HIDDEN.0 | HiddenFlags::PHASE));
     let phase = next_phase(host);
-    let tiles = check_tiles(me.tile.0, me.tile.1, me.tile_size);
+    let tiles = me.tile.map(|(x, y)| check_tiles(x, y, me.tile_size)).unwrap_or_default();
     for &(x, y) in tiles.iter().rev() {
         let Some(units) = host.tile_units(x, y) else { continue };
         if let Some(_found) = units.into_iter().find(|&u| blocks(host, u)) {
@@ -201,13 +200,13 @@ fn check(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf, chain: bo
 /// and no foundation.
 pub fn update_hidden(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf) -> bool {
     if me.complex {
-        if me.can_be_hidden && (!me.cloaked || me.seen_by_local) && me.tile.0 != OFF_MAP {
+        if let Some((x, y)) = me.tile.filter(|_| me.can_be_hidden && (!me.cloaked || me.seen_by_local)) {
             if !host.in_cinematic() {
                 if host.flags(unit).moved() {
                     // the obstacles on its tile and north, north-east and east of it are hidden behind it
                     let phase = next_phase(host);
                     for (dx, dy) in [(0, 0), (0, -1), (1, -1), (1, 0)] {
-                        let Some(units) = host.tile_units(me.tile.0 + dx, me.tile.1 + dy) else { continue };
+                        let Some(units) = host.tile_units(x + dx, y + dy) else { continue };
                         for u in units {
                             if u == unit || !host.facts(u).obstacle {
                                 continue;

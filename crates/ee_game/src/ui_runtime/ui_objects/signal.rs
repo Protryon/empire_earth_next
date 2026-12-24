@@ -101,7 +101,7 @@ impl UiSignal {
 
     pub(crate) fn post(self) {
         if let Some(ui) = super::ui() {
-            self.post_to(&ui);
+            self.post_to(ui);
         }
     }
 }

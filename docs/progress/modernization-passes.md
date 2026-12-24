@@ -36,28 +36,13 @@ addresses and ids passed around as plain integers.
 
 ### One-line forwards
 
-These functions had an `ee_` name and only call another function. Callers can call that one directly, and the forward
-goes:
+Of the 52 functions that had an `ee_` name and only call another function, 16 were pure forwards; their callers use the
+other function directly now. The others have a reason to stay, so there is no further pass over them:
 
-- `ee_audio`: `sound/sys.rs` (`report_failed_check`).
-- `ee_game`: `civilization.rs` (`civ_add_points`, `civ_apply_level21`, `civ_apply_deferred`);
-  `civilization/civ_whole_ffi.rs` (`civ_builder_set_blinking`); `cp_engine.rs` (`cp_engine_folder_hash`);
-  `fixture/ffi.rs` (`fixture_start`); `game_log.rs` (`log_chat`); `gamecpp/camera_io.rs` (`camera_set_changed`,
-  `camera_set_location`, `camera_follow`); `gamecpp/graphics.rs` (`gfx_frame_done`); `hud/hud_bodies_ffi.rs`
-  (`main_form_create_group`); `input/placement_ffi.rs` (`wall_terminate`); `tech_tree/objects.rs` (`tech_obj_cost`);
-  `ui_host/ui_calls_ffi.rs` (`ui_resize_game_screen`, `ui_pause_graphics`); `ui_runtime/ui_manager_calls.rs`
-  (`create_scenario_editor`, `delete_scenario_editor`); `ui_runtime/ui_manager_ffi.rs` (`reset_graphics_values`).
-- `ee_sim`: `combat/ffi.rs` (`combat_within_range`); `netmsg/ne_records.rs` (`ne_type`, `ne_field`);
-  `netmsg/records.rs` (`netmsg_record_field`, `netmsg_record_member`); `scenario/entry.rs` (`media_strings_io`);
-  `scenario/object_reads.rs` (`scenario_tiles_hash`); `scenario/run_state.rs` (`run_state_new`);
-  `scenario/sm_capture_game.rs` (`capture_condition`, `capture_object_end`, `capture_players`, `capture_effect`,
-  `capture_player_attribute`, `capture_tokens`); `tech/civ.rs` (`civ_category_count`); `tech/ffi.rs`
-  (`epoch_cost_scale`); `units/cls_carrier_host.rs` (`airplane_circle_side`, `airplane_holding_pattern`);
-  `units/cls_host.rs` (`class_next_flight_state`); `units/cls_move_host.rs` (`class_find_path`, `class_next_waypoint`,
-  `class_path_to_goal`, `class_flee`, `class_flee_attacker`); `units/cu_life.rs` (`complex_step_aside`);
-  `units/goal_obj.rs` (`goal_counter`); `units/improve.rs` (`improve_can_upgrade_class`, `upgrade_set_range`);
-  `units/player_body.rs` (`player_units_swapped`); `units/rts_player_save.rs` (`rts_player_save`); `units/stats.rs`
-  (`upgrade_set_max_velocity`); `units/unit_bulk.rs` (`complex_reset`).
+- They make the object that the other function needs, such as a private host over the World (`class_find_path`,
+  `airplane_circle_side`, `player_units_swapped`, `rts_player_save`).
+- They fix an argument and give that case its name (`log_chat`, `reset_graphics_values`, `improve_can_upgrade_class`).
+- They stand at the crate's border in front of a private type (`media_strings_io`).
 
 Replays (H3 in the [modernization plan](../MODERNIZATION_PLAN.md)) are a feature, not a cleanup, and need the owner's
 decisions on format and scope first.

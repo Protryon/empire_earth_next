@@ -9,7 +9,7 @@ use ee_sim::{
         model_tree::ModelTree,
     },
     ids::{GraphicObjectHandle, PlayerId, SavedUnitId, UnitId},
-    units::{kinds::EE_OBJECT_UNIT, tick_driver::offline::UnitArchive},
+    units::{kinds::ObjectKind, tick_driver::offline::UnitArchive},
     world::{Player, Unit},
     World,
 };
@@ -54,7 +54,7 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
 
 fn populate(world: &mut World, model: Option<ModelId>) -> UnitId {
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.object_kind = ObjectKind::Unit;
     let id = SavedUnitId::from_parts(seat(), 1);
     unit.rts.unit_id = id.raw();
     unit.rts.player = Some(seat());
