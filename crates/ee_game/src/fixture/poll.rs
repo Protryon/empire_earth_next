@@ -381,6 +381,7 @@ fn poll(
         telemetry(worker, sim_world.published(), &mut telem, sim_world);
     }
     let mut selection = super::boxsel::snapshot(worker, sim_world);
+    super::orders::watch_attack(worker, sim_world);
     selection.push_str(&super::orders::snapshot());
     let stack = crate::iced_ui::fixture_navigation();
     let top = stack.last().copied();

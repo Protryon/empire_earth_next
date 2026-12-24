@@ -34,22 +34,24 @@
 //!   patrol   (the first unit's nearest town has a patrol route with a point P) a commandable, living mobile unit that
 //!            can patrol: a Patrol goal on P's route; one that cannot: a Location goal at P; a transport in a
 //!            container: skip; an immobile unit: its goal unchanged; no route: every goal unchanged;
-//!   attack   a commandable, living unit that can attack the ground: an Attack Ground goal at the message's point;
+//!   attack   a commandable, living unit that can attack the ground: an Attack Ground goal at the message's point.
+//!            After the verdict the polls watch whether the units get there and attack it;
 //!   move     a commandable, living unit with a movement domain: a Location goal; immobile ones: skip.
 //! A click that gives no message within 10 s is retried once (note "retry", then "retried"); "no-message" when the
 //! second click gives none either ("retry-no-pick" when the new view has no target). "mouse-suspended": the window is
 //! without the focus, so the game would never see the click.
 //! Every poll writes "order seq <s> kind <k> phase <p> type <t> target <id> point <x> <y> queued <q> units <n> ok <n>
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
-//! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>".
+//! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>"; for attack-ground "orderattacking <seq> <n>", the units seen
+//! attacking the point so far. A unit's goal here is its order, not a waypoint that stands before it ([`order_goal`]).
 
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::{GoalId, UnitHandle};
-use ee_sim::unit_ids::EEUnitFamily;
+use ee_sim::unit_ids::{EEUnitActionID as Action, EEUnitFamily};
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -105,6 +107,8 @@ struct OrderState {
     route: u64,
     units: Vec<OrderUnit>,
     others: String,
+    /// the units seen attacking the ordered point (attack-ground)
+    attacking: BTreeSet<i64>,
 }
 
 impl OrderState {
@@ -125,6 +129,7 @@ impl OrderState {
             route: 0,
             units: Vec::new(),
             others: String::new(),
+            attacking: BTreeSet::new(),
         }
     }
     fn note(&self) -> &str {
@@ -165,6 +170,12 @@ fn unit_by_id(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
 }
 fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
     unit_by_id(id, world).filter(|u| u.complex_key() == Some(u.key()))
+}
+
+/// The goal a unit works on (`mActiveGoal`). A far way puts location goals of its own in front of the order, one per
+/// map sector (`EEPathManager::RequestUnitPaths`); these are passed over, as the original's `RefreshActiveGoal` does.
+fn order_goal(u: &UnitView) -> Option<GoalId> {
+    u.active_goal_id().or(u.goal_id())
 }
 
 fn category(u: &UnitView) -> Option<EEUnitCategory> {
@@ -317,7 +328,7 @@ fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
     let target_id = s.target;
     for row in &mut s.units {
         let Some((handle, goal_handle, worker)) = own_complex(row.id, sim_world)
-            .map(|u| (u.handle(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
+            .map(|u| (u.handle(), order_goal(&u), is_living(&u) && is_citizen(&u) && u.commandable()))
         else {
             skip(row, "gone", "-".into());
             continue;
@@ -355,7 +366,7 @@ fn judge_repair(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
     let (queued, target_id) = (s.queued != 0, s.target);
     for row in &mut s.units {
         let Some((handle, goal_handle, worker)) = own_complex(row.id, sim_world)
-            .map(|u| (u.handle(), u.goal_id(), is_living(&u) && is_citizen(&u) && u.commandable()))
+            .map(|u| (u.handle(), order_goal(&u), is_living(&u) && is_citizen(&u) && u.commandable()))
         else {
             skip(row, "gone", "-".into());
             continue;
@@ -389,7 +400,7 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
             own_complex(row.id, sim_world).map(|u| {
                 (
                     u.handle(),
-                    u.goal_id(),
+                    order_goal(&u),
                     unit_type(&u) == boxsel::EE_FIXTURE_TYPE_PATH_POINT,
                     is_living(&u) && in_some_slot(&u),
                     u.commandable() && is_mobile(&u),
@@ -436,7 +447,7 @@ fn judge_attack_ground(fixture_owner: &crate::sim_world::WorldCell, s: &mut Orde
     for row in &mut s.units {
         let Some((goal_handle, taken, attacker, transport)) = own_complex(row.id, sim_world).map(|u| {
             (
-                u.goal_id(),
+                order_goal(&u),
                 is_living(&u) && in_some_slot(&u),
                 can_attack_ground(&u) && u.commandable(),
                 is_transport_in_container(&u),
@@ -466,7 +477,7 @@ fn judge_attack_ground(fixture_owner: &crate::sim_world::WorldCell, s: &mut Orde
 fn judge_move(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState, sim_world: &mut ee_sim::World) {
     for row in &mut s.units {
         let Some((goal_handle, living_mobile)) = own_complex(row.id, sim_world).map(|u| {
-            (u.goal_id(), is_living(&u) && u.commandable() && is_mobile(&u) && !is_transport_in_container(&u))
+            (order_goal(&u), is_living(&u) && u.commandable() && is_mobile(&u) && !is_transport_in_container(&u))
         }) else {
             skip(row, "gone", "-".into());
             continue;
@@ -526,7 +537,7 @@ pub fn message(
         }
         let group = boxsel::active_group(fixture_owner, sim_world);
         for &h in group.iter().flatten() {
-            let Some((id, g)) = UnitView::from_world_handle(sim_world, h).map(|u| (i64::from(u.id()), u.goal_id()))
+            let Some((id, g)) = UnitView::from_world_handle(sim_world, h).map(|u| (i64::from(u.id()), order_goal(&u)))
             else {
                 continue;
             };
@@ -1524,6 +1535,27 @@ pub fn pick_select(
     "pick-started"
 }
 
+/// Every poll after an attack-ground order was judged: its units that attack the ordered point by now.
+pub fn watch_attack(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    let mut s = order();
+    if s.kind != EE_FIXTURE_ATTACK_GROUND || s.phase != 3 {
+        return;
+    }
+    let (x, y) = (s.x, s.y);
+    let ids: Vec<i64> = s.units.iter().map(|row| row.id).collect();
+    for id in ids {
+        let Some((goal_handle, command)) = own_complex(id, sim_world).map(|u| (order_goal(&u), u.command_type()))
+        else {
+            continue;
+        };
+        let attacks = matches!(command, Action::kActionAttackEnemyUnit | Action::kActionAttackLocation);
+        if attacks && goal(fixture_owner, goal_handle, sim_world).is_some_and(|g| g.class == 3 && g.x == x && g.y == y)
+        {
+            s.attacking.insert(id);
+        }
+    }
+}
+
 /// The order lines for the ui-state file (the hook's copy).
 pub fn snapshot() -> String {
     let s = order().clone();
@@ -1541,6 +1573,9 @@ fn snapshot_of(s: &OrderState) -> String {
         bad += usize::from(row.verdict == "bad");
         skipped += usize::from(row.verdict == "skip");
         units.push_str(&format!("orderunit {} {} {} {} {}\n", s.seq, row.id, row.verdict, row.expected, row.found));
+    }
+    if s.kind == EE_FIXTURE_ATTACK_GROUND {
+        units.push_str(&format!("orderattacking {} {}\n", s.seq, s.attacking.len()));
     }
     format!(
         "order seq {} kind {} phase {} type {} target {} point {:.3} {:.3} queued {} units {} ok {ok} bad {bad} skip {skipped} note {}\n{units}",
@@ -1596,6 +1631,9 @@ mod tests {
         s.note = "no-route".into();
         assert!(snapshot_of(&s).starts_with("order seq 7 kind 3 phase 3 type 81 target 5 point"));
         assert!(snapshot_of(&s).contains("note no-route\n"));
+        s.kind = EE_FIXTURE_ATTACK_GROUND;
+        s.attacking.insert(16777217);
+        assert!(snapshot_of(&s).ends_with("orderattacking 7 1\n"));
     }
 
     #[test]

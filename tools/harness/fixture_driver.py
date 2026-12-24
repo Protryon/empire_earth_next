@@ -851,8 +851,9 @@ ORDER_REQUIRED = ('gather', 'repair', 'repair-queued')
 
 def order_state(text):
     """The fixture's order lines (rust/crates/ee_game/src/fixture/orders.rs) -> dict(order=dict(seq, kind, phase, type, target, point,
-    queued, units, ok, bad, skip, note) or None, units=[dict(seq, id, verdict, expected, found)])."""
-    out = dict(order=None, units=[])
+    queued, units, ok, bad, skip, note) or None, units=[dict(seq, id, verdict, expected, found)], attacking=(seq, the
+    units seen attacking the ordered point) or None)."""
+    out = dict(order=None, units=[], attacking=None)
     for line in text.splitlines():
         p = line.split()
         try:
@@ -862,6 +863,8 @@ def order_state(text):
                                     ok=int(p[19]), bad=int(p[21]), skip=int(p[23]), note=p[25])
             elif p[:1] == ['orderunit'] and len(p) == 6:
                 out['units'].append(dict(seq=int(p[1]), id=int(p[2]), verdict=p[3], expected=p[4], found=p[5]))
+            elif p[:1] == ['orderattacking'] and len(p) == 3:
+                out['attacking'] = (int(p[1]), int(p[2]))
         except (IndexError, ValueError):
             pass
     return out
@@ -908,7 +911,24 @@ def order_step(g, form, name, timeout=None):
         raise RuntimeError(f'order {name}: the fixture says {verdict!r}, phase {o.get("phase")} note {o.get("note")}: {row}')
     if row['bad'] or not row['ok']:
         raise RuntimeError(f'order {name}: {row["bad"]} units differ from the original rule, {row["ok"]} agree: {row}')
+    if name == 'attack-ground':
+        row['attacking'] = attack_seen(g, seq, row['ok'])
     return row
+
+
+def attack_seen(g, seq, units, timeout=120):
+    """The order's units walked into range and attacked the ordered point, all of them -> their number; raises after
+    `timeout` seconds."""
+    end = time.monotonic() + timeout
+    n = 0
+    while time.monotonic() < end:
+        g.check_alive()
+        at, n = order_state(g.raw())['attacking'] or (None, 0)
+        if at == seq and n >= units:
+            g.note(f'ORDER attack-ground: {n} of {units} units attack the point')
+            return n
+        time.sleep(0.25)
+    raise RuntimeError(f'order attack-ground: {n} of {units} units attacked the ordered point within {timeout} s')
 
 
 def press_key(g, key):
