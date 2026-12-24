@@ -49139,3 +49139,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
   old numbers (constants looked up in the old tree), in the same order. It cleared 761 hunks and left 13 to read.
 - **A test that passes does not show that its numbers were converted rightly.** Run such a comparison after every
   change of numbers to names.
+
+## A render pass and a submit for every draw list (2026-12-24)
+
+- **Seen:** a crowded frame made 40 to 70 render passes and as many submits, one of each for every flush of models,
+  effects, bars and clears. A tile-based GPU (Apple's, most integrated ones) loads and stores the whole colour and depth
+  for each. A desktop card hardly notices.
+- **Fix:** `renderer/commands.rs` owns the frame's one encoder and its open pass, and every pass records into it. The
+  same frames now have 3 or 4 passes and 2 submits: the world, the pointer, the copy to the window, and the minimap when
+  it changed (iced's own come on top). The depth is cleared by the pass and dropped at its end.
+- **Why the passes could not simply be joined:** `write_buffer` happens before the whole submit it precedes, not at its
+  place between the draws. A buffer written again at 0 for each flush would give every draw the last flush's data, with no
+  error. `renderer/upload.rs` appends until the next submit.
+- **A state left by the draw before is a new kind of fault:** each draw sets its own viewport; the recorder resets it and
+  the scissor. A wrong command now spoils the whole frame, not one draw.
+- `EE_RENDER_STATS` and `tools/frame_bench.py` count the passes and submits (iced's not).
