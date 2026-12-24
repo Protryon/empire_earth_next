@@ -48,6 +48,7 @@ to its own [result tables](results/).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
 * [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
 * [Trace repeat farm orders through the worker's last job](CLASSIC_FIELD_DISPATCH.md).
+* [Measure what happens if new builders pause after a death](CLASSIC_FARM_PAUSE.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
 * [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).
 * [Check the defense and Temple orders of a Copper town](CLASSIC_COPPER_TRAINING.md).

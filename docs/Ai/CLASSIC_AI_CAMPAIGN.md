@@ -14,6 +14,11 @@ military trades. Training at a second building changed
 three games, with a better balance and fewer citizens
 killed each time. Keep checking age timing and the army.
 
+The [farm assignment pause](CLASSIC_FARM_PAUSE.md) reduced
+37 citizen deaths to five in ten minutes on a High-resource
+opening. The later toll rose on that draw. Repeat the local
+check on other towns before drawing conclusions.
+
 The [Temple limit](CLASSIC_GOLD_FREQUENCY.md) changed
 four games in 128 independent-screen pairs. It saved
 2,150 gold over the first ten minutes in those cases.

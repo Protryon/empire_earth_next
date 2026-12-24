@@ -1830,3 +1830,26 @@ or completed buildings. For a new advance require the direct
 effect to repeat. Report the typical map and the weakest
 draw as well as the average, including games with no change.
 Keep the separate Canine Scout handoff experiment intact.
+
+## Selecting other towns for the farm pause
+
+Use the unchanged controls on 1545–1576 to find towns
+where repairing fields can be hazardous. Scan four
+offsets per map in the fixed seat, after Copper.
+Require a repair order before first contact, a death
+with a killer within two minutes of the order and a
+known farm still unfinished when later destroyed. Count
+one repeat per subsequent victim whose order follows
+such a death by at most two minutes at squared distance
+at most 32. Use the last order before a militia recall
+when applicable. Leave unknown buildings out.
+
+Choose the four maps with the most repeats, breaking ties by
+number of linked losses and then lower map number. Compare
+all four offsets on these maps with the ordinary and wider
+pause policies on `7284b8dc55`. Use the same seats and both
+sides' current guard and fishing rules. Check workers killed
+in the next ten minutes, restart of field work, food, army,
+citizen survival, completed farm losses and balance. These
+are deliberately difficult games. A result here says little
+about how often the rule matters on other maps.
