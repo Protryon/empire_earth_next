@@ -1057,7 +1057,7 @@ fn technology_speed_without_bought_levels_survives_research_replay() {
     file.has_upto = Some(SaveFeature::ImprovedStats);
     save_live(&mut file, &mut played);
     let (mut loaded, key) = build(0.65);
-    load_live(&mut file, &mut loaded);
+    assert_eq!(load_live(&mut file, &mut loaded), Ok(()));
     assert!(file.file.is_empty());
     assert_ne!(loaded.upgrade(key).unwrap().fields.acceleration, original.acceleration);
     for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
