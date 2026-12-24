@@ -2,12 +2,15 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::outputs::Acquired;
+use ee_data::known;
 use ee_data::unit_roles::{Role, Roles};
 
 // ---- the original's constants
@@ -47,8 +50,6 @@ const CIV_POWER_CRUSADERS: i64 = 0x29;
 const CIV_POWER_EMISSARIES: i64 = 0x2b;
 const CIV_POWER_ADAPTATION: i64 = 0x39;
 
-const TECH_WALL_SPACE: i64 = ee_data::known::tech::B_WALL_SPACE as i64;
-const TECH_GATE_SPACE: i64 = ee_data::known::tech::B_GATE_SPACE as i64;
 /// `kTechNone` (PlayEffect's none)
 /// the anti-air ammunition (`ammo_type` 0x3c): its searches walk the unit list
 const AMMO_ANTI_AIR: i64 = 0x3c;
@@ -155,16 +156,20 @@ impl crate::units::player::PlayerQuery for ConversionSource {
 /// Copy the producing classes in tree order before any queue callbacks.
 struct Producers(Option<UnitClassHandle>);
 impl crate::units::player::PlayerQuery for Producers {
-    type Output = (i32, Vec<u32>);
+    /// The class's technology and the classes that research it; `None` when nothing makes the class.
+    type Output = Option<(TechnologyId, Vec<u32>)>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        let class = world.unit_classes().by_handle(self.0);
-        let technology = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
+        // Without a class, the first epoch's.
+        let technology = match world.unit_classes().by_handle(self.0) {
+            Some(class) => world.technology_of(world.player_by_handle(player), class)?,
+            None => TechnologyId::default(),
+        };
         let classes = crate::tech::nodes::PlayerTechnology(technology)
             .read(world, player)
             .and_then(|node| world.tech().node_data(node))
             .map(|d| d.unit_classes().to_vec())
             .unwrap_or_default();
-        (technology, classes)
+        Some((technology, classes))
     }
 }
 
@@ -367,7 +372,7 @@ pub struct ClassSummary {
     category: Option<EEUnitCategory>,
     /// its own (`World::technology_of` has a player's)
     #[cfg(test)]
-    pub(super) technology: i32,
+    pub(super) technology: Option<TechnologyId>,
     pub(super) wall: bool,
     tower: bool,
     damage_effect: Option<GraphicEffectId>,
@@ -586,7 +591,7 @@ pub trait SiteData {
     fn calamity_cast(&self, unit: Option<UnitHandle>) -> Option<Cast>;
     fn target_site(&self, unit: Option<UnitHandle>) -> TargetSite;
     fn part_left_out(&self, unit: Option<UnitHandle>) -> bool;
-    fn tech_available(&self, player: Option<PlayerHandle>, technology: i64) -> bool;
+    fn tech_available(&self, player: Option<PlayerHandle>, technology: TechnologyId) -> bool;
     fn attack_goal(&self, unit: Option<UnitHandle>) -> Option<GoalId>;
     fn attack_target(&self, goal: Option<GoalId>) -> Option<UnitHandle>;
     fn conversion_source(
@@ -621,12 +626,10 @@ impl SiteData for crate::World {
     fn calamity_cast(&self, unit: Option<UnitHandle>) -> Option<Cast> {
         let goal = super::unit_queries::UnitQueries { unit, class: None }.resolve(self).current_goal();
         let (target, technology) = match goal.record.map(|record| &record.state) {
-            Some(crate::world::GoalKind::Calamity(cast))
-                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) =>
-            {
+            Some(crate::world::GoalKind::Calamity(cast)) if goal.is_kind(EEUnitGoalKind::kGoalCastCalamity) => {
                 (cast.goal_location_in(self), cast.technology())
             }
-            _ => ([0.; 3], 0),
+            _ => ([0.; 3], TechnologyId::of_epoch(0)),
         };
         let caster = super::tech_cases::Caster::read_in(self, unit?, technology)?;
         Some(Cast { target, origin: caster.origin, range: caster.class.map_or(0, |row| row.range as u32) })
@@ -638,13 +641,13 @@ impl SiteData for crate::World {
     fn target_site(&self, unit: Option<UnitHandle>) -> TargetSite {
         TargetSite::read(self, unit)
     }
-    fn tech_available(&self, player: Option<PlayerHandle>, technology: i64) -> bool {
-        crate::units::tech_cases::technology_available(self, player, technology as i32)
+    fn tech_available(&self, player: Option<PlayerHandle>, technology: TechnologyId) -> bool {
+        crate::units::tech_cases::technology_available(self, player, technology)
     }
     fn attack_goal(&self, unit: Option<UnitHandle>) -> Option<GoalId> {
         let goal = self.units().get_by_handle(unit)?.complex.active_goal?;
         let kind = crate::units::goal_obj::goal_kind_at_in(self, goal);
-        (kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8).then_some(goal)
+        (kind == Some(EEUnitGoalKind::kGoalAttackUnit)).then_some(goal)
     }
     fn attack_target(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return None };
@@ -813,7 +816,7 @@ pub trait UbHost {
         player: Option<PlayerHandle>,
         class: Option<UnitClassHandle>,
         sim_world: &crate::World,
-    ) -> (i32, Vec<u32>);
+    ) -> Option<(TechnologyId, Vec<u32>)>;
     fn append_units(
         &mut self,
         player: Option<PlayerHandle>,
@@ -821,7 +824,13 @@ pub trait UbHost {
         units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool;
-    fn replace_research(&mut self, unit: Option<UnitHandle>, change: [i32; 2], sim_world: &mut crate::World);
+    fn replace_research(
+        &mut self,
+        unit: Option<UnitHandle>,
+        old: TechnologyId,
+        new: Option<TechnologyId>,
+        sim_world: &mut crate::World,
+    );
     fn unload_last(
         &mut self,
         container: Option<UnitHandle>,
@@ -1258,13 +1267,15 @@ fn replace<H: ConstructionHost + ?Sized>(
         |r| {
             let class = r.unit_class(new);
             let site = r.placement(new);
-            if class.kind == UNIT_TYPE_WALL_SPACE && !site.foundation && r.tech_available(site.player, TECH_WALL_SPACE)
+            if class.kind == UNIT_TYPE_WALL_SPACE
+                && !site.foundation
+                && r.tech_available(site.player, known::tech::B_WALL_SPACE)
             {
                 Some(false)
             } else if class.category == Some(EEUnitCategory::kUnitCategoryGate)
                 && site.previous.is_none()
                 && site.next.is_some()
-                && r.tech_available(site.player, TECH_GATE_SPACE)
+                && r.tech_available(site.player, known::tech::B_GATE_SPACE)
                 && class.kind != UNIT_TYPE_GATE_PALISADES
             {
                 Some(true)
@@ -1394,17 +1405,17 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
     class: Option<UnitClassHandle>,
-    new_technology: i64,
+    new_technology: Option<TechnologyId>,
     sim_world: &mut crate::World,
 ) {
-    let (id, producers) = h.production_classes(player, class, sim_world);
+    let Some((id, producers)) = h.production_classes(player, class, sim_world) else { return };
     // Each successful search visits the entire accumulated list. Keep it
     // local so nested production callbacks cannot clobber this walk.
     let mut units = Vec::new();
     for unit_type in producers {
         if h.append_units(player, unit_type, &mut units, sim_world) {
             for &unit in &units {
-                h.replace_research(Some(unit), [id, new_technology as i32], sim_world);
+                h.replace_research(Some(unit), id, new_technology, sim_world);
             }
         }
     }
@@ -1613,7 +1624,7 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
             return None;
         }
         let goal = complex.complex.goal_state?;
-        if goal_obj::goal_kind_at_in(w, goal) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
+        if goal_obj::goal_kind_at_in(w, goal) != Some(EEUnitGoalKind::kGoalGather) {
             return None;
         }
         Some((complex.key(), gather::resource_of_in(w, goal)))
@@ -1898,7 +1909,7 @@ pub fn unit_graphic(world: &crate::World, unit: Option<UnitHandle>) -> Option<Gr
     if kinds & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 && unit.complex.is_foundation {
         return foundation_graphic(world, unit.rts.player, unit.unit.unit_class.and_then(|id| world.class(id)));
     }
-    world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.stats)).expect("live class upgrade").links.model
+    world.upgrade(unit.unit.stats).expect("live class upgrade").links.model
 }
 
 /// Model attachment and sound follow the complex link, but use the source
@@ -2399,7 +2410,7 @@ pub mod game {
             player: Option<PlayerHandle>,
             class: Option<UnitClassHandle>,
             sim_world: &crate::World,
-        ) -> (i32, Vec<u32>) {
+        ) -> Option<(TechnologyId, Vec<u32>)> {
             use crate::units::player::PlayerQuery;
             self.read_site(|w| Producers(class).query_in(w, player), sim_world)
         }
@@ -2420,7 +2431,13 @@ pub mod game {
             ) > 0
         }
 
-        fn replace_research(&mut self, unit: Option<UnitHandle>, [old, new]: [i32; 2], sim_world: &mut crate::World) {
+        fn replace_research(
+            &mut self,
+            unit: Option<UnitHandle>,
+            old: TechnologyId,
+            new: Option<TechnologyId>,
+            sim_world: &mut crate::World,
+        ) {
             use crate::units::rec::UnitKey;
             if let Some(complex) = self.read_site(
                 |w| UnitKey::ComplexOf(unit).resolve(w).and_then(|(_, u)| (u.unit.hit_points > 0).then(|| u.key())),
@@ -2429,8 +2446,8 @@ pub mod game {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                     complex,
-                    i64::from(old),
-                    i64::from(new),
+                    old,
+                    new,
                     sim_world,
                 );
             }

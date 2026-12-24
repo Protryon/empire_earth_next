@@ -7,6 +7,7 @@ use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{load_point, save_point, EffectOf};
 use crate::gfx::effects::EeGfxColor;
@@ -152,13 +153,12 @@ fn find_segments<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &EeG
 /// - queued (4) once placed: its segments again under a free camera, a gate's alpha by how open it is, the alpha
 ///   (0 for a cloaked enemy), the owner's colour and the texture frame (a random one under a free camera, 0 once
 ///   after the wall was seen only through a doppelganger, else the game time);
-/// - pass 6: a ground strip from each post to each segment end found, and across a gate.
+/// - the draw: a ground strip from each post to each segment end found, and across a gate.
 pub fn wall<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EffectOf<'_, EeGfxEffectWall>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         EeGfxEffect3DOp::Create(_) => {
@@ -201,58 +201,7 @@ pub fn wall<H: Effect3DHost>(
             let w = &mut *r.own;
             w.offset_u = (frame & 7) as f32 * 0.14;
             w.offset_v = (frame >> 2 & 7) as f32 * 0.14;
-            h.queue(4);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass6 => {
-            let w = &*r.own;
-            let state = w.free_camera.as_deref().unwrap_or(&w.state);
-            let size = (g.param4, g.param5);
-            let offset = (w.offset_u, w.offset_v);
-            for i in 1..5 {
-                if state.segments & (1 << i) != 0 {
-                    x.ground_strip(
-                        &state.points[0],
-                        &state.points[i],
-                        g.param1,
-                        w.color,
-                        offset,
-                        size,
-                        w.alpha,
-                        1.0,
-                        g.alpha_ref,
-                    );
-                }
-            }
-            if !state.gate {
-                return Ok(());
-            }
-            x.ground_strip(
-                &state.points[0],
-                &state.points[9],
-                g.param1,
-                w.color,
-                offset,
-                size,
-                w.gate_alpha,
-                1.0,
-                g.alpha_ref,
-            );
-            for i in 5..9 {
-                if state.segments & (1 << i) != 0 {
-                    x.ground_strip(
-                        &state.points[9],
-                        &state.points[i],
-                        g.param1,
-                        w.color,
-                        offset,
-                        size,
-                        w.alpha,
-                        1.0,
-                        g.alpha_ref,
-                    );
-                }
-            }
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         EeGfxEffect3DOp::Step => {
@@ -293,6 +242,48 @@ pub fn wall_file<H: Effect3DHost, F: FileIo>(
     } else {
         media?;
         load_wall(r, f)
+    }
+}
+
+/// A ground strip from each post to each end found of its segments, and one across a gate.
+pub(crate) fn draw(r: Shown<'_, EeGfxEffectWall>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let w = r.own;
+    let state = w.free_camera.as_deref().unwrap_or(&w.state);
+    let size = (g.param4, g.param5);
+    let offset = (w.offset_u, w.offset_v);
+    for i in 1..5 {
+        if state.segments & (1 << i) != 0 {
+            x.ground_strip(
+                &state.points[0],
+                &state.points[i],
+                g.param1,
+                w.color,
+                offset,
+                size,
+                w.alpha,
+                1.0,
+                g.alpha_ref,
+            );
+        }
+    }
+    if !state.gate {
+        return;
+    }
+    x.ground_strip(&state.points[0], &state.points[9], g.param1, w.color, offset, size, w.gate_alpha, 1.0, g.alpha_ref);
+    for i in 5..9 {
+        if state.segments & (1 << i) != 0 {
+            x.ground_strip(
+                &state.points[9],
+                &state.points[i],
+                g.param1,
+                w.color,
+                offset,
+                size,
+                w.alpha,
+                1.0,
+                g.alpha_ref,
+            );
+        }
     }
 }
 

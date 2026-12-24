@@ -15,13 +15,10 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::cm_host;
 use crate::astar::continent_grid::{ContinentGrid, TilePoint};
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::objects;
 use crate::astar::tile_values;
 use crate::ids::AreaHandle;
-
-const CATEGORY_LAND: u8 = 1;
-const CATEGORY_WATER: u8 = 2;
-const CATEGORY_SPACE: u8 = 4;
 
 fn hull_point(p: TilePoint) -> EeHullPoint {
     EeHullPoint { x: p.x as i32, y: p.y as i32 }
@@ -72,7 +69,7 @@ impl EeAStarCmRecord {
     pub(super) fn update_tile_values(&mut self, w: &mut crate::World, water: bool) {
         let size = self.width as i64;
         let count = (size.max(0) * size.max(0)) as usize;
-        let mut terrain = vec![0i32; count];
+        let mut terrain = vec![None; count];
         let mut weights = vec![0i32; if water { 0 } else { count }];
         cm_host::tile_inputs(w, size, &mut terrain, &mut weights);
         let points = |list: &[EeHullPoint]| -> Vec<TilePoint> {
@@ -121,14 +118,14 @@ impl EeAStarCmRecord {
             let mut y = rect.top;
             while y <= rect.bottom {
                 let pt = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-                if cm_host::terrain_in(w, pt) >= 0 {
+                if cm_host::terrain_in(w, pt).is_some() {
                     let id = self.continent_id_at_in(w, pt);
                     let c = self.continent_of_id(id);
                     if let Some((cat, cid)) = objects::inspect_continent_in(w, c, |cr| (cr.category, cr.id)) {
                         match cat {
-                            CATEGORY_LAND => land += 1,
-                            CATEGORY_WATER => water += 1,
-                            CATEGORY_SPACE => space += 1,
+                            Some(ContinentCategory::Land) => land += 1,
+                            Some(ContinentCategory::Water) => water += 1,
+                            Some(ContinentCategory::Space) => space += 1,
                             _ => {}
                         }
                         *counts.entry(cid).or_insert(0) += 1;

@@ -7,8 +7,6 @@ use crate::ui_runtime::game_event::{self, UiEvent};
 pub(crate) enum Op {
     Pause = 1,
     Resume = 2,
-    Lock = 3,
-    Unlock = 4,
     HasManager = 5,
     MainForm = 6,
     EditorForm = 7,
@@ -90,12 +88,6 @@ fn word(form: Option<FormKey>) -> i64 {
 }
 
 impl<R: RecordHost> MessageHost for R {
-    fn lock(&mut self, lock: UiLock) {
-        self.ask(Op::Lock, &[lock as i64]);
-    }
-    fn unlock(&mut self, lock: UiLock) {
-        self.ask(Op::Unlock, &[lock as i64]);
-    }
     fn pause_graphics(&mut self) {
         self.ask(Op::Pause, &[]);
     }
@@ -261,15 +253,23 @@ impl<R: RecordHost> MessageHost for R {
     }
     fn update_lobby(&mut self, update: LobbyUpdate, _: &mut World) {
         let args = match update {
-            LobbyUpdate::Player { slot, field } => [0, slot.into(), field.map_or(WHOLE_ROW, |field| field as i64)],
+            LobbyUpdate::Player { seat, field } => {
+                [0, seat.raw().into(), field.map_or(WHOLE_ROW, |field| field as i64)]
+            }
             LobbyUpdate::Options => [1, 0, 0],
             LobbyUpdate::Form => [3, 0, 0],
+            LobbyUpdate::Client(..) => unreachable!("no recorded signal is a client's"),
         };
         self.ask(Op::Lobby, &args);
     }
     fn show_lag_status(&mut self, player: u32, lagging: bool, _: &mut World) {
         self.ask(Op::Lag, &[player.into(), lagging.into()]);
     }
+}
+
+/// The seat for a recorded lobby slot. The driver made up most of the numbers; their low bits tell the messages apart.
+fn seat_of(recorded: i64) -> ee_sim::ids::LobbySeat {
+    ee_sim::ids::LobbySeat::from_index((recorded & 15) as usize).expect("four bits")
 }
 
 /// The recorded number of a lobby slot's whole row (the original posted no other number past the values').
@@ -310,7 +310,7 @@ fn typed([op, a, b, c]: [i64; 4]) -> [i64; 4] {
         let editor = b as u8 != 0;
         [if editor { a } else { 0 }, editor.into(), c]
     } else if is(Op::Lobby) && a == 0 {
-        [a, i64::from(b as i32), SlotField::from_number(c).map_or(WHOLE_ROW, |field| field as i64)]
+        [a, seat_of(b).raw().into(), SlotField::from_number(c).map_or(WHOLE_ROW, |field| field as i64)]
     } else {
         [a, b, c]
     };
@@ -455,7 +455,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x431 => UiSignal::QueueDone,
         0x432 => UiSignal::HideMessages,
         0x435 => UiSignal::SavedGroup(p1),
-        0x436 => UiSignal::Lobby(LobbyUpdate::Player { slot: p1 as i32, field: SlotField::from_number(p2) }),
+        0x436 => UiSignal::Lobby(LobbyUpdate::Player { seat: seat_of(p1), field: SlotField::from_number(p2) }),
         0x437 => UiSignal::Lobby(LobbyUpdate::Options),
         0x438 => UiSignal::Lobby(LobbyUpdate::Form),
         0x442 => UiSignal::LagStatus { lag: p1 as u16, active: p2 as u32 != 0 },
@@ -562,9 +562,9 @@ fn golden_ui_thread() {
         }
         let Some(signal) = signal(message, p1, p2, &recorded) else { continue };
         recorded.retain(|op| !FREED.contains(&op[0]) && ![BOX_ON_STACK, BOX_ANSWERED, BOX_DELETED].contains(&op[0]));
-        // The UI's copy lock is gone: the forms belong to one thread. So is the request for a redraw (16): every
-        // frame draws the whole interface.
-        recorded.retain(|op| !matches!(op[..2], [3 | 4, 0] | [16, _]));
+        // The locks are gone (3 and 4): the forms belong to one thread, and a signal is handled with the World in
+        // hand. So is the request for a redraw (16): every frame draws the whole interface.
+        recorded.retain(|op| !matches!(op[0], 3 | 4 | 16));
         if message == 0x442 {
             lag_as_posted(&mut recorded);
         }
@@ -614,11 +614,11 @@ fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
 #[test]
 fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
     let sim_world = &mut ee_sim::World::new();
-    // paused and under the read lock, as a form's push and swap
+    // paused, as a form's push and swap
     let mut h = Log::default();
     handle_signal(&mut h, UiSignal::ScreenRequest, sim_world);
     let ops: Vec<(Op, i64)> = h.0.iter().map(|&(op, a, _, _)| (op, a)).collect();
-    assert_eq!(ops, [(Op::Pause, 0), (Op::Lock, 1), (Op::ScreenRequest, 0), (Op::Unlock, 1), (Op::Resume, 0),]);
+    assert_eq!(ops, [(Op::Pause, 0), (Op::ScreenRequest, 0), (Op::Resume, 0)]);
 }
 
 #[test]

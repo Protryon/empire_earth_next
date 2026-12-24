@@ -1,5 +1,7 @@
 //! The world channel's view answers over the world views' fake objects (world/view_tests.rs' fixture).
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
 
 use super::*;
@@ -133,7 +135,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         let complex = unit.complex_unit_in(world).unwrap();
         assert!(complex.container_id().is_some());
         assert_eq!(unit.class_in(world).unwrap().category(), EEUnitCategory::kUnitCategoryLandCitizen);
-        assert_eq!(complex.goal_in(world).unwrap().0, 11);
+        assert_eq!(complex.goal_in(world).unwrap().0, Some(EEUnitGoalKind::kGoalCastCalamity));
     });
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(None).records(
@@ -141,7 +143,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
                 let soldier = f.soldier_addr;
                 let (container, goal) = records.load_target(Some(soldier).into());
                 assert_eq!(container, Some(soldier));
-                assert_eq!(goal, Some((11, f.goal.unwrap())));
+                assert_eq!(goal, Some((EEUnitGoalKind::kGoalCastCalamity, f.goal.unwrap())));
                 assert_eq!(records.member_id(container), SOLDIER as u32);
                 assert_eq!(records.member_id(None::<crate::ids::UnitHandle>), u32::MAX);
                 assert_eq!(records.complex_handle(u32::MAX), None);
@@ -162,8 +164,11 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         assert!(map.tile(0, 0).is_some());
         assert!(map.tile(1, 0).is_none());
         let water = map.tile(0, 0).unwrap();
-        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
-        assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
+        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type()).z, 0.);
+        assert_eq!(
+            placement_point(3, 4, 2.5, TerrainType::LAND),
+            ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 }
+        );
         assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
     });
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
@@ -182,14 +187,14 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     read_world(|w| {
         let world = world.in_arena(w);
         let owner = world.player(1).unwrap();
-        assert_eq!(owner.handle(), f.player_addr as u64);
+        assert_eq!(owner.key(), f.player_key);
         assert_eq!(owner.id(), 1);
         let tree = owner.first_unit_in(w).unwrap();
         assert_eq!(tree.key(), f.tree_addr);
         assert_eq!(tree.complex_key_in(w), None);
         let soldier = tree.next_in(w).unwrap();
         assert_eq!(soldier.key(), f.soldier_addr);
-        assert_eq!(soldier.class_in(w).unwrap().handle(), UnitClassHandle::from_u64(f.class_addr as u64).unwrap());
+        assert_eq!(soldier.class_in(w).unwrap().handle(), f.class_key);
         assert_eq!(soldier.id() as i64, SOLDIER);
         assert_eq!(world.map().unwrap().size(), 2);
     });
@@ -211,11 +216,11 @@ fn the_unit_change_reads_the_context_s_unit() {
 fn a_player_s_index_is_the_last_slot_holding_it() {
     let sim_world = &mut crate::World::new();
     let mut f = fixture(sim_world);
-    let p = crate::ids::PlayerHandle::from_raw(f.player_addr);
+    let p = Some(f.player_key);
     f.world.rts.players[0] = p;
     let w = WorldView::fixture(&f.world);
     assert_eq!(player_index(&w, p), 1);
-    assert_eq!(player_index(&w, crate::ids::PlayerHandle::from_raw(0x10)), -1);
+    assert_eq!(player_index(&w, Some(crate::ids::PlayerHandle::fixture(0x10))), -1);
 }
 
 #[test]
@@ -225,10 +230,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let published = f.world.publish_installed();
     f.world.publish_in(sim_world);
     let world = Some(WorldView::fixture(&f.world));
-    let (player, tree, soldier) = (f.player_addr as u64, f.tree_addr, f.soldier_addr);
+    let (player, tree, soldier) = (f.player_key, f.tree_addr, f.soldier_addr);
     read_world(|w| {
         let owner = WorldView::fixture(&f.world).in_arena(w).player(1).unwrap();
-        assert_eq!(owner.handle(), player);
+        assert_eq!(owner.key(), player);
         assert_eq!(owner.id(), 1);
         assert_eq!(owner.first_unit_in(w).unwrap().key(), tree);
         let first = crate::scenario::event::EventUnit::read(w, tree);
@@ -246,11 +251,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(state.players(world), 2);
         let player = |index| state.roster_slot(index, world).and_then(|slot| slot.resolve(world));
         assert_eq!(player(0), None);
-        assert_eq!(player(1), crate::ids::PlayerHandle::from_raw(f.player_addr));
+        assert_eq!(player(1), Some(f.player_key));
         assert_eq!(player(usize::MAX), None);
     });
-    assert_eq!(w.player_handle(1), Some(player));
-    assert_eq!(w.player_handle(0), None);
+    assert_eq!(w.player_key(1), Some(player));
+    assert_eq!(w.player_key(0), None);
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
@@ -266,7 +271,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert!(read_world(|world| object_unit(world, soldier)).unwrap().complex);
     write_world(|w| {
         let first = w.units().key_of(f.soldier_id);
-        let player = w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap();
+        let player = w.player_by_handle_mut(f.player_key).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
     assert_eq!(
@@ -329,16 +334,14 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| {
-        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().stats_store.raise(
+        w.player_by_handle_mut(f.player_key).unwrap().stats_store.raise(
             5,
             19,
             1,
             crate::units::player_stats::Recording::On,
         )
     });
-    write_world(|w| {
-        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().saved.population_count = 13
-    });
+    write_world(|w| w.player_by_handle_mut(f.player_key).unwrap().saved.population_count = 13);
     assert_eq!(rd(ScenarioRead::Population(1)), Some(13));
     assert_eq!(rd(ScenarioRead::Population(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::Statistic(1, 5)), Some(19));
@@ -351,17 +354,17 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(published)).records(
             |records| {
-                assert!(!records.matches_technology(&[-1, 12], 0, true));
-                assert!(!records.matches_technology(&[], 0, false));
+                assert!(!records.matches_technology(&[-1, 12], TechnologyId::new(0), true));
+                assert!(!records.matches_technology(&[], TechnologyId::new(0), false));
             },
             sim_world,
         )
     });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
-    assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
-    assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
-    assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::WOOD)), Some(500));
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(-1))), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, ResourceType::new(7))), None);
     assert_eq!(read_world(|arena| map_size(w.in_arena(arena).map().unwrap())), (7, 8));
     read_world(|arena| {
         let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
@@ -417,7 +420,7 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
     let soldier = f.soldier_addr;
-    let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
+    let player = Some(f.player_key);
     write_world(|world| {
         let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
         civ.available_points = 13;
@@ -452,10 +455,10 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let sim_world = &mut crate::World::new();
     let _f = fixture(sim_world);
-    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, 0x2a, false, 0));
+    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, EEUnitGoalKind::kGoalHealUnit, false, 0));
     let kind = read_world(|world| capture_goal_kind(world, Some(goal)));
     write_world(|w| crate::units::goal_obj::dealloc_in(w, goal));
-    assert_eq!(kind, 0x2a);
+    assert_eq!(kind, 15);
     assert_eq!(read_world(|world| capture_goal_kind(world, None)), -1);
     assert_eq!(read_world(|world| capture_goal_kind(world, Some(goal))), 0);
 }
@@ -493,14 +496,14 @@ fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner
         UnitEdit::Power(8),
         UnitEdit::Rotting(91),
         UnitEdit::ReloadTimer(7),
-        UnitEdit::ResourceType(5),
+        UnitEdit::ResourceType(ResourceType::GOLD),
     ] {
         assert_eq!(edit.apply(&mut world, handle), Some(0));
     }
     let state = change_state(&world, handle).unwrap();
     assert_eq!((state.amount, state.flight, state.variables, state.ammo), (-5, 4000, [8, -12, 0], u32::MAX));
     assert_eq!((state.power.1, state.rotting.1, state.reload.1), (8, 91, 7));
-    assert_eq!(world.units().get(uid).unwrap().unit.resource_type, 5);
+    assert_eq!(world.units().get(uid).unwrap().unit.resource_type, ResourceType::GOLD);
     assert_eq!(world.units().get(cid).unwrap().complex.unit_variables, [8, -12]);
     assert_eq!(UnitEdit::Power(0).apply(&mut world, None::<crate::ids::UnitHandle>), None);
     assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, None::<crate::ids::UnitHandle>), Some(0));
@@ -525,8 +528,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let mut fixture = fixture(sim_world);
     let (manager, id) = write_world(|world| {
         let first = world.units().key_of(fixture.soldier_id);
-        world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap().buckets
-            [SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
+        world.player_by_handle_mut(fixture.player_key).unwrap().buckets[SOLDIER as usize & 0x7f] =
+            crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let id = store.new_element(Objects);
@@ -631,7 +634,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         )
     });
     fixture_scene(None).owner().update(|sim_world| {
-        let player = sim_world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap();
+        let player = sim_world.player_by_handle_mut(fixture.player_key).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = Default::default();
         fixture_scene(Some(header)).records(
             |records| {
@@ -701,7 +704,7 @@ fn published_slot_identity_survives_without_binding_a_different_players_records(
     let mut other = Box::new(crate::world::Player::new());
     other.rts.player_id = 2;
     second.set_player(slot, other);
-    first.player_mut(slot).unwrap().objects.computer_player = crate::ids::PlayerHandle::from_raw(0x1234);
+    first.player_mut(slot).unwrap().objects.computer_player = Some(crate::ids::PlayerHandle::fixture(0x1234));
     header.fields.current_player = 2;
     header.rts.num_players = 3;
     let published = header.publish_in(&mut first);
@@ -845,9 +848,7 @@ fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
     };
     let recipient = owner.inspect(|world| scene.roster_slot(2, world)).unwrap();
     let mut replacement = Box::new(Player::new());
-    let handle =
-        crate::ids::PlayerHandle::from_u64((owner.update(|world| world.name_player(&mut replacement))).raw_u64())
-            .unwrap();
+    let handle = owner.update(|world| world.name_player(&mut replacement));
     let original = owner.update(|world| world.set_player(slot, replacement)).unwrap();
     assert_ne!(original.handle(), handle);
     assert_eq!(owner.update(|sim_world| scene.edit(|phase| phase.roster_slot(2), sim_world)), Some(handle));

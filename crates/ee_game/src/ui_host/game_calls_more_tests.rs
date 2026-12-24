@@ -126,25 +126,16 @@ fn the_civ_choice() {
         let mut f = Fake::default();
         f.answer("cbh_player_id", &[5]).answer("comms_multiplayer", &[multiplayer]);
         run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
-        assert_eq!(f.calls(), format!("cbh_player_id()\ncomms_multiplayer()\n{request}(5, \"\", [])"));
+        assert_eq!(f.calls(), format!("cbh_player_id()\ncomms_multiplayer()\n{request}(PlayerId(5), \"\", [])"));
     }
 }
 
 #[test]
 fn the_lobby_copy() {
     let sim_world = &mut ee_sim::World::new();
-    for (kept, made) in [(0, "lobby_copy_new()\n"), (7, "")] {
-        let mut f = Fake::default();
-        f.answer("lobby_copy", &[kept]).answer("lobby_copy_new", &[7]);
-        run(&mut f, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, 0, 0, sim_world);
-        assert_eq!(
-            f.calls(),
-            format!(
-                "lobby_copy()\n{made}lobby_copy_from_options(7)\nlobby_copy_clear_load_type(7)\n\
-                 options_from_lobby_copy(7)"
-            )
-        );
-    }
+    let mut f = Fake::default();
+    run(&mut f, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, 0, 0, sim_world);
+    assert_eq!(f.calls(), "random_map_options()");
 }
 
 #[test]

@@ -1,11 +1,11 @@
 //! Exercise production spell payment and effects without a connected output sink.
+use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitHandle, UnitId};
+use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
 use ee_sim::tech_consts::EEAreaEffectKind;
-use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use ee_sim::world::game_hooks::{GameSession, WorldStore};
 use ee_sim::world::view::PublishedWorld;
@@ -73,7 +73,7 @@ impl Session {
         let epoch = tech.prepare_epoch(tree, 0);
         let spell = tech.prepare_node(epoch);
         let data = &mut tech.node_data_mut(spell).unwrap().fields;
-        data.id = EETechTreeTechID::kTechConscriptionSpell as i32;
+        data.id = known::tech::CONSCRIPTION_SPELL;
         data.costs[3] = PRICE;
         tech.index_database_node(epoch, 0, spell);
         player.objects.technologies = Some(tree);
@@ -97,7 +97,7 @@ impl Session {
                 _ => 100,
             };
             unit.unit.resource_amount = 73;
-            unit.complex.current_research = 100000;
+            unit.complex.current_research = None;
             unit.complex.production_time = 123;
             let (key, handle) = world.units_mut().insert(unit, false);
             let bucket = &mut player.buckets[(id & 127) as usize];
@@ -456,16 +456,11 @@ impl Session {
             caster.rts.tile = Some(ee_sim::ids::TilePos::new(5, 5));
             caster.complex.is_built = true;
             caster.complex.sight = 1.;
-            caster.as_handle()
+            caster.key().unwrap()
         });
         // Seed the original circle. The spell must remove it before adding the larger one.
         session.store.update(|sim_world| {
-            ee_sim::units::unit_calls::game::sight_here_in(
-                &session.store,
-                ee_sim::ids::UnitHandle::from_u64(caster).unwrap(),
-                true,
-                sim_world,
-            )
+            ee_sim::units::unit_calls::game::sight_here_in(&session.store, caster, true, sim_world)
         });
         session
     }
@@ -541,10 +536,7 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
                 world.install_map(Session::sight_map());
             }
             let actor = world.units_mut().get_mut(session.ids[0]).unwrap();
-            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(actor.as_handle()),
-                ..Default::default()
-            }));
+            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: actor.key(), ..Default::default() }));
             CastOrder { class: 0, caster: CASTER, player: 1, target }.issue(world)
         });
         assert!(session.store.update(|sim_world| admission.finish(&session.store, sim_world)));
@@ -684,10 +676,7 @@ impl Session {
         let session = Self::with_class(0, true, kind);
         session.store.update(|world| {
             let target = world.units_mut().get_mut(session.ids[1]).unwrap();
-            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(target.as_handle()),
-                ..Default::default()
-            }));
+            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: target.key(), ..Default::default() }));
         });
         session
     }
@@ -834,7 +823,7 @@ impl Session {
                     .as_ref()
                     .unwrap()
                     .read(|t| std::sync::Arc::ptr_eq(t, template))));
-                assert_eq!(fields.unit.unwrap().raw() as u64, caster.as_handle());
+                assert_eq!(fields.unit, caster.key());
                 assert_eq!(fields.player, 1);
             }
         });
@@ -877,16 +866,16 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
         let first = world.units_mut().get_mut(caster).unwrap();
         first.unit.unit_class = Some(id);
         first.rts.next = Some(target);
-        let handle = first.as_handle();
+        let handle = first.key().unwrap();
         let other = world.units_mut().get_mut(target).unwrap();
         other.unit.unit_class = Some(id);
         other.rts.previous = Some(caster);
         other.unit.hit_points = 0;
-        let last = other.as_handle();
+        let last = other.key().unwrap();
         let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
         player.rts.unit_count = 2;
-        player.objects.first_unit = ee_sim::ids::UnitHandle::from_u64(handle);
-        player.objects.last_unit = ee_sim::ids::UnitHandle::from_u64(last);
+        player.objects.first_unit = Some(handle);
+        player.objects.last_unit = Some(last);
         handle
     });
     session.cast_global();
@@ -895,7 +884,7 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
     assert!(matches!(events.as_slice(), [Output::Effect {
         request: EffectRequest { place: EffectPlace::Unit { unit, keeps_unit: false, .. }, .. },
         reserved: None
-    }] if *unit == UnitHandle::from_u64(handle)));
+    }] if *unit == Some(handle)));
     session.advance_casts(10.);
     session.check_cloaking(false);
 }
@@ -937,7 +926,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     let (caster, variant) = session.store.update(|world| {
         let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
         caster.complex.cloaked = 1;
-        (UnitHandle::from_u64(caster.as_handle()).unwrap(), AreaVariant::capture(world, CLOAK_TEMPLATE))
+        (caster.key().unwrap(), AreaVariant::capture(world, CLOAK_TEMPLATE))
     });
     session.store.update(|sim_world| {
         session.store.shared().areas.install_generated(&session.store, caster, variant, sim_world).unwrap()
@@ -1027,8 +1016,8 @@ impl Session {
             caster.rts.tile = Some(ee_sim::ids::TilePos::new(3, 4));
             caster.physical_model.location.m[0][3] = 3.25;
             caster.physical_model.location.m[1][3] = 4.75;
-            let unit = caster.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+            let unit = caster.key().unwrap();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
         });
         session
     }
@@ -1145,8 +1134,8 @@ impl Session {
             target.rts.tile = Some(ee_sim::ids::TilePos::new(3, 4));
             target.physical_model.location.m[0][3] = 3.25;
             target.physical_model.location.m[1][3] = 4.75;
-            let unit = target.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+            let unit = target.key().unwrap();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
         });
         session
     }
@@ -1300,7 +1289,7 @@ impl Session {
                 assert_eq!(helper.fields.time_since_last_update, age);
                 assert_eq!(helper.units.len(), usize::from(infected));
                 if infected {
-                    assert_eq!(Some(helper.units[0]), UnitHandle::from_u64(target.as_handle()));
+                    assert_eq!(Some(helper.units[0]), target.key());
                 }
             }
             let marks = if infected { ee_sim::tech::calamity_class::class_flags(kind) } else { 0 };
@@ -1495,7 +1484,7 @@ fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
         assert_eq!(pending.len(), 1);
         let (key, unit) =
             world.units().iter().find(|(_, unit)| unit.unit.unit_class == Some(id)).expect("spawned hurricane");
-        assert_eq!(pending[0].raw_u64(), unit.as_handle());
+        assert_eq!(pending[0], unit.key().unwrap());
         assert_eq!(unit.rts.player, Some(seat));
         assert_eq!(unit.unit.complex_unit, Some(key));
         assert!(unit.complex.is_built);
@@ -1542,16 +1531,8 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
         session.check_disaster(HURRICANE, true, 0);
         session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
         session.advance_casts(1.);
-        let player = session.store.inspect(|world| world.player(seat).unwrap().as_handle());
-        session.store.update(|sim_world| {
-            add_pending_units(
-                &session.store,
-                ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
-                false,
-                true,
-                sim_world,
-            )
-        });
+        let player = session.store.inspect(|world| world.player(seat).unwrap().handle());
+        session.store.update(|sim_world| add_pending_units(&session.store, player, false, true, sim_world));
         session.store.inspect(|world| {
             assert_eq!(world.unit_count(), 4);
             let (key, storm) = world.units().iter().find(|(_, u)| u.unit.unit_class == Some(class)).unwrap();

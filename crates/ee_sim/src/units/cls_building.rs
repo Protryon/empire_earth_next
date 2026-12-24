@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast, clippy::excessive_precision)] // the C++'s float constants as written
 
 use super::rec::MapSource;
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::units::uu::EeUnitsUuUnit;
@@ -30,8 +31,6 @@ pub trait BuildingHost {
 /// the quarter of each side (0x4c8ef8) and the steps along the four sides (0x4c8f08)
 const SIDE_QUARTERS: [i32; 4] = [0, 2, 1, 3];
 const SIDE_STEPS: [[i32; 2]; 4] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SPACE: i32 = 12;
 /// the gate's opening range: half the unit's inner sphere plus 1 (0x447010); the search radius (0x447018)
 const GATE_RANGE_BASE: f32 = 1.0;
 const GATE_SEARCH_RADIUS: f32 = 2.5;
@@ -48,7 +47,7 @@ fn active_grid(world: &World) -> Option<&Map> {
 
 /// `CountTerrainRun`: how many tiles of `terrain` follow (x, y) in steps of (dx, dy), up to `length` (the tiles'
 /// coordinates are `unsigned long`s); whether all did.
-fn terrain_run(grid: Option<&Map>, x: u32, y: u32, dx: i32, dy: i32, length: i32, terrain: i32) -> (bool, i32) {
+fn terrain_run(grid: Option<&Map>, x: u32, y: u32, dx: i32, dy: i32, length: i32, terrain: TerrainType) -> (bool, i32) {
     let (mut tx, mut ty) = (x, y);
     let mut i = 0;
     while i < length {
@@ -68,7 +67,7 @@ pub fn dock_facing(world: &World, x: u32, y: u32) -> i32 {
     let grid = active_grid(world);
     let mut counts = [0i32; 4];
     for (i, step) in SIDE_STEPS.iter().enumerate() {
-        counts[i] = terrain_run(grid, x, y, step[0], step[1], 6, TERRAIN_SPACE).1;
+        counts[i] = terrain_run(grid, x, y, step[0], step[1], 6, TerrainType::SPACE).1;
     }
     let mut result = 0;
     let mut best = -1;
@@ -100,7 +99,7 @@ pub fn navy_yard_facing(world: &World, x: u32, y: u32) -> i32 {
         // (a quarter not in the table leaves the side at 4: the original read past its steps; the quarter is always
         // one of the four)
         let step = SIDE_STEPS[side & 3];
-        let (all, count) = terrain_run(grid, x, y, step[0], step[1], 5, TERRAIN_DEEP_WATER);
+        let (all, count) = terrain_run(grid, x, y, step[0], step[1], 5, TerrainType::DEEP_WATER);
         if all {
             break;
         }

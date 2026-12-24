@@ -1,4 +1,6 @@
 use super::*;
+use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
@@ -12,7 +14,7 @@ pub(crate) struct Mock {
     pub changed: bool,
     pub nested: Option<Box<Mock>>,
     pub blocked: Vec<[i32; 2]>,
-    pub terrain: BTreeMap<[i64; 2], i32>,
+    pub terrain: BTreeMap<[i64; 2], TerrainType>,
     pub units: Vec<u64>,
     pub overlap_queries: usize,
     pub hidden: bool,
@@ -57,7 +59,7 @@ impl GhostHost for Mock {
                     inner,
                     &[[77, 88]],
                     &[5],
-                    12,
+                    TechnologyId::new(12),
                     Some(PlayerHandle::fixture(9)),
                     0.,
                     sim_world,
@@ -81,7 +83,7 @@ impl GhostHost for Mock {
         self.checks.push(([x, y], live.class.kind));
         if self.flood_on_check {
             self.flood_on_check = false;
-            self.terrain.insert([x.into(), y.into()], TERRAIN_DEEP_WATER);
+            self.terrain.insert([x.into(), y.into()], TerrainType::DEEP_WATER);
             self.records[0].0.kind = 99;
         }
         !self.blocked.contains(&[x, y])
@@ -133,8 +135,8 @@ impl GhostRecords for Mock {
     fn gate_class(&self, handle: Option<UnitClassHandle>) -> Class {
         self.class(UnitClassHandle::opt_u64(handle) as i64)
     }
-    fn wall_class(&self, _: Option<PlayerHandle>, tech: i64) -> Class {
-        self.class(tech)
+    fn wall_class(&self, _: Option<PlayerHandle>, tech: TechnologyId) -> Class {
+        self.class(tech.raw().into())
     }
     fn farm_type(&self, _: Option<PlayerHandle>) -> i64 {
         UNIT_TYPE_ROBOTIC_FARM
@@ -162,8 +164,8 @@ impl GhostRecords for Mock {
             self.ghosts.push(g);
         }
     }
-    fn terrain(&self, x: i64, y: i64) -> Option<i32> {
-        (x >= 0 && y >= 0).then(|| *self.terrain.get(&[x, y]).unwrap_or(&0))
+    fn terrain(&self, x: i64, y: i64) -> Option<TerrainType> {
+        (x >= 0 && y >= 0).then(|| self.terrain.get(&[x, y]).copied().unwrap_or_default())
     }
     fn terrain_height(&self, _: i32, _: i32) -> f32 {
         2.
@@ -219,7 +221,7 @@ fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
     let mut h = Mock::default();
     // (type 0 has no class of its own here, and a preview needs one)
     let class = h.class(kind);
-    let handle = class.handle.or(UnitClassHandle::from_u64(99));
+    let handle = class.handle.or(Some(UnitClassHandle::fixture(99)));
     let g = h.create(Class { size, handle, ..class }, Some(PlayerHandle::fixture(9)), sim_world).unwrap();
     h.edit(g, |o| o.tile(10, 10));
     h.add(g);
@@ -238,7 +240,7 @@ fn the_footprint_offset_follows_the_size() {
 fn a_plain_building_fills_its_square_and_heights() {
     let sim_world = &mut crate::World::new();
     let mut h = building(0, 2, sim_world);
-    h.terrain.insert([10, 10], TERRAIN_SHALLOW_WATER);
+    h.terrain.insert([10, 10], TerrainType::SHALLOW_WATER);
     fill_square(&mut h, nth(1), sim_world);
     let f = h.records[0].1.fields;
     assert!(f.can_place);
@@ -259,11 +261,11 @@ fn a_dock_needs_three_land_rim_tiles() {
     let mut h = building(UNIT_TYPE_DOCK, 1, sim_world);
     for i in 9..=11 {
         for j in 9..=11 {
-            h.terrain.insert([i, j], TERRAIN_DEEP_WATER);
+            h.terrain.insert([i, j], TerrainType::DEEP_WATER);
         }
     }
     for j in 9..=11 {
-        h.terrain.insert([9, j], 0);
+        h.terrain.insert([9, j], TerrainType::LAND);
         fill_square(&mut h, nth(1), sim_world);
         assert_eq!(h.placement(nth(1)).placeable, j == 11);
         assert_eq!(h.records[0].1.fields.footprint[0][0], j == 11);
@@ -326,7 +328,7 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
     );
     h.turns.clear();
     h.units = vec![31];
-    h.terrain.insert([3, 4], TERRAIN_SHALLOW_WATER);
+    h.terrain.insert([3, 4], TerrainType::SHALLOW_WATER);
     let mut d = 1;
     h.edits = 0;
     preview_gate(&mut h, &mut d, sim_world);

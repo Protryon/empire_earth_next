@@ -6,8 +6,12 @@ pub fn cu_release_pool(_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
 }
 
 /// `EEUnitClass::CreateUnitClasses()`
-pub fn create_unit_classes(_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let rows = super::unit_class_host::load_objects(sim_world).unwrap_or_else(|line| {
+pub(crate) fn create_unit_classes(
+    text: &mut super::db_text::DbText,
+    _owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) {
+    let rows = super::unit_class_host::load_objects(text, sim_world).unwrap_or_else(|line| {
         // Ignoring verification still rebuilds the technology media index.
         ee_base::error::verify("EEUnitClass.cpp", line, "verify");
         Default::default()

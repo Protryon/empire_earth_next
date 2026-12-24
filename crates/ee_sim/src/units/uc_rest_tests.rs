@@ -1,5 +1,7 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_mock::Mock;
 
 const VOLCANO_RADII: i32 = -71;
@@ -21,7 +23,7 @@ pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
 
-    pub terrain: i32,
+    pub terrain: TerrainType,
     pub edges: Vec<[i32; 2]>,
     sight: f32,
     reachable: u64,
@@ -65,8 +67,8 @@ impl ContainerHost for Mock {
                 self.rest.continents.push(xy);
                 let tile = self.tile_at(xy);
                 (
-                    AreaHandle::from_raw(7),
-                    tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TERRAIN_CLIFF,
+                    Some(AreaHandle::fixture(7)),
+                    tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TerrainType::CLIFF,
                 )
             }),
         )
@@ -163,7 +165,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         let class = world.unit_classes_mut().insert(ClassId::new(1), class);
         let mut unit = Box::new(Unit::new(true));
         unit.physical_model.location.m[0][3] = 4.;
-        let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         world.goals_mut().set_kind_state(
             goal,
             GoalKind::Location(EeUnitsLocationGoal { location: [8., 9., 3.], ..Default::default() }),
@@ -180,7 +182,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
     assert_eq!(point, [8., 9., 3.]);
     owner.update(|world| {
         world.goals_mut().remove(first);
-        let replacement = world.goals_mut().alloc(GOAL_EXPLORE, false, 0);
+        let replacement = world.goals_mut().alloc(EEUnitGoalKind::kGoalExplore, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(replacement);
         Altitude::Explore(retained).apply(world, Some(class), &mut point);
         assert_eq!(point[2], 3.);
@@ -189,11 +191,11 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         world.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.cruise_altitude = 11.;
         Altitude::Cruise.apply(world, Some(class), &mut point);
         assert_eq!(point[2], 11.);
-        let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+        let attack = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(attack);
         assert!(matches!(Helicopter::Gunship.prepare(world, Some(unit)).2, Approach::Aim));
         assert!(matches!(Helicopter::Transport.prepare(world, Some(unit)).2, Approach::Destination { .. }));
-        let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+        let heal = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
         world.goals_mut().set_kind_state(
             heal,
             GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: Some(unit), ..Default::default() }),
@@ -209,13 +211,13 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
 #[test]
 fn a_helicopter_priest_aims_at_its_attack_and_lands() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(GOAL_ATTACK_UNIT);
+    let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(EEUnitGoalKind::kGoalAttackUnit);
     helicopter_priest_path(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.rest.flight, [Drop, Aim, Landing([1., 2., 3.]), Path(2, [1., 2., 3.], false)]);
-    let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(GOAL_CAST_CALAMITY);
+    let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(EEUnitGoalKind::kGoalCastCalamity);
     helicopter_priest_path(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.rest.flight[..2], [Goal, Priest]);
-    let mut h = Mock::default().with_goal_kind(GOAL_EXPLORE).cruise(7.0);
+    let mut h = Mock::default().with_goal_kind(EEUnitGoalKind::kGoalExplore).cruise(7.0);
     helicopter_priest_path(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.rest.flight.contains(&Landing([0., 0., 7.])));
 }
@@ -316,7 +318,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     assert_eq!(origin.centers(actor_unit, false), (actor_unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, false, 0);
     Edit::Resource(Held::Object(UnitHandle::fixture(30))).apply_in(world.goals_mut(), goal);
     Edit::Storage(Held::Object(UnitHandle::fixture(40))).apply_in(world.goals_mut(), goal);
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.goal_state = Some(goal);
@@ -502,7 +504,7 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default().with_tile(8);
     h.rest.land.extend([false, true]);
     let continent = container_continent(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), None);
-    assert_eq!(continent, AreaHandle::from_raw(7));
+    assert_eq!(continent, Some(AreaHandle::fixture(7)));
     assert_eq!(h.rest.continents, [[8, 9], [6, 7]]);
     assert_eq!(h.ops()[0], -6);
 }
@@ -511,10 +513,10 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_tile(4);
-    h.rest.terrain = 3;
+    h.rest.terrain = TerrainType::new(3);
     assert!(tile_free(&mut h, 1, 2, sim_world));
     let mut h = Mock::default().with_tile(4);
-    h.rest.terrain = TERRAIN_SPACE;
+    h.rest.terrain = TerrainType::SPACE;
     assert!(!tile_free(&mut h, 1, 2, sim_world));
     assert!(h.rest.edges.is_empty());
 }
@@ -568,7 +570,7 @@ fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     let mut cursor = UpgradeCursor::default();
     assert_eq!(
         cursor.advance(4, &[0, 0x100, 0, 0x200].map(crate::ids::StatsHandle::from_raw)),
-        crate::ids::StatsHandle::from_raw(0x100)
+        Some(crate::ids::StatsHandle::fixture(0x100))
     );
     let reloaded = [0, 0, 0x300, 0, 0x400].map(crate::ids::StatsHandle::from_raw);
     assert_eq!(cursor.advance(5, &reloaded).unwrap().raw_u64(), 0x300);
@@ -587,12 +589,12 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     let mut base = crate::world::UnitClass::new();
     base.fields.range = 11.0;
     base.fields.scale = 1.5;
-    base.links.model = GraphicObjectHandle::from_raw(20);
+    base.links.model = Some(GraphicObjectHandle::fixture(20));
     base.links.acknowledge_sounds = [21, 22].map(SoundObjectHandle::from_raw);
-    base.links.creation_sound = SoundObjectHandle::from_raw(23);
-    base.links.death_sound = SoundObjectHandle::from_raw(24);
+    base.links.creation_sound = Some(SoundObjectHandle::fixture(23));
+    base.links.death_sound = Some(SoundObjectHandle::fixture(24));
     base.links.selection_sounds = [25, 26].map(SoundObjectHandle::from_raw);
-    base.links.button = ButtonHandle::from_raw(19);
+    base.links.button = Some(ButtonHandle::fixture(19));
     let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let owner: &dyn crate::world::game_hooks::GameWorld = &session;
     let (player, upgrade, initial) = owner.update(|w| {
@@ -601,11 +603,11 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
         assert_eq!(u.class_id(), Some(ClassId::new(1)));
-        assert_eq!(u.links.button, ButtonHandle::from_raw(19));
-        assert_eq!(u.links.model, GraphicObjectHandle::from_raw(20));
+        assert_eq!(u.links.button, Some(ButtonHandle::fixture(19)));
+        assert_eq!(u.links.model, Some(GraphicObjectHandle::fixture(20)));
         assert_eq!(u.links.acknowledge_sounds, [21, 22].map(SoundObjectHandle::from_raw));
-        assert_eq!(u.links.creation_sound, SoundObjectHandle::from_raw(23));
-        assert_eq!(u.links.death_sound, SoundObjectHandle::from_raw(24));
+        assert_eq!(u.links.creation_sound, Some(SoundObjectHandle::fixture(23)));
+        assert_eq!(u.links.death_sound, Some(SoundObjectHandle::fixture(24)));
         assert_eq!(u.links.selection_sounds, [25, 26].map(SoundObjectHandle::from_raw));
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
@@ -627,7 +629,10 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player)));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
-    assert_eq!((u.links.button, u.links.model), (ButtonHandle::from_raw(19), GraphicObjectHandle::from_raw(20)));
+    assert_eq!(
+        (u.links.button, u.links.model),
+        (Some(ButtonHandle::fixture(19)), Some(GraphicObjectHandle::fixture(20)))
+    );
     assert_eq!(SOUND_SLOTS.map(|slot| u.links.sound(slot)), [23, 24, 21, 22, 25, 26].map(SoundObjectHandle::from_raw));
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);

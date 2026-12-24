@@ -12,7 +12,8 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
-use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerKey, TileHandle, UnitHandle};
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::{HandleKey, MapHandle, PlayerHandle, PlayerId, PlayerKey, TileHandle, UnitHandle};
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
@@ -103,14 +104,14 @@ pub(crate) fn tile_height(t: impl HandleKey<TileHandle>, sim_world: &ee_sim::Wor
     with_tile(t, |tile| tile.height(), sim_world)
 }
 
-pub(crate) fn tile_set_terrain_type(t: TileHandle, kind: i32, sim_world: &mut ee_sim::World) {
+pub(crate) fn tile_set_terrain_type(t: TileHandle, kind: TerrainType, sim_world: &mut ee_sim::World) {
     edit_tile(t, |tile| tile.set_terrain_type(kind), sim_world);
 }
 
 /// The tile `t`'s `GetVisibility(player)`.
-pub(crate) fn tile_visibility(t: impl HandleKey<TileHandle>, player: usize, sim_world: &ee_sim::World) -> u32 {
+pub(crate) fn tile_visibility(t: impl HandleKey<TileHandle>, player: PlayerId, sim_world: &ee_sim::World) -> u32 {
     let Some(t) = t.key() else { return 0 };
-    with_tile(t, |tile| tile.visibility(player), sim_world)
+    with_tile(t, |tile| tile.visibility(player.index()), sim_world)
 }
 
 /// Snapshot before processing a unit, which can itself update the tile list.
@@ -124,28 +125,33 @@ pub(crate) fn tile_units(
 
 /// `tile->mTerrainType`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn tile_terrain_type(t: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> i32 {
-    with_tile(t, |tile| tile.terrain_type() as i32, sim_world)
+pub(crate) fn tile_terrain_type(t: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> TerrainType {
+    with_tile(t, |tile| tile.terrain_type(), sim_world)
 }
 
 /// Copy only the viewer facts needed throughout a terrain pass.
 #[derive(Clone, Copy)]
 pub(crate) struct Sight {
-    id: usize,
+    /// None names nobody's sight.
+    id: Option<PlayerId>,
     all: bool,
 }
 impl Sight {
     pub(crate) fn capture(player: impl PlayerKey, world: &ee_sim::World) -> Self {
-        super::records::with_player(player, |p| Self { id: p.rts.player_id as usize, all: p.rts.sees_all }, world)
+        super::records::with_player(
+            player,
+            |p| Self { id: PlayerId::from_index(p.rts.player_id as usize), all: p.rts.sees_all },
+            world,
+        )
     }
     pub(crate) fn word(self, tile: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> (u32, bool) {
-        (tile_visibility(tile, self.id, sim_world), self.all)
+        (self.id.map_or(0, |id| tile_visibility(tile, id, sim_world)), self.all)
     }
     pub(crate) fn seen(self, tile: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> bool {
-        self.all || tile_visibility(tile, self.id, sim_world) > 1
+        self.all || self.word(tile, sim_world).0 > 1
     }
     pub(crate) fn visible(self, tile: impl HandleKey<TileHandle>, sim_world: &ee_sim::World) -> bool {
-        self.all || tile_visibility(tile, self.id, sim_world) > 0
+        self.all || self.word(tile, sim_world).0 > 0
     }
 }
 
@@ -349,7 +355,7 @@ pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
                 for i in 1..world.of(sim_world).in_arena(sim_world).map().expect("save map").player_count() as usize {
                     let sweep = {
                         let arena = &*sim_world;
-                        let player = world.of(sim_world).player_handle(i).and_then(PlayerHandle::from_u64);
+                        let player = world.of(sim_world).player_key(i);
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
                     };
                     sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);
@@ -540,13 +546,13 @@ pub(super) fn tile_terrain(
     x: i32,
     y: i32,
     sim_world: &ee_sim::World,
-) -> Option<(db_media::TerrainIndex, i32)> {
+) -> Option<(db_media::TerrainIndex, TerrainType)> {
     let table = db_media::terrain_get(texture_set_id(m, x as u32, y as u32, sim_world) as i32)?;
-    Some((table, crate::gamecpp::records::terrain_record(table).terrain_type))
+    Some((table, TerrainType::new(crate::gamecpp::records::terrain_record(table).terrain_type)))
 }
 
 /// SET_TYPE (and the map host's SET_TERRAIN_TYPE): the tile's terrain type.
-pub fn map_set_terrain_type(m: MapHandle, x: i32, y: i32, kind: i32, sim_world: &mut ee_sim::World) -> i32 {
+pub fn map_set_terrain_type(m: MapHandle, x: i32, y: i32, kind: TerrainType, sim_world: &mut ee_sim::World) -> i32 {
     let tile = map_tile(m, x as i64, y as i64, sim_world).expect("installed tile");
     super::tile::tile_set_terrain_type(tile, kind, x, y, m, sim_world);
     0
@@ -568,7 +574,7 @@ pub fn map_save_set_default(
         m,
         x,
         y,
-        (crate::gamecpp::records::terrain_record(default).terrain_type as i64) as i32,
+        TerrainType::new(crate::gamecpp::records::terrain_record(default).terrain_type),
         sim_world,
     )
 }
@@ -597,10 +603,10 @@ impl MapHost for MapIoHost<'_> {
     fn tile(&mut self, x: i32, y: i32) -> bool {
         super::map::map_tile(self.map, x as i64, y as i64, self.world).is_some()
     }
-    fn terrain_type(&mut self, x: i32, y: i32) -> i32 {
-        super::map::tile_terrain_type(super::map::map_tile(self.map, x as i64, y as i64, self.world), self.world) as i32
+    fn terrain_type(&mut self, x: i32, y: i32) -> TerrainType {
+        super::map::tile_terrain_type(super::map::map_tile(self.map, x as i64, y as i64, self.world), self.world)
     }
-    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: i32) {
+    fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType) {
         map_set_terrain_type(self.map, x, y, terrain_type, self.world);
     }
     fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
@@ -608,11 +614,11 @@ impl MapHost for MapIoHost<'_> {
     }
     fn terrain(&mut self, id: i32) -> Terrain {
         let Some(t) = db_media::terrain_get(id) else {
-            return Terrain { texture_set: 0, terrain_type: 0, color_type: 0 };
+            return Terrain { texture_set: 0, terrain_type: TerrainType::LAND, color_type: 0 };
         };
         Terrain {
             texture_set: db_media::terrain_texture_set_id(Some(t)),
-            terrain_type: (crate::gamecpp::records::terrain_record(t).terrain_type as i64) as i32,
+            terrain_type: TerrainType::new(crate::gamecpp::records::terrain_record(t).terrain_type),
             color_type: (crate::gamecpp::records::terrain_record(t).color_type as i64) as i32,
         }
     }

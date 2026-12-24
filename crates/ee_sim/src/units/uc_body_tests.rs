@@ -1,5 +1,6 @@
 use super::*;
 use crate::combat::captured::FormulaTrace;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -290,9 +291,9 @@ impl UcHost for Mock {
         assert!(!self.path_dropped);
         self.goal
     }
-    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         assert_eq!(goal, Some(GoalId::fixture(7)));
-        crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8
+        Some(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit)
     }
     fn drop_unit_path(&mut self, unit: Option<UnitHandle>) {
         assert_eq!(unit, Some(UnitHandle::fixture(1)));
@@ -403,7 +404,7 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
     let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit, true, 9);
     world.goals_mut().set_kind_state(
         goal,
         GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: Some(handle), ..Default::default() }),
@@ -528,7 +529,7 @@ fn an_animal_fires_on_its_attack_frames() {
     assert_eq!(
         h.ticks,
         [
-            TickCall::Effects(UnitClassHandle::from_raw(100), Some(UnitHandle::fixture(1))),
+            TickCall::Effects(Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1))),
             TickCall::CombatTimers(Some(UnitHandle::fixture(1)))
         ],
         "off-map animal skips physics"
@@ -700,14 +701,14 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 18);
-    world.unit_classes_mut().get_mut(class).unwrap().fields.resource_type = 2;
+    world.unit_classes_mut().get_mut(class).unwrap().fields.resource_type = ResourceType::FOOD;
     for edit in [UnitEdit::ResourceFrom(Some(source)), UnitEdit::RaiseToCruise(Some(source)), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
     EditTarget::Direct(Some(handle)).edit(&mut world, UnitEdit::LaunchYaw(-0.0), sim_world).unwrap();
     let u = world.units().get(id).unwrap();
     assert_eq!(u.complex.launch_yaw.to_bits(), (-0.0_f32).to_bits());
-    assert_eq!((u.unit.resource_type, u.unit.resource_amount), (2, 47));
+    assert_eq!((u.unit.resource_type, u.unit.resource_amount), (ResourceType::FOOD, 47));
     assert_eq!((u.complex.height, u.complex.flight_time, u.complex.cloaked), (4.0, 123, 300_000));
     world.units_mut().get_mut(id).unwrap().complex.height = 7.0;
     UnitEdit::RaiseToCruise(Some(source)).apply_in(&mut world, handle).unwrap();
@@ -873,14 +874,14 @@ fn goal_edits_keep_optional_slots_and_replace_the_load() {
     for edit in [
         UnitEdit::Formation { slot: Some(12), rank: 3 },
         UnitEdit::Formation { slot: None, rank: -1 },
-        UnitEdit::EmptyLoad(91),
+        UnitEdit::EmptyLoad(ResourceType::new(91)),
         UnitEdit::SpecialAttack(true),
     ] {
         EditTarget::Direct(Some(unit)).edit(&mut world, edit, sim_world).unwrap();
     }
     let record = world.units().get(id).unwrap();
     assert_eq!((record.complex.formation_slot, record.complex.formation_rank), (12, -1));
-    assert_eq!((record.unit.resource_type, record.unit.resource_amount), (91, 0));
+    assert_eq!((record.unit.resource_type, record.unit.resource_amount), (ResourceType::new(91), 0));
     assert!(record.complex.is_special_attack);
 }
 

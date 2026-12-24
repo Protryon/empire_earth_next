@@ -189,8 +189,19 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--lost-client silent|leaves|kicked`: two more players join, and the joiner stops answering or leaves while the host
   still waits for the last one, or the host kicks it from the staging room. The run records what the host and the third
   player see of the joiner's seat, and passes when both lose it and the three play on.
-  It reads the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`: the eight seats of the game's own
-  network session as this end has them (kind 1 human, 2 observer; state 0 open), absent without a session.
+  With `--lost-in-play` all four play for 15 s before the joiner is lost: it stops answering (`silent`), its window is
+  closed (`leaves`), it leaves by the pause menu (`exits`), or it resigns first (`resigns`). The others' game may
+  stand still for up to 200 s and must then run for `--play-seconds`: at least 10 PTs a second, and no pause over 5 s.
+  The lost player must have become an observer, as a player removed from a running game does. `summary.json` has each
+  end's longest standstill and when it saw the player removed (`stalls`).
+- `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
+  Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
+  without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are
+  compared, those after the change of host included. `summary.json` has what each saw (`seen`) and its longest
+  standstill (`stalls`), also when the run fails.
+  `--lost-client` and `--lost-host` read the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`:
+  the eight seats of the game's own network session as this end has them (kind 1 human, 2 observer; state 0 open),
+  absent without a session.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
   lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN
   screen's (`lan_*`), the dialogs' (`lobby_dc_*`, `lobby_error_back`, `lobby_file_*`) and the staging screen's (`ws_*`).

@@ -117,6 +117,12 @@ cargo check --workspace --all-targets --features ee_sim/test-rng
 
 The tool only compiles. The tests and the rest of the branch's checks are still yours to run.
 
+**What was tried with the functions' names** (2026-12-24, on an older branch): `ee_audio` went through by itself. In
+`ee_game` (118 functions, 95 files) the first pass was done and compiled on all three systems, but the job reached its
+limit of two hours during the second, confirming pass. The rest of `ee_game` was done by hand: the comparison that only
+names differ, the commit and the merge. `ee_sim`'s functions were not tried. On a busy machine allow more than two hours,
+or start the command again after each crate.
+
 It stops, with the reason (`NOT DONE: ...`), when:
 
 - the work tree has changes: commit them, since the tool writes to the same files. A merge still open counts too;

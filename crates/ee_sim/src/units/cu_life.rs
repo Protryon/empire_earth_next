@@ -7,8 +7,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::GraphicObjectHandle;
+use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 #[cfg(test)]
@@ -163,7 +165,7 @@ pub(crate) fn reset_collections(cx: &mut EeUnitsComplexUnitFields) {
 
 pub(crate) fn reset_map_state(cx: &mut EeUnitsComplexUnitFields) {
     cx.unit_variables.clear();
-    cx.unit_variables.resize(3, 0);
+    cx.unit_variables.resize(crate::world::unit_fields::UNIT_VARIABLES, 0);
     cx.last_map_position = Default::default();
     cx.u0dc.x = -10000.0;
     cx.u0dc.y = -10000.0;
@@ -209,8 +211,6 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
     cx.fire_effect.value = 0;
 }
 
-/// `kGoalUnloadTransport`
-const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 const BEHAVIOR_HARASS: BehaviorId = BehaviorId::new(3);
 const BEHAVIOR_CAUTIOUS: BehaviorId = BehaviorId::new(4);
 const BEHAVIOR_DEFAULT: BehaviorId = BehaviorId::new(5);
@@ -347,7 +347,9 @@ impl CopyPair<'_> {
         let unload = world
             .goals()
             .get(goal)
-            .filter(|r| r.kind == GOAL_UNLOAD_TRANSPORT && self.read(Query::SamePlayer(self.source)) != 0)
+            .filter(|r| {
+                r.kind == EEUnitGoalKind::kGoalUnloadTransport && self.read(Query::SamePlayer(self.source)) != 0
+            })
             .map(|r| {
                 super::goal_obj::GoalCall::from_record(goal, super::rust_goal::GoalAction::UnloadSetTransport, Some(r))
             });
@@ -419,7 +421,7 @@ enum CopyCall {
     Passengers(PassengerTransfer),
     Clear(usize),
     Clone { queue: usize, index: usize, goal: Option<GoalId>, unload: Option<super::goal_obj::GoalCall> },
-    Research(i64),
+    Research(Option<TechnologyId>),
     Release(super::cu_cargo::PassengerReplacement, super::cu_records::FinalRelease),
     Done(bool),
 }
@@ -492,7 +494,7 @@ impl CopyPhase {
                         return CopyCall::Clear(queue);
                     }
                     pair.copy(CopyStep::WaypointsAndBuildQueue);
-                    return CopyCall::Research(pair.source(Query::Research));
+                    return CopyCall::Research(TechnologyId::from_record(pair.source(Query::Research) as i32));
                 }
                 Self::Goal { queue, index } => {
                     if let Some((goal, unload)) = pair.goal(queue, index) {
@@ -616,7 +618,7 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
             return None;
         }
         let goal = self.host.unit_goal_at(source, (queue, index), sim_world);
-        let unload = self.host.goal_kind_of(unit, goal, sim_world) == GOAL_UNLOAD_TRANSPORT
+        let unload = self.host.goal_kind_of(unit, goal, sim_world) == Some(EEUnitGoalKind::kGoalUnloadTransport)
             && self.read(Query::SamePlayer(source), sim_world) != 0;
         Some((goal, unload))
     }
@@ -732,7 +734,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     let research = copy_records(s.h, pair, |records| {
         records.copy(CopyStep::WaypointsAndBuildQueue, sim_world);
-        records.source(Query::Research, sim_world)
+        TechnologyId::from_record(records.source(Query::Research, sim_world) as i32)
     });
     s.h.play_effect(s.unit, research, sim_world);
     // the original assigns each of the other unit's containers to itself, which clears them
@@ -1487,7 +1489,7 @@ impl AsideRecords for super::unit_queries::Target<'_> {
     }
     fn gather(&mut self, _world: &crate::World) -> Option<Self::Gather> {
         let goal = self.current_goal();
-        goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather).then(|| {
+        goal.is_kind(EEUnitGoalKind::kGoalGather).then(|| {
             super::goal_obj::GoalCall::from_record(goal.id, super::rust_goal::GoalAction::GatherFindSpot, goal.record)
         })
     }

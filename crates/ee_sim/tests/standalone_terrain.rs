@@ -3,6 +3,7 @@
 mod climate;
 
 use climate::{Climate, MANAGER};
+use ee_sim::game_ids::TerrainType;
 use ee_sim::{
     app::storm::{StormRoute, StormSchedule, STORM_RAIN, STORM_SNOW},
     ids::PlayerId,
@@ -75,7 +76,7 @@ fn generated_in(mut world: World) -> WorldStore {
             let tile = map.tile_mut(x, y).unwrap();
             tile.set_height((x - y) as f32 * 0.25);
             tile.set_ai_value((x - 3 * y) as i8);
-            tile.set_terrain_type(((x + 2 * y) % 5) as i32);
+            tile.set_terrain_type(TerrainType::new(((x + 2 * y) % 5) as i32));
             tile.set_visibility_word(0, x as u32 | ((y as u32) << 16));
             tile.set_visibility_word(1, (x + y) as u32);
         }
@@ -228,9 +229,9 @@ fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first
             assert!(table.region(11 / size, 2 / size).unwrap().is_empty());
         }
         saved.install(&mut target).unwrap();
-        let handle = target.units().first_placed().unwrap().as_handle();
+        let handle = target.units().first_placed().unwrap().key().unwrap();
         let map = target.map().unwrap();
-        assert_eq!(map.tile(11, 2).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![handle]));
+        assert_eq!(map.tile(11, 2).unwrap().units(), vec![handle]);
         if let Some(table) = map.unit_regions_ref() {
             assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[None]);
         }
@@ -333,7 +334,7 @@ fn diamond() -> WorldStore {
                 let (index, _) = map.take_next_tile(x as f32 - y as f32).unwrap();
                 map.set_grid_slot(x as usize, y as usize, Some(index));
                 let tile = map.tile_by_array_index_mut(index as usize).unwrap();
-                tile.set_terrain_type(index as i32);
+                tile.set_terrain_type(TerrainType::new(index as i32));
                 tile.set_ai_value((3 * x + y) as i8);
                 tile.set_visibility_word(1, index + 1);
             }
@@ -466,7 +467,7 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     assert_eq!(list(143), &[*first]);
     let restored = target.doppelganger(*first).unwrap();
     let unit = target.units().first_placed().unwrap();
-    assert_eq!(restored.base.unit.live().unwrap().raw_u64(), unit.as_handle());
+    assert_eq!(restored.base.unit.live(), unit.key());
     assert_eq!(restored.base.player, ImageLink::Live(target.player(slot).unwrap().handle()));
     assert_eq!(restored.base.tile, Some(9));
     assert_eq!(restored.complex.frame, 42);

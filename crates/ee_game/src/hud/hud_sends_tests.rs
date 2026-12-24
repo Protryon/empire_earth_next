@@ -38,20 +38,21 @@ fn shortcut_records_preserve_group_flags_and_unsigned_unit_ids() {
 fn the_screens_sends() {
     use crate::hud::main_game::RallyTimer;
     use crate::hud::main_group::Behavior;
-    let m = main_game(MainGameMessage::AttackPlayers { allies: true }, 2);
+    let player = PlayerId::new(2);
+    let m = main_game(MainGameMessage::AttackPlayers { allies: true }, player);
     assert_eq!((m.kind, ints(&m)), (message::ATTACK_PLAYERS, vec![2, 1]));
-    let m = main_game(MainGameMessage::GameSpeed(1.5), 2);
+    let m = main_game(MainGameMessage::GameSpeed(1.5), player);
     assert_eq!((m.kind, m.values), (message::GAME_SPEED, vec![ActionValue::Float(1.5)]));
-    let m = main_game(MainGameMessage::KillUnits { all: false }, 2);
+    let m = main_game(MainGameMessage::KillUnits { all: false }, player);
     assert_eq!((m.kind, ints(&m)), (message::KILL_UNIT, vec![0]));
     for (timer, number) in [(RallyTimer::Fighter, 1), (RallyTimer::Bomber, 2), (RallyTimer::Atomic, 3)] {
-        let m = main_game(MainGameMessage::IncrementRallyTimer(timer), 2);
+        let m = main_game(MainGameMessage::IncrementRallyTimer(timer), player);
         assert_eq!((m.kind, ints(&m)), (message::INCREMENT_RALLY_TIMER, vec![number]));
     }
     for (behavior, number) in
         [(Behavior::Scout, 0), (Behavior::StandGround, 1), (Behavior::Guard, 2), (Behavior::Aggressive, 5)]
     {
-        let m = main_game(MainGameMessage::SetBehavior(behavior), 2);
+        let m = main_game(MainGameMessage::SetBehavior(behavior), player);
         assert_eq!((m.kind, ints(&m)), (message::SET_UNIT_BEHAVIOR, vec![number]));
     }
     let player = |slot| PlayerId::new(slot).unwrap();
@@ -81,9 +82,12 @@ fn the_tribute_and_the_hud_sends() {
     assert_eq!((m.kind, ints(&m)), (message::SELECT_UNIT, vec![-1]));
     let m = icon_bar(Order::Remove(id(42)));
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_UNIT_FROM_SELECTED_GROUP, vec![42]));
-    let m = portrait(ee_sim::ids::SavedUnitId::new(77), Cancellation::Research(5));
+    let m = portrait(ee_sim::ids::SavedUnitId::new(77), Cancellation::Research(ee_sim::ids::TechnologyId::new(5)));
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_TECHNOLOGY, vec![77, 5, 1, 0]));
-    let m = portrait(ee_sim::ids::SavedUnitId::new(u32::MAX), Cancellation::Improvement(6));
+    let m = portrait(
+        ee_sim::ids::SavedUnitId::new(u32::MAX),
+        Cancellation::Improvement(ee_sim::game_ids::EEImprovementKind::kImprovementPierceArmor),
+    );
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_IMPROVEMENT, vec![i64::from(u32::MAX), 6]));
     let trade = crate::hud::status_button::Trade { resource: Resource::Wood, sell: true };
     let m = status_button(ButtonMessage::Exchange { trade, shift: false }).unwrap();

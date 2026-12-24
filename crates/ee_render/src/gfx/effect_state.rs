@@ -1076,19 +1076,18 @@ mod tests {
     fn new_records_hold_init_s_values() {
         let r = EeGfxEffectRecord::new(EffectKind(9));
         assert_eq!(
-            (r.base.kind, r.base.handle, r.base.player, r.base.tile_x, r.base.tile_y),
-            (EffectKind(9), 0, 0, -1, -1)
+            (r.base.kind, r.base.handle, r.base.local_to, r.base.tile_x, r.base.tile_y),
+            (EffectKind(9), 0, None, -1, -1)
         );
-        assert!(!r.base.keeps_unit && !r.base.local_only && r.base.saved);
+        assert!(!r.base.keeps_unit && r.base.saved);
         assert_eq!(r.base.transformation, identity());
         let mut s = sample();
-        s.base.player = 4;
-        s.base.local_only = true;
+        s.base.local_to = ee_sim::ids::PlayerId::new(4);
         s.base.saved = false;
         s.base.init();
         assert_eq!(
-            (s.base.handle, s.base.player, s.base.tile_x, s.base.keeps_unit, s.base.local_only, s.base.saved),
-            (0, 0, -1, false, false, true)
+            (s.base.handle, s.base.local_to, s.base.tile_x, s.base.keeps_unit, s.base.saved),
+            (0, None, -1, false, true)
         );
         assert_eq!(s.base.kind, EffectKind(0x2b));
     }

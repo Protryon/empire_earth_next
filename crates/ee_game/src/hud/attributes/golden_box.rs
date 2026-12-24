@@ -13,6 +13,7 @@
 //! there the model takes the C++'s state back from the golden after each case.
 
 use super::*;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::EEUnitCategory;
 
 const GOLDEN: &str = include_str!("../golden_box.txt");
@@ -158,7 +159,7 @@ impl Model {
         self.dirty(control);
         self.icons[i].pressed = e.bitmap + 1;
         self.dirty(control);
-        self.icons[i].attribute = e.improvement;
+        self.icons[i].attribute = e.improvement as i32;
         let mut q = self.icons[i].queued;
         self.queued_zero(control, &mut q);
         self.icons[i].queued = q;
@@ -198,7 +199,7 @@ impl Model {
         self.armor = start;
         if let Some(c) = c {
             let icons = armor_icons(start, c.unit.upgrades_armor);
-            for e in &icons.icons[..icons.count as usize] {
+            for e in &icons.icons {
                 self.show_icon(e);
             }
             self.armor = icons.next;
@@ -248,7 +249,7 @@ impl Model {
                 self.mode(1, 1);
             }
             let icons = fill_icons(u);
-            for e in &icons.icons[..icons.count as usize] {
+            for e in &icons.icons {
                 self.show_icon(e);
             }
             self.count = icons.next;
@@ -557,7 +558,7 @@ fn parse(line: &str, flags: &str) -> (Case, bool, bool) {
         class_garrison,
         friendly: (class_transport > 0 || class_garrison > 0) && friendly,
         two_bars: one("two") == "1",
-        resource_type: res[0].parse().unwrap(),
+        resource_type: ResourceType::new(res[0].parse().unwrap()),
         resource_amount: l(res[1]),
         carry_amount: l(res[2]),
         using_carbon: one("carbon") == "1",

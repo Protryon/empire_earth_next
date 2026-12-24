@@ -3,6 +3,7 @@
 use crate::ids::{GoalId, UnitHandle};
 use crate::scenario::effect_types::LoadKind;
 use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
+use crate::unit_ids::EEUnitGoalKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadPreparation {
@@ -128,17 +129,17 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
     }
 }
 
-fn load_kind(kind: LoadKind) -> u8 {
+fn load_kind(kind: LoadKind) -> EEUnitGoalKind {
     use crate::unit_ids::EEUnitGoalKind::{kGoalLoadGarrison, kGoalLoadTransport};
     match kind {
-        LoadKind::Garrison => kGoalLoadGarrison as u8,
-        LoadKind::Transport => kGoalLoadTransport as u8,
+        LoadKind::Garrison => kGoalLoadGarrison,
+        LoadKind::Transport => kGoalLoadTransport,
     }
 }
 
 /// Keep the original goal handle, including its arena generation, only when
 /// the live goal is the requested kind.
-fn matching_goal(kind: LoadKind, current: Option<(u8, GoalId)>) -> Option<GoalId> {
+fn matching_goal(kind: LoadKind, current: Option<(EEUnitGoalKind, GoalId)>) -> Option<GoalId> {
     current.filter(|&(existing, _)| existing == load_kind(kind)).map(|(_, goal)| goal)
 }
 
@@ -494,11 +495,11 @@ mod tests {
     #[test]
     fn only_a_matching_load_goal_is_reused_with_its_generation() {
         let key = GoalId::from_parts(9, 0x1234_5678);
-        let existing = Some((7, key));
+        let existing = Some((EEUnitGoalKind::kGoalLoadTransport, key));
         assert_eq!(matching_goal(LoadKind::Transport, existing), Some(key));
         assert_eq!(matching_goal(LoadKind::Garrison, existing), None);
         assert_eq!(matching_goal(LoadKind::Garrison, None), None);
-        assert_eq!(load_kind(LoadKind::Garrison), 12);
+        assert_eq!(load_kind(LoadKind::Garrison), EEUnitGoalKind::kGoalLoadGarrison);
     }
 
     #[test]

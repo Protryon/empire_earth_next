@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_common::with_storm;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -12,7 +13,7 @@ use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_storm::EeGfxStormDrop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 use std::sync::Arc;
@@ -42,22 +43,13 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.base.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         Ok(())
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -79,9 +71,6 @@ impl Effect3DHost for Host {
     }
     fn rain_sounds(&mut self, _r: &EffectOf<'_, EeGfxEffectStorm>, start: bool, rumble: i32) {
         self.calls.push(format!("sounds {start} {rumble}"));
-    }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
     }
 }
 
@@ -118,7 +107,7 @@ fn call(
     h: &mut Host,
     x: &mut LogRaster,
 ) -> OpResult {
-    x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
+    x.drawn(false, |l| effect3d(op, r, g, h, l))
 }
 
 #[test]
@@ -227,10 +216,10 @@ fn the_queue_copies_the_drops_for_the_draw() {
     assert!(h.calls.is_empty());
     h.base = None;
     assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default()), Ok(()));
-    assert_eq!(h.calls, vec!["queue 4"]);
+    assert_eq!(h.calls, vec!["queue Water"]);
     drops(&mut r, 2);
     let mut x = LogRaster::default();
-    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, &mut x);
+    drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     // the frame draws the drops queued, not the ones added since
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 3);
     assert_eq!(
@@ -251,7 +240,7 @@ fn a_flake_fades_near_the_camera() {
     x.camera.m[0][3] = 0.5;
     x.camera.m[1][3] = 1.0;
     x.camera.m[2][3] = 2.0;
-    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, &mut x);
+    drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     let opacities: Vec<_> = x.calls.iter().filter(|c| c.starts_with("opacity")).cloned().collect();
     assert_eq!(opacities, vec!["opacity 0.5", "opacity 0.5"]);
 }

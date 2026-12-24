@@ -5,9 +5,6 @@
 
 use ee_base::math::types::Ge2DPoint;
 
-use super::records;
-use super::P;
-
 // ---- the user interface (`gUserInterface`'s posts: ee/EEUserInterface.h)
 
 /// `gUserInterface->PostEvent(event, NULL)`.
@@ -18,6 +15,7 @@ pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::ui_thread::LobbyUpdate;
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::ids::LobbySeat;
 
 /// `gUserInterface->SetLagStatus(lag, status)` (0x442: the lag, status 1).
 pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
@@ -35,8 +33,13 @@ pub(crate) fn ui_lobby_update_options() {
 }
 
 /// `gUserInterface->PostLobbyUpdatePlayer` (0x436): a slot's one value, or (`None`) the whole row.
-pub(crate) fn ui_lobby_update_player(slot: i32, field: Option<SlotField>) {
-    UiSignal::Lobby(LobbyUpdate::Player { slot, field }).post();
+pub(crate) fn ui_lobby_update_player(seat: LobbySeat, field: Option<SlotField>) {
+    UiSignal::Lobby(LobbyUpdate::Player { seat, field }).post();
+}
+
+/// What the client of `session` learned of its connection.
+pub(crate) fn ui_client_notice(session: super::session_objs::SessionId, notice: super::session_objs::ClientNotice) {
+    UiSignal::Lobby(LobbyUpdate::Client(session, notice)).post();
 }
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).
@@ -51,13 +54,12 @@ pub(crate) fn ui_update_jit() {
     }
 }
 
-/// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, 1, NULL, NULL, true)` (EEUserInterface.cpp's shim).
-pub(crate) fn ui_show_load_save_error() {
+/// Shows why a game was not saved or loaded.
+pub(crate) fn ui_show_load_save_error(why: &[u8]) {
     #[cfg(not(test))]
-    {
-        use crate::ui_host::game_cpp::{Cpp, Ffi};
-        Ffi.ug_save_error();
-    }
+    super::server_direct::display_message(why, false, true);
+    #[cfg(test)]
+    let _ = why;
 }
 
 // ---- the mouse (`gMouse`, ee/EEMouse.h; `gISMouse`, lle/ISMouse.h)
@@ -85,13 +87,6 @@ pub(crate) fn system_mouse_buffered(used: bool) {
     }
 }
 
-// ---- the lobby's options (`gWorld.lobby_options`)
-
-/// `&gWorld.lobby_options.players[i]`.
-pub(crate) fn lobby_slot(i: i64, sim_world: &ee_sim::World) -> P {
-    super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), i as u32)
-}
-
 // ---- the threads (the physics', the graphics', the data preloading's)
 
 /// Update the scenario with the received chat text.
@@ -115,9 +110,7 @@ pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World)
 
 /// `gWorld.game_options` allows buying civilizations.
 pub(crate) fn can_buy_civilization(sim_world: &ee_sim::World) -> bool {
-    let options =
-        records::world_handle(&sim_world.shared) + core::mem::offset_of!(super::global_objects::WorldM, game_options);
-    super::options::can_buy_civilization(options)
+    super::options::can_buy_civilization(&sim_world.game_options.fields)
 }
 
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).

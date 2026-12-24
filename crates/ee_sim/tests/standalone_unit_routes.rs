@@ -1,6 +1,11 @@
 //! A completed path can resume without any live path manager or goal arena.
+use ee_data::known;
+use ee_sim::game_ids::ResourceType;
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
@@ -87,21 +92,21 @@ fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
     archive.install(&mut world).unwrap();
     let key = world.units().id_by_saved(saved()).unwrap();
     let actor = world.units().get(key).unwrap();
-    assert_ne!(actor.as_handle(), source.units().get_by_saved(saved()).unwrap().as_handle());
+    assert_ne!(actor.key().unwrap(), source.units().get_by_saved(saved()).unwrap().key().unwrap());
     let queue = actor.owned_goal_queue(1).unwrap();
-    assert_eq!(queue.unit, UnitHandle::from_u64(actor.as_handle()));
+    assert_eq!(queue.unit, actor.key());
     assert_eq!(queue.time_left(7), 18);
     assert!(actor.complex.is_path_done);
     let path = actor.waypoints.as_ref().unwrap();
     assert_eq!(path.path_start(), Some(([6., 8., 0.], 7.)));
     assert_eq!(path.front().unwrap().start_distance, 5.);
-    let handle = actor.as_handle();
+    let handle = actor.key().unwrap();
     let actor = world.units_mut().get_mut(key).unwrap();
     actor.waypoints.as_mut().unwrap().pop_front();
     actor.owned_goal_queue_mut(1).unwrap().reset_timer();
     archive.restore(&mut world).unwrap();
     let actor = world.units().get(key).unwrap();
-    assert_eq!((actor.as_handle(), actor.goal_queue_count()), (handle, 2));
+    assert_eq!((actor.key().unwrap(), actor.goal_queue_count()), (handle, 2));
     assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
 }
 
@@ -110,7 +115,7 @@ fn live_goals_and_external_queues_never_get_overwritten() {
     let (mut world, key) = actor();
     route(world.units_mut().get_mut(key).unwrap());
     let archive = UnitArchive::capture(&world).unwrap();
-    let goal = world.goals_mut().alloc(4, true, 1);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, true, 1);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.hit_points = 4;
     unit.owned_goal_queue_mut(0).unwrap().goals.push(Some(goal));
@@ -121,7 +126,7 @@ fn live_goals_and_external_queues_never_get_overwritten() {
     unit.owned_goal_queue_mut(1).unwrap().unit = None;
     assert!(UnitArchive::capture(&world).is_err());
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.owned_goal_queue_mut(1).unwrap().unit = UnitHandle::from_u64(unit.as_handle());
+    unit.owned_goal_queue_mut(1).unwrap().unit = unit.key();
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: UnitHandle::from_u64(1), ..Default::default() }));
     assert!(UnitArchive::capture(&world).is_err());
 }
@@ -241,28 +246,24 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
 
 #[test]
 fn cleared_research_is_distinct_from_zero_and_excludes_active_research() {
-    use ee_sim::tech_tree_ids::EETechTreeTechID;
     let (mut source, key) = actor();
-    for value in [0, EETechTreeTechID::kTechNone as i32] {
+    for value in [Some(TechnologyId::new(0)), None] {
         source.units_mut().get_mut(key).unwrap().complex.current_research = value;
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
         let mut target = prepared();
         UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
         assert_eq!(target.units().get_by_saved(saved()).unwrap().complex.current_research, value);
     }
-    source.units_mut().get_mut(key).unwrap().complex.current_research = 17;
+    source.units_mut().get_mut(key).unwrap().complex.current_research = Some(TechnologyId::new(17));
     assert!(UnitArchive::capture(&source).is_err());
 }
 
 fn issued_route() -> (World, UnitId) {
-    use ee_sim::{
-        units::location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        world::GoalKind,
-    };
+    use ee_sim::{units::location::EeUnitsLocationGoal, world::GoalKind};
     let (mut world, key) = actor();
     world.goals_mut().set_counter(40);
     let [auto, order, later] = [1u32, 2, 3].map(|n| {
-        let id = world.goals_mut().alloc(GOAL_LOCATION, n == 2, 100 + n);
+        let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, n == 2, 100 + n);
         let goal = world.goals_mut().get_mut(id).unwrap();
         goal.action = ee_sim::unit_ids::EEUnitActionID::kActionPrepareToMove;
         goal.start_time = 200 + n;
@@ -296,7 +297,7 @@ fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order()
     assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = prepared();
-    let stale = dest.goals_mut().alloc(1, true, 0);
+    let stale = dest.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
     assert!(archive.install(&mut dest).is_err());
     assert!(dest.units().get_by_saved(saved()).is_none());
     dest.goals_mut().remove(stale).unwrap();
@@ -396,12 +397,12 @@ fn refuse_partial_shared_or_grouped_orders_and_changed_goal_identity() {
 #[test]
 fn retired_goals_preserve_the_next_logical_id_even_without_queues() {
     let (mut world, _) = actor();
-    let old = world.goals_mut().alloc(1, true, 0);
+    let old = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
     world.goals_mut().remove(old).unwrap();
     let bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
     let mut fresh = prepared();
     UnitArchive::decode(&bytes).unwrap().install(&mut fresh).unwrap();
-    let next = fresh.goals_mut().alloc(1, true, 0);
+    let next = fresh.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
     assert_eq!(fresh.goals().get(next).unwrap().id, 2);
 }
 
@@ -415,12 +416,10 @@ fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
     worker_content(&mut source, true);
     let actor = source.units_mut().get_mut(key).unwrap();
     grow_unit_goal_queues(actor, 1);
-    let handle = actor.as_handle();
+    let handle = actor.key().unwrap();
     let store = WorldStore::new(source);
     let destination = [10.5, 9.5, 0.];
-    store.update(|sim_world| {
-        UnitSweepHost(&store).order(UnitHandle::from_u64(handle).unwrap(), Order::Move(destination), sim_world)
-    });
+    store.update(|sim_world| UnitSweepHost(&store).order(handle, Order::Move(destination), sim_world));
     let bytes = store.update(|world| {
         let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
         cx.initial_contact_location.x = 10.5;
@@ -528,7 +527,7 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     configure(&mut source);
     let attacker = source.units_mut().get_mut(key).unwrap();
     grow_unit_goal_queues(attacker, 1);
-    let actor = attacker.as_handle();
+    let actor = attacker.key().unwrap();
     let mut enemy = Box::new(Unit::new(true));
     enemy.rts.player = victim_id().player();
     enemy.rts.unit_id = victim_id().raw();
@@ -552,9 +551,7 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     seat.buckets[7].first = Some(target);
     seat.buckets[7].count = 1;
     let store = WorldStore::new(source);
-    store.update(|sim_world| {
-        UnitSweepHost(&store).order(UnitHandle::from_u64(actor).unwrap(), Order::Attack(Some(target)), sim_world)
-    });
+    store.update(|sim_world| UnitSweepHost(&store).order(actor, Order::Attack(Some(target)), sim_world));
     store
 }
 
@@ -583,7 +580,7 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
     dest.player_mut(owner()).unwrap().saved.combat_state = 7;
     archive.install(&mut dest).unwrap();
     let key = dest.units().id_by_saved(victim_id()).unwrap();
-    let handle = |unit: &ee_sim::world::Unit| ee_sim::ids::UnitHandle::from_u64(unit.as_handle());
+    let handle = |unit: &ee_sim::world::Unit| unit.key();
     let attacker = handle(dest.units().get_by_saved(saved()).unwrap());
     let target = handle(dest.units().get_by_saved(victim_id()).unwrap());
     assert_ne!(target, old_target);
@@ -649,11 +646,9 @@ fn projectile_attack_counts_on_player_only_and_rejects_a_different_actor_classif
         assert_eq!(dest.player(owner()).unwrap().fields.num_attacks, 1);
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
-    let actor = dest.units().get_by_saved(saved()).unwrap().as_handle();
+    let actor = dest.units().get_by_saved(saved()).unwrap().key().unwrap();
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| {
-        UnitSweepHost(&restored).order(UnitHandle::from_u64(actor).unwrap(), Order::Move([1., 2., 0.]), sim_world)
-    });
+    restored.update(|sim_world| UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]), sim_world));
     restored.inspect(|w| {
         assert_eq!(w.units().holders(victim), Some(1));
         assert_eq!(w.units().get(victim).unwrap().complex.num_attackers, 0);
@@ -864,7 +859,7 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
     archive.restore(&mut dest).unwrap();
     let actor = dest.units().get_by_saved(saved()).unwrap();
     let goal = actor.complex.active_goal.unwrap();
-    let healer = actor.as_handle();
+    let healer = actor.key().unwrap();
     let patient = dest.units().id_by_saved(victim_id()).unwrap();
     let GoalKind::Heal(g) = dest.goals().get(goal).unwrap().state else { unreachable!() };
     assert_eq!(g.target, Some(dest.units().key_of(patient).unwrap()));
@@ -875,9 +870,7 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
     assert_eq!(dest.player(owner()).unwrap().fields.num_attacks, 0);
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| {
-        UnitSweepHost(&restored).order(UnitHandle::from_u64(healer).unwrap(), Order::Move([1., 2., 0.]), sim_world)
-    });
+    restored.update(|sim_world| UnitSweepHost(&restored).order(healer, Order::Move([1., 2., 0.]), sim_world));
     restored.inspect(|w| {
         assert!(w.goals().get(goal).is_none());
         assert_eq!(w.units().holders(patient), Some(1));
@@ -895,19 +888,11 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
     let (worker, resource) = store.inspect(|w| {
         (
             w.units().get_by_saved(saved()).unwrap().key().unwrap(),
-            w.units().get_by_saved(victim_id()).unwrap().as_handle(),
+            w.units().get_by_saved(victim_id()).unwrap().key().unwrap(),
         )
     });
-    let storage = if same_storage { resource } else { 0 };
-    let goal = store.update(|sim_world| {
-        goal_calls::gather_in(
-            &store,
-            false,
-            ee_sim::ids::UnitHandle::from_u64(resource),
-            ee_sim::ids::UnitHandle::from_u64(storage),
-            sim_world,
-        )
-    });
+    let storage = same_storage.then_some(resource);
+    let goal = store.update(|sim_world| goal_calls::gather_in(&store, false, Some(resource), storage, sim_world));
     store.update(|sim_world| {
         unit_set_goal_in(&store, worker, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
     });
@@ -969,15 +954,13 @@ fn gather_order_rebinds_resource_and_storage_as_independent_references() {
         let key = world.units().id_by_saved(victim_id()).unwrap();
         let target = world.units().key_of(key).unwrap();
         let unit = world.units().get_by_saved(saved()).unwrap();
-        let actor = unit.as_handle();
+        let actor = unit.key().unwrap();
         let goal = unit.complex.active_goal.unwrap();
         assert_eq!(gather::gather_units_in(&world, goal), (Some(target), same.then_some(target)));
         assert_eq!(world.units().holders(key), Some(if same { 3 } else { 2 }));
         assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
         let restored = WorldStore::new(world);
-        restored.update(|sim_world| {
-            UnitSweepHost(&restored).order(UnitHandle::from_u64(actor).unwrap(), Order::Move([1., 2., 0.]), sim_world)
-        });
+        restored.update(|sim_world| UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]), sim_world));
         restored.inspect(|w| {
             assert!(w.goals().get(goal).is_none());
             assert_eq!(w.units().holders(key), Some(1));
@@ -1004,26 +987,12 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
         let worker = w.units_mut().get_mut(key).unwrap();
         worker.complex.command = Some(action.unwrap());
         worker.complex.work_timer = 167;
-        let handle = worker.as_handle();
-        (handle, w.units().get_by_saved(victim_id()).unwrap().as_handle())
+        let handle = worker.key().unwrap();
+        (handle, w.units().get_by_saved(victim_id()).unwrap().key().unwrap())
     });
     let mut game = Game::for_owner(&source);
-    source.update(|sim_world| {
-        set_last_resource(
-            &mut game,
-            ee_sim::ids::UnitHandle::from_u64(worker),
-            ee_sim::ids::UnitHandle::from_u64(target),
-            sim_world,
-        )
-    });
-    source.update(|sim_world| {
-        set_gathered_resource(
-            &mut game,
-            ee_sim::ids::UnitHandle::from_u64(worker),
-            ee_sim::ids::UnitHandle::from_u64(target),
-            sim_world,
-        )
-    });
+    source.update(|sim_world| set_last_resource(&mut game, Some(worker), Some(target), sim_world));
+    source.update(|sim_world| set_gathered_resource(&mut game, Some(worker), Some(target), sim_world));
     let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = prepared();
@@ -1069,7 +1038,6 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
 fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     use ee_sim::{
         game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam,
-        tech_tree_ids::EETechTreeTechID,
         units::{
             cu_body,
             cu_body::game::Game,
@@ -1082,8 +1050,6 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     };
     const NANO: i32 = 13;
     const ORE: ClassId = ClassId::new(20);
-    const WOOD: i32 = 3;
-    const GOLD: i32 = 5;
     #[derive(Clone, Copy, Debug)]
     enum Leave {
         Storage,
@@ -1105,7 +1071,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 // The player asks the citizen's technology when a unit dies.
                 let first = w.tech_mut().prepare_epoch(tree, 0);
                 let node = w.tech_mut().prepare_node(first);
-                w.tech_mut().node_data_mut(node).unwrap().fields.id = EETechTreeTechID::kTechCitizen as i32;
+                w.tech_mut().node_data_mut(node).unwrap().fields.id = known::tech::CITIZEN;
                 w.tech_mut().index_database_node(first, 0, node);
                 w.tech_mut().tree_mut(tree).unwrap().current_epoch = epoch;
                 w.player_mut(owner()).unwrap().objects.technologies = Some(tree);
@@ -1145,9 +1111,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                     (kept, beams.iter().copied().collect::<Vec<_>>())
                 })
             };
-            let step = |name: &[u8], kind: i32| {
+            let step = |name: &[u8], kind: ResourceType| {
                 store.update(|w| {
-                    w.units_mut().get_by_handle_mut(resource).unwrap().unit.resource_type = kind as u32;
+                    w.units_mut().get_by_handle_mut(resource).unwrap().unit.resource_type = kind;
                     let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
                     w.units_mut().get_by_handle_mut(worker).unwrap().complex.command = Some(action.unwrap());
                     let unit = GoalArgs::Unit(Some(worker));
@@ -1155,10 +1121,12 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 });
             };
             let mut last = 0;
-            for kind in [GOLD, GOLD, WOOD, GOLD, GOLD] {
+            for kind in
+                [ResourceType::GOLD, ResourceType::GOLD, ResourceType::WOOD, ResourceType::GOLD, ResourceType::GOLD]
+            {
                 step(b"GatherResource", kind);
                 let (kept, live) = settle();
-                if epoch < NANO || kind == WOOD {
+                if epoch < NANO || kind == ResourceType::WOOD {
                     assert_eq!((kept, live), (0, vec![]), "{leave:?} in epoch {epoch}");
                 } else {
                     assert_ne!(kept, last, "every load has its own beam");
@@ -1167,7 +1135,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 }
             }
             match leave {
-                Leave::Storage => step(b"FindStorage", GOLD),
+                Leave::Storage => step(b"FindStorage", ResourceType::GOLD),
                 Leave::Death => store.update(|w| {
                     cu_body::kill(&mut Game::for_owner(&store), Some(worker), true, false, false, w);
                 }),
@@ -1186,7 +1154,7 @@ fn building_content(w: &mut World, time: i32) {
     let mut site = UnitClass::new();
     site.fields.is_complex = 1;
     site.fields.unit_type = 19;
-    site.fields.technology = 42;
+    site.fields.technology = Some(TechnologyId::new(42));
     site.fields.tile_size = 2;
     w.unit_classes_mut().insert(ClassId::new(19), site);
     let tree = w.tech_mut().new_tree();
@@ -1194,7 +1162,7 @@ fn building_content(w: &mut World, time: i32) {
     let epoch = w.tech_mut().prepare_epoch(tree, 0);
     let node = w.tech_mut().prepare_node(epoch);
     let data = &mut w.tech_mut().node_data_mut(node).unwrap().fields;
-    data.id = 42;
+    data.id = TechnologyId::new(42);
     data.build_time = time;
     w.tech_mut().index_database_node(epoch, 0, node);
     for (unit, kind) in [(saved(), 18), (victim_id(), 19)] {
@@ -1233,19 +1201,11 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
         building_content(w, 1000);
         (
             w.units().get_by_saved(saved()).unwrap().key().unwrap(),
-            w.player(owner()).unwrap().as_handle(),
-            w.units().get_by_saved(victim_id()).unwrap().as_handle(),
+            w.player(owner()).unwrap().handle(),
+            w.units().get_by_saved(victim_id()).unwrap().key().unwrap(),
         )
     });
-    let goal = source.update(|sim_world| {
-        goal_calls::build_in(
-            &source,
-            true,
-            ee_sim::ids::PlayerHandle::from_u64(player),
-            ee_sim::ids::UnitHandle::from_u64(target),
-            sim_world,
-        )
-    });
+    let goal = source.update(|sim_world| goal_calls::build_in(&source, true, Some(player), Some(target), sim_world));
     source.update(|sim_world| {
         unit_set_goal_in(&source, worker, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
     });
@@ -1282,16 +1242,16 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
     assert_eq!(archive.install(&mut dest), Err("mismatched construction time"));
     assert!(dest.units().get_by_saved(saved()).is_none());
     let tree = dest.player(owner()).unwrap().objects.technologies.unwrap();
-    let node = dest.tech().tree_get(tree, 42).unwrap();
+    let node = dest.tech().tree_get(tree, TechnologyId::new(42)).unwrap();
     dest.tech_mut().node_data_mut(node).unwrap().fields.build_time = 1000;
     archive.install(&mut dest).unwrap();
     let site = dest.units().id_by_saved(victim_id()).unwrap();
     let builder = dest.units().get_by_saved(saved()).unwrap();
-    let new_worker = builder.as_handle();
+    let new_worker = builder.key().unwrap();
     let new_goal = builder.complex.goal_state.unwrap();
     for _ in 0..2 {
         archive.restore(&mut dest).unwrap();
-        assert_eq!(build::technology_in(&dest, new_goal), 42);
+        assert_eq!(build::technology_in(&dest, new_goal), Some(TechnologyId::new(42)));
         assert_eq!(
             build::target_type_and_class_in(&dest, new_goal),
             (19, dest.class(ClassId::new(19)).map(|class| class.as_handle()))
@@ -1315,7 +1275,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &restored,
             new_goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(new_worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(Some(new_worker)),
             sim_world,
         )
     });
@@ -1324,9 +1284,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
         assert_eq!(w.units().get(site).unwrap().unit.hit_points, 84);
         assert_eq!(UnitArchive::capture(w).unwrap().encode().unwrap(), expected);
     });
-    restored.update(|sim_world| {
-        UnitSweepHost(&restored).order(UnitHandle::from_u64(new_worker).unwrap(), Order::Move([1., 2., 0.]), sim_world)
-    });
+    restored.update(|sim_world| UnitSweepHost(&restored).order(new_worker, Order::Move([1., 2., 0.]), sim_world));
     restored.inspect(|w| {
         assert_eq!(w.units().holders(site), Some(1));
         assert_eq!(w.units().get(site).unwrap().complex.num_builders, 0);
@@ -1380,7 +1338,6 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
 fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
     use ee_sim::{
         units::{
-            boarding::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
             goal_calls, goal_obj,
             goals::{unit_set_goal_in, QueueEntry},
             load,
@@ -1391,8 +1348,8 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         },
         world::game_hooks::WorldStore,
     };
-    for kind in [GOAL_LOAD_TRANSPORT, GOAL_LOAD_GARRISON] {
-        let garrison = kind == GOAL_LOAD_GARRISON;
+    for kind in [EEUnitGoalKind::kGoalLoadTransport, EEUnitGoalKind::kGoalLoadGarrison] {
+        let garrison = kind == EEUnitGoalKind::kGoalLoadGarrison;
         let (mut w, first) = actor();
         boarding_content(&mut w, garrison);
         let other = SavedUnitId::from_parts(owner(), 7);
@@ -1764,8 +1721,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     player.lists.get_or_insert_with(Default::default);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
     let citizen = world.tech_mut().prepare_node(epoch);
-    world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
     world.tech_mut().index_database_node(epoch, 0, citizen);
     let inner_id = SavedUnitId::from_parts(owner(), 8);
     let outer_id = SavedUnitId::from_parts(owner(), 9);
@@ -1941,7 +1897,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
             let (slot, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 3, Some(slot));
             let tile = map.tile_mut(x as i64, 3).unwrap();
-            tile.set_terrain_type(1);
+            tile.set_terrain_type(TerrainType::DEEP_WATER);
             tile.set_ai_value(x as i8 - 3);
         }
         world.install_map(map);
@@ -1958,17 +1914,17 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         let action = script::action_id(b"Advance");
         let command = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
         let unit = source.units_mut().get_mut(key).unwrap();
-        let original = unit.as_handle();
+        let original = unit.key().unwrap();
         unit.rts.tile = Some(TilePos::new(3, 3));
         unit.rts.tile_x = 3;
         unit.rts.tile_y = 3;
         unit.rts.tile_node = Some(key);
         unit.tile_node = Some(Default::default());
-        link_in(&mut source, UnitHandle::from_u64(original).unwrap(), ee_sim::world::unit::Before::Head);
+        link_in(&mut source, original, ee_sim::world::unit::Before::Head);
         source.units_mut().add_holder(key);
         let map = source.map_mut().unwrap();
-        map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(original).unwrap());
-        map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(original));
+        map.tile_mut(3, 3).unwrap().add_unit_raw(original);
+        map.unit_regions_mut().unwrap().add(0, 0, Some(original));
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
         cx.command = command;
         cx.current_physics_action = 3;
@@ -1996,28 +1952,15 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         assert_eq!(script::registered_command(&target, ship.complex.command), Some(action));
         assert_ne!(ship.complex.command, command);
         assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
-        let rebound = ship.as_handle();
+        let rebound = ship.key().unwrap();
         assert_ne!(original, rebound);
         let map = target.map().unwrap();
-        assert_eq!(map.tile(3, 3).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![rebound]));
-        assert_eq!(
-            map.unit_regions_ref().unwrap().region(0, 0).unwrap(),
-            &[ee_sim::ids::UnitHandle::from_u64(rebound)]
-        );
+        assert_eq!(map.tile(3, 3).unwrap().units(), vec![rebound]);
+        assert_eq!(map.unit_regions_ref().unwrap().region(0, 0).unwrap(), &[Some(rebound)]);
         // Water state 2 admits the positive flag and forbids the negative one.
         let store = ee_sim::world::game_hooks::WorldStore::new(target);
-        assert!(!store.inspect(|sim_world| can_stand_on_in(
-            &store,
-            [2, 3],
-            ee_sim::ids::UnitHandle::from_u64(rebound),
-            sim_world
-        )));
-        assert!(store.inspect(|sim_world| can_stand_on_in(
-            &store,
-            [4, 3],
-            ee_sim::ids::UnitHandle::from_u64(rebound),
-            sim_world
-        )));
+        assert!(!store.inspect(|sim_world| can_stand_on_in(&store, [2, 3], Some(rebound), sim_world)));
+        assert!(store.inspect(|sim_world| can_stand_on_in(&store, [4, 3], Some(rebound), sim_world)));
         source.units_mut().get_mut(key).unwrap().complex.water_state = 7;
         assert!(UnitArchive::capture(&source).is_err());
         let mut wrong = prepared();

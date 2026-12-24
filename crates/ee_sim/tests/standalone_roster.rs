@@ -66,7 +66,7 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
     restored.skip_handles(9);
     Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
     assert_eq!(Roster::capture(&restored).unwrap().encode().unwrap(), bytes);
-    assert_ne!(live.player_handle(id(2)), restored.player_handle(id(2)));
+    assert_ne!(live.player_key(id(2)), restored.player_key(id(2)));
     for world in [&live, &restored] {
         assert_eq!(teams_ffi::players_in(world, 0), [2]);
         assert_eq!(teams_ffi::players_in(world, 1), [1]);
@@ -287,9 +287,12 @@ fn neutral_seat_and_all_playable_seats_round_trip_in_id_order() {
 
 #[test]
 fn improvements_reject_bad_order_ids_and_malformed_lengths() {
+    use ee_sim::game_ids::EEImprovementKind::{kImprovementArrowArmor, kImprovementHitPoints};
+    use ee_sim::ids::ClassId;
     let mut seat = Seat::human(id(1));
-    seat.improvements.map.insert(1, (0., vec![]));
-    seat.improvements.map.insert(3, (9.25, vec![9, 2, 9]));
+    seat.improvements.map.insert(ClassId::new(1), (0., vec![]));
+    let orders = vec![kImprovementHitPoints, kImprovementArrowArmor, kImprovementHitPoints];
+    seat.improvements.map.insert(ClassId::new(3), (9.25, orders));
     let roster = Roster { seats: vec![seat], teams: vec![] };
     let bytes = roster.encode().unwrap();
     assert!(bytes.starts_with(b"EERS\x06"));

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::save_prim::Primitive;
 use std::collections::VecDeque;
 
@@ -645,7 +646,7 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert!(matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost == restored));
     assert!(matches!(request_ghost(&mut world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
-    assert_eq!(u.as_handle(), h.raw_u64());
+    assert_eq!(u.key(), Some(h));
     assert!(!u.rts.is_valid);
     assert!(u.complex.is_built);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
@@ -681,7 +682,7 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
         );
     }
     use crate::units::{gather, goal_obj::GoalMutation};
-    let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
     for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
         assert!(
             matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==Some(ghost))
@@ -899,7 +900,7 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
     let tree = store.new_tree();
     let epoch = store.prepare_epoch(tree, 0);
     let node = store.prepare_node(epoch);
-    store.node_data_mut(node).unwrap().fields.id = 1000;
+    store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
     store.index_database_node(epoch, 0, node);
     w.player_mut(PlayerId::from_index(3).unwrap()).unwrap().objects.technologies = Some(tree);
     let set = |w: &mut crate::World, states: [(bool, bool, u8); 2]| {

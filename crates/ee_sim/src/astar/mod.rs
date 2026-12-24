@@ -58,6 +58,7 @@ pub mod graph;
 pub mod graph_save;
 pub mod graph_search;
 pub mod hull;
+pub mod kinds;
 pub mod machine;
 pub mod manager;
 pub mod modifier_obj;

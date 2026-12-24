@@ -67,7 +67,7 @@ The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the c
 The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4fec742cd`). `combat/` followed. The form is the same for the rest of `ee_sim`:
 
 - `UnitHandle` where a unit is certain, `Option<UnitHandle>` where none is allowed. A handle can be stale: no number is issued twice, so a late handle finds nothing. `UnitId`, the arena's key, stays a different type.
-- The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle`, an `Option<UnitHandle>`, or still a `u64`.
+- The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle` or an `Option<UnitHandle>`.
 - `Units::key_of(id)` and `UnitView::key()` give a unit's handle. `handle_of` and `UnitView::handle()` still give the `u64`.
 - To read a link from one unit to another, use `LinkedUnit` (`units/cu_records.rs`): `LinkedUnit::Container.get(world, unit)` answers `Option<UnitHandle>`. `Query` answers numbers and has no links any more.
 - An active group is `Option<GroupId>`, not the number of its handle.
@@ -75,35 +75,20 @@ The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4
 - `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
 - Tests take a handle from `units_mut().insert(..)`, or an unissued one from `UnitHandle::fixture(n)`.
 
-To delete at the end:
-
-| What | Where | Goes when |
-| --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (147 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
-
-The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
-
 ## Areas, towns and herds
 
 An `EEAIArea*` could be a pathing area (continent, path sector, path sub sector, path area, forest, hill, choke point, rectangle), a computer player's herd or a town. They live in three tables and have three handles in `ids.rs`: `AreaHandle`, `HerdHandle` and `TownHandle`. The path search uses them throughout:
 
 - `AreaRef` is the enum of the three. It is for the places that take any of them: the map's list of areas by serial number, and the functions over the record they share (`contains_in`, `area_bytes`, `AreaSample::at`). A list that holds only pathing areas is a `Vec<Option<AreaHandle>>`. Its entry 0 is always `None`, and a freed id leaves a `None` behind.
 - The neighbour lists of continents, sectors and sub sectors also hold `Option<AreaHandle>`. A damaged save can file a neighbour that does not exist, and the bytes written back must be the same.
-- A lookup in one table takes `impl HandleKey<AreaHandle>` (or `HerdHandle`, `TownHandle`): the handle, an `Option` of it, or still a `u64`. A function over the shared record takes `impl AreaKey`: any of the handles, their `Option`s, `AreaRef`, or still a `u64`. A `u64` is looked up in the towns, then the pathing areas, then the herds, as before.
+- A lookup in one table takes `impl HandleKey<AreaHandle>` (or `HerdHandle`, `TownHandle`): the handle or an `Option` of it. A function over the shared record takes `impl AreaKey`: any of the handles, their `Option`s or `AreaRef`.
 - An `AreaRef` can be stale like any handle. Its kind says where to look, not that the object is there: `area_ref_in` answers that.
-
-To delete at the end:
-
-| What | Where | Goes when |
-| --- | --- | --- |
-| `impl HandleKey<_> for u64` | `ids.rs` | this count is 0 (125 now): `git grep -hP '\b(\w+_)?(area\|town\|herd\|forest\|continent\|sector\|sub)s?\d?: *&?(mut )?(\[\|Vec<\|Option<\|&\[)*(u64\|usize)\b' -- crates/ee_sim/src/{units,cp,scenario}` |
-| `impl AreaKey for u64` | `astar/objects.rs` | the same |
 
 ## Players, slice by slice
 
 `player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, then `cp/`, `scenario/` and `tech/` together, and `units/` last. `combat/` goes with the path search.
 
-- Typed getters stand beside the integer ones until the last integer caller is gone: `Player::handle` beside `as_handle`, `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
+- Typed getters stand beside the integer ones until the last integer caller is gone: `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
 - `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. `ee_sim` compiled without the integer forms (lane `rust-keys1`), so only the game crate's last callers still need them; they go with those callers. Do not pass an integer in new code.
 - `rec::player_key_in` answers the owner of a unit. The form that answered an integer is gone.
 - A unit's graphic has a handle of its own, `GraphicObjectHandle`. `swap_graphic` took it as a `UnitHandle`.
@@ -152,7 +137,7 @@ The number forms themselves are deleted: `UnitHandleKey for u64` (`ids.rs`), `Un
 | Saves, messages, Lua | 0 | |
 | Tests: a plain number or a constant | 1,151 | `UnitHandle::fixture(n)`; in `ee_sim/src` only, `fixture` is private to its tests |
 | Tests: six helpers that return a `u64` (`unit` in `group_obj_tests.rs`, `add` in three `cls_*` files, `training_session`, `carrier_world`, `land_transport`, `soldier`) | 195 | Change what the helper returns |
-| Tests: `from_u64(x.as_handle())` | 64 | `x.key()` |
+| Tests: `from_u64(x.as_handle())` | 64 | `x.key()`. `Unit::as_handle` is deleted |
 | Tests, mocks and replays: the rest | 374 | With the file, when somebody is in it |
 
 The tests that used the four forms are done, 51 files of `ee_sim`. Next come the plain numbers, then the helpers. Rules for such a script:
@@ -166,19 +151,14 @@ The tests that used the four forms are done, 51 files of `ee_sim`. Next come the
 
 #### By script: slices C, D and E
 
-`tools/port/unit_numbers` holds the scripts and their tables of edits by hand. Only tests change, no behaviour.
+Three slices took the plain numbers for units out of `ee_sim`'s tests. A script made them and the compiler pointed at the
+places. Only tests changed, no behaviour.
 
-| Slice | What | State | Edits by hand | Files | `from_u64` and `from_raw`, before and after |
-| --- | --- | --- | --- | --- | --- |
-| C | A plain number becomes `fixture(n)` | Done | 7 | 79 | 1,556, 508 |
-| D | The helpers return a handle | Tried on the names from before `ee_sim`'s rename | 40 | 4 | 508, 384 |
-| E | `from_u64(x.as_handle())` becomes `x.key()` | Tried, as D | 0 | 10 | 384, 361 |
-
-One slice is one commit:
-
-1. `python3 -I tools/port/unit_numbers/unit_numbers_codemod.py WORKTREE D --rounds 10`. It ends with `DONE`, or lists the places it has no rule for in `build/numbers-left.txt`. It rewrites files between compiles, so leave the worktree alone meanwhile.
-2. `python3 -I tools/port/unit_numbers/hunk_check.py WORKTREE HEAD`, before the commit: read each hunk with other numbers.
-3. Clippy on the workspace and `ee_sim`'s whole tests. After E, delete `tools/port/unit_numbers`.
+| Slice | What | Edits by hand | Files | `from_u64` and `from_raw`, before and after |
+| --- | --- | --- | --- | --- |
+| C | A plain number becomes `fixture(n)` | 7 | 79 | 1,556, 508 |
+| D | The helpers return a handle | 40 | 4 | 508, 384 |
+| E | `from_u64(x.as_handle())` becomes `x.key()` | 0 | 10 | 384, 361 |
 
 `uu_body_tests.rs` and `cls_condition_tests.rs` keep their constants as numbers, because their recorders use them so.
 
@@ -340,7 +320,7 @@ In `world/`:
 
 - A tile's units are `Vec<UnitHandle>`. A list with a 0 in it can no longer be made. Tests that put one there use a handle no unit has.
 - A tile has a `TileHandle`, and an upgrade's `register_upgrade` returns its `StatsHandle`.
-- The lookups of maps, tiles and upgrades take `impl HandleKey<_>`, like those of herds and towns: the handle, an `Option` of it, or the integer of a caller not yet converted.
+- The lookups of maps, tiles and upgrades take `impl HandleKey<_>`, like those of herds and towns: the handle or an `Option` of it.
 - An effect's units (`EffectPlace`) are `Option<UnitHandle>`. A `GroupView` holds a `GroupId`.
 - Left as they are: `handle_map.rs`, the table under all of these, which is keyed by the number; the handles of graphics, sounds and storms, which are not simulation records; `UnitRef` and `UnitKey`, which only `units/` uses. `Keyed`, the store of the calamity helpers and the environment managers, still gives out plain numbers.
 
@@ -620,6 +600,146 @@ The places themselves stay numbers: the selection, `ListEdit`, and the condition
 |---|---|---|
 | A row's button with no trigger selected | Wrote nothing, but could move the first shown row | Does nothing |
 
+### Machines, seats and players of a network game
+
+Three small numbers were easily taken for one another, all of them `u8` or `i64` and all called a slot:
+
+- `NetSlot` (in `ee_base`, for the network engine too) is a machine: the host, or a client's connection. "None" (`kSlotNone`, 0xff) is `None`: a player or a seat without a connection, and as a message's destination every machine. `NetSlot::from_wire` and `to_wire` stand at the records and at `ee_net`, which keeps its numbers.
+- `LobbySeat` is a line of the lobby, 0 to 15, from before the players exist. The host sits in the first.
+- `PlayerId` is a player of the world. Player 0 is Gaia.
+
+The session's logic (`ee_sim::netmsg::session`), its host in the game (`gamecpp/server.rs`, `session_objs.rs`, `server_direct.rs`), the messages' accessors (`lle/nemsg.rs`) and every sender of a message use them. A departure names a `Leaver`: the host or a player. The answer to a join request held the machine twice and the logic always gave the same one, so it holds it once.
+
+Lines that hold a slot as a number went from 104 to 28. What is left is the border to `ee_net`, the message header, the records and the lobby's and the post-game screens' own rows:
+
+```
+grep -rnE "(slot|send_to|origin)[a-z_]*: (u8|i64|i32)" crates/ee_game/src crates/ee_sim/src/netmsg/session.rs --include=*.rs
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A ping's answer from no machine (the network always names one) | Its quality went to the first empty seat | Is left out |
+| A client whose network object is gone | Counted as machine 0 | Is no machine |
+
+### Players by number in the effects, the commands and the unit placer
+
+A player's number is a `PlayerId`, and "no player" is `None`. `PlayerView::player_id` and `WorldView::current_player_id` give it, and `PlayerId::GAIA` names player 0.
+
+- An effect's record says for whom it is drawn with one field, `local_to: Option<PlayerId>`. It was a number and a flag. The flags over units and the goals' markers are kept by `PlayerId`.
+- The queued actions, the mouse's wall and gate and the unit placer take a `PlayerId`.
+
+Lines that hold a player as a number went from 150 to 126 in `ee_game` and from 22 to 7 in `ee_render`:
+
+```
+grep -rnE '\b(player|owner|local_player|viewer|enemy|player_(id|index|number))s?: *&?(Option<)?(u8|i8|u16|i16|u32|i32|u64|i64|usize)\b' crates/ee_game/src --include=*.rs
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A wall, a gate or a click's mark when the world has no current player | Sent or drawn for player 0 | Nothing is sent or drawn |
+| A line of the unit placer's player list past its end | The search never ended | No player, and nothing is placed |
+
+### The lobby's options by seat
+
+The game options keep sixteen players, one for each line of the lobby. Everything that picks one names it by a `LobbySeat`: `opt_slot` and its callers (the start of a game, a save's options, the statistics), the loading screen, the lobby's updates on the UI thread, and the message that changes one value of a seat (`WorldCommand::PlayerInfo`).
+
+- `LobbySeat::of_player` and `LobbySeat::player` hold the rule that player 1 has the first seat. It stood in six places as "less one".
+- `scenario_seats` answers with players. It takes the seats in their order and leaves out the ones kept for the computer, never the first.
+
+What is left with a number: the lobby's form itself (`lobby/lobby_form.rs`), the `slot` a player's record stores, and `GameOptionsM::player_mut`, which the editor asks by player.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A departure of player 0 or of no player (nothing sends one) | Looked for a player's options before the first | Changes no options |
+
+### Unit orders after decoding
+
+`decode_order` turns a message, or a computer player's command, into an `Order`. From there on an order names things by type, through `unit_order` into the bodies in `units/` (`group`, `commands`, `boarding`, `rally`, `hack`, `research`, `ucb_gate`).
+
+- A unit is a `SavedUnitId`: the number that a message and a save write. It need not name a unit that is still there, so each body looks it up. Where a message's -1 means "none" (a passenger, the target of a cast, a patrol, a rally point or an airport's command) the field is an `Option`. `SavedUnitId::from_record` is the one place that knows the -1.
+- A player is an `Option<PlayerId>`. The number comes from another machine, so it may name nobody.
+- Yes and no are `bool`; three of them were numbers.
+
+Raw unit and player numbers in these files, 86 before and 44 after:
+
+```
+grep -nE '(target|building|caster|transport|passenger|garrison|dropoff)(_id)?: (u32|i32)\b|player(_id)?: i(32|64)\b' -r \
+  crates/ee_sim/src/units/{group,commands,boarding,rally,hack,research,ucb_gate,uh_body,dry,host_fwd,tech_cases}.rs \
+  crates/ee_sim/src/netmsg | wc -l
+```
+
+What is left there: the units' ids inside the bodies' host (`units/host.rs`), and the commands to single units.
+
+| Declared change | Before | Now | Test |
+|---|---|---|---|
+| The cheat's new unit for a player number that names nobody | Went on to create the unit without an owner | Creates nothing; a resource or an animal still goes to the world | `a_unit_at_the_point_and_a_resource_for_the_world` |
+
+### Departing players, technologies and unit types in the orders
+
+- **A departing player** is a `PlayerId` from the message or the driver to the end of the game's rules: `Migration`, `Departure`, `world_remove_player`, `mark_options_out`. So is the player of a name, of a line in the game's log, of the simulation driver's commands and of a civilization's request. A number in a message that names no player is ignored.
+- **The technology of an order** is a `TechnologyId` from `decode_order` through `group`, `commands`, `research` and `ucb_gate`. `Record::technology` keeps every number, 100000 too: the tech tree finds nothing for one it doesn't have.
+- **The unit type of the cheat's new unit** is a `ClassId`: in the order, the player's record (`hack_unit_class`), the placement and the HUD's tool. "None" is the class that the sender set for the cheat, and only -1 means it. An order with another number that no table can have is no order.
+
+Technologies as numbers in the orders, tests included, 125 before and 73 after. Those left are goals, wagons and calamities, which come next:
+
+```
+grep -rnE '\btechnology: (Option<)?(i32|i64|u32|u64|usize)' crates/ee_sim/src/{netmsg,units} | wc -l
+```
+
+Unit types as numbers in these files, 49 before and 17 after:
+
+```
+grep -nE '\b(unit_type|kind|class|hack_unit_class): (i32|i64|u32)\b' crates/ee_sim/src/units/{hack,uh_body,host,dry,host_fwd,grp_fwd_view}.rs \
+  crates/ee_sim/src/netmsg/bodies.rs crates/ee_sim/src/world/player_fields.rs crates/ee_game/src/hud/unit_hack*.rs \
+  crates/ee_game/src/ui_host/{ui14a_direct,game_cpp}.rs | wc -l
+```
+
+### Technologies, improvements and calamities in the HUD and the commands
+
+The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:
+
+- A technology is a `TechnologyId`, and "none" (`kTechNone` in the records) is `None`, read with `TechnologyId::from_record`.
+- An improvement is an `EEImprovementKind`. It was a number in the HUD. `ee_sim`'s economy followed later (below).
+- A calamity is a `CalamityId`, its row in dbcalamity. `CalamityId::of_technology` reads a technology's number, where 0 names none. This is not `EECalamityEnum`: that is the kind of a calamity, and several rows can share one.
+- An action and the form's call hold the calamity's class as a `CalamityClassHandle`. It was a `NonZeroUsize`.
+
+Lines that hold one of the three as a number, tests included, went from 101 to 8. What is left is the technology tree's own screen (`sh_tree_*`):
+
+```
+cd crates/ee_game/src
+grep -rnE '\b(\w+_)?(technology|tech|improvement|calamity)(_id|_type)?: *&?(Option<)?(i32|u32|i64|u64|usize|u16)\b' hud commands ui_host ui_runtime iced_ui input editor
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A queued improvement whose number has no name (13, or past 15; none can be bought) | The portrait showed its bar | No bar |
+| A build, wall, gate or cast action without a technology (the game always sets one) | Asked whether the player can produce number 0 or 100000, or cast it | Does nothing |
+| An upgrade action without an improvement (the game always sets one) | Sent number 0, the area effect | Does nothing |
+
+### Improvements in the player's economy
+
+One more level of an improvement is an `ImprovementOrder`: a `ClassId` and an `EEImprovementKind`. The message, the computer player's scripts, the cheat, the queue, the payment, the timer and the upgrade's own arithmetic (`units/improve.rs`) hold it or its two parts, and so do the HUD's calls into `EconomyView`. "Nothing queued" was 0x10 for the portrait and is `None`.
+
+- `EEImprovementKind::all()` gives the kinds in the order of their number. The levels stay 16 words in a record and in a save, and place 13 belongs to none.
+- The queue is `BTreeMap<ClassId, (f32, Vec<EEImprovementKind>)>`. The formats of saves and rosters are the same: `load_list`, `improvements` in `native_player_state.rs` and `read_improvements` in `offline_roster.rs` convert.
+
+Numbers in the eight files of the economy and four callers, tests left out, 80 improvements before and 20 after, 35 unit types before and 10 after:
+
+```
+F="$(echo crates/ee_sim/src/units/{improve,improvement,player,player_improvement,player_upgrades,player_econ,player_units,player_tick}.rs \
+  crates/ee_sim/src/{netmsg/improvement,netmsg/accepted,app/cheats/actions,cp/player_game}.rs)"
+git grep -nP '\b(improvement|imp|index|attribute): (i32|u32|usize|i64)\b' <commit> -- $F | grep -v tests | wc -l
+git grep -nP '\bunit_type: (i32|u32|usize|i64)\b' <commit> -- $F | wc -l
+```
+
+| Declared change, all for a number that names no improvement (13, or past 15) | Before | Now |
+|---|---|---|
+| An improve or remove message with it | Refused; the economy's recording had a line for it | Refused, no line in the recording |
+| `ai.improve(unit, 13)` | "cannot afford" | "bad argument", as for 16 |
+| `ai.improve_cost(class, 13)` | A price | nil, as for 16 |
+| It is in the queue of a save in the old form | Stayed in the queue until its turn, never applied | Not read into the queue |
+| A saved level above 1 at place 13 | Counted 2 points a level | Stays in the record, counts nothing |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
@@ -656,7 +776,8 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- The integer forms that are left: `PlayerKey` for `u64` and `usize`, `AreaKey` for `u64`, and `Unit::as_handle`. In the tests, the plain numbers and the helpers that return one (above).
+- The integer forms that are left: `PlayerKey` for `u64` and `usize`, and with them `World::player_handle`, `PlayerView::handle` and `WorldView::player_handle`. Only `ee_game`'s HUD, commands and session files still use them. `UnitView::handle` gives a `u64` too.
+- In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
@@ -665,7 +786,7 @@ Its first runs failed on what the test expected, not on the game:
 
 These are borders. A number here is the format, so it is read into a handle or an id right behind the border and not before it.
 
-- **Messages:** the fields of a record up to `decode_order` (`ee_sim::netmsg::bodies`), and the network slots (`NESlot`) of `ee_net`. A slot is a machine and not a player.
+- **Messages:** the fields of a record up to `decode_order` (`ee_sim::netmsg::bodies`), and the number of a `NetSlot`. A slot is a machine and not a player.
 - **Lua:** the arguments and results in `ai/units_bind.rs` and in `ee_mods`. A script sees numbers.
 - **Files:** saved games, `config.yaml`, the rows and ids of the db tables in `ee_data`, and the places a scenario saves.
 - **The test driver:** the lines of `test.command`, the simulation driver's dumps and digests, and the recorded traces that the golden tests replay.

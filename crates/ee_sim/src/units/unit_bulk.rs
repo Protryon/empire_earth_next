@@ -14,8 +14,6 @@ use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 pub const EE_UNITS_NO_HEADING: f32 = -10000.0;
 /// `ResetEEComplexUnit`'s `ai_state`.
 const RESET_AI_STATE: i32 = 300_000;
-/// `kTechNone` (ee/EETechTreeTechID.h).
-const EE_TECH_NONE: i32 = 100_000;
 
 /// The values `ResetEEComplexUnit` reads off the world and the unit's class and stats (each as the original
 /// computed it: the class's for a unit with a class, the stats' for one with a class and a player).
@@ -79,7 +77,7 @@ pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
         garrison_count: input.garrison_count,
         is_deletable: true,
         is_paid_for: input.paid_for,
-        current_research: EE_TECH_NONE,
+        current_research: None,
         current_physics_action: 6,
         current_physics_order: 5,
         ai_state: RESET_AI_STATE,

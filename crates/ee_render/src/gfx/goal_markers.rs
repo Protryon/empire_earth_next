@@ -11,11 +11,11 @@
 
 use crate::gfx::effect_reads::EffectScope;
 use crate::gfx::{effect_world, goal_reads};
-use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{PlayerId, UnitId};
 
 /// `kGoalSpacing` (0x441294): the icons' spacing across the queues.
 const EE_GFX_MARKER_GOAL_SPACING: f32 = 0.4;
@@ -50,8 +50,7 @@ impl std::fmt::Display for MarkerType {
 
 /// The unit type `Rebuild` tells from the other buildings.
 const EE_GFX_MARKER_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-/// The goal kinds `Rebuild` tells apart (`EEUnitGoal.h`'s `kGoalLocation` 1, `kGoalAttackUnit` 2,
-/// `kGoalLoadGarrison` 12); any other is `Other`.
+/// The goal kinds `Rebuild` tells apart; any other, or a goal that is gone, is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GoalKind {
     Location,
@@ -62,12 +61,12 @@ pub enum GoalKind {
 }
 
 impl GoalKind {
-    /// The kind of a goal record's `kind`.
-    pub fn of(raw: i64) -> GoalKind {
-        match raw {
-            1 => GoalKind::Location,
-            2 => GoalKind::AttackUnit,
-            12 => GoalKind::LoadGarrison,
+    /// What a goal of this kind is to the markers.
+    pub fn of(kind: Option<EEUnitGoalKind>) -> GoalKind {
+        match kind {
+            Some(EEUnitGoalKind::kGoalLocation) => GoalKind::Location,
+            Some(EEUnitGoalKind::kGoalAttackUnit) => GoalKind::AttackUnit,
+            Some(EEUnitGoalKind::kGoalLoadGarrison) => GoalKind::LoadGarrison,
             _ => GoalKind::Other,
         }
     }
@@ -153,12 +152,12 @@ impl GoalSegment {
 /// The markers' questions, and the effects they show.
 pub trait GoalHost {
     fn player_count(&mut self, sim_world: &ee_sim::World) -> u32;
-    fn player(&mut self, sim_world: &ee_sim::World) -> (u32, EeGfxGoalPlayer);
+    fn player(&mut self, sim_world: &ee_sim::World) -> (PlayerId, EeGfxGoalPlayer);
     fn unit(&mut self, unit: u32, sim_world: &ee_sim::World) -> EeGfxGoalUnit;
     fn goal_count(&mut self, unit: u32, queue: u32, sim_world: &ee_sim::World) -> u32;
     fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep;
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint>;
-    fn create(&mut self, marker: MarkerType, player: u32, sim_world: &mut ee_sim::World) -> u32;
+    fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> u32;
     fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World);
     fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World);
     fn move_icon(&mut self, effect: u32, to: &Ge3DPoint, sim_world: &ee_sim::World);
@@ -181,7 +180,7 @@ impl GoalHost for Markers<'_> {
     fn player_count(&mut self, sim_world: &ee_sim::World) -> u32 {
         goal_reads::player_count(sim_world)
     }
-    fn player(&mut self, sim_world: &ee_sim::World) -> (u32, EeGfxGoalPlayer) {
+    fn player(&mut self, sim_world: &ee_sim::World) -> (PlayerId, EeGfxGoalPlayer) {
         let (player, group, facts) = goal_reads::selection(sim_world);
         self.group = group;
         (player, facts)
@@ -198,7 +197,7 @@ impl GoalHost for Markers<'_> {
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint> {
         effect_world::ground_at(world, point)
     }
-    fn create(&mut self, marker: MarkerType, player: u32, sim_world: &mut ee_sim::World) -> u32 {
+    fn create(&mut self, marker: MarkerType, player: PlayerId, sim_world: &mut ee_sim::World) -> u32 {
         super::manager_obj::goal_create(self.token, marker, player, sim_world)
     }
     fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World) {
@@ -247,9 +246,9 @@ fn unit_kind(u: &EeGfxGoalUnit) -> UnitKind {
 /// `EEGraphicalGoalManager`: the markers by player, then by type.
 #[derive(Debug, Default)]
 pub struct EeGfxGoalMarkers {
-    pub goals: BTreeMap<u32, BTreeMap<MarkerType, Vec<GoalMarker>>>,
+    pub goals: BTreeMap<PlayerId, BTreeMap<MarkerType, Vec<GoalMarker>>>,
     /// The player who had more than one building rally order on the last rebuild, even if they shared a flag.
-    multiple_rallies: Option<u32>,
+    multiple_rallies: Option<PlayerId>,
 }
 
 impl EeGfxGoalMarkers {
@@ -258,12 +257,12 @@ impl EeGfxGoalMarkers {
     }
 
     /// A player's markers of a type (the empty list made when missing, as `operator[]` did).
-    fn list(&mut self, player: u32, marker: MarkerType) -> &mut Vec<GoalMarker> {
+    fn list(&mut self, player: PlayerId, marker: MarkerType) -> &mut Vec<GoalMarker> {
         self.goals.entry(player).or_default().entry(marker).or_default()
     }
 
     /// `GetGoalCount`.
-    pub fn count(&mut self, player: u32, marker: MarkerType) -> u32 {
+    pub fn count(&mut self, player: PlayerId, marker: MarkerType) -> u32 {
         self.list(player, marker).len() as u32
     }
 
@@ -271,7 +270,7 @@ impl EeGfxGoalMarkers {
     fn add<H: GoalHost>(
         &mut self,
         h: &mut H,
-        player: u32,
+        player: PlayerId,
         index: u32,
         marker: MarkerType,
         sim_world: &mut ee_sim::World,
@@ -283,7 +282,14 @@ impl EeGfxGoalMarkers {
     }
 
     /// `TrimGoals`: the markers past `count` destroyed from the end.
-    fn trim<H: GoalHost>(&mut self, h: &mut H, player: u32, marker: MarkerType, count: u32, sim_world: &ee_sim::World) {
+    fn trim<H: GoalHost>(
+        &mut self,
+        h: &mut H,
+        player: PlayerId,
+        marker: MarkerType,
+        count: u32,
+        sim_world: &ee_sim::World,
+    ) {
         // Most players never have a marker: look without making their lists.
         let Some(list) = self.goals.get_mut(&player).and_then(|kinds| kinds.get_mut(&marker)) else { return };
         while list.len() as u32 > count {
@@ -433,7 +439,7 @@ impl EeGfxGoalMarkers {
         }
         self.multiple_rallies = (building_rallies > 1).then_some(player);
         let players = h.player_count(sim_world);
-        for other in 0..players {
+        for other in (0..players as usize).filter_map(PlayerId::from_index) {
             for t in MarkerType::ALL {
                 if other != player {
                     self.trim(h, other, t, 0, sim_world);
@@ -500,6 +506,8 @@ impl EeGfxGoalMarkers {
 mod tests {
     use super::*;
 
+    const ONE: PlayerId = PlayerId::new(1).unwrap();
+
     #[derive(Default)]
     struct World {
         player: EeGfxGoalPlayer,
@@ -517,8 +525,8 @@ mod tests {
         fn player_count(&mut self, _sim_world: &ee_sim::World) -> u32 {
             self.players
         }
-        fn player(&mut self, _sim_world: &ee_sim::World) -> (u32, EeGfxGoalPlayer) {
-            (1, self.player)
+        fn player(&mut self, _sim_world: &ee_sim::World) -> (PlayerId, EeGfxGoalPlayer) {
+            (ONE, self.player)
         }
         fn unit(&mut self, unit: u32, _sim_world: &ee_sim::World) -> EeGfxGoalUnit {
             self.units[unit as usize].0
@@ -543,9 +551,9 @@ mod tests {
         fn ground(&mut self, point: &Ge3DPoint, _world: &ee_sim::World) -> Option<Ge3DPoint> {
             (point.x >= 0.0).then_some(pt(point.x, point.y, -1.0))
         }
-        fn create(&mut self, marker: MarkerType, player: u32, _sim_world: &mut ee_sim::World) -> u32 {
+        fn create(&mut self, marker: MarkerType, player: PlayerId, _sim_world: &mut ee_sim::World) -> u32 {
             self.next += 1;
-            self.log.push(format!("create {marker} {player} -> {}", self.next));
+            self.log.push(format!("create {marker} {} -> {}", player.raw(), self.next));
             self.next
         }
         fn destroy(&mut self, effect: u32, _: &ee_sim::World) {
@@ -604,7 +612,7 @@ mod tests {
                 "icon 4 (7.0, 8.0, 0.0)",
             ]
         );
-        assert_eq!(m.goals[&1][&MarkerType(0)][1].from, pt(5.0, 6.0, 0.0));
+        assert_eq!(m.goals[&ONE][&MarkerType(0)][1].from, pt(5.0, 6.0, 0.0));
         // the next tick with one goal fewer: the leftovers trimmed by type (every marker is moved each tick)
         w.log.clear();
         w.units[0].1[0].pop();
@@ -614,7 +622,7 @@ mod tests {
             ["destroy 3", "destroy 4", "line 1 (1.0, 1.0, 0.5) (5.0, 6.0, 0.0)", "icon 2 (5.0, 6.0, 0.0)"]
         );
         // the other players have no lists
-        assert_eq!(m.goals.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(m.goals.keys().copied().collect::<Vec<_>>(), [ONE]);
         w.log.clear();
         m.clear(&mut w, sim_world);
         assert_eq!(w.log, ["destroy 1", "destroy 2"]);
@@ -636,33 +644,33 @@ mod tests {
         let mut markers = EeGfxGoalMarkers::new();
         let flag = MarkerType(2);
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(1, MarkerType::LINE), 1);
+        assert_eq!(markers.count(ONE, MarkerType::LINE), 1);
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(1, MarkerType::LINE), 3);
-        assert_eq!(markers.count(1, flag), 1);
+        assert_eq!(markers.count(ONE, MarkerType::LINE), 3);
+        assert_eq!(markers.count(ONE, flag), 1);
         assert_eq!(w.log.iter().filter(|entry| entry.starts_with("create 2 ")).count(), 1);
         assert_eq!(w.log.iter().filter(|entry| *entry == "icon 1 (5.0, 6.0, 0.0)").count(), 2);
 
         // Distinct destinations even within the same tile. A new shared order retires the extra effect.
         w.units[1].1[1][0].to.x += 0.25;
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(1, flag), 2);
-        assert_eq!(markers.goals[&1][&flag][1].to.x, 5.25);
-        let second = markers.goals[&1][&flag][1].effect;
+        assert_eq!(markers.count(ONE, flag), 2);
+        assert_eq!(markers.goals[&ONE][&flag][1].to.x, 5.25);
+        let second = markers.goals[&ONE][&flag][1].effect;
         w.units[1].1[1][0] = rally;
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(1, flag), 1);
+        assert_eq!(markers.count(ONE, flag), 1);
         assert!(w.log.contains(&format!("destroy {second}")));
 
         w.player.unit_count = 0;
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(1, flag), 0);
-        assert_eq!(markers.count(1, MarkerType::LINE), 0);
+        assert_eq!(markers.count(ONE, flag), 0);
+        assert_eq!(markers.count(ONE, MarkerType::LINE), 0);
         assert!(w.log.contains(&"destroy 1".to_string()));
         w.player.unit_count = 1;
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(1, flag), 1);
-        assert_eq!(markers.count(1, MarkerType::LINE), 0);
+        assert_eq!(markers.count(ONE, flag), 1);
+        assert_eq!(markers.count(ONE, MarkerType::LINE), 0);
     }
 
     #[test]
@@ -685,7 +693,7 @@ mod tests {
         m.update(&mut w, sim_world);
         // queue 1: a line (offset (1 - 2) * 0.4) and the type 3 flag (offset -0.4) for both goals; queue 4: a line
         // (offset 0.8) and the type 6 flag (0.8)
-        let lines = &m.goals[&1][&MarkerType(0)];
+        let lines = &m.goals[&ONE][&MarkerType(0)];
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0].to, pt(101.0 - 0.4, 1.0, 0.0));
         assert_eq!(lines[0].from, pt(2.0, 2.0, 0.5));
@@ -693,10 +701,10 @@ mod tests {
         assert_eq!(lines[1].from, pt(1.0 - 0.4, 1.0, 0.0));
         assert_eq!(lines[1].to, pt(102.0 - 0.4, 2.0, 0.0));
         assert_eq!(lines[2].to, pt(3.0 + 0.8, 3.0, 0.0));
-        assert_eq!(m.goals[&1][&MarkerType(3)].len(), 2);
-        assert_eq!(m.goals[&1][&MarkerType(3)][0].to, pt(101.0 - 0.4, 1.0, 0.0));
-        assert_eq!(m.goals[&1][&MarkerType(6)].len(), 1);
-        assert_eq!(m.goals[&1][&MarkerType(6)][0].to, pt(3.0 + 0.8, 3.0, 0.0));
+        assert_eq!(m.goals[&ONE][&MarkerType(3)].len(), 2);
+        assert_eq!(m.goals[&ONE][&MarkerType(3)][0].to, pt(101.0 - 0.4, 1.0, 0.0));
+        assert_eq!(m.goals[&ONE][&MarkerType(6)].len(), 1);
+        assert_eq!(m.goals[&ONE][&MarkerType(6)][0].to, pt(3.0 + 0.8, 3.0, 0.0));
     }
 
     #[test]
@@ -714,9 +722,9 @@ mod tests {
         w.player.unit_count = 2;
         let mut markers = EeGfxGoalMarkers::new();
         markers.update(&mut w, sim_world);
-        assert_eq!(markers.count(1, MarkerType::LINE), 4);
-        assert_eq!(markers.count(1, MarkerType(3)), 1);
-        assert_eq!(markers.count(1, MarkerType(4)), 1);
+        assert_eq!(markers.count(ONE, MarkerType::LINE), 4);
+        assert_eq!(markers.count(ONE, MarkerType(3)), 1);
+        assert_eq!(markers.count(ONE, MarkerType(4)), 1);
     }
 
     #[test]
@@ -735,7 +743,7 @@ mod tests {
         ]]));
         let mut markers = EeGfxGoalMarkers::new();
         markers.update(&mut w, sim_world);
-        let lines = &markers.goals[&1][&MarkerType::LINE];
+        let lines = &markers.goals[&ONE][&MarkerType::LINE];
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].from, pt(1.0, 1.0, 0.0));
         assert_eq!(lines[1].from, lines[0].to);

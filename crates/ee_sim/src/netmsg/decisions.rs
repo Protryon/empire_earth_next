@@ -8,6 +8,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
+use crate::game_ids::ResourceType;
 use crate::netmsg::execute::{ffi::*, trade_price};
 use crate::world::{StatsView, WorldView};
 
@@ -29,11 +30,6 @@ pub enum DecisionKind {
 
 /// The record's tag, "NMDC"
 const NMDC: u32 = 0x43444d4e;
-
-/// The resources food (2) .. iron (6), gold's index
-const FOOD: usize = 2;
-const IRON: usize = 6;
-const GOLD: usize = 5;
 
 /// A record's payload: the kind, the count, the values.
 pub fn payload(kind: DecisionKind, values: &[i64]) -> Vec<u8> {
@@ -154,7 +150,7 @@ impl Decisions<'_> {
                 let n = order.len();
                 let mut v: Vec<i64> = amounts[2..7].iter().map(|&a| a as i64).collect();
                 v.extend([t as i64, n as i64]);
-                v.extend((0..5).map(|i| order.get(i).copied().unwrap_or(0) as i64));
+                v.extend((0..5).map(|i| order.get(i).copied().unwrap_or(ResourceType::NONE).raw() as i64));
                 self.put(DecisionKind::TributeOrder, &v);
             }
         }
@@ -184,11 +180,11 @@ impl Decisions<'_> {
         rates: &[f32; 7],
         units: &[(i64, i64, u8)],
     ) {
-        for r in FOOD..=IRON {
+        for r in ResourceType::STOCKED.map(ResourceType::index) {
             for b in 0..2u8 {
                 let price = i64::from(trade_price(rates[r], trade[r - 2], b != 0));
                 self.put(DecisionKind::TradePrice, &[index as i64, r as i64, b as i64, trade[r - 2], price]);
-                let have = caps[if b != 0 { r } else { GOLD }];
+                let have = caps[if b != 0 { r } else { ResourceType::GOLD.index() }];
                 self.exchange(b, price, have);
                 self.exchange(b, price, have / 3);
                 self.exchange(b, price, price - 1);

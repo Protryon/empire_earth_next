@@ -11,11 +11,11 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
     let made = create_at_point(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        PlayerHandle::from_raw(50),
+        Some(PlayerHandle::fixture(50)),
         [3.5, 4.5, 0.0],
         3,
         4,
-        crate::ids::MapHandle::from_raw(9),
+        Some(crate::ids::MapHandle::fixture(9)),
         0.0,
         sim_world,
     );
@@ -26,7 +26,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         h.notices,
         [
             CreationEvent::Publish(Publication::Pending {
-                player: PlayerHandle::from_raw(50),
+                player: Some(PlayerHandle::fixture(50)),
                 unit: Some(UnitHandle::fixture(70))
             }),
             CreationEvent::Release(Some(UnitHandle::fixture(70)))
@@ -41,7 +41,7 @@ fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive(
     create_at_point(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        PlayerHandle::from_raw(50),
+        Some(PlayerHandle::fixture(50)),
         [0.; 3],
         -10000,
         -10000,
@@ -54,7 +54,7 @@ fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive(
         h.notices,
         [
             CreationEvent::Publish(Publication::Pending {
-                player: PlayerHandle::from_raw(50),
+                player: Some(PlayerHandle::fixture(50)),
                 unit: Some(UnitHandle::fixture(70))
             }),
             CreationEvent::Release(Some(UnitHandle::fixture(70))),
@@ -72,17 +72,17 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
     let made = create_at_point(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        PlayerHandle::from_raw(50),
+        Some(PlayerHandle::fixture(50)),
         [3.5, 4.5, 0.0],
         3,
         4,
-        crate::ids::MapHandle::from_raw(9),
+        Some(crate::ids::MapHandle::fixture(9)),
         1.0,
         sim_world,
     );
     assert_eq!(made, Some(UnitHandle::fixture(80)));
     assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
-    assert_eq!(h.pitch_maps, [crate::ids::MapHandle::from_raw(9)]);
+    assert_eq!(h.pitch_maps, [Some(crate::ids::MapHandle::fixture(9))]);
     assert!(h.roll_maps.is_empty());
     assert_eq!(h.levels, [2.25]);
     let Placement::Complex { matrix, .. } = h.allocations[0].2 else { panic!() };
@@ -159,7 +159,7 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
     let mut h = Mock::default().tile_size(2).with_coords(10, 20);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     // the 3x3 grid from (8, 22) by steps of 2; the centre plot (10, 20) is skipped
     assert_eq!(h.spawn_tiles.len(), 8);
     assert_eq!(h.spawn_tiles[0].2, [8, 22]);
@@ -170,7 +170,8 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 
 #[test]
 fn preview_counts_the_plots_the_granary_can_plant() {
-    let plot = FarmPlot { kind: 42, class: None, center: [10, 20], size: 2, owner: 1, technology: 0 };
+    let plot =
+        FarmPlot { kind: 42, class: None, center: [10, 20], size: 2, owner: 1, technology: Some(TechnologyId::new(0)) };
     let all = |_, _| true;
     let mut tested = Vec::new();
     assert_eq!(
@@ -183,7 +184,7 @@ fn preview_counts_the_plots_the_granary_can_plant() {
     let mut host = Mock::default().tile_size(2).with_coords(10, 20);
     host.farm = Some(42);
     host.takes = true;
-    replant_farm(&mut host, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), &mut crate::World::new());
+    replant_farm(&mut host, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), &mut crate::World::new());
     assert_eq!(tested, host.spawn_tiles.iter().map(|s| s.2).collect::<Vec<_>>());
     assert_eq!(plot.count_available(all, |[x, _]| x < 10), 3);
     assert_eq!(plot.count_available(all, |[x, y]| x < 10 && y < 22), 2);
@@ -193,7 +194,8 @@ fn preview_counts_the_plots_the_granary_can_plant() {
 #[test]
 fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
     for kind in [42, UNIT_TYPE_ROBOTIC_FARM] {
-        let plot = FarmPlot { kind, class: None, center: [10, 20], size: 2, owner: 1, technology: 0 };
+        let plot =
+            FarmPlot { kind, class: None, center: [10, 20], size: 2, owner: 1, technology: Some(TechnologyId::new(0)) };
         let count = plot.count_available(
             |x, y| (x, y) != (13, 23),
             |at| {
@@ -208,7 +210,8 @@ fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
 
 #[test]
 fn size_five_replant_preserves_the_double_offset_and_original_piece_indices() {
-    let plot = FarmPlot { kind: 42, class: None, center: [10, 20], size: 5, owner: 0, technology: 0 };
+    let plot =
+        FarmPlot { kind: 42, class: None, center: [10, 20], size: 5, owner: 0, technology: Some(TechnologyId::new(0)) };
     assert_eq!(
         plot.positions().collect::<Vec<_>>(),
         [
@@ -229,7 +232,7 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(1);
     h.takes = true;
-    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     assert!(h.spawn_tiles.is_empty());
 }
 
@@ -239,7 +242,7 @@ fn a_wall_farm_turns_its_pieces() {
     let mut h = Mock::default().tile_size(1);
     h.farm = Some(UNIT_TYPE_ROBOTIC_FARM);
     h.takes = true;
-    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
     assert_eq!(h.animations.iter().map(|a| a.1).collect::<Vec<_>>(), [0xb; 4]);
     assert_eq!(h.edits.iter().filter(|(_, _, e)| matches!(e, UnitEdit::Transform(_))).count(), 8);
@@ -452,7 +455,7 @@ fn a_farm_placement_preserves_signed_tile_coordinates() {
     let mut h = Mock::default().tile_size(2).with_coords(-9998, 5);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, Some(UnitHandle::fixture(2)), PlayerHandle::from_raw(3), sim_world);
+    replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     assert_eq!(h.spawn_tiles[0].2, [-10000, 7]);
 }
 
@@ -670,7 +673,7 @@ fn a_death_effect_can_replace_the_sound_without_restarting_the_effect() {
         matches!(DeathMedia::read(&world, Some(class), Some(unit), false), DeathMedia::Effect(effect) if effect.handle() == 41)
     );
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.links.death_sound = crate::ids::SoundObjectHandle::from_raw(55);
+    stats.links.death_sound = Some(crate::ids::SoundObjectHandle::fixture(55));
     let handle = world.register_upgrade(stats);
     world.units_mut().get_mut(key).unwrap().unit.stats = Some(handle);
     assert!(
@@ -796,7 +799,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     assert_eq!(w.units().holders(other), Some(before + 2));
     assert_eq!(w.active_lists.placements, [(second, None)]);
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
-    assert_eq!(lists.pending, [unit, second].map(|unit| unit));
+    assert_eq!(lists.pending, [unit, second]);
 
     w.unit_classes_mut().by_handle_mut(class).unwrap().fields.unit_type = UNIT_TYPE_AIRPORT as u32;
     let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -823,14 +826,17 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
     class.fields.tile_size = 5;
-    class.fields.technology = 98;
+    class.fields.technology = Some(TechnologyId::new(98));
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(42), class);
     let mut plot = Box::new(crate::world::Unit::new(true));
     plot.rts.tile_x = -3;
     plot.rts.tile_y = 7;
     let (_, unit) = world.units_mut().insert(plot, true);
     let p = FarmPlot::read(&world, (Some(unit), None), 42).unwrap();
-    assert_eq!((p.kind, p.class, p.center, p.size, p.owner, p.technology), (42, Some(handle), [-3, 7], 5, 0, 98));
+    assert_eq!(
+        (p.kind, p.class, p.center, p.size, p.owner, p.technology),
+        (42, Some(handle), [-3, 7], 5, 0, Some(TechnologyId::new(98)))
+    );
     assert!(FarmPlot::read(&world, (Some(unit), None), 43).is_none());
 }
 

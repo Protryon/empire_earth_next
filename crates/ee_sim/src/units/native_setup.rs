@@ -350,7 +350,7 @@ impl NativePlayers {
         // directed order for another player's granary passes through the
         // sender's fast-selection state before resolving its target ID.
         let local = world.player_mut(self.seats.local).ok_or("missing native local player")?;
-        local.rts.slot = crate::netmsg::session::SLOT_SERVER;
+        local.rts.slot = crate::ids::NetSlot::Host.raw();
         // Each new seat opens an alert channel for the connected UI. There is
         // no display during private setup. Preserve the channel IDs for events.
         use crate::world::outputs::{Output, PlayerAlert};
@@ -461,7 +461,7 @@ impl NativeResearch {
             return Err("native research catalog mismatch");
         }
         for &(index, sol) in &saved.sols {
-            let epoch = store.tree_fields(tree).epoch(i64::from(index)).ok_or("missing native epoch")?;
+            let epoch = store.tree_fields(tree).epoch(i64::from(index.raw())).ok_or("missing native epoch")?;
             let fields = store.fields_mut(epoch);
             fields.current_sol = sol;
             fields.is_counting_sol = false;

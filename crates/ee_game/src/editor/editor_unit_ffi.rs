@@ -93,14 +93,13 @@ impl<'a> Host<'a> {
         use crate::tech_tree::objects::{get, player_tree};
         let player = player_in(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
-        let technology =
-            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.technology);
+        let technology = class.and_then(|c| c.fields.technology);
         Choice {
             player: player
                 .map(|player| crate::gamecpp::player_id(player, world))
                 .and_then(|id| PlayerId::from_index(id as usize)),
             class,
-            node: get(player_tree(player, world), technology, world),
+            node: technology.and_then(|id| get(player_tree(player, world), id, world)),
         }
     }
 
@@ -144,7 +143,7 @@ impl<'a> Host<'a> {
             return;
         };
         let gate = self.tools.gate.snapshot();
-        let player = player_in(sim_world, gate.player as u32 as usize);
+        let player = gate.player.and_then(|player| player_in(sim_world, player.index()));
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
@@ -222,15 +221,14 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::StartBuild, [player.index() as i32, line as i32, gate, 0], |world| {
             use crate::input::placement_ffi::{gate_initialize, wall_initialize};
             let Choice { player, class, node } = self.choice(player, line, world);
-            let player_id = player.map_or(-1, |player| player.index() as i32);
             let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
-            let technology = crate::tech_tree::objects::nd(node, world).id as i32;
+            let technology = crate::tech_tree::objects::nd(node, world).id;
             match tool {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
                     wall.set(|wall| wall.technology = Some(technology));
-                    wall_initialize(wall, player_id);
+                    wall_initialize(wall, player);
                 }
                 BuildTool::Gate => {
                     let gate = &self.tools.gate;
@@ -240,7 +238,7 @@ impl UnitHost for Host<'_> {
                         gate.wall_type = wall_type;
                         gate.unit_class = class;
                     });
-                    gate_initialize(self.owner, gate, player_id, world);
+                    gate_initialize(self.owner, gate, player, world);
                 }
             }
         });
@@ -277,7 +275,7 @@ impl UnitHost for Host<'_> {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
-            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.technology, world) {
+            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.technology, world).flatten() {
                 gate.set(|tool| tool.technology = Some(technology));
                 let player = owner_of(unit, world);
                 if player.is_some() {
@@ -297,7 +295,7 @@ impl UnitHost for Host<'_> {
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EditorOp::GateHighlights, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = player_in(world, gate.player as u32 as usize);
+            let player = gate.player.and_then(|player| player_in(world, player.index()));
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
         });
     }

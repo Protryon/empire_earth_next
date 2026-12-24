@@ -9,11 +9,15 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
@@ -639,8 +643,8 @@ impl<'t> UnitView<'t> {
     pub fn resource_amount(&self) -> i64 {
         self.unit_fields().resource_amount as i64
     }
-    pub fn resource_type(&self) -> u64 {
-        self.unit_fields().resource_type as u64
+    pub fn resource_type(&self) -> ResourceType {
+        self.unit_fields().resource_type
     }
     pub fn hidden_flags(&self) -> HiddenFlags {
         self.need_unit();
@@ -763,11 +767,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().goal_state
     }
     /// `goal_state`'s `kind` and `id` (None: no goal)
-    pub fn goal(&self) -> Option<(u8, u32)> {
+    pub fn goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.goal_in(self.world)
     }
     /// `goal_state`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.goal_id())
     }
     /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
@@ -782,11 +786,11 @@ impl<'t> UnitView<'t> {
         self.complex_fields().active_goal
     }
     /// `active_goal`'s `kind` and `id` (None: none)
-    pub fn active_goal(&self) -> Option<(u8, u32)> {
+    pub fn active_goal(&self) -> Option<(Option<EEUnitGoalKind>, u32)> {
         self.active_goal_in(self.world)
     }
     /// `active_goal`'s `kind` and `id` resolved against `world` (no re-entrant lock).
-    pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+    pub fn active_goal_in(&self, world: &crate::World) -> Option<(Option<EEUnitGoalKind>, u32)> {
         goal_kind_id_in(world, self.active_goal_id())
     }
     /// `active_group`'s [`crate::ids::GroupId`]
@@ -839,16 +843,16 @@ impl<'t> UnitView<'t> {
         self.key_of(self.complex_fields().next_part)
     }
     /// `current_research`
-    pub fn current_research(&self) -> i64 {
-        self.complex_fields().current_research as i64
+    pub fn current_research(&self) -> Option<TechnologyId> {
+        self.complex_fields().current_research
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {
         self.complex_fields().build_queue.len()
     }
     /// `build_queue[i].technology` (None past the end)
-    pub fn build_queue_technology(&self, i: usize) -> Option<i64> {
-        self.complex_fields().build_queue.get(i).map(|e| e.technology as i64)
+    pub fn build_queue_technology(&self, i: usize) -> Option<TechnologyId> {
+        self.complex_fields().build_queue.get(i).map(|e| e.technology)
     }
     /// The complex unit's record (its containers: units round 18).
     pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
@@ -982,13 +986,13 @@ impl<'t> UnitView<'t> {
     }
     /// `build_queue[i]`'s `technology` and `flag`, in order
     pub fn build_queue(&self) -> Vec<(i64, i64)> {
-        self.complex_fields().build_queue.iter().map(|e| (e.technology as i64, e.flag as i64)).collect()
+        self.complex_fields().build_queue.iter().map(|e| (e.technology.raw().into(), e.flag.into())).collect()
     }
 }
 
-/// A goal's `kind` and `id` resolved against `world` (None for 0).
-fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(u8, u32)> {
-    goal.map(|id| world.goals().kind_id(id))
+/// A goal's `kind` and `id` resolved against `world`: `None` without a goal, no kind and 0 for one that is gone.
+fn goal_kind_id_in(world: &crate::World, goal: Option<GoalId>) -> Option<(Option<EEUnitGoalKind>, u32)> {
+    goal.map(|goal| world.goals().get(goal).map_or((None, 0), |g| (Some(g.kind), g.id)))
 }
 
 // ============================================================================
@@ -1040,8 +1044,8 @@ impl<'t> ClassView<'t> {
     pub fn range(&self) -> f32 {
         self.unit_class().fields.range
     }
-    pub fn technology(&self) -> i64 {
-        self.unit_class().fields.technology as i64
+    pub fn technology(&self) -> Option<TechnologyId> {
+        self.unit_class().fields.technology
     }
     pub fn ai_kind(&self) -> crate::unit_ids::AiKind {
         self.unit_class().fields.ai_kind
@@ -1198,7 +1202,7 @@ impl<'t> PlayerView<'t> {
     }
     /// [`Self::key`] as an integer, for the callers that still pass one.
     pub fn handle(&self) -> u64 {
-        self.player.as_handle() as u64
+        self.player.handle().raw_u64()
     }
     pub fn key(&self) -> PlayerHandle {
         self.player.handle()
@@ -1226,6 +1230,10 @@ impl<'t> PlayerView<'t> {
     /// `player_id` (the index into another player's `enemies`)
     pub fn id(&self) -> u32 {
         self.player().rts.player_id as u32
+    }
+    /// [`PlayerView::id`] by type.
+    pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(self.id() as usize)
     }
     /// `slot` (the lobby slot, 0xff none)
     pub fn slot(&self) -> u8 {
@@ -1335,7 +1343,7 @@ impl<'t> PlayerView<'t> {
 mod header;
 use header::HeaderRef;
 pub(crate) use header::Publication;
-pub use header::{Header, HeaderReaders, HeaderValue, PublishedWorld};
+pub use header::{Header, HeaderValue, PublishedWorld};
 
 /// Published fields and numeric identities. To follow live links, bind the
 /// header to the borrowed world with [WorldView::in_arena].
@@ -1383,6 +1391,10 @@ impl<'t> WorldView<'t> {
     /// `current_player` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
         self.records.fields().current_player as i64
+    }
+    /// [`WorldView::current_player_index`] by type; none before a game has its local player.
+    pub fn current_player_id(&self) -> Option<crate::ids::PlayerId> {
+        crate::ids::PlayerId::from_index(usize::try_from(self.current_player_index()).ok()?)
     }
     /// Read an installed slot by index, even when a different player is published there.
     pub fn player_in(&self, world: &'t crate::World, index: usize) -> Option<PlayerView<'t>> {
@@ -1684,8 +1696,8 @@ impl<'t> TileView<'t> {
         self.tile.key()
     }
     /// `terrain_type`
-    pub fn terrain_type(&self) -> i64 {
-        i64::from(self.tile.terrain_type())
+    pub fn terrain_type(&self) -> TerrainType {
+        self.tile.terrain_type()
     }
     /// `height`
     pub fn height(&self) -> f32 {

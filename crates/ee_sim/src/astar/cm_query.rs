@@ -5,14 +5,11 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::astar::objects;
 use crate::astar::queries::{self, EeContinentSize};
 use crate::ids::{AreaHandle, AreaRef};
 
-/// `kContinentCategoryNone`, `Land`, `MapEdge`
-pub const CATEGORY_NONE: u8 = 0;
-pub const CATEGORY_LAND: u8 = 1;
-pub const CATEGORY_MAP_EDGE: u8 = 5;
 /// Which connected region to read from a path area. Discriminants are the CNTQ and AREA capture codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathRegion {
@@ -49,7 +46,7 @@ pub fn choke_point_at_in(
 ) -> Option<AreaHandle> {
     let c = r.continent_at_in(world, pt);
     let ids: Vec<usize> = world.areas().continent(c).and_then(|o| {
-        (o.rec.category == CATEGORY_LAND)
+        (o.rec.category == Some(ContinentCategory::Land))
             .then(|| o.rec.lists().map_or_else(Vec::new, |l| l.choke_points().iter().map(|&v| v as usize).collect()))
     })?;
     first_containing_in(world, r, EeAStarCmTable::ChokePoints, &ids, pt)
@@ -199,13 +196,13 @@ pub(super) fn are_connected(
 }
 
 /// `GetLargestContinent(kind)` in `world`: the id of the largest continent of that category, 0 if none.
-pub fn largest_continent_in(world: &crate::World, r: &EeAStarCmRecord, category: i8) -> u16 {
+pub fn largest_continent_in(world: &crate::World, r: &EeAStarCmRecord, category: Option<ContinentCategory>) -> u16 {
     let continents = &r.tables().tables[EeAStarCmTable::Continents as usize];
     let sizes: Vec<EeContinentSize> = continents
         .iter()
         .map(|&c| {
             c.map_or_else(EeContinentSize::default, |c| {
-                let cat = objects::inspect_continent_in(world, c, |rec| rec.category).unwrap_or(0);
+                let cat = objects::inspect_continent_in(world, c, |rec| rec.category).flatten();
                 EeContinentSize { present: true, category: cat, size: cm_io::area_tile_count_in(world, c) }
             })
         })
@@ -229,7 +226,7 @@ pub(crate) fn random_of<T: Copy>(list: &[T], draw: impl FnOnce() -> f32) -> Opti
 pub(crate) fn matching_areas_in(
     world: &crate::World,
     r: &EeAStarCmRecord,
-    area_type: i32,
+    area_type: AreaType,
     continent: u16,
 ) -> Vec<AreaRef> {
     let mut list = Vec::new();
@@ -240,20 +237,24 @@ pub(crate) fn matching_areas_in(
             continue;
         };
         let center_pt = crate::astar::continent_grid::TilePoint { x: center.x, y: center.y };
-        if found_type == area_type && (continent == 0 || r.continent_id_at_in(world, center_pt) == continent) {
+        if found_type == Some(area_type) && (continent == 0 || r.continent_id_at_in(world, center_pt) == continent) {
             list.push(a.area);
         }
     }
     list
 }
 
-pub(crate) fn matching_continents_in(world: &crate::World, r: &EeAStarCmRecord, category: u8) -> Vec<AreaHandle> {
+pub(crate) fn matching_continents_in(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    category: Option<ContinentCategory>,
+) -> Vec<AreaHandle> {
     let mut list = Vec::new();
     for &c in r.table(EeAStarCmTable::Continents).iter().rev().flatten() {
         let Some(cat) = objects::inspect_continent_in(world, c, |rec| rec.category) else {
             continue;
         };
-        if (category == CATEGORY_NONE && cat != CATEGORY_MAP_EDGE) || cat == category {
+        if (category.is_none() && cat != Some(ContinentCategory::MapEdge)) || cat == category {
             list.push(c);
         }
     }
@@ -301,7 +302,7 @@ mod tests {
     #[test]
     fn connections() {
         let areas = objects::AreaTable::default();
-        let area = AreaHandle::from_raw(7);
+        let area = Some(AreaHandle::fixture(7));
         assert!(!are_connected(&areas, None, None, 1));
         assert!(are_connected(&areas, area, area, 0));
         assert!(!are_connected(&areas, area, None, 1));
@@ -313,7 +314,7 @@ mod tests {
         let world = crate::World::new();
         assert!(in_same_area(&world, r, &[], PathRegion::LandMass));
         assert!(choke_points_in(&world, r, 3).is_empty());
-        assert_eq!(largest_continent_in(&world, r, 0), 0);
+        assert_eq!(largest_continent_in(&world, r, None), 0);
     }
 }
 

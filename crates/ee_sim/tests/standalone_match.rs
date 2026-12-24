@@ -312,7 +312,9 @@ fn resume_recreates_the_scenario_after_binding_the_turn_without_a_script_control
 
 #[test]
 fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
+    use ee_sim::game_ids::EEImprovementKind::{kImprovementAttack, kImprovementHitPoints};
     use ee_sim::{ids::ClassId, world::UnitClassUpgrade};
+    let orders = vec![kImprovementHitPoints, kImprovementAttack, kImprovementHitPoints];
     let bind = |world: &mut World, class| {
         let handle = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(class))));
         world.player_mut(human()).unwrap().objects.upgrades.push(Some(handle));
@@ -322,8 +324,8 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
         bind(world, 0);
         bind(world, 1);
         let queue = &mut world.player_mut(human()).unwrap().fields.queued;
-        queue.map.insert(0, (0., vec![]));
-        queue.map.insert(1, (12.5, vec![9, 1, 9]));
+        queue.map.insert(ClassId::new(0), (0., vec![]));
+        queue.map.insert(ClassId::new(1), (12.5, orders.clone()));
     });
     let sections = || MatchSections { terrain: false, units: MatchUnits::Player(human()), round: None, ai: false };
     let bytes = MatchArchive::save(&source, &server, sections()).unwrap();
@@ -332,8 +334,8 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     archive.roster.install(&mut world).unwrap();
     archive.units.as_ref().unwrap().install(&mut world).unwrap();
     let queue = &world.player(human()).unwrap().fields.queued;
-    assert_eq!(queue.map[&0], (0., vec![]));
-    assert_eq!(queue.map[&1], (12.5, vec![9, 1, 9]));
+    assert_eq!(queue.map[&ClassId::new(0)], (0., vec![]));
+    assert_eq!(queue.map[&ClassId::new(1)], (12.5, orders));
     let target = WorldStore::new(world);
     let clock = target.inspect(|world| world.saved_physics());
     let reject = || {

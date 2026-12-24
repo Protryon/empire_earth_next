@@ -13,8 +13,10 @@
 //! the transport's loading distance is `UMCeil(UMSquare((float)((double)range + (double)half_sphere)))`, `UMCeil` and
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalOrder;
 use crate::units::physics::lrintf;
@@ -24,10 +26,6 @@ use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
-
-/// `kGoalLoadTransport`, `kGoalLoadGarrison`
-pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
-pub(crate) const GOAL_LOAD_GARRISON: u8 = 12;
 
 /// `LoadableUnitLoaded`, which scripts write for the number of `GarrisonUpgrade`: the garrison's "building alive,
 /// unit dead", the transport's "transport alive and carrying the unit"
@@ -50,7 +48,7 @@ type Tile = (i32, i32);
 /// One load goal's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Load {
-    pub(super) kind: u8,
+    pub(super) kind: EEUnitGoalKind,
     pub(super) container: Held,
     /// the units to load (each referenced once)
     pub(super) units: Vec<UnitHandle>,
@@ -67,7 +65,7 @@ pub struct Load {
 }
 
 impl Load {
-    pub(super) fn empty(kind: u8) -> Load {
+    pub(super) fn empty(kind: EEUnitGoalKind) -> Load {
         Load {
             kind,
             container: Held::None,
@@ -114,7 +112,7 @@ impl Load {
     }
 
     fn garrison(&self) -> bool {
-        self.kind == GOAL_LOAD_GARRISON
+        self.kind == EEUnitGoalKind::kGoalLoadGarrison
     }
 }
 
@@ -123,7 +121,10 @@ impl Load {
 pub fn passengers_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> &[UnitHandle] {
     let Some(record) = world.goals().get(goal) else { return &[] };
     match (record.kind, &record.state) {
-        (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(load)) => &load.units,
+        (
+            EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison,
+            crate::world::GoalKind::Load(load),
+        ) => &load.units,
         _ => &[],
     }
 }
@@ -198,7 +199,7 @@ pub fn is_valid_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> boo
     state_in(world, goal).is_some_and(|load| load.valid)
 }
 
-fn state_or(host: &dyn LoadHost, goal: GoalId, kind: u8, sim_world: &crate::World) -> Load {
+fn state_or(host: &dyn LoadHost, goal: GoalId, kind: EEUnitGoalKind, sim_world: &crate::World) -> Load {
     state(host, goal, sim_world).map(Arc::unwrap_or_clone).unwrap_or_else(|| Load::empty(kind))
 }
 
@@ -217,7 +218,7 @@ pub struct LoadClass {
     pub garrison_capacity: i32,
     pub transport_capacity: i32,
     pub weight: i32,
-    pub garrison_technology: i32,
+    pub garrison_technology: TechnologyId,
     pub unit_type: i64,
     pub can_garrison: bool,
     pub tile_size: i32,
@@ -255,7 +256,7 @@ pub trait LoadHost: GoalHost {
     fn loading_action(&mut self, goal: GoalId, unit: UnitHandle, sim_world: &mut crate::World)
         -> Option<LoadingAction>;
 
-    fn restore_manifest(&mut self, goal: GoalId, kind: u8, sim_world: &mut crate::World) -> i32 {
+    fn restore_manifest(&mut self, goal: GoalId, kind: EEUnitGoalKind, sim_world: &mut crate::World) -> i32 {
         super::goal_obj::GoalLinks::SavedLoad(kind).run(self.world_owner(), goal, sim_world)
     }
     /// the unit's class's fields; the unit's
@@ -324,7 +325,7 @@ pub trait LoadHost: GoalHost {
         &mut self,
         container: UnitHandle,
         unit: UnitHandle,
-        current_kind: Option<u8>,
+        current_kind: Option<EEUnitGoalKind>,
         sim_world: &mut crate::World,
     );
     /// Read the players and the optional owner's next garrison order together.
@@ -392,9 +393,9 @@ fn distance_squared_to_tile(p: [f32; 3], t: Tile) -> f32 {
 
 pub(super) enum Edit {
     Replace(Load),
-    Container { kind: u8, value: Held },
+    Container { kind: EEUnitGoalKind, value: Held },
     Destination([f32; 3]),
-    Add { kind: u8, unit: UnitHandle },
+    Add { kind: EEUnitGoalKind, unit: UnitHandle },
     Remove(UnitHandle),
     Clear,
 }
@@ -458,7 +459,13 @@ pub(super) fn apply_references(effect: GoalEffect, host: &mut dyn LoadHost, sim_
     }
 }
 
-fn add_unit(goal: GoalId, kind: u8, unit: UnitHandle, host: &mut dyn LoadHost, sim_world: &mut crate::World) {
+fn add_unit(
+    goal: GoalId,
+    kind: EEUnitGoalKind,
+    unit: UnitHandle,
+    host: &mut dyn LoadHost,
+    sim_world: &mut crate::World,
+) {
     apply_references(
         GoalUpdate::Manifest(Edit::Add { kind, unit }).apply_for(host.world_owner(), goal, sim_world),
         host,
@@ -483,12 +490,12 @@ fn has_unit(goal: GoalId, unit: UnitHandle, sim_world: &crate::World) -> bool {
     state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world).is_some_and(|l| l.units.contains(&unit))
 }
 
-fn set_container(host: &dyn LoadHost, goal: GoalId, kind: u8, value: Held, sim_world: &mut crate::World) {
+fn set_container(host: &dyn LoadHost, goal: GoalId, kind: EEUnitGoalKind, value: Held, sim_world: &mut crate::World) {
     GoalUpdate::Manifest(Edit::Container { kind, value }).apply_for(host.world_owner(), goal, sim_world);
 }
 
-fn is_load(kind: u8) -> bool {
-    matches!(kind, GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)
+fn is_load(kind: EEUnitGoalKind) -> bool {
+    matches!(kind, EEUnitGoalKind::kGoalLoadTransport | EEUnitGoalKind::kGoalLoadGarrison)
 }
 
 pub(super) fn contains_in(world: &crate::World, goal: impl Into<Option<GoalId>>, unit: UnitHandle) -> bool {
@@ -502,7 +509,7 @@ pub(super) fn contains_in(world: &crate::World, goal: impl Into<Option<GoalId>>,
 /// Dereferencing the removed unit happens after the World borrow ends.
 pub(super) struct RemovePassenger {
     pub unit: UnitHandle,
-    pub current_kind: Option<u8>,
+    pub current_kind: Option<EEUnitGoalKind>,
 }
 
 impl crate::units::dop_records::RecordUpdate<UnitHandle> for RemovePassenger {
@@ -626,14 +633,14 @@ impl NewManifest {
         container: Option<UnitHandle>,
         units: &[UnitHandle],
     ) -> Self {
-        let kind = world.goals().kind_id(goal).0;
+        let kind = world.goals().kind(goal);
         #[cfg(test)]
         if !world.goals().executes_orders() {
             return Self { goal, load: None };
         }
-        if !is_load(kind) {
+        let Some(kind) = kind.filter(|&kind| is_load(kind)) else {
             return Self { goal, load: None };
-        }
+        };
         let manifest = ManifestKey { goal, kind };
         world.install(goal, Load { container: Held::of(container), ..Load::empty(kind) });
         if let Some(container) = container {
@@ -696,8 +703,8 @@ impl super::goal_obj::GoalMutation for AddPassengers<'_> {
             }
             Self::Handles(goal, handles) => (goal, handles),
         };
-        let kind = world.goals().kind_id(goal).0;
-        if is_load(kind) {
+        let kind = world.goals().kind(goal);
+        if let Some(kind) = kind.filter(|&kind| is_load(kind)) {
             let manifest = ManifestKey { goal, kind };
             for &unit in units {
                 world.board(&manifest, unit);
@@ -713,7 +720,7 @@ impl super::goal_obj::GoalMutation for AddPassengers<'_> {
 #[cfg(test)]
 fn create(
     goal: GoalId,
-    kind: u8,
+    kind: EEUnitGoalKind,
     container: Option<UnitHandle>,
     units: &[UnitHandle],
     host: &mut dyn LoadHost,
@@ -727,7 +734,7 @@ fn create(
         add_unit(goal, kind, *u, host, sim_world);
     }
     let mut l = state_or(host, goal, kind, sim_world);
-    if kind == GOAL_LOAD_GARRISON {
+    if kind == EEUnitGoalKind::kGoalLoadGarrison {
         garrison_initialize(&mut l, host, sim_world);
     } else {
         transport_rendezvous(&mut l, host, sim_world);
@@ -1076,15 +1083,15 @@ pub fn replace_unit(
         if l.garrison() {
             if let Some(new) = same.filter(|&new| Some(new) != owner) {
                 host.dereference(old, sim_world);
-                set_container(host, goal, GOAL_LOAD_GARRISON, Held::Object(new), sim_world);
+                set_container(host, goal, EEUnitGoalKind::kGoalLoadGarrison, Held::Object(new), sim_world);
                 host.reference(new, sim_world);
-                let mut l = state_or(host, goal, GOAL_LOAD_GARRISON, sim_world);
+                let mut l = state_or(host, goal, EEUnitGoalKind::kGoalLoadGarrison, sim_world);
                 garrison_initialize(&mut l, host, sim_world);
                 put_for(host, goal, l, sim_world);
             }
         } else if let Some(new) = same {
             host.dereference(old, sim_world);
-            set_container(host, goal, GOAL_LOAD_TRANSPORT, Held::Object(new), sim_world);
+            set_container(host, goal, EEUnitGoalKind::kGoalLoadTransport, Held::Object(new), sim_world);
             host.reference(new, sim_world);
         }
     }
@@ -1278,7 +1285,7 @@ pub fn save(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::World) -> 
 /// tiles (the garrison's cost, upgrade and valid flag); the first failing status.
 pub fn load(
     goal: GoalId,
-    kind: u8,
+    kind: EEUnitGoalKind,
     major: u32,
     minor: u32,
     host: &mut dyn LoadHost,
@@ -1344,7 +1351,7 @@ pub fn load(
 
 /// `RepairPointers`: the container from its id (the unit's complex unit, referenced) and the units found (their
 /// complex units, added); 3 and no container when it is gone. The ids are forgotten.
-pub fn repair(goal: GoalId, kind: u8, host: &mut dyn LoadHost, sim_world: &mut crate::World) -> i32 {
+pub fn repair(goal: GoalId, kind: EEUnitGoalKind, host: &mut dyn LoadHost, sim_world: &mut crate::World) -> i32 {
     host.restore_manifest(goal, kind, sim_world)
 }
 
@@ -1352,7 +1359,7 @@ pub fn repair(goal: GoalId, kind: u8, host: &mut dyn LoadHost, sim_world: &mut c
 /// can occur between publishing the container and adding its passengers.
 pub(super) struct ManifestKey {
     pub(super) goal: GoalId,
-    pub(super) kind: u8,
+    pub(super) kind: EEUnitGoalKind,
 }
 
 trait ManifestLinks {
@@ -1452,7 +1459,7 @@ impl ManifestRead {
 #[allow(clippy::too_many_arguments)]
 pub fn body(
     op: GoalAction,
-    kind: u8,
+    kind: EEUnitGoalKind,
     goal: GoalId,
     args: GoalArgs,
     io: &mut EeUnitsGoalIo,
@@ -1460,7 +1467,7 @@ pub fn body(
     sim_world: &mut crate::World,
 ) -> i64 {
     if let Some(read) = ManifestRead::for_action(op) {
-        let fallback = if op == GoalAction::Clone { GOAL_LOAD_TRANSPORT } else { kind };
+        let fallback = if op == GoalAction::Clone { EEUnitGoalKind::kGoalLoadTransport } else { kind };
         let state = state(host, goal, sim_world).unwrap_or_else(|| Load::empty(fallback).into());
         return read.run(&state, args, io, host, sim_world);
     }
@@ -1518,7 +1525,7 @@ mod tests {
         locations: Map<UnitHandle, [f32; 3]>,
         tiles: Map<UnitHandle, (i64, i64)>,
         commands: Map<UnitHandle, EEUnitActionID>,
-        goals: Map<UnitHandle, (GoalId, i64)>,
+        goals: Map<UnitHandle, (GoalId, EEUnitGoalKind)>,
         refs: Map<UnitHandle, i64>,
         transport: bool,
         can_load: bool,
@@ -1595,8 +1602,8 @@ mod tests {
             self.log.push(format!("animation {u:x} {a}"));
         }
         fn drop_path(&mut self, _u: UnitHandle) {}
-        fn new_goal(&mut self, k: u8, a: bool, _sim_world: &mut crate::World) -> GoalId {
-            self.log.push(format!("new goal {k} {a}"));
+        fn new_goal(&mut self, k: EEUnitGoalKind, a: bool, _sim_world: &mut crate::World) -> GoalId {
+            self.log.push(format!("new goal {} {a}", k as u8));
             self.next_goal += 1;
             GoalId::fixture(self.next_goal)
         }
@@ -1656,7 +1663,7 @@ mod tests {
         }
     }
     impl LoadHost for World {
-        fn restore_manifest(&mut self, goal: GoalId, kind: u8, sim_world: &mut crate::World) -> i32 {
+        fn restore_manifest(&mut self, goal: GoalId, kind: EEUnitGoalKind, sim_world: &mut crate::World) -> i32 {
             ManifestKey { goal, kind }.link(state_or(self, goal, kind, sim_world), &mut (self, sim_world))
         }
         fn load_class(&mut self, u: Option<UnitHandle>, _sim_world: &crate::World) -> LoadClass {
@@ -1726,24 +1733,24 @@ mod tests {
             sim_world: &crate::World,
         ) -> (LoadClass, Option<(i32, bool)>) {
             let class = self.load_class(container, sim_world);
-            self.log.push(format!("upgrade of {}", class.garrison_technology));
+            self.log.push(format!("upgrade of {}", class.garrison_technology.raw()));
             let (node, upgrade, available) = self.upgrade;
             (class, node.then_some((upgrade, available)))
         }
         fn contains_passenger(&mut self, u: UnitHandle, unit: UnitHandle, sim_world: &crate::World) -> bool {
             self.log.push(format!("goal of {u:x} false"));
-            self.goals.get(&u).is_some_and(|&(goal, kind)| is_load(kind as u8) && has_unit(goal, unit, sim_world))
+            self.goals.get(&u).is_some_and(|&(goal, kind)| is_load(kind) && has_unit(goal, unit, sim_world))
         }
         fn remove_passenger(
             &mut self,
             u: UnitHandle,
             unit: UnitHandle,
-            current_kind: Option<u8>,
+            current_kind: Option<EEUnitGoalKind>,
             sim_world: &mut crate::World,
         ) {
             self.log.push(format!("goal of {u:x} {}", current_kind.is_some()));
             if let Some(&(goal, kind)) = self.goals.get(&u) {
-                if current_kind.map_or_else(|| is_load(kind as u8), |k| i64::from(k) == kind) {
+                if current_kind.map_or_else(|| is_load(kind), |k| k == kind) {
                     remove_unit(goal, unit, self, sim_world);
                 }
             }
@@ -1755,7 +1762,7 @@ mod tests {
             check_queue: Option<UnitHandle>,
             _sim_world: &crate::World,
         ) -> Replacement {
-            if check_queue.is_some() && self.queued_kind == i64::from(GOAL_LOAD_GARRISON) {
+            if check_queue.is_some() && self.queued_kind == EEUnitGoalKind::kGoalLoadGarrison as i64 {
                 Replacement::ClearGarrison
             } else if self.same_player {
                 Replacement::SamePlayer
@@ -1844,7 +1851,7 @@ mod tests {
             LoadClass {
                 garrison_capacity: 5,
                 transport_capacity: 10,
-                garrison_technology: 77,
+                garrison_technology: TechnologyId::new(77),
                 unit_type: 0x29,
                 tile_size: 3,
                 load_range: 2.5,
@@ -1867,9 +1874,9 @@ mod tests {
     fn container_departure_matches_the_order_generation_and_detaches_before_release() {
         use crate::units::dop_records::RecordUpdate;
         let mut w = crate::World::new();
-        let active = w.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
-        let current = w.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-        for (id, kind) in [(active, GOAL_LOAD_TRANSPORT), (current, GOAL_LOAD_GARRISON)] {
+        let active = w.goals_mut().alloc(EEUnitGoalKind::kGoalLoadTransport, false, 0);
+        let current = w.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+        for (id, kind) in [(active, EEUnitGoalKind::kGoalLoadTransport), (current, EEUnitGoalKind::kGoalLoadGarrison)] {
             let mut state = Load::empty(kind);
             state.units = vec![U1, U2];
             w.goals_mut().set_kind_state(id, GoalKind::Load(state.into()));
@@ -1880,17 +1887,17 @@ mod tests {
         let (_, handle) = w.units_mut().insert(container, false);
         let leave =
             |world: &mut crate::World, current_kind| RemovePassenger { unit: U1, current_kind }.apply(world, handle);
-        assert!(matches!(leave(&mut w, Some(GOAL_LOAD_TRANSPORT)), GoalEffect::Done));
+        assert!(matches!(leave(&mut w, Some(EEUnitGoalKind::kGoalLoadTransport)), GoalEffect::Done));
         assert!(contains_in(&w, current, U1));
-        assert!(matches!(leave(&mut w, Some(GOAL_LOAD_GARRISON)), GoalEffect::Release(U1)));
+        assert!(matches!(leave(&mut w, Some(EEUnitGoalKind::kGoalLoadGarrison)), GoalEffect::Release(U1)));
         assert!(!contains_in(&w, current, U1));
         assert!(contains_in(&w, active, U1));
         assert!(matches!(leave(&mut w, None), GoalEffect::Release(U1)));
         assert!(matches!(leave(&mut w, None), GoalEffect::Done));
         assert!(contains_in(&w, active, U2));
         w.goals_mut().remove(active);
-        let replacement = w.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
-        let mut state = Load::empty(GOAL_LOAD_TRANSPORT);
+        let replacement = w.goals_mut().alloc(EEUnitGoalKind::kGoalLoadTransport, false, 0);
+        let mut state = Load::empty(EEUnitGoalKind::kGoalLoadTransport);
         state.units.push(U1);
         w.goals_mut().set_kind_state(replacement, GoalKind::Load(state.into()));
         assert!(matches!(leave(&mut w, None), GoalEffect::Done));
@@ -1912,7 +1919,7 @@ mod tests {
         let (ship_id, ship) = register(1);
         let (first_id, first) = register(2);
         let (second_id, second) = register(3);
-        let kind = GOAL_LOAD_TRANSPORT;
+        let kind = EEUnitGoalKind::kGoalLoadTransport;
         let goal = world.goals_mut().alloc(kind, false, 0);
         let mut load = Load::empty(kind);
         load.container = Held::Saved(1);
@@ -1931,9 +1938,9 @@ mod tests {
     #[test]
     fn passenger_scan_refreshes_after_replacement_and_rejects_a_retired_goal() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadTransport, false, 0);
         for passengers in [vec![U2, U1], vec![U3]] {
-            let mut load = Load::empty(GOAL_LOAD_TRANSPORT);
+            let mut load = Load::empty(EEUnitGoalKind::kGoalLoadTransport);
             load.units = passengers.clone();
             world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Load(load.into()));
             assert_eq!(passengers_in(&world, goal), passengers);
@@ -1945,8 +1952,8 @@ mod tests {
     #[test]
     fn load_order_reads_one_manifest_and_ignores_retired_goals() {
         let mut world = crate::World::new();
-        let goal = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-        let mut load = Load::empty(GOAL_LOAD_GARRISON);
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+        let mut load = Load::empty(EEUnitGoalKind::kGoalLoadGarrison);
         load.valid = true;
         load.unit_tile = (-7, 14);
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Load(load.into()));
@@ -1969,12 +1976,12 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let goal = GoalId::fixture(0x5050);
-        let mut initial = Load::empty(GOAL_LOAD_TRANSPORT);
+        let mut initial = Load::empty(EEUnitGoalKind::kGoalLoadTransport);
         initial.unit_ids = vec![111, 222];
         put(goal, initial, sim_world);
-        add_unit(goal, GOAL_LOAD_TRANSPORT, U1, &mut w, sim_world);
-        add_unit(goal, GOAL_LOAD_TRANSPORT, U1, &mut w, sim_world);
-        add_unit(goal, GOAL_LOAD_TRANSPORT, U2, &mut w, sim_world);
+        add_unit(goal, EEUnitGoalKind::kGoalLoadTransport, U1, &mut w, sim_world);
+        add_unit(goal, EEUnitGoalKind::kGoalLoadTransport, U1, &mut w, sim_world);
+        add_unit(goal, EEUnitGoalKind::kGoalLoadTransport, U2, &mut w, sim_world);
         assert_eq!(w.refs[&U1], 1);
         let original = get(goal, sim_world).unwrap();
         assert!(Arc::ptr_eq(&original, &get(goal, sim_world).unwrap()));
@@ -1998,7 +2005,7 @@ mod tests {
         // a garrison: the entrance point, (1.2 x 3)^2, a capitol with no upgrade node is valid at its capacity
         let mut w = world();
         let g = GoalId::fixture(0x5001);
-        create(g, GOAL_LOAD_GARRISON, Some(C), &[U1, U2], &mut w, sim_world);
+        create(g, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[U1, U2], &mut w, sim_world);
         let l = get(g, sim_world).unwrap();
         assert_eq!((l.container_tile, l.unit_tile), ((12, 10), (12, 10)));
         assert_eq!(l.destination, [12.5, 11.5, 0.0]);
@@ -2008,26 +2015,26 @@ mod tests {
         // the upgrade node: the class taken, valid only when available
         w.upgrade = (true, 55, false);
         let g2 = GoalId::fixture(0x5002);
-        create(g2, GOAL_LOAD_GARRISON, Some(C), &[], &mut w, sim_world);
+        create(g2, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[], &mut w, sim_world);
         let l = get(g2, sim_world).unwrap();
         assert_eq!((l.valid, l.upgrade, l.cost), (false, 55, 0));
         // a small building: at least 2 (2 x 2)
         w.classes.get_mut(&C).unwrap().tile_size = 1;
         w.upgrade = (true, 56, true);
         let g3 = GoalId::fixture(0x5003);
-        create(g3, GOAL_LOAD_GARRISON, Some(C), &[U1], &mut w, sim_world);
+        create(g3, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[U1], &mut w, sim_world);
         let l = get(g3, sim_world).unwrap();
         assert_eq!((l.distance, l.valid, l.upgrade, l.cost), (4.0, true, 56, 5));
         // a transport: its class's tiles, ceil((2.5 + 0.5)^2) = 9; no units: the base rule, the range alone
         let t = GoalId::fixture(0x5004);
         w.log.clear();
-        create(t, GOAL_LOAD_TRANSPORT, Some(C), &[U1, U2], &mut w, sim_world);
+        create(t, EEUnitGoalKind::kGoalLoadTransport, Some(C), &[U1, U2], &mut w, sim_world);
         assert_eq!(w.log, ["rendezvous c00 [100, 200] false"]);
         let l = get(t, sim_world).unwrap();
         assert_eq!((l.container_tile, l.unit_tile, l.distance, l.destination), ((30, 31), (32, 33), 9.0, [0.0; 3]));
         let t2 = GoalId::fixture(0x5005);
         w.log.clear();
-        create(t2, GOAL_LOAD_TRANSPORT, Some(C), &[], &mut w, sim_world);
+        create(t2, EEUnitGoalKind::kGoalLoadTransport, Some(C), &[], &mut w, sim_world);
         assert_eq!(w.log, ["rendezvous c00 [] true"]);
         assert_eq!(get(t2, sim_world).unwrap().distance, 7.0);
         for x in [g, g2, g3, t, t2] {
@@ -2041,8 +2048,11 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let g = GoalId::fixture(0x5001);
-        create(g, GOAL_LOAD_GARRISON, None, &[], &mut w, sim_world);
-        assert_eq!(*get(g, sim_world).unwrap(), Load { distance: 4.0, ..Load::empty(GOAL_LOAD_GARRISON) });
+        create(g, EEUnitGoalKind::kGoalLoadGarrison, None, &[], &mut w, sim_world);
+        assert_eq!(
+            *get(g, sim_world).unwrap(),
+            Load { distance: 4.0, ..Load::empty(EEUnitGoalKind::kGoalLoadGarrison) }
+        );
         assert!(w.refs.values().all(|r| *r == 0));
         destroy(g, &mut w, sim_world);
     }
@@ -2052,18 +2062,42 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let g = GoalId::fixture(0x5101);
-        create(g, GOAL_LOAD_GARRISON, Some(C), &[U1, U1, U2], &mut w, sim_world);
+        create(g, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[U1, U1, U2], &mut w, sim_world);
         assert_eq!(get(g, sim_world).unwrap().units, [U1, U2]);
         let mut io = EeUnitsGoalIo::default();
-        body(GoalAction::LoadAddUnit, GOAL_LOAD_GARRISON, g, GoalArgs::Unit(Some(U3)), &mut io, &mut w, sim_world);
+        body(
+            GoalAction::LoadAddUnit,
+            EEUnitGoalKind::kGoalLoadGarrison,
+            g,
+            GoalArgs::Unit(Some(U3)),
+            &mut io,
+            &mut w,
+            sim_world,
+        );
         assert_eq!(get(g, sim_world).unwrap().units, [U1, U2, U3]);
         // the base goal's answers the classes keep: Suits true (a replaced building's goal follows it), 6 attempts
         assert_eq!(
-            body(GoalAction::Suits, GOAL_LOAD_GARRISON, g, GoalArgs::Unit(Some(U2)), &mut io, &mut w, sim_world),
+            body(
+                GoalAction::Suits,
+                EEUnitGoalKind::kGoalLoadGarrison,
+                g,
+                GoalArgs::Unit(Some(U2)),
+                &mut io,
+                &mut w,
+                sim_world
+            ),
             1
         );
         assert_eq!(
-            body(GoalAction::MaxPathAttempts, GOAL_LOAD_TRANSPORT, g, GoalArgs::None, &mut io, &mut w, sim_world),
+            body(
+                GoalAction::MaxPathAttempts,
+                EEUnitGoalKind::kGoalLoadTransport,
+                g,
+                GoalArgs::None,
+                &mut io,
+                &mut w,
+                sim_world
+            ),
             6
         );
         let fields = get(g, sim_world).unwrap();
@@ -2106,7 +2140,7 @@ mod tests {
         let t = GoalId::fixture(0x5201);
         w.transport = true;
         w.can_load = true;
-        create(t, GOAL_LOAD_TRANSPORT, Some(C), &[U1, U2, U3], &mut w, sim_world);
+        create(t, EEUnitGoalKind::kGoalLoadTransport, Some(C), &[U1, U2, U3], &mut w, sim_world);
         // loadable: 10 -> 12 (4 <= 9) with a clear line; U3 is too far (784)
         w.log.clear();
         assert!(is_loadable(t, U1, &mut w, sim_world));
@@ -2123,7 +2157,7 @@ mod tests {
         assert!(!evaluate(t, U1, EEUnitTriggerID::kTriggerExtraLoadableUnitsBumped, &mut w, sim_world));
         assert!(!evaluate(t, U1, EEUnitTriggerID::kTriggerContainerIsDead, &mut w, sim_world));
         assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerContainerHasLostGoal, &mut w, sim_world));
-        w.goals.insert(C, (t, i64::from(GOAL_LOAD_TRANSPORT)));
+        w.goals.insert(C, (t, EEUnitGoalKind::kGoalLoadTransport));
         assert!(!evaluate(t, U1, EEUnitTriggerID::kTriggerContainerHasLostGoal, &mut w, sim_world));
         // the rendezvous: (10 - 32)^2 + (10 - 33)^2 > 1
         assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerHaveNotReachedRendezvousPoint, &mut w, sim_world));
@@ -2157,7 +2191,7 @@ mod tests {
         assert!(!has_unit(t, U1, sim_world), "the container's goal (this one) dropped it");
         // refused: idle
         w.cargo_result = CARGO_REFUSED;
-        add_unit(t, GOAL_LOAD_TRANSPORT, U1, &mut w, sim_world);
+        add_unit(t, EEUnitGoalKind::kGoalLoadTransport, U1, &mut w, sim_world);
         w.goals.clear();
         w.log.clear();
         step(t, U1, &mut w, sim_world);
@@ -2196,7 +2230,7 @@ mod tests {
         // a garrison: cost met idles; the upgrade replaces the building; its triggers
         let g = GoalId::fixture(0x5202);
         w.upgrade = (true, 61, true);
-        create(g, GOAL_LOAD_GARRISON, Some(C), &[U1], &mut w, sim_world);
+        create(g, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[U1], &mut w, sim_world);
         w.commands.insert(U1, EEUnitActionID::kActionLoadIntoContainer);
         w.log.clear();
         step(g, U1, &mut w, sim_world);
@@ -2233,7 +2267,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let t = GoalId::fixture(0x5301);
-        create(t, GOAL_LOAD_TRANSPORT, Some(C), &[U1, U2], &mut w, sim_world);
+        create(t, EEUnitGoalKind::kGoalLoadTransport, Some(C), &[U1, U2], &mut w, sim_world);
         // another player: the listed unit is only dropped
         replace_unit(t, Some(U1), Some(U3), None, &mut w, sim_world);
         assert_eq!(get(t, sim_world).unwrap().units, [U2]);
@@ -2245,8 +2279,8 @@ mod tests {
         destroy(t, &mut w, sim_world);
         // the garrison: a unit whose next goal is a garrison clears it instead
         let g = GoalId::fixture(0x5302);
-        create(g, GOAL_LOAD_GARRISON, Some(C), &[U1], &mut w, sim_world);
-        w.queued_kind = i64::from(GOAL_LOAD_GARRISON);
+        create(g, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[U1], &mut w, sim_world);
+        w.queued_kind = EEUnitGoalKind::kGoalLoadGarrison as i64;
         w.log.clear();
         replace_unit(g, Some(C), Some(UnitHandle::fixture(0xd00)), Some(U1), &mut w, sim_world);
         assert_eq!(w.log, ["clear 100 1"]);
@@ -2266,7 +2300,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let g = GoalId::fixture(0x5401);
-        create(g, GOAL_LOAD_GARRISON, Some(C), &[U1, U2], &mut w, sim_world);
+        create(g, EEUnitGoalKind::kGoalLoadGarrison, Some(C), &[U1, U2], &mut w, sim_world);
         assert_eq!(save(g, &mut w, sim_world), 0);
         assert_eq!(
             w.file,
@@ -2289,35 +2323,35 @@ mod tests {
             ]
         );
         let other = GoalId::fixture(0x5402);
-        put(other, Load::empty(GOAL_LOAD_GARRISON), sim_world);
+        put(other, Load::empty(EEUnitGoalKind::kGoalLoadGarrison), sim_world);
         w.reads = w.file.clone();
-        assert_eq!(load(other, GOAL_LOAD_GARRISON, 0, 0x10c, &mut w, sim_world), 0);
+        assert_eq!(load(other, EEUnitGoalKind::kGoalLoadGarrison, 0, 0x10c, &mut w, sim_world), 0);
         assert!(w.reads.is_empty());
-        assert_eq!(repair(other, GOAL_LOAD_GARRISON, &mut w, sim_world), 0);
+        assert_eq!(repair(other, EEUnitGoalKind::kGoalLoadGarrison, &mut w, sim_world), 0);
         let (a, b) = (get(g, sim_world).unwrap(), get(other, sim_world).unwrap());
         assert_eq!(a, b);
         // before 0.221: one point (floored) for both tiles, then the destination
         let old = GoalId::fixture(0x5403);
-        put(old, Load::empty(GOAL_LOAD_TRANSPORT), sim_world);
+        put(old, Load::empty(EEUnitGoalKind::kGoalLoadTransport), sim_world);
         w.reads = ["u33554444", "u1", "u33554433", "f4", "f-2.5", "f7.25", "f1", "f2", "f3"]
             .iter()
             .map(|s| s.to_string())
             .collect();
-        assert_eq!(load(old, GOAL_LOAD_TRANSPORT, 0, 0xdc, &mut w, sim_world), 0);
+        assert_eq!(load(old, EEUnitGoalKind::kGoalLoadTransport, 0, 0xdc, &mut w, sim_world), 0);
         let l = get(old, sim_world).unwrap();
         assert_eq!((l.container_tile, l.unit_tile, l.destination), ((-3, 7), (-3, 7), [1.0, 2.0, 3.0]));
         assert_eq!(l.unit_ids, [0x0200_0001]);
         // a container gone: 3, none, the ids forgotten
         let gone = GoalId::fixture(0x5404);
-        put(gone, Load::empty(GOAL_LOAD_TRANSPORT), sim_world);
+        put(gone, Load::empty(EEUnitGoalKind::kGoalLoadTransport), sim_world);
         w.reads =
             ["u33554585", "u0", "f1", "f0", "f0", "f0", "i0", "i0", "i0", "i0"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(load(gone, GOAL_LOAD_TRANSPORT, 0, 0x10c, &mut w, sim_world), 0);
-        assert_eq!(repair(gone, GOAL_LOAD_TRANSPORT, &mut w, sim_world), 3);
+        assert_eq!(load(gone, EEUnitGoalKind::kGoalLoadTransport, 0, 0x10c, &mut w, sim_world), 0);
+        assert_eq!(repair(gone, EEUnitGoalKind::kGoalLoadTransport, &mut w, sim_world), 3);
         assert_eq!(get(gone, sim_world).unwrap().container, Held::None);
         // a short file: the failing status
         w.reads = vec!["u33554444".into()];
-        assert_eq!(load(gone, GOAL_LOAD_TRANSPORT, 0, 0x10c, &mut w, sim_world), 5);
+        assert_eq!(load(gone, EEUnitGoalKind::kGoalLoadTransport, 0, 0x10c, &mut w, sim_world), 5);
         for x in [g, other, old, gone] {
             destroy(x, &mut w, sim_world);
         }

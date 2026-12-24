@@ -385,6 +385,7 @@ mod tests {
     #[test]
     fn a_retired_hud_has_no_actions() {
         use crate::commands::game_actions::ActionKind;
+        use ee_sim::ids::TechnologyId;
         let form = crate::ui_runtime::world_form::register_hud(
             crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
             crate::sim_world::cell(),
@@ -392,15 +393,15 @@ mod tests {
         );
         let key = Some(form);
         let technology = |key| edit_action(key, |o| &mut o.build, |build| build.technology);
-        assert_eq!(technology(key), None);
-        let build = || GameAction::new_with(ActionKind::Build, |build| build.technology = 47);
+        assert_eq!(technology(key).flatten(), None);
+        let build = || GameAction::new_with(ActionKind::Build, |build| build.technology = Some(TechnologyId::new(47)));
         with_objects(key, |o| o.build = Some(build())).unwrap();
-        assert_eq!(technology(key), Some(47));
+        assert_eq!(technology(key).flatten(), Some(TechnologyId::new(47)));
         // the panel of another kind of order keeps its own
         assert_eq!(edit_action(key, |o| &mut o.calamity, |_| ()), None);
         let state = crate::ui_runtime::world_form::get(form).unwrap();
         state.hud.as_ref().unwrap().retire();
-        assert_eq!(technology(key), None);
+        assert_eq!(technology(key).flatten(), None);
         state.unregister();
         assert!(with_objects(key, |_| ()).is_none());
     }

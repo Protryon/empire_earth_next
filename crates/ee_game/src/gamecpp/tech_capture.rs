@@ -2,14 +2,15 @@
 //! simulation owns the TSWP node walk and recursive technology pricing.
 
 use ee_base::error::checksum::ErrorChecksum;
+use ee_sim::ids::TechnologyId;
 use ee_sim::tech::sweep::Sweep;
 
 // Preserve holes in the class table. Only the prerequisite codes need to
 // survive across the sweep's tech callbacks.
-fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<Option<i32>> {
+fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<Option<TechnologyId>> {
     let mut classes = vec![None; table.len()];
     for (id, class) in table.iter() {
-        classes[id.index()] = Some(class.fields.technology as i32);
+        classes[id.index()] = class.fields.technology;
     }
     classes
 }
@@ -24,10 +25,7 @@ pub fn capture_sweep(
     let count = view.num_players() as usize;
     let mut classes = None;
     for p in 1..count {
-        let player = view.player_handle(p).unwrap_or(0) as usize;
-        if player == 0 {
-            continue;
-        }
+        let Some(player) = view.player_key(p) else { continue };
         let Some((mut sweep, tech_sum)) = ({
             let world = sim_world;
             classes.get_or_insert_with(|| class_technologies(world.unit_classes()));
@@ -55,11 +53,11 @@ mod tests {
         let mut world = ee_sim::World::new();
         let id = ee_sim::ids::ClassId::new(2);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.technology = 42;
+        class.fields.technology = Some(TechnologyId::new(42));
         world.unit_classes_mut().insert(id, class);
         let codes = class_technologies(world.unit_classes());
         drop(world);
-        assert_eq!(codes, [None, None, Some(42)]);
+        assert_eq!(codes, [None, None, Some(TechnologyId::new(42))]);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_record::{own, own_mut};
@@ -10,7 +11,7 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 
@@ -38,24 +39,14 @@ impl Effect3DHost for Host {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, _index: u32) {
+    fn queue(&mut self, _queue: EffectQueue) {
         panic!("queues by the preferences' screen")
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         self.media.map_or(Ok(()), Err)
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, index: u32) -> EeGfxModel {
-        self.calls.push(format!("model {index}"));
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -86,15 +77,12 @@ impl Effect3DHost for Host {
     fn market_unbuilt(&mut self) -> bool {
         self.market
     }
-    fn queue_screen(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue_screen(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
         EeGfxTexture::NONE
-    }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
     }
 }
 
@@ -126,7 +114,7 @@ fn run(
     h: &mut Host,
     x: &mut LogRaster,
 ) -> OpResult {
-    x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
+    x.drawn(false, |l| effect3d(op, r, g, h, l))
 }
 
 fn record(kind: EffectKind) -> Box<EeGfxEffectRecord> {
@@ -206,7 +194,7 @@ fn queue_skips_an_unbuilt_market_and_keeps_the_draw_copies() {
     own_mut!(r, Icon).icon.frame = 4;
     own_mut!(r, Icon).icon.scroll = 0.25;
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), Ok(()));
-    assert_eq!(h.calls, ["base", "queue 4"]);
+    assert_eq!(h.calls, ["base", "queue Water"]);
     assert_eq!(
         (own!(r, Icon).icon.draw_frame, own!(r, Icon).icon.draw_scroll, own!(r, Icon).icon.draw_transformation),
         (4, 0.25, r.base.transformation)
@@ -232,18 +220,18 @@ fn step_ages_turns_the_orbitals_and_follows() {
 }
 
 #[test]
-fn pass_6_draws_the_tweened_model_and_restores_the_fog() {
+fn it_draws_the_tweened_model_and_restores_the_fog() {
     let (mut h, mut x) = (Host { orbitals: 1, ..Host::default() }, LogRaster::default());
     let mut r = record(EE_GFX_EFFECT_KIND_ICON);
     let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h, &mut x);
     let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x);
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
     own_mut!(r, Icon).icon.draw_frame = 4;
-    h.calls.clear();
     let g = EeGfxGraphicFacts { int_param1: 3, int_param2: 1, ..facts() };
     x.calls.clear();
-    let _ = run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
-    assert_eq!(h.calls, ["model 3", "texture 0"]);
+    let pictures = TestPictures::default();
+    drawn_effect(&mut x, &r, &g, &pictures);
+    assert_eq!(pictures.take_asked(), ["model 3", "texture 0"]);
     let calls = x.calls.join("|");
     // one-one blending, white lit and dimmed by the fog, test-only z; the next frame wraps (4 + 1) % 5
     for part in ["blend 1 1", "lighting White", "zbuffer 2", "tween 0 0", "scroll u", "draw 1"] {
@@ -253,38 +241,17 @@ fn pass_6_draws_the_tweened_model_and_restores_the_fog() {
     // flag 1: alpha blended, prelit, z writes; no scroll
     x.calls.clear();
     let g = EeGfxGraphicFacts { flag1: true, ..facts() };
-    let _ = run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
+    drawn_effect(&mut x, &r, &g, &TestPictures::default());
     let calls = x.calls.join("|");
     assert!(calls.contains("blend 4 5") && calls.contains("lighting Prelit") && calls.contains("zbuffer 3"), "{calls}");
     assert!(!calls.contains("scroll u"));
     // no frames: the next is 0, not a fault
     own_mut!(r, Icon).icon.frame_count = 0;
     x.calls.clear();
-    let _ = run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
+    drawn_effect(&mut x, &r, &g, &TestPictures::default());
     assert!(x.calls.join("|").contains("tween 0 "));
     // SAFETY: owned by the record
     drop(r);
-}
-
-#[test]
-fn the_goal_labels_its_time_left_and_the_icon_does_not() {
-    let (mut h, mut x) = (Host::default(), LogRaster::default());
-    let mut goal = record(EE_GFX_EFFECT_KIND_GOAL);
-    own_mut!(goal, Icon).icon.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass3, &mut goal, &facts(), &mut h, &mut x), Ok(()));
-    assert!(x.calls.is_empty());
-    own_mut!(goal, Icon).icon.time_left = 65_999;
-    let _ = run(EeGfxEffect3DOp::DrawPass3, &mut goal, &facts(), &mut h, &mut x);
-    assert_eq!(x.calls, ["screen 1 2 4.2", "text 10 20 1:05 color 0 0 0", "text 9 19 1:05 color 1 1 1"]);
-    x.calls.clear();
-    own_mut!(goal, Icon).icon.time_left = 600_000;
-    let _ = run(EeGfxEffect3DOp::DrawPass3, &mut goal, &facts(), &mut h, &mut x);
-    assert_eq!(x.calls[1], "text 10 20 10:00 color 0 0 0");
-    let mut icon = record(EE_GFX_EFFECT_KIND_ICON);
-    own_mut!(icon, Icon).icon.time_left = 1000;
-    x.calls.clear();
-    let _ = run(EeGfxEffect3DOp::DrawPass3, &mut icon, &facts(), &mut h, &mut x);
-    assert!(x.calls.is_empty());
 }
 
 #[test]

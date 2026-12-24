@@ -5,6 +5,7 @@ use ee_base::fs::field_io::FileFieldIo;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
 use ee_sim::units::map_save::{map_load, map_save, GridHeader, MapChange, MapIo, MapRecords};
@@ -29,11 +30,10 @@ fn scoped(
     edit: impl FnOnce(&mut ee_sim::World),
     sim_world: &mut ee_sim::World,
 ) {
-    let outer = crate::app::map_capture::capture_map_enter();
-    edit(sim_world);
+    let outer = sim_world.map_edit_scope(edit);
     super::global_objects::with_map(
         m,
-        |map| crate::app::map_capture::capture_map_leave(outer, Some(map), kind, args, rect),
+        |map| crate::app::map_capture::capture_map_edit(outer, map, kind, args, rect),
         sim_world,
     );
 }
@@ -431,6 +431,10 @@ pub fn save(
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
+    }
+
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
@@ -483,7 +487,7 @@ impl MapIo for MapTransfer<'_> {
     fn valid_tile(&self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> bool {
         crate::rts::map::read_terrain(self.map, |t| t.is_valid_tile(x as u32, y as u32), sim_world)
     }
-    fn select_terrain(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> Option<i32> {
+    fn select_terrain(&mut self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> Option<TerrainType> {
         let table = super::map::tile_terrain(self.map, x, y, sim_world);
         self.terrain = table.map(|(id, _)| id);
         table.map(|(_, kind)| kind)
@@ -491,7 +495,7 @@ impl MapIo for MapTransfer<'_> {
     fn space_tile(&self, [x, y]: [i32; 2], sim_world: &ee_sim::World) -> bool {
         crate::rts::map::read_terrain(self.map, |t| t.is_space_tile(x as u32, y as u32), sim_world)
     }
-    fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32, sim_world: &mut ee_sim::World) {
+    fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: TerrainType, sim_world: &mut ee_sim::World) {
         map_set_terrain_type(self.map, x, y, terrain_type, sim_world);
     }
     fn load_selected_terrain(&mut self) {

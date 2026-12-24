@@ -1,4 +1,6 @@
 use super::*;
+use crate::game_ids::TerrainType;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -94,7 +96,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     let mut table = GraphicTable::default();
     let handle = table.push_with_layout(row, layout);
     world.install_graphics(table);
-    let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
     let mut unit = Box::new(Unit::new(true));
     unit.complex.goal_state = Some(goal);
     let mut stats = UnitClassUpgrade::new(None);
@@ -114,7 +116,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     simple.rts.tile_x = 3;
     simple.rts.tile_y = 7;
     let (_, target) = world.units_mut().insert(simple, false);
-    let id = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let id = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.goals_mut().set_kind_state(
         id,
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
@@ -125,7 +127,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     let mut unit = crate::world::Unit::new(true);
     unit.complex.goal_state = Some(id);
     assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Point([3., 7.]));
-    let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    let heal = world.goals_mut().alloc(EEUnitGoalKind::kGoalHealUnit, false, 0);
     unit.complex.goal_state = Some(heal);
     assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal));
 }
@@ -151,12 +153,12 @@ fn ripples_wait_on_land_and_count_on_water() {
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.wake_reads.is_empty());
     let mut h = Mock::default().on_tile(4).with_ms(100);
-    h.terrain = TERRAIN_DEEP_WATER;
+    h.terrain = TerrainType::DEEP_WATER;
     h.ripple_interval = [100, 1000];
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::WakeTimer(100)));
     let mut h = Mock::default().on_tile(4).with_velocity(2.);
-    h.terrain = TERRAIN_SHALLOW_WATER;
+    h.terrain = TerrainType::SHALLOW_WATER;
     h.ripple_interval = [100, 1000];
     h.group_inverse = Some(0.25);
     h.wake = 550;
@@ -171,14 +173,14 @@ fn ripples_appear_only_under_water() {
     let mut h = Mock::default().visible().with_tile(8).at_height(-1.0);
     h.ripple_points = vec![[1., 2., -0.5], [3., 4., 0.], [5., 6., -0.25]];
     h.current_tile = 4;
-    h.terrain = TERRAIN_DEEP_WATER;
+    h.terrain = TerrainType::DEEP_WATER;
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
     let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(1).unwrap();
     assert_eq!(h.ripple_emissions, [(graphic, [1., 2., -0.5]), (graphic, [5., 6., -0.25])]);
     let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
     h.current_tile = 4;
-    h.terrain = TERRAIN_DEEP_WATER;
+    h.terrain = TerrainType::DEEP_WATER;
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.transform_reads.is_empty());
 }
@@ -275,7 +277,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     let class = world.unit_classes_mut().insert(id, base);
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.can_fire_over_walls = true;
-    stats.links.model = GraphicObjectHandle::from_raw(47);
+    stats.links.model = Some(GraphicObjectHandle::fixture(47));
     let stats = world.register_upgrade(stats);
     let mut u = Unit::new(true);
     u.unit.stats = Some(stats);
@@ -298,7 +300,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     for paused in [false, true] {
         u.complex.is_animation_paused = paused;
         let snapshot = AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100));
-        assert_eq!(snapshot.model, GraphicObjectHandle::from_raw(47));
+        assert_eq!(snapshot.model, Some(GraphicObjectHandle::fixture(47)));
         u.complex.is_animation_paused = !paused;
         let mut h = Mock::default().with_ms(100).with_frame(7).with_velocity(4.5);
         h.animation_state = 8;
@@ -374,7 +376,7 @@ fn horse_weather_preserves_daylight_edges_and_distinguishes_snow_from_storms() {
     map.reset_grid(1);
     let (index, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(0, 0, Some(index));
-    map.tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_SNOW);
+    map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::SNOW);
     w.install_map(map);
     let mut unit = crate::world::Unit::new(true);
     unit.rts.tile_x = -2;
@@ -437,7 +439,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     farm.fields.unit_type = 0x33a;
     w.unit_classes_mut().insert(ClassId::new(6), farm);
     let mut fallow = UnitClass::new();
-    fallow.links.model = GraphicObjectHandle::from_raw(81);
+    fallow.links.model = Some(GraphicObjectHandle::fixture(81));
     w.unit_classes_mut().insert(ClassId::new(0x33b), fallow);
     let mut u = Unit::new(true);
     u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -446,11 +448,11 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     u.complex.animation = 3;
     let snapshot = AnimationSnapshot::read(&w, Some(&u), Some(dispatch), Some(10));
     assert_eq!(snapshot.model, None);
-    assert_eq!(snapshot.fallback_model, GraphicObjectHandle::from_raw(81));
+    assert_eq!(snapshot.fallback_model, Some(GraphicObjectHandle::fixture(81)));
     let graphic = UnitGraphic::read(&w, &u);
     assert_eq!(
         (graphic.model(), graphic.scale(), graphic.attack_state()),
-        (GraphicObjectHandle::from_raw(81), None, 0)
+        (Some(GraphicObjectHandle::fixture(81)), None, 0)
     );
     let mut input = EeUnitsAnimateIn { state: snapshot.input.state, speed_scaled: true, ..Default::default() };
     u.complex.animation = 4;
@@ -472,7 +474,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     let mut stats = UnitClassUpgrade::new(Some(class));
     stats.fields.scale = 1.5;
     stats.fields.can_fire_over_walls = true;
-    stats.links.model = GraphicObjectHandle::from_raw(83);
+    stats.links.model = Some(GraphicObjectHandle::fixture(83));
     let mut unit = Unit::new(true);
     unit.complex.is_firing_high = true;
     unit.unit.stats = Some(world.register_upgrade(stats));
@@ -481,7 +483,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     let graphic = UnitGraphic::read(&world, &unit);
     assert_eq!(
         (graphic.model(), graphic.scale(), graphic.attack_state()),
-        (GraphicObjectHandle::from_raw(83), Some(1.5), 8)
+        (Some(GraphicObjectHandle::fixture(83)), Some(1.5), 8)
     );
     assert_eq!(graphic.attack_progress(), None);
     unit.complex.animation = 8;

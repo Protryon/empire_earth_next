@@ -1,0 +1,34 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4882,6 +4882,31 @@
+             slots, #ai.keys(a.packages), unit_allowance(view, memory), units_available(view, memory)))
+     end
+     guard_rest(view, memory, a)
++    -- The stock training log has the producer ID. Record the new
++    -- unit and its assignment so its attacks can be followed by ID.
++    if view.era >= ERA.bronze and view.time % 5000 < 1050 then
++        local roster
++        for _, class in ipairs(ai.keys(TAC.SIEGE)) do
++            for _, id in ipairs(ai.units{type = class}) do
++                if not roster then
++                    roster = {}
++                    for _, squad in ipairs(G.all(a)) do
++                        for _, member in ipairs(squad.units) do roster[member] = squad end
++                    end
++                end
++                local u = ai.unit(id)
++                local squad = roster[id]
++                if u and u.x then
++                    local target = u.target and ai.unit(u.target)
++                    print(string.format("classic_lua fort.gun id=%d type=%s at=%d,%d range=%d action=%s target=%d kind=%s"
++                        .. " group=%d size=%d task=%s role=%s site=%d,%d",
++                        id, class, u.x, u.y, u.range or 0, tostring(u.action), u.target or 0, target and target.type or "-",
++                        squad and squad.id or 0, squad and #squad.units or 0, squad and squad.task or "-",
++                        squad and squad.role or "-", squad and squad.x or -1, squad and squad.y or -1))
++                end
++            end
++        end
++    end
+     -- Observe only what this player knows, after its normal combat orders.
+     if view.era >= ERA.copper and view.time % 60000 < 1100 then
+         local towers, walls, gates = 0, 0, 0

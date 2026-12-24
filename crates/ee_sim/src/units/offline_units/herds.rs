@@ -258,7 +258,7 @@ impl Herds {
         for group in &self.groups {
             let owner = group.owner;
             let handle = if fresh {
-                let (_, handle) = world.areas_mut().alloc_herd(9);
+                let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
                 assert!(cm_io::read_area_bytes_in(world, handle, &group.area), "validated herd territory");
                 if group.serial != 0 {
                     search_terrain_mut(world).unwrap().tables_mut().add_area(group.serial, handle);

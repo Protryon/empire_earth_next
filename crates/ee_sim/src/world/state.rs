@@ -16,6 +16,8 @@
 #[derive(Debug)]
 pub struct StagedGame {
     pub fields: crate::records::EeGameStateFields,
+    /// What it is made from. They outlast the game: the next one starts from them.
+    pub options: crate::app::options::GameOptions,
     /// What a loaded game's save holds; a new game's has no entries.
     pub checksum: ee_base::error::checksum::ErrorChecksum,
     /// The players by slot.
@@ -28,6 +30,7 @@ impl Default for StagedGame {
     fn default() -> Self {
         Self {
             fields: Default::default(),
+            options: Default::default(),
             checksum: ee_base::error::checksum::ErrorChecksum::new(true),
             players: Vec::new(),
             closed: Vec::new(),
@@ -45,6 +48,7 @@ use crate::ids::{
 };
 use crate::scenario::store::ScenarioStore;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
@@ -64,6 +68,10 @@ pub struct World {
     pub rts_record: crate::records::EeRtsWorldFields,
     /// The original's `EEWorld` record.
     pub world_record: crate::records::EeWorldFields,
+    /// The options of the running game.
+    pub game_options: crate::app::options::GameOptions,
+    /// The options of the lobby: what the next game is made from. A running game reads a few of them too.
+    pub lobby_options: crate::app::options::GameOptions,
     /// Set when a game publishes the two records above. Standalone worlds can run without them.
     pub(super) publication: Option<super::view::Publication>,
     /// The live game's region totals. Standalone maps keep their lazy placement cache separately.
@@ -397,6 +405,8 @@ impl World {
             shared,
             rts_record: Default::default(),
             world_record: Default::default(),
+            game_options: Default::default(),
+            lobby_options: Default::default(),
             publication: None,
             live_influence: None,
             ai_session,
@@ -977,8 +987,8 @@ impl World {
     }
 
     /// Returns the kind tag of a live goal, if present.
-    pub fn goal_kind(&self, id: GoalId) -> Option<u8> {
-        self.goals.get(id).map(|goal| goal.kind)
+    pub fn goal_kind(&self, id: GoalId) -> Option<EEUnitGoalKind> {
+        self.goals.kind(id)
     }
 
     /// Returns the monotonic `sGoalCounter` value.
@@ -1322,14 +1332,14 @@ mod tests {
         w.stage_player(slot, first);
         w.stage_player(other, second);
         let detached = w.take_player_by_addr(first).unwrap();
-        assert_eq!(w.player_handle(slot), 0);
+        assert_eq!(w.player_key(slot), None);
         assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.register_unplaced_player(detached), first);
         assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.player_key(other), Some(second));
 
         w.install_player_from_handle(slot, second);
-        assert_eq!(w.player_handle(other), 0);
+        assert_eq!(w.player_key(other), None);
         assert_eq!(w.player_key(slot), Some(second));
         assert_eq!(w.player_id_of_addr(second), Some(slot));
     }
@@ -1380,8 +1390,8 @@ mod tests {
     #[test]
     fn world_owns_goals_groups_and_patrol_groups() {
         let mut w = World::new();
-        let gid = w.goals_mut().alloc(4, true, 123);
-        assert_eq!(w.goal_kind(gid), Some(4));
+        let gid = w.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, true, 123);
+        assert_eq!(w.goal_kind(gid), Some(crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair));
         assert_eq!(w.goal_counter(), 1);
 
         let group_id = w.groups_mut().alloc(crate::world::Group {

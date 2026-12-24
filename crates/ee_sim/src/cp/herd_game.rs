@@ -5,7 +5,8 @@
 
 use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};
-use super::herd_world::{Game, AREA_KIND_HERD};
+use super::herd_world::Game;
+use crate::astar::kinds::AreaType;
 use crate::astar::objects::{AreaEdit, HerdSnapshot};
 use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
 use crate::world::game_hooks::GameWorld;
@@ -44,7 +45,7 @@ fn with_herd_in<'a, R>(
 pub fn new_default(owner: &dyn GameWorld, sim_world: &mut crate::World) -> HerdHandle {
     let (herd, ()) = edit_herd_in(
         owner,
-        |_| AreaEdit::Create(AREA_KIND_HERD),
+        |_| AreaEdit::Create(AreaType::Herd),
         |h, sim_world| {
             h.reset_handles();
             h.clear(sim_world);
@@ -63,7 +64,7 @@ pub fn new_herd_in(
 ) -> HerdHandle {
     let (herd, _) = edit_herd_in(
         owner,
-        |_| AreaEdit::Create(AREA_KIND_HERD),
+        |_| AreaEdit::Create(AreaType::Herd),
         |x, sim_world| x.construct(player, animal, id, sim_world),
         sim_world,
     );

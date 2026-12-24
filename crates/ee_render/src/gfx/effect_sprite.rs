@@ -5,12 +5,10 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_state::EeGfxEffectAged;
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -18,10 +16,10 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{aged_step, load_aged, load_point, save_aged, save_point, EffectOf};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// `kEffect2DImpact` .. the kinds of this file.
@@ -100,15 +98,6 @@ fn at(mut t: GeTransformation, p: &Ge3DPoint) -> GeTransformation {
     t
 }
 
-/// The alpha reference of the graphic effect's object (0 without one).
-fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
-    if g.has_object {
-        g.alpha_ref
-    } else {
-        0.0
-    }
-}
-
 /// One step of an animation over `[start, last]`: the new frame and time, or `None` past the last frame.
 fn advance(frame: u32, time: f32, frame_time: u32) -> (u32, f32, bool) {
     if time >= frame_time as f32 {
@@ -139,17 +128,16 @@ pub fn sprite<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     let kind = r.base.kind;
     match kind {
         EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
-            impact(op, r, g, h, x)
+            impact(op, r, g, h)
         }
-        EE_GFX_EFFECT_KIND_LIGHTNING => lightning(op, r, g, h, x),
-        EE_GFX_EFFECT_KIND_PLASMA_PULSE => plasma(op, r, g, h, x),
-        EE_GFX_EFFECT_KIND_PULSE_WAVE => pulse_wave(op, r, g, h, x),
-        EE_GFX_EFFECT_KIND_FIRE_TRAIL => fire_trail(op, r, g, h, x),
+        EE_GFX_EFFECT_KIND_LIGHTNING => lightning(op, r, g, h),
+        EE_GFX_EFFECT_KIND_PLASMA_PULSE => plasma(op, r, g, h),
+        EE_GFX_EFFECT_KIND_PULSE_WAVE => pulse_wave(op, r, g, h),
+        EE_GFX_EFFECT_KIND_FIRE_TRAIL => fire_trail(op, r, g, h),
         _ => Ok(()),
     }
 }
@@ -270,7 +258,6 @@ fn impact<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     let kind = r.base.kind;
     match op {
@@ -324,7 +311,7 @@ fn impact<H: Effect2DHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xe11ca: the frame and start for the draw, render queue 4
+        // 0xe11ca: the frame and start for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -332,36 +319,29 @@ fn impact<H: Effect2DHost>(
                 s.draw_frame = s.frame;
                 s.draw_position = s.start;
             }
-            h.queue(4);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass6 if kind == EE_GFX_EFFECT_KIND_IMPACT_BLOOD => blood_draw(r, g, h, x),
-        EeGfxEffect3DOp::DrawPass6 => impact_draw(r, g, h, x),
         EeGfxEffect3DOp::Step => impact_step(r, g, h),
         _ => Ok(()),
     }
 }
 
 /// 0xe1290: the additive fog-lit sprite (spun at random under int param 1).
-fn impact_draw<H: Effect2DHost>(
-    r: &mut EffectOf<'_, EeGfxEffectSprite>,
+fn draw_impact(
+    r: Shown<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
-    h: &mut H,
+    pictures: &dyn EffectPictures,
     x: &mut DrawList,
-) -> OpResult {
+) {
     let camera = x.camera();
-    let model = h.model();
-    x.set_alpha_ref(alpha_ref(g));
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
-    let texture = h.object_texture(0);
+    let model = pictures.plane();
+    x.look(Look::ADDED, g);
+    let texture = pictures.texture(0);
     let (frame, p) = (r.own.draw_frame, r.own.draw_position);
     x.model_texture_at(model, texture, frame);
-    let value = x.fog_factor(&p, fog);
-    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    let value = x.fog_factor(&p);
+    x.light(value);
     let t = at(camera, &p);
     if g.int_param1 != 0 {
         let mut spin = GeTransformation::default();
@@ -379,35 +359,23 @@ fn impact_draw<H: Effect2DHost>(
     }
     x.model_scale(model, g.size);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
-    Ok(())
 }
 
 /// 0xe18c9: the blood impact's red alpha-blended sprite at its start, only with blood on; the material back to white.
-fn blood_draw<H: Effect2DHost>(
-    r: &mut EffectOf<'_, EeGfxEffectSprite>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-) -> OpResult {
-    if !h.draw_blood() {
-        return Ok(());
+fn draw_blood(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    if !pictures.blood() {
+        return;
     }
     let camera = x.camera();
-    let model = h.model();
-    x.set_alpha_ref(alpha_ref(g));
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Unit);
-    let texture = h.object_texture(0);
+    let model = pictures.plane();
+    x.look(Look::BLENDED, g);
+    let texture = pictures.texture(0);
     let (frame, start) = (r.own.draw_frame, r.own.start);
     x.model_texture_at(model, texture, frame);
     x.model_transform(model, &at(camera, &start));
     x.model_scale(model, g.size);
     x.model_color(model, EeGfxColor { red: 0.8, green: 0.0, blue: 0.0 });
     x.model_draw(model, 1.0);
-    Ok(())
 }
 
 /// 0xe166b: the animation and its sound; 7 after the last frame unless looping (a loop of a timed impact follows its
@@ -457,7 +425,6 @@ fn lightning<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe294b: at the point
@@ -495,35 +462,11 @@ fn lightning<H: Effect2DHost>(
             }
             Ok(media?)
         }
-        // 0xe2a0b: the frame for the draw, render queue 4
+        // 0xe2a0b: the frame for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_frame = r.own.frame;
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe2ad7: the additive fog-lit sprite on frames 0 and 2 only (a flicker)
-        EeGfxEffect3DOp::DrawPass6 => {
-            let camera = x.camera();
-            let model = h.model();
-            x.set_alpha_ref(alpha_ref(g));
-            let fog = x.get_fog();
-            let frame = r.own.draw_frame;
-            if frame == 0 || frame == 2 {
-                x.set_zbuffer(ZBufferMode::TestOnly);
-                x.set_blending(BlendFactor::One, BlendFactor::One);
-                x.set_shading_source(ShadingSource::Material);
-                x.lighting(EeGfxLighting::White);
-                let texture = h.object_texture(0);
-                x.model_texture(model, texture);
-                let p = r.base.position;
-                let value = x.fog_factor(&p, fog);
-                x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-                x.model_transform(model, &at(camera, &p));
-                x.model_scale(model, g.size);
-                x.model_draw(model, 1.0);
-            }
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe2c95: the animation and its sound; 7 after the last frame
@@ -554,7 +497,6 @@ fn plasma<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe5806: the media at its first frame, at the unit
@@ -574,7 +516,7 @@ fn plasma<H: Effect2DHost>(
             }
             Ok(media?)
         }
-        // 0xe5804 (the fire trail's too): the frame and position for the draw, render queue 4
+        // 0xe5804 (the fire trail's too): the frame and position for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -582,28 +524,7 @@ fn plasma<H: Effect2DHost>(
                 s.draw_frame = s.frame;
                 s.draw_position = r.base.position;
             }
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe5880: the additive fog-lit sprite at the drawn position
-        EeGfxEffect3DOp::DrawPass6 => {
-            let camera = x.camera();
-            let model = h.model();
-            x.set_alpha_ref(alpha_ref(g));
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::White);
-            let texture = h.object_texture(0);
-            let (frame, p) = (r.own.draw_frame, r.own.draw_position);
-            x.model_texture_at(model, texture, frame);
-            let value = x.fog_factor(&p, fog);
-            x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-            x.model_transform(model, &at(camera, &p));
-            x.model_scale(model, g.size);
-            x.model_draw(model, 1.0);
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe5b6b: follows the unit and loops the animation (frame modulo the count) with its sound; 7 once the unit
@@ -642,7 +563,6 @@ fn pulse_wave<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe5ca6: age 0, radius 0, growing
@@ -663,7 +583,7 @@ fn pulse_wave<H: Effect2DHost>(
             r.own.radius = g.param3;
             Ok(media?)
         }
-        // 0xe5d39: the age and radius for the draw, render queue 4
+        // 0xe5d39: the age and radius for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -671,36 +591,7 @@ fn pulse_wave<H: Effect2DHost>(
                 s.draw_age = s.age;
                 s.draw_radius = s.radius;
             }
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe5dc6: the additive camera-facing sprite sized by the radius, 0.2 above the position, its light fading over
-        // the last tenth of its life
-        EeGfxEffect3DOp::DrawPass6 => {
-            let model = h.model();
-            x.set_alpha_ref(alpha_ref(g));
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::White);
-            let texture = h.object_texture(0);
-            x.model_texture(model, texture);
-            let (age, radius, p) = (r.own.draw_age, r.own.draw_radius, r.base.position);
-            let scale = (g.size - g.start_size) * radius + g.start_size;
-            let mut t = GeTransformation::default();
-            t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
-            t.m[0][3] = p.x;
-            t.m[1][3] = p.y;
-            t.m[2][3] = p.z + 0.2;
-            t.m[3] = [0.0, 0.0, 0.0, 1.0];
-            x.model_transform(model, &t);
-            x.model_scale(model, scale);
-            let value = x.fog_factor(&p, fog);
-            let light = if age < 0.9 { value } else { (1.0 - age) * value * 10.0 };
-            x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-            x.model_draw(model, 1.0);
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe605a: follows the unit; a hit jumps to the full radius and shrinks to parameter 2, else it grows back by
@@ -757,7 +648,6 @@ pub fn ripple<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe7daa at a point / 0xe7e50 at a transformation: flattened to height 0, age 0
@@ -786,20 +676,11 @@ pub fn ripple<H: Effect2DHost>(
             }
             Ok(media?)
         }
-        // 0xe7ecd: the age for the draw, render queue 3
+        // 0xe7ecd: the age for the draw, the units' queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
-            h.queue(3);
-            Ok(())
-        }
-        // 0xe7f90: a flat sprite from the start size to the size, fading over its second half
-        EeGfxEffect3DOp::DrawPass5 => {
-            let (age, p) = (r.own.draw_age, translation(&r.own.transformation));
-            let alpha = if age < 0.5 { 1.0 } else { (1.0 - age) * 2.0 };
-            let size = (g.size - g.start_size) * age + g.start_size;
-            let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-            x.sprite(SpriteKind::Ground, &p, white, 0.0, size, alpha, 1.0, alpha_ref(g));
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe80c0: the age; 7 once over or when its tile is no longer blocked
@@ -814,7 +695,6 @@ fn fire_trail<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe0d38: age 0, a random rotation
@@ -837,7 +717,7 @@ fn fire_trail<H: Effect2DHost>(
             }
             Ok(h.object_media()?)
         }
-        // 0xe5804: the age and position for the draw, render queue 4
+        // 0xe5804: the age and position for the draw, the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -845,11 +725,9 @@ fn fire_trail<H: Effect2DHost>(
                 s.draw_age = s.age;
                 s.draw_position = r.base.position;
             }
-            h.queue(4);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        // 0xe0e50: a glow sprite from the start size to the size, fading with age
-        EeGfxEffect3DOp::DrawPass6 => fire_trail_draw(r, g, x),
         // 0xe0f44: drifts with the wind, rising and growing; 7 once over
         EeGfxEffect3DOp::Step => {
             let mut p = r.base.position;
@@ -875,13 +753,109 @@ fn fire_trail<H: Effect2DHost>(
     }
 }
 
-/// The fire trail's pass 6 (0xe0e50).
-fn fire_trail_draw(r: &mut EffectOf<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) -> OpResult {
+/// The fire trail's draw (0xe0e50).
+fn draw_fire_trail(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let s = *r.own;
     let size = (g.size - g.start_size) * s.draw_age + g.start_size;
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-    x.sprite(SpriteKind::Glow, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, alpha_ref(g));
-    Ok(())
+    let white = EeGfxColor::WHITE;
+    x.sprite(SpriteKind::Glow, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, g.alpha_reference());
+}
+
+/// The lightning: additive and lit by the fog, on frames 0 and 2 only, a flicker (0xe2ad7).
+fn draw_lightning(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let camera = x.camera();
+    let model = pictures.plane();
+    let frame = r.own.draw_frame;
+    if frame == 0 || frame == 2 {
+        x.look(Look::ADDED, g);
+        let texture = pictures.texture(0);
+        x.model_texture(model, texture);
+        let p = r.base.position;
+        let value = x.fog_factor(&p);
+        x.light(value);
+        x.model_transform(model, &at(camera, &p));
+        x.model_scale(model, g.size);
+        x.model_draw(model, 1.0);
+    }
+}
+
+/// The plasma pulse: additive and lit by the fog (0xe5880).
+fn draw_plasma(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let camera = x.camera();
+    let model = pictures.plane();
+    x.look(Look::ADDED, g);
+    let texture = pictures.texture(0);
+    let (frame, p) = (r.own.draw_frame, r.own.draw_position);
+    x.model_texture_at(model, texture, frame);
+    let value = x.fog_factor(&p);
+    x.light(value);
+    x.model_transform(model, &at(camera, &p));
+    x.model_scale(model, g.size);
+    x.model_draw(model, 1.0);
+}
+
+/// The pulse wave: additive, facing the camera, as large as its radius, 0.2 above its place, its light fading over the
+/// last tenth of its life (0xe5dc6).
+fn draw_pulse_wave(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let model = pictures.plane();
+    x.look(Look::ADDED, g);
+    let texture = pictures.texture(0);
+    x.model_texture(model, texture);
+    let (age, radius, p) = (r.own.draw_age, r.own.draw_radius, r.base.position);
+    let scale = (g.size - g.start_size) * radius + g.start_size;
+    let mut t = GeTransformation::default();
+    t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
+    t.m[0][3] = p.x;
+    t.m[1][3] = p.y;
+    t.m[2][3] = p.z + 0.2;
+    t.m[3] = [0.0, 0.0, 0.0, 1.0];
+    x.model_transform(model, &t);
+    x.model_scale(model, scale);
+    let value = x.fog_factor(&p);
+    let light = if age < 0.9 { value } else { (1.0 - age) * value * 10.0 };
+    x.light(light);
+    x.model_draw(model, 1.0);
+}
+
+/// The water ripple: flat, from the start size to the size, fading over its second half (0xe7f90).
+pub(crate) fn draw_ripple(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let (age, p) = (r.own.draw_age, translation(&r.own.transformation));
+    let alpha = if age < 0.5 { 1.0 } else { (1.0 - age) * 2.0 };
+    let size = (g.size - g.start_size) * age + g.start_size;
+    let white = EeGfxColor::WHITE;
+    x.sprite(SpriteKind::Ground, &p, white, 0.0, size, alpha, 1.0, g.alpha_reference());
+}
+
+/// The sprite of the effect's kind.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectSprite>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    match r.base.kind {
+        EE_GFX_EFFECT_KIND_IMPACT_BLOOD => draw_blood(r, g, pictures, x),
+        EE_GFX_EFFECT_KIND_LIGHTNING => draw_lightning(r, g, pictures, x),
+        EE_GFX_EFFECT_KIND_PLASMA_PULSE => draw_plasma(r, g, pictures, x),
+        EE_GFX_EFFECT_KIND_PULSE_WAVE => draw_pulse_wave(r, g, pictures, x),
+        EE_GFX_EFFECT_KIND_FIRE_TRAIL => draw_fire_trail(r, g, x),
+        _ => draw_impact(r, g, pictures, x),
+    }
 }
 
 #[cfg(test)]

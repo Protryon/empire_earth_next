@@ -118,7 +118,7 @@ pub struct Renderer {
     /// what the player's settings ask of the frame's 3D scene
     scene_settings: recorders::SceneSettings,
     /// what the 3D scene keeps between frames
-    game_scene: crate::gfx::game_scene::GameScene,
+    game_scene: crate::frame::game_scene::GameScene,
     /// the effects' quads gathered for the next draw
     effect_batches: crate::gfx::effect_batch::Batches,
     /// the scene leaves the 3D world undrawn (the null 3D device between its key scenes: `EE_GX_NULL3D`, the
@@ -570,11 +570,11 @@ impl Renderer {
     }
 
     /// What the 3D scene keeps between frames.
-    pub fn game_scene(&self) -> &crate::gfx::game_scene::GameScene {
+    pub fn game_scene(&self) -> &crate::frame::game_scene::GameScene {
         &self.game_scene
     }
 
-    pub fn game_scene_mut(&mut self) -> &mut crate::gfx::game_scene::GameScene {
+    pub fn game_scene_mut(&mut self) -> &mut crate::frame::game_scene::GameScene {
         &mut self.game_scene
     }
 

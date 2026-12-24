@@ -14,7 +14,6 @@ use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
-use super::wstr;
 use crate::commands::game_actions::{ActionKind, Join};
 
 /// The checksum's read size.
@@ -173,8 +172,11 @@ impl BuildIdentity {
 /// computer players' AIs, the mods and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed. The session keeps the result (`WorldCell::build_identity`).
 pub fn entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
-    let started = ee_net::net::protocol::initialize(net_handle);
+    let started = ee_net::net::protocol::Protocol::start(net_handle);
     crate::gamecpp::gameops_direct::verify(started.is_ok(), 1578);
+    if let Ok(protocol) = started {
+        cell.set_network(protocol);
+    }
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
@@ -348,20 +350,18 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     // the found file's name (the file itself is not kept)
     let found = super::startup::with_data_path(|path| path.find_owned(&full)).and_then(Result::ok);
     if let Some(file_bytes) = found.map(|mut found| found.spec_mut().file.bytes().to_vec()) {
-        super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
-        crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.load_type = 2);
-        let map_type = super::records::world_handle(&sim_world.shared)
-            + core::mem::offset_of!(gobj::WorldM, lobby_options)
-            + gobj::OPT_MAP_TYPE;
-        wstr::assign(map_type, &file_bytes);
-        crate::gamecpp::records::edit_state_options(|r| r.is_multiplayer = false);
+        let epochs = sim_world.tech().epoch_count();
+        super::options::set_lobby_defaults(&mut sim_world.lobby_options, epochs);
+        sim_world.lobby_options.fields.load_type = 2;
+        sim_world.lobby_options.map_type.assign_bytes(&file_bytes);
+        sim_world.staged_game.options.fields.is_multiplayer = false;
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {
             s.start_threads().ok();
         }
         super::session_objs::with_current_server(|t| t.num_load_responses = 0);
-        crate::gamecpp::records::edit_state_options(|r| r.load_type = 2);
-        super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
+        sim_world.staged_game.options.fields.load_type = 2;
+        super::net::global().set_ping(false);
         super::session_objs::with_current_server(|t| t.load_state = 1);
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
             manager.set_in_editor(false, sim_world);
@@ -369,7 +369,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
-        super::net::global().local_input(message, 0xff).ok();
+        super::net::global().local_input(message, None).ok();
     } else {
         start_client(None, owner);
     }

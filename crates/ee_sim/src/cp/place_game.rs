@@ -16,6 +16,7 @@ use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
+use crate::astar::kinds::ContinentCategory;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 use ee_data::known;
@@ -204,7 +205,7 @@ impl PlaceHost for Game<'_> {
                     .get(class as usize)
                     .and_then(|&id| world.upgrade(id))
                     .map_or(0.0, |u| u.fields.range);
-                let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.technology));
+                let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.technology?));
                 Building { size: record.map(|c| c.fields.tile_size), range, kind }
             })
             .expect("registered player")
@@ -652,12 +653,12 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: T
         return sites;
     }
     let regions = Regions.select_in(world).expect("live continent manager");
-    for kind in [2, 4] {
-        let shore = pw::site_shore_in(world, regions, center, kind);
+    for category in [ContinentCategory::Water, ContinentCategory::Space] {
+        let shore = pw::site_shore_in(world, regions, center, category);
         pl::collect_site_tiles(
             &mut sites,
             center,
-            kind,
+            category,
             shore,
             |[x, y]| {
                 if ctx.capture {

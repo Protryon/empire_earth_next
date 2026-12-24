@@ -1,6 +1,7 @@
 //! Exercise storm state transitions against a simulation world without renderer callbacks.
 
 use crate::app::storm::{self, StormState, STORM_BLIZZARD, STORM_RAIN, STORM_SNOW};
+use crate::astar::kinds::TileKind;
 use crate::world::game_hooks::{GameSession, TestOwner};
 use crate::world::{view_tests::FakeWorld, WorldView};
 
@@ -132,18 +133,18 @@ fn the_step_routes_moves_lingers_and_ends() {
 #[test]
 fn the_route_costs() {
     // land: +2, a hill 1; cliffs 1; forest +20; edge +500; walls +5; others +100 (snow)
-    assert_eq!(storm::snow_cost(false, false, 1, &mut || false), 3);
-    assert_eq!(storm::snow_cost(true, true, 1, &mut || true), 1);
-    assert_eq!(storm::snow_cost(true, false, 3, &mut || false), 1);
-    assert_eq!(storm::snow_cost(true, false, 4, &mut || false), 34);
-    assert_eq!(storm::snow_cost(true, true, 6, &mut || false), 510);
-    assert_eq!(storm::snow_cost(false, true, 0xe, &mut || false), 6);
-    assert_eq!(storm::snow_cost(false, true, 2, &mut || true), 101);
+    assert_eq!(storm::snow_cost(false, false, Some(TileKind::Land), &mut || false), 3);
+    assert_eq!(storm::snow_cost(true, true, Some(TileKind::Land), &mut || true), 1);
+    assert_eq!(storm::snow_cost(true, false, Some(TileKind::Cliff), &mut || false), 1);
+    assert_eq!(storm::snow_cost(true, false, Some(TileKind::Forest), &mut || false), 34);
+    assert_eq!(storm::snow_cost(true, true, Some(TileKind::MapEdge), &mut || false), 510);
+    assert_eq!(storm::snow_cost(false, true, Some(TileKind::Gate), &mut || false), 6);
+    assert_eq!(storm::snow_cost(false, true, Some(TileKind::Water), &mut || true), 101);
     // rain: water, shallows, cliffs +20; edge, space +500; shores 1; others +100
-    assert_eq!(storm::rain_cost(true, true, 2,), 30);
-    assert_eq!(storm::rain_cost(true, false, 0xf), 514);
-    assert_eq!(storm::rain_cost(true, false, 10), 1);
-    assert_eq!(storm::rain_cost(false, false, 1), 101);
+    assert_eq!(storm::rain_cost(true, true, Some(TileKind::Water),), 30);
+    assert_eq!(storm::rain_cost(true, false, Some(TileKind::Space)), 514);
+    assert_eq!(storm::rain_cost(true, false, Some(TileKind::Shore)), 1);
+    assert_eq!(storm::rain_cost(false, false, Some(TileKind::Land)), 101);
 }
 
 #[test]

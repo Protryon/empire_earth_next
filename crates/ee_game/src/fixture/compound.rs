@@ -6,6 +6,7 @@
 //! Only harness sessions (the tour, gates.sh's games) run the fixture.
 
 use ee_base::plat_core::sim::SIM_PORT_OFFSET;
+use ee_sim::unit_ids::EEUnitGoalKind;
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
@@ -126,7 +127,7 @@ pub(super) fn run(
             };
             // a UI action sends it as local input, as the UI's own buttons do (on the UI thread)
             crate::sim_driver::sed_run::post_call(move || {
-                crate::gamecpp::net::global().local_input(message, 255).ok();
+                crate::gamecpp::net::global().local_input(message, None).ok();
             });
             0
         }
@@ -260,23 +261,23 @@ pub(super) fn run(
         }
         Op::FxTownPatrolGroup => sim_world
             .towns()
-            .get(c.h)
+            .get(ee_sim::ids::TownHandle::from_u64(c.h))
             .and_then(|obj| obj.town.patrol_group)
             .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxCommsValue => {
-            use ee_net::net::ffi_comms::EeNetCommsField as N;
-            use ee_net::net::ffi_server::EeNetSvGet as S;
             let net = gc::net::global();
             match i[0] {
-                0 => i64::from(net.get(N::CtsProcessed)),
-                1 => i64::from(net.get(N::LastTickReceived) as i32),
-                2 => i64::from(net.get(N::IsGamePaused) != 0),
-                3 => i64::from(net.get(N::IsMultiplayerSession) != 0),
+                0 => i64::from(net.cts_processed()),
+                1 => net.next_tick().map_or(-2, |next| i64::from(next.wrapping_sub(1) as i32)),
+                2 => i64::from(net.is_paused()),
+                3 => i64::from(net.is_multiplayer()),
                 // the local server's physics tick (the PT its latest communications tick lets the physics run
                 // to) and its PTs a communications tick; -1 without a local server (a client)
-                4 if net.is_server() => i64::from(net.sv_get(S::CurrentPhysicsTick)),
-                _ if net.is_server() => i64::from(net.sv_get(S::PTsPerCt)),
-                _ => -1,
+                which => net.server.as_ref().map_or(-1, |server| {
+                    let value =
+                        if which == 4 { server.current_physics_tick() } else { server.pts_per_ct().map(u32::from) };
+                    value.unwrap_or(0).into()
+                }),
             }
         }
         _ => return None,
@@ -284,14 +285,21 @@ pub(super) fn run(
     Some(result)
 }
 
-/// The goal kinds the fixture classes (`kGoalGather`, `kGoalLocation`, `kGoalAttackUnit`, `kGoalAttackGround`,
-/// `kGoalPatrol`, `kGoalBuildRepair`, `kGoalExplore`), in class order 0..6.
-pub const FIXTURE_GOAL_KINDS: [i64; 7] = [6, 1, 2, 3, 9, 4, 10];
+/// The goal kinds the fixture classes, in class order 0..6.
+pub const FIXTURE_GOAL_KINDS: [EEUnitGoalKind; 7] = [
+    EEUnitGoalKind::kGoalGather,
+    EEUnitGoalKind::kGoalLocation,
+    EEUnitGoalKind::kGoalAttackUnit,
+    EEUnitGoalKind::kGoalAttackGround,
+    EEUnitGoalKind::kGoalPatrol,
+    EEUnitGoalKind::kGoalBuildRepair,
+    EEUnitGoalKind::kGoalExplore,
+];
 
 /// [`Op::Goal`]: goal h's kind; i0 its class, i1 its target's id, h2 its target or patrol group, (f0, f1) its point.
 fn goal(fixture_owner: &crate::sim_world::WorldCell, c: &mut EeFixtureCall, sim_world: &mut ee_sim::World) -> i64 {
     let kind = go(fixture_owner, Op::FxGoalKind, c.h, &[], sim_world);
-    let class = FIXTURE_GOAL_KINDS.iter().position(|&k| k == kind).map_or(7, |p| p as i64);
+    let class = FIXTURE_GOAL_KINDS.iter().position(|&k| k as i64 == kind).map_or(7, |p| p as i64);
     c.i[0] = class;
     let mut target = 0u64;
     match class {
@@ -320,8 +328,8 @@ mod tests {
     #[test]
     fn the_goal_classes_are_the_cases_order() {
         // gather 0, location 1, attack 2, ground 3, patrol 4, build 5, explore 6, other 7
-        assert_eq!(FIXTURE_GOAL_KINDS.iter().position(|&k| k == 9), Some(4));
-        let mut sorted = FIXTURE_GOAL_KINDS.to_vec();
+        assert_eq!(FIXTURE_GOAL_KINDS.iter().position(|&k| k == EEUnitGoalKind::kGoalPatrol), Some(4));
+        let mut sorted = FIXTURE_GOAL_KINDS.map(|kind| kind as u32).to_vec();
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), 7);

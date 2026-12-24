@@ -3,6 +3,7 @@ use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalFile;
 
@@ -494,16 +495,16 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     let (healer, target) = (0x7_1100u64, 0x7_1200u64);
     records.combat_records.put_unit(EeCombatStoredUnit {
         object: crate::ids::UnitHandle::from_u64(healer),
-        player: crate::ids::PlayerHandle::from_raw(0x9),
+        player: Some(crate::ids::PlayerHandle::fixture(0x9)),
         command: crate::unit_ids::EEUnitActionID::kActionHealUnit,
-        stats: crate::ids::StatsHandle::from_raw(0x7_1300),
+        stats: Some(crate::ids::StatsHandle::fixture(0x7_1300)),
         ..Default::default()
     });
     records.combat_records.put_unit(EeCombatStoredUnit {
         object: crate::ids::UnitHandle::from_u64(target),
-        player: crate::ids::PlayerHandle::from_raw(0x9),
+        player: Some(crate::ids::PlayerHandle::fixture(0x9)),
         hit_points: 150,
-        stats: crate::ids::StatsHandle::from_raw(0x7_1400),
+        stats: Some(crate::ids::StatsHandle::fixture(0x7_1400)),
         ..Default::default()
     });
     records.combat_records.put_stats(0x7_1300, EeCombatStoredStats { healing_points: 30, ..Default::default() });
@@ -627,7 +628,7 @@ fn run(
     sim_world: &mut crate::World,
 ) -> (i64, String) {
     let mut text = String::new();
-    let r = body(op, GOAL_HEAL_UNIT, goal, args, point, w, &mut |t: &str| text.push_str(t), sim_world);
+    let r = body(op, EEUnitGoalKind::kGoalHealUnit, goal, args, point, w, &mut |t: &str| text.push_str(t), sim_world);
     (r, text)
 }
 
@@ -788,16 +789,27 @@ fn the_heal_goal_through_the_dispatch() {
     );
     assert_eq!(
         w.capture,
-        Some((w.log.len(), second, first, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result: true, point: [0; 3] }))
+        Some((
+            w.log.len(),
+            second,
+            first,
+            GoalCapture::Suits { kind: EEUnitGoalKind::kGoalHealUnit, result: true, point: [0; 3] }
+        ))
     );
     // the clone: a new goal of the kind for the same target at its position now
     w.place(first, [1.0, 2.0, 3.0]);
     let copy = (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        super::super::goal_dispatch::clone_goal(w.session.as_ref(), GOAL_HEAL_UNIT, goal, true, sim_world)
+        super::super::goal_dispatch::clone_goal(
+            w.session.as_ref(),
+            EEUnitGoalKind::kGoalHealUnit,
+            goal,
+            true,
+            sim_world,
+        )
     });
     w.session().inspect(|world| {
         let record = world.goals().get(copy).unwrap();
-        assert_eq!((record.kind, record.b1c), (GOAL_HEAL_UNIT, true));
+        assert_eq!((record.kind, record.b1c), (EEUnitGoalKind::kGoalHealUnit, true));
     });
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| heal_of_for(

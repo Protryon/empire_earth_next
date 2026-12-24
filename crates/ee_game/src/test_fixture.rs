@@ -31,10 +31,10 @@ pub fn seat_players(
     let mut count = 0;
     for (slot, player) in players.into_iter().enumerate() {
         let player = sim_world.register_unplaced_player(player);
-        set_player_direct(owner, 0, slot, Some(player), TreeBinding::Keep, sim_world);
+        set_player_direct(owner, slot, Some(player), TreeBinding::Keep, sim_world);
         count += 1;
     }
-    set_num_players_direct(owner, 0, count, sim_world);
+    set_num_players_direct(owner, count, sim_world);
 }
 
 /// Where a test's right click goes.
@@ -122,7 +122,10 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h, sim_world))
+            i64::from(
+                gc::map::Sight::capture(gc::map::local(sim_world), sim_world)
+                    .seen(ee_sim::ids::TileHandle::from_u64(c.h), sim_world),
+            )
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -204,7 +207,8 @@ pub fn fixture_direct(
             let world: &ee_sim::World = sim_world;
             PlayerHandle::from_u64(c.h)
                 .and_then(|player| ee_sim::units::player_units::player_unit_in(world, player, i[0] as u32))
-                .map_or(0, |record| record.as_handle() as i64)
+                .and_then(|record| record.key())
+                .map_or(0, |unit| unit.raw() as i64)
         }
         #[cfg(test)]
         Op::PlayerUnit => 0,
@@ -255,7 +259,9 @@ pub fn fixture_direct(
             c.f[4] = pick.position.z;
             i64::from(pick.hit)
         }
-        Op::FxGoalKind => GoalId::from_raw(c.h).map_or(0, |goal| gc::goal_kind(goal, sim_world) as i64),
+        Op::FxGoalKind => {
+            GoalId::from_raw(c.h).and_then(|goal| gc::goal_kind(goal, sim_world)).map_or(0, |kind| kind as i64)
+        }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
         Op::FxGoalGatherResource => {
             UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0) as i64
@@ -316,12 +322,11 @@ pub fn fixture_direct(
 
 pub(super) fn ally(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: usize,
-    other: usize,
+    player: PlayerHandle,
+    other: PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(other) = PlayerHandle::from_raw(other) else { return };
-    let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
+    let Some(refs) = ee_sim::units::player::refs_of(owner, Some(player)) else { return };
     let has_map = sim_world.rts_record.map.is_some();
     ee_sim::units::player_diplomacy::set_stance(
         owner,
@@ -372,16 +377,13 @@ pub fn sed_direct(
             sim_world,
         )) as i64,
         O::OptionsPlayerColor | O::OptionsPlayerB36 => {
-            // The digest uses zero-based slots, while player_mut expects a one-based player ID.
-            let Some(id) = i32::try_from(a[0]).ok().and_then(|i| i.checked_add(1)) else { return Some(0) };
-            gc::global_objects::with_world_options(&sim_world.shared, |options| {
-                options.player_mut(id).map_or(0, |slot| {
-                    if op == O::OptionsPlayerColor {
-                        slot.color as i64
-                    } else {
-                        i64::from(slot.b36)
-                    }
-                })
+            let slot = usize::try_from(a[0]).ok().and_then(|slot| sim_world.game_options.players.get(slot));
+            slot.map_or(0, |slot| {
+                if op == O::OptionsPlayerColor {
+                    slot.fields.color as i64
+                } else {
+                    i64::from(slot.fields.b36)
+                }
             })
         }
         O::PlayerResourceCap => {

@@ -787,13 +787,7 @@ fn can_gather(worker: UnitHandle, unit: &UnitView, tile: (i64, i64), visible: bo
 
 fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &PlayerView, world: &ee_sim::World) -> bool {
     scope.owner.is_some_and(|owner| {
-        ee_sim::combat::cg_query::is_seen_by_for(
-            owner,
-            Some(unit.key()),
-            ee_sim::ids::PlayerHandle::from_u64(player.handle()),
-            true,
-            world,
-        )
+        ee_sim::combat::cg_query::is_seen_by_for(owner, Some(unit.key()), Some(player.key()), true, world)
     })
 }
 
@@ -900,7 +894,7 @@ fn choose(
         for (&id, at) in &points {
             let Some(u) = unit_by_id(id, sim_world) else { continue };
             let owner = u.player();
-            if owner.map(|p| p.handle()) == Some(player.handle())
+            if owner.map(|p| p.key()) == Some(player.key())
                 || owner.map_or(0, |p| p.id()) != 0
                 || u.resource_amount() <= 0
                 || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
@@ -926,7 +920,7 @@ fn choose(
     } else if kind == EE_FIXTURE_REPAIR || kind == EE_FIXTURE_REPAIR_QUEUED {
         for (&id, at) in &points {
             let Some(u) = own_complex(id, sim_world) else { continue };
-            if u.player().map(|p| p.handle()) != Some(player.handle())
+            if u.player().map(|p| p.key()) != Some(player.key())
                 || !u.class().is_some_and(|c| c.land_building())
                 || !u.is_built()
                 || !is_living(&u)

@@ -617,6 +617,7 @@ pub(super) fn invalidate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
     use Action::*;
 
     #[test]
@@ -628,7 +629,7 @@ mod tests {
             pl.group_lists = Some(Default::default());
             let id = crate::ids::PlayerId::new(slot).unwrap();
             world.set_player(id, pl);
-            world.player(id).unwrap().as_handle()
+            world.player(id).unwrap().handle()
         };
         let first = install(&mut world, 2);
         let mut empty = RosterWalk::additions(5);
@@ -639,17 +640,17 @@ mod tests {
         // player a goal whose destructor interrupts the roster walk.
         let running = |world: &mut World, player| {
             let id = super::super::group_obj::new_active_group(world, player);
-            let goal = world.goals_mut().alloc(0, false, 0);
+            let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
             world.groups_mut().get_mut(id).unwrap().goal = Some(goal);
             world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running.push(id);
             goal
         };
-        let first_goal = running(&mut world, PlayerHandle::from_u64(first));
+        let first_goal = running(&mut world, Some(first));
         let mut walk = RosterWalk::removals(5);
         assert!(walk.advance(&mut world));
-        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==PlayerHandle::from_u64(first)));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==Some(first)));
         let second = install(&mut world, 4);
-        let second_goal = running(&mut world, PlayerHandle::from_u64(second));
+        let second_goal = running(&mut world, Some(second));
         let store = crate::world::game_hooks::WorldStore::new(world);
         let mut host = super::super::group_host::GameGroups::for_owner(&store);
         store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
@@ -658,7 +659,7 @@ mod tests {
             assert!(w.goals().get(first_goal).is_none());
             assert!(w.goals().get(second_goal).is_some());
         });
-        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==PlayerHandle::from_u64(second)));
+        assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==Some(second)));
         store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
         store.update(|w| {
             assert!(!walk.advance(w));
@@ -712,13 +713,13 @@ mod tests {
         let epoch = store.tree_fields(tree).epochs()[0];
         let node = store.new_node(false);
         let data = store.new_data();
-        store.data_mut(data).unwrap().fields.id = 1025;
+        store.data_mut(data).unwrap().fields.id = TechnologyId::new(1025);
         store.fields_mut(node).data = Some(data);
         store.fields_mut(node).is_available = false;
         store.index_database_node(epoch, 0, node);
         let class = crate::ids::ClassId::new(2);
         let mut definition = crate::world::UnitClass::new();
-        definition.fields.technology = 1025;
+        definition.fields.technology = Some(TechnologyId::new(1025));
         world.unit_classes_mut().insert(class, definition);
         let mut item = Box::new(crate::world::Unit::new(false));
         item.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
@@ -733,13 +734,13 @@ mod tests {
         let mut walk =
             RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
         assert!(walk.advance(&mut world));
-        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Enable(1025)))));
+        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Enable(id))) if id.raw() == 1025));
         assert_eq!(world.units().holders(key), Some(2));
         // Changing the class during enable must not redirect the restore.
         world.units_mut().get_mut(key).unwrap().unit.unit_class = None;
         world.tech_mut().fields_mut(node).is_available = true;
         assert!(walk.advance(&mut world));
-        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Disable(1025)))));
+        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Disable(id))) if id.raw() == 1025));
         assert!(walk.advance(&mut world));
         assert!(matches!(walk.current, Some((_, PendingAdded{unit:added,..})) if added==unit));
         assert_eq!(world.player_by_handle(player).unwrap().rts.unit_count, 1);

@@ -114,7 +114,9 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_FULL_PLAYER => {
-            le_full_player(c, a, sim_world);
+            if let Some(seat) = ee_sim::ids::LobbySeat::from_index(a as usize) {
+                c.send_full_player(seat, sim_world);
+            }
             0
         }
         EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, LobbySource::from_number(a), sim_world),
@@ -221,11 +223,11 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_SINGLE => {
-            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI);
+            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI, sim_world);
             0
         }
         EE_SCREENS_GAME_MULTI => {
-            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI);
+            c.sc_game_state_multiplayer(op == EE_SCREENS_GAME_MULTI, sim_world);
             0
         }
         EE_SCREENS_GAME_DELETE_WON => 0,

@@ -5,6 +5,7 @@
 use super::nodes::{fill_from_record, EeTechTreeRecord};
 use super::store;
 use super::tree::{class_cost_factor, class_costs};
+use crate::ids::TechnologyId;
 use crate::ids::{ButtonHandle, TechNodeId, TechTreeId};
 use ee_base::string_ids::{IDS_EPOCH_NAME_FIRST, IDS_RANDOM_EPOCH};
 use ee_data::era::{Era, Eras};
@@ -18,7 +19,7 @@ pub const EE_TECH_DEFAULT_EPOCH_COUNT: i32 = 15;
 #[derive(Debug)]
 pub(super) struct EpochCatalog {
     pub(super) count: i32,
-    node_epochs: BTreeMap<i32, i32>,
+    node_epochs: BTreeMap<TechnologyId, i32>,
     titles: Arc<Vec<i32>>,
     eras: Eras,
     rows: Arc<Rows>,
@@ -37,9 +38,9 @@ impl Default for EpochCatalog {
 }
 
 impl EpochCatalog {
-    pub(super) fn epoch_of(&self, id: i32) -> i32 {
+    pub(super) fn epoch_of(&self, id: TechnologyId) -> i32 {
         if super::tree::is_epoch_id(id, self.count) {
-            return id;
+            return id.raw();
         }
         self.node_epochs.get(&id).copied().unwrap_or(-1)
     }
@@ -81,7 +82,7 @@ impl EpochTitles {
     }
 
     pub fn title_id(&self, epoch: i32) -> i32 {
-        if super::tree::is_epoch_id(epoch, self.count) {
+        if super::tree::is_epoch_id(TechnologyId::of_epoch(epoch), self.count) {
             if let Some(&title) = self.titles.get(epoch as usize).filter(|&&title| title != 0) {
                 return title;
             }
@@ -136,12 +137,12 @@ impl store::TechStore {
     }
 
     /// `EEIsEpochID` in this database: an epoch's id is its position.
-    pub fn is_epoch_id(&self, id: i32) -> bool {
+    pub fn is_epoch_id(&self, id: TechnologyId) -> bool {
         super::tree::is_epoch_id(id, self.epochs.count)
     }
 
     /// `EETechTreeEpochOf` in this database: an epoch's own id, else the block the node was loaded in, else -1.
-    pub fn epoch_of(&self, id: i32) -> i32 {
+    pub fn epoch_of(&self, id: TechnologyId) -> i32 {
         self.epochs.epoch_of(id)
     }
 
@@ -201,7 +202,7 @@ impl store::TechStore {
 
     pub fn load_database_node(&mut self, node: TechNodeId, entry: DatabaseEntry) {
         let DatabaseEntry { record, classes, button } = entry;
-        let initial_epoch = self.epochs.epoch_of(record.id);
+        let initial_epoch = self.epochs.epoch_of(TechnologyId::new(record.id));
         let (n, d) = self.node_and_data_mut(node).expect("allocated node data");
         d.classes.classes = classes;
         fill_from_record(n, &mut d.fields, &record, false);
@@ -226,7 +227,7 @@ impl store::TechStore {
         self.lists_mut(epoch).expect("epoch lists").nodes.entry(id).or_insert(node);
     }
 
-    pub(crate) fn register_node_epoch(&mut self, id: i32, epoch: i32) {
+    pub(crate) fn register_node_epoch(&mut self, id: TechnologyId, epoch: i32) {
         self.epochs.node_epochs.insert(id, epoch);
     }
 }
@@ -253,15 +254,15 @@ mod tests {
         let mut first = crate::World::new();
         let other = crate::World::new();
         first.tech_mut().epochs.count = 16;
-        first.tech_mut().epochs.node_epochs.insert(5000, 15);
+        first.tech_mut().epochs.node_epochs.insert(TechnologyId::new(5000), 15);
         first.clear();
         assert_eq!(first.tech().epoch_count(), 16);
         assert_eq!(other.tech().epoch_count(), EE_TECH_DEFAULT_EPOCH_COUNT);
-        assert_eq!(first.tech().epochs.epoch_of(15), 15);
-        assert_eq!(first.tech().epochs.epoch_of(5000), 15);
+        assert_eq!(first.tech().epochs.epoch_of(TechnologyId::new(15)), 15);
+        assert_eq!(first.tech().epochs.epoch_of(TechnologyId::new(5000)), 15);
         assert_eq!(first.tech().epochs.title_id(16), IDS_RANDOM_EPOCH as i32);
-        assert_eq!(other.tech().epochs.epoch_of(15), -1);
-        assert_eq!(other.tech().epochs.epoch_of(5000), -1);
+        assert_eq!(other.tech().epochs.epoch_of(TechnologyId::new(15)), -1);
+        assert_eq!(other.tech().epochs.epoch_of(TechnologyId::new(5000)), -1);
         assert_eq!(other.tech().epochs.title_id(15), IDS_RANDOM_EPOCH as i32);
     }
 
@@ -302,7 +303,7 @@ mod tests {
         s.finish_database(tree, 4);
         assert_eq!((s.tree_fields(tree).end_epoch, s.tree_fields(tree).epochs().len()), (3, 4));
         assert_eq!(s.epochs.title_id(3), 40003);
-        assert_eq!(s.tree_get(tree, 1074), Some(first));
+        assert_eq!(s.tree_get(tree, TechnologyId::new(1074)), Some(first));
         assert_eq!(s.fields(first).epoch, 3);
         let costs = &s.node_data(first).unwrap().classes.costs;
         assert_eq!(costs.len(), 2);
@@ -340,22 +341,27 @@ mod tests {
     fn epochs_and_nodes() {
         let mut s = store::TechStore::default();
         assert_eq!(s.epoch_count(), EE_TECH_DEFAULT_EPOCH_COUNT);
-        assert!(s.is_epoch_id(0) && s.is_epoch_id(14) && !s.is_epoch_id(15) && !s.is_epoch_id(-1));
-        assert_eq!(s.epoch_of(3), 3);
-        assert_eq!(s.epoch_of(1074), -1);
-        s.register_node_epoch(1074, 0);
-        s.register_node_epoch(5080, 4);
-        assert_eq!(s.epoch_of(1074), 0);
-        assert_eq!(s.epoch_of(5080), 4);
+        assert!(
+            s.is_epoch_id(TechnologyId::new(0))
+                && s.is_epoch_id(TechnologyId::new(14))
+                && !s.is_epoch_id(TechnologyId::new(15))
+                && !s.is_epoch_id(TechnologyId::new(-1))
+        );
+        assert_eq!(s.epoch_of(TechnologyId::new(3)), 3);
+        assert_eq!(s.epoch_of(TechnologyId::new(1074)), -1);
+        s.register_node_epoch(TechnologyId::new(1074), 0);
+        s.register_node_epoch(TechnologyId::new(5080), 4);
+        assert_eq!(s.epoch_of(TechnologyId::new(1074)), 0);
+        assert_eq!(s.epoch_of(TechnologyId::new(5080)), 4);
         assert_eq!(s.epoch_title_id(3), 30148);
         s.epochs.set_title(3, 40003);
         assert_eq!(s.epoch_title_id(3), 40003);
         assert_eq!(s.epoch_title_id(15), 30160);
         assert_eq!(s.epoch_title_id(16), 30161);
         s.epochs.count = 16;
-        assert!(s.is_epoch_id(15));
+        assert!(s.is_epoch_id(TechnologyId::new(15)));
         s.begin_database();
-        assert_eq!(s.epoch_of(5080), -1);
+        assert_eq!(s.epoch_of(TechnologyId::new(5080)), -1);
         assert_eq!(s.epoch_title_id(3), 30148);
     }
 }

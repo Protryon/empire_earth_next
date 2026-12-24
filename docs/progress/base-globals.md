@@ -71,10 +71,64 @@ held already, which does the same. Those two enter the World now:
 - the server's threads, when they boot a player who stopped answering in the open lobby (`GameServer::boot_player`). The
   order of the locks there, tick lock, World, tick lock again, then the session's own, stands at `GameServer::edit`.
 
-A single read or write of the options is still one step under their record's own lock (`global_objects::OPTIONS`). The
-lines and numbers of the lock's calls were taken out of the recordings from the C++ that the screens' tests replay
+The options themselves were in a table of the process, found by a number that had been an address (`global_objects::OPTIONS`),
+and each access took its lock. It is gone. `GameOptions` (`ee_sim::app::options`) is a value with named fields: the plain
+members, the sixteen slots with their names, the four texts.
+
+| Options | Where they are | Who changes them |
+|---|---|---|
+| the running game's | `World::game_options` | whoever has the World |
+| the lobby's | `World::lobby_options` | the same; the network's threads enter the World for it |
+| those of a game being loaded | `StagedGame::options`, `persist_parts::Header` | the load |
+| the last game's | a field of the settings' value (`global_objects::Settings`), under the settings' lock | the UI thread |
+| the lobby screen's copy for a new random map | `LobbyForm` | the UI thread |
+
+A lobby screen says which options it means with a `LobbySource`, not with an address. Three things to keep:
+
+- `logic::boot` gets the World only from an open lobby, whose options it changes. While a game loads it runs on a server's
+  thread without the World.
+- The answer that a player has joined enters the World in every game. It has one sender, `connection_request`, inside the
+  request's own edit of the World; it waits until that edit is over and is filtered by the same thread, which still holds the
+  tick lock. So the order stays tick lock, World.
+- A client starts its connection from inside an edit of the World too. What it learns of the connection goes to the UI thread
+  (`LobbyUpdate::Client`), which looks up whether the lobby is a multiplayer one.
+
+The lines and numbers of the lock's calls were taken out of the recordings from the C++ that the screens' tests replay
 (`golden_lobby*.txt`, `golden_menus.txt`, `golden_save_load.txt`, `golden_scenario_screens.txt`, `golden_single_player.txt`,
 `golden_splash.txt`), or are passed over (`ui_game`, `ui_manager`).
+
+## The values each thread has of its own
+
+`thread_local!` stands in 41 places (24 December). Eleven are of tests alone: the three in `ee_sim`, the one in
+`fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `picker.rs` and `hud_views.rs`.
+So the simulation has none. The others:
+
+| Value | Where | Who reads it | Verdict |
+|---|---|---|---|
+| `PUMP` | `ee_base` `ts/mod.rs` | the UI thread: a wait dispatches window events | stays: an `Rc`, and which thread has it is the question that `on_pump_thread` answers |
+| `PINNED` | `ee_base` `time/mod.rs` | `current_time`, on every call | stays for now: two test drivers pin the time of one thread. It goes when the script's steps and the frame are given their time |
+| `TICKING`, `TOLD` | `ee_render` `media.rs` | the renderer's tables: a tick must not wait for one | stays: a check of what this thread is doing |
+| `COUNTS`, `GATED_EDITS`, `IN_RENDER_DRAW_PASS` | `sim_world.rs` | the World's gate | stay as long as the gate: what this thread holds |
+| `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
+| `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | stays until the question carries it as an argument, through every price and limit. A field of the World would be wrong: a tick releases the World between its parts, and the interface may ask then |
+| `TECHS` | `editor/editor_seplx.rs` | the editor's players form | goes: a copy of what the World knows. It waits for the split of `editor_players.rs` |
+| `KEPT`, `CLOCK` | `sim_driver/sed_steps.rs`, `sed_run.rs` | the editor's scripted steps | stay: a test driver's, between two steps on the UI thread |
+| the random numbers of the menus | `native_runtime.rs`, once for each platform | the UI thread | stay: the game's results never depend on them |
+| `RUNTIME` | `iced_ui/runtime.rs` | the graphics thread | stays: the overlay, which must be dropped on that thread |
+| `THREAD` | `ui_host/sgvw.rs` | a trace, off by default | stays: the number of the thread |
+| `PANIC` | `ee_fuzz` `runner.rs` | the fuzzer's runs | stays: a test tool |
+| `EDITORS`, `FORMS`, `HOT_KEYS`, `GRABS`, `LOBBY`, `SHELL`, `MODEL`, `MENUS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `SETTINGS`, `MAIN_GAME_OPTIONS`, `LAUNCH`, `LIVE`, `SERVICE` | `editor`, `ui_runtime`, `input`, `lobby`, `menu`, `iced_ui` | the UI thread | the state of the screens. No other thread can reach it, so nothing waits. One owner for all of them, made with the UI, would replace them; that is the UI lanes' work |
+
+Gone: the depth of the nested map edits (`map_capture.rs`), which is with the capture's other open scopes in the World
+(`World::map_edit_scope`).
+
+The compiler of the db tables (`TEXT_DIRECTORY`, `CONTENT` in `db_text.rs`) is a value of the start, `DbText`, which ends
+with it. Before, the texts of all tables stayed in memory for the whole run.
+
+`NESTED_WRITES`, with `world_write_lock` and `world_read_lock`: the paired calls of the UI thread (`UiLock`, the queue's
+`with_batch`), of a player's slot information, of the editor's text files and of the scene's release, and 15
+`WorldReadGuard`s. All of them had the World in hand as an argument. It is lent only to a thread that holds the gate, so
+each could only count a level of nesting.
 
 ## Waiting for the main thread
 
@@ -105,5 +159,4 @@ process was gone.
 
 ## Open
 
-- `ee-sim --campaign` with `--games N` never gets past the first game: the exit goes to the campaign's list, and the driver
-  waits for the single player menu.
+Nothing.

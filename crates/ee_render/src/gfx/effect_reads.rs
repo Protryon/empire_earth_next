@@ -26,7 +26,6 @@ use crate::gfx::effect_confirm::EeGfxConfirmUnit;
 use crate::gfx::effect_glow::{EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
-use crate::gfx::effect_particles::EeGfxEmitterUnit;
 use crate::gfx::effect_smoke::EeGfxSmokeUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EffectBase;
@@ -41,6 +40,7 @@ use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::graphic_store::{GraphicRow, GraphicTable};
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 
 /// A tag point list's kind (`GetTagPoints`' second argument): which of a model's tag point classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -936,8 +936,7 @@ impl Ask<'_> {
                 ..Default::default()
             };
             if let Some(owner) = u.player_in(w) {
-                facts.has_player = true;
-                facts.player = owner.id();
+                facts.player = owner.player_id();
                 let c = u.complex_unit_in(w).expect("the unit's complex unit");
                 let m = c.transform();
                 facts.x = m[0][3];
@@ -995,7 +994,7 @@ impl Ask<'_> {
                 place.show = self.unit.with_views(sim_world, |v| {
                     let c = v.unit(c);
                     let cloaked = c.cloakable() && c.cloaked();
-                    let hidden = cloaked && c.player_in(v.world).map(|o| o.handle()) != v.player().map(|p| p.handle());
+                    let hidden = cloaked && c.player_in(v.world).map(|o| o.key()) != v.player().map(|p| p.key());
                     let land = c.class_in(v.world).expect("the unit's class").land_building();
                     !hidden && (!land || c.is_built())
                 });

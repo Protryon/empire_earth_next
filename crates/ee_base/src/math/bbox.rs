@@ -172,41 +172,6 @@ impl GeRectangle {
             bottom: if self.bottom > other.bottom { other.bottom } else { self.bottom },
         })
     }
-
-    /// `RemoveIntersectingRectangle(rectangle, out)`: the pieces left, right, above and below the other rectangle's
-    /// edges that cut this one, pushed in that order; the whole rectangle when no edge cuts it, it is not inside
-    /// the other, and the output vector was empty (`existing` is its size before the call: the C++ tests the
-    /// vector's size, not the pieces it added).
-    pub fn remove_intersecting(&self, other: &GeRectangle, existing: usize, mut push: impl FnMut(GeRectangle)) {
-        let mut pieces = Vec::with_capacity(4);
-        let mut left_split = false;
-        let mut right_split = false;
-        if other.left >= self.left && other.left <= self.right {
-            pieces.push(GeRectangle::new(self.left, self.top, other.left, self.bottom));
-            left_split = true;
-        }
-        if other.right >= self.left && other.right <= self.right {
-            pieces.push(GeRectangle::new(other.right, self.top, self.right, self.bottom));
-            right_split = true;
-        }
-        let left = if left_split { other.left } else { self.left };
-        let right = if right_split { other.right } else { self.right };
-        if other.top >= self.top && other.top <= self.bottom {
-            pieces.push(GeRectangle::new(left, self.top, right, other.top));
-        }
-        if other.bottom >= self.top && other.bottom <= self.bottom {
-            pieces.push(GeRectangle::new(left, other.bottom, right, self.bottom));
-        }
-        if existing + pieces.len() == 0
-            && (self.left < other.left
-                || self.right > other.right
-                || self.top < other.top
-                || self.bottom > other.bottom)
-        {
-            pieces.push(*self);
-        }
-        pieces.into_iter().for_each(&mut push);
-    }
 }
 
 #[cfg(test)]
@@ -267,32 +232,5 @@ mod tests {
         let mut d = a;
         assert!(!d.and_in_place(&far));
         assert_eq!(d, a);
-    }
-
-    #[test]
-    fn rectangle_split_around_another() {
-        let a = GeRectangle::new(0.0, 0.0, 10.0, 10.0);
-        let mut out = Vec::new();
-        a.remove_intersecting(&GeRectangle::new(4.0, 4.0, 6.0, 6.0), 0, |r| out.push(r));
-        assert_eq!(
-            out,
-            vec![
-                GeRectangle::new(0.0, 0.0, 4.0, 10.0),
-                GeRectangle::new(6.0, 0.0, 10.0, 10.0),
-                GeRectangle::new(4.0, 0.0, 6.0, 4.0),
-                GeRectangle::new(4.0, 6.0, 6.0, 10.0),
-            ]
-        );
-        // no edge cuts and it is not inside the other: the whole rectangle, only into an empty vector
-        out.clear();
-        let outside = GeRectangle::new(20.0, 20.0, 30.0, 30.0);
-        a.remove_intersecting(&outside, 0, |r| out.push(r));
-        assert_eq!(out, vec![a]);
-        out.clear();
-        a.remove_intersecting(&outside, 1, |r| out.push(r));
-        assert!(out.is_empty());
-        // covered by the other: nothing
-        a.remove_intersecting(&GeRectangle::new(-1.0, -1.0, 11.0, 11.0), 0, |r| out.push(r));
-        assert!(out.is_empty());
     }
 }

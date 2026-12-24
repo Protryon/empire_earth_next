@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::app::minimap::{EeAppMiniMap, Pixels};
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
-use ee_render::gfx::minimap::{transforms, MapExtent};
+use ee_render::view::minimap::{transforms, MapExtent};
 use ee_sim::app::minimap::Change;
 
 /// What the minimap shows, complete and never changed again. The pixels are shared with the working map until it

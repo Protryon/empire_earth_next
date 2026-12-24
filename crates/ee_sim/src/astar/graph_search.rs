@@ -11,6 +11,7 @@ use super::search_pool::{ArenaOrigin, GraphSearchId, Machine, Pool};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::flood::capture_graph_storage;
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphMachineState, GraphNodeView, GraphStorage, Obj};
+use crate::astar::kinds::{mask_index, TileKind};
 use crate::astar::modifier_obj::{self, GraphPlanner};
 use crate::astar::pm::SearchSession;
 use crate::astar::pm::*;
@@ -21,7 +22,6 @@ use crate::ids::{PathRequestId, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 use std::ops::ControlFlow;
 
-const KIND_GATE: i64 = 0xe;
 /// The goal's flags (`mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`).
 const FAILED: usize = 0;
 const ACCEPT_NEAREST: usize = 2;
@@ -81,7 +81,7 @@ impl EeAStarGraphGoalRec {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SubSector {
     pub id: i32,
-    pub kind: i64,
+    pub kind: Option<TileKind>,
     pub neighbors: u32,
     pub center: (i32, i32),
     pub links: usize,
@@ -169,7 +169,7 @@ impl GraphHost for Hooks<'_> {
                         && neighbors(self.world, n.object).contains(&to)
                     {
                         let kind = sector(self.world, to).kind;
-                        !g.path_flags[kind as usize]
+                        !g.path_flags[mask_index(kind)]
                     } else {
                         false
                     }
@@ -197,9 +197,9 @@ impl GraphHost for Hooks<'_> {
         } else {
             // AcceptNeighbor: a passable kind (or a gate open to the player), then a passable link from `from`
             let s = sector(self.world, neighbor);
-            let pass = g.path_flags[s.kind as usize];
+            let pass = g.path_flags[mask_index(s.kind)];
             let links = from.is_some() && s.links > 0;
-            if (!pass && s.kind == KIND_GATE) || (pass && links) {
+            if (!pass && s.kind == Some(TileKind::Gate)) || (pass && links) {
                 let world = self.world;
                 let areas = world.areas();
                 if let Some(dest) = areas.sub_object(neighbor) {
@@ -616,11 +616,11 @@ impl GraphSearch {
         let distance =
             crate::astar::pm_host::tile_distance((from.0.into(), from.1.into()), (to.0.into(), to.1.into())) as i32;
         let destination = crate::astar::pm_host::sub_sector_at(world, to);
-        let kind = world.areas().sub(destination).map_or(0, |s| s.kind as usize);
+        let kind = world.areas().sub(destination).and_then(|s| s.kind);
         let citizen = crate::world::UnitView::from_world_handle(world, self.goal.unit)
             .filter(|u| u.player_in(world).is_some_and(|p| p.has_computer_player()) && u.complex_fields().is_citizen)
             .map_or(EE_PATH_NO_UNIT, |u| u.id());
-        let allowed = self.goal.path_flags[kind];
+        let allowed = self.goal.path_flags[mask_index(kind)];
         if citizen == EE_PATH_NO_UNIT {
             return GraphBudget::Fixed(crate::astar::path_splice::graph_revs(distance, allowed, false));
         }
@@ -1346,7 +1346,10 @@ pub(super) mod tests {
                 )
             })
             .unwrap();
-        assert_eq!((goal.from, goal.to), (crate::ids::AreaHandle::from_raw(1), crate::ids::AreaHandle::from_raw(5)));
+        assert_eq!(
+            (goal.from, goal.to),
+            (Some(crate::ids::AreaHandle::fixture(1)), Some(crate::ids::AreaHandle::fixture(5)))
+        );
         assert_eq!((goal.start.x, goal.goal.x), (10, 50));
         // These sector fields are reversed in the saved game layout.
         assert_eq!((goal.goal_sector, goal.start_sector), (1, 5));
@@ -1565,7 +1568,7 @@ pub(super) mod tests {
                 crate::astar::hull::EeHullPoint { x: i as i32 * 10, y: 0 };
             let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             rec.id = i as u16;
-            rec.kind = 1;
+            rec.kind = Some(TileKind::Land);
             rec.location = crate::astar::hull::EeHullPoint::new(i as i32 * 10, 0);
             rec.sector = Some(sector);
             row.push(Some(sub));
@@ -1582,11 +1585,11 @@ pub(super) mod tests {
         world: &mut crate::World,
     ) -> (UnitHandle, crate::ids::GoalId, crate::units::location::EeUnitsLocationGoal) {
         use crate::units::goals::EeUnitsGoalQueue;
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         use crate::world::goal::GoalKind;
 
         world.goals_mut().enable_fixture_orders();
-        let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let original = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
         let order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
         world.goals_mut().set_kind_state(original, GoalKind::Location(order));
         let mut unit = Box::new(crate::world::Unit::new(true));

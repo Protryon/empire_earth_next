@@ -3,6 +3,8 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
+use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -11,11 +13,6 @@ pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-/// `kResourceAny`, the resources' end
-const RESOURCE_ANY: i64 = 1;
-const RESOURCES_END: i64 = 7;
-/// `kTerrainDeepWater`
-const TERRAIN_DEEP_WATER: i64 = 1;
 
 /// Read together before any off-map, visibility or movement callback.
 #[derive(Default)]
@@ -524,11 +521,11 @@ fn can_gather(
         }
     }
     let stats = |u: &crate::world::Unit| world.upgrade(u.unit.stats);
-    let kind = i64::from(target.unit.resource_type);
+    let kind = target.unit.resource_type;
     if stats(unit).is_none_or(|s| s.fields.carry_amount <= 0)
         || (!ignore_amount && target.unit.resource_amount <= 0)
-        || kind <= RESOURCE_ANY
-        || kind >= RESOURCES_END
+        || kind <= ResourceType::ANY
+        || kind > ResourceType::IRON
     {
         return false;
     }
@@ -553,7 +550,7 @@ fn can_gather(
         }
         Some(EEUnitCategory::kUnitCategoryLandCitizen) => {
             let tile = target.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos));
-            !tile.is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER)
+            !tile.is_some_and(|t| t.terrain_type() == TerrainType::DEEP_WATER)
                 && !matches!(
                     target_category,
                     Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
@@ -615,7 +612,7 @@ pub(crate) fn area_tile_in(
         |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
     let size = source.and_then(|u| world.class(u.unit.unit_class?)).map_or(0, |c| i64::from(c.fields.tile_size));
     find_area_tile(coords(source), complex.then(|| coords(unit)), size, range, (cm.width, cm.height), |x, y| {
-        cm.category_at(world, x, y) == Some(u8::from(land))
+        cm.category_at(world, x, y) == Some(land.then_some(crate::astar::kinds::ContinentCategory::Land))
     })
 }
 

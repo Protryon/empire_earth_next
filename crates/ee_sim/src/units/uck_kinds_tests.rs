@@ -27,10 +27,7 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
         assert_eq!(step.update, expected);
         assert!(step.shot.is_none());
         assert_eq!(step.class, class.as_handle());
-        assert_eq!(
-            (step.target.unit.handle, step.target.id, step.target.frame),
-            (crate::ids::UnitHandle::from_u64(unit.as_handle()), 83, 0xffff_fffb)
-        );
+        assert_eq!((step.target.unit.handle, step.target.id, step.target.frame), (unit.key(), 83, 0xffff_fffb));
     }
 }
 

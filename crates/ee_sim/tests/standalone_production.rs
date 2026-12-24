@@ -1,5 +1,6 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
-use ee_sim::ids::PlayerHandle;
+use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -24,7 +25,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     data.fields.unit_type = 52;
     // Registering the completed producer must not research epoch zero
     // before the first paid order starts.
-    data.fields.technology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
+    data.fields.technology = None;
     data.fields.category = EEUnitCategory::kUnitCategoryBuilding;
     data.fields.is_complex = 1;
     data.fields.is_land_building_class = true;
@@ -34,7 +35,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     let nodes = [(1130, 7), (1131, 5), (1132, 3)].map(|(technology, price)| {
         let node = world.tech_mut().prepare_node(epoch);
         let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-        fields.id = technology;
+        fields.id = TechnologyId::new(technology);
         fields.unit_class = -1;
         fields.build_time = 1200;
         fields.costs[3] = price;
@@ -67,7 +68,7 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     unit.complex.is_detached_from_ai = true;
     unit.complex.ai_state = 290008;
     unit.complex.is_animation_paused = true;
-    unit.complex.current_research = 100000;
+    unit.complex.current_research = None;
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     source.units_mut().register_saved_id(id, key);
@@ -81,13 +82,13 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     owner.buckets[7].count = 1;
     let store = WorldStore::new(source);
     let mut host = Game::for_owner(&store);
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1130), false, sim_world));
     store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1132, true, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1131), false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1132), true, sim_world));
     let (stock, bytes) = store.update(|world| {
         let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
-        assert_eq!(cx.current_research, 1130);
+        assert_eq!(cx.current_research, Some(TechnologyId::new(1130)));
         cx.production_time = 613;
         assert_eq!(cx.build_queue.len(), 2);
         cx.build_queue[0].flag = 1;
@@ -121,21 +122,21 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     assert!(cx.is_detached_from_ai);
     assert_eq!(cx.ai_state, 290008);
     assert!(cx.is_animation_paused);
-    assert_eq!(cx.current_research, 1130);
-    assert_eq!(cx.build_queue[0].technology, 1132);
+    assert_eq!(cx.current_research, Some(TechnologyId::new(1130)));
+    assert_eq!(cx.build_queue[0].technology, TechnologyId::new(1132));
     assert_eq!(cx.build_queue[0].flag, 1);
-    assert_eq!(cx.build_queue[1].technology, 1131);
+    assert_eq!(cx.build_queue[1].technology, TechnologyId::new(1131));
     assert!(nodes.iter().all(|&n| !dest.tech().fields(n).is_allowed));
     let handle = dest.units().key_of(key).unwrap();
     let restored = WorldStore::new(dest);
     let mut host = Game::for_owner(&restored);
     for (tech, balance) in [(1131, 10), (1130, 17), (1132, 20), (1132, 20)] {
-        restored.update(|sim_world| remove_research(&mut host, Some(handle), tech, 0, sim_world));
+        restored.update(|sim_world| remove_research(&mut host, Some(handle), TechnologyId::new(tech), 0, sim_world));
         restored.inspect(|world| assert_eq!(world.player(slot).unwrap().saved.resource_caps[3], balance));
     }
     restored.inspect(|world| {
         let cx = &world.units().get(key).unwrap().complex;
-        assert_eq!(cx.current_research, 100000);
+        assert_eq!(cx.current_research, None);
         assert_eq!(cx.production_time, 0);
         assert!(cx.build_queue.is_empty());
         assert!(nodes.iter().all(|&n| world.tech().fields(n).is_allowed));
@@ -161,7 +162,7 @@ fn training_ground(world: &mut World) {
         for x in 0..16 {
             let (tile, _) = map.take_next_tile(2.).unwrap();
             map.set_grid_slot(x, y, Some(tile));
-            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
         }
     }
     world.install_map(map);
@@ -186,7 +187,7 @@ fn training_ground(world: &mut World) {
     f.terrain_types[0] = true;
     f.inner_collision_sphere = 0.25;
     f.is_deletable = true;
-    f.technology = 1130;
+    f.technology = Some(TechnologyId::new(1130));
     world.unit_classes_mut().insert(ClassId::new(31), class);
     for (id, hp) in [(31, 70), (52, 100)] {
         let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(id)));
@@ -201,12 +202,12 @@ fn training_ground(world: &mut World) {
         owner.objects.upgrades[id as usize] = Some(handle);
     }
     let tree = world.player(slot).unwrap().objects.technologies.unwrap();
-    let node = world.tech().tree_get(tree, 1130).unwrap();
+    let node = world.tech().tree_get(tree, TechnologyId::new(1130)).unwrap();
     let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
     data.unit_class = 31;
     data.makes_unit = true;
     data.build_time = 1;
-    let research = world.tech().tree_get(tree, 1131).unwrap();
+    let research = world.tech().tree_get(tree, TechnologyId::new(1131)).unwrap();
     world.tech_mut().node_data_mut(research).unwrap().fields.build_time = 1;
     world.player_mut(slot).unwrap().lists = Some(Box::default());
 }
@@ -246,7 +247,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     training_ground(&mut source);
-    let player = source.player_handle(slot);
+    let player = source.player_key(slot);
     let owner = source.player_mut(slot).unwrap();
     owner.saved.resource_caps[3] = 20;
     owner.rts.next_unique_id = 8;
@@ -262,12 +263,12 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     unit.unit.hit_points = 100;
     unit.complex.is_built = true;
     unit.complex.is_commandable = true;
-    unit.complex.current_research = 100000;
+    unit.complex.current_research = None;
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Rc::new(WorldStore::new(source));
-    with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(player)).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
@@ -289,18 +290,18 @@ fn production_step(session: &std::rc::Rc<WorldStore>) {
 fn research_completion_starts_the_following_paid_order_on_the_same_tick() {
     let (store, handle) = training_session();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1131), false, sim_world));
     store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1130), false, sim_world));
     production_step(&store);
     store.inspect(|world| {
         let slot = PlayerId::new(1).unwrap();
         let seat = world.player(slot).unwrap();
-        let node = world.tech().tree_get(seat.objects.technologies.unwrap(), 1131).unwrap();
+        let node = world.tech().tree_get(seat.objects.technologies.unwrap(), TechnologyId::new(1131)).unwrap();
         assert!(world.tech().fields(node).is_researched);
         assert_eq!(seat.saved.resource_caps[3], 8);
         let cx = &world.units().get_by_handle(handle).unwrap().complex;
-        assert_eq!(cx.current_research, 1130);
+        assert_eq!(cx.current_research, Some(TechnologyId::new(1130)));
         assert_eq!(cx.production_time, 1);
         assert!(cx.build_queue.is_empty());
         assert_eq!(seat.rts.next_unique_id, 8);
@@ -315,12 +316,12 @@ fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
         let tree = world.player(slot).unwrap().objects.technologies.unwrap();
         let tech = world.tech_mut();
         let next = tech.prepare_epoch(tree, 1);
-        tech.node_data_mut(next).unwrap().fields.id = 1;
+        tech.node_data_mut(next).unwrap().fields.id = TechnologyId::new(1);
         tech.fields_mut(next).required_sol = 2;
         tech.fields_mut(next).is_counting_sol = true;
         tech.finish_database(tree, 2);
         for (technology, duration) in [(1132, 350), (1131, 230)] {
-            let node = tech.tree_get(tree, technology).unwrap();
+            let node = tech.tree_get(tree, TechnologyId::new(technology)).unwrap();
             let data = &mut tech.node_data_mut(node).unwrap().fields;
             data.build_time = duration;
             data.counts_toward_epoch = true;
@@ -330,14 +331,14 @@ fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
     let (source, handle) = training_session();
     source.update(configure);
     let mut host = Game::for_owner(source.as_ref());
-    source.update(|sim_world| queue_research(&mut host, Some(handle), 1132, false, sim_world));
+    source.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1132), false, sim_world));
     source.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
-    source.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
+    source.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1131), false, sim_world));
     production_step(&source);
     let (seats, units, clock) = source.inspect(|world| {
         let cx = &world.units().get_by_saved(id).unwrap().complex;
-        assert_eq!((cx.current_research, cx.production_time), (1132, 250));
-        assert_eq!(cx.build_queue[0].technology, 1131);
+        assert_eq!((cx.current_research, cx.production_time), (Some(TechnologyId::new(1132)), 250));
+        assert_eq!(cx.build_queue[0].technology, TechnologyId::new(1131));
         (
             Roster::capture(world).unwrap().encode().unwrap(),
             UnitArchive::capture(world).unwrap().encode().unwrap(),
@@ -359,21 +360,31 @@ fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
 
     // The tick finishing the first technology starts the next one, but
     // cannot spend that tick's time a second time on the new order.
-    for (current, remaining, done) in
-        [(1132, 150, 0), (1132, 50, 0), (1131, 230, 1), (1131, 130, 1), (1131, 30, 1), (100000, 0, 2), (100000, 0, 2)]
-    {
+    for (current, remaining, done) in [
+        (Some(1132), 150, 0),
+        (Some(1132), 50, 0),
+        (Some(1131), 230, 1),
+        (Some(1131), 130, 1),
+        (Some(1131), 30, 1),
+        (None, 0, 2),
+        (None, 0, 2),
+    ] {
         let clocks = [&source, &restored].map(|session| {
             production_step(session);
             session.inspect(|world| {
                 let building = &world.units().get_by_saved(id).unwrap().complex;
-                assert_eq!((building.current_research, building.production_time), (current, remaining));
+                assert_eq!(
+                    (building.current_research, building.production_time),
+                    (current.map(TechnologyId::new), remaining)
+                );
                 assert_eq!(building.build_queue.len(), usize::from(done == 0));
                 let seat = world.player(slot).unwrap();
                 assert_eq!(seat.saved.resource_caps[3], 12);
                 assert_eq!(seat.stats_store.last(0x13), done as u32);
                 let tech = world.tech();
                 let tree = seat.objects.technologies.unwrap();
-                let researched = [1132, 1131].map(|id| tech.fields(tech.tree_get(tree, id).unwrap()).is_researched);
+                let researched = [1132, 1131]
+                    .map(|id| tech.fields(tech.tree_get(tree, TechnologyId::new(id)).unwrap()).is_researched);
                 assert_eq!(researched, [done >= 1, done == 2]);
                 let next = tech.fields(tech.tree_fields(tree).epoch(1).unwrap());
                 assert_eq!((next.current_sol, next.is_available), (done, done == 2));
@@ -391,11 +402,11 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     let trained = SavedUnitId::from_parts(slot, 8);
     let (store, handle) = training_session();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1130), false, sim_world));
     store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let (stock, bytes) = store.inspect(|world| {
         let cx = &world.units().get_by_handle(handle).unwrap().complex;
-        assert_eq!(cx.current_research, 1130);
+        assert_eq!(cx.current_research, Some(TechnologyId::new(1130)));
         assert_eq!(cx.production_time, 1);
         assert_eq!(world.player(slot).unwrap().saved.resource_caps[3], 13);
         (Roster::capture(world).unwrap(), UnitArchive::capture(world).unwrap().encode().unwrap())
@@ -410,7 +421,7 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
         session.inspect(|world| {
             let building = &world.units().get_by_saved(id).unwrap().complex;
             assert_eq!(building.production_time, 0);
-            assert_eq!(building.current_research, 100000);
+            assert_eq!(building.current_research, None);
             let seat = world.player(slot).unwrap();
             assert_eq!(seat.saved.resource_caps[3], 13);
             assert_eq!(seat.rts.next_unique_id, 9);
@@ -432,13 +443,13 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     store.update(|world| world.set_standalone_rate(1, 1.));
     let slot = PlayerId::new(1).unwrap();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1130), false, sim_world));
     store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let block_exits = |world: &mut World| {
         let map = world.map_mut().unwrap();
         for y in 5..=8 {
             for x in 6..=9 {
-                map.tile_mut(x, y).unwrap().set_terrain_type(1);
+                map.tile_mut(x, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
             }
         }
     };
@@ -446,7 +457,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     production_step(&store);
     let bytes = store.inspect(|world| {
         let cx = &world.units().get_by_handle(handle).unwrap().complex;
-        assert_eq!(cx.current_research, 1130);
+        assert_eq!(cx.current_research, Some(TechnologyId::new(1130)));
         assert_eq!(cx.production_time, 5000);
         let seat = world.player(slot).unwrap();
         assert_eq!(seat.saved.resource_caps[3], 13);
@@ -457,12 +468,12 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     store.update(|world| {
         archive.restore(world).unwrap();
         // Opening a tile must not bypass the five-second production retry.
-        world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(TerrainType::LAND);
     });
     let producer = SavedUnitId::from_parts(slot, 7);
     let waiting = |world: &World, remaining| {
         let building = &world.units().get_by_saved(producer).unwrap().complex;
-        assert_eq!((building.current_research, building.production_time), (1130, remaining));
+        assert_eq!((building.current_research, building.production_time), (Some(TechnologyId::new(1130)), remaining));
         let seat = world.player(slot).unwrap();
         assert_eq!(seat.rts.next_unique_id, 8);
         assert_eq!(seat.saved.resource_caps[3], 13);
@@ -483,7 +494,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     let (mut world, _) = definitions(&stock);
     training_ground(&mut world);
     block_exits(&mut world);
-    world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+    world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(TerrainType::LAND);
     UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
     world.restore_clock(&clock).unwrap();
     waiting(&world, 3000);
@@ -512,7 +523,7 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
     let producer = SavedUnitId::from_parts(slot, 7);
     let configure = |world: &mut World| {
         let tree = world.player(slot).unwrap().objects.technologies.unwrap();
-        let node = world.tech().tree_get(tree, 1130).unwrap();
+        let node = world.tech().tree_get(tree, TechnologyId::new(1130)).unwrap();
         // Both installations know how to train this class. Creating a
         // unit must not be the operation that unlocks its technology.
         world.tech_mut().fields_mut(node).is_researched = true;
@@ -521,9 +532,9 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
     let (live, handle) = training_session();
     live.update(configure);
     let mut host = Game::for_owner(live.as_ref());
-    live.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    live.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1130), false, sim_world));
     live.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
-    live.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    live.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1130), false, sim_world));
     production_step(&live);
     production_step(&live);
     let snapshot = |world: &World| {
@@ -539,7 +550,7 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
         assert_eq!(seat.rts.next_unique_id, next);
         let cx = &world.units().get_by_saved(producer).unwrap().complex;
         assert_eq!(cx.production_time, remaining);
-        assert_eq!(cx.current_research, if remaining == 0 { 100000 } else { 1130 });
+        assert_eq!(cx.current_research, (remaining != 0).then_some(TechnologyId::new(1130)));
         assert!(cx.build_queue.is_empty());
         for number in 8..next {
             let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, number)).unwrap();
@@ -547,10 +558,7 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
             assert_eq!(child.unit.unit_class, Some(ClassId::new(31)));
             assert_eq!(child.unit.hit_points, 70);
             let tile = world.map().unwrap().tile_at_pos(child.rts.tile.unwrap()).unwrap();
-            assert_eq!(
-                tile.unit_snapshot().iter().filter(|&&h| h == UnitHandle::from_u64(child.as_handle()).unwrap()).count(),
-                1
-            );
+            assert_eq!(tile.unit_snapshot().iter().filter(|&&h| h == child.key().unwrap()).count(), 1);
         }
     };
     live.inspect(|w| check(w, 200, 9));
@@ -580,7 +588,7 @@ fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
         let tech = world.tech_mut();
         let epoch = tech.prepare_epoch(tree, 1);
         let data = &mut tech.node_data_mut(epoch).unwrap().fields;
-        data.id = 1;
+        data.id = TechnologyId::new(1);
         data.unit_class = -1;
         data.build_time = 500;
         data.costs[3] = 2;
@@ -596,10 +604,10 @@ fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
     let (store, handle) = training_session();
     store.update(configure);
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1), false, sim_world));
     store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let (roster, bytes) = store.inspect(|world| {
-        assert_eq!(world.units().get_by_saved(id).unwrap().complex.current_research, 1);
+        assert_eq!(world.units().get_by_saved(id).unwrap().complex.current_research, Some(TechnologyId::new(1)));
         (Roster::capture(world).unwrap(), UnitArchive::capture(world).unwrap().encode().unwrap())
     });
     let (mut dest, _) = definitions(&roster);
@@ -620,7 +628,7 @@ fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
 fn citizen_construction_keeps_the_paid_product_but_cannot_queue_research() {
     let (store, handle) = training_session();
     let mut host = Game::for_owner(store.as_ref());
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1130), false, sim_world));
     store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
     let citizen = |world: &mut World| {
         let class = world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap();
@@ -636,6 +644,6 @@ fn citizen_construction_keeps_the_paid_product_but_cannot_queue_research() {
     citizen(&mut dest);
     UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
-    store.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1131), false, sim_world));
     store.inspect(|world| assert!(UnitArchive::capture(world).is_err()));
 }

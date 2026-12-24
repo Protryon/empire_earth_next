@@ -1,6 +1,8 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::EEUnitActionID;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
@@ -223,8 +225,8 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     let node_b = setup(&second, 350);
     assert_eq!(node_a, node_b);
 
-    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(w, 2, 1.0));
-    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(w, 2, 1.0));
+    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(w, ResourceType::FOOD, 1.0));
+    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(w, ResourceType::FOOD, 1.0));
     assert_eq!(cost_a, 120);
     assert_eq!(cost_b, 350);
 
@@ -337,7 +339,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert!(first.inspect(|sim_world| ee_sim::units::rec::with_unit_in(
         &first,
         unit_a,
-        |u| u.as_handle() == unit_a.raw_u64(),
+        |u| u.key() == Some(unit_a),
         sim_world
     )
     .unwrap_or(false)));
@@ -423,7 +425,7 @@ mod goals {
     use super::*;
     use ee_sim::units::goal_calls::*;
     use ee_sim::units::goal_obj::{capture_location_in, clone_goal_in, goal_base_in, goal_delete_in, invoke_in};
-    use ee_sim::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use ee_sim::units::location::EeUnitsLocationGoal;
     use ee_sim::units::rust_goal::GoalAction;
 
     #[test]
@@ -438,11 +440,11 @@ mod goals {
         assert_eq!(a, b);
         assert_eq!(
             first.update(|sim_world| capture_location_in(&first, a, sim_world)),
-            (GOAL_LOCATION, 1, start.location)
+            (Some(EEUnitGoalKind::kGoalLocation), 1, start.location)
         );
         assert_eq!(
             second.update(|sim_world| capture_location_in(&second, b, sim_world)),
-            (GOAL_LOCATION, 1, other.location)
+            (Some(EEUnitGoalKind::kGoalLocation), 1, other.location)
         );
         assert_eq!(
             first.update(|sim_world| invoke_in(
@@ -462,7 +464,7 @@ mod goals {
         assert_eq!(first.update(|sim_world| capture_location_in(&first, a, sim_world).2), [21.0, 22.0, 23.0]);
         assert_eq!(
             first.update(|sim_world| capture_location_in(&first, copy, sim_world)),
-            (GOAL_LOCATION, 2, start.location)
+            (Some(EEUnitGoalKind::kGoalLocation), 2, start.location)
         );
         assert_eq!(first.inspect(|world| location_goal_of_in(world, copy)), start);
         assert!(first.inspect(|w| goal_base_in(w, copy).unwrap().b1c));
@@ -474,11 +476,11 @@ mod goals {
         assert_eq!(first.update(|sim_world| clone_goal_in(&first, a, sim_world)), None);
         assert_eq!(
             first.update(|sim_world| capture_location_in(&first, replacement, sim_world)),
-            (GOAL_LOCATION, 3, other.location)
+            (Some(EEUnitGoalKind::kGoalLocation), 3, other.location)
         );
         assert_eq!(
             second.update(|sim_world| capture_location_in(&second, b, sim_world)),
-            (GOAL_LOCATION, 1, other.location)
+            (Some(EEUnitGoalKind::kGoalLocation), 1, other.location)
         );
         first.update(|sim_world| goal_delete_in(&first, replacement, sim_world));
         first.update(|sim_world| goal_delete_in(&first, copy, sim_world));
@@ -541,7 +543,6 @@ mod goals {
 
     #[test]
     fn clearing_a_mixed_unit_queue_releases_targets_and_combat_goals() {
-        use ee_sim::combat::goal_dispatch::GOAL_ATTACK_GROUND;
         use ee_sim::units::goals::{clear_queue_in, grow_unit_goal_queues, queue_len, unit_queue_goal_in, QueueEntry};
         let owner = WorldStore::default();
         let worker = add_unit(&owner, 1, 2.0);
@@ -559,7 +560,7 @@ mod goals {
         assert_eq!(owner.inspect(|sim_world| queue_len(worker, 0, sim_world)), Some(2));
         assert_eq!(
             owner.update(|sim_world| capture_location_in(&owner, attack, sim_world)),
-            (GOAL_ATTACK_GROUND, 2, target)
+            (Some(EEUnitGoalKind::kGoalAttackGround), 2, target)
         );
         assert_eq!((holders(&owner, resource), holders(&owner, storage)), (2, 2));
         owner.update(|sim_world| clear_queue_in(&owner, worker, 0, sim_world));

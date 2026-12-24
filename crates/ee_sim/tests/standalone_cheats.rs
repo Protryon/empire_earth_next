@@ -1,5 +1,6 @@
 //! Exercise accepted cheat actions without the application or a published roster.
 use ee_sim::app::cheats::CheatAction;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::PlayerId;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClassUpgrade};
@@ -65,16 +66,23 @@ fn accepted_resources_and_build_mode_are_local_to_one_simulation() {
         })
     };
     assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
-    assert_eq!(store.update(|sim_world| CheatAction::AddResource(3, 1000).apply(&store, 2, sim_world)), None);
+    assert_eq!(
+        store.update(|sim_world| CheatAction::AddResource(ResourceType::WOOD, 1000).apply(&store, 2, sim_world)),
+        None
+    );
     assert_eq!(state(&store), (1000, true));
     assert_eq!(state(&other), (0, false));
-    assert_eq!(store.update(|sim_world| CheatAction::ClearResource(3).apply(&store, 2, sim_world)), None);
+    assert_eq!(
+        store.update(|sim_world| CheatAction::ClearResource(ResourceType::WOOD).apply(&store, 2, sim_world)),
+        None
+    );
     assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
     assert_eq!(state(&store), (0, false));
 }
 
 #[test]
 fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
+    use ee_sim::game_ids::EEImprovementKind::kImprovementShockArmor;
     use ee_sim::ids::ClassId;
     use ee_sim::world::UnitClass;
 
@@ -83,7 +91,7 @@ fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
     store.update(|world| {
         let mut player = Box::new(Player::new());
         for ty in 2..=4 {
-            player.fields.queued.entry(ty).1.push(7);
+            player.fields.queued.entry(ClassId::new(ty)).1.push(kImprovementShockArmor);
         }
         world.unit_classes_mut().insert(ClassId::new(2), UnitClass::new());
         world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
@@ -92,9 +100,9 @@ fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
     assert_eq!(store.update(|sim_world| CheatAction::ResearchAll.apply(&store, 1, sim_world)), None);
     store.inspect(|world| {
         let queue = &world.player(id).unwrap().fields.queued;
-        assert_eq!(queue.first_improvement(2), 0x10);
-        assert_eq!(queue.first_improvement(3), 7);
-        assert_eq!(queue.first_improvement(4), 0x10);
+        assert_eq!(queue.first_improvement(ClassId::new(2)), None);
+        assert_eq!(queue.first_improvement(ClassId::new(3)), Some(kImprovementShockArmor));
+        assert_eq!(queue.first_improvement(ClassId::new(4)), None);
     });
 }
 

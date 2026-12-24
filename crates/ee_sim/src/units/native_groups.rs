@@ -230,7 +230,7 @@ mod tests {
         let foreign = register(&mut world, other, 1, 1.);
         let key = world.units().id_by_saved(own).unwrap();
         let ids = [foreign, own, zero];
-        let handles = ids.map(|id| world.units().get_by_saved(id).unwrap().as_handle());
+        let handles = ids.map(|id| world.units().get_by_saved(id).unwrap().key().unwrap());
         let selection = NativeGroup { formation: 3, members: ids.to_vec() };
         let mut hotkeys = std::array::from_fn(|_| NativeGroup { formation: 8, members: vec![] });
         hotkeys[19] = NativeGroup { formation: 5, members: vec![foreign] };
@@ -244,16 +244,22 @@ mod tests {
         assert_eq!(world.units().holders(key), Some(3));
         assert_eq!(world.units().get(key).unwrap().unit.hit_points, 0.001f32.to_bits() as i32);
         assert!(world.groups().get(slots.selected.unwrap()).unwrap().units.is_empty());
-        world.player_mut(seat).unwrap().fields.queued.map.insert(5, (0., vec![1]));
+        world
+            .player_mut(seat)
+            .unwrap()
+            .fields
+            .queued
+            .map
+            .insert(crate::ids::ClassId::new(5), (0., vec![crate::game_ids::EEImprovementKind::kImprovementAttack]));
         copy_selection(&mut world, seat).unwrap();
         assert!(world.player(seat).unwrap().fields.queued.map.is_empty());
         assert_eq!(world.units().holders(key), Some(4));
         let hotkey = world.groups().get(slots.hot_keys[19].unwrap()).unwrap();
-        assert_eq!(hotkey.units, crate::ids::UnitHandle::known([handles[1]]));
+        assert_eq!(hotkey.units, [handles[1]]);
         assert_eq!(formation_fields_in(&world, hotkey.formation).kind, 5);
         for (raw, kind) in [(slots.active, 3), (slots.selected, 0)] {
             let group = world.groups().get(raw.unwrap()).unwrap();
-            assert_eq!(group.units, crate::ids::UnitHandle::known(handles));
+            assert_eq!(group.units, handles);
             assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));
             assert_eq!(group.type_counts[&2], 3);
             assert_eq!(group.kind_flags, UnitKinds::PRIEST);

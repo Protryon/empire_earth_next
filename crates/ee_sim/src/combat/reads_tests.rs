@@ -77,7 +77,7 @@ impl World {
 impl FixtureReads for World {
     fn sample(&mut self, code: Field, object: u64, arg: i32) -> u32 {
         let u = self.unit(UnitHandle::from_u64(object));
-        let player = PlayerHandle::from_u64(object);
+        let player = (object != 0).then(|| PlayerHandle::fixture(object as usize));
         match code {
             Field::TileX => u.tile.0 as u32,
             Field::TileY => u.tile.1 as u32,
@@ -247,8 +247,8 @@ const LAUNCHER: Option<UnitHandle> = Some(UnitHandle::fixture(2));
 const TARGET: Option<UnitHandle> = Some(UnitHandle::fixture(3));
 const OTHER: Option<UnitHandle> = Some(UnitHandle::fixture(4));
 const WALL: Option<UnitHandle> = Some(UnitHandle::fixture(5));
-const P1: Option<PlayerHandle> = PlayerHandle::from_raw(100);
-const P2: Option<PlayerHandle> = PlayerHandle::from_raw(200);
+const P1: Option<PlayerHandle> = Some(PlayerHandle::fixture(100));
+const P2: Option<PlayerHandle> = Some(PlayerHandle::fixture(200));
 
 fn players(w: &mut World) {
     w.players.insert(P1, (1, [0, 0, 1, 0]));
@@ -450,7 +450,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
         u.unit.unit_class = Some(class);
         world.units_mut().insert(u, false)
     });
-    let goal = world.goals_mut().alloc(2, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));
@@ -673,7 +673,7 @@ impl QueryHost for Plain {
         Some(UnitHandle::fixture(0x77))
     }
     fn unit_player(&mut self, _object: Option<UnitHandle>, _sim_world: &crate::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(0x77)
+        Some(PlayerHandle::fixture(0x77))
     }
     fn attack_target(&mut self) -> Option<UnitHandle> {
         Some(UnitHandle::fixture(0x77))
@@ -696,7 +696,7 @@ fn plain_reads_come_from_the_unit_store() {
     let mut world = crate::World::new();
     world.combat_records.put_unit(EeCombatStoredUnit {
         object: Some(UnitHandle::fixture(61)),
-        player: PlayerHandle::from_raw(0x500),
+        player: Some(PlayerHandle::fixture(0x500)),
         id: 900_061,
         object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
         tile_x: 9,
@@ -705,7 +705,7 @@ fn plain_reads_come_from_the_unit_store() {
         target_search_timer: 250,
         wall: true,
         melee: true,
-        goal_kind: -1,
+        goal_kind: None,
         reload_timer: 40,
         domains: Domains::LAND | Domains::SEA,
         container: 1,
@@ -726,7 +726,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(store::unit_of_in(&world, Some(UnitHandle::fixture(61))).unwrap().target_search_timer, 250);
         assert_eq!(h.unit_id(Some(UnitHandle::fixture(61))), 900_061);
         assert!(h.is_wall(Some(UnitHandle::fixture(61))) && h.is_melee(Some(UnitHandle::fixture(61))));
-        assert_eq!(h.goal_kind(Some(UnitHandle::fixture(61))), u32::MAX);
+        assert_eq!(h.goal_kind(Some(UnitHandle::fixture(61))), None);
         assert_eq!(h.reload_timer(Some(UnitHandle::fixture(61))) as u32, 40);
         assert_eq!(h.domains(Some(UnitHandle::fixture(61))), 6);
         assert_eq!(u32::from(h.has_container(Some(UnitHandle::fixture(61)))), 1);
@@ -737,12 +737,12 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(u32::from(h.built(Some(UnitHandle::fixture(61)))), 1);
         assert_eq!(
             h.unit_player(Some(UnitHandle::fixture(61)), sim_world),
-            PlayerHandle::from_raw(0x500),
+            Some(PlayerHandle::fixture(0x500)),
             "the record's player"
         );
-        assert_eq!(h.player_id(PlayerHandle::from_raw(0x500)), 3);
-        assert_eq!(u32::from(h.is_enemy(PlayerHandle::from_raw(0x500), 4)), 1);
-        assert_eq!(u32::from(h.is_enemy(PlayerHandle::from_raw(0x500), 2)), 0);
+        assert_eq!(h.player_id(Some(PlayerHandle::fixture(0x500))), 3);
+        assert_eq!(u32::from(h.is_enemy(Some(PlayerHandle::fixture(0x500)), 4)), 1);
+        assert_eq!(u32::from(h.is_enemy(Some(PlayerHandle::fixture(0x500)), 2)), 0);
     }
     assert!(host.asked.is_empty(), "no host read: {:?}", host.asked);
     {
@@ -752,9 +752,9 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.tile_x(Some(UnitHandle::fixture(63))) as u32, 5);
         assert_eq!(h.position(Some(UnitHandle::fixture(63)), sim_world).x, 1.0);
         assert_eq!(h.tile_x(None) as u32, 5, "no handle");
-        assert_eq!(h.player_id(PlayerHandle::from_raw(0x501)), 1);
-        assert_eq!(u32::from(h.is_enemy(PlayerHandle::from_raw(0x500), 17)), 1, "out of the table");
-        assert_eq!(h.unit_player(Some(UnitHandle::fixture(63)), sim_world), PlayerHandle::from_raw(0x77));
+        assert_eq!(h.player_id(Some(PlayerHandle::fixture(0x501))), 1);
+        assert_eq!(u32::from(h.is_enemy(Some(PlayerHandle::fixture(0x500)), 17)), 1, "out of the table");
+        assert_eq!(h.unit_player(Some(UnitHandle::fixture(63)), sim_world), Some(PlayerHandle::fixture(0x77)));
         assert_eq!(h.unit_owner(Some(UnitHandle::fixture(61))), Some(UnitHandle::fixture(0x77)));
     }
     assert_eq!(host.asked.len(), 5);
@@ -823,7 +823,7 @@ fn the_stats_reads_come_from_the_stats_table() {
         stats,
         ..Default::default()
     };
-    world.combat_records.put_unit(unit(Some(UnitHandle::fixture(81)), crate::ids::StatsHandle::from_raw(0x8800)));
+    world.combat_records.put_unit(unit(Some(UnitHandle::fixture(81)), Some(crate::ids::StatsHandle::fixture(0x8800))));
     world.combat_records.put_unit(unit(Some(UnitHandle::fixture(82)), None));
     let mut host = Plain { asked: Vec::new() };
     {
@@ -880,7 +880,7 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
         u.physical_model.scale = 0.5;
         world.units_mut().insert(u, false)
     });
-    let goal = world.goals_mut().alloc(2, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(part), ..Default::default() }));
@@ -916,7 +916,7 @@ fn blockers_use_the_firing_players_enemy_table_and_preserve_missing_owner_defaul
     for (object, player) in [(61, 0x500), (62, 0x501), (63, 0x500)] {
         world.combat_records.put_unit(EeCombatStoredUnit {
             object: UnitHandle::from_raw(object),
-            player: PlayerHandle::from_raw(player),
+            player: Some(PlayerHandle::fixture(player)),
             ..Default::default()
         });
     }
@@ -925,5 +925,5 @@ fn blockers_use_the_firing_players_enemy_table_and_preserve_missing_owner_defaul
     assert!(!friendly_blocker(&world, Some(UnitHandle::fixture(61)), Some(UnitHandle::fixture(62))));
     assert!(friendly_blocker(&world, Some(UnitHandle::fixture(62)), Some(UnitHandle::fixture(61))));
     assert!(friendly_blocker(&world, Some(UnitHandle::fixture(61)), Some(UnitHandle::fixture(63))));
-    assert_eq!(owners(&world, [Some(UnitHandle::fixture(62)), None]), [PlayerHandle::from_raw(0x501), None]);
+    assert_eq!(owners(&world, [Some(UnitHandle::fixture(62)), None]), [Some(PlayerHandle::fixture(0x501)), None]);
 }

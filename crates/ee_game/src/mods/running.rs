@@ -13,7 +13,7 @@ use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent};
 use ee_mods::editor::Editor;
 use ee_mods::{Change, Game, GameKind, Part, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerId, TechnologyId};
 use ee_sim::mods::PlayerChange;
 use ee_sim::tech::traits::ReplacedUnit;
 use ee_sim::world::Player;
@@ -111,7 +111,6 @@ pub(super) fn unit_limits(range: std::ops::RangeInclusive<u32>, step: u32) -> Op
 /// to come, on every player's machine -> false when the game takes no input now (a game with other players is paused,
 /// or this one sent too many). The error says what is wrong with the command.
 pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, world: &World) -> Result<bool, String> {
-    use ee_net::net::ffi_comms::EeNetCommsField::{IsGamePaused, IsMultiplayerSession};
     if !super::active().scripts.as_ref().is_some_and(|scripts| scripts.has_command(owner, name)) {
         return Err(format!("the mod {owner} has no command \"{name}\""));
     }
@@ -120,12 +119,12 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
         return Err("no game is in play".to_string());
     }
     let net = crate::gamecpp::net::global();
-    if net.get(IsMultiplayerSession) != 0 && net.get(IsGamePaused) != 0 {
+    if net.is_multiplayer() && net.is_paused() {
         return Ok(false);
     }
     let mut message = mrecord::new_record(MOD_COMMAND, &[]);
     mrecord::list_assign_slice(&mut message, &bytes);
-    Ok(net.local_input(message, u8::MAX).is_ok())
+    Ok(net.local_input(message, None).is_ok())
 }
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
@@ -257,11 +256,10 @@ fn watching(world: &World) -> Option<&ee_sim::world::Player> {
 impl Game for Seen<'_> {
     fn kind(&self) -> GameKind {
         self.read(|world| {
-            let session = &world.shared;
-            let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::world_handle(session));
-            if !crate::gamecpp::records::options(options).is_scenario_game {
+            let options = &world.game_options;
+            if !options.fields.is_scenario_game {
                 GameKind::RandomMap
-            } else if crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME) > 0 {
+            } else if !options.campaign_name.bytes().is_empty() {
                 GameKind::Campaign
             } else {
                 GameKind::Scenario
@@ -291,7 +289,7 @@ impl Game for Seen<'_> {
 
     fn technology(&self, player: PlayerNumber, technology: i32) -> Option<TechnologyFacts> {
         self.player(player, |world, p| {
-            let (_, node) = world.technology_node(p.handle(), technology)?;
+            let (_, node) = world.technology_node(p.handle(), TechnologyId::new(technology))?;
             let fields = world.tech().fields(node);
             let (researched, shown) = (fields.is_researched, !fields.scen_editor_obsoleted);
             Some(TechnologyFacts { researched, shown, available: world.tech_available(node) })
@@ -318,8 +316,10 @@ impl Game for Seen<'_> {
         let player = id(player).and_then(|id| world.player_key(id)).ok_or("the game has no such player")?;
         let player = PlayerChange { owner: *owner, player };
         match change {
-            Change::ShowTechnology { technology, shown } => player.show_technology(technology, shown, world)?,
-            Change::Research(technology) => player.research(technology, world)?,
+            Change::ShowTechnology { technology, shown } => {
+                player.show_technology(TechnologyId::new(technology), shown, world)?
+            }
+            Change::Research(technology) => player.research(TechnologyId::new(technology), world)?,
             Change::Spend(amounts) => return Ok(player.spend(amounts, world)),
             Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit { old: from, new: to }, world)?,
             Change::TextureLayer { name, choice } => player.choose_layer(name, choice, world),

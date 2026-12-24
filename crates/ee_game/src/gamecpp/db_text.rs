@@ -8,7 +8,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 use std::io::Write;
 
@@ -20,12 +19,13 @@ use ee_data::text::Failure;
 use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::GameFile;
 
-thread_local! {
-    /// Only the folder belongs to the compiler. Resolve the current game
-    /// path for each read so replacing it cannot leave a dangling pointer.
-    static TEXT_DIRECTORY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    /// The compiler content of every table (made on first use on this thread).
-    static CONTENT: RefCell<Option<Content>> = const { RefCell::new(None) };
+/// The db tables' folder on the data path.
+const FOLDER: &[u8] = br"db\";
+
+/// The compiler of the db tables and rules documents, with the texts and row ids it has read. It belongs to the load
+/// that uses it: the start of the game keeps one until its last table is compiled.
+pub(crate) struct DbText {
+    content: Content,
 }
 
 /// Bytes as a C string (cut at a NUL, as the C++'s `c_str` is read).
@@ -60,7 +60,7 @@ const DX_LINE: u32 = 96;
 
 /// The content's reader: a table's text as the mods left it, else the game's own.
 fn read_text_table(table: &str) -> Option<Vec<u8>> {
-    crate::mods::table(table).or_else(|| read_own_table(&TEXT_DIRECTORY.with_borrow(Clone::clone), table))
+    crate::mods::table(table).or_else(|| read_own_table(FOLDER, table))
 }
 
 /// A table's text through the current path, in `directory`, without the mods.
@@ -77,19 +77,6 @@ pub(crate) fn read_own_table(directory: &[u8], table: &str) -> Option<Vec<u8>> {
 pub(crate) fn read_data_file(name: &[u8]) -> Option<Vec<u8>> {
     let found = super::startup::with_data_path(|path| path.find_owned(name))?.ok()?;
     read_whole_file(GameFile::of_temp(&mut found.into_spec()))
-}
-
-/// Runs `f` with the thread's compiler content (created on first use).
-fn with_content<R>(directory: &[u8], f: impl FnOnce(&mut Content) -> R) -> R {
-    TEXT_DIRECTORY.with_borrow_mut(|folder| directory.clone_into(folder));
-    CONTENT.with(|slot| {
-        let mut borrow = slot.borrow_mut();
-        let content = borrow.get_or_insert_with(|| Content::new(Box::new(read_text_table)));
-        content.overrides = super::database::overrides();
-        let result = f(content);
-        super::database::set_overrides(std::mem::take(&mut content.overrides));
-        result
-    })
 }
 
 /// `EE_DUMP_CONTENT`'s file (unset or empty: none).
@@ -178,76 +165,110 @@ pub(crate) const DB_EFFECTS_FILE: &CStr = c"db\\dbeffects.dat";
 /// `kDbAmbientSoundsFile`
 pub(crate) const DB_AMBIENT_SOUNDS_FILE: &CStr = c"db\\dbambientsounds.dat";
 
-/// `EEDbFindFile(gDataPath, name, file)`: the table compiled, as a file in memory; else the error.
-pub(crate) fn find_in_data_path(name: &CStr, sim_world: &mut ee_sim::World) -> Result<MemoryFile, i32> {
-    let data = compile_table(name.to_bytes(), sim_world)?;
-    Ok(MemoryFile::new(ee_base::fs::MemoryBuffer::over(data.into_boxed_slice(), 1000, true)))
-}
-
-/// The eras of the epochs, by their ids: the tech tree has been compiled on this thread.
-pub(crate) fn eras() -> ee_data::era::Eras {
-    with_content(br"db\", |content| {
-        let index = content.ids("epochs").unwrap_or_default();
-        ee_data::era::Eras::of_ids(index.ids.values().map(|id| &id[..]))
-    })
-}
-
-/// The rows whose numbers saved games and scenarios hold.
-pub(crate) fn saved_rows() -> ee_data::saved_rows::Rows {
-    let mut rows = with_content(br"db\", |content| ee_data::saved_rows::Rows::of(content).unwrap_or_default());
-    let mods = crate::mods::active();
-    rows.mods.clone_from(&mods.simulation);
-    rows.add_upgrades(&mods.civilizations.categories);
-    rows
-}
-
-/// Both tables have now been compiled on this thread. Use the same Content
-/// indexes that resolved their cross-references, without a world borrow.
-pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {
-    with_content(br"db\", |content| {
-        ee_sim::ai::names_db::capture(session, content);
-    });
-}
-
-/// Compile a table into owned bytes.
-pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
-    let (directory, stem) = split_name(name);
-    let Some(extension) = text_extension(&stem) else {
-        let mut m = name.to_vec();
-        m.extend_from_slice(b": no text form of this db table");
-        return failed(&m, sim_world);
-    };
-    let mut file = directory.clone();
-    file.extend_from_slice(&stem);
-    file.extend_from_slice(extension.as_bytes());
-    if super::startup::with_data_path(|path| path.has_file_bytes(&file)) != Some(true) {
-        let mut m = file.clone();
-        m.extend_from_slice(b": the db table is missing");
-        return failed(&m, sim_world);
+impl DbText {
+    pub(crate) fn new() -> DbText {
+        DbText { content: Content::new(Box::new(read_text_table)) }
     }
-    let Some(t) = find_table(&stem) else {
-        let mut m = file.clone();
-        m.extend_from_slice(b": ");
-        m.extend_from_slice(&stem);
-        m.extend_from_slice(b": not a db table with a text form");
-        return failed(&m, sim_world);
-    };
-    let compiled = with_content(&directory, |c| {
-        let bytes = c.compile(t)?;
-        ee_data::known::check(t.name, &*c.ids(t.name)?).map_err(|e| Failure::new(e.into_bytes()))?;
-        Ok::<_, Failure>(bytes)
-    });
-    let data = match compiled {
-        Ok(bytes) => bytes,
-        Err(err) => {
+
+    /// Runs `f` with the content and the database's overrides, which learn what became of them.
+    fn with_overrides<R>(&mut self, f: impl FnOnce(&mut Content) -> R) -> R {
+        self.content.overrides = super::database::overrides();
+        let result = f(&mut self.content);
+        super::database::set_overrides(std::mem::take(&mut self.content.overrides));
+        result
+    }
+
+    /// `EEDbFindFile(gDataPath, name, file)`: the table compiled, as a file in memory; else the error.
+    pub(crate) fn find_in_data_path(&mut self, name: &CStr, sim_world: &mut ee_sim::World) -> Result<MemoryFile, i32> {
+        let data = self.compile_table(name.to_bytes(), sim_world)?;
+        Ok(MemoryFile::new(ee_base::fs::MemoryBuffer::over(data.into_boxed_slice(), 1000, true)))
+    }
+
+    /// The eras of the epochs, by their ids: the tech tree has been compiled.
+    pub(crate) fn eras(&mut self) -> ee_data::era::Eras {
+        self.with_overrides(|content| {
+            let index = content.ids("epochs").unwrap_or_default();
+            ee_data::era::Eras::of_ids(index.ids.values().map(|id| &id[..]))
+        })
+    }
+
+    /// The rows whose numbers saved games and scenarios hold.
+    pub(crate) fn saved_rows(&mut self) -> ee_data::saved_rows::Rows {
+        let mut rows = self.with_overrides(|content| ee_data::saved_rows::Rows::of(content).unwrap_or_default());
+        let mods = crate::mods::active();
+        rows.mods.clone_from(&mods.simulation);
+        rows.add_upgrades(&mods.civilizations.categories);
+        rows
+    }
+
+    /// The computer players' names for rows: the indexes that resolved the two tables' cross-references, once both are
+    /// compiled.
+    pub(super) fn capture_ai_names(&mut self, session: &ee_sim::ai::Session) {
+        self.with_overrides(|content| {
+            ee_sim::ai::names_db::capture(session, content);
+        });
+    }
+
+    /// Compile a table into owned bytes.
+    pub(crate) fn compile_table(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
+        let (directory, stem) = split_name(name);
+        let Some(extension) = text_extension(&stem) else {
+            let mut m = name.to_vec();
+            m.extend_from_slice(b": no text form of this db table");
+            return failed(&m, sim_world);
+        };
+        let mut file = directory.clone();
+        file.extend_from_slice(&stem);
+        file.extend_from_slice(extension.as_bytes());
+        if super::startup::with_data_path(|path| path.has_file_bytes(&file)) != Some(true) {
             let mut m = file.clone();
-            m.extend_from_slice(b": ");
-            m.extend_from_slice(&err.text); // a broken text table
+            m.extend_from_slice(b": the db table is missing");
             return failed(&m, sim_world);
         }
-    };
-    dump_content(&stem, &data);
-    Ok(data)
+        let Some(t) = find_table(&stem) else {
+            let mut m = file.clone();
+            m.extend_from_slice(b": ");
+            m.extend_from_slice(&stem);
+            m.extend_from_slice(b": not a db table with a text form");
+            return failed(&m, sim_world);
+        };
+        let compiled = self.with_overrides(|c| {
+            let bytes = c.compile(t)?;
+            ee_data::known::check(t.name, &*c.ids(t.name)?).map_err(|e| Failure::new(e.into_bytes()))?;
+            Ok::<_, Failure>(bytes)
+        });
+        let data = match compiled {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                let mut m = file.clone();
+                m.extend_from_slice(b": ");
+                m.extend_from_slice(&err.text); // a broken text table
+                return failed(&m, sim_world);
+            }
+        };
+        dump_content(&stem, &data);
+        Ok(data)
+    }
+
+    /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
+    /// the same content; a broken one stops the game with its message.
+    pub(crate) fn load_rules(&mut self, sim_world: &mut ee_sim::World) {
+        let mut rules = super::database::data().rules.clone();
+        let res = self.with_overrides(|c| rules.load(c));
+        if crate::mods::table("gameoptions").is_some() {
+            let titles = rules.game_options.map_sizes.iter().map(|size| {
+                let title = u16::try_from(size.name_id).ok().and_then(ee_base::util::strings::resource_string);
+                title.unwrap_or_default().to_string()
+            });
+            crate::lobby::strings::set_map_sizes(titles.collect());
+        }
+        super::database::edit(|data| data.rules = rules);
+        if let Err(err) = res {
+            let mut m = b"db\\".to_vec();
+            m.extend_from_slice(&err.text);
+            stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE, sim_world);
+        }
+    }
 }
 
 /// Tells the player which mods are on and do not run: the game goes on without them.
@@ -259,26 +280,6 @@ pub(crate) fn report_mod_problems(sim_world: &mut ee_sim::World) {
     if !mods.problems.is_empty() {
         let text = mods.problems.join("\n");
         super::message_show(c"Empire Earth: mods", &c_text(text.as_bytes()), DX_MESSAGE_ERROR, sim_world);
-    }
-}
-
-/// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
-/// the same content; a broken one stops the game with its message.
-pub fn db_load_rules(sim_world: &mut ee_sim::World) {
-    let mut rules = super::database::data().rules.clone();
-    let res = with_content(br"db\", |c| rules.load(c));
-    if crate::mods::table("gameoptions").is_some() {
-        let titles = rules.game_options.map_sizes.iter().map(|size| {
-            let title = u16::try_from(size.name_id).ok().and_then(ee_base::util::strings::resource_string);
-            title.unwrap_or_default().to_string()
-        });
-        crate::lobby::strings::set_map_sizes(titles.collect());
-    }
-    super::database::edit(|data| data.rules = rules);
-    if let Err(err) = res {
-        let mut m = b"db\\".to_vec();
-        m.extend_from_slice(&err.text);
-        stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE, sim_world);
     }
 }
 
@@ -304,18 +305,6 @@ mod tests {
     }
 
     #[test]
-    fn readers_keep_their_own_data_directory() {
-        with_content(br"outer\", |_| {
-            std::thread::spawn(|| {
-                with_content(br"inner\", |_| TEXT_DIRECTORY.with_borrow(|dir| assert_eq!(dir, br"inner\")));
-            })
-            .join()
-            .unwrap();
-            TEXT_DIRECTORY.with_borrow(|dir| assert_eq!(dir, br"outer\"));
-        });
-    }
-
-    #[test]
     fn the_text_forms_are_ee_datas() {
         assert_eq!(text_extension(b"dbworld"), Some(".csv"));
         assert_eq!(text_extension(b"combat"), Some(".yaml"));
@@ -329,7 +318,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for name in DB_TABLE_FILES.iter().chain([DB_EVENTS_FILE, DB_EFFECTS_FILE, DB_AMBIENT_SOUNDS_FILE].iter()) {
             let (directory, stem) = split_name(name.to_bytes());
-            assert_eq!(directory, b"db\\");
+            assert_eq!(directory, FOLDER);
             assert!(text_extension(&stem).is_some(), "{name:?}");
             assert!(seen.insert(stem));
         }

@@ -4,8 +4,8 @@
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_data::unit_roles::Role;
-use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
-use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
+use ee_render::view::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
+use ee_render::view::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
@@ -66,7 +66,6 @@ pub(crate) fn pick_default_at(
     reference: bool,
     sim_world: &mut ee_sim::World,
 ) -> Option<UnitHandle> {
-    let _world = super::WorldReadGuard::acquire();
     let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources, sim_world);
     if reference && unit.is_some() {
         super::unit_reference(owner, unit, sim_world);
@@ -359,7 +358,6 @@ pub fn pick_ids(
     class: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) -> Vec<u32> {
-    let _world = super::WorldReadGuard::acquire();
     let mut picker = owner.picker.lock();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(models.clone());

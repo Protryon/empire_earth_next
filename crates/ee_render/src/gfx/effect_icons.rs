@@ -8,19 +8,21 @@
 //! `RepairPointers`) was never read: it is gone with the walk that set it. `mL98` was always 0 (its `PrepareQueue`
 //! call was empty).
 
-use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gestate::BlendFactor;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_draw::{EffectPictures, Look};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     marching_offsets_into, square_radius, EffectOf, OpResult, Stop, EE_GFX_EFFECT_KIND_SQUARE_ICONS,
 };
-use crate::gfx::lighting::EeGfxLighting;
 
 /// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
@@ -80,9 +82,7 @@ pub struct EeGfxIconUnit {
     /// its class is a land building, and its tile size
     pub land_building: bool,
     pub tile_size: i32,
-    /// it has a player, and the player's id
-    pub has_player: bool,
-    pub player: u32,
+    pub player: Option<PlayerId>,
     /// its complex unit's location's x and y
     pub x: f32,
     pub y: f32,
@@ -107,12 +107,10 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 /// icons' type (always, with no type).
 fn icon_shown<H: Effect2DHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> bool {
     let u = h.icon_unit();
-    if !u.has_unit || !u.has_player {
-        return false;
-    }
+    let Some(player) = u.player.filter(|_| u.has_unit) else { return false };
     let radius = if u.land_building { u.tile_size as f32 * 0.5 } else { 0.0 };
     let at = Ge2DPoint { x: offset.x + (radius + u.x), y: offset.y + (radius + u.y) };
-    area_type == 0 || !h.area_effect(area_type, at, u.player)
+    area_type == 0 || !h.area_effect(area_type, at, player)
 }
 
 /// `LayOutIcons` (0xe42db): the shown offsets at the current angle, the angle advanced by the tick (kept within a
@@ -154,7 +152,6 @@ pub fn marching<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectMarching>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe3b1d on the unit: the icon count, the spin (degrees per second) and the area effect type from the
@@ -177,7 +174,7 @@ pub fn marching<H: Effect2DHost>(
         }
         // 0xe3df8: the graphic's media
         EeGfxEffect3DOp::SetUp => Ok(h.object_media()?),
-        // 0xe3c32: the unit's position and the offsets for the draw, render queue 4, while visible; 10 while hidden
+        // 0xe3c32: the unit's position and the offsets for the draw, the water's queue, while visible; 10 while hidden
         EeGfxEffect3DOp::Queue => {
             let seen = h.base_queue(r.base);
             if let Some(layout) = &mut r.own.lists {
@@ -190,11 +187,9 @@ pub fn marching<H: Effect2DHost>(
             r.own.location = translation(&h.unit_location());
             let l = lists(r);
             l.shown.clone_from(&l.offsets);
-            h.queue(4);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        // 0xe3e92: an opaque fog-lit icon on the ground at each shown offset on a map tile
-        EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
         // 0xe41ef: the simulation settles death and pending effects
         // before asking us to hide a retiring icon or lay out a survivor.
         EeGfxEffect3DOp::Step => {
@@ -214,46 +209,31 @@ pub fn marching<H: Effect2DHost>(
     }
 }
 
-/// The icons' pass 6 (0xe3e92): one model an icon.
-fn draw<H: Effect2DHost>(
-    r: &mut EffectOf<'_, EeGfxEffectMarching>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-) -> OpResult {
-    let model = h.model();
+/// The icons' draw (0xe3e92): one model an icon.
+pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.plane();
     let mut scale = g.size;
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
     if scale <= 0.0 {
         scale = 1.0;
     }
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::Zero);
-    x.lighting(EeGfxLighting::White);
-    let texture = h.object_texture(0);
+    let blending = (BlendFactor::One, BlendFactor::Zero);
+    x.look(Look { blending, shading: ShadingSource::Vertex, ..Look::ADDED }, g);
+    let texture = pictures.texture(0);
     x.model_texture(model, texture);
-    let (location, shown) = (r.own.location, lists(r).shown.clone());
     let mut t = GeTransformation::IDENTITY;
-    for offset in shown {
+    for ground in pictures.grounds() {
         t.set_orientation(RotationOrder::Ypr, x.camera_yaw() * 0.5, 0.0, 0.0);
-        let at = Ge3DPoint { x: location.x + offset.x, y: location.y + offset.y, z: location.z + offset.z };
-        let ground = h.ground_point(at);
         if ground.has {
             let mut p = ground.point;
             p.z += HEIGHT_OFFSET;
-            let value = x.fog_factor(&p, fog);
-            x.set_ambient(crate::gfx::effects::EeGfxColor { red: value, green: value, blue: value });
-            t.m[0][3] = p.x;
-            t.m[1][3] = p.y;
-            t.m[2][3] = p.z;
+            let value = x.fog_factor(&p);
+            x.light(value);
+            t.place(&p);
             x.model_transform(model, &t);
             x.model_scale(model, scale);
             x.model_draw(model, 1.0);
         }
     }
-    x.set_fog(fog);
-    Ok(())
 }
 
 /// `Load` (`load`) or `Save` of the icons after `EEEffect2D`'s (the caller returns a failed base save itself; a load

@@ -126,6 +126,7 @@ pub use lifecycle::{copy_database, delete_tree};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     use crate::tech::nodes::BoundTree;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
@@ -200,7 +201,7 @@ mod tests {
         s.epochs.count = 1;
         let tree = s.new_tree();
         let epoch = s.prepare_epoch(tree, 0);
-        s.node_data_mut(epoch).unwrap().fields.id = 0;
+        s.node_data_mut(epoch).unwrap().fields.id = TechnologyId::new(0);
         let f = s.fields_mut(epoch);
         f.is_available = true;
         f.is_obsolete = false;
@@ -244,12 +245,12 @@ mod tests {
         let e = s.prepare_epoch(tree, 0);
         let n = s.prepare_node(e);
         assert!(!s.node(n).unwrap().is_epoch() && s.node(e).unwrap().is_epoch());
-        s.node_data_mut(e).unwrap().fields.id = 3;
-        s.lists_mut(e).unwrap().nodes.insert(2, n);
+        s.node_data_mut(e).unwrap().fields.id = TechnologyId::new(3);
+        s.lists_mut(e).unwrap().nodes.insert(TechnologyId::new(2), n);
         s.tree_fields_mut(tree).epochs_mut().extend([e, e, e]);
-        assert_eq!(s.tree_get(tree, 3), Some(e));
-        assert_eq!(s.tree_get(tree, 2), Some(n));
-        assert_eq!(s.tree_get(tree, 1), None);
+        assert_eq!(s.tree_get(tree, TechnologyId::new(3)), Some(e));
+        assert_eq!(s.tree_get(tree, TechnologyId::new(2)), Some(n));
+        assert_eq!(s.tree_get(tree, TechnologyId::new(1)), None);
     }
 
     #[test]
@@ -304,15 +305,15 @@ mod tests {
                 s.civ_mut().powers_category = food_cost as u32;
                 (db, e, n)
             });
-            let player_addr = owner.update(|w| {
+            let player_key = owner.update(|w| {
                 let slot = crate::ids::PlayerId::new(1).expect("player slot 1");
                 let mut player = Box::new(crate::world::Player::new());
                 player.objects.technologies = Some(tree);
-                let addr = w.name_player(&mut player).raw();
+                let key = w.name_player(&mut player);
                 w.set_player(slot, player);
-                addr
+                key
             });
-            (tree, epoch, node, player_addr)
+            (tree, epoch, node, player_key)
         };
 
         let (tree_a, _epoch_a, node_a, player_a) = setup(&first, (2, 120), 41001);
@@ -333,11 +334,11 @@ mod tests {
         {
             (owner as &dyn GameWorld).inspect(|world| {
                 let s = world.tech();
-                let player = world.player_by_handle(PlayerHandle::from_raw(player)).unwrap();
+                let player = world.player_by_handle(player).unwrap();
                 assert_eq!(player.objects.technologies, Some(tree));
-                assert_eq!(s.epoch_of(1074), 1);
+                assert_eq!(s.epoch_of(TechnologyId::new(1074)), 1);
                 assert_eq!(s.tree_fields(tree).current_epoch, epoch);
-                assert_eq!(s.tree_get(tree, 1074), Some(node));
+                assert_eq!(s.tree_get(tree, TechnologyId::new(1074)), Some(node));
                 let fields = &s.node_data(node).unwrap().fields;
                 assert_eq!(fields.costs[2], cost);
                 assert_eq!(fields.build_time, cost + 10);

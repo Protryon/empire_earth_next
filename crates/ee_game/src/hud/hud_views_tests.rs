@@ -1,5 +1,6 @@
 //! The HUD's reads over synthetic world/player/unit fixtures.
 
+use ee_sim::ids::TechnologyId;
 use ee_sim::world::unit::Unit;
 
 use super::*;
@@ -58,7 +59,10 @@ fn hud_reads_over_the_views() {
     enemy.saved.enemies[1] = 1;
     me.saved.resource_caps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.game_result = 3;
-    me.fields.queued.map.insert(7, (0.25, vec![17, 19]));
+    me.fields.queued.map.insert(
+        ee_sim::ids::ClassId::new(7),
+        (0.25, vec![EEImprovementKind::kImprovementRepair, EEImprovementKind::kImprovementRange]),
+    );
     let [me_addr, enemy_addr] =
         ee_sim::world::game_hooks::with_world_mut(|w| [w.name_player(&mut me).raw(), w.name_player(&mut enemy).raw()]);
     world.rts.players[1] = ee_sim::ids::PlayerHandle::from_raw(me_addr);
@@ -130,12 +134,18 @@ fn hud_reads_over_the_views() {
                 u.rts.tile_y = -3;
                 u.unit.hit_points = 19;
                 u.complex.production_time = 1234;
-                u.complex.current_research = -1;
+                u.complex.current_research = Some(TechnologyId::new(-1));
                 u.complex.power = 6;
                 u.complex.cargo = vec![Some(cargo_id)];
                 u.complex.build_queue = vec![
-                    ee_sim::world::unit_fields::EeUnitsProductionEntry { technology: 101, flag: 0 },
-                    ee_sim::world::unit_fields::EeUnitsProductionEntry { technology: 202, flag: 0 },
+                    ee_sim::world::unit_fields::EeUnitsProductionEntry {
+                        technology: ee_sim::ids::TechnologyId::new(101),
+                        flag: 0,
+                    },
+                    ee_sim::world::unit_fields::EeUnitsProductionEntry {
+                        technology: ee_sim::ids::TechnologyId::new(202),
+                        flag: 0,
+                    },
                 ];
                 u
             },
@@ -177,7 +187,7 @@ fn hud_reads_over_the_views() {
     });
     {
         use crate::ui_runtime::uit_direct::{portrait_build_scale, portrait_unit_alive};
-        let [unit, airport] = [citizen_h, airport_h].map(|unit| unit);
+        let [unit, airport] = [citizen_h, airport_h];
         assert!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_unit_alive(unit, sim_world)));
         assert!(!ee_sim::world::game_hooks::with_world(|sim_world| portrait_unit_alive(airport, sim_world)));
         let id = ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().new_node(false));
@@ -218,7 +228,7 @@ fn hud_reads_over_the_views() {
     assert_eq!(selection_read.player, Some(me_id));
     assert_eq!(selection_read.group, Some(group));
     assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_unit(world)), Some(citizen_h));
-    assert_eq!(ee_sim::world::game_hooks::with_world(local_player_id), 1);
+    assert_eq!(ee_sim::world::game_hooks::with_world(local_player_id), ee_sim::ids::PlayerId::new(1));
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), None);
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| computer_player(PlayerId::new(1).unwrap(), sim_world)),
@@ -226,11 +236,11 @@ fn hud_reads_over_the_views() {
     );
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
-        (Some(17), 0.25)
+        (Some(EEImprovementKind::kImprovementRepair), 0.25)
     );
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(airport_h, sim_world)), (None, 0.0));
     ee_sim::world::game_hooks::with_world_mut(|w| {
-        w.player_mut(me_id).unwrap().fields.queued.map.get_mut(&7).unwrap().1.clear();
+        w.player_mut(me_id).unwrap().fields.queued.map.get_mut(&ee_sim::ids::ClassId::new(7)).unwrap().1.clear();
     });
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
@@ -256,7 +266,7 @@ fn hud_reads_over_the_views() {
         assert!(!airport.on_map_and_local(world));
         assert!(citizen.is_worker(world));
         assert_eq!(citizen.production_len(world), 2);
-        assert_eq!(citizen.production_technology(1, world), 202);
+        assert_eq!(citizen.production_technology(1, world), Some(TechnologyId::new(202)));
     });
 
     // the icon bar, the portrait, the improvement and command buttons
@@ -274,7 +284,7 @@ fn hud_reads_over_the_views() {
     ee_sim::world::game_hooks::with_world(|world| {
         assert!(portrait_local(citizen_unit, world));
         assert_eq!(portrait_production(citizen_unit, world), 1234);
-        assert_eq!(portrait_research(citizen_unit, world), Some(-1));
+        assert_eq!(portrait_research(citizen_unit, world), Some(TechnologyId::new(-1)));
     });
     assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).unwrap().0, citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
@@ -429,7 +439,7 @@ fn hud_reads_over_the_views() {
     // the hot keys' snapshot: the citizen (alive, on a tile, selected, carried, with a goal) then a dead unit
     // without a complex unit; the aircraft's distance from the target
     let goal = ee_sim::world::game_hooks::with_world_mut(|w| {
-        let g = ee_sim::units::goal_obj::goal_new_in(w, 7, false, 0);
+        let g = ee_sim::units::goal_obj::goal_new_in(w, ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadTransport, false, 0);
         ee_sim::units::goal_obj::goal_set_id_in(w, g, 3);
         g
     });
@@ -492,7 +502,12 @@ fn hud_reads_over_the_views() {
     assert!(!u.c_on_tile && !u.c_disabled && !u.c_has_previous_part);
     assert_eq!(
         (u.max_velocity, u.c_goal_kind, u.c_max_hit_points, u.command),
-        (2.5, Some(7), 40, ee_sim::unit_ids::EEUnitActionID::kActionFly)
+        (
+            2.5,
+            Some(Some(ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadTransport)),
+            40,
+            ee_sim::unit_ids::EEUnitActionID::kActionFly
+        )
     );
     assert_eq!(u.distance, 9.0 + 16.0);
     assert_eq!(units[1], EeScreensHotKeyUnit { unit_id: 88, ..Default::default() });

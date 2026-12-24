@@ -9,11 +9,12 @@
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+use ee_sim::ids::PlayerId;
 
-use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::EeGfxParticleGround;
 use crate::gfx::effect_confirm::{confirm, EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_decal::{decal, decal_file, particle, particle_file};
+use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_glow::{glow, glow_file, EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::{marching, marching_file, EeGfxIconUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
@@ -28,7 +29,6 @@ use crate::gfx::effect_trail::{trail, trail_file};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_views;
 use crate::gfx::effect_vortex::{vortex, vortex_file};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 
 /// The C++'s answers for an `EEE2DRust`.
 pub struct EeGfxEffect2DHost<'a> {
@@ -39,8 +39,7 @@ pub struct EeGfxEffect2DHost<'a> {
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
 }
 
-/// A drawing pass asks some of these through the queued effect's snapshot (effect_obj.rs `DrawQueuedHost`). An answer
-/// it needs has a default only in the tests, so that a host of the game that lacks it does not compile.
+/// The world as the 2D effects ask it.
 pub trait Effect2DHost {
     #[cfg(not(test))]
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
@@ -49,7 +48,7 @@ pub trait Effect2DHost {
         panic!("test host has no effect sequence")
     }
     fn base_queue(&mut self, r: &mut EffectBase) -> OpResult;
-    fn queue(&mut self, index: u32);
+    fn queue(&mut self, queue: EffectQueue);
     fn load_media(&mut self) -> Result<()>;
     fn frames(&mut self, index: u32) -> EeGfxFrames;
     /// `MoveToPoint(at)`: the effect's region under `at` (the second half of `SetPosition`)
@@ -64,28 +63,18 @@ pub trait Effect2DHost {
         r.position = at;
         self.move_to_point(r, at);
     }
-    fn model(&mut self) -> EeGfxModel;
     fn selection_size(&mut self) -> f32;
     fn confirm_enemy(&mut self) -> bool;
     fn confirm_goal(&mut self, goal_index: u32, tile: [i32; 2]) -> EeGfxConfirmGoal;
     fn confirm_unit(&mut self) -> EeGfxConfirmUnit;
     fn unit_location(&mut self) -> GeTransformation;
     fn terrain_z(&mut self, x: f32, y: f32) -> f32;
-    fn command_texture(&mut self, x: &DrawList, index: u32) -> EeGfxTexture {
-        x.media(|m| crate::gfx::ro_units::command_texture_in(m, index))
-    }
     /// the tests' hosts that make no shockwave answer the origin, no media and no texture
     fn spawn_point(&mut self, _kind: TagKind) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn object_media(&mut self) -> Result<()> {
         Ok(())
-    }
-    #[cfg(not(test))]
-    fn object_texture(&mut self, index: u32) -> EeGfxTexture;
-    #[cfg(test)]
-    fn object_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
     }
     /// the sprites' (the tests' other hosts answer nothing)
     fn tag_count(&mut self, _kind: TagKind) -> u32 {
@@ -98,12 +87,6 @@ pub trait Effect2DHost {
         Ge3DPoint::default()
     }
     fn animation_sound(&mut self, _location: Ge3DPoint, _frame: u32, _changed: bool, _part0: bool) {}
-    #[cfg(not(test))]
-    fn draw_blood(&mut self) -> bool;
-    #[cfg(test)]
-    fn draw_blood(&mut self) -> bool {
-        false
-    }
     fn has_complex(&mut self) -> bool {
         false
     }
@@ -141,12 +124,6 @@ pub trait Effect2DHost {
     fn part_frames(&mut self, _index: u32) -> EeGfxFrames {
         EeGfxFrames::default()
     }
-    #[cfg(not(test))]
-    fn part_texture(&mut self, index: u32) -> EeGfxTexture;
-    #[cfg(test)]
-    fn part_texture(&mut self, _index: u32) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn parts_snapshot(&mut self) {}
     fn part_follow(&mut self, _index: u32) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
@@ -157,27 +134,18 @@ pub trait Effect2DHost {
     fn unit_point(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
-    #[cfg(not(test))]
-    fn object_model(&mut self) -> EeGfxModel;
-    #[cfg(test)]
-    fn object_model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn orbital_count(&mut self) -> u32 {
         0
     }
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
         EeGfxOrbital { speed: 0.0, angle: 0.0 }
     }
-    /// The loaded model of orbiting part `index`, which only a drawing asks for. Every host has to answer: a part
-    /// without its model gets no texture and does not turn.
-    fn orbital_model(&mut self, index: u32) -> EeGfxModel;
     /// the marching icons' (the tests' other hosts answer no unit)
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         EeGfxIconUnit::default()
     }
     /// whether `at` is under an area effect of `area_type` of `player` (the unit's own left out)
-    fn area_effect(&mut self, _area_type: i32, _at: Ge2DPoint, _player: u32) -> bool {
+    fn area_effect(&mut self, _area_type: i32, _at: Ge2DPoint, _player: PlayerId) -> bool {
         false
     }
     #[cfg(not(test))]
@@ -225,8 +193,8 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn base_queue(&mut self, r: &mut EffectBase) -> OpResult {
         r.base_queue(self.unit.token, self.call, !self.is_confirm, self.world)
     }
-    fn queue(&mut self, index: u32) {
-        crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
+    fn queue(&mut self, queue: EffectQueue) {
+        crate::gfx::effect_obj::a_queue(self.unit.token, self.call, queue)
     }
     fn load_media(&mut self) -> Result<()> {
         crate::gfx::effect_obj::a_own_media(self.unit.token, self.call);
@@ -237,9 +205,6 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     }
     fn move_to_point(&mut self, r: &mut EffectBase, at: Ge3DPoint) {
         crate::gfx::effect_obj::move_to_region(self.call.effect, r, at.x, at.y)
-    }
-    fn model(&mut self) -> EeGfxModel {
-        self.ask().plane_model()
     }
     fn selection_size(&mut self) -> f32 {
         self.unit.with_views(self.world, |v| effect_views::selection_size(v.world, v.source()))
@@ -265,9 +230,6 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn object_media(&mut self) -> Result<()> {
         crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
     }
-    fn object_texture(&mut self, index: u32) -> EeGfxTexture {
-        self.ask().texture_at(index)
-    }
     fn tag_count(&mut self, kind: TagKind) -> u32 {
         self.ask().tag_count(kind, self.world)
     }
@@ -280,10 +242,6 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     }
     fn animation_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
         crate::gfx::effect_sound::part(self.call, location, frame, changed, part0, self.world)
-    }
-    fn draw_blood(&mut self) -> bool {
-        // `gDrawBlood`
-        self.call.effect.game().visibility().blood
     }
     fn has_complex(&mut self) -> bool {
         self.unit.with_views(self.world, |v| effect_views::has_complex(v.world, v.source()))
@@ -315,9 +273,6 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn part_frames(&mut self, index: u32) -> EeGfxFrames {
         crate::gfx::effect_obj::a_part_frames(self.unit.token, self.call, index)
     }
-    fn part_texture(&mut self, index: u32) -> EeGfxTexture {
-        crate::gfx::effect_obj::a_part_texture(self.unit.token, self.call, index)
-    }
     fn parts_snapshot(&mut self) {
         crate::gfx::effect_obj::a_parts_snapshot(self.call)
     }
@@ -330,29 +285,23 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn unit_point(&mut self) -> Ge3DPoint {
         self.ask().unit_point(self.world)
     }
-    fn object_model(&mut self) -> EeGfxModel {
-        self.ask().model()
-    }
     fn orbital_count(&mut self) -> u32 {
         self.ask().orbital_count()
     }
     fn orbital(&mut self, index: u32) -> EeGfxOrbital {
         self.ask().orbital(index)
     }
-    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
-        self.ask().orbital_model(index)
-    }
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.ask().icon_unit(self.world)
     }
-    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
+    fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: PlayerId) -> bool {
         let Some(kind) = ee_sim::tech_consts::EEAreaEffectKind::from_id(area_type as u32) else { return false };
         self.unit.with_views(self.world, |views| {
             let exclude = views.source().and_then(|u| u.complex_unit_in(views.world)).map(|complex| complex.key());
             views
                 .world
                 .area_effects
-                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
+                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player.raw().into(), exclude)
                 .find_in(views.world, at)
                 .is_some()
         })
@@ -392,11 +341,9 @@ pub fn effect2d<H: Effect2DHost>(
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    l: &mut DrawList,
 ) -> OpResult {
     let EeGfxEffectRecord { base, own } = r;
-    let kind = base.kind;
-    let result = match own {
+    match own {
         // the damage controller draws nothing (its queue's 10, 0x1020dc) and sets up nothing; its tick is the C++'s
         S::Damaged(_) => {
             if op == EeGfxEffect3DOp::Queue {
@@ -405,23 +352,21 @@ pub fn effect2d<H: Effect2DHost>(
                 Ok(())
             }
         }
-        S::Confirm(own) => confirm(op, &mut EffectOf { base, own }, g, h, l),
-        S::Shockwave(own) => shockwave(op, &mut EffectOf { base, own }, g, h, l),
-        S::Parts(own) => parts(op, &mut EffectOf { base, own }, g, h, l),
-        S::Plume(own) => plume(op, &mut EffectOf { base, own }, g, h, l),
-        S::Trail(own) => trail(op, &mut EffectOf { base, own }, g, h, l),
-        S::Vortex(own) => vortex(op, &mut EffectOf { base, own }, g, h, l),
-        S::Marching(own) => marching(op, &mut EffectOf { base, own }, g, h, l),
-        S::Glow(own) => glow(op, &mut EffectOf { base, own }, g, h, l),
-        S::Decal(own) => decal(op, &mut EffectOf { base, own }, g, h, l),
-        S::Particle2d(own) => particle(op, &mut EffectOf { base, own }, g, h, l),
-        S::Ripple(own) => ripple(op, &mut EffectOf { base, own }, g, h, l),
-        S::Sprite(own) => sprite(op, &mut EffectOf { base, own }, g, h, l),
+        S::Confirm(own) => confirm(op, &mut EffectOf { base, own }, g, h),
+        S::Shockwave(own) => shockwave(op, &mut EffectOf { base, own }, g, h),
+        S::Parts(own) => parts(op, &mut EffectOf { base, own }, g, h),
+        S::Plume(own) => plume(op, &mut EffectOf { base, own }, g, h),
+        S::Trail(own) => trail(op, &mut EffectOf { base, own }, g, h),
+        S::Vortex(own) => vortex(op, &mut EffectOf { base, own }, g, h),
+        S::Marching(own) => marching(op, &mut EffectOf { base, own }, g, h),
+        S::Glow(own) => glow(op, &mut EffectOf { base, own }, g, h),
+        S::Decal(own) => decal(op, &mut EffectOf { base, own }, g, h),
+        S::Particle2d(own) => particle(op, &mut EffectOf { base, own }, g, h),
+        S::Ripple(own) => ripple(op, &mut EffectOf { base, own }, g, h),
+        S::Sprite(own) => sprite(op, &mut EffectOf { base, own }, g, h),
         // the 3D kinds and those no class runs
         _ => Ok(()),
-    };
-    debug_assert!(op.has_renderer() || l.items().is_empty(), "effect {kind:?} built or drew in {op:?}");
-    result
+    }
 }
 
 /// `Load` (`op` Load) or `Save` of an `EEE2DRust` after `EEEffect2D`'s (the confirmation has none: its `Call`'s 0).

@@ -7,7 +7,8 @@ mod golden;
 #[cfg(test)]
 mod replay;
 
-use ee_sim::ids::{TechNodeId, UnitHandle};
+use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::{TechNodeId, TechnologyId, UnitHandle};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct State {
@@ -22,8 +23,8 @@ pub(crate) enum Bar {
 }
 
 pub(crate) enum Cancellation {
-    Research(i32),
-    Improvement(u32),
+    Research(TechnologyId),
+    Improvement(EEImprovementKind),
 }
 
 /// The adapter retains the world borrow for one input or refresh.
@@ -38,16 +39,16 @@ pub(crate) trait PortraitHost {
     fn local(&mut self, unit: UnitHandle) -> bool;
     fn production(&mut self, unit: UnitHandle) -> i32;
     /// The technology it researches.
-    fn research(&mut self, unit: UnitHandle) -> Option<i32>;
+    fn research(&mut self, unit: UnitHandle) -> Option<TechnologyId>;
     /// The improvement its owner researches for its type.
-    fn improvement(&mut self, unit: UnitHandle) -> Option<u32>;
+    fn improvement(&mut self, unit: UnitHandle) -> Option<EEImprovementKind>;
     fn cost(&mut self, unit: UnitHandle) -> u32;
     fn max_points(&mut self) -> u32;
     /// The local player's node of a technology.
-    fn node(&mut self, technology: i32) -> Option<TechNodeId>;
+    fn node(&mut self, technology: TechnologyId) -> Option<TechNodeId>;
     fn build_scale(&mut self, node: TechNodeId) -> Option<f32>;
     fn build_time(&mut self, node: TechNodeId) -> i32;
-    fn improvement_time(&mut self, unit: UnitHandle, improvement: u32) -> i32;
+    fn improvement_time(&mut self, unit: UnitHandle, improvement: EEImprovementKind) -> i32;
     fn progress(&mut self, unit: UnitHandle) -> f32;
     fn rect(&mut self) -> [f32; 4];
     fn set_bar(&mut self, bar: Bar, rect: [f32; 4]);

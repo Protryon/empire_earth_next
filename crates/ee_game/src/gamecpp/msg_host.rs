@@ -1,7 +1,7 @@
 //! Game effects for network messages, invoked between simulation reads.
 use super::mrecord::Framing;
 use ee_sim::app::options_fields::LobbyOption;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, PlayerId};
 use ee_sim::netmsg::batch::{FastSelection, SelectionStep};
 use ee_sim::netmsg::bodies::*;
 
@@ -59,13 +59,13 @@ impl MsgHost for Network<'_> {
         super::session_objs::with_current_server(|t| t.num_load_responses)
     }
     fn humans(&mut self) -> u8 {
-        super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
+        super::net::global().human_players()
     }
     fn sender(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(self.message)), sim_world)
+        super::world::player_by_slot(crate::lle::nemsg::originating_slot(self.message), sim_world)
     }
-    fn player(&mut self, index: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        crate::gamecpp::records::player_in(sim_world, index as usize)
+    fn player(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        crate::gamecpp::records::player_in(sim_world, player.index())
     }
     fn current(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         crate::gamecpp::map::local(sim_world)
@@ -88,12 +88,11 @@ impl MsgHost for Network<'_> {
     fn world_command(&mut self, command: WorldCommand, sim_world: &mut ee_sim::World) {
         msg_world_act(self.message, command, sim_world);
     }
-    fn option(&mut self, option: LobbyOption, value: i64) {
+    fn option(&mut self, option: LobbyOption, value: i64, sim_world: &mut ee_sim::World) {
         if option == LobbyOption::MapType {
-            let map_type = super::records::lobby_options_ptr(self.shared) + super::global_objects::OPT_MAP_TYPE;
-            super::wstr::assign(map_type, super::mrecord::string(self.message));
+            sim_world.lobby_options.map_type.assign_bytes(super::mrecord::string(self.message));
         } else {
-            super::records::edit_lobby_options(self.shared, |o| option.set(o, value));
+            option.set(&mut sim_world.lobby_options.fields, value);
         }
     }
 }
@@ -263,9 +262,8 @@ mod tests {
         assert_eq!(lines, [format!("EE-GAME 0 p0 refused type={kind:#04x} slot=3\n")]);
     }
 
-    /// The number comes from another machine.
     #[test]
-    fn a_number_that_names_no_player_has_no_player_and_no_group() {
+    fn a_place_that_nobody_took_has_no_player_and_no_group() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
         let message = crate::gamecpp::mrecord::new_record(0xb0, &[]);
@@ -275,10 +273,10 @@ mod tests {
         let handle = world.name_player(&mut player);
         world.register_unplaced_player(player);
         world.rts_record.players[1] = Some(handle);
-        assert_eq!(host.player(1, &world), Some(handle));
-        for index in [-1, 0, 2, 17, 255, i64::from(i32::MAX)] {
-            let player = host.player(index, &world);
-            assert_eq!((player, host.group(player, &world)), (None, None), "player {index}");
+        assert_eq!(host.player(PlayerId::new(1).unwrap(), &world), Some(handle));
+        for free in [0, 2, 16].map(|number| PlayerId::new(number).unwrap()) {
+            let player = host.player(free, &world);
+            assert_eq!((player, host.group(player, &world)), (None, None), "player {free:?}");
         }
     }
 }

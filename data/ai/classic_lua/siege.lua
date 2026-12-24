@@ -1,0 +1,439 @@
+-- Coordinated land attacks with ranged siege. Work from visible
+-- units, known buildings and hits reported by the current player.
+local G = require("lib.groups")
+local weapon = require("lib.tactics").SIEGE
+local M = {}
+
+local function d2(x, y, a, b)
+    return (a-x)*(a-x) + (b-y)*(b-y)
+end
+
+local function near(x, y, a, b, r)
+    return d2(x, y, a, b) <= r*r
+end
+
+local function round(x)
+    return math.floor(x + 0.5)
+end
+
+local function offensive(g)
+    return not g.sea and g.x >= 0 and (g.task == "attack" or g.task == "raid" or g.task == "push")
+end
+
+local function same_goal(g, assignment)
+    return assignment.gx == g.x and assignment.gy == g.y and assignment.task == g.task
+end
+
+-- Let a raid finish a volley or use the opening it just made.
+-- Its normal checks for peace, casualties and retreat still apply.
+function M.raid_goal(g, now)
+    local line, hole = g.line, g.opening
+    if line and line.firing and same_goal(g, line)
+            and now-line.firing <= 2200 and now-line.last <= 14000 then return line end
+    if hole and same_goal(g, hole) and now < (g.advance_until or 0) then return hole end
+end
+
+-- An opening only applies to this approach. A second wall behind
+-- it can still block the way to the target.
+function M.passed(g, u, now)
+    local h = g.opening
+    if not h or now-(h.confirmed or h.at) >= 180000 or not same_goal(g, h) then return false end
+    local x, y = h.gx-h.x, h.gy-h.y
+    return (u.x-h.x)*x + (u.y-h.y)*y <= 4*math.sqrt(x*x+y*y)
+end
+
+-- Keep an opening useful while we can see it. A visible
+-- replacement wall blocks the passage immediately, even if its
+-- owner has only just laid the foundation.
+local function check_opening(g, now)
+    local h = g.opening
+    if not h or not same_goal(g, h) or now < (h.check or 0) then return end
+    h.check = now + 5000
+    local tile = ai.tile(h.x, h.y)
+    if not (tile and tile.visible) then return end
+    for _, id in ipairs(ai.seen{enemy=true, category="building", near={h.x, h.y, 1}}) do
+        local u = ai.unit(id)
+        if u and u.x == h.x and u.y == h.y and G.is_wall(u.type) then
+            g.opening, g.advance_until, g.wait_until = nil, nil, nil
+            return
+        end
+    end
+    h.confirmed = now
+end
+
+local function passage(g, x, y, now)
+    g.opening = {x=x, y=y, gx=g.x, gy=g.y, task=g.task, at=now}
+    g.way_t, g.aims, g.path = 0, {}, nil
+    local dx, dy = g.x-x, g.y-y
+    local step = 5 / math.max(5, math.sqrt(dx*dx+dy*dy))
+    g.opening.ax, g.opening.ay = x + round(dx*step), y + round(dy*step)
+    g.wait_until, g.advance_until = now + 9000, now + 41000
+end
+
+local function crossing(g, now)
+    local h = g.opening
+    if not h or now >= (g.advance_until or 0) or not M.passed(g, h, now)
+            or near(g.cx, g.cy, g.x, g.y, G.ARRIVE) then return end
+    if now < g.wait_until then return "hold" end
+    if near(g.cx, g.cy, h.ax, h.ay, 3) then return end
+    return "advance", h.ax, h.ay
+end
+
+-- Keep the infantry back even after a move finishes. They can
+-- reacquire the tower automatically before the next strategy step.
+local function screen(line, recs, target, fresh)
+    local pull = {}
+    for _, u in ipairs(recs) do
+        if not G.committed[u.id] and not weapon[u.type]
+                and (fresh or u.action == "attack" or not near(u.x, u.y, line.hx, line.hy, 4)
+                    or (target.armed and near(u.x, u.y, target.x, target.y, (target.range or 0)//100+1)))
+                and not (u.action == "move" and u.tx and near(u.tx, u.ty, line.hx, line.hy, 2)) then
+            pull[#pull+1] = u.id
+        end
+    end
+    return #pull == 0 or ai.move(pull, line.hx, line.hy, {forced=true}) == "ok"
+end
+
+-- Try a firing tile on the near side. An attack order alone can
+-- leave a gun behind its own formation just outside firing range.
+local function post(gun, t, range, opening)
+    local from = opening and near(gun.x, gun.y, opening.x, opening.y, 6) and opening or gun
+    local dx, dy = from.x-t.x, from.y-t.y
+    local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
+    local reach = range/100 - 0.65
+    local defs = G.defences_near(t.x, t.y, 26, 0)
+    for _, side in ipairs({0, 1, -1, 2, -2}) do
+        local x = t.x + round((dx*reach - dy*side)/dist)
+        local y = t.y + round((dy*reach + dx*side)/dist)
+        local dd = d2(x, y, t.x, t.y)*10000
+        if dd < range*range and dd > ((t.range or 0)+50)^2 and not G.defended(defs, x, y) then
+            local tile = ai.tile(x, y)
+            if tile and tile.explored and ai.reach(gun.x, gun.y, x, y) then return x, y end
+        end
+    end
+end
+
+-- A single arrow can be in flight when the gun stops. Reposition a
+-- lone gun only under sustained fire at half health or less. Let the
+-- next attack order bring it back to the edge of its own range.
+local function pull_gun(line, u, t, hits, now)
+    local step = line.pull and line.pull[u.id]
+    if step then
+        if now < step.until_ms and u.action == "move" and u.tx and near(u.tx, u.ty, step.x, step.y, 1) then
+            return true
+        end
+        if now < step.ready then return false end
+        line.pull[u.id] = nil
+    end
+    if not (t.armed and hits and hits[u.id] == t.id) then return false end
+    line.incoming = line.incoming or {}
+    local prior = line.incoming[u.id]
+    line.incoming[u.id] = now
+    if not prior or now-prior > 8500 or u.hp*2 > u.hp_max then return false end
+    if not u.px or not t.px then return false end
+    local dx, dy = u.px-t.px, u.py-t.py
+    local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
+    local shift = math.max(100, u.range + 150 - dist)
+    local x, y = (u.px + round(dx*shift/dist))//100, (u.py + round(dy*shift/dist))//100
+    local tile = ai.tile(x, y)
+    if not tile or not tile.explored or not ai.reach(u.x, u.y, x, y) then return false end
+    if ai.move({u.id}, x, y, {forced=true}) ~= "ok" then return false end
+    line.pull = line.pull or {}
+    line.pull[u.id] = {x=x, y=y, until_ms=now+7500, ready=now+30000}
+    print(string.format("classic_lua fort.adjust gun=%d tower=%d range=%d reply=%d at=%d,%d dist=%d hp=%d",
+        u.id, t.id, u.range, t.range, x, y, round(dist), u.hp))
+    return true
+end
+
+local function aim(line, guns, t, range, now, opening, hits)
+    local forward, fire = {}, {}
+    for _, u in ipairs(guns) do
+        local back = #guns == 1 and pull_gun(line, u, t, hits, now)
+        local outside = not back and not (line.pull and line.pull[u.id]) and t.armed
+            and d2(u.x, u.y, t.x, t.y)*10000 > u.range*u.range
+        if outside and not line.px and now >= (line.check or 0) then
+            line.px, line.py = post(u, t, range, opening)
+            line.check = now + 8000
+        end
+        if outside and line.px then
+            if now >= (line.go_at or 0) and not (u.action == "move" and u.tx and near(u.tx, u.ty, line.px, line.py, 1)) then
+                forward[#forward+1] = u.id
+            end
+        elseif not back and (u.action ~= "attack" or u.target ~= t.id) then
+            fire[#fire+1] = u.id
+        end
+    end
+    if #forward > 0 then
+        line.go_at = now + 6500
+        if ai.move(forward, line.px, line.py, {forced=true}) ~= "ok" then return false end
+    end
+    return #fire == 0 or ai.attack(fire, t.id) == "ok"
+end
+
+-- Focus the tower that hit us. Hand the group back to ordinary
+-- combat when riders reach the guns, the enemy army is stronger
+-- or the guns cannot outrange a visible defence.
+local function choose(g, recs, view, sx, sy, range)
+    local dx, dy = g.x-sx, g.y-sy
+    local len = dx*dx+dy*dy
+    local line, struck = g.line, {}
+    if view.guard_hits then
+        for _, u in ipairs(recs) do
+            local id = view.guard_hits[u.id]
+            if id then struck[id] = true end
+        end
+    end
+    local tower, td, wall, wd, blocked
+    local threat = 0
+    for _, id in ipairs(ai.seen{enemy=true, near={sx, sy, 14}}) do
+        local t = ai.unit(id)
+        -- Armed citizens can defend a work site. They are not a field army.
+        if t and t.category ~= "citizen" then
+            local wx, wy = t.x-sx, t.y-sy
+            local dd = wx*wx+wy*wy
+            if t.armed and g.target ~= 0 and t.player ~= g.target then return end
+            if t.armed and t.category ~= "building" then
+                if t.category ~= "soldier" then return end
+                threat = threat + t.hp*(t.attack or 0)
+                local close = math.max(6, (t.range or 0)//100+2)
+                if dd <= close*close then return end
+            elseif t.armed then
+                if (t.range or 0) + 50 >= range then return end
+                if struck[id] then dd = -2 elseif line and line.id == id then dd = -1 end
+                if not td or dd < td then tower, td = t, dd end
+            elseif t.category == "building" and (g.target == 0 or t.player == g.target) and G.is_wall(t.type) then
+                if line and t.x == line.x and t.y == line.y then blocked = true end
+                local dot, cross = wx*dx+wy*dy, wx*dy-wy*dx
+                if line and id == line.id then
+                    wall, wd = t, -1
+                elseif dot > 0 and dot <= len and cross*cross <= 9*len and not M.passed(g, t, view.time) then
+                    -- A wall segment next to a gate is usually much cheaper to break.
+                    local rank = (t.type:find("^b_gate_") and 10000 or 0) + cross*cross*10//len + dd
+                    if not wd or rank < wd then wall, wd = t, rank end
+                end
+            end
+        end
+    end
+    if threat > g.strength or (threat > 0 and not tower and not wall) then return end
+    return true, tower, wall, blocked
+end
+
+-- Resist a sortie at the gun line. Avoid chasing a defender under
+-- a tower. Keep the rest of the escort back for the next shot.
+local function intercept(recs, target, sx, sy)
+    if G.defended(G.defences_near(target.x, target.y, 24, 1), target.x, target.y) then return end
+    local troops = {}
+    for _, u in ipairs(recs) do
+        if not G.committed[u.id] and not weapon[u.type] and near(u.x, u.y, sx, sy, 9)
+                and ai.can_hurt(u.type, target.type) then
+            troops[#troops+1] = u
+        end
+    end
+    table.sort(troops, function(a,b)
+        local d = d2(a.x, a.y, target.x, target.y)
+        local e = d2(b.x, b.y, target.x, target.y)
+        if d ~= e then return d < e end
+        return a.id < b.id
+    end)
+    local attack = {}
+    for i = 1, math.min(4, #troops) do
+        local u = troops[i]
+        if u.action == "attack" and u.target == target.id then
+            G.committed[u.id] = true
+        else
+            attack[#attack+1] = u.id
+        end
+    end
+    if #attack > 0 and ai.attack(attack, target.id) == "ok" then
+        for _, id in ipairs(attack) do G.committed[id] = true end
+    end
+end
+
+-- Called before the ordinary raid strength check. Towers the
+-- battery can shell safely need not send the whole force home.
+function M.battery(g, recs, view)
+    local now = view.time
+    if not offensive(g) then return end
+    check_opening(g, now)
+    if #recs < 4 then return end
+    local line = g.line
+    if line and (not same_goal(g, line) or now-line.last > 25000) then
+        g.line, line = nil, nil
+        g.retry_at = now + 10000
+    end
+    if now < (g.retry_at or 0) then return end
+    local guns, sx, sy, range = {}, 0, 0, 10000
+    for _, u in ipairs(recs) do
+        if weapon[u.type] and not G.committed[u.id] then
+            guns[#guns+1] = u
+            sx, sy = sx+u.x, sy+u.y
+            range = math.min(range, u.range or 0)
+        end
+    end
+    if #guns == 0 or range < 300 then return end
+    sx, sy = sx // #guns, sy // #guns
+    local escorts = 0
+    for _, u in ipairs(recs) do
+        if not G.committed[u.id] and not weapon[u.type] and (u.attack or 0) > 0 and near(u.x, u.y, sx, sy, 12) then
+            escorts = escorts + 1
+        end
+    end
+    if escorts < 3 then return end
+    local ok, tower, wall, blocked = choose(g, recs, view, sx, sy, range)
+    if not ok then return end
+    if line and not blocked and not ai.unit(line.id) then
+        local tile = ai.tile(line.x, line.y)
+        -- Pulling the forward spotter out can hide a tower before the
+        -- gun reaches its firing position. Finish the move. Never fire
+        -- on a hidden unit or mistake loss of vision for a breach.
+        if not tower and not line.wall and line.px and tile and not tile.visible
+                and now-line.last <= 18000 then
+            local gun = ai.unit(line.gun)
+            if gun and gun.action == "move" and gun.tx and near(gun.tx, gun.ty, line.px, line.py, 1) then
+                line.firing = now
+                return "hold"
+            end
+        end
+        if tile and tile.visible then
+            if line.wall then
+                passage(g, line.x, line.y, now)
+                print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d",
+                    g.id, g.task, line.id, line.x, line.y))
+                if wall and M.passed(g, wall, now) then wall = nil end
+                if not tower then
+                    local dx, dy = line.x-sx, line.y-sy
+                    local dist = math.max(1, math.sqrt(dx*dx+dy*dy))
+                    local x, y = line.x-round(dx/dist), line.y-round(dy/dist)
+                    if not near(sx, sy, x, y, 1) and ai.reach(sx, sy, x, y) then
+                        local advance = {}
+                        for _, u in ipairs(guns) do advance[#advance+1] = u.id end
+                        ai.move(advance, x, y, {forced=true})
+                    end
+                end
+            elseif g.opening and M.passed(g, g.opening, now) then
+                g.advance_until, g.way_t = now + 32000, 0
+            end
+            g.line, line = nil, nil
+        end
+    end
+    if not tower and (not wall or now < (g.wait_until or 0)) then return crossing(g, now) end
+    -- If the party is already past the obstacle, do not call it
+    -- back to a slow gun. A tower still warrants a withdrawal.
+    if not tower and not line and (d2(g.cx, g.cy, g.x, g.y) < d2(wall.x, wall.y, g.x, g.y)
+            or escorts*3 < #recs) then return end
+    local t = tower or wall
+    if not t or not ai.can_hurt(guns[1].type, t.type) then return end
+    local fresh = not line or line.id ~= t.id
+    if fresh then
+        line = {id=t.id, x=t.x, y=t.y, task=g.task, gx=g.x, gy=g.y,
+                wall=not tower, hp=t.hp, last=now, gun=guns[1].id}
+        g.line, g.aims = line, {}
+        print(string.format("classic_lua fort.volley group=%d task=%s target=%d type=%s at=%d,%d guns=%d"
+            .. " escorts=%d range=%d reply=%d gun=%d origin=%d,%d goal=%d,%d hp=%d",
+            g.id, g.task, t.id, t.type, t.x, t.y, #guns, escorts, range, t.range or 0,
+            guns[1].id, sx, sy, g.x, g.y, t.hp))
+    elseif t.hp < line.hp then
+        line.hp, line.last = t.hp, now
+    end
+    local h = g.opening
+    if not aim(line, guns, t, range, now, h and M.passed(g, h, now) and h, view.guard_hits) then
+        g.line, g.retry_at = nil, now + 10000
+        return
+    end
+    local dist = math.max(1, math.sqrt(d2(sx, sy, t.x, t.y)))
+    local back = math.max(1, (t.range or 0)/100 + 4 - dist)
+    line.hx, line.hy = sx+round((sx-t.x)*back/dist), sy+round((sy-t.y)*back/dist)
+    line.firing, line.gun = now, guns[1].id
+    screen(line, recs, t, fresh)
+    return "hold"
+end
+
+-- A civilian or building should not hold the entire attack's
+-- attention while an enemy strikes an unprotected gun.
+local function rescue(g, recs, view)
+    local help = g.rescue
+    if help and view.time >= help.expires then g.rescue, help = nil, nil end
+    if not help and not view.guard_hits then return end
+    for _, u in ipairs(recs) do
+        if weapon[u.type] and not G.committed[u.id] then
+            local hit = view.guard_hits and view.guard_hits[u.id]
+            local id = hit or (help and help.gun == u.id and help.target)
+            local t = id and ai.unit(id)
+            if t and t.armed and t.category == "soldier" and t.player == g.target
+                    and near(u.x, u.y, t.x, t.y, 9) then
+                if hit then
+                    if not help or help.gun ~= u.id or help.target ~= t.id then
+                        print(string.format("classic_lua fort.rescue group=%d gun=%d target=%d at=%d,%d near=%d,%d",
+                            g.id, u.id, t.id, u.x, u.y, t.x, t.y))
+                    end
+                    g.rescue = {gun=u.id, target=t.id, expires=view.time+8000}
+                end
+                intercept(recs, t, u.x, u.y)
+                return
+            end
+        end
+    end
+end
+
+-- A separate attack with the same approach can see the same
+-- target before or after its battery receives this step's orders.
+function M.escort(g, recs, mem, cands, view)
+    if not offensive(g) then return end
+    -- If the battery handed back a close fight, use the whole
+    -- escort. A separate rescue would split the response.
+    if not g.line then rescue(g, recs, view) end
+    if g.task == "raid" then return end
+    local now, towers = view.time, nil
+    for _, c in ipairs(cands) do
+        if c.kind == "soldier" or c.kind == "ship" then return end
+        if c.kind == "tower" then
+            towers = towers or {}
+            towers[c.u.id] = c.u
+        end
+    end
+    local wait = g.wait_gun
+    if wait and (now-wait.at > 300000 or not same_goal(g, wait)) then g.wait_gun, wait = nil, nil end
+    if wait and not towers then
+        local other = mem.groups[wait.group]
+        local h = other and other.opening
+        if h and not wait.crossed and h.at >= wait.at and now-h.at < 5000 then
+            local dx, dy, ax, ay = g.x-g.cx, g.y-g.cy, h.x-g.cx, h.y-g.cy
+            local dot, len = ax*dx+ay*dy, dx*dx+dy*dy
+            if near(g.cx, g.cy, h.x, h.y, 15) and dot >= 0 and dot < len and (ax*dy-ay*dx)^2 <= 36*len then
+                passage(g, h.x, h.y, now)
+                wait.crossed, wait.at = true, now
+                print(string.format("classic_lua fort.follow group=%d battery=%d at=%d,%d", g.id, other.id, h.x, h.y))
+                return "hold"
+            end
+        end
+    end
+    local linked = wait and now-wait.at <= (wait.crossed and 20000 or 5000)
+    if towers or linked then
+        for _, other in ipairs(G.all(mem)) do
+            local line = other.line
+            local paired = linked and wait.group == other.id
+            if other ~= g and line and line.firing and now-line.firing <= 2200 and now-line.last <= 14000
+                    and same_goal(other, line) then
+                local t = (towers and towers[line.id]) or (paired and ai.unit(line.id))
+                if not t and paired and now-wait.at <= 1800 then return "hold" end
+                local gun = t and ai.unit(line.gun)
+                if gun and gun.player == ai.me() and not gun.inside and not G.committed[gun.id]
+                        and near(t.x, t.y, gun.x, gun.y, gun.range//100 + 5)
+                        and near(g.cx, g.cy, gun.x, gun.y, 14) and ai.reach(g.cx, g.cy, line.hx, line.hy)
+                        and screen(line, recs, t) then
+                    if not paired or wait.target ~= t.id then
+                        print(string.format("classic_lua fort.wait group=%d task=%s battery=%d gun=%d target=%d at=%d,%d",
+                            g.id, g.task, other.id, gun.id, t.id, line.hx, line.hy))
+                    end
+                    g.wait_gun = {group=other.id, at=now, target=t.id, gx=g.x, gy=g.y, task=g.task}
+                    g.aims = {}
+                    if g.opening then g.advance_until = now + 32000 end
+                    return "hold"
+                end
+            end
+        end
+    end
+    if not towers then return crossing(g, now) end
+end
+
+return M

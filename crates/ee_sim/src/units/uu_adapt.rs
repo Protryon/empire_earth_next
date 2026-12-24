@@ -353,7 +353,7 @@ mod tests {
         let mut flag = true;
         assert!(can_place_on_tile(
             &mut m,
-            PlayerHandle::from_raw(1),
+            Some(PlayerHandle::fixture(1)),
             Some(UnitHandle::fixture(2)),
             3,
             [4, 5],
@@ -365,7 +365,7 @@ mod tests {
         m.flag = 0;
         assert!(can_place_on_tile(
             &mut m,
-            PlayerHandle::from_raw(1),
+            Some(PlayerHandle::fixture(1)),
             Some(UnitHandle::fixture(2)),
             3,
             [4, 5],
@@ -375,8 +375,8 @@ mod tests {
         ));
         assert!(!flag);
         let mut m = Mock::default();
-        assert!(!can_place(&mut m, true, PlayerHandle::from_raw(1), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
-        assert!(can_place(&mut m, false, PlayerHandle::from_raw(1), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
+        assert!(!can_place(&mut m, true, Some(PlayerHandle::fixture(1)), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
+        assert!(can_place(&mut m, false, Some(PlayerHandle::fixture(1)), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
         assert_eq!(m.log, ["editor 1 3 [0.5, 1.5, 0.0] 4 5", "place 1 0 3 4 5 false 0"]);
     }
 }

@@ -141,8 +141,21 @@ pub struct Recording {
 #[derive(Debug, Default)]
 pub(crate) struct Scopes {
     pub(crate) sight: Cell<bool>,
+    map_edit: bool,
     pub(crate) placement: RefCell<crate::cp::place_capture::Scopes>,
     pub(crate) economy: RefCell<crate::units::player_econ::EconCapture>,
+}
+
+impl crate::World {
+    /// Runs an edit of a map -> whether it was the outermost one, which is the one a capture records.
+    pub fn map_edit_scope(&mut self, edit: impl FnOnce(&mut Self)) -> bool {
+        let outer = !std::mem::replace(&mut self.capture_scopes.map_edit, true);
+        edit(self);
+        if outer {
+            self.capture_scopes.map_edit = false;
+        }
+        outer
+    }
 }
 
 /// What a recording sends its writer. Filters go by the thread that sent the record.
@@ -347,6 +360,19 @@ impl Recording {
 pub(crate) mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn only_the_outermost_edit_of_a_map_is_the_captures() {
+        let (mut world, other) = (crate::World::new(), &mut crate::World::new());
+        for _ in 0..2 {
+            let mut inner = Vec::new();
+            let outer = world.map_edit_scope(|world| {
+                inner.extend([world.map_edit_scope(|_| ()), world.map_edit_scope(|_| ())]);
+                inner.push(other.map_edit_scope(|_| ()));
+            });
+            assert_eq!((outer, inner), (true, vec![false, false, true]));
+        }
+    }
 
     /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
     pub(crate) fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
@@ -556,15 +582,12 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         let bytes = recorded_on("player", world.shared.recording.clone(), move |_| {
             world.set_player(id, player);
-            let handle = world.player_handle(id);
-            assert_eq!(ViewedUnits::Begin(19).read(&world, crate::ids::PlayerHandle::from_u64(handle)), (false, false));
+            let handle = world.player_key(id);
+            assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
             // A recheck after unview must not record the player a second time.
-            assert_eq!(
-                ViewedUnits::AfterUnview.read(&world, crate::ids::PlayerHandle::from_u64(handle)),
-                (false, false)
-            );
+            assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
             world.clear();
-            assert_eq!(ViewedUnits::Begin(20).read(&world, crate::ids::PlayerHandle::from_u64(handle)), (false, false));
+            assert_eq!(ViewedUnits::Begin(20).read(&world, handle), (false, false));
         });
         assert_eq!(bytes.len(), 88);
         assert_eq!(&bytes[..4], b"PLST");

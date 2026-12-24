@@ -1,4 +1,5 @@
 //! The save's view answers over real [`Unit`]s in a local [`crate::World`], against a recording host.
+use crate::ids::TechnologyId;
 use crate::units::unit_save::stream::{Field::*, Tape};
 
 use super::*;
@@ -30,7 +31,7 @@ fn ids_from_pointer_members() {
     let tclass_id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(tclass_id, tclass);
     world.units_mut().get_mut(transport_id).unwrap().unit.unit_class = Some(tclass_id);
-    let (_, herd) = world.areas_mut().alloc_herd(0);
+    let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
     world.areas_mut().herd_fields_mut(herd).unwrap().id = 321;
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
@@ -108,8 +109,8 @@ fn sections_write_with_the_original_overloads() {
         let u = world.units_mut().get_mut(u_id).unwrap();
         u.complex.held_units = vec![Some(a_id), Some(b_id)];
         u.complex.build_queue = vec![
-            crate::world::unit_fields::EeUnitsProductionEntry { technology: 7, flag: 1 },
-            crate::world::unit_fields::EeUnitsProductionEntry { technology: 8, flag: 0 },
+            crate::world::unit_fields::EeUnitsProductionEntry { technology: TechnologyId::new(7), flag: 1 },
+            crate::world::unit_fields::EeUnitsProductionEntry { technology: TechnologyId::new(8), flag: 0 },
         ];
         for contact in [b_h, a_h] {
             u.add_contact_head(contact);

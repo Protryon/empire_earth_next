@@ -62,12 +62,13 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
         if domain != wanted {
             continue;
         }
-        let Some(node) = tech.tree_get(tree, w.technology_of(Some(player), class)) else { continue };
+        let node = w.technology_of(Some(player), class).and_then(|id| tech.tree_get(tree, id));
+        let Some(node) = node else { continue };
         let first = tech.node_data(node).map_or(0, |data| data.unit_class(0));
         let builder = usize::try_from(first)
             .ok()
             .and_then(|index| w.unit_classes().at(index))
-            .and_then(|b| tech.tree_get(tree, w.technology_of(Some(player), b)))
+            .and_then(|b| tech.tree_get(tree, w.technology_of(Some(player), b)?))
             .map(|id| tech.is_obsolete(id) || tech.fields(id).scen_editor_obsoleted);
         let eligible = ops::is_favorite(&facts, domain, |set| {
             let set = set as i32 as usize;

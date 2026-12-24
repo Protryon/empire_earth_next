@@ -48,16 +48,6 @@ use EeCampaignCpp as O;
 /// The error text an operation leaves for its caller. None keeps the text the caller shows already.
 pub type ErrorText = Option<Vec<u8>>;
 
-/// Run a campaign operation, then put the error text it left in the wide string `out`.
-pub(crate) fn with_error(out: usize, run: impl FnOnce(&mut ErrorText) -> bool) -> bool {
-    let mut error = None;
-    let result = run(&mut error);
-    if let Some(text) = error {
-        crate::gamecpp::wstr::assign(out, &text);
-    }
-    result
-}
-
 #[cfg(test)]
 fn h_impl(op: O<'_>, _: &mut Vec<u8>, _sim_world: &mut ee_sim::World) -> i64 {
     panic!("campaign host unavailable in tests ({op:?})")
@@ -860,7 +850,6 @@ fn list_effect_sounds(
 /// Resolve a scenario header's sound and map together. Only a complete list
 /// is used, but both missing names must be reported in order.
 fn header_media(
-    scenario: &[u8],
     names: [Vec<u8>; 2],
     prefix: Option<&[u8]>,
     find: &mut dyn FnMut(&str) -> bool,
@@ -876,13 +865,6 @@ fn header_media(
             Ok(Some(file)) => files.push(file.to_ascii_lowercase().into_bytes()),
             Ok(None) => {}
             Err(first) => {
-                if ee_base::ustring::tokenize(list_name(scenario), b"/.\\").len() != 3 {
-                    ee_base::error::verify_bytes(
-                        b"C:\\EEX\\Empire Earth\\Scenario Manager\\EESMMediaStrings.cpp",
-                        182,
-                        b"theTokens.size() == 3",
-                    );
-                }
                 missing.extend_from_slice(first.as_bytes());
                 missing.push(b'\n');
             }
@@ -909,13 +891,14 @@ fn list_scenario_media(
     let mut result = false;
     let mut media_failed = false;
     if let Some(mut spec) = find_data(file) {
-        let header = crate::gamecpp::persist_parts::Header::new(sim_world);
-        let loaded = crate::gamecpp::persist_parts::load_header_file(&header, GameFile::of_temp(&mut spec), sim_world);
+        let mut header = crate::gamecpp::persist_parts::Header::new(sim_world);
+        let loaded =
+            crate::gamecpp::persist_parts::load_header_file(&mut header, GameFile::of_temp(&mut spec), sim_world);
         if loaded.is_ok() {
             // Copy just the sound and map names, releasing the header before looking up files.
-            let names = header.media(|src| [src[4].bytes().to_vec(), src[6].bytes().to_vec()]);
+            let names = [4, 6].map(|k: usize| header.media[k].bytes().to_vec());
             let prefix = prefixed.then(|| text(O::ScenarioPrefix, sim_world));
-            match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
+            match header_media(names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
                 Ok(media) => {
                     for item in media {
                         if !not_archived(&item, sim_world) {
@@ -1322,12 +1305,11 @@ mod tests {
     #[test]
     fn scenario_header_keeps_sound_before_map_and_reports_all_missing_files() {
         let names = [b"Voice".to_vec(), b"Island".to_vec()];
-        let scenario = b"Scenarios\\test.scn";
-        let files = header_media(scenario, names.clone(), Some(b"Pre_"), &mut |path| {
+        let files = header_media(names.clone(), Some(b"Pre_"), &mut |path| {
             matches!(path, "Sounds\\Voice.mp3" | "Scenarios\\Island.jpg")
         });
         assert_eq!(files, Ok(vec![b"sounds\\pre_voice.mp3".to_vec(), b"scenarios\\pre_island.jpg".to_vec()]));
-        assert_eq!(header_media(scenario, names, None, &mut |_| false), Err(b"Voice.wav\nIsland.jpg\n".to_vec()));
+        assert_eq!(header_media(names, None, &mut |_| false), Err(b"Voice.wav\nIsland.jpg\n".to_vec()));
     }
 
     #[test]

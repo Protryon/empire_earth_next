@@ -435,7 +435,7 @@ mod tests {
             u.unit.complex_unit = Some(f.soldier_id);
             (soldier, cargo)
         });
-        let player = PlayerHandle::from_raw(f.player_addr).unwrap();
+        let player = f.player_key;
         let (upgrade, replacement, manager) = arena.update(|world| {
             let mut upgrade = crate::world::UnitClassUpgrade::new(Some(class));
             upgrade.fields.line_of_sight = 3.;
@@ -529,8 +529,8 @@ mod tests {
         apply_change(&mut u, None, None, change(ClassAttribute::AnimalAiActive, false, 1));
         assert!(u.is_initialized);
         let mut world = crate::World::default();
-        let (_, first) = world.areas_mut().alloc_herd(9);
-        let (_, second) = world.areas_mut().alloc_herd(9);
+        let (_, first) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
+        let (_, second) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         let herds = [second, first];
         set_herd_activity(&mut world, &herds, u.is_initialized);
         assert!(world.areas().herd_fields(second).unwrap().is_active);

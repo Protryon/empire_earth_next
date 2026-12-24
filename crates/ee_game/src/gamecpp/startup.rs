@@ -9,6 +9,7 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use super::database;
+use super::db_text::DbText;
 use crate::civilization::civ_manager_obj::CivFile;
 use crate::sim_world::ReleasedWorld;
 use ee_audio::sound::categories::INTERFACE;
@@ -239,21 +240,24 @@ pub(super) fn initialize_services(
         fp::round_to_nearest();
         if !startup_sounds(cell, shutdown) {
             super::window_os_op(0);
-            let message = super::OwnedPtr::new(super::str_new(), super::str_free);
-            let title = super::OwnedPtr::new(super::str_new(), super::str_free);
-            super::wstr::resource(message.0, string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
-            super::wstr::resource(title.0, string_ids::IDS_ERROR_CANT_RUN_16EA);
-            super::app_direct_ops::message_show_error(title.0, message.0, sim_world);
+            let message = super::wstr::text(string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
+            let title = super::wstr::text(string_ids::IDS_ERROR_CANT_RUN_16EA);
+            super::app_direct_ops::message_show_error(&title, &message);
             return false;
         }
         fp::round_to_nearest();
-        shutdown.register(ee_net::net::protocol::shutdown);
+        shutdown.register(|| {
+            if let Some(network) = cell.network() {
+                network.stop();
+            }
+        });
         super::entry::entry_initialize_network(net_handle.clone(), cell);
         crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
         fp::round_to_nearest();
-        load_database(cell, &session.shared, shutdown, sim_world);
+        let mut text = DbText::new();
+        load_database(cell, &session.shared, &mut text, shutdown, sim_world);
         fp::round_to_nearest();
-        let generators = create_game_objects(cell, session, shutdown, sim_world);
+        let generators = create_game_objects(cell, session, &mut text, shutdown, sim_world);
         fp::round_to_nearest();
         super::app_direct_ops::new_user_interface(cell, generators, &session.shared);
         verify(crate::ui_runtime::ui_objects::ui().is_some(), 853);
@@ -443,7 +447,7 @@ pub fn start_workers(
     let physics = crate::physics::new_physics(owner, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
-    physics.rts.start_thread_main_loop.get().expect("physics start event").set();
+    physics.rts.start_thread_main_loop.set();
     let preload = owner.preload.clone();
     shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
@@ -576,13 +580,12 @@ pub(crate) fn shut_down_workers(
     stop_physics_timer(owner);
     super::comm_delete(false);
     pause_graphics();
-    let thread = physics.rts.thread.get().expect("live physics thread");
-    let done = physics.rts.thread_done.get().expect("physics completion event");
+    let worker = physics.clone();
     let retiring = physics.clone();
     shut_down_physics(
         move || {
-            thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
-            done.wait();
+            worker.rts.thread.get().expect("live physics thread").post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            worker.rts.thread_done.wait();
         },
         || owner.detach_physics(&retiring),
         move || stop_workers(owner, preload, physics, music, &mut ReleasedWorld::new(owner)),
@@ -770,19 +773,20 @@ fn delete_sound_manager(voices: &crate::preload_media::Voices) {
 /// by its case; a failure stops the game (ESVerify at the original's lines: `line` the find, + 1 the file, + 3 the
 /// load).
 fn load_table(
+    text: &mut DbText,
     k: usize,
     load: impl FnOnce(&mut GameFile, &mut ee_sim::World) -> i32,
     line: i64,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut file = find_table(super::db_text::DB_TABLE_FILES[k], line, sim_world);
+    let mut file = find_table(text, super::db_text::DB_TABLE_FILES[k], line, sim_world);
     let status = load(GameFile::of_memory(&mut file), sim_world);
     verify(Error::check(status).is_ok(), line + 3);
 }
 
 /// A db table found; the game stops at `line` without it.
-fn find_table(name: &CStr, line: i64, sim_world: &mut ee_sim::World) -> MemoryFile {
-    let found = super::db_text::find_in_data_path(name, sim_world);
+fn find_table(text: &mut DbText, name: &CStr, line: i64, sim_world: &mut ee_sim::World) -> MemoryFile {
+    let found = text.find_in_data_path(name, sim_world);
     verify(found.is_ok(), line);
     found.unwrap_or_else(|status| panic!("{}: the db table is not served ({status})", name.to_string_lossy()))
 }
@@ -1037,6 +1041,7 @@ fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: 
 fn load_database(
     cell: &'static crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    text: &mut DbText,
     shutdown: &mut Shutdown,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1055,34 +1060,43 @@ fn load_database(
         sim_world.install_data(data);
     };
     super::db_text::report_mod_problems(sim_world);
-    super::db_text::db_load_rules(sim_world);
+    text.load_rules(sim_world);
     let mut k = 0usize;
     for (load, line) in TABLES_1_PRE {
-        load_table(k, |file, _| load(file), line, sim_world);
+        load_table(text, k, |file, _| load(file), line, sim_world);
         k += 1;
     }
-    load_table(k, |file, _sim_world| crate::preload_media::load_sounds(shared, file), 925, sim_world);
+    load_table(text, k, |file, _sim_world| crate::preload_media::load_sounds(shared, file), 925, sim_world);
     load_table(
+        text,
         k + 1,
         |file, sim_world| crate::preload_media::load_graphic_objects(file, cell.graphics().media().clone(), sim_world),
         933,
         sim_world,
     );
-    load_table(k + 2, |file, _sim_world| crate::preload_media::load_effects(shared, file), 941, sim_world);
+    load_table(text, k + 2, |file, _sim_world| crate::preload_media::load_effects(shared, file), 941, sim_world);
     k += 3;
     for (load, line) in TABLES_1_POST {
-        load_table(k, |file, _| load(file), line, sim_world);
+        load_table(text, k, |file, _| load(file), line, sim_world);
         k += 1;
     }
-    load_table(k, |file, sim_world| load_family(cell, &shared.recording, file, sim_world), 970, sim_world);
-    load_table(k + 1, |file, _| super::db_media::button_load(file), 978, sim_world);
+    load_table(text, k, |file, sim_world| load_family(cell, &shared.recording, file, sim_world), 970, sim_world);
+    load_table(text, k + 1, |file, _| super::db_media::button_load(file), 978, sim_world);
     // Tree links resolve buttons during loading. Civilizations also need
     // the loaded rules before the remaining tables have been decoded.
     publish_data(sim_world);
-    load_table(k + 2, |file, sim_world| crate::tech_tree::host::load_database(cell, file, sim_world), 986, sim_world);
+    load_table(
+        text,
+        k + 2,
+        |file, sim_world| crate::tech_tree::host::load_database(cell, file, sim_world),
+        986,
+        sim_world,
+    );
+    sim_world.tech_mut().set_eras(text.eras());
+    sim_world.tech_mut().set_rows(text.saved_rows());
     k += 3;
-    let mut events = find_table(super::db_text::DB_EVENTS_FILE, 0x3e2, sim_world);
-    let mut effects = find_table(super::db_text::DB_EFFECTS_FILE, 0x3e5, sim_world);
+    let mut events = find_table(text, super::db_text::DB_EVENTS_FILE, 0x3e2, sim_world);
+    let mut effects = find_table(text, super::db_text::DB_EFFECTS_FILE, 0x3e5, sim_world);
     let (table, status) = ee_sim::scenario::event::EvTable::read_files(
         GameFile::of_memory(&mut events),
         GameFile::of_memory(&mut effects),
@@ -1093,36 +1107,43 @@ fn load_database(
     });
     verify(status.is_ok(), 0x3e8);
     for (load, line) in TABLES_2 {
-        load_table(k, |file, _| load(file), line, sim_world);
+        load_table(text, k, |file, _| load(file), line, sim_world);
         k += 1;
     }
-    load_table(k, |file, _| super::db_media::terrain_load(file, &cell.graphics().media().textures), 1030, sim_world);
+    load_table(
+        text,
+        k,
+        |file, _| super::db_media::terrain_load(file, &cell.graphics().media().textures),
+        1030,
+        sim_world,
+    );
     k += 1;
     verify(Error::check(super::db_media::colors_load()).is_ok(), 0x40e);
     for (load, line) in TABLES_3 {
-        load_table(k, |file, _| load(file), line, sim_world);
+        load_table(text, k, |file, _| load(file), line, sim_world);
         k += 1;
     }
-    load_table(k, |f, sim_world| load_civ_table(f, CivFile::Powers, sim_world), 1058, sim_world);
-    load_table(k + 1, |f, sim_world| load_civ_table(f, CivFile::Categories, sim_world), 1066, sim_world);
-    load_table(k + 2, |file, _| load_weapon_to_hit(file), 1082, sim_world);
+    load_table(text, k, |f, sim_world| load_civ_table(f, CivFile::Powers, sim_world), 1058, sim_world);
+    load_table(text, k + 1, |f, sim_world| load_civ_table(f, CivFile::Categories, sim_world), 1066, sim_world);
+    load_table(text, k + 2, |file, _| load_weapon_to_hit(file), 1082, sim_world);
     k += 3;
     load_table(
+        text,
         k,
         |f, sim_world| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f, sim_world),
         1090,
         sim_world,
     );
-    load_table(k + 1, |file, sim_world| load_unit_set(cell, file, sim_world), 1098, sim_world);
-    load_table(k + 2, |f, sim_world| load_area_effect(cell, f, sim_world), 1106, sim_world);
+    load_table(text, k + 1, |file, sim_world| load_unit_set(cell, file, sim_world), 1098, sim_world);
+    load_table(text, k + 2, |f, sim_world| load_area_effect(cell, f, sim_world), 1106, sim_world);
     k += 3;
     for (load, line) in TABLES_4 {
-        load_table(k, |file, _| load(file), line, sim_world);
+        load_table(text, k, |file, _| load(file), line, sim_world);
         k += 1;
     }
     // Complete all gameplay inputs before premade civilizations and units.
     publish_data(sim_world);
-    load_table(k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
+    load_table(text, k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
     if crate::mods::active().needs_premades() {
         // (again, with the premade civilizations' files)
         publish_data(sim_world);
@@ -1131,15 +1152,15 @@ fn load_database(
     for folder in &STARTUP_FOLDERS[1..] {
         ensure_directory(folder.to_bytes());
     }
-    let user = super::OwnedPtr::new(super::str_new(), super::str_free);
-    verify(super::wstr::resource(user.0, string_ids::IDS_CIVILIZATIONS), 0x4a8);
+    let user = super::wstr::resource_text(string_ids::IDS_CIVILIZATIONS.into());
+    verify(user.is_some(), 0x4a8);
     {
         let mut tail = b"Users\\default\\".to_vec();
-        tail.extend_from_slice(&super::wstr::bytes(user.0));
+        tail.extend(user.unwrap_or_default());
         tail.push(b'\\');
         ensure_directory(&tail);
     }
-    let mut file = find_table(super::db_text::DB_AMBIENT_SOUNDS_FILE, 0x4b3, sim_world);
+    let mut file = find_table(text, super::db_text::DB_AMBIENT_SOUNDS_FILE, 0x4b3, sim_world);
     super::ambient_io::load_records(GameFile::of_memory(&mut file));
     if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(EESoundID::kSoundHotKeyAlarm as u32) {
         crate::preload_media::sound_use(alarm, true);
@@ -1160,26 +1181,27 @@ pub fn allocate_pools() {
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI and the cheat codes; their shutdown registered.
-pub fn create_game_objects(
+pub(crate) fn create_game_objects(
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
+    text: &mut DbText,
     shutdown: &mut Shutdown,
     sim_world: &mut ee_sim::World,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
-    super::options::set_defaults(cell, super::records::lobby_options_ptr(&sim_world.shared), &generators, sim_world);
-    let world = super::records::world_options_ptr(super::records::world_handle(&sim_world.shared));
-    super::options::set_defaults(cell, world, &generators, sim_world);
+    let epochs = sim_world.tech().epoch_count();
+    super::options::set_defaults(&mut sim_world.lobby_options, &generators, epochs);
+    super::options::set_defaults(&mut sim_world.game_options, &generators, epochs);
     super::mouse_new();
     verify(crate::rts::mouse::present(), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
     crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
     crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
-    crate::gamecpp::sim_calls::create_unit_classes(cell, sim_world);
+    crate::gamecpp::sim_calls::create_unit_classes(text, cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
-    super::db_text::capture_ai_names(&session.ai);
+    text.capture_ai_names(&session.ai);
     super::new_ui_manager(cell, session.shared.clone(), sim_world);
     verify(crate::ui_runtime::ui_objects::ready_manager().is_some(), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {

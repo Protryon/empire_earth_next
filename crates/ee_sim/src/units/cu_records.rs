@@ -1,10 +1,13 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
+use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
 use crate::World;
+use ee_data::known;
 
 /// A final release needs the virtual destructor after dropping the arena
 /// borrow. Only surviving units can be inspected immediately.
@@ -76,8 +79,8 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
-    EeUnitsProductionEntry { technology: technology as i32, flag: i32::from(flag != 0) }
+pub(super) fn production_entry(technology: TechnologyId, flag: i64) -> EeUnitsProductionEntry {
+    EeUnitsProductionEntry { technology, flag: i32::from(flag != 0) }
 }
 
 /// Fields shared between lookups by unit, class handle and class table slot.
@@ -139,7 +142,7 @@ impl ClassField {
             Self::Rolls => i64::from(cls.fields.rolls_with_terrain),
             Self::Weight => i64::from(cls.fields.weight),
             #[cfg(test)]
-            Self::Technology => i64::from(cls.fields.technology),
+            Self::Technology => i64::from(TechnologyId::to_record(cls.fields.technology)),
             #[cfg(test)]
             Self::AiKind => cls.fields.ai_kind.number().into(),
             Self::AirCategory => i64::from(matches!(
@@ -575,7 +578,7 @@ impl Query {
             }
         };
         let player =
-            |handle| rec::unit_in(world, handle).and_then(|u| u.rts.player).map_or(0, |id| world.player_handle(id));
+            |handle| rec::unit_in(world, handle).and_then(|u| u.rts.player).and_then(|id| world.player_key(id));
         let units = world.units();
         match self {
             Self::WorldClearing => {
@@ -618,7 +621,9 @@ impl Query {
                 });
                 // The published map may differ from the active map during load.
                 return i64::from(
-                    rec::order_map(world).and_then(|map| map.tile(x, y)).is_some_and(|t| t.terrain_type() == 12),
+                    rec::order_map(world)
+                        .and_then(|map| map.tile(x, y))
+                        .is_some_and(|t| t.terrain_type() == TerrainType::SPACE),
                 );
             }
             Self::AtcCargoRoom(other) => {
@@ -636,7 +641,7 @@ impl Query {
         }
         let Some(x) = source() else {
             return match self {
-                Self::SamePlayer(other) => i64::from(player(other) == 0),
+                Self::SamePlayer(other) => i64::from(player(other).is_none()),
                 Self::ContactMissing(_) | Self::Friend(_) => 1,
                 Self::FindHeld(_) | Self::PassengerIndex(_) => -1,
                 _ => 0,
@@ -716,7 +721,7 @@ impl Query {
                 l.towns.get(index).copied().flatten().map_or(0, |town| town.raw_u64() as i64)
             }),
             Self::SamePlayer(other) => {
-                i64::from(player(other) == x.rts.player.map_or(0, |id| world.player_handle(id)))
+                i64::from(player(other) == x.rts.player.and_then(|id| world.player_key(id)))
             }
             Self::SameType(other) => {
                 i64::from(classes(other).is_some_and(|(a, b)| a.fields.unit_type == b.fields.unit_type))
@@ -744,7 +749,7 @@ impl Query {
             Self::FireEffect => i64::from(cx.fire_effect.value),
             Self::HitPoints => i64::from(x.unit.hit_points),
             Self::Built => i64::from(cx.is_built),
-            Self::Research => i64::from(cx.current_research),
+            Self::Research => i64::from(TechnologyId::to_record(cx.current_research)),
             #[cfg(test)]
             Self::PatrolGroup => cx.patrol_group.map_or(0, PatrolGroupId::to_raw) as i64,
             #[cfg(test)]
@@ -757,7 +762,7 @@ impl Query {
             Self::QueueEmpty => i64::from(cx.build_queue.is_empty()),
             Self::FrontFlag => i64::from(cx.build_queue[0].flag),
             #[cfg(test)]
-            Self::BackTech => i64::from(cx.build_queue.last().expect("nonempty production queue").technology),
+            Self::BackTech => i64::from(cx.build_queue.last().expect("nonempty production queue").technology.raw()),
             Self::CargoRoom => i64::from(cx.cargo_room),
             Self::GarrisonCount => i64::from(cx.garrison_count),
             Self::GarrisonPopulation => i64::from(cx.garrison_population),
@@ -768,8 +773,8 @@ impl Query {
                 // A stale state still requires going idle. Only a live cast
                 // of this technology continues off map.
                 !world.goals().get(id).is_some_and(|g| {
-                    g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8
-                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == ee_data::known::tech::TELEPORT)
+                    g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity
+                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == known::tech::TELEPORT)
                 })
             })),
             Self::Disabled => i64::from(cx.is_disabled),
@@ -798,7 +803,7 @@ impl Query {
             #[cfg(test)]
             Self::Valid => i64::from(x.rts.is_valid),
             Self::Planet => complex().map_or(0, |u| i64::from(u.complex.planet_id)),
-            Self::Technology(index) => i64::from(cx.build_queue[index].technology),
+            Self::Technology(index) => i64::from(cx.build_queue[index].technology.raw()),
             Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
             #[cfg(test)]
             Self::HeldByUnit(index) => i64::from(
@@ -900,7 +905,7 @@ pub enum Field {
     ClearIgnored,
     ClearQueue,
     PopQueue,
-    Research(i32),
+    Research(Option<TechnologyId>),
     Foundation(bool),
     ProductionTime(i32),
     Animation(u32),
@@ -923,7 +928,7 @@ pub enum Field {
     RemoveProduction(usize),
     PrependProduction(EeUnitsProductionEntry),
     AppendProduction(EeUnitsProductionEntry),
-    QueueTechnology(usize, i32),
+    QueueTechnology(usize, TechnologyId),
     AddContact(UnitHandle),
     RemoveContact(UnitHandle),
 }
@@ -1777,7 +1782,7 @@ mod recording {
                     Field::ClearIgnored => (Trace::SetClearIgnored, 0, 0, 0),
                     Field::ClearQueue => (Trace::SetClearQueue, 0, 0, 0),
                     Field::PopQueue => (Trace::SetPopQueue, 0, 0, 0),
-                    Field::Research(x) => (Trace::SetResearch, 0, i64::from(x), 0),
+                    Field::Research(x) => (Trace::SetResearch, 0, i64::from(TechnologyId::to_record(x)), 0),
                     Field::Foundation(x) => (Trace::SetFoundation, 0, i64::from(x), 0),
                     Field::ProductionTime(x) => (Trace::SetProductionTime, 0, i64::from(x), 0),
                     Field::Animation(x) => (Trace::SetAnimation, 0, i64::from(x), 0),
@@ -1799,12 +1804,12 @@ mod recording {
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),
                     Field::PrependProduction(x) => {
-                        (Trace::SetPrependProduction, 0, i64::from(x.technology), i64::from(x.flag))
+                        (Trace::SetPrependProduction, 0, i64::from(x.technology.raw()), i64::from(x.flag))
                     }
                     Field::AppendProduction(x) => {
-                        (Trace::SetAppendProduction, 0, i64::from(x.technology), i64::from(x.flag))
+                        (Trace::SetAppendProduction, 0, i64::from(x.technology.raw()), i64::from(x.flag))
                     }
-                    Field::QueueTechnology(x, y) => (Trace::SetQueueTechnology, 0, x as i64, i64::from(y)),
+                    Field::QueueTechnology(x, y) => (Trace::SetQueueTechnology, 0, x as i64, i64::from(y.raw())),
                     Field::AddContact(x) => (Trace::SetAddContact, x.raw_u64(), 0, 0),
                     Field::RemoveContact(x) => (Trace::SetRemoveContact, x.raw_u64(), 0, 0),
                 },
@@ -2044,7 +2049,7 @@ mod tests {
     fn area_effect_replacement_installs_the_retained_handles() {
         let mut unit = Unit::new(true);
         let mut list = crate::tech::area_effect::EeAreaEffectList::default();
-        list.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
+        list.items.push(crate::ids::AreaEffectHandle::fixture(1));
         Field::ReplaceAffecting(list.clone()).apply(&mut unit);
         assert_eq!(unit.complex.affecting_area_effects.items, list.items);
     }
@@ -2061,23 +2066,23 @@ mod tests {
             let mut record = Box::new(Unit::new(true));
             record.rts.player = Some(id);
             let (_, unit) = world.units_mut().insert(record, true);
-            (unit, world.player_handle(id), id)
+            (unit, world.player_key(id), id)
         };
         let (a, pa, _) = add(1);
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(Some(b)).get(&world, a), 7);
-        assert_eq!(Query::StanceToward(PlayerHandle::from_u64(pb)).get(&world, a), 7);
+        assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
         assert!(!crate::units::uai_cond::OwnerState::read(&world, world.units().get_by_handle(a)).flags.human);
-        assert_eq!(Query::EnemyState(PlayerHandle::from_u64(pa)).get(&world, b), 7);
+        assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(Some(b)).get(&world, a), 1);
         assert_eq!(Query::Hostile(Some(a)).get(&world, b), 0);
         assert_eq!(Query::Hostile(Some(b)).get(&world, b), 0);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, b), 1);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 0);
+        assert_eq!(Query::Friend(pb).get(&world, b), 1);
+        assert_eq!(Query::Friend(pb).get(&world, a), 0);
         world.take_player(second);
         assert_eq!(Query::Stance(Some(b)).get(&world, a), 0);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 1);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pa)).get(&world, None::<UnitHandle>), 1);
+        assert_eq!(Query::Friend(pb).get(&world, a), 1);
+        assert_eq!(Query::Friend(pa).get(&world, None::<UnitHandle>), 1);
     }
 
     #[test]
@@ -2166,12 +2171,14 @@ mod tests {
     fn queues_keep_signed_technology_and_normalize_flags() {
         let mut world = World::new();
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        Change::Field(Field::AppendProduction(production_entry(22, 0))).apply(&mut world, Some(unit));
-        Change::Field(Field::PrependProduction(production_entry(-77, -1))).apply(&mut world, Some(unit));
+        Change::Field(Field::AppendProduction(production_entry(TechnologyId::new(22), 0)))
+            .apply(&mut world, Some(unit));
+        Change::Field(Field::PrependProduction(production_entry(TechnologyId::new(-77), -1)))
+            .apply(&mut world, Some(unit));
         assert_eq!(Query::Technology(0).get(&world, unit), -77);
         assert_eq!(Query::FrontFlag.get(&world, unit), 1);
         assert_eq!(Query::BackTech.get(&world, unit), 22);
-        Change::Field(Field::QueueTechnology(1, 33)).apply(&mut world, Some(unit));
+        Change::Field(Field::QueueTechnology(1, TechnologyId::new(33))).apply(&mut world, Some(unit));
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
     }

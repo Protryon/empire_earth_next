@@ -3,6 +3,7 @@
 use super::aivar::AiWrite;
 use super::{effect_types::Favorite, kinds::AiToggle};
 use crate::cp::fields::EeCpFields;
+use crate::ids::TechnologyId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::tech::nodes::{active_tree, BoundTree};
 use crate::tech_tree_ids::EETechKind;
@@ -37,13 +38,13 @@ enum Epoch<T> {
     Extend(T, i32, i32),
 }
 
-fn unlock_epoch<T>(tech: i32, epoch_bound: i32, range: impl FnOnce() -> (T, i32, i32)) -> Epoch<T> {
-    if tech >= epoch_bound {
+fn unlock_epoch<T>(tech: TechnologyId, epoch_bound: i32, range: impl FnOnce() -> (T, i32, i32)) -> Epoch<T> {
+    if tech.raw() >= epoch_bound {
         return Epoch::Research;
     }
     let (tree, start, end) = range();
-    if end < tech {
-        Epoch::Extend(tree, start, tech)
+    if end < tech.raw() {
+        Epoch::Extend(tree, start, tech.raw())
     } else {
         Epoch::Available
     }
@@ -180,18 +181,18 @@ pub(super) enum TechnologyPhase {
 
 pub(super) enum TechnologyAction {
     Extend(BoundTree, i32, i32),
-    Research(BoundTree, i32),
+    Research(BoundTree, TechnologyId),
     ReplaceQueued(Option<crate::ids::UnitClassHandle>),
-    Obsolete(BoundTree, i32),
+    Obsolete(BoundTree, TechnologyId),
 }
 
 /// Validate all possible recipients before the live selector draws a player.
 #[cfg(not(test))]
 pub(super) fn installed_technology(world: &crate::World, effect: &super::fields::EeScenarioEffectFields) -> bool {
-    let technology = effect.technology;
+    let technology = TechnologyId::new(effect.technology);
     let store = world.tech();
     let index = store.epoch_of(technology);
-    if technology < 0 || index < 0 {
+    if technology.raw() < 0 || index < 0 {
         return false;
     }
     super::condition::PlayerChoice::installed_players(world, (effect.player as i32).into()).all(|player| {
@@ -201,7 +202,7 @@ pub(super) fn installed_technology(world: &crate::World, effect: &super::fields:
         let Some(node) = store.tree_get(id, technology) else { return false };
         let Some(data) = store.node_data(node) else { return false };
         if crate::tech::tree_objects::attached_player_in(world, id) != Some(player.handle())
-            || store.node_data(epoch).is_none_or(|d| d.fields.id != index)
+            || store.node_data(epoch).is_none_or(|d| d.fields.id != TechnologyId::of_epoch(index))
             || store.fields(epoch).tree != Some(id)
             || store.fields(node).tree != Some(id)
             || data.fields.id != technology
@@ -322,7 +323,7 @@ mod live {
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
                         handle,
                         class,
-                        crate::tech_tree_ids::EETechTreeTechID::kTechNone as _,
+                        None,
                         sim_world,
                     )
                 },
@@ -454,7 +455,7 @@ mod tests {
             let node = s.new_node(true);
             let data = s.new_data();
             let f = &mut s.data_mut(data).unwrap().fields;
-            f.id = 0;
+            f.id = TechnologyId::new(0);
             f.kind = EETechKind::kTechKindWonder as i32;
             f.makes_unit = true;
             f.unit_class = 1;
@@ -531,10 +532,10 @@ mod tests {
             crate::tech::nodes::EeTechTreeFields { end_epoch: 1, epochs_before_wonders: 4, ..Default::default() };
         let range = || (42, tree.start_epoch, tree.end_epoch);
         let no_read = || -> (i32, i32, i32) { panic!("non-epoch read") };
-        assert_eq!(unlock_epoch(3, ADD_EPOCH_BOUND, no_read), Epoch::Research);
-        assert_eq!(unlock_epoch(3, 15, range), Epoch::Extend(42, 0, 3));
-        assert_eq!(unlock_epoch(1, 15, range), Epoch::Available);
-        assert_eq!(unlock_epoch(300, 15, no_read), Epoch::Research);
+        assert_eq!(unlock_epoch(TechnologyId::new(3), ADD_EPOCH_BOUND, no_read), Epoch::Research);
+        assert_eq!(unlock_epoch(TechnologyId::new(3), 15, range), Epoch::Extend(42, 0, 3));
+        assert_eq!(unlock_epoch(TechnologyId::new(1), 15, range), Epoch::Available);
+        assert_eq!(unlock_epoch(TechnologyId::new(300), 15, no_read), Epoch::Research);
         allow_wonders(&mut tree, None);
         assert_eq!(tree.epochs_before_wonders, 4);
         allow_wonders(&mut tree, Some(EETechKind::kTechKindWonder));

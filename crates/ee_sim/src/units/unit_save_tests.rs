@@ -1,5 +1,6 @@
 use super::stream::{Field::*, Tape};
 use super::*;
+use crate::game_ids::ResourceType;
 
 #[derive(Default)]
 struct Mock {
@@ -102,7 +103,12 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         is_valid: true,
         ..Default::default()
     };
-    let unit = EeUnitsUnitFields { resource_type: 3, hit_points: 25, resource_amount: 400, ..Default::default() };
+    let unit = EeUnitsUnitFields {
+        resource_type: ResourceType::WOOD,
+        hit_points: 25,
+        resource_amount: 400,
+        ..Default::default()
+    };
     let cx = EeUnitsComplexUnitFields {
         collision_tile: crate::world::unit_fields::EeUnitsTilePoint { x: 7, y: 8 },
         initial_contact_location: Ge3DPoint { x: 1.5, y: 2.5, z: 3.5 },

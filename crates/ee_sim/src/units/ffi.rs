@@ -251,8 +251,9 @@ pub fn unit_order(
         DropoffResource { target } => group::dropoff_resource(h, player, g, target, sim_world),
         Explore => group::explore(h, player, g, sim_world),
         Gather { target, queued } => group::gather(h, player, g, target, queued, sim_world),
-        HackNewUnit { unit_type, x, y, player_id } => {
-            return OrderResult::Created(hack::hack_new_unit(h, player, unit_type, x, y, player_id, sim_world))
+        HackNewUnit { unit_type, x, y, player: owner } => {
+            let made = hack::hack_new_unit(h, player, unit_type, x, y, owner, sim_world);
+            return made.map_or(OrderResult::Done, OrderResult::Created);
         }
         HealUnit { target } => group::heal_unit(h, player, g, target, sim_world),
         LoadGarrison { target } => boarding::load_garrison(h, player, g, target, sim_world),
@@ -267,8 +268,7 @@ pub fn unit_order(
         Patrol { target } => group::patrol(h, player, g, target, sim_world),
         Repair { target, queued } => group::repair(h, player, g, target, queued, sim_world),
         Research { building, technology, five } => {
-            let mut order =
-                research::Research::new(player, research::Selection::Group(g), building, technology, five != 0);
+            let mut order = research::Research::new(player, research::Selection::Group(g), building, technology, five);
             while let Some(queue) = {
                 let mut world = &*sim_world;
                 order.next(&mut world, |_, _| {})
@@ -277,10 +277,10 @@ pub fn unit_order(
             }
         }
         SetAirportCommand { x, y, command, target, queued } => {
-            rally::set_airport_command(h, player, g, x, y, command, target, queued != 0, sim_world)
+            rally::set_airport_command(h, player, g, x, y, command, target, queued, sim_world)
         }
         SetRallyGoal { building, x, y, target, queued } => {
-            rally::set_rally_goal(h, player, building, x, y, target, queued != 0, sim_world)
+            rally::set_rally_goal(h, player, building, x, y, target, queued, sim_world)
         }
         SmartFarmers { target } => commands::smart_farmers(h, player, g, target, sim_world),
         StopActiveGroup => rally::stop_active_group(h, g, sim_world),
@@ -566,7 +566,7 @@ mod tests {
             complex: true,
             valid: true,
             built: true,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         };
         stage(&mut world, unit);
@@ -597,7 +597,7 @@ mod tests {
             complex: true,
             valid: true,
             built: true,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         };
         for id in [0xfb00_0001, 0xfb00_0002] {

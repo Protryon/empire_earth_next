@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use std::collections::BTreeMap;
 
 const U: UnitHandle = UnitHandle::fixture(7);
@@ -69,9 +70,9 @@ struct Search<'a> {
 }
 
 impl SearchInput for Search<'_> {
-    fn kind(&mut self) -> u8 {
+    fn kind(&mut self) -> Option<EEUnitGoalKind> {
         if self.goal.is_none() {
-            0
+            None
         } else {
             self.host.goal_kind(self.goal)
         }
@@ -102,9 +103,10 @@ impl SearchInput for Search<'_> {
 }
 
 impl Mock {
-    fn goal_kind(&mut self, goal: Option<GoalId>) -> u8 {
+    fn goal_kind(&mut self, goal: Option<GoalId>) -> Option<EEUnitGoalKind> {
         self.log.push((Step::GoalKind, GoalId::tag(goal), 0, 0));
-        self.answers.get(&(Step::GoalKind, GoalId::tag(goal))).copied().unwrap_or(0) as u8
+        let kind = self.answers.get(&(Step::GoalKind, GoalId::tag(goal))).copied()?;
+        EEUnitGoalKind::from_id(kind as u32)
     }
     fn goal_b1c(&mut self, goal: Option<GoalId>) -> bool {
         self.log.push((Step::GoalB1C, GoalId::tag(goal), 0, 0));
@@ -116,15 +118,15 @@ impl TargetInput for Mock {
         let sim_world = &mut crate::World::new();
         self.new_attack(unit, target, sim_world)
     }
-    fn current_goal(&mut self, unit: UnitHandle) -> Option<(u8, bool)> {
+    fn current_goal(&mut self, unit: UnitHandle) -> Option<(EEUnitGoalKind, bool)> {
         assert_eq!(unit, U);
         self.log.push((Step::GoalState, 0, 0, 0));
         let goal = self.answers.get(&(Step::GoalState, 0)).copied().unwrap_or(0) as u64;
         if goal == 0 {
             return None;
         }
-        let kind = self.goal_kind(GoalId::tagged(goal));
-        Some((kind, kind == GOAL_ATTACK_UNIT && self.goal_b1c(GoalId::tagged(goal))))
+        let kind = self.goal_kind(GoalId::tagged(goal))?;
+        Some((kind, kind == EEUnitGoalKind::kGoalAttackUnit && self.goal_b1c(GoalId::tagged(goal))))
     }
     fn is_land_building(&mut self, target: UnitHandle) -> bool {
         self.log.push((Step::IsLandBuilding, target.raw_u64(), 0, 0));
@@ -370,7 +372,7 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
     let mut cls = crate::world::UnitClass::new();
     cls.fields.is_melee = true;
     world.unit_classes_mut().insert(class, cls);
-    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.unit_class = Some(class);
@@ -419,7 +421,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     assert_eq!(OwnerState::read(&world, world.units().get_by_handle(unit)).flags, Owner::default());
     let mut cp = Box::new(crate::world::Player::new_computer());
     cp.rts.player_id = 3;
-    cp.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
+    cp.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
     cp.computer_mut().unwrap().fields.max_attack_response_range = 27.5;
     world.set_player(id, cp);
     let state = OwnerState::read(&world, world.units().get_by_handle(unit));
@@ -427,7 +429,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     assert_eq!(state.range, 27.5);
     let mut pending = Box::new(crate::world::Player::new());
     pending.rts.player_id = 3;
-    pending.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
+    pending.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
     world.set_player(id, pending);
     let state = OwnerState::read(&world, world.units().get_by_handle(unit));
     assert!(state.flags.computer);
@@ -528,7 +530,7 @@ fn a_spotted_enemy_bypasses_targeting_but_an_idle_search_requires_a_live_order()
     use crate::units::cls_condition::NearbyRequest;
     use crate::units::goals::EeUnitsGoalQueue;
     let mut world = crate::World::new();
-    let order = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let order = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.target_search_timer = 0;
     unit.complex.initial_contact_heading = NO_HEADING;
@@ -555,7 +557,7 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     u.complex.target_search_timer = 42;
     u.complex.initial_contact_heading = NO_HEADING;
     let (id, unit) = world.units_mut().insert(u, true);
-    let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     let movement = |forced_move| GoalKind::Location(EeUnitsLocationGoal { forced_move, ..Default::default() });
     let request = crate::units::cls_condition::NearbyRequest { goal: Some(goal), check_targeting: false };
     world.goals_mut().get_mut(goal).unwrap().state = movement(true);
@@ -563,7 +565,7 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     world.goals_mut().get_mut(goal).unwrap().state = movement(false);
     assert_eq!(
         request.plan(&world, world.units().get_by_handle(unit)),
-        Some(NearbySearch { kind: GOAL_LOCATION, contact: None })
+        Some(NearbySearch { kind: Some(EEUnitGoalKind::kGoalLocation), contact: None })
     );
     world.goals_mut().remove(goal);
     assert_eq!(request.plan(&world, world.units().get_by_handle(unit)), None);
@@ -587,10 +589,10 @@ fn moving_builders_wait_through_the_long_threshold() {
         collisions: 6000.0,
         ..Default::default()
     };
-    assert!(!motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
-    assert!(motion.wait_expired(GOAL_ATTACK_UNIT, 1.0));
+    assert!(!motion.wait_expired(Some(EEUnitGoalKind::kGoalBuildRepair), 1.0));
+    assert!(motion.wait_expired(Some(EEUnitGoalKind::kGoalAttackUnit), 1.0));
     motion.collisions += 0.5;
-    assert!(motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
+    assert!(motion.wait_expired(Some(EEUnitGoalKind::kGoalBuildRepair), 1.0));
 }
 
 #[test]
@@ -613,7 +615,8 @@ fn a_priest_defers_goal_allocation_until_after_conversion() {
     let TargetDecision::Attack(goal) = (NearbyTarget { unit, target }).prepare_in(&mut world) else {
         panic!("attack goal")
     };
-    assert_eq!(world.goals().kind_id(goal), (GOAL_ATTACK_UNIT, 18));
+    let made = world.goals().get(goal).unwrap();
+    assert_eq!((made.kind, made.id), (EEUnitGoalKind::kGoalAttackUnit, 18));
 }
 
 #[test]

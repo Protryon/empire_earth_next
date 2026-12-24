@@ -9,6 +9,8 @@
 
 #[cfg(not(test))]
 use crate::cp::player_game as cp;
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 
 /// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::kind`).
@@ -62,20 +64,20 @@ impl crate::cp::Selection for Recipient {
 
 /// Production charges follow the linked controller, which can differ
 /// from the public player kind while a player is being installed.
-pub(super) fn charge_resource_in(world: &mut crate::World, player: PlayerHandle, index: i32, amount: i32) {
+pub(super) fn charge_resource_in(world: &mut crate::World, player: PlayerHandle, resource: ResourceType, amount: i32) {
     let computer = super::player::with_player_mut_in(world, player, |pl| {
-        super::player_objects::take_resource(pl, i64::from(index), amount)
+        super::player_objects::take_resource(pl, resource, amount)
     });
     if computer == Some(true) && amount > 0 {
-        debit_stock(world, player, index, amount);
+        debit_stock(world, player, resource, amount);
     }
 }
 
 /// The stock belongs to the installed player. A staged handle can have
 /// a kind and AI state before its slot owns any resources.
-pub(super) fn debit_stock(world: &mut crate::World, player: PlayerHandle, index: i32, amount: i32) {
+pub(super) fn debit_stock(world: &mut crate::World, player: PlayerHandle, resource: ResourceType, amount: i32) {
     super::player::with_player_mut_in(world, super::player::PlayerLookup::SlotOf(Some(player)), |pl| {
-        let stock = &mut pl.saved.resource_caps[index as usize];
+        let stock = &mut pl.saved.resource_caps[resource.index()];
         *stock = stock.wrapping_sub(amount);
     });
 }
@@ -162,23 +164,23 @@ pub fn own_units_swapped(
 // The overridden calls: a match on the kind
 
 /// Credit installed stock and log income before updating computer-player counters.
-pub fn add_resource_in(world: &mut crate::World, player: PlayerHandle, index: i32, amount: i32) {
+pub fn add_resource_in(world: &mut crate::World, player: PlayerHandle, resource: ResourceType, amount: i32) {
     super::player::with_player_mut_in(world, super::player::PlayerLookup::SlotOf(Some(player)), |pl| {
-        let stock = &mut pl.saved.resource_caps[index as usize];
+        let stock = &mut pl.saved.resource_caps[resource.index()];
         *stock = stock.wrapping_add(amount);
-        pl.ai_session().log.income(pl, index, amount);
+        pl.ai_session().log.income(pl, resource, amount);
     });
     #[cfg(not(test))]
     if let Some(pl) = world.player_by_handle(player).filter(|p| p.is_computer()) {
-        cp::record_income(world, pl, index, amount);
+        cp::record_income(world, pl, resource, amount);
     }
 }
 
 /// Computer players only pay positive amounts. Human and plain players
 /// also accept negative debits as refunds.
-pub fn take_resource_in(world: &mut crate::World, player: PlayerHandle, index: i32, amount: i32) {
+pub fn take_resource_in(world: &mut crate::World, player: PlayerHandle, resource: ResourceType, amount: i32) {
     if amount > 0 || kind_of(world, player) != EeUnitsPlayerKindTag::Computer {
-        debit_stock(world, player, index, amount);
+        debit_stock(world, player, resource, amount);
     }
 }
 
@@ -221,7 +223,7 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
 pub fn can_produce(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: PlayerHandle,
-    tech_cls_cnt: (i32, i32, i32),
+    tech_cls_cnt: (Option<TechnologyId>, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
@@ -240,7 +242,7 @@ pub fn can_produce(
 pub(super) fn can_produce_in(
     world: &mut crate::World,
     player: PlayerHandle,
-    order: (i32, i32, i32),
+    order: (Option<TechnologyId>, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
@@ -359,26 +361,26 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     let player = world.register_unplaced_player(pl);
     let store = WorldStore::new(world);
     let stock = || store.inspect(|world| world.player_by_handle(player).unwrap().saved.resource_caps[2]);
-    store.update(|w| take_resource_in(w, player, 2, 5));
+    store.update(|w| take_resource_in(w, player, ResourceType::FOOD, 5));
     assert_eq!(stock(), 40, "staged players have no installed stock");
     store.update(|world| world.install_player_from_handle(PlayerId::new(1).unwrap(), player));
-    store.update(|w| take_resource_in(w, player, 2, 5));
-    store.update(|w| take_resource_in(w, player, 2, -3));
+    store.update(|w| take_resource_in(w, player, ResourceType::FOOD, 5));
+    store.update(|w| take_resource_in(w, player, ResourceType::FOOD, -3));
     assert_eq!(stock(), 35);
     store.inspect(|world| world.shared.log.start());
-    store.update(|world| add_resource_in(world, player, 2, 5));
+    store.update(|world| add_resource_in(world, player, ResourceType::FOOD, 5));
     assert_eq!(stock(), 40);
     assert_eq!(store.inspect(|world| world.shared.log.take(1).income[2]), 5);
     store.update(|world| {
         let pl = world.player_by_handle_mut(player).unwrap();
         pl.kind.kind = EeUnitsPlayerKindTag::Human;
-        pl.objects.computer_player = PlayerHandle::from_raw(1);
+        pl.objects.computer_player = Some(PlayerHandle::fixture(1));
     });
-    store.update(|w| take_resource_in(w, player, 2, -3));
+    store.update(|w| take_resource_in(w, player, ResourceType::FOOD, -3));
     assert_eq!(stock(), 43, "public dispatch uses the kind tag");
     store.update(|world| {
-        charge_resource_in(world, player, 2, -3);
-        charge_resource_in(world, player, 2, 4);
+        charge_resource_in(world, player, ResourceType::FOOD, -3);
+        charge_resource_in(world, player, ResourceType::FOOD, 4);
     });
     assert_eq!(stock(), 39, "production charges follow the linked computer player");
 }

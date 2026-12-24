@@ -3,6 +3,7 @@
 
 #![allow(clippy::excessive_precision)]
 
+use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::pixel::PixelFormatId::A4R4G4B4;
 
@@ -34,22 +35,18 @@ pub struct EeAppMiniMapItem {
 const MM_NO_COLOR: i32 = 0x44;
 const MM_TYPE_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
 const MM_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-/// `kResourceStone`, `kResourceGold`, `kResourceIron`.
-const MM_RESOURCE_STONE: i32 = 4;
-const MM_RESOURCE_GOLD: i32 = 5;
-const MM_RESOURCE_IRON: i32 = 6;
 
 pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
     ee_data::pixel::pack_float(A4R4G4B4, c.red, c.green, c.blue, 1.0) as u16
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
-fn hides_units(category: EEUnitCategory, unit_type: u32, resource: i32) -> bool {
+fn hides_units(category: EEUnitCategory, unit_type: u32, resource: ResourceType) -> bool {
     category == EEUnitCategory::kUnitCategoryResource
         && (unit_type == MM_TYPE_FORAGE_BUSH
-            || resource == MM_RESOURCE_IRON
-            || resource == MM_RESOURCE_GOLD
-            || resource == MM_RESOURCE_STONE)
+            || resource == ResourceType::IRON
+            || resource == ResourceType::GOLD
+            || resource == ResourceType::STONE)
 }
 
 /// A building added directly supplies its wall flag. Redrawing from a tile
@@ -92,12 +89,11 @@ impl EeAppMiniMapItem {
                 item.x = unit.rts.tile_x;
                 item.y = unit.rts.tile_y;
                 if item.shown && complex.is_some_and(|c| c.complex.is_foundation) {
-                    let current = crate::world::WorldView::from_world(world)
-                        .and_then(|w| w.current_player())
-                        .map_or(0, |p| p.handle());
-                    item.shown = unit.rts.player.is_some_and(|id| world.player_handle(id) == current);
+                    let current =
+                        crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
+                    item.shown = unit.rts.player.is_some_and(|id| world.player_key(id) == current);
                 }
-                unit.unit.resource_type as i32
+                unit.unit.resource_type
             }
         };
         if item.shown {
@@ -147,11 +143,11 @@ mod resource_tests {
 
     #[test]
     fn the_resources_that_hide_the_units() {
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0x37, 0));
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, 6));
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, 4));
-        assert!(!hides_units(EEUnitCategory::kUnitCategoryResource, 0, 2));
-        assert!(!hides_units(EEUnitCategory::kUnitCategoryBuilding, 0x37, 6));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0x37, ResourceType::NONE));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::IRON));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::STONE));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::FOOD));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryBuilding, 0x37, ResourceType::IRON));
     }
 }
 

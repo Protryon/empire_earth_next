@@ -3,7 +3,7 @@
 //! resolves its units again.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_sim::ids::{GroupId, UnitId};
+use ee_sim::ids::{GroupId, PlayerId, UnitId};
 use ee_sim::world::{Unit, WorldView};
 use ee_sim::World;
 
@@ -24,9 +24,9 @@ pub(super) fn player_count(world: &World) -> u32 {
     WorldView::from_world(world).expect("live marker world").num_players() as u32
 }
 
-pub(super) fn selection(world: &World) -> (u32, Option<GroupId>, EeGfxGoalPlayer) {
+pub(super) fn selection(world: &World) -> (PlayerId, Option<GroupId>, EeGfxGoalPlayer) {
     let view = WorldView::from_world(world).expect("live marker world");
-    let index = view.current_player_index() as u32;
+    let id = view.current_player_id().expect("live marker player");
     let player = view.current_player().expect("live marker player");
     let group = player.selected_group_id();
     let epoch = player.tech_tree_in(world).map_or(0, |t| t.current_epoch());
@@ -35,7 +35,7 @@ pub(super) fn selection(world: &World) -> (u32, Option<GroupId>, EeGfxGoalPlayer
         shift_mode: player.player().fields.shift_mode,
         unit_count: group.and_then(|id| world.group_len(id)).unwrap_or(0) as u32,
     };
-    (index, group, facts)
+    (id, group, facts)
 }
 
 pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {
@@ -44,8 +44,8 @@ pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {
     let on_tile = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
     EeGfxGoalUnit {
         category: class.category,
-        unit_type: class.unit_type as u32,
-        air_traffic_type: class.air_traffic_type as i32,
+        unit_type: class.unit_type,
+        air_traffic_type: class.air_traffic_type,
         on_tile,
         held: unit.complex.container.is_some(),
         queue_count: if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -88,8 +88,7 @@ fn goal_step(world: &World, unit: &Unit, segment: GoalSegment) -> Option<EeGfxGo
     use ee_sim::units::goal_calls;
     let queue = unit.owned_goal_queue(segment.queue as usize)?;
     let goal = queue.goal(segment.goal as usize).flatten();
-    let kind = world.goals().get(goal).map_or(0, |r| i64::from(r.kind));
-    let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), ..Default::default() };
+    let mut step = EeGfxGoalStep { kind: GoalKind::of(world.goals().kind(goal)), ..Default::default() };
     if step.kind == GoalKind::Location && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
         step.auto_waypoint = true;
         return Some(step);

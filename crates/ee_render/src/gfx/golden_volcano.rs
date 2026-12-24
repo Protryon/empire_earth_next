@@ -12,9 +12,9 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::golden_farm::dump_mesh;
-use crate::gfx::golden_mouse::{check, Log, Rng};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
 use crate::gfx::volcano::{build, image, sizes, Corner, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_volcano.txt");
 const MAP: usize = 64;

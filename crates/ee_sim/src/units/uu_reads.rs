@@ -2,6 +2,8 @@
 //! world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
 //! `ee_sim::world`'s views.
 
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::Ge2DPoint;
@@ -18,13 +20,6 @@ pub fn targetable_class(class: &crate::world::UnitClass) -> bool {
     crate::combat::leaves::targetable(&input)
 }
 
-// the resources (ee/EEResourceType.h)
-const RESOURCE_FOOD: u64 = 2;
-const RESOURCE_WOOD: u64 = 3;
-const RESOURCE_STONE: u64 = 4;
-const RESOURCE_GOLD: u64 = 5;
-const RESOURCE_IRON: u64 = 6;
-
 /// `EEIsUnitMovable`: alive, and not a building, aircraft, shot or fixed object (a resource only when its class
 /// moves).
 pub fn is_unit_movable(hit_points: i64, class: &EeUnitsUnitClassFields) -> bool {
@@ -34,22 +29,22 @@ pub fn is_unit_movable(hit_points: i64, class: &EeUnitsUnitClassFields) -> bool 
 }
 
 /// `EEIsSameResearch`: the same technology, or the two citizens.
-pub fn is_same_research(first: i32, second: i32) -> bool {
+pub fn is_same_research(first: TechnologyId, second: TechnologyId) -> bool {
     use ee_data::known::tech::{CITIZEN, FEMALE_CITIZEN};
     first == second || matches!((first, second), (CITIZEN, FEMALE_CITIZEN) | (FEMALE_CITIZEN, CITIZEN))
 }
 
 /// `EEGetResourceIndex`: a resource's column (wood 0, stone 1, gold 2, iron 3; food 5 off the map, else 6 for a
 /// land building's (a farm), 4 for the others); -1 for none.
-pub fn resource_index(resource_type: u64, on_map: bool, land_building: bool) -> i32 {
+pub fn resource_index(resource_type: ResourceType, on_map: bool, land_building: bool) -> i32 {
     match resource_type {
-        RESOURCE_IRON => 3,
-        RESOURCE_GOLD => 2,
-        RESOURCE_STONE => 1,
-        RESOURCE_WOOD => 0,
-        RESOURCE_FOOD if !on_map => 5,
-        RESOURCE_FOOD if land_building => 6,
-        RESOURCE_FOOD => 4,
+        ResourceType::IRON => 3,
+        ResourceType::GOLD => 2,
+        ResourceType::STONE => 1,
+        ResourceType::WOOD => 0,
+        ResourceType::FOOD if !on_map => 5,
+        ResourceType::FOOD if land_building => 6,
+        ResourceType::FOOD => 4,
         _ => -1,
     }
 }
@@ -251,15 +246,16 @@ mod tests {
 
     #[test]
     fn research_twins_and_resource_columns() {
-        assert!(is_same_research(7, 7));
-        assert!(is_same_research(0x432, 0x5ab) && is_same_research(0x5ab, 0x432));
-        assert!(!is_same_research(0x432, 0x433));
-        assert_eq!(resource_index(RESOURCE_WOOD, true, false), 0);
-        assert_eq!(resource_index(RESOURCE_IRON, true, false), 3);
-        assert_eq!(resource_index(RESOURCE_FOOD, false, true), 5);
-        assert_eq!(resource_index(RESOURCE_FOOD, true, true), 6);
-        assert_eq!(resource_index(RESOURCE_FOOD, true, false), 4);
-        assert_eq!(resource_index(0, true, false), -1);
+        let same = |first, second| is_same_research(TechnologyId::new(first), TechnologyId::new(second));
+        assert!(same(7, 7));
+        assert!(same(0x432, 0x5ab) && same(0x5ab, 0x432));
+        assert!(!same(0x432, 0x433));
+        assert_eq!(resource_index(ResourceType::WOOD, true, false), 0);
+        assert_eq!(resource_index(ResourceType::IRON, true, false), 3);
+        assert_eq!(resource_index(ResourceType::FOOD, false, true), 5);
+        assert_eq!(resource_index(ResourceType::FOOD, true, true), 6);
+        assert_eq!(resource_index(ResourceType::FOOD, true, false), 4);
+        assert_eq!(resource_index(ResourceType::NONE, true, false), -1);
     }
 
     #[test]

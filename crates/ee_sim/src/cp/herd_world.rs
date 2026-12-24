@@ -10,9 +10,11 @@ mod k {
     pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
     pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
 }
+use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use k::*;
 
@@ -171,10 +173,10 @@ fn bounds_in(w: &crate::World, area: impl crate::astar::objects::AreaKey) -> EeH
     EeHerdRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
 }
 
-fn continent(w: &crate::World, id: u16) -> Option<(i64, EeHerdRect)> {
+fn continent(w: &crate::World, id: u16) -> Option<(Option<ContinentCategory>, EeHerdRect)> {
     let r = order_terrain(w)?;
     let c = r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize)?;
-    let cat = w.areas().continent(c).map_or(0, |co| i64::from(co.rec.category));
+    let cat = w.areas().continent(c).and_then(|co| co.rec.category);
     Some((cat, bounds_in(w, c)))
 }
 
@@ -278,8 +280,7 @@ impl<'a> PlayerMutation for TargetSearch<'a> {
                     TargetQuery::Rest => return Break(Region::Grazers(&fields.lists.units).scan(world)),
                     TargetQuery::Disengage => Region::Grazers(&fields.lists.units),
                     TargetQuery::Ships(search) => {
-                        const WATER: i64 = 2;
-                        let Some((WATER, bounds)) = continent(world, fields.continent) else {
+                        let Some((Some(ContinentCategory::Water), bounds)) = continent(world, fields.continent) else {
                             return Break((Targets::Keep, Measurements::default()));
                         };
                         Region::Ships { search, continent: fields.continent, bounds }
@@ -533,9 +534,6 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>,
     f.leader = restore_link(world, f.leader, None);
 }
 
-/// `kAIAreaHerd` (ee/EEAIKindIDs.h)
-pub(super) const AREA_KIND_HERD: i32 = 9;
-
 /// Current native saves carry the exact tiles. Rebuild the hull before
 /// restoring its serial. Keep the saved territory, without a margin draw.
 pub(crate) fn stage_native(
@@ -544,7 +542,7 @@ pub(crate) fn stage_native(
 ) -> Result<HerdHandle, &'static str> {
     let tiles = saved.lists.loaded_tiles.as_deref().ok_or("missing native herd tiles")?;
     let points: Vec<_> = tiles.iter().map(|p| crate::astar::continent_grid::TilePoint { x: p.x, y: p.y }).collect();
-    let (_, handle) = world.areas_mut().alloc_herd(AREA_KIND_HERD);
+    let (_, handle) = world.areas_mut().alloc_herd(AreaType::Herd);
     let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
     fields.clone_from(saved);
     fields.is_active = true; // Clear before Load, not serialized
@@ -678,7 +676,7 @@ fn exit_state_in(world: &crate::World, unit: Option<UnitHandle>) -> super::herd:
     let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
         q.goals.iter().rev().any(|&goal| {
             if goal.is_none()
-                || crate::units::goal_obj::goal_kind_at_in(world, goal) != crate::units::location::GOAL_LOCATION
+                || crate::units::goal_obj::goal_kind_at_in(world, goal) != Some(EEUnitGoalKind::kGoalLocation)
             {
                 return false;
             }
@@ -1512,6 +1510,7 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::TerrainType;
 
     #[test]
     fn herd_draws_observe_reseeds_and_never_charge_a_replacement_session() {
@@ -1608,7 +1607,7 @@ mod tests {
             let mut world = owner.world.lock().unwrap();
             let table = EeAStarCmTable::Continents;
             let (_, edge) = world.areas_mut().alloc(table);
-            world.areas_mut().continent_mut(edge).unwrap().rec.category = 5;
+            world.areas_mut().continent_mut(edge).unwrap().rec.category = Some(ContinentCategory::MapEdge);
             install_manager(&mut world).tables_mut().tables[table as usize] = vec![None, Some(edge)];
             (edge, world.shared.clone())
         };
@@ -1692,7 +1691,7 @@ mod tests {
             let (_, handle) = world.areas_mut().alloc(EeAStarCmTable::Continents);
             let c = world.areas_mut().continent_mut(handle).unwrap();
             c.rec.id = id;
-            c.rec.category = 2;
+            c.rec.category = Some(ContinentCategory::Water);
             c.base.area.hull_bounds.right = 3;
             c.base.area.hull_bounds.bottom = 3;
             continents.push(Some(handle));
@@ -1772,8 +1771,8 @@ mod tests {
         let (_, near) = animal(3.);
         let (_, far) = animal(12.);
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, leader), (9, near), (10, far)], false);
-        let (_, hunter) = w.areas_mut().alloc_herd(9);
-        let (_, prey) = w.areas_mut().alloc_herd(9);
+        let (_, hunter) = w.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
+        let (_, prey) = w.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         let record = w.areas_mut().herd_fields_mut(prey).unwrap();
         record.animal_id = 2;
         record.animal = 1;
@@ -1853,8 +1852,8 @@ mod tests {
         use crate::world::game_hooks::{GameWorld, TestOwner};
         let owner: &dyn GameWorld = &TestOwner::default();
         let (unit, first, second) = owner.update(|world| {
-            let first = world.areas_mut().alloc_herd(9).1;
-            let second = world.areas_mut().alloc_herd(9).1;
+            let first = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd).1;
+            let second = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd).1;
             let mut animal = Box::new(crate::world::Unit::new(true));
             animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             animal.complex.herd = Some(first);
@@ -1887,7 +1886,7 @@ mod tests {
     #[test]
     fn leaving_checks_the_live_queue_and_floors_negative_coordinates() {
         use crate::cp::herd::ExitState;
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         let mut w = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.size = 1;
@@ -1899,8 +1898,8 @@ mod tests {
         animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         animal.physical_model.location.m[0][3] = 0.5;
         animal.physical_model.location.m[1][3] = 0.5;
-        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
-        let other = w.goals_mut().alloc(2, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        let other = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         animal.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![Some(goal), None, Some(other)],
             ..Default::default()
@@ -2021,7 +2020,7 @@ mod tests {
         let mut data = ee_data::tables::SimulationData::default();
         data.animals.push((ee_data::tables::EeDataAnimalFields { has_leader: true, ..Default::default() }, 0));
         world.install_data(std::sync::Arc::new(data));
-        let (_, herd) = world.areas_mut().alloc_herd(AREA_KIND_HERD);
+        let (_, herd) = world.areas_mut().alloc_herd(AreaType::Herd);
         let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
         fields.leader = crate::cp::herd::NO_UNIT;
         fields.animal = 1;
@@ -2121,8 +2120,8 @@ mod tests {
         assert_eq!(search.leader, Some(current));
         assert!(search.herds.is_empty());
         assert_eq!(PreySearch::begin(&w, None, &fields, w.data()).leader, Some(prior));
-        let (_, hunter) = w.areas_mut().alloc_herd(9);
-        let (_, prey) = w.areas_mut().alloc_herd(9);
+        let (_, hunter) = w.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
+        let (_, prey) = w.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         w.areas_mut().herd_fields_mut(prey).unwrap().lists.units = ids.to_vec();
         let (members, measurements) = NearestPrey { hunter: Some(hunter), herds: &[prey] }.select_in(&w).unwrap();
         measurements.commit();
@@ -2150,7 +2149,7 @@ mod tests {
         map.reset_grid(1);
         map.set_grid_slot(0, 0, Some(0));
         let tile = map.tile_mut(0, 0).unwrap();
-        tile.set_terrain_type(3);
+        tile.set_terrain_type(TerrainType::new(3));
         tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         tile.add_unit_raw(member);
         w.install_map(map);
@@ -2165,7 +2164,7 @@ mod tests {
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             Some(vec![(Some(member), false), (None, false)])
         );
-        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
+        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::ROCK);
         assert_eq!(
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             None

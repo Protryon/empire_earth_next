@@ -3,6 +3,7 @@
 //! `civ_whole_ffi.rs` adds the screen stack to it; the tests run it on the recording fake.
 
 use ee_audio::sound::managerobj::SampleId;
+use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
 use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
@@ -50,10 +51,6 @@ impl<C: Cpp> Host<C> {
         call(&mut self.io, EeScreensShimOut::of(&mut out));
         out
     }
-    /// The builder's string (`kScratchCBString`): the last string looked up, formatted or loaded.
-    fn builder_string(&mut self) -> Vec<u8> {
-        self.read(|io, out| io.cbh_string_out(out))
-    }
 }
 
 use ee_base::ustring::until_nul as c_str;
@@ -81,13 +78,13 @@ impl<C: Cpp> CivCatalog for Host<C> {
         crate::iced_ui::edited_civilization()
     }
     fn string(&mut self, id: u32) -> LangString {
-        let error = self.io.cbh_string_load(id);
-        LangString { error, text: self.builder_string() }
+        let mut text = Vec::new();
+        let error = self.io.cbh_string(id, EeScreensShimOut::of(&mut text));
+        LangString { error, text }
     }
     fn percent(&mut self, value: f32) -> Vec<u8> {
-        self.io.cbh_format_percent();
-        self.io.cbh_print_float(value);
-        self.builder_string()
+        let format = self.string(string_ids::IDS_FORMAT_PERCENT_6_2G).text;
+        format_label(&format, LabelValue::Percent(value))
     }
     fn level(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<LevelValues> {
         let level = self.tables(sim_world).category_level(upgrade >> 16, upgrade & 0xffff)?;
@@ -123,9 +120,8 @@ impl<C: Cpp> CivGame for Host<C> {
             file.eq_ignore_ascii_case(name)
         });
         reserved.then(|| {
-            self.io.cbh_format_reserved();
-            self.io.cbh_print_text(EeScreensShimText::of(name));
-            self.builder_string()
+            let format = self.string(string_ids::IDS_FILE_NAME_YOU_SPECIFIED_IS_RESERVED).text;
+            format_label(&format, LabelValue::FileName(name))
         })
     }
     fn upgrade_key(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
@@ -147,7 +143,7 @@ impl<C: Cpp> CivGame for Host<C> {
     fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8> {
         self.read(|io, out| io.cbh_civ_name(civ, out, sim_world))
     }
-    fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
+    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
         if self.io.cbh_multiplayer() {
             self.io.civ_request_send(player, shim(name), upgrades);
         } else {
@@ -171,7 +167,7 @@ impl<C: Cpp> CivGame for Host<C> {
     fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource> {
         self.io.cbh_current_player(sim_world).map(CivSource::Player)
     }
-    fn player_id(&mut self, sim_world: &ee_sim::World) -> u8 {
+    fn player_id(&mut self, sim_world: &ee_sim::World) -> PlayerId {
         self.io.cbh_player_id(sim_world)
     }
     fn civilization_chosen(&mut self, sim_world: &ee_sim::World) -> bool {
@@ -190,8 +186,8 @@ impl<C: Cpp> CivGame for Host<C> {
         self.io.cbh_can_buy(sim_world)
     }
     fn campaign_name(&mut self, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
-        self.io.cbh_string_clear();
-        self.io.cbh_campaign_name(sim_world).then(|| self.builder_string())
+        let mut name = Vec::new();
+        self.io.cbh_campaign_name(EeScreensShimOut::of(&mut name), sim_world).then_some(name)
     }
     fn allows_custom_civilizations(&mut self, sim_world: &ee_sim::World) -> bool {
         self.io.cbh_custom_civs(sim_world)
@@ -240,8 +236,8 @@ impl<C: Cpp> CivGame for Host<C> {
         let c = &mut self.io;
         let players = c.cbh_num_players(sim_world);
         let players: Vec<PlayerId> = (1..players)
-            .filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world))
             .filter_map(|player| PlayerId::from_index(player as usize))
+            .filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world))
             .collect();
         if !players.is_empty() {
             c.cbh_reset_players(&players);
@@ -249,17 +245,14 @@ impl<C: Cpp> CivGame for Host<C> {
     }
     // the game's file, else (into the same name and upgrades) the user's
     fn load_civilization_file(&mut self, name: &[u8], sim_world: &ee_sim::World) -> Result<Civilization, i32> {
-        self.io.cbh_string_clear();
-        let mut upgrades = Vec::new();
-        let out_name = self.io.cbh_string_at();
+        let (mut civ_name, mut upgrades) = (Vec::new(), Vec::new());
         let files = self.files.get_or_init(|| CivilizationFiles::from_world(sim_world));
-        let mut result = load_civilization(&mut self.io, files, name, false, out_name, &mut upgrades);
+        let mut result = load_civilization(&mut self.io, files, name, false, &mut civ_name, &mut upgrades);
         if result != 0 {
-            result = load_civilization(&mut self.io, files, name, true, out_name, &mut upgrades);
+            result = load_civilization(&mut self.io, files, name, true, &mut civ_name, &mut upgrades);
         }
-        let name = self.builder_string();
         if result == 0 {
-            Ok(Civilization { name, upgrades })
+            Ok(Civilization { name: civ_name, upgrades })
         } else {
             Err(result)
         }
@@ -282,8 +275,8 @@ mod tests {
             let mut fake = Fake::default();
             fake.answer("cbh_multiplayer", &[multiplayer]);
             let mut h = host(fake);
-            h.request_upgrades(2, b"Rome", &[7, 5], sim_world);
-            assert_eq!(h.io.calls(), format!("cbh_multiplayer()\n{request}(2, \"Rome\", [7, 5])"));
+            h.request_upgrades(PlayerId::new(2).unwrap(), b"Rome", &[7, 5], sim_world);
+            assert_eq!(h.io.calls(), format!("cbh_multiplayer()\n{request}(PlayerId(2), \"Rome\", [7, 5])"));
         }
     }
 
@@ -296,8 +289,8 @@ mod tests {
         h.reload_players(b"a.civ\0junk", sim_world);
         assert_eq!(
             h.io.calls(),
-            "cbh_num_players()\ncbh_player_civ_file_is(1, \"a.civ\")\n\
-             cbh_player_civ_file_is(2, \"a.civ\")\ncbh_player_civ_file_is(3, \"a.civ\")\n\
+            "cbh_num_players()\ncbh_player_civ_file_is(PlayerId(1), \"a.civ\")\n\
+             cbh_player_civ_file_is(PlayerId(2), \"a.civ\")\ncbh_player_civ_file_is(PlayerId(3), \"a.civ\")\n\
              cbh_reset_players([PlayerId(1), PlayerId(3)])"
         );
         // nobody plays it: no action
@@ -305,7 +298,7 @@ mod tests {
         fake.answer("cbh_num_players", &[2]);
         let mut h = host(fake);
         h.reload_players(b"a.civ", sim_world);
-        assert!(h.io.calls().ends_with("cbh_player_civ_file_is(1, \"a.civ\")"));
+        assert!(h.io.calls().ends_with("cbh_player_civ_file_is(PlayerId(1), \"a.civ\")"));
     }
 
     #[test]
@@ -313,27 +306,22 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
         // the game's file does not open; the user's is read into the same name
-        fake.answer("cbh_string_at", &[21]).answer("civl_file", &[3, 4]).text("cbh_string_out", b"Name");
+        fake.answer("civl_file", &[3, 4]);
         let mut h = host(fake);
         assert_eq!(h.load_civilization_file(b"x", sim_world), Err(4));
         let calls = h.io.calls();
         let (game, user) = (calls.find("civl_directory(false, out)").unwrap(), calls.find("civl_directory(true, out)"));
-        assert!(
-            calls.starts_with("cbh_string_clear()\ncbh_string_at()\n") && user.is_some_and(|u| u > game),
-            "{calls}"
-        );
-        assert!(calls.contains("civl_capture(\"x\", false, 3, 21, [], Recording { opened: false })"), "{calls}");
-        assert!(
-            calls.ends_with("civl_capture(\"x\", true, 4, 21, [], Recording { opened: false })\ncbh_string_out(out)"),
-            "{calls}"
-        );
+        assert!(user.is_some_and(|u| u > game), "{calls}");
+        assert!(calls.contains("civl_capture(\"x\", false, 3, \"\", [], Recording { opened: false })"), "{calls}");
+        assert!(calls.ends_with("civl_capture(\"x\", true, 4, \"\", [], Recording { opened: false })"), "{calls}");
     }
 
     #[test]
     fn a_loaded_file_answers_its_name_and_upgrades() {
         let mut fake = Fake::default();
-        let bytes: Vec<u8> = [0u32, 2, 9, 7].iter().flat_map(|v| v.to_le_bytes()).collect();
-        fake.text("civl_file", &bytes).text("cbh_string_out", b"Name");
+        let numbers = |numbers: &[u32]| -> Vec<u8> { numbers.iter().flat_map(|v| v.to_le_bytes()).collect() };
+        let bytes = [numbers(&[4]), b"Name".to_vec(), numbers(&[2, 9, 7])].concat();
+        fake.text("civl_file", &bytes);
         let mut h = host(fake);
         let loaded = h.load_civilization_file(b"x", &ee_sim::World::new());
         assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades: vec![9, 7] }));
@@ -363,9 +351,9 @@ mod tests {
     #[test]
     fn the_percent_prints_the_value_through_the_format() {
         let mut fake = Fake::default();
-        fake.text("cbh_string_out", b" 12.5%");
+        fake.text("cbh_string", b"%6.2g%%");
         let mut h = host(fake);
-        assert_eq!(h.percent(12.5), b" 12.5%");
-        assert_eq!(h.io.calls(), "cbh_format_percent()\ncbh_print_float(12.5)\ncbh_string_out(out)");
+        assert_eq!(h.percent(12.5), b"    12%");
+        assert_eq!(h.io.calls(), format!("cbh_string({}, out)", string_ids::IDS_FORMAT_PERCENT_6_2G));
     }
 }

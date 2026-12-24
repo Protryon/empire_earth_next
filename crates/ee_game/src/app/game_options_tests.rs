@@ -89,6 +89,8 @@ impl SaveHost for File {
         self.put_string(&s);
         0
     }
+}
+impl LoadHost for File {
     fn load_text(&mut self, text: Text) -> i32 {
         self.reads += 1;
         self.loaded.push(text);
@@ -142,7 +144,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
     o.is_multiplayer = true;
     o.is_scenario_game = true;
     o.lock_difficulty = true;
-    let mut players = vec![player_default(); EE_APP_OPTIONS_SLOTS as usize];
+    let mut players = vec![EeAppOptionsPlayerFields::open(); ee_sim::ids::LobbySeat::COUNT];
     for (i, p) in players.iter_mut().enumerate() {
         p.kind = (i % 4) as _;
         p.ping = i as f32 * 1.5;
@@ -156,7 +158,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
         p.engine = (i % 6) as _;
     }
     let f = File {
-        names: (0..EE_APP_OPTIONS_SLOTS).map(|i| format!("slot {i}")).collect(),
+        names: (0..ee_sim::ids::LobbySeat::COUNT).map(|i| format!("slot {i}")).collect(),
         strings: ["Roman".into(), "a conqueror".into(), "map x".into()],
         ..Default::default()
     };
@@ -165,7 +167,7 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
 
 #[test]
 fn defaults_are_the_constructors() {
-    let p = player_default();
+    let p = EeAppOptionsPlayerFields::open();
     assert_eq!((p.kind, p.loaded_type, p.b36, p.engine), (3, 3, true, 0));
     let o = options_default(&limits());
     assert_eq!((o.epoch_start, o.epoch_end, o.unit_limit, o.map_size, o.game_speed), (15, 14, 50, 1, 1));
@@ -184,7 +186,7 @@ fn save_then_load_is_the_same_and_in_file_order() {
     let bytes = f.bytes.clone();
     let mut g = File { bytes, names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
-    let mut p2 = vec![player_default(); 16];
+    let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
     let (major, minor) = ee_sim::save_versions::CURRENT;
     assert_eq!(load(&mut g, &mut o2, &mut p2, major, minor, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());
@@ -204,7 +206,7 @@ fn save_then_load_is_the_same_and_in_file_order() {
 fn loading_a_slot_discards_the_previous_lobby_computers_difficulty() {
     let (_, players, mut file) = sample();
     assert_eq!(save_player(&mut file, &players[0], 0), 0);
-    let mut reused = player_default();
+    let mut reused = EeAppOptionsPlayerFields::open();
     reused.computer_difficulty = Some(2);
     let (major, minor) = ee_sim::save_versions::CURRENT;
     assert_eq!(load_player(&mut file, &mut reused, 0, major, minor, &limits()), 0);
@@ -220,7 +222,7 @@ fn a_save_before_0_287_has_no_lock_difficulty() {
         File { bytes: f.bytes[..f.bytes.len() - 1].to_vec(), names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
     o2.lock_difficulty = true;
-    let mut p2 = vec![player_default(); 16];
+    let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
     assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 286, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());
     assert!(!o2.lock_difficulty);
@@ -232,7 +234,7 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     save(&mut f, &o, &players);
     // 0.252: 1 was the first AI, 2 random
     let mut g = File { bytes: f.bytes.clone(), names: vec![String::new(); 16], ..Default::default() };
-    let mut p2 = vec![player_default(); 16];
+    let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
     let mut o2 = options_default(&limits());
     load(&mut g, &mut o2, &mut p2, 0, 252, &limits());
     let engines: Vec<_> = p2.iter().map(|p| p.engine).collect();
@@ -264,7 +266,7 @@ fn load_falls_back_for_unknown_resources_and_variants() {
     let mut g =
         File { bytes: f.bytes.clone(), names: vec![String::new(); 16], unknown_variant: Some(2), ..Default::default() };
     let mut o2 = options_default(&limits());
-    let mut p2 = vec![player_default(); 16];
+    let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
     load(&mut g, &mut o2, &mut p2, 0, 280, &limits());
     assert_eq!((o2.resources, o2.variant), (0, 0));
     // a variant out of range is not asked about
@@ -284,7 +286,7 @@ fn a_read_error_stops_the_load() {
     f.bytes.truncate(10);
     let mut g = File { bytes: f.bytes.clone(), names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
-    let mut p2 = vec![player_default(); 16];
+    let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
     assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 280, &limits()), EOF);
     // the first slot's type read, its name failed; nothing after the failure
     let reads = g.reads;

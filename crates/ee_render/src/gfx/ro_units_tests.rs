@@ -1,5 +1,6 @@
 use super::*;
 use crate::gfx::draw_list::DrawItem;
+use crate::gfx::gobj_media::LoadedGraphic;
 use crate::gfx::raster::{log_id, LogRaster};
 use crate::renderer::posed_models::PosedModel;
 
@@ -7,77 +8,65 @@ fn no_models(_: &mut System, _: bool) {}
 
 fn no_effects(_: &mut System) {}
 
-fn test_object() -> Gobj {
+/// The graphic of the tests: the model 0x20 with the texture 0x30 in the animations 0 and 2, and as the one of all
+/// animations 0x50 with 0x31.
+fn test_graphic(drawn: bool) -> Gobj {
+    let mut row = ee_sim::geom::graphic_store::GraphicDefinition::default();
+    (row.fields.alpha_reference, row.fields.opacity, row.fields.is_drawn) = (0.5, 0.8, drawn);
+    let model = |n| match EeGfxModel::test_loaded(n) {
+        EeGfxModel::Loaded(model) => Some(model),
+        _ => None,
+    };
+    let texture = |n| EeGfxTexture::for_test(n).material().map(|m| m.texture);
+    let mut loaded = LoadedGraphic { model: model(0x50), texture: texture(0x31), ..Default::default() };
+    for animation in [0, 2] {
+        (loaded.models[animation], loaded.textures[animation]) = (model(0x20), texture(0x30));
+    }
     let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), Default::default());
+    let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, row, loaded);
     Gobj::of(&table, handle).unwrap()
 }
 
-fn unit() -> EeGfxRenderUnit<'static> {
+fn unit() -> RenderUnit {
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 10.0;
     t.m[1][3] = 20.0;
     t.m[2][3] = 1.0;
-    EeGfxRenderUnit {
+    RenderUnit {
         transformation: t,
-        player_color: c(0.5, 0.25, 0.125),
-        tint_color: c(0.0, 0.5, 1.0),
-        object: Some(test_object()),
-        model: EeGfxModel::test_loaded(0x20),
-        texture: EeGfxTexture::for_test(0x30),
-        center: Ge3DPoint::default(),
-        bar: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 },
-        drawn: true,
-        alpha_ref: 0.5,
-        object_opacity: 0.8,
-        object2: None,
-        model2: EeGfxModel::NULL,
-        texture2: EeGfxTexture::NONE,
-        drawn2: false,
-        health_bars: &[],
-        turret_angles: &[],
-        turret_models: &[],
-        orbital_angles: &[],
-        orbital_models: &[],
-        wheel_angles: &[],
-        wheel_models: &[],
-        name: &[],
+        player_color: [0.5, 0.25, 0.125],
+        tint_color: [0.0, 0.5, 1.0],
+        graphic: Some(test_graphic(true)),
         scale: 1.5,
         selection_size: 1.0,
         opacity: 1.0,
-        health: -1.0,
         fraction: 0.25,
-        sub_model_offset_scale: 0.0,
         fog_scale: 0.6,
-        inner_collision_sphere: 0.0,
         category: EEUnitCategory::kUnitCategoryAirplane,
-        command_type: 0,
         animation: 2,
         current_frame: 4,
         next_frame: 5,
-        area_effect_strength: 0,
-        air: false,
-        waypoint: false,
-        fogged: false,
-        tinted: false,
-        has_sub_model_offset: false,
-        second_full_opacity: false,
+        ..Default::default()
     }
 }
 
-struct Frame<'a> {
+struct Frame {
     vp: crate::camera::FrameViewport,
-    units: Vec<EeGfxRenderUnit<'a>>,
-    units0: Vec<u32>,
-    selected: Vec<u32>,
+    lists: FrameLists,
 }
 
-impl<'a> Frame<'a> {
-    fn new(units: Vec<EeGfxRenderUnit<'a>>) -> Frame<'a> {
-        let all = (0..units.len() as u32).collect::<Vec<_>>();
-        Frame { vp: Default::default(), units, units0: all.clone(), selected: all }
+impl Frame {
+    /// The units, each solid and selected.
+    fn new(units: impl IntoIterator<Item = RenderUnit>) -> Frame {
+        let mut lists = FrameLists::default();
+        for unit in units {
+            let slot = lists.add_unit(unit);
+            lists.insert_unit(Layer::Solid, None, slot);
+            lists.select_unit(slot);
+        }
+        Frame { vp: Default::default(), lists }
     }
-    fn scene(&mut self) -> EeGfxUnitsScene<'_> {
+    fn scene(&self) -> EeGfxUnitsScene<'_> {
         EeGfxUnitsScene {
             viewport: &self.vp,
             orthographic: false,
@@ -91,19 +80,7 @@ impl<'a> Frame<'a> {
             camera_yaw: 0.0,
             window_width: 1024,
             window_height: 768,
-            units: &self.units,
-            objects: &[],
-            units0: &self.units0,
-            units1: &[],
-            selected_units: &self.selected,
-            objects0: &[],
-            objects1: &[],
-            selected_objects: &[],
-            selected_unit: None,
-            selected_object: None,
-            ghosts: &[],
-            debug_unit: None,
-            debug_text: &[],
+            lists: &self.lists,
             draw_effects: &no_effects,
             models: no_models,
         }
@@ -146,12 +123,10 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
     air.air = true;
     let mut big = unit();
     big.selection_size = 2.0;
-    let mut f = Frame::new(vec![air, big]);
-    let s = f.scene();
-    let l = s.lists();
-    let small = placed(&x, |d| draw_selection_rings(d, &l));
+    let f = Frame::new([air, big]);
+    let small = placed(&x, |d| draw_selection_rings(d, &f.lists));
     assert_eq!(small.iter().map(|d| (d.model, d.pose.scale)).collect::<Vec<_>>(), [(selection_ring_model(&x, 0), 1.0)]);
-    let by_size = placed(&x, |d| draw_selection(d, &l, false));
+    let by_size = placed(&x, |d| draw_selection(d, &f.lists, false));
     // size 2 picks the third ring, grown by 0.3
     let [ring] = &by_size[..] else { panic!("{by_size:?}") };
     assert_eq!(ring.model, selection_ring_model(&x, 2));
@@ -164,15 +139,13 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
 fn the_area_effect_ring_is_the_one_of_the_unit_s_strength() {
     let mut x = LogRaster::default();
     x.drawn(false, |d| load_media(d, 0));
-    let with = |strength| EeGfxRenderUnit { area_effect_strength: strength, ..unit() };
-    let mut f = Frame::new(vec![with(3), with(0), with(7), with(200)]);
-    let s = f.scene();
-    let l = s.lists();
-    let rings = placed(&x, |d| draw_rings(d, &l, 0.0));
+    let with = |strength| RenderUnit { area_effect_strength: strength, ..unit() };
+    let f = Frame::new([with(3), with(0), with(7), with(200)]);
+    let rings = placed(&x, |d| draw_rings(d, &f.lists, 0.0));
     assert_eq!(rings.iter().map(|d| d.model).collect::<Vec<_>>(), [3, 7, 7].map(|strength| area_ring(&x, strength)));
     assert!(rings.iter().all(|d| texture_of(d) == x.tables.borrow().media.units_textures[AREA_TEXTURE]));
     x.drawn(false, release_media);
-    assert!(placed(&x, |d| draw_rings(d, &l, 0.0)).is_empty(), "no ring without its media");
+    assert!(placed(&x, |d| draw_rings(d, &f.lists, 0.0)).is_empty(), "no ring without its media");
 }
 
 /// The models that `f` draws, over `x`'s media.
@@ -205,16 +178,13 @@ fn posed(f: impl FnOnce(&mut DrawList)) -> Vec<PosedModel> {
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
-    u.object2 = Some(test_object());
-    u.model2 = EeGfxModel::test_loaded(0x50);
-    u.texture2 = EeGfxTexture::for_test(0x31);
-    u.drawn2 = true;
+    u.scaffolding = Some(test_graphic(true));
     u.second_full_opacity = true;
     u.opacity = 0.5;
-    let mut f = Frame::new(vec![u.clone()]);
+    let f = Frame::new([]);
     let mut s = f.scene();
     s.model_detail = 1;
-    let draw = |u: &EeGfxRenderUnit| {
+    let draw = |u: &RenderUnit| {
         posed(|d| {
             let state = d.scene().clone();
             draw_unit_model(d, &s, u, state);
@@ -232,7 +202,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     // the second model stands at the same place, solid
     assert_eq!((log_id(second.model), second.detail, second.pose.opacity, second.pose.scale), (0x50, 0.8, 1.0, 1.5));
     assert_eq!((second.pose.current_frame, second.pose.world_transform), (0, Some(u.transformation.m)));
-    assert_eq!(second.pose.materials[0].texture, Some(u.texture2.material()));
+    assert_eq!(second.pose.materials[0].texture, Some(EeGfxTexture::for_test(0x31).material()));
     assert_eq!(second.state, first.state);
     // fainter than the reference: tested against nearly nothing
     u.opacity = 0.25;
@@ -240,22 +210,23 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     // solid: it writes its depth
     u.opacity = 1.0;
     assert!(draw(&u)[0].state.depth.write);
-    u.drawn = false;
+    u.scaffolding = Some(test_graphic(false));
+    assert_eq!(draw(&u).len(), 1);
+    u.graphic = Some(test_graphic(false));
     assert!(draw(&u).is_empty());
 }
 
 #[test]
 fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_others_in_the_scenes_fog() {
     let mut tinted = unit();
-    tinted.tinted = true;
-    let mut f = Frame::new(vec![tinted, unit()]);
+    tinted.is_tinted = true;
+    let f = Frame::new([tinted, unit()]);
     let s = f.scene();
-    let l = s.lists();
     let mut scene = None;
     let draws = posed(|d| {
         d.set_fog(true);
         let before = d.scene().clone();
-        draw_unit_models(d, &s, &l, l.units0);
+        f.lists.units_in(Layer::Solid).for_each(|u| draw_unit(d, &s, u));
         assert_eq!(*d.scene(), before, "the units leave the scene's states as they are");
         scene = Some(before);
     });
@@ -268,26 +239,19 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_others_in_the_scenes_fog() {
 
 #[test]
 fn map_objects_face_the_camera_at_their_places() {
-    let object = |x: f32, opacity: f32| EeGfxRenderObject {
-        location: Ge3DPoint { x, y: 2.0, z: 3.0 },
-        model: EeGfxModel::test_loaded(0x20),
-        texture: EeGfxTexture::for_test(0x30),
-        bar: Ge3DPoint::default(),
-        alpha_ref: 0.5,
-        object_opacity: 0.75,
+    let object = |x: f32, opacity: f32| RenderObject {
+        location: [x, 2.0, 3.0],
+        graphic: Some(test_graphic(true)),
         model_scale: 2.0,
-        selection_size: 0.0,
         health: 1.0,
         opacity,
         fraction: 0.5,
         current_frame: 1,
         next_frame: 2,
-        fogged: false,
+        ..Default::default()
     };
-    let objects = [object(4.0, 1.0), object(5.0, 0.5), EeGfxRenderObject { model_scale: 0.0, ..object(6.0, 1.0) }];
-    let mut f = Frame::new(vec![]);
-    let s = EeGfxUnitsScene { objects: &objects, ..f.scene() };
-    let draws = posed(|d| draw_object_models(d, &s.lists(), &[1, 2, 0], 0.5, CullMode::None));
+    let objects = [object(5.0, 0.5), RenderObject { model_scale: 0.0, ..object(6.0, 1.0) }, object(4.0, 1.0)];
+    let draws = posed(|d| objects.iter().for_each(|o| draw_object_model(d, o, 0.5, CullMode::None)));
     let places: Vec<_> = draws.iter().map(|d| d.pose.world_transform.unwrap().map(|row| row[3])).collect();
     assert_eq!(places, [[5.0, 2.0, 3.0, 1.0], [4.0, 2.0, 3.0, 1.0]]);
     let facing = turned(0.5 - OBJECT_TURN, 0.0);
@@ -296,12 +260,39 @@ fn map_objects_face_the_camera_at_their_places() {
         draws.iter().map(|d| (d.state.depth.write, d.pose.opacity)).collect::<Vec<_>>(),
         [(false, 0.5), (true, 1.0)]
     );
-    assert!(draws.iter().all(|d| d.detail == 0.75 && d.pose.scale == 2.0 && d.state.culling == CullMode::None));
+    assert!(draws.iter().all(|d| d.detail == 0.8 && d.pose.scale == 2.0 && d.state.culling == CullMode::None));
+}
+
+/// Which way a unit and an object that are seen through stand to each other decides who is drawn first, not their kind
+/// or their texture.
+#[test]
+fn what_is_seen_through_is_drawn_from_far_to_near() {
+    let mut f = Frame::new([]);
+    for (texture, y) in [(3, 20.0), (1, 50.0), (2, 30.0)] {
+        let mut u = unit();
+        u.transformation.m[1][3] = y;
+        let slot = f.lists.add_unit(u);
+        f.lists.insert_unit(Layer::SeeThrough, AnimatedTextureId::from_raw(texture), slot);
+    }
+    for y in [15.0, 40.0] {
+        let slot = f.lists.add_object(RenderObject { location: [10.0, y, 1.0], ..Default::default() });
+        f.lists.insert_object(Layer::SeeThrough, None, slot);
+    }
+    f.lists.finish();
+    // the camera at the origin looks along y
+    let depths: Vec<_> = far_first(&f.scene())
+        .iter()
+        .map(|model| match model {
+            SeenThrough::Unit(u) => ("unit", u.transformation.m[1][3]),
+            SeenThrough::Object(o) => ("object", o.location[1]),
+        })
+        .collect();
+    assert_eq!(depths, [("unit", 50.0), ("object", 40.0), ("unit", 30.0), ("unit", 20.0), ("object", 15.0)]);
 }
 
 #[test]
 fn the_scene_skips_the_rings_and_bars_in_cinematics() {
-    let mut f = Frame::new(vec![unit()]);
+    let f = Frame::new([unit()]);
     let log = std::cell::RefCell::new(Vec::new());
     let effects = |_: &mut System| log.borrow_mut().push("effects");
     let mut s = f.scene();
@@ -332,18 +323,18 @@ fn labels_are_a_blank_led_command_name_or_the_debug_label() {
     let debug = b"Debug";
     let mut a = unit();
     a.command_type = 1;
-    a.name = named;
+    a.name = named.to_vec();
     let mut b = unit();
     b.command_type = 1;
-    b.name = plain;
+    b.name = plain.to_vec();
     let mut d = unit();
-    d.player_color = c(0.25, 0.0, 0.0);
-    let mut f = Frame::new(vec![a, b, d, unit()]);
-    let mut s = f.scene();
-    s.debug_unit = Some(2);
-    s.debug_text = debug;
+    d.player_color = [0.25, 0.0, 0.0];
+    let mut f = Frame::new([a, b]);
+    let slot = f.lists.add_unit(d);
+    f.lists.add_unit(unit());
+    f.lists.set_label(slot, debug.to_vec());
     let mut x = LogRaster::default();
-    x.drawn(false, |l| draw_labels(l, &s));
+    x.drawn(false, |l| draw_labels(l, &f.scene()));
     let labels: Vec<_> = x.calls.iter().map(|c| c.split(' ').nth(1).unwrap_or("").to_string()).collect();
     assert_eq!(labels, ["", "Debug"]);
     assert!(x.calls[1].contains(" 0.25 "));
@@ -351,17 +342,15 @@ fn labels_are_a_blank_led_command_name_or_the_debug_label() {
 
 #[test]
 fn a_placement_outlines_land_buildings_in_batches() {
-    let mut g = EeGfxGhostRecord {
-        unit: unit(),
+    let mut g = RenderGhost {
+        unit: RenderUnit { grid_size: 3, can_place: true, ..unit() },
         heights: [[0.0; 12]; 12],
         cells: [[1; 12]; 12],
         tile_x: 4,
         tile_y: 5,
-        grid_size: 3,
-        can_place: true,
         land_building: true,
     };
-    let mut f = Frame::new(vec![]);
+    let f = Frame::new([]);
     let s = f.scene();
     let mut x = LogRaster::default();
     x.drawn(true, |d| {
@@ -391,12 +380,10 @@ fn selection_ring_model(x: &LogRaster, size: usize) -> EeGfxModel {
 
 #[test]
 fn a_bar_is_its_part_and_the_rest_each_in_its_own_colours() {
-    let bars = |health: f32| -> Vec<[EeGfxColor; 4]> {
-        let units = [EeGfxRenderUnit { health, ..unit() }];
-        let mut f = Frame::new(units.to_vec());
-        let s = f.scene();
+    let bars = |power: Option<f32>| -> Vec<[EeGfxColor; 4]> {
+        let f = Frame::new([]);
         let mut list = LogRaster::default().list(true);
-        draw_unit_bars(&mut list, &s, &bar_sizes(1024, 768), &units[0]);
+        draw_unit_bars(&mut list, &f.scene(), &bar_sizes(1024, 768), &RenderUnit { power, ..unit() });
         let colors = list.items().iter().filter_map(|item| match item {
             DrawItem::Bar { colors, .. } => Some(*colors),
             _ => None,
@@ -404,8 +391,8 @@ fn a_bar_is_its_part_and_the_rest_each_in_its_own_colours() {
         colors.collect()
     };
     let (part, rest) = (|color| bar_colors(color, 1), |color| bar_colors(color, 0));
-    assert_eq!(bars(1.0), [part(HEALTH_COLOR), rest(HEALTH_COLOR)]);
-    assert_eq!(bars(0.5), [rest(HEALTH_COLOR), part(HEALTH_COLOR), rest(HEALTH_BACK_COLOR), part(HEALTH_BACK_COLOR)]);
-    assert_eq!(bars(0.0), [part(HEALTH_BACK_COLOR), rest(HEALTH_BACK_COLOR)]);
-    assert!(bars(-1.0).is_empty(), "no health, no bar");
+    assert_eq!(bars(Some(1.0)), [part(POWER_COLOR), rest(POWER_COLOR)]);
+    assert_eq!(bars(Some(0.5)), [rest(POWER_COLOR), part(POWER_COLOR), rest(POWER_BACK_COLOR), part(POWER_BACK_COLOR)]);
+    assert_eq!(bars(Some(0.0)), [part(POWER_BACK_COLOR), rest(POWER_BACK_COLOR)]);
+    assert!(bars(None).is_empty(), "no power, no bar");
 }

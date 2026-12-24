@@ -56,7 +56,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
-mod player_archive;
+pub mod player_archive;
 pub mod player_hosts;
 mod record;
 pub mod records;
@@ -121,7 +121,6 @@ pub mod world_stats;
 pub mod fx_world;
 pub mod map_more;
 pub(crate) mod pictures;
-pub mod ro_lists;
 pub mod ro_misc;
 pub(crate) mod texture_layers;
 //
@@ -201,6 +200,7 @@ pub mod rast;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+use ee_sim::unit_ids::EEUnitGoalKind;
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
@@ -238,13 +238,10 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-/// Whether the campaign file loads (its error text in `err`).
-pub(crate) fn campaign_loads(file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
-    let file = wstr::bytes(file_str);
+/// Whether the campaign file loads.
+pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let mut campaign = crate::campaign::Campaign::new();
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(&mut campaign, &file, error, false, sim_world)
-    })
+    crate::campaign::campaign_load(&mut campaign, file, &mut None, false, sim_world)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -292,31 +289,6 @@ pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl, sim_world)
 }
 
-/// A record its owner names by key and frees when it goes.
-pub(crate) struct OwnedPtr<K: Copy = P>(pub K, fn(K));
-
-impl<K: Copy> OwnedPtr<K> {
-    pub(crate) fn new(p: K, free_fn: fn(K)) -> Self {
-        Self(p, free_fn)
-    }
-}
-
-impl<K: Copy> Drop for OwnedPtr<K> {
-    fn drop(&mut self) {
-        (self.1)(self.0);
-    }
-}
-
-/// Registers a new empty text.
-pub(crate) fn str_new() -> P {
-    global_objects::new_wide(ee_sim::wide_text::WideText::new())
-}
-
-/// Frees a text registered by `str_new`.
-pub(crate) fn str_free(p: P) {
-    global_objects::delete_wide(p);
-}
-
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
     crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
@@ -325,15 +297,6 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
-}
-
-pub(crate) fn options_player_new() -> P {
-    global_objects::opt_slot(global_objects::new_options(), 0)
-}
-pub(crate) fn options_player_delete(p: P) {
-    if p != 0 {
-        global_objects::delete_game_options(p - global_objects::opt_slot(0, 0));
-    }
 }
 
 /// Starts the network client threads.
@@ -346,11 +309,9 @@ pub(crate) fn entry_client_start_threads() {
 /// Replaces `world.map`, deleting any previous map.
 pub(crate) fn world_set_map(
     owner: &crate::sim_world::WorldCell,
-    w: P,
     map: Option<ee_sim::ids::MapHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    let _ = w;
     if let Some(old) = sim_world.rts_record.map {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
@@ -450,81 +411,14 @@ pub(crate) fn set_game_window(
     std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
 }
 
-/// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum EffectQueue {
-    /// Pass 2: with the ground shadows.
-    Ground,
-    /// Pass 3: EEE3DGoal's 2D text overlay (R3.7 in-world 2D), with the unit labels.
-    Labels,
-    /// Pass 4: with the terrain.
-    Terrain,
-    /// Pass 5: with the units.
-    Units,
-    /// Pass 6: with the water.
-    Water,
-}
-
-impl EffectQueue {
-    /// `queues_draw`'s pass number.
-    fn pass(self) -> u32 {
-        match self {
-            Self::Ground => 2,
-            Self::Labels => 3,
-            Self::Terrain => 4,
-            Self::Units => 5,
-            Self::Water => 6,
-        }
-    }
-}
-
-/// Draws the effects of `queue` (`queues_draw`) in the graphics system the caller holds. The 3D queues are drawn in
-/// the effects' scene block; the labels' queue is 2D and is not.
-pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, queue: EffectQueue) {
-    let record = queue != EffectQueue::Labels;
-    if record {
-        g.begin_block(ee_render::renderer::RecordTarget::Effects);
-    }
-    ee_render::gfx::effect_obj::queues_draw(g, queue.pass());
-    if record {
-        g.end_block(ee_render::renderer::RecordTarget::Effects);
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for reading.
-pub(crate) fn world_read_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    if lock {
-        crate::sim_world::read_lock();
-    } else {
-        crate::sim_world::read_unlock();
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for writing.
-pub(crate) fn world_write_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    // Paired legacy calls can run inside a command that already owns the
-    // writer. Only the outer owner may release it. A read guard alone still
-    // cannot be upgraded to a writer.
-    thread_local! {
-        static NESTED_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-    if lock {
-        if crate::sim_world::held_depths().1 != 0 {
-            NESTED_WRITES.with(|depth| depth.set(depth.get() + 1));
-        } else {
-            crate::sim_world::write_lock();
-        }
-    } else if NESTED_WRITES.with(|depth| depth.get() != 0) {
-        NESTED_WRITES.with(|depth| depth.set(depth.get() - 1));
-    } else {
-        crate::sim_world::write_unlock();
-    }
+/// Draws the effects of `queue` in the graphics system the caller holds, in the effects' scene block.
+pub(crate) fn effect_queues_draw_in(
+    g: &mut ee_render::renderer::system::System,
+    queue: ee_render::gfx::effect_draw::EffectQueue,
+) {
+    g.begin_block(ee_render::renderer::RecordTarget::Effects);
+    ee_render::gfx::effect_obj::queues_draw(g, queue);
+    g.end_block(ee_render::renderer::RecordTarget::Effects);
 }
 
 /// RAII shared read guard on [`crate::sim_world::WorldCell`]: acquires a read lock only when the
@@ -587,32 +481,23 @@ pub(crate) fn with_goal_queue<R>(
     ee_sim::units::goals::with_queue_in(sim_world, cx, index, read).expect("live unit goal queue")
 }
 
-pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at_in(sim_world, goal)
+pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> Option<EEUnitGoalKind> {
+    sim_world.goals().kind(goal)
 }
 
 /// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`.
 pub(crate) fn goal_cast(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     goal: Option<ee_sim::ids::GoalId>,
-    kind: u8,
+    kind: EEUnitGoalKind,
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
-    goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
+    goal.filter(|&goal| goal_kind(goal, sim_world) == Some(kind))
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.
 pub(crate) fn mem_file_rewind(file: &mut GameFile) {
     let _ = file.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0);
-}
-
-/// Copies an `EEGameOptionsPlayer` slot (`fields` + `name`).
-pub(crate) fn opt_player_assign(dst: P, src: P) {
-    {
-        let value = crate::gamecpp::records::options_player(src);
-        crate::gamecpp::records::edit_options_player(dst, |r| *r = value);
-    }
-    wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
 }
 
 /// Put an action in the UI thread's queue (the tests have none).
@@ -678,9 +563,8 @@ pub(crate) fn ui_editor_clear_selection(owner: &crate::sim_world::WorldCell, sim
 }
 
 /// Sets a player's civilization name from the text at `name` and marks it modified.
-pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: P, sim_world: &mut ee_sim::World) {
-    let name = wstr::bytes(name);
-    crate::civilization::profile::Change::Civilization(&name).apply(pl, sim_world);
+pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: &[u8], sim_world: &mut ee_sim::World) {
+    crate::civilization::profile::Change::Civilization(name).apply(pl, sim_world);
 }
 
 /// A transformation's position.

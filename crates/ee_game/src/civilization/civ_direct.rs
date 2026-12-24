@@ -5,7 +5,7 @@
 
 use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
-use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_sim::ids::PlayerId;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::WorldView;
 
@@ -46,9 +46,10 @@ pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> Option<ee_sim::id
     WorldView::from_world(sim_world)?.current_player().map(|p| p.key())
 }
 
-/// `(unsigned char)gWorld.current_player`.
-pub(crate) fn cbh_player_id(sim_world: &ee_sim::World) -> u8 {
-    ee_sim::world::WorldView::from_world(sim_world).map_or(0, |w| w.current_player_index() as u8)
+/// The current player's number: Gaia's without a session.
+pub(crate) fn cbh_player_id(sim_world: &ee_sim::World) -> PlayerId {
+    let index = WorldView::from_world(sim_world).map(|view| view.current_player_index() as usize);
+    index.and_then(PlayerId::from_index).unwrap_or(PlayerId::GAIA)
 }
 
 /// `gWorld.num_players`.
@@ -67,9 +68,7 @@ pub(crate) fn cbh_civ_locked(sim_world: &ee_sim::World) -> bool {
 }
 
 fn edit_current_saved(change: impl FnOnce(&mut EeUnitsPlayerSaved), sim_world: &mut ee_sim::World) {
-    let Some(handle) =
-        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.handle())
-    else {
+    let Some(handle) = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player_key()) else {
         return;
     };
     if let Some(player) = sim_world.player_by_handle_mut(handle) {
@@ -89,15 +88,10 @@ pub(crate) fn cbh_set_civ_locked(value: bool, sim_world: &mut ee_sim::World) {
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
 
-/// `&gWorld.game_options` for a callee that takes the options record's address (0 without a world).
-pub(crate) fn game_options(sim_world: &ee_sim::World) -> usize {
-    WorldView::header_of(sim_world).map_or(0, |view| crate::gamecpp::records::world_options_ptr(view.handle() as usize))
-}
-
 /// `gWorld.game_options.CanBuyCivilization()`.
 pub(crate) fn cbh_can_buy(sim_world: &ee_sim::World) -> bool {
-    let o = game_options(sim_world);
-    o != 0 && crate::gamecpp::options::can_buy_civilization(o)
+    WorldView::header_of(sim_world).is_some()
+        && crate::gamecpp::options::can_buy_civilization(&sim_world.game_options.fields)
 }
 
 /// `gAllowCustomCivs` (`gWorld.game_options.allow_custom_civs`).
@@ -127,7 +121,7 @@ pub(crate) fn request_options(sim_world: &ee_sim::World) -> Option<ee_sim::tech:
 /// `gCommunications->GetIsMultiplayerSession()` (false without communications).
 pub(crate) fn cbh_multiplayer() -> bool {
     let n = crate::gamecpp::net::global();
-    n.comms.is_some() && n.get(EeNetCommsField::IsMultiplayerSession) != 0
+    n.comms.is_some() && n.is_multiplayer()
 }
 
 /// `gSoundManager->Load(name, 0, 1)`.
@@ -163,7 +157,7 @@ pub(super) fn civ<R: Default>(
             // The editable may still own the editor after its world form has closed.
             let editor = crate::ui_runtime::world_form::editor_civ(form)
                 .or_else(|| crate::iced_ui::edited_civilization().and_then(|edit| edit.retained_editor(form)));
-            editor.map(|editor| f(&editor.lock().unwrap())).unwrap_or_default()
+            editor.map(|editor| f(&editor)).unwrap_or_default()
         }
         CivSource::Player(player) => sim_world.player_by_handle(player).map(|p| f(&p.civilization)).unwrap_or_default(),
     }

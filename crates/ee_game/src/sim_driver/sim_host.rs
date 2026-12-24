@@ -8,7 +8,7 @@
 
 use crate::gamecpp as gc;
 
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
@@ -104,9 +104,8 @@ pub fn interface_idle() -> bool {
 /// what the loading posted to them. Before this, a late input of theirs would reach a tick that depends on the
 /// threads' timing.
 pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
-    use ee_net::net::{ffi_server::EeNetSvGet, server::STATE_RUNNING};
     let net = gc::net::global();
-    if net.sv_get(EeNetSvGet::GameState) != u32::from(STATE_RUNNING) {
+    if net.game_state() != ee_net::net::server::GameState::Running {
         return false;
     }
     let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
@@ -250,7 +249,7 @@ pub fn prepare_local_ai(
         let view = header.of(world);
         let opponent = (1..view.num_players() as usize)
             .filter(|&i| i != id.index())
-            .find_map(|i| view.player_handle(i))
+            .find_map(|i| view.player_key(i))
             .and_then(|handle| world.player_by_handle_mut(handle))
             .and_then(|p| p.computer_mut())
             .ok_or("missing computer opponent")?;
@@ -265,7 +264,11 @@ pub fn prepare_local_ai(
 /// The save restores the controllers and their purchases. The simulator's
 /// victory policy lives outside the archive. With an AI in the local seat,
 /// both the no-human shortcut and the idle-human protection must stay off.
-pub(super) fn restore_local_seat(local: u64, options: &mut super::options::Options, world: &mut ee_sim::World) {
+pub(super) fn restore_local_seat(
+    local: Option<PlayerHandle>,
+    options: &mut super::options::Options,
+    world: &mut ee_sim::World,
+) {
     if world.player_by_handle(local).is_some_and(|p| p.is_computer()) {
         options.no_human_defeat = false;
         options.human_out = false;
@@ -286,9 +289,9 @@ pub fn prepare_human(
     human_out: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(human) = header.of(sim_world).current_player_handle().map(|handle| handle as usize) else { return };
+    let Some(human) = header.of(sim_world).current_player_key() else { return };
     let prepared = (|world: &mut ee_sim::World| {
-        let Some(player) = world.player_by_handle_mut(human as u64) else { return false };
+        let Some(player) = world.player_by_handle_mut(human) else { return false };
         player.saved.civilization_chosen = true;
         player.saved.civilization_locked = true;
         true
@@ -297,7 +300,7 @@ pub fn prepare_human(
         return;
     }
     for i in 1..header.of(sim_world).num_players() as usize {
-        let Some(other) = header.of(sim_world).player_handle(i).map(|handle| handle as usize) else { continue };
+        let Some(other) = header.of(sim_world).player_key(i) else { continue };
         if other == human {
             continue;
         }
@@ -311,7 +314,7 @@ pub fn prepare_human(
 /// Tick: DrainInput executes it, ServeLoadSaveRequests saves), between two communications ticks.
 pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+    let tick = i64::from(crate::gamecpp::net::global().cts_processed());
     let time = i64::from(ee_base::time::current_time());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [
@@ -372,8 +375,8 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 }
 
 /// The player's first living building.
-fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-    let p = crate::tech_tree::objects::published_player(player as i64, sim_world);
+fn first_building(player: PlayerId, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+    let p = crate::tech_tree::objects::published_player(player.raw().into(), sim_world);
     let mut next = crate::gamecpp::records::first_unit(p, sim_world);
     while let Some(u) = next {
         if crate::gamecpp::records::with_unit(u, |rec| rec.unit.complex_unit.is_some(), sim_world)
@@ -394,7 +397,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHand
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u32,
+    player: PlayerId,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
     let human = crate::gamecpp::map::local(sim_world);
@@ -414,7 +417,7 @@ pub fn flare(
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.
 pub fn volcano(
-    player: u32,
+    player: PlayerId,
     sim_world: &mut ee_sim::World,
     world_cell: &dyn ee_sim::world::game_hooks::GameWorld,
 ) -> EeSimDriverSpot {
@@ -430,7 +433,12 @@ pub fn volcano(
         |_, unit| {
             let x = unit.rts.tile_x + 6;
             let y = unit.rts.tile_y + 6;
-            let order = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) };
+            let order = CastOrder {
+                class: 9,
+                caster: u32::MAX,
+                player: player.raw().into(),
+                target: CastTarget::Location(x, y),
+            };
             Some((x, y, order))
         },
         sim_world,
@@ -1002,7 +1010,7 @@ mod tests {
         let mut player = ee_sim::world::Player::new();
         player.kind.kind = Human;
         world.set_player(id, Box::new(player));
-        let local = world.player_handle(id);
+        let local = world.player_key(id);
         world.defeat_guard.configure(true);
         restore_local_seat(local, &mut options, &mut world);
         assert!(options.no_human_defeat && options.human_out);
@@ -1012,7 +1020,7 @@ mod tests {
         let mut computer = ee_sim::world::Player::new_computer();
         computer.kind.kind = Computer;
         world.set_player(id, Box::new(computer));
-        restore_local_seat(world.player_handle(id), &mut options, &mut world);
+        restore_local_seat(world.player_key(id), &mut options, &mut world);
         assert!(!options.no_human_defeat && !options.human_out);
         assert!(world.defeat_guard.computer_match);
         assert!(!world.defeat_guard.prevent_local_defeat());
