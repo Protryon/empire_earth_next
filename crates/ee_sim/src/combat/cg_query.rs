@@ -970,7 +970,7 @@ mod tests {
         let mut w = crate::World::new();
         let [unit, target, other] = [11, 22, 33].map(|id| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.unit_id = id;
             let (key, handle) = w.units_mut().insert(u, false);
             w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
@@ -1045,7 +1045,7 @@ mod tests {
             }
             w.unit_classes_mut().insert(id, class);
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             unit.unit.hit_points = 10;
             unit.unit.unit_class = Some(id);
             unit.physical_model.location.m[0][3] = f32::from(n) * 3.;

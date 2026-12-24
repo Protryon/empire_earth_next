@@ -186,17 +186,6 @@ pub fn field(message_type: u8, index: u32) -> EeNetMsgNeField {
     }
 }
 
-/// What an engine message type is: its codec class, member counts, record size, flags, send-to-all-and-wait member,
-/// response rule, label (`class_id` = `u32::MAX` for a type the engine does not build).
-pub fn ne_type(message_type: u8) -> EeNetMsgNeType {
-    type_info(message_type)
-}
-
-/// Member `index` (0 = the first after the header) of an engine type's record; NONE past the last.
-pub fn ne_field(message_type: u8, index: u32) -> EeNetMsgNeField {
-    field(message_type, index)
-}
-
 /// `NEMessage::GetHeaderSlots`: the header's four one-byte members (`kind` at +0x08; then `mForSpecificSlot`,
 /// `mOriginatingSlot`, `mReserved`) in wire order: reserved, type, target slot, originating slot.
 pub fn wire_header(members: &[u8; 4]) -> [u8; 4] {

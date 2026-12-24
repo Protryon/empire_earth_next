@@ -454,6 +454,34 @@ pictures, and each commit says what a mod could do or no longer do after it.
     states any more: a draw's fog is its pass's, whatever its pieces have switched off before.
     - For a mod later: a look is a value of four parts (depth, blending, shading, light), which a table can hold.
 
+14. Done. What an effect asks the World is written beside the effect. Two traits had 46 and 84 questions for all kinds
+    together, nearly all with an answer of their own, and each test's host had to answer eight questions that its effect
+    never asks. Now there is one trait for what every effect does, eight for the questions of several families
+    (`gfx/effect_host.rs`) and one for each family's own, none with a default answer. One type answers them all in the
+    game (`LiveHost` in `gfx/effect_live.rs`), for flat and standing effects alike, and one function there hands an
+    operation to its family. Each family's `Load` and `Save` stand beside its state.
+    - For a mod later: a family's trait is the list of what its kinds may learn from the World. A kind described by data
+      gets the questions of the family it is built on, and no others.
+    - Gone, because nobody asked: the vent's lists and the flat effects' point on the ground.
+15. Done. What can happen to an effect is `EffectOp` (`gfx/effect_op.rs`): it starts (`EffectStart`: on a unit, at a
+    point, along a line, at a transformation, between two points, at a mouth), is set up, repaired, rebuilt, stepped or
+    queued. One enum had mixed that with the constructors of the original's classes and with the save's two halves, and
+    every family ended in `_ => Ok(())`. Now each names what it does nothing for, so a new operation does not compile
+    until every family has an answer. A load and a save are tasks of their own (`EffectTask`).
+    - For a mod later: the six operations and the six ways to start are what a kind described by data has to answer.
+16. Done. The kinds of graphic effects have one name each, in one place (`GraphicKind`, `ee_sim`'s
+    `world/graphic_kinds.rs`). They had up to three in `gfx/`, one more in `ee_sim`, and were bare numbers in the tables
+    of entry points, saves and queues; two kinds were both called LINEAR_PROJECTILE. It stays a number, since a mod's row
+    may name a kind that the game does not know.
+17. Done. The game's answers to the effects are methods of `LiveHost` themselves. Twenty-six functions in
+    `gfx/effect_obj.rs` stood between, left over from a table of function pointers; that file now holds the effect as an
+    object, not what its families ask.
+18. Done. What a goal marker shows, which command a confirmation answers and whether a saved effect had a unit are types
+    (`MarkerType`, `Confirms`, `CommandPicture`, `Option`); they were numbers with a meaning of their own.
+19. Done. Each family's state, steps and save are in the family's own file. `gfx/effect_state.rs` held those of nine
+    families in 1,900 lines; it holds now what every effect saves. New: `effect_particle.rs` (one flying particle) and
+    `effect_damage.rs` (a damaged unit's fires). `effect_common.rs` is gone.
+
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
 

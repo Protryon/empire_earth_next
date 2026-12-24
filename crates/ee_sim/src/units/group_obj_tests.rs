@@ -1029,7 +1029,7 @@ fn live_group_finishes_requests_even_without_a_path_manager() {
     let mut host = OwnedGroups::for_owner(arena);
     let (group, request, path) = arena.update(|world| {
         let mut member = Box::new(crate::world::Unit::new(true));
-        member.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        member.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, unit) = world.units_mut().insert(member, true);
         let group = detached(world, &[unit]);
         let cluster = Cluster { units: vec![unit], flags: [2; 17], ..Default::default() };
@@ -1148,7 +1148,7 @@ fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, PlayerHand
         let handles = [1u32, 2].map(|id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.unit_id = id;
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             let (slot, handle) = world.units_mut().insert(unit, true);
             world.units_mut().get_mut(slot).unwrap().unit.complex_unit = Some(slot);
             player.buckets[id as usize].first = Some(handle);
@@ -2371,7 +2371,7 @@ fn unlinking_active_members_stops_at_the_last_group_reference() {
     let other = world.groups_mut().alloc(Group { kind: GroupKind::Saved, references: 1, ..Default::default() });
     let mut add_link = |link| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.complex.active_group = Some(link);
         world.units_mut().insert(unit, true)
     };
@@ -2596,12 +2596,12 @@ fn selected_region_prefers_the_lowest_continent_on_a_tie() {
 
 #[test]
 fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     let mut world = crate::World::new();
     let source = unowned(&mut world, GroupKind::Saved, 0);
     let target = unowned(&mut world, GroupKind::Selected, 0);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.is_valid = true;
     unit.rts.tile_x = 3;
     unit.rts.tile_y = 4;
@@ -2785,7 +2785,7 @@ fn fill_after_release_links_even_an_ineligible_member_without_appending() {
     let mut world = crate::World::new();
     let active = unowned(&mut world, GroupKind::Active, 0);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let holders = world.units().holders(id);
     assert!(matches!(MemberSource::JoinAfterRelease(unit).publish_in(&mut world, active), AddedMember::Done));
     assert!(units(&world, active).is_empty());

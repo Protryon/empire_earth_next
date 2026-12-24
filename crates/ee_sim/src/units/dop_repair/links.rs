@@ -6,7 +6,7 @@ use super::{carries, UnitEdit, UnitId};
 use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::units::world_save::{self, GhostInit, GhostRequest};
-use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
+use crate::units::{dop_records::RecordUpdate, uu_cases};
 use crate::World;
 use std::ops::ControlFlow;
 
@@ -20,8 +20,8 @@ fn saved_unit(world: &World, saved: u32) -> Option<UnitId> {
 
 fn complex(world: &World, saved: u32) -> Option<UnitId> {
     let id = saved_unit(world, saved)?;
-    let kind = world.units().get(id)?.rts.object_kind.value;
-    (kinds::object_kinds_of(kind) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(id)
+    let kind = world.units().get(id)?.rts.object_kind;
+    kind.is_complex().then_some(id)
 }
 
 /// A native import has no stand-ins. Fail before the first holder if any
@@ -250,8 +250,8 @@ fn owner_and_mine(world: &mut World, target: UnitHandle) -> bool {
 }
 fn unit_by_saved_id(world: &World, saved: u32) -> Option<UnitId> {
     let id = saved_unit(world, saved)?;
-    let kind = world.units().get(id)?.rts.object_kind.value;
-    (kinds::object_kinds_of(kind) & kinds::EE_OBJECT_KIND_UNIT != 0).then_some(id)
+    let kind = world.units().get(id)?.rts.object_kind;
+    kind.is_unit().then_some(id)
 }
 
 pub(in crate::units) enum Resource {
@@ -383,6 +383,7 @@ impl RecordUpdate for CreatedAttacker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds;
     use crate::world::{unit_class::UnitClass, Unit};
 
     #[test]
@@ -399,7 +400,7 @@ mod tests {
         let mut add = |saved| {
             let mut unit = Box::new(Unit::new(true));
             unit.unit.unit_class = Some(class);
-            unit.rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = kinds::ObjectKind::ComplexUnit;
             unit.rts.player = Some(owner);
             unit.rts.unit_id = saved;
             let refs = unit.pending_load_refs_mut();
@@ -496,13 +497,13 @@ mod tests {
         let mut world = World::new();
         let mut source = Box::new(Unit::new(false));
         source.rts.unit_id = 0;
-        source.rts.object_kind.value = kinds::EE_OBJECT_UNIT;
+        source.rts.object_kind = kinds::ObjectKind::Unit;
         source.unit.resource_type = ResourceType::FOOD;
         let (resource, _) = world.units_mut().insert(source, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0), resource);
         let mut owner = Box::new(Unit::new(true));
         owner.rts.unit_id = 1;
-        owner.rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+        owner.rts.object_kind = kinds::ObjectKind::ComplexUnit;
         let (building, _) = world.units_mut().insert(owner, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(1), building);
         let mut worker = Box::new(Unit::new(true));
@@ -542,13 +543,13 @@ mod tests {
             let mut world = World::new();
             let mut actor = Box::new(Unit::new(true));
             actor.rts.unit_id = 0x0100_0042;
-            actor.rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+            actor.rts.object_kind = kinds::ObjectKind::ComplexUnit;
             Link::BlockingUnit.save_id(&mut actor, saved);
             let (id, target) = world.units_mut().insert(actor, true);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0100_0042), id);
             let mut other = Box::new(Unit::new(true));
             other.rts.unit_id = 0x0200_00ed;
-            other.rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+            other.rts.object_kind = kinds::ObjectKind::ComplexUnit;
             let (peer, _) = world.units_mut().insert(other, true);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0200_00ed), peer);
             let count = world.units().holders(peer).unwrap();
@@ -570,7 +571,7 @@ mod tests {
         header.rts.players[1] = Some(world.name_player(&mut player));
         let saved = 0x0100_0001;
         let mut resource = Box::new(Unit::new(true));
-        resource.rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+        resource.rts.object_kind = kinds::ObjectKind::ComplexUnit;
         resource.rts.unit_id = saved;
         let (id, handle) = world.units_mut().insert(resource, true);
         player.buckets[1].first = Some(handle);
@@ -612,7 +613,7 @@ mod tests {
         let mut world = World::new();
         let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        world.units_mut().get_mut(owner).unwrap().rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(owner).unwrap().rts.object_kind = kinds::ObjectKind::ComplexUnit;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
         GhostInit::new(
             record,
@@ -634,7 +635,7 @@ mod tests {
         let (attacker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let count = world.units().holders(attacker).unwrap();
-        world.units_mut().get_mut(attacker).unwrap().rts.object_kind.value = kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(attacker).unwrap().rts.object_kind = kinds::ObjectKind::ComplexUnit;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
         let init = GhostInit::new(
             record,

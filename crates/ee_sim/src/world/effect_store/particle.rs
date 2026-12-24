@@ -8,8 +8,6 @@ use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
-pub const MODEL: GraphicKind = GraphicKind(0x39);
-
 /// `EEE2DParticle`'s and `EEE3DParticle`'s state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Particle {
@@ -172,7 +170,7 @@ impl Particle {
         let turn = || if s.int_param1 == 0 { rng.random() * std::f32::consts::TAU } else { 0.0 };
         self.age = 0.0;
         self.yaw = turn();
-        let maximum = if kind == MODEL {
+        let maximum = if kind == GraphicKind::PARTICLE_3D {
             self.pitch = turn();
             self.roll = turn();
             s.param3 + s.param2
@@ -191,7 +189,7 @@ impl Particle {
     }
 
     pub fn update(&mut self, kind: GraphicKind, t: &ParticleTick) -> Update {
-        let model = kind == MODEL;
+        let model = kind == GraphicKind::PARTICLE_3D;
         let elapsed = t.now - self.last_time;
         if elapsed.is_nan() || elapsed.abs() <= 0.0001 || (!model && t.game_over) {
             return Update::Complete;
@@ -223,7 +221,7 @@ impl Particle {
     pub fn step(&mut self, kind: GraphicKind, now: f32) -> Motion {
         let age = now - self.last_time + self.age;
         // Model particles survive an unordered comparison, sprites do not.
-        if age > self.duration || (kind != MODEL && (age.is_nan() || self.duration.is_nan())) {
+        if age > self.duration || (kind != GraphicKind::PARTICLE_3D && (age.is_nan() || self.duration.is_nan())) {
             Motion::Finished
         } else if std::mem::take(&mut self.moved) {
             Motion::Moved
@@ -241,7 +239,9 @@ mod tests {
         let mut p =
             Particle { duration: 1000.0, velocity: Ge3DPoint { x: 0.0, y: 0.0, z: -2.0 }, ..Default::default() };
         let tick = ParticleTick { duration: 1000, now: 500.0, flag2: true, param10: 0.5, ..Default::default() };
-        let Update::Terrain(contact) = p.update(MODEL, &tick) else { panic!("expected terrain query") };
+        let Update::Terrain(contact) = p.update(GraphicKind::PARTICLE_3D, &tick) else {
+            panic!("expected terrain query")
+        };
         assert_eq!(contact.position.z, -1.0);
         assert_eq!(contact.off_map(), Update::Complete);
         assert_eq!(contact.surface(-2.0), Surface::AboveGround);
@@ -249,15 +249,17 @@ mod tests {
         assert!(!p.moved);
         contact.resolve(&mut p, Some((0.0, Ge3DPoint { x: 0.0, y: 0.0, z: 1.0 })));
         assert_eq!((p.draw_age, p.draw_position.z, p.velocity.z), (0.5, 0.0, 1.0));
-        assert_eq!(p.step(MODEL, 1000.0), Motion::Moved);
-        assert_eq!(p.step(MODEL, 1000.0), Motion::Stationary);
-        assert_eq!(p.step(MODEL, 1001.0), Motion::Finished);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, 1000.0), Motion::Moved);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, 1000.0), Motion::Stationary);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, 1001.0), Motion::Finished);
     }
     #[test]
     fn sprites_check_space_and_expire_off_map() {
         let mut p = Particle::default();
         let tick = ParticleTick { duration: 1000, now: 500.0, flag2: true, ..Default::default() };
-        let Update::Terrain(contact) = p.update(GraphicKind(0x2e), &tick) else { panic!("expected terrain query") };
+        let Update::Terrain(contact) = p.update(GraphicKind::PARTICLE_2D, &tick) else {
+            panic!("expected terrain query")
+        };
         assert_eq!(contact.surface(0.0), Surface::CheckSpace);
         assert_eq!(contact.off_map(), Update::Finished);
         assert!(!p.moved);
@@ -266,7 +268,7 @@ mod tests {
     #[test]
     fn sprite_and_model_expiry_differ_on_unordered_time() {
         let mut p = Particle::default();
-        assert_eq!(p.step(MODEL, f32::NAN), Motion::Stationary);
-        assert_eq!(p.step(GraphicKind(0x2e), f32::NAN), Motion::Finished);
+        assert_eq!(p.step(GraphicKind::PARTICLE_3D, f32::NAN), Motion::Stationary);
+        assert_eq!(p.step(GraphicKind::PARTICLE_2D, f32::NAN), Motion::Finished);
     }
 }

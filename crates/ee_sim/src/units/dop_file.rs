@@ -204,9 +204,8 @@ impl RecordUpdate<DoppelgangerId> for ObserveUnit {
         let source = rec::unit_in(world, unit);
         let class = source.and_then(|u| u.unit.unit_class).and_then(|id| world.class(id));
         // A linked foundation uses its own player and the source's class.
-        let foundation = rec::unit_in(world, complex).filter(|u| {
-            u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation
-        });
+        let foundation =
+            rec::unit_in(world, complex).filter(|u| u.rts.object_kind.is_complex() && u.complex.is_foundation);
         let model = match foundation {
             Some(u) => crate::units::uu_body::foundation_graphic(world, u.rts.player, class),
             None => source.and_then(|u| crate::units::uu_body::linked_graphic(world, u, class)),

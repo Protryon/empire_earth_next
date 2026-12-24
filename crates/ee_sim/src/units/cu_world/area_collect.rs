@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn global_pass_follows_the_roster_across_simple_units_and_checks_built_state() {
         use crate::app::unit_sets;
-        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        use crate::units::kinds::ObjectKind;
 
         let mut world = crate::World::new();
         let mut row = vec![0u8; unit_sets::unit_sets_record_size()];
@@ -297,7 +297,7 @@ mod tests {
         for (id, next) in [(a, Some(b)), (b, Some(c)), (c, Some(d)), (d, None)] {
             let u = world.units_mut().get_mut(id).unwrap();
             u.rts.next = next;
-            u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = ObjectKind::ComplexUnit;
             u.unit.complex_unit = (id != b).then_some(id);
             u.complex.is_built = id != c;
         }
@@ -349,7 +349,7 @@ mod tests {
         let mut insert = || {
             let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
             let u = world.units_mut().get_mut(id).unwrap();
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.unit.complex_unit = Some(id);
             u.complex.is_built = true;
             u.unit.stats = Some(stats);

@@ -7,8 +7,6 @@ use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
-pub const DAMAGE: GraphicKind = GraphicKind(0x2c);
-pub const DESTRUCTION: GraphicKind = GraphicKind(0x1e);
 pub const DEAD: i32 = 0x1773;
 
 /// `EEE3DSmokeGenerator`'s state (and the destruction smoke's radius, kind 0x1e).
@@ -87,7 +85,7 @@ impl SmokeStep {
 
 impl Smoke {
     pub fn step(&mut self, kind: GraphicKind, origin: Ge3DPoint, t: &SmokeTick, rng: &EffectRandom) -> SmokeStep {
-        if kind == DAMAGE {
+        if kind == GraphicKind::DAMAGE_SMOKE {
             return self.damage_step(t);
         }
         let delta = t.tick_seconds * 1000.0;
@@ -107,7 +105,7 @@ impl Smoke {
                 y: (0.5 - rng.random()) * t.param1 + center.y,
                 z: (0.5 - rng.random()) * t.param1 + center.z,
             };
-            if kind != DESTRUCTION {
+            if kind != GraphicKind::DESTRUCTION_SMOKE {
                 step.emission = Emission::Puff(p);
             }
             step.interval = Some(interval);
@@ -153,8 +151,11 @@ impl SmokeSetUp {
         center: Ge3DPoint,
         rng: &'a EffectRandom,
     ) -> impl Iterator<Item = (Ge3DPoint, Ge3DPoint)> + 'a {
-        let count =
-            if kind == DESTRUCTION { um::lrintf(radius / self.param1 * self.int_param1 as f32) as u32 } else { 0 };
+        let count = if kind == GraphicKind::DESTRUCTION_SMOKE {
+            um::lrintf(radius / self.param1 * self.int_param1 as f32) as u32
+        } else {
+            0
+        };
         let speed = self.param2;
         let mut turn = GeTransformation::default();
         for i in 0..4 {
@@ -182,7 +183,7 @@ mod tests {
         let rng = EffectRandom::default();
         let mut smoke = Smoke::default();
         let tick = SmokeTick { tick_seconds: 0.5, time1: 100, duration: 300, ..Default::default() };
-        let step = smoke.step(GraphicKind(0x2b), Ge3DPoint::default(), &tick, &rng);
+        let step = smoke.step(GraphicKind::SMOKE_GENERATOR, Ge3DPoint::default(), &tick, &rng);
         assert!(step.expired);
         assert!(matches!(step.emission, Emission::Puff(_)));
         assert_eq!(smoke.since_emit, 500.0);
@@ -190,7 +191,7 @@ mod tests {
         assert_eq!(smoke.since_emit, 400.0);
         let mut destruction = Smoke::default();
         let other = EffectRandom::default();
-        let step = destruction.step(DESTRUCTION, Ge3DPoint::default(), &tick, &other);
+        let step = destruction.step(GraphicKind::DESTRUCTION_SMOKE, Ge3DPoint::default(), &tick, &other);
         assert_eq!(step.emission, Emission::None);
         assert_eq!(other.random_seed(), rng.random_seed());
     }
@@ -207,13 +208,16 @@ mod tests {
             time2: 500,
             ..Default::default()
         };
-        let step = smoke.step(DAMAGE, Ge3DPoint::default(), &tick, &rng);
+        let step = smoke.step(GraphicKind::DAMAGE_SMOKE, Ge3DPoint::default(), &tick, &rng);
         assert_eq!(step.emission, Emission::DamageAtUnit(tick.unit_position));
         step.complete(&mut smoke);
         assert_eq!(smoke.since_emit, 0.0);
         let empty = SmokeTick { has_tag_points: true, ..tick };
-        assert_eq!(smoke.step(DAMAGE, Ge3DPoint::default(), &empty, &rng).emission, Emission::DamageAtTags(0));
+        assert_eq!(
+            smoke.step(GraphicKind::DAMAGE_SMOKE, Ge3DPoint::default(), &empty, &rng).emission,
+            Emission::DamageAtTags(0)
+        );
         let healed = SmokeTick { hit_points: 50, ..tick };
-        assert!(smoke.step(DAMAGE, Ge3DPoint::default(), &healed, &rng).expired);
+        assert!(smoke.step(GraphicKind::DAMAGE_SMOKE, Ge3DPoint::default(), &healed, &rng).expired);
     }
 }

@@ -245,7 +245,7 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
     world.unit_classes_mut().insert(projectile, shot_class);
     let mut add = |player, class| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class);
         unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
         unit.rts.player = Some(player);

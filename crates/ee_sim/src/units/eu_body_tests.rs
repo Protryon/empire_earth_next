@@ -242,7 +242,7 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
     unit.rts.tile_y = 4;
     unit.unit.complex_unit = Some(key);
     unit.complex.collision_resolution_count = 7.0;
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.hit_points = 3;
     assert!(begin_move(&mut world, handle, (3, 4), true).is_none());
     assert!(begin_move(&mut world, handle, (5, 6), false).is_none());
@@ -358,7 +358,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     assert_eq!(u.unit.resource_amount, 0);
     u.unit.resource_amount = 8;
     u.unit.complex_unit = Some(id);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.tile_x = 10;
     u.rts.tile_y = 11;
     u.unit.hit_points = 3;
@@ -585,7 +585,7 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     let old = crate::ids::TilePos::new(2, 3);
     unit.rts.tile = Some(old);
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class);
     let (key, handle) = world.units_mut().insert(unit, true);
     world.units().get(key).unwrap().hidden_flags.set(HiddenFlags::HIDDEN);
@@ -731,8 +731,8 @@ fn dying_marks_the_generation_but_only_defers_the_complex_death() {
     for complex in [false, true] {
         let mut world = crate::World::new();
         let mut u = Box::new(crate::world::Unit::new(complex));
-        u.rts.object_kind.value =
-            if complex { crate::units::kinds::EE_OBJECT_COMPLEX_UNIT } else { crate::units::kinds::EE_OBJECT_UNIT };
+        u.rts.object_kind =
+            if complex { crate::units::kinds::ObjectKind::ComplexUnit } else { crate::units::kinds::ObjectKind::Unit };
         u.unit.hit_points = 8;
         u.rts.tile_x = 3;
         u.rts.tile_y = 4;

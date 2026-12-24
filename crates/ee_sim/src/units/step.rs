@@ -538,7 +538,7 @@ mod tests {
         let make_world = |unit_id: u32, initial_power: i32| {
             let mut world = crate::World::new();
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.unit_id = unit_id;
             u.complex.power = initial_power;
             let (uid, handle) = world.units_mut().insert(u, true);

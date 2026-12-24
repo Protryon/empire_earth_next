@@ -426,7 +426,7 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
                     let (id, unit) = {
                         let w = &mut *sim_world;
                         let mut unit = Box::new(crate::world::Unit::new(true));
-                        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                         w.units_mut().insert(unit, false)
                     };
                     for reset in [true, false] {
@@ -631,7 +631,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
         let keys = ids.map(|id| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.player = Some(player);
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.unit_id = id;
             let (key, handle) = world.units_mut().insert(u, false);
             let bucket = &mut ai.buckets[id as usize & 127];
@@ -884,7 +884,7 @@ fn captured_short_search_in_a_reset_pool_continues_with_a_full_route() {
         land.fields.terrain_types[0] = true;
         world.unit_classes_mut().insert(class, land);
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.rts.unit_id = 17;
         row.unit.unit_class = Some(class);
         let (_, unit) = world.units_mut().insert(row, false);
@@ -946,7 +946,7 @@ fn short_reset_drops_only_the_old_walker_and_preserves_a_nested_bounded_slot() {
         let (map, id, unit, recording) = owner.update(|world| {
             let map = movement_map(world);
             let mut row = Box::new(crate::world::Unit::new(true));
-            row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             let (id, unit) = world.units_mut().insert(row, false);
             (map, id, unit, world.shared.recording.clone())
         });
@@ -978,7 +978,7 @@ fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery()
     let (map, id, unit) = owner.update(|world| {
         let map = movement_map(world);
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.complex.is_path_done = false;
         let (id, unit) = world.units_mut().insert(row, false);
         (map, id, unit)
@@ -2042,7 +2042,7 @@ fn unit_admission_charges_the_walker_only_after_pending_outputs() {
     let mut world = crate::World::new();
     let mut manager = PathManager::default();
     let mut walker = Box::new(crate::world::Unit::new(true));
-    walker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    walker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     walker.rts.unit_id = 7;
     let (id, unit) = world.units_mut().insert(walker, false);
     let request = |from| PathCall::RequestUnitPath {
@@ -3081,7 +3081,7 @@ fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits
     let owner: &dyn GameWorld = cell.as_ref();
     let (key, handle) = owner.update(|world| {
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.rts.unit_id = 17;
         let (key, handle) = world.units_mut().insert(row, false);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
@@ -3463,7 +3463,7 @@ fn failed_restore_bindings_leave_spares_and_retired_units_untouched() {
     let mut graphs = VecDeque::from([graph]);
     let (key, handle) = owner.update(|world| {
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.rts.unit_id = 17;
         let (key, handle) = world.units_mut().insert(row, false);
         world.unit_ids.register(17, handle);
@@ -3503,7 +3503,7 @@ fn retired_queues_cannot_acquire_a_walker_in_a_replacement_manager() {
         let mut previous = world.path_manager.take().unwrap();
         install(world);
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.rts.unit_id = 17;
         let (key, unit) = world.units_mut().insert(row, false);
         (previous.manager.take().unwrap(), key, unit)
@@ -3536,7 +3536,7 @@ fn a_search_started_before_the_unit_has_an_id_still_belongs_to_it() {
     let owner: &dyn GameWorld = cell.as_ref();
     let (key, handle) = owner.update(|world| {
         let mut row = Box::new(crate::world::Unit::new(true));
-        row.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         row.rts.unit_id = EE_PATH_NO_UNIT;
         world.units_mut().insert(row, false)
     });
@@ -3655,7 +3655,7 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
         let waypoint = EeUnitsLocationGoal { location: [2.75, 3.25, 0.], auto_waypoint: true, ..Default::default() };
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(waypoint));
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.tile_x = 1;
         unit.rts.tile_y = 2;
         unit.complex.goal_state = Some(goal);

@@ -22,6 +22,7 @@ to its own [result tables](results/).
 * [Test Classic's default siege orders against standard and upgraded towers](CLASSIC_SIEGE_LIVE.md).
 * [Decide when an idle siege factory has an army to support](CLASSIC_SIEGE_PURCHASE.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
+* [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
 * [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).

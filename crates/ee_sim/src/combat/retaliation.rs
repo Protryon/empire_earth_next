@@ -268,7 +268,7 @@ mod tests {
             let class = ClassId::new(n);
             w.unit_classes_mut().insert(class, UnitClass::new());
             let mut u = Box::new(Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.player = PlayerId::new(if n == 2 { 2 } else { 1 });
             u.unit.hit_points = 10;
             u.unit.unit_class = Some(class);

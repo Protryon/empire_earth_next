@@ -205,7 +205,7 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
     let (first, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (second, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     for id in [key, first, second] {
-        world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     }
     world.units_mut().get_mut(first).unwrap().rts.player = Some(slot);
     assert_eq!(CargoLoss::Passengers { killed: None }.advance(UnitStep::for_tick(&mut world, unit)), None);
@@ -1140,7 +1140,7 @@ fn evacuation_and_stored_missiles_match_the_last_slot_for_the_original_handle() 
     let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (c, third) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let mut carrier = Box::new(Unit::new(true));
-    carrier.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    carrier.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     carrier.complex.cargo = vec![Some(a), Some(b), Some(a), Some(c)];
     let (id, unit) = world.units_mut().insert(carrier, true);
     let mut stored = Manifest::Stored { first: None };

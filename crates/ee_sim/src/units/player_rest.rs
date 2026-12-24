@@ -216,7 +216,7 @@ pub fn finish_units(world: &mut crate::World, player: PlayerHandle, version: (u3
     let mut previous = None;
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
         let Some(row) = world.units().get_by_handle(unit) else { return };
-        if row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if row.rts.object_kind.is_complex() {
             RecordEdit::FinishFractions { legacy }.apply(world, unit);
         }
         super::step::UnitStep::for_tick(world, unit).finish_load();
@@ -1031,7 +1031,7 @@ mod clearance {
         building.rts.tile_y = 3;
         let (_, building) = world.units_mut().insert(building, true);
         let mut mobile = Box::new(Unit::new(true));
-        mobile.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mobile.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         mobile.unit.unit_class = Some(ClassId::new(2));
         mobile.unit.hit_points = 1;
         mobile.physical_model.location.m[2][3] = 9.;

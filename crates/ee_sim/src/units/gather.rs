@@ -1938,11 +1938,11 @@ mod tests {
         fields.fields.unit_type = known::unit::B_FARM as u32;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
-        farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        farm.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         farm.unit.unit_class = Some(class);
         let (_, r) = world.units_mut().insert(farm, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, unit) = world.units_mut().insert(worker, true);
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
@@ -2121,7 +2121,7 @@ mod tests {
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             [unit.rts.tile_x, unit.rts.tile_y] = [6, 6];
             unit.rts.is_valid = true;
             unit.unit.unit_class = class;

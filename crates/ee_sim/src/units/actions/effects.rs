@@ -542,7 +542,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     let goal = goal_obj::goal_new_in(&mut world, crate::unit_ids::EEUnitGoalKind::kGoalGather, false, 0);
     goal_obj::goal_set_start_time_in(&mut world, goal, 55);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.goal_state = Some(goal);
     unit.complex.animation = 3;
     unit.complex.collision_resolution_count = 3.;
@@ -611,7 +611,7 @@ fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
     let mut world = crate::World::new();
     let record = EeUnitRecord {
         id: 7,
-        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
         domains: Domains::LAND,
         ..Default::default()
     };
