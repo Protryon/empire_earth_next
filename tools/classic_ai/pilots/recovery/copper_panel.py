@@ -10,6 +10,17 @@ import copper_outcomes as outcomes
 import copper_stability as stats
 
 
+def folder_for(root, row, second=None, *, tag=None):
+    """Rolls for opposite seats can use the same seed, policy and draw count."""
+    seat = int(row["seat"])
+    if seat not in (1, 2):
+        raise ValueError("expected one of the two Classic seats")
+    bank = second if second is not None and seat == 2 else root
+    if tag is None:
+        tag = f"rng{row['policy']}{int(row['offset']):02d}"
+    return bank/tag/str(row["seed"])
+
+
 def clocks(runs, original):
     """Use all offsets within each arm when finding the last simultaneous sample."""
     by_arm = {}

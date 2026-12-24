@@ -34,8 +34,8 @@ class Supplies(unittest.TestCase):
         b = dict(a, policy="mining", offset="1")
         c = dict(a, seat="2")
         left, right = Path("one"), Path("two")
-        self.assertEqual(supplies.folder_for(left, a, right), left/"rnghome00"/"5")
-        self.assertEqual(supplies.folder_for(left, c, right), right/"rnghome00"/"5")
+        self.assertEqual(supplies.panel.folder_for(left, a, right), left/"rnghome00"/"5")
+        self.assertEqual(supplies.panel.folder_for(left, c, right), right/"rnghome00"/"5")
         with patch.object(supplies.LOG, "path_lines", return_value=[]), \
                 patch.object(supplies.matched_spending, "spending") as read:
             read.side_effect = [([1, 31001], {}), ([1, 31001], {}), ([2, 31002], {})]

@@ -133,12 +133,11 @@ def follow(log, seat, begin, start, end, offer):
                 all_linked=len(links), all_repeat=sum(e["repeat"] for e in links))
 
 
-def paired(bank, games, losses, base, trial):
+def paired(bank, games, losses, base, trial, *, second=None):
     def key(row):
         return tuple(int(row[k]) for k in KEY)
     def file(row):
-        seed, seat, offset = key(row)
-        return bank/f"rng{row['policy']}{offset:02d}"/str(seed)/"game.log"
+        return panel.folder_for(bank, row, second)/"game.log"
     before = {key(r): r for r in games if r["policy"] == base}
     audited = {(key(r), r["policy"]): r for r in losses if r["comparison"] == trial}
     for current in games:
@@ -185,8 +184,9 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("trial", choices=("fed", "thin", "either", "fallow", "fallowm", "twice", "retry"))
     parser.add_argument("--base", default="home")
+    parser.add_argument("--second", type=Path, help="separate game directory for seat two")
     args = parser.parse_args()
     games = list(panel.stats.read([args.folder/"games.csv"]))
     losses = list(panel.stats.read([args.folder/"losses.csv"]))
-    result = list(paired(args.bank, games, losses, args.base, args.trial))
+    result = list(paired(args.bank, games, losses, args.base, args.trial, second=args.second))
     panel.write(args.folder/"builders.csv", result, [*KEY, "trial", "policy", "start_ms"])

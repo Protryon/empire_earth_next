@@ -87,8 +87,7 @@ def compare(bank, table, second=None):
             raise ValueError("duplicate game and policy")
         seen.add(label)
         start, stop, seat = (int(row[k]) for k in ("start_ms", "end_ms", "seat"))
-        root = second if second is not None and seat == 2 else bank
-        folder = root/f"rng{row['policy']}{int(row['offset']):02d}"/row["seed"]
+        folder = victims.panel.folder_for(bank, row, second)
         lines = list(food.LOG.path_lines(folder/"game.log"))
         price = food.purchases.citizen_price(lines, seat, stop)
         samples, _ = food.ledger(lines, seat, stop)

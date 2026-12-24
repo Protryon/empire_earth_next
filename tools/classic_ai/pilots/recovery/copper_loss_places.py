@@ -46,11 +46,11 @@ def split(samples, deaths, start, stop):
     return counts
 
 
-def classify(root, path):
+def classify(root, path, second=None):
     for row in panel.stats.read([path]):
         key = {k: row[k] for k in KEY}
         end, start, seat = (int(row[k]) for k in ("end_ms", "start_ms", "seat"))
-        folder = root/f"rng{row['policy']}{int(row['offset']):02d}"/row["seed"]
+        folder = panel.folder_for(root, row, second)
         lines = list(food.LOG.path_lines(folder/"game.log"))
         price = food.purchases.citizen_price(lines, seat, end)
         samples, _ = food.ledger(lines, seat, end)
@@ -71,5 +71,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--second", type=Path, help="separate game directory for seat two")
     args = parser.parse_args()
-    panel.write(args.folder/"places.csv", list(classify(args.root, args.folder/"losses.csv")))
+    panel.write(args.folder/"places.csv", list(classify(args.root, args.folder/"losses.csv", args.second)))

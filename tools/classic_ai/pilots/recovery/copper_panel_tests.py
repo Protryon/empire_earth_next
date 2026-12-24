@@ -30,6 +30,16 @@ def replacements():
 
 
 class Panel(unittest.TestCase):
+    def test_shared_or_mirrored_folders(self):
+        first, second = Path("first"), Path("second")
+        row = dict(seed=1665, seat="2", policy="home", offset=5)
+        self.assertEqual(panel.folder_for(first, row), first/"rnghome05"/"1665")
+        self.assertEqual(panel.folder_for(first, row, second), second/"rnghome05"/"1665")
+        self.assertEqual(panel.folder_for(first, dict(row, seat=1), second), first/"rnghome05"/"1665")
+        self.assertEqual(panel.folder_for(first, row, second, tag="control"), second/"control"/"1665")
+        with self.assertRaises(ValueError):
+            panel.folder_for(first, dict(row, seat=3), second)
+
     def test_death_callback_receipt_needs_the_requested_name_and_seat(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

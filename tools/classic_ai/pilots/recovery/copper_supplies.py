@@ -113,17 +113,12 @@ def measure(lines, seat, end, *, crews=False):
     return totals, by_age
 
 
-def folder_for(root, row, second):
-    bank = second if second is not None and int(row["seat"]) == 2 else root
-    return bank/f"rng{row['policy']}{int(row['offset']):02d}"/row["seed"]
-
-
 def payments(root, rows, second=None):
     """Use identical payment intervals for every policy and offset in the seat."""
     clocks = {}
     seen = set()
     for row in rows:
-        folder = folder_for(root, row, second)
+        folder = panel.folder_for(root, row, second)
         if folder in seen:
             raise ValueError(f"duplicate match in {folder}")
         seen.add(folder)
@@ -138,7 +133,7 @@ def payments(root, rows, second=None):
 
 def check(root, rows, second=None, *, crews=False):
     for row in rows:
-        folder = folder_for(root, row, second)
+        folder = panel.folder_for(root, row, second)
         summary, ages = measure(LOG.path_lines(folder/"game.log"), int(row["seat"]), int(row["sample_ms"]),
                                 crews=crews)
         if (int(row["deposited"]) != sum(summary[k] for k in RES) or
