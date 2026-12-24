@@ -68,11 +68,9 @@ pub struct Adapter {
 /// `0.0.0.0:0`: no address yet, or bind to any address and a port the system picks.
 pub const ANY: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0);
 
-/// A dotted IPv4 address ("a.b.c.d", surrounding ASCII whitespace allowed, the text up to a NUL); None when the text
-/// is not one.
+/// A dotted IPv4 address ("a.b.c.d", surrounding ASCII whitespace allowed); None when the text is not one.
 pub fn parse_ipv4(text: &[u8]) -> Option<Ipv4Addr> {
-    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    std::str::from_utf8(&text[..end]).ok()?.trim_matches(|c: char| c.is_ascii_whitespace()).parse().ok()
+    std::str::from_utf8(text).ok()?.trim_matches(|c: char| c.is_ascii_whitespace()).parse().ok()
 }
 
 /// A socket call's result.

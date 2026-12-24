@@ -604,7 +604,7 @@ fn auto_save() {
             t.second as i32,
             String::from_utf8_lossy(&ext[..ext_len])
         );
-        gc::wstr::assign(gc::global_objects::settings_addr() + gc::global_objects::SET_LAST_AUTO_SAVE, name.as_bytes());
+        gc::global_objects::set_settings_text(|texts| &mut texts.last_auto_save, name.as_bytes());
         let name = cstr(&name);
         crate::gamecpp::preferences::save_g_prefs();
         send_auto_save(&name);

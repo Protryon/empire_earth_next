@@ -114,7 +114,7 @@ impl Drop for Writer<'_> {
 
 /// A `UWideString` member's text (its UTF-8 bytes).
 fn wide_text(member: P) -> String {
-    String::from_utf8_lossy(&crate::gamecpp::preferences::get_text(member, true)).into_owned()
+    String::from_utf8_lossy(&crate::gamecpp::wstr::bytes(member)).into_owned()
 }
 
 /// The log's file name in local time, without its ".log": "game-%Y%m%d-%H%M%S".
