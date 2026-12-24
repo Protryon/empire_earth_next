@@ -6,9 +6,11 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::ids::FamilyId;
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
@@ -866,18 +868,16 @@ pub fn set_player_color(
 /// `EEAddDeadUnitStatistic`: the statistics series a dead unit counts in (14 a citizen, 15 a hero, 13 another moving
 /// unit that is not a shot; 0 none: a resource, an ambient object, an animal, a path point) from its class's category,
 /// family and type and its upgrade's maximum velocity.
-pub fn dead_unit_statistic(category: EEUnitCategory, family: u64, unit_type: u64, max_velocity: f32) -> i32 {
+pub fn dead_unit_statistic(category: EEUnitCategory, family: FamilyId, unit_type: u64, max_velocity: f32) -> i32 {
     use EEUnitCategory as C;
-    const FAMILY_HERO: u64 = 8;
-    const FAMILY_ANIMAL: u64 = 0x11;
     const TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-    if family == FAMILY_ANIMAL || unit_type == TYPE_PATH_POINT {
+    if family == known::family::ANIMAL || unit_type == TYPE_PATH_POINT {
         return 0;
     }
     match category {
         C::kUnitCategoryResource | C::kUnitCategoryAmbient => 0,
         C::kUnitCategoryLandCitizen | C::kUnitCategoryNavalCitizen => 14,
-        _ if family == FAMILY_HERO => 15,
+        _ if family == known::family::HERO => 15,
         C::kUnitCategoryProjectile | C::kUnitCategoryMissile | C::kUnitCategoryBomb | C::kUnitCategoryTorpedo => 0,
         _ if max_velocity > 0.0 => 13,
         _ => 0,

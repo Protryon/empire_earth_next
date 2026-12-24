@@ -3,6 +3,7 @@
 #![allow(clippy::all)]
 
 use crate::rules::{Json, RuleNumber};
+use crate::unit_category::EEUnitCategory;
 
 pub const UNIT_CATEGORY_NAMES: &[&str] = &["ambient", "resource", "building", "airplane", "naval", "land", "land_citizen", "helicopter", "land8", "projectile", "submerged_naval", "bomb", "missile", "land_priest", "naval_priest", "land15", "land_transport", "helicopter_transport", "naval_transport", "building19", "torpedo", "naval_building", "naval_citizen", "land_military_hero", "mining_building", "gate", "helicopter_priest", "sea_animal", "air_animal", "fortress", "building_priest", "spaceship", "space_building", "space_transport", "planet_spaceship"];
 pub const STAT_NAMES: &[&str] = &["attack", "hit_points", "reload_time", "armor", "range", "line_of_sight", "speed", "flight_time", "area_effect", "gather_time", "build_time", "conversion", "repair_rate", "area_effect_scale", "high_ground", "population", "cost", "power"];
@@ -91,11 +92,11 @@ pub struct CombatRules {
     pub trample_damage: i32,
     pub trample_threshold: f32,
     /// attackers the height difference scales (EEUnitClass::GetElevationFactor: unit categories)
-    pub elevation_attackers: Vec<i32>,
+    pub elevation_attackers: Vec<EEUnitCategory>,
     /// projectiles that count as their launcher's category
-    pub elevation_launchers: Vec<i32>,
+    pub elevation_launchers: Vec<EEUnitCategory>,
     /// targets it applies to
-    pub elevation_targets: Vec<i32>,
+    pub elevation_targets: Vec<EEUnitCategory>,
     /// positive morale takes this share off a time (EEComplexUnit::ApplyMorale)
     pub positive_morale: f32,
     /// negative morale adds this share
@@ -118,9 +119,9 @@ impl Default for CombatRules {
             dead_food_share: 0.25_f32,
             trample_damage: 1,
             trample_threshold: 1.0_f32,
-            elevation_attackers: vec![5, 6],
-            elevation_launchers: vec![9, 11, 12, 20],
-            elevation_targets: vec![5, 2, 6, 13, 19, 15, 23, 16, 29, 24, 30, 25],
+            elevation_attackers: vec![EEUnitCategory::kUnitCategoryLand, EEUnitCategory::kUnitCategoryLandCitizen],
+            elevation_launchers: vec![EEUnitCategory::kUnitCategoryProjectile, EEUnitCategory::kUnitCategoryBomb, EEUnitCategory::kUnitCategoryMissile, EEUnitCategory::kUnitCategoryTorpedo],
+            elevation_targets: vec![EEUnitCategory::kUnitCategoryLand, EEUnitCategory::kUnitCategoryBuilding, EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryLandPriest, EEUnitCategory::kUnitCategoryBuilding19, EEUnitCategory::kUnitCategoryLand15, EEUnitCategory::kUnitCategoryLandMilitaryHero, EEUnitCategory::kUnitCategoryLandTransport, EEUnitCategory::kUnitCategoryFortress, EEUnitCategory::kUnitCategoryMiningBuilding, EEUnitCategory::kUnitCategoryBuildingPriest, EEUnitCategory::kUnitCategoryGate],
             positive_morale: 0.8_f32,
             negative_morale: 0.6_f32,
             morale_buildings: vec![37],
@@ -139,9 +140,9 @@ impl CombatRules {
         j.float(b"dead_food_share", self.dead_food_share);
         j.int(b"trample_damage", self.trample_damage);
         j.float(b"trample_threshold", self.trample_threshold);
-        j.list(b"elevation_attackers", &self.elevation_attackers);
-        j.list(b"elevation_launchers", &self.elevation_launchers);
-        j.list(b"elevation_targets", &self.elevation_targets);
+        j.list(b"elevation_attackers", &self.elevation_attackers.iter().map(|&category| category as i32).collect::<Vec<_>>());
+        j.list(b"elevation_launchers", &self.elevation_launchers.iter().map(|&category| category as i32).collect::<Vec<_>>());
+        j.list(b"elevation_targets", &self.elevation_targets.iter().map(|&category| category as i32).collect::<Vec<_>>());
         j.float(b"positive_morale", self.positive_morale);
         j.float(b"negative_morale", self.negative_morale);
         j.list(b"morale_buildings", &self.morale_buildings);
@@ -313,9 +314,9 @@ pub struct CivApply {
     /// gather_time: the gather time slot
     pub slot: i32,
     /// apply only to classes of this unit category ...
-    pub only_category: i32,
+    pub only_category: Option<EEUnitCategory>,
     /// ... or to every class but this one
-    pub except_category: i32,
+    pub except_category: Option<EEUnitCategory>,
     /// power: the civ power (dbcivpowers row)
     pub power: i32,
 }
@@ -325,8 +326,8 @@ impl Default for CivApply {
             stat: 0,
             mode: 0,
             slot: -1,
-            only_category: -1,
-            except_category: -1,
+            only_category: Default::default(),
+            except_category: Default::default(),
             power: -1,
         }
     }
@@ -336,8 +337,8 @@ impl CivApply {
         j.int(b"stat", self.stat);
         j.int(b"mode", self.mode);
         j.int(b"slot", self.slot);
-        j.int(b"only_category", self.only_category);
-        j.int(b"except_category", self.except_category);
+        j.int(b"only_category", self.only_category.map_or(-1, |category| category as i32));
+        j.int(b"except_category", self.except_category.map_or(-1, |category| category as i32));
         j.int(b"power", self.power);
     }
 }
@@ -726,7 +727,7 @@ pub fn default_attributes() -> Vec<CivAttribute> {
         CivAttribute { id: b"speed".to_vec(), level: 6, name_id: 29722, applies: vec![CivApply { stat: 6, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"flight_time".to_vec(), level: 7, name_id: 29723, applies: vec![CivApply { stat: 7, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"area_effect".to_vec(), level: 8, name_id: 29724, applies: vec![CivApply { stat: 8, ..Default::default() }], ..Default::default() },
-        CivAttribute { id: b"gather_stone_gold".to_vec(), level: 9, name_id: 29725, applies: vec![CivApply { stat: 9, slot: 5, except_category: 22, ..Default::default() }, CivApply { stat: 9, slot: 4, except_category: 22, ..Default::default() }], ..Default::default() },
+        CivAttribute { id: b"gather_stone_gold".to_vec(), level: 9, name_id: 29725, applies: vec![CivApply { stat: 9, slot: 5, except_category: Some(EEUnitCategory::kUnitCategoryNavalCitizen), ..Default::default() }, CivApply { stat: 9, slot: 4, except_category: Some(EEUnitCategory::kUnitCategoryNavalCitizen), ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"gather_slot_0".to_vec(), level: 10, name_id: 29726, applies: vec![CivApply { stat: 9, slot: 0, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"gather_slot_2".to_vec(), level: 11, name_id: 29727, applies: vec![CivApply { stat: 9, slot: 2, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"gather_slot_6".to_vec(), level: 12, name_id: 29728, applies: vec![CivApply { stat: 9, slot: 6, ..Default::default() }], ..Default::default() },
@@ -734,7 +735,7 @@ pub fn default_attributes() -> Vec<CivAttribute> {
         CivAttribute { id: b"gather_slot_3".to_vec(), level: 14, name_id: 29730, applies: vec![CivApply { stat: 9, slot: 3, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"build_time".to_vec(), level: 15, name_id: 29731, applies: vec![CivApply { stat: 10, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"conversion".to_vec(), level: 16, name_id: 29732, applies: vec![CivApply { stat: 11, ..Default::default() }], ..Default::default() },
-        CivAttribute { id: b"fishing".to_vec(), level: 17, name_id: 29733, applies: vec![CivApply { stat: 9, slot: 4, only_category: 22, ..Default::default() }], ..Default::default() },
+        CivAttribute { id: b"fishing".to_vec(), level: 17, name_id: 29733, applies: vec![CivApply { stat: 9, slot: 4, only_category: Some(EEUnitCategory::kUnitCategoryNavalCitizen), ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"repair_rate".to_vec(), level: 18, name_id: 29734, applies: vec![CivApply { stat: 12, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"area_effect_scale".to_vec(), level: 19, name_id: 29735, applies: vec![CivApply { stat: 13, ..Default::default() }], ..Default::default() },
         CivAttribute { id: b"high_ground".to_vec(), level: 20, name_id: 29736, applies: vec![CivApply { stat: 14, ..Default::default() }], ..Default::default() },

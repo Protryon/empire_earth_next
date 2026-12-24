@@ -388,7 +388,7 @@ impl EventRoster for crate::World {
         if self.native_restore {
             return None;
         }
-        ButtonHandle::from_raw(self.data.button_handle(index as usize))
+        ButtonHandle::from_index(&self.data, i32::try_from(index).ok()?)
     }
     fn attribute_classes(&self, player: PlayerHandle, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         // An absent explicit class still has a null entry unless a set replaces it.
@@ -1001,8 +1001,8 @@ impl EventEdits for crate::World {
         self.scenario_sound(sound);
     }
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia> {
-        let new = self.data.button_handle(index as usize);
-        self.tech_mut().fields_mut(node).button = ButtonHandle::from_raw(new);
+        let button = i32::try_from(index).ok().and_then(|index| ButtonHandle::from_index(&self.data, index));
+        self.tech_mut().fields_mut(node).button = button;
         let id = self.tech().node_data(node).expect("live node data").fields.unit_class as u32;
         self.unit_classes().at(id as usize).map(|class| ClassMedia::read(self, player, class.into()))
     }

@@ -191,6 +191,9 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
         assert!(!(Economy { p, e: &mut e }).can_repair((Some(damaged), other), 200, sim_world));
         assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
         assert_eq!(&e.records[1][..6], &[18, 3, 6, 9, 200, 0]);
+        // A site that fell while the builder thought about it is not one the player cannot pay for.
+        assert!((Economy { p, e: &mut e }).can_repair((None, other), 0, sim_world));
+        assert_eq!(&e.records[2][..6], &[18, 3, 0, 9, 0, 1]);
     });
 }
 

@@ -20,7 +20,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, FamilyId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -45,7 +45,6 @@ pub mod k {
     pub const UU_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
     pub const UU_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
     pub const UU_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-    pub const UU_FAMILY_ANIMAL: u32 = 0x11;
 }
 use k::*;
 
@@ -254,9 +253,11 @@ impl UuClassView {
     pub fn domains(&self) -> Domains {
         self.0.domains
     }
+    pub fn family(&self) -> FamilyId {
+        self.0.family
+    }
     class_field!(unit_type, unit_type, u32);
     class_field!(category, category, EEUnitCategory);
-    class_field!(family, family, u32);
     class_field!(tile_size, tile_size, i32);
     class_field!(inner, inner_collision_sphere, f32);
     class_field!(outer, outer_collision_sphere, f32);
@@ -1906,7 +1907,7 @@ pub(super) fn standing_of(
     if (ignore_owner || owner == player || !h.hostile(player, owner_id)) && complex && unit.0.stats_max_velocity > 0.0 {
         return 1;
     }
-    if cls.family() == UU_FAMILY_ANIMAL && complex && unit.0.stats_attack == 0.0 {
+    if cls.family() == ee_data::known::family::ANIMAL && complex && unit.0.stats_attack == 0.0 {
         return 1;
     }
     2

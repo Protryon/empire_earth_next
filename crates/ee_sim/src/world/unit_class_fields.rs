@@ -5,6 +5,7 @@
 //! ee_sim::units::unit_class_fields' `fill`.
 
 use crate::game_ids::ResourceType;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
@@ -63,7 +64,7 @@ pub struct EeUnitsUnitClassFields {
     pub unit_type: u32,
     pub combat_reaction: i32,
     pub weapon: i32,
-    pub family: u32,
+    pub family: FamilyId,
     pub ammo_type: i32,
     pub ai_kind: AiKind,
     pub counter_kind1: AiKind,
@@ -209,7 +210,7 @@ impl EeUnitsUnitClassFields {
         self.animal_id != NO_ANIMAL
     }
     pub fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
     }
 }
 

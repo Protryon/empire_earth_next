@@ -9,8 +9,10 @@
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::FamilyId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// `kU441C28`: the depth tolerance, in clipping ranges.
@@ -28,8 +30,7 @@ pub const PICK_SCALE: f32 = 1.2;
 /// `kTreePickScale`: a tree's (priority 2) scale in both tests.
 pub const TREE_PICK_SCALE: f32 = 0.9;
 
-/// The unit family and types the picker tests (`EEUnitClassIDs.h`).
-pub const FAMILY_AA_BUILDING: u32 = 0x2e;
+/// The unit type the picker tests (`EEUnitClassIDs.h`).
 pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 
 /// A screen point's ray: its world points on the near and far clipping planes.
@@ -177,7 +178,7 @@ pub struct EeGfxPickUnit {
     /// the class's `is_wall`
     pub wall: bool,
     pub hit_points: i32,
-    pub family: u32,
+    pub family: FamilyId,
     pub category: EEUnitCategory,
     pub resource_type: ResourceType,
     pub resource_amount: i32,
@@ -201,7 +202,7 @@ pub enum EeGfxPickQuestion {
 pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(EeGfxPickQuestion) -> bool) -> i32 {
     let mut result = 0;
     if u.complex && u.hit_points > 0 && (!u.gaia || u.armed) {
-        if u.family == FAMILY_AA_BUILDING {
+        if u.family == known::family::AA_BUILDING {
             result = 6;
         } else if ask(EeGfxPickQuestion::LandBuilding) || u.wall {
             result = 1;
@@ -363,7 +364,7 @@ mod tests {
             4
         );
         assert_eq!(asked, [EeGfxPickQuestion::LandBuilding, EeGfxPickQuestion::Ally]);
-        u.family = FAMILY_AA_BUILDING;
+        u.family = known::family::AA_BUILDING;
         assert_eq!(priority(&u, false, |_| panic!("asked")), 6);
         let tree = EeGfxPickUnit { resource_type: ResourceType::WOOD, resource_amount: 5, ..Default::default() };
         assert_eq!(priority(&tree, false, |_| false), 2);

@@ -273,7 +273,7 @@ impl PlaceHost for Fake {
         }
         let area = self.tile_continent(tile);
         let site =
-            BuilderSite::new(tile, class, Role::ShoreSite.is_given(class, 0), &self.layout(), || self.class_size);
+            BuilderSite::new(tile, class, Role::ShoreSite.is_given(class, None), &self.layout(), || self.class_size);
         self.own.clone().into_iter().any(|unit| {
             let i = self.unit(unit);
             let connected = self.unit_continent(i.complex) == area;
@@ -334,7 +334,7 @@ impl PlaceHost for Fake {
             SiteSafety::Blocked
         } else if let Some(class) = strict_class {
             let safety = strict_site(self.layout().map_flags.unwrap_or_default(), |_| false);
-            farm_clearance(safety, Role::Farm.is_given(class, 0), || {
+            farm_clearance(safety, Role::Farm.is_given(class, None), || {
                 self.units.iter().any(|u| u.tile == t && u.unit_type == known::unit::RES_FORAGE_BUSH)
             })
         } else {

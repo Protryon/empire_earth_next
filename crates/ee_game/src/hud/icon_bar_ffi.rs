@@ -38,7 +38,7 @@ impl IconBarHost for Bar {
         unit.cargo(index, world)
     }
 
-    fn icon(&mut self, unit: IconUnit, world: &World) -> (i64, f32) {
+    fn icon(&mut self, unit: IconUnit, world: &World) -> (Option<ee_sim::ids::ButtonHandle>, f32) {
         unit.icon(world)
     }
 
@@ -76,7 +76,7 @@ impl IconBarHost for Bar {
         let args = [
             world.script_unit(unit.0),
             ScriptValue::Whole(class.unit_type as i64),
-            ScriptValue::Whole(class.family as i64),
+            ScriptValue::Whole(class.family.raw().into()),
             ScriptValue::Whole(class.category as i64),
         ];
         let own = ScriptValue::Whole(Card::OWN.number.into());

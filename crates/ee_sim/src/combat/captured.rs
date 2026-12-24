@@ -544,7 +544,7 @@ pub(super) fn attack_factor_in(
             input.players_present = 1;
             input.attacker_human = i32::from(human(p, players[0]));
             input.target_human = i32::from(human(q, players[1]));
-            input.factor = w.unit_classes().damage_factor(class.fields.family as i32, kind);
+            input.factor = w.unit_classes().damage_factor(class.fields.family, kind);
         }
     }
     Some((input, class.fields.weapon))
@@ -580,6 +580,7 @@ pub(crate) fn attack_factor_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::FamilyId;
 
     #[test]
     fn formulas_keep_the_source_session_across_a_nested_capture() {
@@ -618,7 +619,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(17);
         let mut row = UnitClass::new();
-        row.fields.family = 0;
+        row.fields.family = FamilyId::new(0);
         world.unit_classes_mut().insert(class, row);
         DamageTables::build(&[[75; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(&mut world);
         let [source, target] = [1, 2].map(|seat| {
@@ -655,7 +656,7 @@ mod tests {
         let id = ClassId::new(6);
         let mut class = UnitClass::new();
         class.fields.ammo_type = 7;
-        class.fields.family = 9;
+        class.fields.family = FamilyId::new(9);
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(Unit::new(true));
         unit.unit.unit_class = Some(id);
@@ -663,7 +664,7 @@ mod tests {
         let (_, handle) = world.units_mut().insert(unit, true);
         let row = world.units().get_by_handle(handle).unwrap();
         let (kind, class, players) = attack_pair(&world, Some(handle), row, None).unwrap();
-        assert_eq!((kind, class.fields.family, players), (7, 9, [5, 5]));
+        assert_eq!((kind, class.fields.family, players), (7, FamilyId::new(9), [5, 5]));
         let (kind, _, players) = attack_pair(&world, None, row, Some(-1)).unwrap();
         assert_eq!((kind, players), (-1, [0, 5]));
         assert_eq!(attack_pair(&world, None, row, None).unwrap().0, 0);

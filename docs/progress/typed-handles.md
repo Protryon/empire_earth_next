@@ -721,6 +721,7 @@ grep -rnE '\b(\w+_)?(technology|tech|improvement|calamity)(_id|_type)?: *&?(Opti
 One more level of an improvement is an `ImprovementOrder`: a `ClassId` and an `EEImprovementKind`. The message, the computer player's scripts, the cheat, the queue, the payment, the timer and the upgrade's own arithmetic (`units/improve.rs`) hold it or its two parts, and so do the HUD's calls into `EconomyView`. "Nothing queued" was 0x10 for the portrait and is `None`.
 
 - `EEImprovementKind::all()` gives the kinds in the order of their number. The levels stay 16 words in a record and in a save, and place 13 belongs to none.
+- The scripts still see all 16 places: `ai.improve_cost(class, 13)` has a price, and `ai.improve(unit, 13)` says "cannot afford". `data/ai/classic_lua/army.lua` asks for the prices of 0 to 15, shuffles the places that have one and orders from that list, so its game depends on the answer. `ImprovementPlace` in `ai/units_cases.rs` holds place 13; nothing below the two bindings knows it.
 - The queue is `BTreeMap<ClassId, (f32, Vec<EEImprovementKind>)>`. The formats of saves and rosters are the same: `load_list`, `improvements` in `native_player_state.rs` and `read_improvements` in `offline_roster.rs` convert.
 
 Numbers in the eight files of the economy and four callers, tests left out, 80 improvements before and 20 after, 35 unit types before and 10 after:
@@ -735,8 +736,6 @@ git grep -nP '\bunit_type: (i32|u32|usize|i64)\b' <commit> -- $F | wc -l
 | Declared change, all for a number that names no improvement (13, or past 15) | Before | Now |
 |---|---|---|
 | An improve or remove message with it | Refused; the economy's recording had a line for it | Refused, no line in the recording |
-| `ai.improve(unit, 13)` | "cannot afford" | "bad argument", as for 16 |
-| `ai.improve_cost(class, 13)` | A price | nil, as for 16 |
 | It is in the queue of a save in the old form | Stayed in the queue until its turn, never applied | Not read into the queue |
 | A saved level above 1 at place 13 | Counted 2 points a level | Stays in the record, counts nothing |
 
@@ -776,7 +775,7 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- The integer forms that are left: `PlayerKey` for `u64` and `usize`, and with them `World::player_handle`, `PlayerView::handle` and `WorldView::player_handle`. Only `ee_game`'s HUD, commands and session files still use them. `UnitView::handle` gives a `u64` too.
+- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 62 places in the game: the live tests' driver (`fixture/` and `test_fixture.rs`, 35), the scripted editor's driver (9), tables, sound code and textures that number their own rows (12), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 604.
 - In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.

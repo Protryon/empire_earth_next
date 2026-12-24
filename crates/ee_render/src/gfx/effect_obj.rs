@@ -87,12 +87,12 @@ impl EffectUnitSlot {
             _ => None,
         }
     }
-    /// The unit's saved id as `RepairPointers` looks it up; none when the save says that there was no unit.
-    fn saved_value(self) -> Option<u32> {
+    /// The saved id that `RepairPointers` looks up: none when the save says that there was no unit, 0 for a slot that
+    /// holds no id.
+    fn saved_id(self) -> Option<u32> {
         match self {
-            Self::Empty => Some(0),
             Self::Saved(id) => id,
-            Self::Held { handle, .. } => Some(handle.raw() as u32),
+            Self::Empty | Self::Held { .. } => Some(0),
         }
     }
     /// The C++'s member is non-null.
@@ -968,7 +968,7 @@ impl EffectRef<'_> {
             }
         }
         let is_2d = self.with(|fx| {
-            let saved = loaded.unit.map_or_else(|| fx.head.unit.saved_value(), effect_state::saved_unit);
+            let saved = loaded.unit.map_or_else(|| fx.head.unit.saved_id(), effect_state::saved_unit);
             fx.head.unit = EffectUnitSlot::Saved(saved);
             fx.head.is_2d
         });
@@ -1053,7 +1053,7 @@ impl EffectRef<'_> {
 }
 
 fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> Option<UnitHandle>) -> [EffectUnitSlot; 2] {
-    ends.map(|end| match end.saved_value() {
+    ends.map(|end| match end.saved_id() {
         Some(0) => end,
         id => EffectUnitSlot::held(id.and_then(&lookup), None),
     })
@@ -1068,7 +1068,7 @@ impl EffectRef<'_> {
         if k == GraphicKind::CONFIRMATION {
             return call_op(token, self, EffectOp::Repair, sim_world);
         }
-        let id = self.with(|fx| fx.head.unit.saved_value());
+        let id = self.with(|fx| fx.head.unit.saved_id());
         let (unit, unit_id) = id.map_or((None, None), |id| units.restore_effect_unit(id, sim_world));
         let mut lost = id.is_some() && unit.is_none();
         let (regions, tile, is_2d, target, ends) = self.with(|fx| {
@@ -1093,7 +1093,7 @@ impl EffectRef<'_> {
             };
         }
         if k == GraphicKind::TRACER_BEAM {
-            let (target, target_id) = match target.saved_value().filter(|_| !lost) {
+            let (target, target_id) = match target.saved_id().filter(|_| !lost) {
                 Some(id) => {
                     let restored = units.restore_effect_unit(id, sim_world);
                     lost = restored.0.is_none();
@@ -1106,7 +1106,7 @@ impl EffectRef<'_> {
         }
         if k == GraphicKind::MARCHING_LINE {
             let repaired = if !lost {
-                if ends.iter().any(|end| end.saved_value() != Some(0)) {
+                if ends.iter().any(|end| end.saved_id() != Some(0)) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
                     #[cfg(not(test))]
                     let repaired = repair_line(ends, |id| ee_sim::units::uu_cases::world_unit_in(sim_world, id));

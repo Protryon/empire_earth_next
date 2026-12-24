@@ -26,8 +26,9 @@ pub(super) struct Catalog {
 impl Catalog {
     fn index(world: &World) -> BTreeMap<ModelId, Key> {
         let mut slots = BTreeMap::new();
-        for (index, &handle) in world.data().media.iter().enumerate() {
-            let Some(row) = world.graphics().lookup(GraphicObjectHandle::from_raw(handle)) else { continue };
+        for index in 0..world.data().media.len() {
+            let graphic = GraphicObjectHandle::from_media_index(world.data(), index as u32);
+            let Some(row) = world.graphics().lookup(graphic) else { continue };
             let Some(models) = row.models() else { continue };
             let data = &row.definition;
             for (slot, model) in std::iter::once(models.shared).chain(models.models).enumerate() {
@@ -81,8 +82,8 @@ impl Plan {
         let mut bindings = BTreeMap::new();
         for (&id, row) in rows {
             let Some(key) = row.model else { continue };
-            let graphic = world.data().media.get(key.index as usize).ok_or("missing unit graphic")?;
-            let graphic = GraphicObjectHandle::from_raw(*graphic);
+            let graphic = GraphicObjectHandle::from_media_index(world.data(), key.index);
+            let graphic = graphic.ok_or("missing unit graphic")?;
             let model = match key.slot {
                 0 => world.graphics().main(graphic),
                 slot => world.graphics().model(graphic, usize::from(slot - 1)),

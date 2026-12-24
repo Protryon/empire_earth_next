@@ -108,6 +108,12 @@ impl MemoryBuffer {
         }
     }
 
+    /// The bytes from the place of the next read to the end. A closed file can still be read, such as a saved game
+    /// once it is decompressed, and has no [`position`](Self::position).
+    pub fn remaining(&self) -> usize {
+        self.end.saturating_sub(self.current)
+    }
+
     pub fn is_open(&self) -> bool {
         self.is_open
     }
@@ -228,7 +234,7 @@ impl MemoryBuffer {
         if u32::try_from(out.len()).is_err() {
             return Err(Error::Failed);
         }
-        if out.len() <= self.end.saturating_sub(self.current) {
+        if out.len() <= self.remaining() {
             out.copy_from_slice(&buffer[self.current..self.current + out.len()]);
             self.current += out.len();
             Ok(out.len())
@@ -587,6 +593,10 @@ pub(crate) mod tests {
         assert_eq!(long.open(), Ok(()));
         assert_eq!(long.decompress(), Ok(1000));
         assert_eq!(long.contents(), &[7; 1000][..]);
+        // closed, but still read
+        assert_eq!((long.is_open(), long.position(), long.remaining()), (false, -1, 1000));
+        assert_eq!(long.read(&mut [0; 10]), Ok(10));
+        assert_eq!(long.remaining(), 990);
     }
 
     #[test]

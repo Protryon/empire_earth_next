@@ -925,7 +925,6 @@ fn load_unit_set(_cell: &crate::sim_world::WorldCell, f: &mut GameFile, sim_worl
 /// remainder and the last read determines the result, as in EEAEManager::Load.
 fn load_area_effect(cell: &crate::sim_world::WorldCell, file: &mut GameFile, sim_world: &mut ee_sim::World) -> i32 {
     use ee_base::fs::FsFile as _;
-    use ee_sim::ids::AreaMediaHandle;
     use ee_sim::tech::area_effect::EeAreaEffectData;
 
     let areas = &cell.shared().areas;
@@ -938,9 +937,7 @@ fn load_area_effect(cell: &crate::sim_world::WorldCell, file: &mut GameFile, sim
             let mut bytes = [0; std::mem::size_of::<EeAreaEffectData>()];
             result = file.read_text(&mut bytes).map(drop);
             let data = EeAreaEffectData::from_db_bytes(&bytes);
-            let media = data
-                .media_index()
-                .and_then(|index| AreaMediaHandle::from_raw(crate::preload_media::media_get(u64::from(index))));
+            let media = data.media_index().and_then(crate::preload_media::media_get);
             slots.push(areas.make_template(&data, media));
         }
         ({
@@ -1024,10 +1021,12 @@ const TABLES_4: [TableLoad; 3] = [(load_upgrade, 1114), (load_cp_behavior, 1122)
 
 /// File the startup media in database order in the same session as the
 /// graphic objects and their effect definitions.
-fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: impl IntoIterator<Item = usize>) {
+fn sort_effect_media(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    handles: impl IntoIterator<Item = GraphicObjectHandle>,
+) {
     let rows: Vec<_> = handles
         .into_iter()
-        .filter_map(GraphicObjectHandle::from_raw)
         .map(|handle| {
             let kind = session.graphics.active().lookup(handle).map(|row| row.definition.fields.kind);
             (handle, kind)
@@ -1165,7 +1164,7 @@ fn load_database(
     if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(EESoundID::kSoundHotKeyAlarm as u32) {
         crate::preload_media::sound_use(alarm, true);
     }
-    sort_effect_media(shared, database::data().media.iter().copied());
+    sort_effect_media(shared, (0..crate::preload_media::media_count()).filter_map(crate::preload_media::media_get));
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
     create_plane_models(&cell.graphics());
     allocate_pools();
@@ -1341,7 +1340,7 @@ mod tests {
         }
         let handles: Vec<_> = table.handles().collect();
         session.install_graphics(table);
-        let input = [handles[1].raw(), 0, handles[0].raw()];
+        let input = [handles[1], handles[0]];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);
         assert!(other.shared.graphic_effects.kind_list(GraphicKind::IMPACT_BLOOD).is_empty());

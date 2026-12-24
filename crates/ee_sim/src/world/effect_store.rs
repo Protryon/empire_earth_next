@@ -516,7 +516,7 @@ pub enum IconFrame {
 
 impl IconFrame {
     pub fn owned_by(world: &crate::World, complex: super::UnitView<'_>, viewer: Option<super::PlayerView<'_>>) -> bool {
-        complex.player_in(world).map(|p| p.handle()) == viewer.map(|p| p.handle()) && complex.is_built()
+        complex.player_in(world).map(|p| p.key()) == viewer.map(|p| p.key()) && complex.is_built()
     }
 
     fn project(world: &crate::World, id: crate::ids::UnitId) -> Self {
