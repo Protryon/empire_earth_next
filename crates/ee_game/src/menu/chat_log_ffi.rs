@@ -7,7 +7,7 @@ use crate::ui_runtime::ui_posts::ChatMessage;
 #[cfg(test)]
 use crate::menu::chat_log::ChatLog;
 use crate::menu::chat_log::ChatLogEntry;
-use ee_base::fs::{FsFile, ResultCode as _};
+use ee_base::fs::{FileIo, ResultCode as _};
 use ee_base::math::types::GeColor;
 
 /// `EEUIECLEFormManager::Clear`.
@@ -28,9 +28,9 @@ pub(crate) fn lines(owner: &WorldCell) -> Vec<crate::menu::chat::ChatEntry> {
 }
 
 /// The chat log's part of a saved game.
-struct HostFile<'f>(&'f mut dyn FsFile);
+struct HostFile<'f, F: FileIo>(&'f mut F);
 
-impl crate::menu::chat_log::ChatLogFile for HostFile<'_> {
+impl<F: FileIo> crate::menu::chat_log::ChatLogFile for HostFile<'_, F> {
     /// 0 after a failed read.
     fn read_u32(&mut self) -> (i32, u32) {
         let mut value = 0;
@@ -51,7 +51,7 @@ impl crate::menu::chat_log::ChatLogFile for HostFile<'_> {
         }
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        self.0.write_value(&value.to_ne_bytes()).code()
+        self.0.write_u32(value).code()
     }
     fn write_string(&mut self, text: &[u8]) -> i32 {
         ee_base::ustring::save_wide_text(self.0, text).code()
@@ -62,7 +62,7 @@ impl crate::menu::chat_log::ChatLogFile for HostFile<'_> {
 }
 
 pub(crate) fn chat_log_io(owner: &WorldCell, file: &mut ee_base::fs::GameFile, save: bool) -> i32 {
-    let mut file = HostFile(file.as_file_mut());
+    let mut file = HostFile(file);
     if save {
         crate::menu::chat_log::save(&owner.ui.chat_log, &mut file)
     } else {
