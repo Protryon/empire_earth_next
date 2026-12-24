@@ -740,11 +740,11 @@ fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
-    assert_eq!(h.out, [known::unit::PATHPOINT, ClassId::new(0)]);
+    assert_eq!(h.out, [known::unit::PATHPOINT.raw().into(), 0]);
     assert!(h.log.is_empty());
     let mut h = UnitIo::default();
     save_unit(&mut h, &path, 0, 0x110);
-    assert_eq!(h.out, [known::unit::PATHPOINT, ClassId::new(1), 0]);
+    assert_eq!(h.out, [known::unit::PATHPOINT, ClassId::new(1), ClassId::new(0)]);
 }
 
 #[test]

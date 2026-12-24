@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use std::collections::{BTreeMap, VecDeque};

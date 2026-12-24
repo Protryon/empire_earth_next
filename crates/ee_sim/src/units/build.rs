@@ -2220,7 +2220,7 @@ pub(crate) mod tests {
         }
         fn complete_building(&mut self, w: UnitHandle, o: UnitHandle, t: ClassId) {
             self.unit(o).built = true;
-            self.log.push(format!("complete {w:x} {o:x} {t}"));
+            self.log.push(format!("complete {w:x} {o:x} {}", t.raw()));
         }
         fn play_effect(&mut self, u: UnitHandle, e: Option<TechnologyId>, _sim_world: &mut crate::World) {
             self.log.push(format!("effect {u:x} {}", TechnologyId::to_record(e)));

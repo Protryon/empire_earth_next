@@ -263,9 +263,8 @@ fn is_editor_click(kind: ActionKind) -> bool {
 
 /// The class a lasso keeps to: none for class 0, which stands for all. A missing slot below the database limit is still
 /// a known one.
-pub fn lasso_type(unit_type: u32, class_count: usize) -> Option<ClassId> {
-    let known = unit_type != 0 && (unit_type as usize) < class_count;
-    known.then(|| u16::try_from(unit_type).ok().map(ClassId::new)).flatten()
+pub fn lasso_type(unit_type: ClassId, class_count: usize) -> Option<ClassId> {
+    (unit_type != ClassId::default() && unit_type.index() < class_count).then_some(unit_type)
 }
 
 /// The editor's lasso kinds.

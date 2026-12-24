@@ -1,5 +1,6 @@
 //! Unit tests of `search.rs` over a fake world (no game, no data).
 
+use crate::ids::ClassId;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::combat::pursuer::pursuer_of;

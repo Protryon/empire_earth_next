@@ -788,7 +788,7 @@ mod tests {
 /// Remembered buildings can outlive the source unit. Their recorded frame
 /// and built state retain their meaning even after removal from the map.
 pub mod dop {
-    use ee_sim::ids::DoppelgangerId;
+    use ee_sim::ids::{ClassId, DoppelgangerId};
     use ee_sim::unit_ids::EEUnitCategory;
     use ee_sim::units::obj_fields::DoppelgangerObj;
 
@@ -804,7 +804,7 @@ pub mod dop {
         pub collision: f32,
         pub tile_size: i32,
         pub category: EEUnitCategory,
-        pub kind: u32,
+        pub kind: ClassId,
     }
 
     /// Owned image fields and the owner's current upgrade. Re-read the

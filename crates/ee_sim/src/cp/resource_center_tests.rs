@@ -7,6 +7,7 @@ use super::place_host::Tile;
 use super::placement_tests::Fake;
 use super::resource_center::*;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use ee_data::known;
 

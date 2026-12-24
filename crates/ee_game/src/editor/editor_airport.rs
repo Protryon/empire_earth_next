@@ -1,5 +1,6 @@
 //! The ground under an airport that the editor puts down.
 
+use ee_data::known;
 use ee_sim::ids::UnitHandle;
 use ee_sim::units::cls_level::LevelSite;
 use ee_sim::World;

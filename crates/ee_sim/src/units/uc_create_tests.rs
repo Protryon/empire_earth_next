@@ -399,7 +399,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
 #[test]
 fn an_icbm_dies_silently() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().unit_type(known::unit::CP_ICBM.raw().into());
+    let mut h = Mock::default().unit_type(known::unit::CP_ICBM);
     h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = GraphicEffectId::from_handle(8);

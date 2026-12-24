@@ -206,7 +206,11 @@ fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() 
 fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selection() {
     use crate::hud::status_button::Research;
     let mut model = HudModel::default();
-    let citizen = CommandTarget::Research(Research { technology: TechnologyId::new(12), unit_type: 41, unit_id: 7 });
+    let citizen = CommandTarget::Research(Research {
+        technology: TechnologyId::new(12),
+        unit_type: ClassId::new(41),
+        unit_id: 7,
+    });
     model.bind_command(111, citizen);
     model.bind_command(78, CommandTarget::Command(Command::from_button(3)));
     model.bind_command(77, citizen);
@@ -460,7 +464,8 @@ fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
 fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
-    let unit = CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: 7 });
+    let unit =
+        CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: ClassId::new(7) });
     for slot in (78..=86).chain(110..=205) {
         assert!(!crate::iced_ui::creates_toolkit_control(11, slot));
     }
@@ -564,7 +569,8 @@ fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
 fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
     use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
-    let target = CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: 7 });
+    let target =
+        CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: ClassId::new(7) });
     panel.bind_command(110, target);
     let count = |panel: &HudModel| panel.command(110).unwrap().queue_count;
     let recount = |panel: &mut HudModel, queued: i32| {
@@ -607,7 +613,8 @@ fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
 fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_ready() {
     use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
-    let target = CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: 7 });
+    let target =
+        CommandTarget::Research(Research { technology: TechnologyId::new(42), unit_id: 3, unit_type: ClassId::new(7) });
     panel.bind_command(110, target);
     panel.shown.insert(110, true);
     panel.copy_command_sprites(78, 228);

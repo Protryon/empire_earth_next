@@ -450,7 +450,7 @@ impl CivHost for World {
                             self.log.push(Event::AreaEffects);
                         }
                     }
-                    StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
+                    StatStep::HitPoints => self.log.push(Event::HitPoints(unit.raw().into(), value)),
                     StatStep::Population(change) => {
                         self.log.push(Event::Population);
                         if change.uses_limit() {

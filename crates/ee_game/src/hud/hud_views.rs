@@ -529,7 +529,7 @@ pub(crate) fn hot_key_units(
                         // the unit selection's fields
                         r.complex_id = c.id();
                         if let Some(class) = u.unit.unit_class.and_then(|id| world.class(id)) {
-                            r.unit_type = class.fields.unit_type.raw() as i32;
+                            r.unit_type = class.fields.unit_type;
                             r.category = class.fields.category;
                         }
                         r.command = c.command_type();

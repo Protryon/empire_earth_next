@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_mock::Mock;

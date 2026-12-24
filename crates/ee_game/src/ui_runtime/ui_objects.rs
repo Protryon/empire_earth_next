@@ -7,6 +7,7 @@ use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
 use ee_base::ts::Event;
 use ee_data::keys::KeyIssuer;
+use ee_sim::ids::ClassId;
 use ee_sim::scenario::elements::EESMDialogMessage;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};

@@ -5,6 +5,8 @@ use super::reads::{EeCombatQueryHost, QueryHost, Stored};
 use super::store;
 use super::world::EeCombatWorldHost;
 #[cfg(test)]
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
 #[cfg(test)]
@@ -13,6 +15,8 @@ use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitGoalKind};
 /// A class's category, None without a class. The macro below takes a type of one word.
 #[cfg(test)]
 type OptCategory = Option<EEUnitCategory>;
+#[cfg(test)]
+type OptClass = Option<ClassId>;
 #[cfg(test)]
 type OptGoalKind = Option<EEUnitGoalKind>;
 

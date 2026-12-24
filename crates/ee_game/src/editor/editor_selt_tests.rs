@@ -18,7 +18,7 @@ enum Step {
     WriteUnlock,
     Player(PlayerId),
     TerrainMesh(TerrainIndex, bool),
-    Ghost(PlayerHandle, i32, bool),
+    Ghost(PlayerHandle, ClassId, bool),
     ReloadTech(PlayerHandle, bool),
     FlushPlacements,
     AddPending(PlayerHandle),
@@ -205,13 +205,16 @@ fn a_ghost_is_made_while_its_name_is_shown() {
     let mut h = Loader { player: Some(handle(10)), classes: vec![(ClassId::new(4), class)], ..Default::default() };
     run_job(&mut h, LoadJob::Ghost { class: ClassId::new(4), player: player(1) });
     assert!(matches!(h.log.remove(3), Progress(text) if text.ends_with(b"(1)")));
-    assert_eq!(h.log, [ReadLock, Player(player(1)), ReadUnlock, Ghost(handle(10), 12, true), Progress(Vec::new())]);
+    assert_eq!(
+        h.log,
+        [ReadLock, Player(player(1)), ReadUnlock, Ghost(handle(10), ClassId::new(12), true), Progress(Vec::new())]
+    );
     // a land building is not turned
     class.land_building = true;
     h.classes = vec![(ClassId::new(4), class)];
     h.log.clear();
     run_job(&mut h, LoadJob::Ghost { class: ClassId::new(4), player: player(1) });
-    assert!(h.log.contains(&Ghost(handle(10), 12, false)));
+    assert!(h.log.contains(&Ghost(handle(10), ClassId::new(12), false)));
     // a missing class: nothing after the unlock
     h.log.clear();
     run_job(&mut h, LoadJob::Ghost { class: ClassId::new(9), player: player(1) });

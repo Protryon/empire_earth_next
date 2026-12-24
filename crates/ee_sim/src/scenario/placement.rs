@@ -666,7 +666,7 @@ mod tests {
     fn an_unset_area_places_at_no_tile_after_the_nearness_work() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        let (r, at) = place(&mut w, &object(1, 1, 2), Some(&area(0, NO_TILE)), 1, true, sim_world);
+        let (r, at) = place(&mut w, &object(1, 1, 2), Some(&area(0, NO_TILE)), ClassId::new(1), true, sim_world);
         assert_eq!((r, at), (Placement::Found, [-10000.0, -10000.0]));
         // the object evaluated and its tiles made, no shuffle
         assert_eq!(w.log, ["evaluate 1", "tiles Side(6, 1, 1)", "tiles Corner(6, 1, 1)"]);
@@ -678,13 +678,13 @@ mod tests {
         let mut w = world();
         w.draws = vec![1, 0];
         w.blocked = vec![(6, 2)];
-        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 1, true, sim_world);
+        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), ClassId::new(1), true, sim_world);
         // (5, 2), (6, 2), (5, 3) -> swap 1 with 1, swap 2 with 0: (5, 3), (6, 2), (5, 2)
         assert_eq!((r, at), (Placement::Found, [5.0, 3.0]));
         assert_eq!(w.log, ["tiles Area(3)", "random 0 1", "random 0 2"]);
         // off the map: no candidates, no retry without random tries
         let mut w = world();
-        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, -4)), 1, true, sim_world);
+        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, -4)), ClassId::new(1), true, sim_world);
         assert_eq!((r, at), (Placement::None, [-1.0, -1.0]));
     }
 
@@ -693,7 +693,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // select mode 0 asks the area per tile; the map has 12 tiles, 24 visits
         let mut w = world();
-        let (r, _) = place(&mut w, &object(2, 0, 0), Some(&area(0, 4)), 1, false, sim_world);
+        let (r, _) = place(&mut w, &object(2, 0, 0), Some(&area(0, 4)), ClassId::new(1), false, sim_world);
         assert_eq!(r, Placement::Found);
         assert_eq!(w.log.iter().filter(|l| l.starts_with("contains")).count(), 24);
         // other modes leave out the area's own tiles: with every tile blocked, nothing (and no retry: not random)
@@ -701,7 +701,7 @@ mod tests {
         let mut all = vec![];
         map_walk(4, 3, true, |t| all.push(t));
         w.blocked = all;
-        let (r, _) = place(&mut w, &object(2, 0, 0), Some(&area(1, 4)), 1, false, sim_world);
+        let (r, _) = place(&mut w, &object(2, 0, 0), Some(&area(1, 4)), ClassId::new(1), false, sim_world);
         assert_eq!(r, Placement::None);
         assert_eq!(w.log[0], "tiles Area(3)");
     }
@@ -716,7 +716,7 @@ mod tests {
         let mut all = vec![];
         map_walk(4, 3, true, |t| all.push(t));
         w.blocked = all.clone();
-        let (r, _) = place(&mut w, &object(2, 1, 0), Some(&area(1, 4)), 1, false, sim_world);
+        let (r, _) = place(&mut w, &object(2, 1, 0), Some(&area(1, 4)), ClassId::new(1), false, sim_world);
         assert_eq!(r, Placement::None);
         // selected-by objects with units are not evaluated; sight 1.5 > 0: tiles near (6, 1)
         assert!(!w.log.iter().any(|l| l.starts_with("evaluate")));
@@ -724,7 +724,7 @@ mod tests {
         // range 2.0 for mode 1: the tiles near (6, 1), (7, 1), shuffled (the draw 1 keeps them)
         let mut w = world();
         w.draws = vec![1];
-        let (r, at) = place(&mut w, &object(0, 1, 1), None, 1, true, sim_world);
+        let (r, at) = place(&mut w, &object(0, 1, 1), None, ClassId::new(1), true, sim_world);
         assert_eq!((r, at), (Placement::Found, [6.0, 1.0]));
         assert!(w.log.contains(&"tiles NearPoint(6, 1, 2.0)".to_string()));
     }
@@ -737,7 +737,7 @@ mod tests {
         map_walk(4, 3, true, |t| all.push(t));
         w.blocked = all;
         w.blocked.push((4, 4));
-        let (r, _) = place(&mut w, &object(0, 2, 2), None, 1, true, sim_world);
+        let (r, _) = place(&mut w, &object(0, 2, 2), None, ClassId::new(1), true, sim_world);
         assert_eq!(r, Placement::Retry);
         // 25 tries of two draws (width - 1, height - 1); the draws 0 give (0, 4), not near (6, 1)
         assert_eq!(w.log[0], "evaluate 1");
@@ -749,7 +749,7 @@ mod tests {
         // without try_random the same work answers none
         let mut w2 = world();
         w2.blocked = w.blocked.clone();
-        let (r, _) = place(&mut w2, &object(0, 2, 2), None, 1, false, sim_world);
+        let (r, _) = place(&mut w2, &object(0, 2, 2), None, ClassId::new(1), false, sim_world);
         assert_eq!(r, Placement::None);
     }
 
@@ -758,17 +758,17 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         // area (5, 2), (6, 2), (5, 3); size 2: (5, 2)'s corner (6, 3) is no candidate, nothing else either
-        let (r, _) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 2, false, sim_world);
+        let (r, _) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), ClassId::new(2), false, sim_world);
         assert_eq!(r, Placement::None);
         w.area.push((6, 3));
-        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 2, false, sim_world);
+        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), ClassId::new(2), false, sim_world);
         assert_eq!((r, at), (Placement::Found, [5.0, 2.0]));
         // 0x41 without dry land: none; with it found, the location the earlier corner's write or none
         let mut w = world();
-        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 0x41, false, sim_world);
+        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), ClassId::new(0x41), false, sim_world);
         assert_eq!((r, at), (Placement::None, [-1.0, -1.0]));
         w.dry = vec![(4, 1)];
-        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 0x41, false, sim_world);
+        let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), ClassId::new(0x41), false, sim_world);
         assert_eq!((r, at), (Placement::Found, [-1.0, -1.0]));
     }
 }

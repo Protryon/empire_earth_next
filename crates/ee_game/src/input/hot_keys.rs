@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn numbers() {
-        assert_eq!(Shortcut::units(0x20, true, false, true).number(), 0x0f05_0020);
+        assert_eq!(Shortcut::units(Some(ClassId::new(0x20)), true, false, true).number(), 0x0f05_0020);
         assert_eq!(Shortcut::Aircraft(Aircraft::Planetary).number(), 0x0e55);
         assert_eq!(Shortcut::Group { action: GroupAction::Create, group: 9 }.number(), 0x0e39);
     }

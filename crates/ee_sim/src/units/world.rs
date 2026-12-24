@@ -995,7 +995,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryNavalCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            0x13b,
+            ClassId::new(0x13b),
             ResourceType::FOOD,
             0,
         );

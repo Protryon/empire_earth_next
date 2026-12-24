@@ -9,6 +9,7 @@
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
 use super::dop_repair::Version;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;

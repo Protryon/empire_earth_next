@@ -1036,8 +1036,11 @@ mod tests {
         player.objects.upgrades = vec![None, Some(old)];
         let handle = world.register_unplaced_player(player);
         let changes = [CivApply { stat: K_CIV_STAT_ATTACK, mode: K_CIV_MODE_ADD, ..Default::default() }];
-        let batch =
-            civ_apply::StatBatch { units: &[ClassId::new(1), 1, 1], value: LevelValue::Fixed(2.), changes: &changes };
+        let batch = civ_apply::StatBatch {
+            units: &[ClassId::new(1), ClassId::new(1), 1],
+            value: LevelValue::Fixed(2.),
+            changes: &changes,
+        };
         let mut walk = StatWalk { batch, active: None };
         world.improvement_rejected(Vec::new());
         assert!(walk.advance(CivilizationEdit::new(&mut world, handle.into())).is_none());
@@ -1072,8 +1075,11 @@ mod tests {
             K_CIV_STAT_POPULATION,
         ]
         .map(|stat| CivApply { stat, mode: K_CIV_MODE_ADD, ..Default::default() });
-        let batch =
-            civ_apply::StatBatch { units: &[ClassId::new(0), 1, 2], value: LevelValue::Fixed(2.), changes: &changes };
+        let batch = civ_apply::StatBatch {
+            units: &[ClassId::new(0), ClassId::new(1), 2],
+            value: LevelValue::Fixed(2.),
+            changes: &changes,
+        };
         let mut walk = StatWalk { batch, active: None };
         assert!(
             matches!(walk.advance(CivilizationEdit::new(&mut w, handle.into())), Some(Resume::Area(group)) if group.index() == 73)

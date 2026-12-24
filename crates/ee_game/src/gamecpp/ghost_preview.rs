@@ -48,7 +48,7 @@ impl GhostHost for Preview<'_> {
     }
     fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> Option<GhostId> {
         class.handle?;
-        Some(ghosts::create_in(sim_world, class.kind as u32 as usize, player))
+        Some(ghosts::create_in(sim_world, class.kind.index(), player))
     }
     fn wall_piece(&mut self, index: i32) -> (usize, bool) {
         let (part, corner) = ee_sim::units::ucb_release::wall_piece_part(i64::from(index));
@@ -60,7 +60,7 @@ impl GhostHost for Preview<'_> {
                 ee_sim::units::uu_adapt::can_place_at(
                     world,
                     p.free_camera,
-                    (p.player, p.class.kind as i32),
+                    (p.player, p.class.kind),
                     at,
                     [x, y],
                     false,
@@ -116,7 +116,7 @@ impl GhostHost for Preview<'_> {
     #[cfg(not(test))]
     fn judge(&mut self, p: Placement, sim_world: &ee_sim::World) -> bool {
         let player = sim_world.script_player(p.player);
-        crate::mods::editor::can_place(sim_world, p.class.kind as i32, player, p.tile, p.placeable)
+        crate::mods::editor::can_place(sim_world, p.class.kind.raw().into(), player, p.tile, p.placeable)
     }
 }
 

@@ -22,7 +22,7 @@ struct MockUnit {
 struct Mock {
     units: Vec<MockUnit>,
     /// the set 0x62's unit types; the hostile (player, other id) pairs
-    set: Vec<u32>,
+    set: Vec<ClassId>,
     enemies: Vec<(u64, i32)>,
 }
 
@@ -237,7 +237,7 @@ fn a_gate_opens_for_friends_and_against_enemies_near_it() {
     m.enemies.push((101, 2));
     m.enemies.push((102, 1));
     assert!(!passer_near(&mut m, Some(gate), sim_world));
-    m.set.push(0x10);
+    m.set.push(ClassId::new(0x10));
     assert!(passer_near(&mut m, Some(gate), sim_world));
     assert!(enemies_near(&mut m, Some(gate), sim_world));
     // too far

@@ -437,7 +437,7 @@ fn decode_view(hex: &str) -> EeScreensHudUnit {
             category
         ))))
         .unwrap(),
-        unit_type: u32::from_le_bytes(word(offset_of!(EeScreensHudUnit, unit_type))),
+        unit_type: ClassId::new(u32::from_le_bytes(word(offset_of!(EeScreensHudUnit, unit_type))) as u16),
         class_hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_hit_points))),
         hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, hit_points))),
         max_hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, max_hit_points))),

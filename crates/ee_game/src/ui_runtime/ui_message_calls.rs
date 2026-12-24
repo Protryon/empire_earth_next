@@ -160,7 +160,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         let _ = world;
         crate::hud::main_form_fields::with_group(panel, |g| g.fields.reset.set(true));
     }
-    fn bind_dock(&mut self, dock: Option<i32>) {
+    fn bind_dock(&mut self, dock: Option<ee_sim::ids::ClassId>) {
         #[cfg(not(test))]
         crate::input::hud_shortcuts::live::dock(dock);
         #[cfg(test)]

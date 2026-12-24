@@ -2296,7 +2296,7 @@ fn a_waterless_map_forbids_the_water_techs_and_a_space_map_adds_the_hot_key() {
     let mut w = World::default();
     w.body_answers.insert("is_local", [1, 1].into());
     w.body_answers.insert("waterless", [1].into());
-    assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(728)]);
+    assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(ClassId::new(728))]);
     let b = bodies(&w.log);
     assert_eq!(b[1], "body waterless 0x0 0 0".to_owned());
     for t in [2023, 10007, 3047, 1022] {
@@ -2310,7 +2310,10 @@ fn a_waterless_map_forbids_the_water_techs_and_a_space_map_adds_the_hot_key() {
 fn both_docks_bind_in_order_and_remote_players_only_apply_tech_restrictions() {
     let mut w = World::default();
     w.body_answers.insert("is_local", [1, 1, 1].into());
-    assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(36), Some(728)]);
+    assert_eq!(
+        apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(),
+        [None, Some(ClassId::new(36)), Some(ClassId::new(728))]
+    );
     w.log.clear();
     w.body_answers.insert("not_space", [1].into());
     assert_eq!(apply_map_restrictions(&mut w, PLAYER).count(), 0);

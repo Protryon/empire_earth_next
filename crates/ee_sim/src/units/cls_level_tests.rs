@@ -21,7 +21,7 @@ fn installed(unit_type: ClassId, size: i32) -> (World, Option<UnitClassHandle>, 
     let mesh = world.install_map(map);
     let mut class = UnitClass::new();
     class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
-    class.fields.unit_type = unit_type.raw() as u32;
+    class.fields.unit_type = unit_type;
     class.fields.tile_size = size;
     let class = world.unit_classes_mut().insert(ClassId::new(1), class);
     world.shared.camera.set_following(true);

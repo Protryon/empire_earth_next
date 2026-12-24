@@ -91,7 +91,7 @@ mod tests {
         assert!(!c.is_drop_site());
         c.category = kUnitCategoryBuilding;
         for excluded in [known::unit::B_FARM, known::unit::B_DOCK, known::unit::B_NAVY_YARD] {
-            c.unit_type = excluded.raw() as u32;
+            c.unit_type = excluded;
             assert!(!c.is_drop_site());
         }
     }

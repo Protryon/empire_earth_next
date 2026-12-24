@@ -420,7 +420,7 @@ fn ghost_text(sim_world: &ee_sim::World) -> String {
             };
             s += &format!(
                 " {}@{},{}{}",
-                g.class.kind as i32,
+                g.class.kind.raw(),
                 g.fields.tile_x,
                 g.fields.tile_y,
                 if g.fields.can_place { "+" } else { "-" }
@@ -801,7 +801,7 @@ fn with_command(
                 let player = gc::records::player_in(sim_world, slot as usize);
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
-                    i64::from(l(2) as i32),
+                    ee_sim::ids::ClassId::from_record(l(2) as i32),
                     player,
                     f(5),
                     false,

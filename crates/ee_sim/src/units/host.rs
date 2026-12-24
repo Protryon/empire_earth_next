@@ -2634,7 +2634,7 @@ pub(crate) mod tests {
             sim_world: &crate::World,
         ) -> Option<Eligibility> {
             let kind = if matches!(check, CastCheck::Split(_)) {
-                1
+                Some(ClassId::new(1))
             } else {
                 let hp = self.unit(unit, sim_world).map_or_else(
                     || {

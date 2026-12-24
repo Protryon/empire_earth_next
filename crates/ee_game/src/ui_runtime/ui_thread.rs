@@ -81,7 +81,7 @@ pub(crate) trait MessageHost {
     fn show_backgrounds(&mut self, show: bool, world: &mut World);
     fn clear_editor_selection(&mut self, world: &mut World);
     fn show_selection(&mut self, world: &mut World);
-    fn bind_dock(&mut self, dock: Option<i32>);
+    fn bind_dock(&mut self, dock: Option<ee_sim::ids::ClassId>);
     /// Close the top screen.
     fn pop(&mut self, world: &mut World);
     fn pop_to(&mut self, form: FormKey, world: &mut World);

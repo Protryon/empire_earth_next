@@ -102,7 +102,7 @@ impl PlacementHost for Host<'_> {
         if let Some((player, kind)) = source {
             ee_sim::units::ghost_make::create(
                 &mut crate::gamecpp::ghost_preview::footprint(preview.world, &preview.preview),
-                i64::from(kind),
+                kind,
                 player,
                 yaw,
                 true,

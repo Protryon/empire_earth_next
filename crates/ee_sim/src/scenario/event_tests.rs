@@ -27,7 +27,7 @@ struct Fake {
     media: Vec<(crate::ids::StatsHandle, MediaLink)>,
     groups: Vec<usize>,
     paths: Vec<u32>,
-    path_members: Vec<u32>,
+    path_members: Vec<ClassId>,
     copies: Vec<(Option<crate::ids::StatsHandle>, Option<crate::ids::StatsHandle>)>,
     queued: Vec<(PlayerHandle, u64, Option<TechnologyId>)>,
     replaced: Vec<(Option<UnitHandle>, i32, u64)>,
@@ -326,7 +326,7 @@ impl EventEdits for Fake {
         walk.units.next().map(|u| (u, self.unit_state(u)))
     }
     fn convert_levels(&mut self, source: ClassTarget, to: ClassId) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
-        let destination = self.upgrade(source.player, to as usize);
+        let destination = self.upgrade(source.player, to.index());
         let origin = self.upgrade(source.player, source.unit_type.index());
         self.copies.push((origin, destination));
         (Some(CLASS), self.class.technology)
@@ -901,7 +901,7 @@ fn terrain_changes_the_mask_and_walks_the_set() {
     assert_eq!(h.upgrade.terrain_mask as u32, effects::terrain_mask(0, TerrainType::new(3), true));
     assert_eq!(h.paths, [4]);
     // Visit every member in order, skipping missing upgrades without stopping.
-    h.path_members = vec![2, 12, 1];
+    h.path_members = [2, 12, 1].map(ClassId::new).to_vec();
     h.upgrades.clear();
     h.effects[0].value = 2.0;
     trigger(&mut h, 0, 1, TechnologyId::new(0), Some(PLAYER), None, sim_world);

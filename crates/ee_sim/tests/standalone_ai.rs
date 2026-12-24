@@ -4,6 +4,7 @@ use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::ClassId;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::unit_ids::EEUnitActionID;

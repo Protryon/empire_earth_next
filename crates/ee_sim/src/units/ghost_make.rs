@@ -47,16 +47,19 @@ fn new_ghost<H: GhostHost + ?Sized>(
 
 pub fn create<H: GhostHost + ?Sized>(
     h: &mut H,
-    kind: ClassId,
+    kind: impl Into<Option<ClassId>>,
     player: Option<PlayerHandle>,
     rotation: f32,
     is_move: bool,
     sim_world: &mut crate::World,
 ) {
-    let [class, runway] = h.read_ghosts(|r| r.classes([kind, known::unit::B_AIRPORT_RUNWAY]), sim_world);
+    let kind = kind.into();
+    let [class, runway] =
+        h.read_ghosts(|r| r.classes([kind.unwrap_or_default(), known::unit::B_AIRPORT_RUNWAY]), sim_world);
+    let class = if kind.is_some() { class } else { Class::default() };
     h.clear(sim_world);
     let mut g = new_ghost(h, class, player, Piece::Ordinary, rotation, sim_world);
-    if kind == known::unit::B_AIRPORT {
+    if kind == Some(known::unit::B_AIRPORT) {
         for _ in 0..3 {
             g = new_ghost(h, runway, player, Piece::Ordinary, rotation, sim_world);
         }

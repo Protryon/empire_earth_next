@@ -11,6 +11,7 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
 use ee_sim::units::cls_dispatch::{class_flies_over, class_is_land_building};
 use ee_sim::world::Unit;

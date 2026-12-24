@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn families_types_and_the_linked_sets() {
-        let fam = |t: u32| (t != 0).then_some(t / 10);
+        let fam = |t: ClassId| (t.raw() != 0).then_some(u32::from(t.raw()) / 10);
         let mut sets: UnitSets = vec![
             None,
             // 1: families 2 and 3 but type 25; family 70 is past the 60 families
@@ -458,12 +458,17 @@ mod tests {
         ];
         link(&mut sets, &[(0, 0), (0, 0), (1, 3), (0, 0), (0, 9)]);
         let has = |i: usize, t: ClassId| contains(&sets, i, t, &fam);
-        assert!(has(1, 21) && has(1, 39) && !has(1, 25) && !has(1, 71));
-        assert!(has(2, 5) && has(2, 6) && !has(2, 7));
-        assert!(has(2, 21), "through the included set");
-        assert!(!has(2, 31) && !has(2, 25));
-        assert!(has(2, 30) && !has(2, 31), "set 3 excludes 31 only");
-        assert!(has(4, 999) && !has(0, 1) && !has(9, 1));
+        assert!(
+            has(1, ClassId::new(21))
+                && has(1, ClassId::new(39))
+                && !has(1, ClassId::new(25))
+                && !has(1, ClassId::new(71))
+        );
+        assert!(has(2, ClassId::new(5)) && has(2, ClassId::new(6)) && !has(2, ClassId::new(7)));
+        assert!(has(2, ClassId::new(21)), "through the included set");
+        assert!(!has(2, ClassId::new(31)) && !has(2, ClassId::new(25)));
+        assert!(has(2, ClassId::new(30)) && !has(2, ClassId::new(31)), "set 3 excludes 31 only");
+        assert!(has(4, ClassId::new(999)) && !has(0, ClassId::new(1)) && !has(9, ClassId::new(1)));
         assert!(!sets[1].as_ref().unwrap().families.contains(&70));
         assert_eq!(sets[1].as_ref().unwrap().name, b"set\0");
         assert!(sets[4].as_ref().unwrap().is_empty());
@@ -564,11 +569,7 @@ mod tests {
 
     #[test]
     fn the_table_loads_links_and_walks() {
-        replace_records(&[
-            record(1, &[], &[ClassId::new(12), ClassId::new(14)], 0, 0),
-            record(0, &[], &[], 0, 0),
-            record(3, &[], &[13], 0, 0),
-        ]);
+        replace_records(&[record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 3);
         let s = crate::world::game_hooks::with_world(|w| {
             assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (None, None));
@@ -584,7 +585,7 @@ mod tests {
             s
         });
         let mut w = crate::World::new();
-        load_db_record_in(&mut w, &record(1, &[], &[ClassId::new(12), ClassId::new(14)], 0, 0));
+        load_db_record_in(&mut w, &record(1, &[], &[12, 14], 0, 0));
         load_db_record_in(&mut w, &record(0, &[], &[], 0, 0));
         let mut row = record(3, &[], &[13], 0, 0);
         row.show_in_editor = 1;

@@ -29,7 +29,7 @@ struct Mock {
     filter: Option<ClassId>,
     player_lists: std::collections::VecDeque<Vec<UnitHandle>>,
     sides: [Option<Vec<UnitHandle>>; 4],
-    fits: Vec<([i32; 2], i32, u32)>,
+    fits: Vec<([i32; 2], i32, ClassId)>,
 }
 
 fn handles(units: &[usize]) -> Vec<UnitHandle> {
@@ -351,7 +351,7 @@ fn the_middle_wall_of_the_one_fitting_direction_is_highlighted() {
     h.sides[1] = Some(handles(&[50, 51, 52, 53]));
     highlight_gate_walls(&mut h, Some(PlayerHandle::fixture(9)), ClassId::new(0x30), sim_world);
     assert_eq!(h.colors, [(50, None), (51, Some(2))]);
-    assert_eq!(h.fits[1], ([0, 0], 2, 0x30));
+    assert_eq!(h.fits[1], ([0, 0], 2, ClassId::new(0x30)));
 }
 #[test]
 fn the_gate_wall_is_the_first_tinted_wall_on_the_tile() {

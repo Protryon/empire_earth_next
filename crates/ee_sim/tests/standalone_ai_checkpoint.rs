@@ -9,7 +9,7 @@ use ee_sim::{
         next_game::{self, schedule},
         next_save, units_bind, units_save, CpHandle, Inputs, LuaModules,
     },
-    ids::PlayerId,
+    ids::{ClassId, PlayerId},
     units::{
         player_body::game::PlayerRetirement,
         tick_driver::offline::{self, AiCheckpoint, ComputerSeat, Roster, Seat},

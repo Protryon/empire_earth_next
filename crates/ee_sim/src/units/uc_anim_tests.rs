@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uc_mock::Mock;
 

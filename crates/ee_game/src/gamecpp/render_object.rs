@@ -818,7 +818,7 @@ fn fill_live(
             let own = graphic.texture(filled.animation as usize);
             let player = usize::try_from(filled.player_id).ok().and_then(PlayerId::from_index);
             let class = filled.unit_class_index;
-            let drawn = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
+            let drawn = info.unit_textures.drawn(sim_world, player, class.raw().into(), &graphic, own);
             let (opacity, transformation) = (filled.opacity, filled.transformation);
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             lists.insert_unit_model(layer, own, drawn, slot);

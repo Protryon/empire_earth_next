@@ -11,6 +11,7 @@
 //! step and of the gain's rounded values, in range), the step factor 0.1 when the table leaves it 0.
 
 use crate::game_ids::EEImprovementKind::{self, *};
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;

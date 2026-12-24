@@ -733,7 +733,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.domains(Some(UnitHandle::fixture(61))), 6);
         assert_eq!(u32::from(h.has_container(Some(UnitHandle::fixture(61)))), 1);
         assert_eq!(u32::from(h.land_building(Some(UnitHandle::fixture(61)))), 1);
-        assert_eq!(h.unit_type(Some(UnitHandle::fixture(61))), 0x2dc);
+        assert_eq!(h.unit_type(Some(UnitHandle::fixture(61))), Some(ClassId::new(0x2dc)));
         assert_eq!(h.category(Some(UnitHandle::fixture(61))), Some(EEUnitCategory::kUnitCategoryGate));
         assert_eq!(h.command_type(Some(UnitHandle::fixture(61))), crate::unit_ids::EEUnitActionID::kActionClosed);
         assert_eq!(u32::from(h.built(Some(UnitHandle::fixture(61)))), 1);

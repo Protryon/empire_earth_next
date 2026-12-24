@@ -64,7 +64,7 @@ pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<Cla
         UnitPalette::Resources
     };
     Some(ClassEntry {
-        class: ClassId::new(c.unit_type as u16),
+        class: c.unit_type,
         palette,
         listed: c.is_scenario_selectable,
         world: c.is_gaia_placeable,

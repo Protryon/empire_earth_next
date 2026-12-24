@@ -19,7 +19,7 @@ use ee_sim::World;
 use std::rc::Rc;
 
 const SIDE: i32 = 64;
-const CLASSES: [(u16, Category); 12] = [
+const CLASSES: [(ClassId, Category); 12] = [
     (ClassId::new(17), Category::kUnitCategoryLandCitizen),
     (ClassId::new(18), Category::kUnitCategoryBuilding),
     (ClassId::new(19), Category::kUnitCategoryLand),
@@ -64,7 +64,7 @@ fn world() -> Rc<WorldStore> {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             (data.id, data.makes_unit, data.unit_class) =
-                (TechnologyId::new(i32::from(class) + 100), true, class.into());
+                (TechnologyId::new(i32::from(class.raw()) + 100), true, class.raw().into());
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);
@@ -102,10 +102,10 @@ fn world() -> Rc<WorldStore> {
                 assert!(world.map().unwrap().tile(x.into(), y.into()).is_some());
                 (unit.rts.tile_x, unit.rts.tile_y) = (x, y);
                 unit.unit.hit_points = 50;
-                unit.unit.unit_class = Some(ClassId::new(class));
+                unit.unit.unit_class = Some(class);
                 unit.complex.is_commandable = true;
                 unit.waypoints = Some(Box::default());
-                let queues = num_goal_queues(&world.unit_classes().get(ClassId::new(class)).unwrap().fields);
+                let queues = num_goal_queues(&world.unit_classes().get(class).unwrap().fields);
                 grow_unit_goal_queues(&mut unit, queues as usize);
                 unit.physical_model.location.m[0][3] = x as f32 + 0.5;
                 unit.physical_model.location.m[1][3] = y as f32 + 0.5;
@@ -158,7 +158,7 @@ impl Order {
 fn orders(at: [f32; 2], n: usize) -> Vec<Order> {
     let [x, y] = at;
     let unit = SavedUnitId::from_parts(seat(1), n as u32).raw() as i32;
-    let class = i32::from(CLASSES[n - 1].0);
+    let class = i32::from(CLASSES[n - 1].0.raw());
     let technology = class + 100;
     let inside = [32.5, 32.5];
     let mut out = vec![

@@ -5,6 +5,7 @@
 //! preserves their position relative to the samples. A thread of its own writes the
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::EEUnitCategory;

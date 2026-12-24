@@ -13,7 +13,7 @@ struct World {
     units: Vec<EeUnitsPlayerUnit>,
     order: Vec<u64>,
     nodes: Vec<(i32, i32, i64)>,
-    heroes: Vec<i64>,
+    heroes: Vec<ClassId>,
     citizens: Vec<ClassId>,
     state: crate::units::player::PlayState,
     players: u32,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 
 fn reset_input() -> EeUnitsComplexResetIn {
     EeUnitsComplexResetIn {

@@ -10,7 +10,7 @@ struct Mock {
     hp: i32,
     amount: i32,
     category: EEUnitCategory,
-    kind: u32,
+    kind: ClassId,
     complex: bool,
     log: Vec<&'static str>,
 }

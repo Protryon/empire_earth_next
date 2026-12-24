@@ -601,7 +601,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     return None;
                 }
                 let info = self.h.node_info(node);
-                let class = info.makes_unit.then(|| self.h.class(ClassId::from_record(info.unit_class)?)).flatten();
+                let class =
+                    info.makes_unit.then(|| self.h.class(ClassId::from_record(info.unit_class as i32)?)).flatten();
                 Candidate::new(node, info, class, &saved.borrow(), &fields.borrow())
             }
         };
@@ -1421,7 +1422,7 @@ impl PlayerQuery for Production {
 }
 
 trait ProductionPolicy {
-    fn extra(&mut self, _: i64) -> i32 {
+    fn extra(&mut self, _: ClassId) -> i32 {
         1
     }
     fn limit(&mut self) -> i32;

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 type NodeRow = (i32, bool, i64, i32, i32, i32, bool, Vec<i32>, [i32; 7]);
-type ClassRow = (i64, i32, i64, i32, bool, bool, bool);
+type ClassRow = (ClassId, i32, i64, i32, bool, bool, bool);
 type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 
 /// A player's world: tech nodes by id (their node data and costs by resource), unit classes, upgrades (level, cost
@@ -292,7 +292,7 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     n.7 = vec![1];
     let mut r = Run::new(World {
         nodes: vec![n],
-        classes: vec![(40, 1003, 1, 2, false, true, false)],
+        classes: vec![(ClassId::new(40), 1003, 1, 2, false, true, false)],
         scale: 1,
         limit: 10,
         heroes: 1,
@@ -373,7 +373,7 @@ fn improving() -> Run {
     costs[4] = 3;
     Run::new(World {
         nodes: vec![node(1004, [0, 0, 100, 0, 0, 0, 0])],
-        classes: vec![(40, 1004, 1, 1, false, false, true)],
+        classes: vec![(ClassId::new(40), 1004, 1, 1, false, false, true)],
         upgrades: vec![(40, levels, costs, 1, true)],
         scale: 1,
         points_max: 10,

@@ -334,7 +334,7 @@ impl UcHost for Mock {
         self.stopped_effects.push(UnitHandle::opt_u64(unit))
     }
     fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> ClassId {
-        0
+        ClassId::new(0)
     }
     fn paratrooper_bomber(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
         false
