@@ -1560,13 +1560,13 @@ impl EeUnitsQueued {
 }
 
 /// The portrait's progress of unit type `a` (its timer; 0 without an entry).
-pub fn ee_units_queued_timer(q: &EeUnitsQueued, a: u32) -> f32 {
+pub fn queued_timer(q: &EeUnitsQueued, a: u32) -> f32 {
     q.map.get(&a).map_or(0.0, |e| e.0)
 }
 
 /// TEST ONLY: the capture's digest of a queue (PLST): FNV-1a 64 of the count, then per entry its key, timer, count and
 /// improvements as words.
-pub fn ee_units_queued_digest(q: &EeUnitsQueued) -> u64 {
+pub fn queued_digest(q: &EeUnitsQueued) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut word = |w: u32| {
         for b in w.to_le_bytes() {

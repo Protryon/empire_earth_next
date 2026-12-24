@@ -239,7 +239,7 @@ impl SelectionHost for Selection<'_> {
             world,
         );
         if let Some(control) = control {
-            ee_sim::units::atc::ee_units_atc_remove_airport(self.0, control, id, world);
+            ee_sim::units::atc::airport_removed(self.0, control, id, world);
         }
     }
     fn kill_cargo(&mut self, unit: UnitId, world: &mut World) {

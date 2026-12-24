@@ -7,12 +7,12 @@
 
 use crate::ids::PlayerHandle;
 use crate::units::player_save::SaveFile;
-use crate::units::rts_player_save::{ee_units_rts_player_load, ee_units_rts_player_save};
+use crate::units::rts_player_save::{rts_player_load, rts_player_save};
 use ee_base::fs::GameFile;
 
 /// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` / `stats` over `file`: the name, then the series and
 /// the end time; the first error.
-pub fn ee_units_statistics_file(
+pub fn statistics_file(
     s: &mut crate::units::player_stats::EeUnitsPlayerStatistics,
     stats: &mut crate::units::player_stats::EeUnitsPlayerStats,
     file: &mut GameFile,
@@ -48,9 +48,9 @@ pub fn transfer_rts(
     sim_world: &mut crate::World,
 ) -> i32 {
     if save {
-        ee_units_rts_player_save(owner, p, file, sim_world);
+        rts_player_save(owner, p, file, sim_world);
     } else {
-        ee_units_rts_player_load(owner, p, file, sim_world);
+        rts_player_load(owner, p, file, sim_world);
     }
     0
 }
@@ -94,7 +94,7 @@ pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>
             let Some(pl) = w.player_by_handle_mut(p) else { return 0 };
             match section {
                 Section::Statistics => {
-                    ee_units_statistics_file(&mut pl.statistics, &mut pl.stats_store, file, save);
+                    statistics_file(&mut pl.statistics, &mut pl.stats_store, file, save);
                     0
                 }
                 Section::Civilization | Section::CivilizationFile => {
@@ -107,7 +107,7 @@ pub(super) fn transfer(w: &mut crate::World, p: PlayerHandle, file: SaveFile<'_>
                     // the player archive keeps the file's status as a number
                     result.err().map_or(0, ee_base::fs::Error::code)
                 }
-                Section::Events => crate::units::player_events::ee_units_events_file(&mut pl.events, file, save),
+                Section::Events => crate::units::player_events::events_file(&mut pl.events, file, save),
                 _ => unreachable!(),
             }
         }

@@ -91,7 +91,7 @@ pub fn melee_screen(hit_points: i32, range: f32, distance: impl FnOnce() -> f32)
 /// unit and the candidate, measured from the unit); TEST ONLY: the CBFS capture record (the record, then the answer
 /// as an `int32_t`, as `EECombatCapture` wrote it).
 #[cfg(not(test))]
-pub fn ee_units_melee_screen(
+pub fn screen_melee_target(
     world_owner: &dyn crate::world::game_hooks::GameWorld,
     owner: &crate::app::capture::Recording,
     unit: Option<UnitHandle>,

@@ -183,7 +183,7 @@ pub(crate) mod game {
                     },
                     sim_world,
                 ),
-                CombatGoal::Missile | CombatGoal::Projectile => crate::units::cls_host::ee_units_cls_base_condition(
+                CombatGoal::Missile | CombatGoal::Projectile => crate::units::cls_host::class_base_condition(
                     self.owner, self.class, self.unit, self.event, sim_world,
                 ),
                 CombatGoal::AttackGround | CombatGoal::AttackUnit => {

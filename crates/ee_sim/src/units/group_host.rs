@@ -502,7 +502,7 @@ mod live {
         // ---- the entry points (the C++ names' members; `g` the group)
 
         /// `EESaveActiveGroups(file)` using the active save file.
-        pub fn ee_units_groups_save_active(
+        pub fn groups_save_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
             file: &mut ee_base::fs::GameFile,
             sim_world: &mut crate::World,

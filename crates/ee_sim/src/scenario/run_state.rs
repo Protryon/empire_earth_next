@@ -86,7 +86,7 @@ impl Default for EeScenarioRunState {
 }
 
 /// A new run's values (`EESMEffectRun`'s constructor).
-pub fn ee_scenario_run_state_new() -> EeScenarioRunState {
+pub fn run_state_new() -> EeScenarioRunState {
     EeScenarioRunState::default()
 }
 
@@ -105,7 +105,7 @@ impl EeScenarioRun {
         Self {
             effect,
             object: None,
-            state: ee_scenario_run_state_new(),
+            state: run_state_new(),
             text: crate::wide_text::WideText::new(),
             wall_pieces: Vec::new(),
         }

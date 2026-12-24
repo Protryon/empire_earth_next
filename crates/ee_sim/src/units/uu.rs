@@ -444,7 +444,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
             .is_some_and(|d| super::cls_answers::can_move_on_terrain(&d.class.fields, target.stats(), terrain))
     }
     fn water_flag(&mut self, [x, y]: Tile) -> i32 {
-        crate::astar::world_view::ee_astar_tile_flag(self.0, x, y)
+        crate::astar::world_view::astar_tile_flag(self.0, x, y)
     }
     fn naval_obstacle(&mut self, at: Tile) -> bool {
         let map = super::rec::MapSource::Order.select(self.0).expect("naval path requires a region table");

@@ -20,7 +20,7 @@ const K_MODIFIER_SHIFT: i64 = 1;
 mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
-    pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
+    pub(crate) use ee_sim::units::pm::missile_step0;
 }
 
 /// Seat a test's players, the first in slot 0, as the start of a game does.
@@ -344,7 +344,7 @@ pub(super) fn class_step(
 ) {
     let kind = gc::records::with_class(class, |rec| rec.links.physics_model, sim_world);
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit)) {
-        sys::ee_units_pm_step0(owner, kind, unit, sim_world);
+        sys::missile_step0(owner, kind, unit, sim_world);
     }
 }
 

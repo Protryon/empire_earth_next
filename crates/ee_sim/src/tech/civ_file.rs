@@ -165,7 +165,7 @@ impl UpgradeRequest<'_> {
         let allow_custom = crate::world::WorldView::from_world(world)
             .map_or(rules.lobby_custom, |view| view.lobby_options().get().allow_custom_civs);
         let civ = &player.civilization;
-        if !super::civilization::ee_tech_civ_can_afford_all(
+        if !super::civilization::civ_can_afford_all(
             tables,
             civ.purchased_upgrades.as_slice(),
             self.upgrades,

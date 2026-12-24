@@ -127,11 +127,11 @@ pub fn passable_flags(c: &EeUnitsUnitClassFields, stats: Option<&EeUnitsUnitClas
 
 // ---- the entry points (records by address; `stats` 0: no unit)
 
-pub fn ee_units_cls_can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> u8 {
+pub fn class_can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> u8 {
     u8::from(can_enter(c, other))
 }
 
-pub fn ee_units_cls_can_move_on_terrain(
+pub fn class_can_move_on_terrain(
     c: &EeUnitsUnitClassFields,
     stats: Option<&EeUnitsUnitClassUpgradeFields>,
     terrain: i32,

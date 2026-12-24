@@ -650,8 +650,8 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
     assert_eq!(state(&b), (0, false, -1, Some(second)));
     (&a as &dyn GameWorld).update(|sim_world| host_remove_plane(&a, id, airport, plane, sim_world));
     assert_eq!(state(&a), (0, false, 5, Some(airport)));
-    (&a as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&a, id, airport, sim_world));
-    (&b as &dyn GameWorld).update(|sim_world| ee_units_atc_remove_airport(&b, other, second, sim_world));
+    (&a as &dyn GameWorld).update(|sim_world| airport_removed(&a, id, airport, sim_world));
+    (&b as &dyn GameWorld).update(|sim_world| airport_removed(&b, other, second, sim_world));
 }
 
 #[test]

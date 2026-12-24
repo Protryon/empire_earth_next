@@ -1282,7 +1282,7 @@ pub mod game {
         fn flee(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
             let class =
                 self.with_unit(Some(u), |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).flatten();
-            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, Some(u), sim_world);
+            crate::units::cls_move_host::class_flee(self.owner, class, Some(u), sim_world);
         }
         fn can_damage(&mut self, unit: UnitHandle, ammo: i32, sim_world: &crate::World) -> bool {
             self.read_unit(unit, |w, u| vulnerable(w, u, ammo), sim_world).unwrap_or(false)
