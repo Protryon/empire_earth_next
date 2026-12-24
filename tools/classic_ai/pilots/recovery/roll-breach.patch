@@ -1,0 +1,83 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -502,6 +502,30 @@
+     return out
+ end
+
++-- A raid already in contact can use its own siege against a visible
++-- tower or drop site. Keep these targets out of the ordinary roster.
++local function raid_tools(g, recs, cands, cx, cy)
++    local siege = {}
++    local have = false
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] and (u.type == "inf02_sampson" or u.type == "siege04_ram"
++            or u.type == "siege06_heavy_ram" or u.type == "x_ram_me") then
++            siege[u.id], have = true, true
++        end
++    end
++    if not have then return end
++    for _, id in ipairs(ai.seen{player=g.target, enemy=true, category="building", near={cx, cy, 8}}) do
++        local u = ai.unit(id)
++        if u then
++            local kind = kind_of(u)
++            if kind == "tower" or u.type == "b_settlement" or is_centre(u.type)
++                or u.type == "b_granary" or u.type == "b_dock" then
++                cands[#cands+1] = {u=u, kind=kind, p=kind == "tower" and 3 or 4, siege=siege}
++            end
++        end
++    end
++end
++
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+ -- never take a ship or boat. Returns the members fighting, and whether a land target exists
+ local function fight(g, recs, cands, check)
+@@ -526,7 +550,7 @@
+     local fighting = 0
+     local land = nil
+     for _, c in ipairs(cands) do
+-        if land == nil and c.kind ~= "ship" and c.kind ~= "boat" then
++        if land == nil and not c.siege and c.kind ~= "ship" and c.kind ~= "boat" then
+             land = c
+         end
+     end
+@@ -562,7 +586,8 @@
+         local keep, stale = nil, false
+         if aim ~= nil then
+             for _, c in ipairs(cands) do
+-                if c.u.id == aim and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
++                if c.u.id == aim and (not c.siege or c.siege[u.id])
++                    and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+                     if not check or not verify or valid(u, c) then
+                         keep = c
+                     else
+@@ -583,7 +608,8 @@
+             local tether = g.tether
+             local treach = (u.range or 0) // 100 + 2
+             for _, c in ipairs(cands) do
+-                local skip = c.u.category == "air" and d2(u.x, u.y, c.u.x, c.u.y) > reach * reach
++                local skip = c.siege and not c.siege[u.id]
++                    or c.u.category == "air" and d2(u.x, u.y, c.u.x, c.u.y) > reach * reach
+                 if not skip and tether ~= nil and (not g.tether_buildings or c.kind == "building" or c.kind == "tower" or c.kind == "wall")
+                         and d2(c.u.x, c.u.y, g.tether_x, g.tether_y) > tether * tether
+                         and d2(c.u.x, c.u.y, u.x, u.y) > treach * treach then
+@@ -624,6 +650,10 @@
+             taken[keep.u.id] = (taken[keep.u.id] or 0) + 15
+             fire[keep.u.id] = (fire[keep.u.id] or 0) + (u.attack or 0)
+             if g.aims[u.id] ~= keep.u.id or u.action ~= "attack" then
++                if keep.siege then
++                    print(string.format("classic_lua raid.breach unit=%d class=%s target=%d site=%s x=%d y=%d",
++                        u.id, u.type, keep.u.id, keep.u.type, keep.u.x, keep.u.y))
++                end
+                 by_target[keep.u.id] = by_target[keep.u.id] or {}
+                 local list = by_target[keep.u.id]
+                 list[#list + 1] = u.id
+@@ -988,6 +1018,9 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
++    if classic_land and not g.sea and g.task == "raid" and g.role == "raid" and #cands > 0 then
++        raid_tools(g, recs, cands, cx, cy)
++    end
+     local fighting, land, waiting = fight(g, recs, cands, classic_land and not g.sea)
+     if fighting > 0 then
+         set_state(g, "fighting")

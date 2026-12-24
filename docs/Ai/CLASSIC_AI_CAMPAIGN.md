@@ -1644,7 +1644,9 @@ In the [fourth playtest](CLASSIC_GAME_4.md) Yellow twice sent land
 groups to an unfinished barracks while its military training slowed.
 The playtest report follows each group, the live cost of advancing
 and the remaining farm assignments. It includes commands for finding
-the same symptoms in a new log.
+the same symptoms in a new log. The [replacement trials](CLASSIC_PRESSURE_PILOTS.md)
+compare training while saving for the next age and show exactly
+what the AI bought after a gold crew fled.
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
 

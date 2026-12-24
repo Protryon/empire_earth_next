@@ -1,0 +1,11 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -1010,7 +1010,7 @@
+                     if u.action == "move" then halt[#halt + 1] = u.id end
+                 end
+             end
+-            -- EXPERIMENT
++            if #halt > 0 then ai.stop(halt) end
+         end
+         if others then
+             -- A fleet can fire at a shore target. Sending its members
