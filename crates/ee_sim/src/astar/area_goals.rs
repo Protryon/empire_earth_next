@@ -210,7 +210,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
     if !view.has_tile(x, y) {
         return false;
     }
-    if fill.mode == None {
+    if fill.mode.is_none() {
         let continent = view.continent_at(x, y);
         let terrain = view.terrain(x, y);
         if fill.continent_id != 0 {
