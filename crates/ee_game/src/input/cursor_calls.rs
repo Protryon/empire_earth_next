@@ -93,7 +93,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_can_gather(self.read, kind.0, world)
     }
     fn may_gather(&mut self, world: &World) -> bool {
-        crate::mods::presentation::gathers(world, self.read.target_handle(world) as u64)
+        crate::mods::presentation::gathers(world, self.read.target_unit(world))
     }
     fn can_heal(&mut self, world: &World) -> bool {
         self.calls.cur_can_heal(self.read, world)
@@ -114,9 +114,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_t_targetable(self.read, world)
     }
     fn target_owner(&mut self, world: &World) -> TargetOwner {
-        let player = self.read.player_handle(world);
+        let player = self.read.player_key(world);
         let owner = self.target(world).and_then(|u| u.player());
-        if owner.as_ref().map_or(0, |p| p.handle()) == player {
+        if owner.as_ref().map(PlayerView::key) == player {
             return TargetOwner::LocalPlayer;
         }
         let id = owner.map_or(0, |p| p.id()) as usize;

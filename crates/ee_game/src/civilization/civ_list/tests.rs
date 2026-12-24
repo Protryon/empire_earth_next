@@ -1,17 +1,33 @@
-//! The list box's tests: the line format's tokens and numbers, the order, and the list's operations over the
-//! builder's fake catalog (`civ_whole::tests::Fake`).
+//! The list box's tests: the names' order, the lines' order, and the list's operations over the builder's fake catalog
+//! (`civ_whole::tests::Fake`).
 
 use super::*;
 use crate::civilization::civ_whole::tests::Fake;
 
-fn lines_of(l: &CivListBox) -> Vec<String> {
-    l.lines.iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect()
+pub(crate) fn heading(name: &str, cost: i32) -> UpgradeLine {
+    UpgradeLine::Category { name: name.into(), cost }
 }
 
-fn list_with(lines: &[&str]) -> CivListBox {
-    let mut list = CivListBox::new(false);
-    list.lines = lines.iter().map(|l| l.as_bytes().to_vec()).collect();
-    list
+/// An upgrade that costs `points`, the first of its category.
+pub(crate) fn upgrade(category: &str, name: &str, bonus: i32, id: u32, points: i32, value: &str) -> UpgradeLine {
+    let (category, name, value) = (category.into(), name.into(), value.into());
+    UpgradeLine::Upgrade(UpgradeEntry { category, name, bonus, upgrade: id, cost: points, points, value })
+}
+
+/// A line as the original's text.
+pub(crate) fn original_text(line: &UpgradeLine) -> String {
+    let text = String::from_utf8_lossy;
+    match line {
+        UpgradeLine::Category { name, cost } => format!("{}/{cost}/Category", text(name)),
+        UpgradeLine::Upgrade(e) => {
+            let numbers = format!("{}/{}/{}/{}", e.bonus, e.upgrade.cast_signed(), e.cost, e.points);
+            format!("{}/{}/{numbers}/{}", text(&e.category), text(&e.name), text(&e.value))
+        }
+    }
+}
+
+fn lines_of(l: &CivListBox<UpgradeLine>) -> Vec<String> {
+    l.lines.iter().map(original_text).collect()
 }
 
 #[test]
@@ -22,53 +38,55 @@ fn list_text_stops_at_nul_and_counts_stray_bytes_as_characters() {
     assert_eq!(prefix(text, 8), b"A\xc3\x89\xff");
     assert_eq!(lower(text), b"a\xc3\xa9\xff\0TAIL");
     assert_eq!(compare_no_case(text, b"a\xc3\xa9\xff"), Ordering::Equal);
-}
-
-#[test]
-fn tokens_and_numbers() {
-    let line = b"Archers/Attack/25/65537/2/7/ 20.00%";
-    assert_eq!(token(line, TOKEN_CATEGORY).unwrap(), b"Archers");
-    assert_eq!(token(line, TOKEN_VALUE).unwrap(), b" 20.00%");
-    assert_eq!(token(line, 7), None);
-    assert_eq!(number(line, TOKEN_UPGRADE), Some(65537));
-    assert!(is_upgrade_line(line));
-    assert!(!is_upgrade_line(b"Archers/2/Category"));
-    // empty tokens are skipped (Tokenize): "a//b" has two
-    assert_eq!(token(b"a//b", 1).unwrap(), b"b");
-    assert_eq!(token(b"/a/", 0).unwrap(), b"a");
-    // the predefined civilizations' lines: a blank upgrade token (an upgrade line that does not scan)
-    let civ = b"Middle Ages/Austria/ / / / / ";
-    assert!(is_upgrade_line(civ));
-    assert_eq!(number(civ, TOKEN_UPGRADE), None);
-    assert_eq!(scan_unsigned(b"  +12x"), Some(12));
-    assert_eq!(scan_unsigned(b"-1"), Some(u32::MAX));
-    assert_eq!(scan_unsigned(b" "), None);
-    assert_eq!(scan_unsigned(b"x1"), None);
-    assert_eq!(header(b"Cat", b"3"), b"Cat/3/Category");
+    assert_eq!(compare_names(text, b"a\xc3\xa9\xff"), Ordering::Equal);
 }
 
 #[test]
 fn line_order_puts_the_special_powers_first() {
-    let sp = b"Special Powers";
-    assert!(line_less(sp, b"special powers/x/1", b"Archers/2/Category"));
-    assert!(!line_less(sp, b"Archers/2/Category", b"SPECIAL POWERS/15/Category"));
-    assert!(line_less(sp, b"archers/2/Category", b"Archers/Attack/1/1/1/1/ 1%"));
-    assert!(line_less(sp, b"Archers/Attack", b"archers/hit"));
-    assert!(!line_less(sp, b"b", b"A"));
-    assert_eq!(line_order(sp, b"abc", b"ABC"), Ordering::Equal);
-    let sorted = sorted(sp, &[b"Cav/1".to_vec(), b"Special Powers/Z".to_vec(), b"arch/1".to_vec()]);
-    assert_eq!(sorted, vec![b"Special Powers/Z".to_vec(), b"arch/1".to_vec(), b"Cav/1".to_vec()]);
+    let order = |left: &UpgradeLine, right: &UpgradeLine| line_order(b"Special Powers", left, right);
+    let x = |category: &str, name: &str| upgrade(category, name, 1, 1, 1, " 1%");
+    assert_eq!(order(&x("special powers", "x"), &heading("Archers", 2)), Ordering::Less);
+    assert_eq!(order(&heading("Archers", 2), &heading("SPECIAL POWERS", 15)), Ordering::Greater);
+    assert_eq!(order(&heading("archers", 2), &x("Archers", "Attack")), Ordering::Less);
+    assert_eq!(order(&x("Archers", "Attack"), &x("archers", "hit")), Ordering::Less);
+    assert_eq!(order(&heading("b", 0), &heading("A", 0)), Ordering::Greater);
+    assert_eq!(order(&x("abc", "x"), &x("ABC", "X")), Ordering::Equal);
     // an empty name: no line is special
-    assert!(line_less(b"", b"a", b"b"));
+    assert_eq!(line_order(b"", &heading("a", 0), &heading("b", 0)), Ordering::Less);
+}
+
+/// The order is that of the original's texts, compared whole.
+#[test]
+fn lines_sort_as_the_originals_texts() {
+    let mut lines = Vec::new();
+    // (French has a name that starts another, German and Spanish have two upgrades of one name)
+    for category in ["Archers", "Archers - Foot", "Special Powers", "cavalry"] {
+        lines.push(heading(category, 12));
+        for (id, (name, bonus)) in
+            [("Portée", 5), ("Portée effet", 25), ("Tarnung", 25), ("Tarnung", 5), ("tarnung", 5), ("Tarnung", 100)]
+                .into_iter()
+                .enumerate()
+        {
+            lines.push(upgrade(category, name, bonus, 9 + id as u32, 3, " 1%"));
+        }
+    }
+    for left in &lines {
+        for right in &lines {
+            let special = |line| !original_text(line).starts_with("Special Powers");
+            let (a, b) = (original_text(left), original_text(right));
+            let expected = special(left).cmp(&special(right)).then_with(|| compare_no_case(a.as_bytes(), b.as_bytes()));
+            assert_eq!(line_order(b"Special Powers", left, right), expected, "{a} {b}");
+        }
+    }
 }
 
 #[test]
 fn add_and_delete_keep_one_header_per_category() {
     let mut h = Fake::new();
-    let mut l = list_with(&[]);
-    add_line(&mut h, &mut l, b"Cav/Attack/1/65537/3/3/ 1%");
-    add_line(&mut h, &mut l, b"Arch/Attack/1/1/2/2/ 1%");
-    add_line(&mut h, &mut l, b"Cav/Armor/1/65539/3/3/ 1%");
+    let mut l = CivListBox::new(false);
+    add_line(&mut h, &mut l, upgrade("Cav", "Attack", 1, 65537, 3, " 1%"));
+    add_line(&mut h, &mut l, upgrade("Arch", "Attack", 1, 1, 2, " 1%"));
+    add_line(&mut h, &mut l, upgrade("Cav", "Armor", 1, 65539, 3, " 1%"));
     assert_eq!(
         lines_of(&l),
         [
@@ -89,13 +107,31 @@ fn add_and_delete_keep_one_header_per_category() {
     assert_eq!(lines_of(&l).len(), 2);
     // unsorted: appended in order, the header after its first line
     l.sort = false;
-    add_line(&mut h, &mut l, b"Zed/X/1/131073/9/9/ 1%");
+    add_line(&mut h, &mut l, upgrade("Zed", "X", 1, 131073, 9, " 1%"));
     assert_eq!(lines_of(&l)[2..], ["Zed/X/1/131073/9/9/ 1%".to_string(), "Zed/9/Category".to_string()]);
+}
+
+/// A name with a '/' is one name: the original read the rest of such a line one value off.
+#[test]
+fn a_name_may_have_a_slash() {
+    let mut l = CivListBox::new(false);
+    add_line(&mut Fake::new(), &mut l, upgrade("Horse/Camel", "Hit/Miss", 5, 7, 2, " 1%"));
+    assert_eq!((find_category(&l, b"Horse/Camel"), find_upgrade(&l, 7)), (Some(0), Some(1)));
+    delete_line(&mut l, 1);
+    assert!(l.lines.is_empty());
 }
 
 #[test]
 fn selection_moves_off_headers() {
-    let mut l = list_with(&["A/0/Category", "A/x/ / / / / ", "A/y/ / / / / ", "B/0/Category", "B/z/ / / / / "]);
+    use CivilizationLine::{Civilization, Era};
+    let mut l = CivListBox::new(false);
+    l.lines = vec![
+        Era(b"A".to_vec()),
+        Civilization(b"x".to_vec()),
+        Civilization(b"y".to_vec()),
+        Era(b"B".to_vec()),
+        Civilization(b"z".to_vec()),
+    ];
     // auto select: a header is refused
     l.auto_select = true;
     change_selection(&mut l, 0, false);
@@ -119,20 +155,14 @@ fn selection_moves_off_headers() {
 }
 
 #[test]
-fn the_selected_upgrade_reads_as_the_original() {
-    let read = |upgrade, bonus, cost| Some(SelectedUpgrade { upgrade, bonus, cost });
-    let none = SelectedUpgrade::default();
-    let kept = SelectedUpgrade { upgrade: 5, bonus: 6, cost: 7 };
-    let mut l = list_with(&["A/2/Category", "A/x/25/7/2/2/ 1%", "A/y/ / / / / ", "A/z/9/8"]);
-    assert_eq!(selected_upgrade(&l, none), None);
+fn the_selected_upgrade_is_none_on_the_first_line() {
+    let mut l = CivListBox::new(false);
+    l.lines = vec![heading("A", 2), upgrade("A", "x", 25, 7, 2, " 1%"), heading("B", 2)];
+    assert_eq!(selected_upgrade(&l), None);
     l.select(0, false);
-    assert_eq!(selected_upgrade(&l, none), None, "the first line");
+    assert_eq!(selected_upgrade(&l), None, "the first line");
     l.select(1, false);
-    assert_eq!(selected_upgrade(&l, none), read(7, 25, 2));
-    // a blank upgrade token: nothing written
+    assert_eq!(selected_upgrade(&l), Some(7));
     l.select(2, false);
-    assert_eq!(selected_upgrade(&l, kept), Some(kept));
-    // no cost token: 0 written for it
-    l.select(3, false);
-    assert_eq!(selected_upgrade(&l, kept), read(8, 9, 0));
+    assert_eq!(selected_upgrade(&l), Some(0), "a heading");
 }

@@ -182,8 +182,7 @@ impl TaskDestination {
         super::task::taskable(unit)
             && (matches!(self, Self::Area { .. })
                 || unit.on_tile
-                || (unit.container.is_some()
-                    && i64::from(unit.container_type) == super::effect::EE_SCENARIO_K_TYPE_AIRPORT))
+                || (unit.container.is_some() && unit.container_type == ee_data::known::unit::B_AIRPORT))
     }
 }
 

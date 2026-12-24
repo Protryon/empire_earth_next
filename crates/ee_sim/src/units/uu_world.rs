@@ -766,10 +766,7 @@ impl ClearanceSite {
                 SiteInputs {
                     unit: None,
                     class: usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index)),
-                    player: PlayerHandle::from_u64(super::rec::player_handle_in(
-                        world,
-                        caster.unit().and_then(|u| u.rts.mPlayer),
-                    )),
+                    player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.mPlayer)),
                     at,
                     force: true,
                 }

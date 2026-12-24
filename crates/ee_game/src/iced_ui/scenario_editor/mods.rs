@@ -4,16 +4,10 @@ use super::*;
 use crate::editor::editor_mods::{Area, ControlChange, ModControl};
 use ee_mods::editor::ControlKind;
 
-/// A mod's combo box among the screen's: this, and its place in the mods' list.
-const COMBO_BASE: u32 = 0x10_0000;
 /// The longest text of an edit box.
 const LONGEST_TEXT: usize = 255;
 /// The panel's art is this high; a higher band repeats it.
 const PANEL_ROWS: f32 = 162.0;
-
-fn mod_combo(control: u32) -> Option<usize> {
-    control.checked_sub(COMBO_BASE).map(|at| at as usize)
-}
 
 impl ScenarioEditorScreen {
     fn mod_page(&self) -> Option<EditorPage> {
@@ -34,9 +28,8 @@ impl ScenarioEditorScreen {
         band.into_iter().chain(self.snapshot.mods.on_page(page).map(|(_, control)| rect(control.area))).collect()
     }
 
-    /// The lines and place of a mod's combo box.
-    pub(super) fn mod_combo_of(&self, control: u32) -> Option<(ComboSnapshot, [f32; 3], f32)> {
-        let at = mod_combo(control)?;
+    /// The lines and place of the combo box at the place in the mods' list.
+    pub(super) fn mod_combo_of(&self, at: usize) -> Option<(ComboSnapshot, [f32; 3], f32)> {
         let (_, control) = self.snapshot.mods.on_page(self.mod_page()?).find(|(place, _)| *place == at)?;
         let combo = ComboSnapshot { lines: control.lines.clone(), selected: Some(control.selected) };
         Some((combo, [control.area.left, control.area.top, control.area.width], MAP_LIST_MAX_HEIGHT))
@@ -56,11 +49,6 @@ impl ScenarioEditorScreen {
         } else {
             Vec::new()
         }
-    }
-
-    /// A line picked in a mod's combo box; None for a combo box of the editor's own.
-    pub(super) fn pick_mod_line(&mut self, control: u32, line: usize) -> Option<Vec<Action>> {
-        Some(self.change_mod(mod_combo(control)?, ControlChange::Picked(line)))
     }
 
     /// The band under the shown tab's rows. The units tab's pane covers its left end.
@@ -156,7 +144,7 @@ impl ScenarioEditorScreen {
                 let value = control.lines.get(control.selected).map_or("", String::as_str);
                 let arrow = &self.assets.chrome.controls.combo.arrow;
                 let shown = editor_subscreens::closed_combo(line(value, gold, 1.0).into(), dark, arrow, (sx, sy));
-                combo_button_el("se_mod_combo", COMBO_BASE + at as u32, value, shown)
+                combo_button_el("se_mod_combo", EditorCombo::Mod(at), value, shown)
             }
         }
     }

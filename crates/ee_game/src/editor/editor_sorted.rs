@@ -8,6 +8,7 @@
 //! `std::sort` (the MSVC STL) gave them: tools/port/editor_sort_proof.py writes it, the test below reads it.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use ee_base::string_ids;
 use ee_base::ustring::until_nul;
 use ee_sim::ids::ClassId;
 
@@ -30,8 +31,7 @@ pub(crate) fn object_classes<'a>(
     named
         .into_iter()
         .map(|(id, name)| {
-            let label =
-                if id == 0 { resource(crate::editor::editor_object::EE_SCREENS_SEOB_IDS_ANY_CLASS) } else { name };
+            let label = if id == 0 { resource(string_ids::IDS_ANY_CLASS) } else { name };
             (id, label.to_vec())
         })
         .collect()
@@ -143,6 +143,8 @@ mod order {
 
 #[cfg(test)]
 mod tests {
+    use ee_base::string_ids;
+
     #[test]
     fn name_sort_compares_bytes_up_to_the_first_nul() {
         assert!(!super::mbs_less(b"same\0a", b"same\0b"));
@@ -160,11 +162,11 @@ mod tests {
             match id {
                 107 => b"Zulu",
                 109 => b"Alpha",
-                crate::editor::editor_object::EE_SCREENS_SEOB_IDS_ANY_CLASS => b"Wildcard",
+                string_ids::IDS_ANY_CLASS => b"Wildcard",
                 _ => panic!("unexpected resource {id}"),
             }
         });
-        assert_eq!(seen, [107, 109, crate::editor::editor_object::EE_SCREENS_SEOB_IDS_ANY_CLASS]);
+        assert_eq!(seen, [107, 109, string_ids::IDS_ANY_CLASS]);
         assert_eq!(rows, [(0, b"Wildcard".to_vec()), (9, b"Alpha".to_vec()), (7, b"Zulu".to_vec())]);
     }
 

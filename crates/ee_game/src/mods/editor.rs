@@ -147,12 +147,14 @@ pub(crate) fn units_update(world: &World, placing: bool) {
     show(world, ViewEvent::EditorUnitsUpdate, &[ScriptValue::YesNo(placing)]);
 }
 
-/// Whether the unit list shows the line. Its layer is the owner that the scripts get: 0 World, 1 Players.
+/// Whether the unit list shows the line. The scripts get the palette by its place and the owner as 0 World, 1 Players.
 pub(crate) fn unit_listed(world: &World, line: ListLine, listed: bool) -> bool {
     if !presentation::hears(ViewEvent::EditorUnitListed) {
         return listed;
     }
-    ask_yes(world, ViewEvent::EditorUnitListed, &[whole(line.class), whole(line.palette), whole(line.layer)], listed)
+    let owner = if line.world { 0 } else { 1 };
+    let args = [whole(i32::from(line.class.raw())), whole(line.palette as i32), whole(owner)];
+    ask_yes(world, ViewEvent::EditorUnitListed, &args, listed)
 }
 
 /// Create Map is asked for: whether it is made now, or a mod after the place `after` holds it back.

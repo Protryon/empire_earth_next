@@ -131,7 +131,7 @@ pub fn is_resource_of_kind(unit: &EeUnitsCzUnit, wanted: Option<&EeUnitsCzUnit>,
 pub(super) struct ResourceRequest<'a> {
     pub category: u32,
     pub worker: UnitHandle,
-    pub center: Option<UnitHandle>,
+    pub center: UnitHandle,
     pub wanted: Option<UnitHandle>,
     pub range: i32,
     pub kind: u32,
@@ -170,7 +170,7 @@ impl Candidate {
 
 impl<'a> ResourceSearch<'a> {
     pub(super) fn start(r: &mut impl CitizenRecords, request: ResourceRequest<'a>) -> Self {
-        let c = request.center.map(|center| r.unit(center)).unwrap_or_default();
+        let c = r.unit(request.center);
         let wanted = request.wanted.map(|wanted| r.unit(wanted));
         let (width, height) = r.map_size();
         let size = c.tile_size;
@@ -217,7 +217,7 @@ impl<'a> ResourceSearch<'a> {
         let q = &self.request;
         loop {
             for other in self.occupants.by_ref() {
-                if Some(other) == q.center {
+                if other == q.center {
                     continue;
                 }
                 let [tx, ty] = self.tiles[self.next_tile - 1];
@@ -267,7 +267,7 @@ impl<'a> ResourceSearch<'a> {
             let mut d = if o.on_map != 0 {
                 ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
             } else {
-                ee_base::math::um::floor(h.tile_distance(other, self.request.center?))
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
             };
             let s = h.unit(u);
             let from = h.path_area(s.tile_x, s.tile_y);
@@ -281,7 +281,7 @@ impl<'a> ResourceSearch<'a> {
             Some(d)
         } else if has_gather_point(h, u, other) {
             Some(if o.on_map == 0 {
-                ee_base::math::um::floor(h.tile_distance(other, self.request.center?))
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
             } else {
                 ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
             })

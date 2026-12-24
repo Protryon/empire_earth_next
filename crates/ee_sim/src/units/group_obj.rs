@@ -1161,11 +1161,11 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x40), 16);
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x240), 25);
     world.groups_mut().remove(id);
-    let dump = PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump();
+    let dump = PlayerGroups::in_world(&world, handle).unwrap().dump();
     assert_eq!(dump.selected, Some(Vec::new()));
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
     world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
-    assert_eq!(PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump().selected, None);
+    assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
 }
 
 /// Wire IDs keep empty slots distinct from stale, nonzero handles.
@@ -2621,9 +2621,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
         let mut facts =
             GroupUnit { valid: unit.rts.mIsValid, hit_points: i64::from(unit.unit.mHitPoints), ..Default::default() };
         match group.kind {
-            GroupKind::Saved => {
-                facts.player = PlayerHandle::from_u64(crate::units::rec::player_handle_in(world, unit.rts.mPlayer))
-            }
+            GroupKind::Saved => facts.player = crate::units::rec::player_key_in(world, unit.rts.mPlayer),
             GroupKind::Selected if !facts.valid => {
                 facts.has_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
                 facts.category =

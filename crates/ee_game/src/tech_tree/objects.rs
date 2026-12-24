@@ -136,11 +136,6 @@ pub(crate) fn published_player(i: i64, sim_world: &ee_sim::World) -> Option<Play
     crate::gamecpp::records::PublishedWorld::from_world(sim_world).at(i)
 }
 
-/// [`published_player`] as a number, for the callers that other lanes are changing.
-pub fn world_player(i: i64, sim_world: &ee_sim::World) -> P {
-    PlayerHandle::opt_raw(published_player(i, sim_world))
-}
-
 /// The tree's `mCurrentEpoch`.
 pub(crate) fn current_epoch(tree: P, sim_world: &ee_sim::World) -> i64 {
     with_tree(tree, |t| t.mCurrentEpoch as i64, sim_world)

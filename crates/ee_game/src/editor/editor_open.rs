@@ -37,7 +37,7 @@ pub(crate) struct EditorView {
     /// The Units tab's command gesture while it faces.
     pub facing: Option<crate::input::command_units::gesture::Gesture>,
     pub tab: EditorPage,
-    pub trigger_screen: Option<usize>,
+    pub trigger_screen: Option<super::editor_tsubs::TriggerSubScreen>,
     pub player_page: crate::editor::editor_players::PlayerPage,
     pub ui_hidden: bool,
     /// What the mods' handlers read of it.

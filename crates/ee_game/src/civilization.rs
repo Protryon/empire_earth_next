@@ -233,3 +233,4 @@ pub(crate) mod civ_manager_obj;
 pub(crate) mod civ_whole;
 #[cfg(not(test))]
 pub(crate) mod civ_whole_ffi;
+pub(crate) mod saved_file;

@@ -93,7 +93,7 @@ pub(crate) struct EditorModel {
     pub exit_after_save: bool,
     pub saved_view: [f32; 4],
     /// Selected trigger sub-screen (trigger, condition, effect, object or area) after the tab has been built.
-    pub trigger_screen: Option<usize>,
+    pub trigger_screen: Option<crate::editor::editor_tsubs::TriggerSubScreen>,
     pub trigger_screen_enabled: bool,
     pub trigger_rows: crate::editor::editor_trigger::TriggerRows,
     pub trigger_statement: Option<crate::editor::editor_trigger::TriggerStatement>,
@@ -167,7 +167,6 @@ impl EditorModel {
     /// detail page can be enabled at a time.
     pub(crate) fn group_enabled(&self, group: u32) -> bool {
         use crate::editor::editor_players::PlayerPage;
-        use crate::editor::editor_tscreen::EE_SCREENS_SETS_GROUPS;
         match group {
             0 => true,
             4 | 5 | 8 => {
@@ -178,11 +177,7 @@ impl EditorModel {
                 };
                 self.entity_group_enabled && self.entity_group == 4 && page == group
             }
-            9..=13 => {
-                self.trigger_screen_enabled
-                    && self.trigger_screen.and_then(|index| EE_SCREENS_SETS_GROUPS.get(index)).copied()
-                        == Some(group as i32)
-            }
+            9..=13 => self.trigger_screen_enabled && self.trigger_screen.is_some_and(|page| page.group() == group),
             14 => self.entity_group_enabled && self.entity_group == group && !self.ui_hidden,
             _ => group < EDITOR_GROUP_COUNT && self.entity_group_enabled && self.entity_group == group,
         }
@@ -266,12 +261,13 @@ fn tooltip_refresh_retains_deadline_and_a_new_control_restarts_it() {
 impl EditorModel {
     pub(crate) fn player_slider(
         &mut self,
-        id: u32,
-    ) -> Option<&mut crate::editor::editor_players::options::PlayerSlider> {
-        if let Some(row) = crate::editor::editor_players::citizens_row(id) {
-            Some(&mut self.player_checks[row].citizens)
-        } else {
-            self.game_options.slider(id)
+        field: crate::editor::editor_players::SliderField,
+    ) -> &mut crate::editor::editor_players::options::PlayerSlider {
+        use crate::editor::editor_players::SliderField;
+        match field {
+            SliderField::UnitLimit => &mut self.game_options.population,
+            SliderField::Wonders => &mut self.game_options.wonders,
+            SliderField::Citizens { row } => &mut self.player_checks[row].citizens,
         }
     }
 }

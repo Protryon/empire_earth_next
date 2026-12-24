@@ -21,4 +21,9 @@ Choose your language in Settings > Interface, click OK and restart the game.
            xattr -dr com.apple.quarantine "Empire Earth AoC.app").
 
 The game keeps its settings in config.yaml beside the program (it creates the file).
+
+When the game stops itself because of an error, it writes a text file, crash-DATE-TIME-NUMBER.txt, in the folder that holds Data (or in your
+settings folder when it cannot write there). Some crashes leave none. The file stays on your computer; the game sends it nowhere. It has the
+game's version, your system, what went wrong and the last counts of the game log, and no chat or player names. To report
+a crash, read it and attach it. The game keeps the ten newest.
 See the repository's README for how the data is built.

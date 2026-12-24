@@ -220,8 +220,8 @@ mod tests {
             old.rts.mPlayerID = 1;
             old.saved.mEnemies[2] = 1;
             w.set_player(one, old);
-            w.stage_player(one, a.raw());
-            w.stage_player(two, b.raw());
+            w.stage_player(one, a);
+            w.stage_player(two, b);
         }
         assert!(relation(&w, b, a).allied);
         {

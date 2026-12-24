@@ -22,42 +22,12 @@ pub(super) trait TerrainHost {
     fn post(&mut self, change: TerrainChange, world: &mut ee_sim::World);
 }
 
-const IDS_SE_TERRAIN: i32 = 20508;
-const IDS_BULLDOZER: i32 = 20510;
-const IDS_TERRAIN_TYPE: u32 = 20511;
-const IDS_TERRAIN_COLOR: u32 = 20542;
-
-const ID_TERRAIN_BUTTON: u32 = 0xc8;
-const ID_BITMAP: u32 = 0xc9;
-const ID_MOUNTAINS_BUTTON: u32 = 0xca;
-const ID_TYPE_LABEL: u32 = 0xcb;
-const ID_TYPE_LIST: u32 = 0xcc;
-const ID_COLOR_LABEL: u32 = 0xce;
-const ID_COLOR_LIST: u32 = 0xcf;
-
-/// Painting mode shared by the editor, its paint area and the legacy radio callbacks.
+/// What the terrain tab paints.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TerrainPaintMode {
     #[default]
     Terrain,
     Bulldozer,
-}
-
-impl TerrainPaintMode {
-    pub const fn control_id(self) -> u32 {
-        match self {
-            Self::Terrain => ID_TERRAIN_BUTTON,
-            Self::Bulldozer => ID_MOUNTAINS_BUTTON,
-        }
-    }
-
-    pub(crate) fn from_radio(id: u32) -> Option<Self> {
-        match id {
-            ID_TERRAIN_BUTTON => Some(Self::Terrain),
-            ID_MOUNTAINS_BUTTON => Some(Self::Bulldozer),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

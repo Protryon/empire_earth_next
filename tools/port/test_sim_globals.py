@@ -63,10 +63,15 @@ class CensusTests(unittest.TestCase):
         for site in sites:
             if site['scope'] == 'production':
                 self.assertEqual(site['category'], 'immutable', site)
-            if site['category'] in ('mutable', 'ambiguous'):
-                self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
-                                 ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
-                                 site)
+        # The slots of tests, each one a thread's own: the shared fixture, and two tests whose callbacks must find
+        # the store that called them.
+        found = [(s['path'].removeprefix(SRC), s['name'], s['type'], s['category'], 'thread_local' in s['tags'])
+                 for s in sites if s['category'] in ('mutable', 'ambiguous')]
+        self.assertEqual(found, [
+            ('ai/lua_host.rs', 'DRIVER', 'RefCell<Option<Rc<WorldStore>>>', 'mutable', True),
+            ('world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable', True),
+            ('world/load_queue.rs', 'OWNER', 'super::WorldStore', 'mutable', True),
+        ])
 
     def test_process_input_calls_exclude_comments_and_test_helpers(self):
         sites = rows('''
@@ -145,11 +150,21 @@ class CensusTests(unittest.TestCase):
             "fnaccess(&self,caller:&'staticLocation<'static>)->Access<'_>;",
         ])
 
-    def test_output_sink_has_only_header_projection_and_batch_delivery(self):
-        self.assertEqual(self.production_methods('OutputSink'), [
-            "fnscenario_header(&self,_change:ScenarioHeader){",
-            "fndeliver(&self,batch:OutputBatch<'_>);",
-            "fndeliver_in(&self,batch:OutputBatch<'_>,_world:&mutcrate::World){",
+    def test_hosts_only_run_an_edit_and_deliver_outputs(self):
+        # A host locks, runs what the simulation hands it and takes finished outputs. It gets no way to run gameplay.
+        self.assertEqual(self.production_methods('TickHost'), [
+            "fncommit(&self,caller:&'staticLocation<'static>,edit:&mutdynFnMut(&mutcrate::World));",
+        ])
+        self.assertEqual(self.production_methods('Host'), [
+            "fnsession(&self)->&Arc<SharedWorld>;",
+            "fnread(&self,caller:&'staticLocation<'static>,read:&mutdynFnMut(&crate::World));",
+            "fnpresent(&self,outputs:Vec<Output>,world:&mutcrate::World);",
+            "fnpresent_waiting(&self,world:&mutcrate::World);",
+        ])
+        self.assertEqual(self.production_methods('LocalHost'), [
+            "fnstore(&self)->&WorldStore;",
+            "fndeliver(&self,outputs:Vec<Output>){",
+            "fndeliver_in(&self,outputs:Vec<Output>,_world:&mutcrate::World){",
         ])
 
     def test_legacy_combat_folders_hold_mutable_batches(self):
@@ -234,8 +249,19 @@ class CensusTests(unittest.TestCase):
         self.assert_fixture_owners('ee_sim', 'test-world', {'ee_game', 'ee_render'}, implies=['test-rng'])
 
     def test_draw_observers_are_only_a_dev_dependency(self):
-        # ee_sim's own tests enable it for themselves; the others get it through test-world.
-        self.assert_fixture_owners('ee_sim', 'test-rng', {'ee_sim'}, through={'test-world': ['test-rng']})
+        # No crate asks for it by itself: the others get it through test-world, ee_sim's tests from the command line.
+        self.assert_fixture_owners('ee_sim', 'test-rng', set(), through={'test-world': ['test-rng']})
+
+    def test_integration_tests_that_watch_draws_require_the_feature(self):
+        crate = sim['ROOT'] / 'crates/ee_sim'
+        manifest = tomllib.loads((crate / 'Cargo.toml').read_text(encoding='utf-8'))
+        required = {t['name'] for t in manifest['test'] if t['required-features'] == ['test-rng']}
+        watching = {p.stem for p in crate.glob('tests/*.rs') if 'observe_draws' in p.read_text(encoding='utf-8')}
+        self.assertEqual(required, watching)
+        # What a plain run prints about them names each one.
+        note = (crate / 'tests/standalone_world.rs').read_text(encoding='utf-8')
+        note = note[note.index('#[ignore = "left out: '):].split(';')[0].split('left out: ')[1]
+        self.assertEqual(set(note.split(', ')), required)
 
     def test_output_records_do_not_carry_immediate_reply_slots(self):
         for source in ('world/outputs.rs', 'units/audio.rs'):
@@ -254,6 +280,8 @@ class CensusTests(unittest.TestCase):
             manifest = tomllib.loads(path.read_text(encoding='utf-8'))
             if path.parent.name == crate:
                 self.assertEqual(manifest['features'].pop(feature), list(implies))
+                for target in manifest.get('test', []):
+                    target.pop('required-features', None)
                 for other, features in (through or {}).items():
                     self.assertEqual(manifest['features'].pop(other), features)
             support = manifest.get('dev-dependencies', {}).get(crate, {})

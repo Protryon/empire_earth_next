@@ -1320,19 +1320,19 @@ mod tests {
         let other = PlayerId::new(2).unwrap();
         let first = w.register_unplaced_player(Box::new(Player::new_computer()));
         let second = w.register_unplaced_player(Box::new(Player::new_computer()));
-        w.stage_player(slot, first.raw());
-        w.stage_player(other, second.raw());
-        let detached = w.take_player_by_addr(first.raw()).unwrap();
+        w.stage_player(slot, first);
+        w.stage_player(other, second);
+        let detached = w.take_player_by_addr(first).unwrap();
         assert_eq!(w.player_handle(slot), 0);
-        assert_eq!(w.player_id_of_addr(first.raw()), None);
+        assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.register_unplaced_player(detached), first);
-        assert_eq!(w.player_id_of_addr(first.raw()), None);
+        assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.player_key(other), Some(second));
 
         w.install_player_from_handle(slot, second);
         assert_eq!(w.player_handle(other), 0);
         assert_eq!(w.player_key(slot), Some(second));
-        assert_eq!(w.player_id_of_addr(second.raw()), Some(slot));
+        assert_eq!(w.player_id_of_addr(second), Some(slot));
     }
 
     #[test]

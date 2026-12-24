@@ -18,7 +18,7 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::{
     fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost,
 };
-use crate::gfx::rfil::EeGfxListUnit;
+use crate::gfx::render_lists::ListUnit;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -355,7 +355,7 @@ struct World {
     unit_handles: Vec<u64>,
     classes: Vec<u64>,
     stats: Vec<u64>,
-    players: Vec<u64>,
+    players: Vec<ee_sim::ids::PlayerHandle>,
     map: Option<ee_sim::ids::MapHandle>,
     by_id: BTreeMap<u32, usize>,
 }
@@ -404,7 +404,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
-        w.players.push(h.raw_u64());
+        w.players.push(h);
     }
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
     map.rts.mSize = 64;
@@ -570,7 +570,7 @@ impl FillHost for Host<'_> {
         let id = self.unit_by_id(unit).id;
         self.f.group.contains(&id)
     }
-    fn parts(&mut self, _out: &mut EeGfxListUnit, unit: ee_sim::ids::UnitId) {
+    fn parts(&mut self, _out: &mut ListUnit, unit: ee_sim::ids::UnitId) {
         self.out.parts = Some(unit);
     }
     fn stats_name(&mut self, unit: ee_sim::ids::UnitId) -> Vec<u8> {
@@ -584,7 +584,7 @@ impl FillHost for Host<'_> {
         self.out.pointed = true;
     }
     fn label(&mut self, player: PlayerHandle) {
-        let i = self.w.players.iter().position(|&p| p == player.raw_u64()).unwrap();
+        let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
@@ -745,8 +745,8 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
         yaw,
         free_camera: f.free,
         sway_clock: f.sway,
-        player: PlayerHandle::from_u64(w.players[f.current]),
-        world_player: PlayerHandle::from_u64(w.players[0]),
+        player: Some(w.players[f.current]),
+        world_player: Some(w.players[0]),
         picked: f.rect.clone(),
         pointed,
         music_follows_battle: f.music,
@@ -801,7 +801,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         b
                     });
                     let mut host = Host { g: &g, f, w: &w, out: Out::default() };
-                    let mut list_unit = EeGfxListUnit { head, health_bars: bars, ..EeGfxListUnit::default() };
+                    let mut list_unit = ListUnit { head, health_bars: bars, ..ListUnit::default() };
                     fill_unit_fields(sw, unit, &mut list_unit, &frame, &mut host);
                     let head = list_unit.head;
                     assert_eq!(head_words(&head), head_words(&want.head), "frame {k} unit entry {i}: {line:?}");

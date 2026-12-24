@@ -822,10 +822,10 @@ pub mod game {
                 TechnologyOwner::Observer => Some(observer),
             };
             let kind_six = owner.zip(class).is_some_and(|(owner, class)| {
-                let player = rec::player_handle_in(w, owner.rts.mPlayer);
-                player != 0
+                let player = rec::player_key_in(w, owner.rts.mPlayer);
+                player.is_some()
                     && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology)
-                        .read(w, crate::ids::PlayerHandle::from_u64(player))
+                        .read(w, player)
                         .and_then(|node| w.tech().node_data(node))
                         .is_some_and(|data| data.fields.mKind == 6)
             });
@@ -855,9 +855,9 @@ pub mod game {
             {
                 return None;
             }
-            let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
+            let player = rec::player_key_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
             let class = class.as_handle();
-            (crate::combat::leaves::seen_by_in(w, complex, Some(crate::ids::PlayerHandle::from_u64(player)), true)
+            (crate::combat::leaves::seen_by_in(w, complex, Some(player), true)
                 && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
             .then_some(class)
         }

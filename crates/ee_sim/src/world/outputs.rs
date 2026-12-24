@@ -377,7 +377,7 @@ impl crate::World {
     pub fn update_tech_interface(&mut self, tree: crate::ids::TechTreeId, changed: bool) {
         let Some(current) = super::WorldView::from_world(self).and_then(|v| v.current_player()) else { return };
         let fields = self.tech().tree_fields(tree);
-        let player_id = self.player_by_handle(current.handle()).map_or(0, |p| p.raw_id());
+        let player_id = self.player_by_handle(current.key()).map_or(0, |p| p.raw_id());
         if i64::from(fields.mPlayerIndex) != i64::from(player_id) {
             return;
         }
@@ -399,7 +399,7 @@ impl crate::World {
     /// A wonder or its builder may be gone before a host displays the chat.
     pub(crate) fn announce_wonder(&mut self, builder: impl UnitHandleKey, building: impl UnitHandleKey) {
         let Some(id) = self.units().get_by_handle(builder).and_then(|u| u.rts.mPlayer) else { return };
-        let Some(player) = self.player_by_handle(self.player_handle(id)) else { return };
+        let Some(player) = self.player_by_handle(self.player_key(id)) else { return };
         let Some(class) = self.units().get_by_handle(building).and_then(|u| self.class(u.unit.mUnitClass?)) else {
             return;
         };

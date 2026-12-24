@@ -36,9 +36,9 @@ impl StartScreen {
             use ee_game_platform::splash;
             splash::reset();
             let quit = self.quit.clone();
-            let thread = std::thread::spawn(move || {
-                splash::thread_main(&quit, start_screen_origin, ee_base::util::fp::round_to_nearest)
-            });
+            let paint = move || splash::thread_main(&quit, start_screen_origin, ee_base::util::fp::round_to_nearest);
+            let thread = std::thread::Builder::new().name("splash".into());
+            let thread = thread.spawn(paint).expect("the splash's thread");
             while !splash::painted() && !thread.is_finished() {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }

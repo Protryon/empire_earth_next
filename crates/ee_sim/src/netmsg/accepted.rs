@@ -25,6 +25,15 @@ pub(crate) fn sender(world: &World, slot: u8) -> Option<&Player> {
     world.players().find(|(id, p)| id.raw() != 0 && p.rts.mSlot == slot).map(|(_, p)| p)
 }
 
+/// The player of a number in a message, looked up as [`sender`] looks up a slot.
+pub(super) fn seat(world: &World, index: usize) -> Option<PlayerHandle> {
+    if let Some(roster) = WorldView::from_world(world) {
+        roster.player(index).map(|p| p.key())
+    } else {
+        PlayerId::from_index(index).and_then(|id| world.player(id)).map(Player::handle)
+    }
+}
+
 /// Resolve a saved unit at execution time. Staged published slots take
 /// precedence over the installed roster during load.
 pub(crate) fn linked_unit(world: &World, id: u32) -> Option<UnitHandle> {
@@ -96,6 +105,10 @@ impl AcceptedCommand {
                 return Some(PlayerNotice::ShiftMode { sender, enabled });
             }
             Order::Visibility => {
+                // A cheat code sends this: without cheats nobody does.
+                if WorldView::from_world(world).is_some_and(|view| !view.cheats_enabled()) {
+                    return None;
+                }
                 let sender = sender(world, self.slot)?.handle();
                 let player = world.player_by_handle_mut(sender)?;
                 player.rts.mSeesAll = !player.rts.mSeesAll;
@@ -113,11 +126,7 @@ impl AcceptedCommand {
             }
             Order::Attack { slot, defend } => crate::ai::units_events::attack_players(world, slot, defend),
             Order::Stock { index, resource, amount, add } => {
-                let player = if let Some(roster) = WorldView::from_world(world) {
-                    roster.player(index).map(|p| p.key())
-                } else {
-                    PlayerId::from_index(index).and_then(|id| world.player(id)).map(Player::handle)
-                };
+                let player = seat(world, index);
                 // The diplomacy form sends this for its own player's store.
                 if player != sender(world, self.slot).map(Player::handle) {
                     return None;

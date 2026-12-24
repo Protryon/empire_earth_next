@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_sim::scenario::fields::EeScenarioConditionFields;
+use ee_sim::scenario::kinds::ConditionKind;
 
 use crate::editor::editor_effects::*;
 use crate::editor::editor_form::SharedEditorModel;
@@ -13,16 +14,6 @@ use crate::editor::editor_tscreen::ConditionChoice;
 
 /// One call's context over a condition.
 pub type Cx<'a, H> = Fx<'a, H, EeScenarioConditionFields>;
-
-/// The condition types (`kSMCondition*`): always true, player attribute, player technology, trigger attribute,
-/// player diplomacy, game attribute, chat message.
-const ALWAYS_TRUE: u32 = 0;
-const PLAYER_ATTRIBUTE: u32 = 2;
-const PLAYER_TECHNOLOGY: u32 = 3;
-const TRIGGER_ATTRIBUTE: u32 = 4;
-const PLAYER_DIPLOMACY: u32 = 5;
-pub(crate) const GAME_ATTRIBUTE: u32 = 6;
-const CHAT_MESSAGE: u32 = 7;
 
 /// The condition pages reuse caption positions. Hidden captions keep their last text and
 /// alignment for the editor replay, but do not participate in layout.
@@ -58,17 +49,17 @@ impl ConditionCaption {
 }
 
 impl ConditionCaptions {
-    fn hide(&mut self, ty: u32) {
+    fn hide(&mut self, ty: Option<ConditionKind>) {
         for caption in &mut self.items {
             caption.visible = false;
         }
-        if matches!(ty, PLAYER_DIPLOMACY | GAME_ATTRIBUTE) {
+        if matches!(ty, Some(ConditionKind::PlayerDiplomacy | ConditionKind::GameAttribute)) {
             self.items[1].alignment = Some(TextAlignment::Left);
             self.items[2].alignment = Some(TextAlignment::Left);
         }
     }
 
-    fn show(&mut self, ty: u32) {
+    fn show(&mut self, ty: Option<ConditionKind>) {
         use CaptionText::{Hour, Localized};
         let mut put = |index: usize, text, x: i32, y: i32, width: i32, center: bool| {
             let caption = &mut self.items[index];
@@ -80,32 +71,32 @@ impl ConditionCaptions {
             }
         };
         let title = match ty {
-            PLAYER_ATTRIBUTE => {
+            Some(ConditionKind::PlayerAttribute) => {
                 put(2, Localized(IDS_S), 155, 646, 10, true);
                 IDS_PLAYER_ATTRIBUTE_CONDITION_DETAILS
             }
-            PLAYER_TECHNOLOGY => {
+            Some(ConditionKind::PlayerTechnology) => {
                 put(1, Localized(IDS_HAS_RESEARCHED), 163, 646, 200, false);
                 IDS_PLAYER_CONDITION_DETAILS
             }
-            TRIGGER_ATTRIBUTE => {
+            Some(ConditionKind::TriggerAttribute) => {
                 put(1, Localized(IDS_TRIGGER_EDITOR_TRIGGER), 14, 641, 290, false);
                 IDS_TRIGGER_CONDITION_ATTRIBUTES
             }
-            PLAYER_DIPLOMACY => {
+            Some(ConditionKind::PlayerDiplomacy) => {
                 put(1, Localized(IDS_DIPLOMACY_TOWARDS), 163, 644, 323, true);
                 put(2, Localized(IDS_IS), 314, 666, 20, true);
                 put(3, Localized(IDS_SE_PLAYER), 4, 644, 150, false);
                 IDS_DIPLOMACY_CONDITION_DETAILS
             }
-            GAME_ATTRIBUTE => {
+            Some(ConditionKind::GameAttribute) => {
                 put(1, Localized(IDS_TRIGGER_EDITOR_MIN), 264, 668, 60, true);
                 put(2, Localized(IDS_TRIGGER_EDITOR_MAX), 334, 668, 60, true);
                 put(3, Hour, 594, 668, 20, true);
                 IDS_GAME_CONDITION_DETAILS
             }
-            CHAT_MESSAGE => IDS_GAME_CHAT,
-            _ => return,
+            Some(ConditionKind::ChatContains) => IDS_GAME_CHAT,
+            Some(ConditionKind::AlwaysTrue | ConditionKind::Object) | None => return,
         };
         put(0, Localized(title), 4, 616, 300, false);
     }
@@ -127,7 +118,7 @@ impl ConditionTypes {
     pub fn call<H: DetailHost + ?Sized>(
         &self,
         c: &mut Cx<H>,
-        ty: u32,
+        ty: Option<ConditionKind>,
         slot: DetailEvent,
         sim_world: &mut ee_sim::World,
     ) {
@@ -144,14 +135,14 @@ impl ConditionTypes {
             _ => {}
         }
         match ty {
-            ALWAYS_TRUE => {} // The editor model hides the built-in entry controls.
-            PLAYER_ATTRIBUTE => self.player_attribute(c, slot, sim_world),
-            PLAYER_TECHNOLOGY => self.player_technology(c, slot, sim_world),
-            TRIGGER_ATTRIBUTE => trigger_attribute(c, &self.model, slot, sim_world),
-            PLAYER_DIPLOMACY => diplomacy(c, &self.model, slot, sim_world),
-            GAME_ATTRIBUTE => game(c, &self.model, slot, sim_world),
-            CHAT_MESSAGE => chat(c, &self.model, slot, sim_world),
-            _ => {}
+            Some(ConditionKind::PlayerAttribute) => self.player_attribute(c, slot, sim_world),
+            Some(ConditionKind::PlayerTechnology) => self.player_technology(c, slot, sim_world),
+            Some(ConditionKind::TriggerAttribute) => trigger_attribute(c, &self.model, slot, sim_world),
+            Some(ConditionKind::PlayerDiplomacy) => diplomacy(c, &self.model, slot, sim_world),
+            Some(ConditionKind::GameAttribute) => game(c, &self.model, slot, sim_world),
+            Some(ConditionKind::ChatContains) => chat(c, &self.model, slot, sim_world),
+            // The editor model hides the built-in entry controls.
+            Some(ConditionKind::AlwaysTrue | ConditionKind::Object) | None => {}
         }
     }
 
@@ -435,7 +426,7 @@ mod tests {
     }
 
     fn run(
-        ty: u32,
+        ty: ConditionKind,
         slot: DetailEvent,
         fields: &mut EeScenarioConditionFields,
         types: &ConditionTypes,
@@ -445,7 +436,7 @@ mod tests {
         let id = sim_world.scenario_mut().new_element(ee_sim::scenario::lists::ScenarioElementKind::Conditions);
         let mut c = Cx { model: types.model.clone(), h: &mut h, entry: Some(id), fields: *fields };
         c.set_record_text(RecordText::ConditionChat, b"caf\xe9", sim_world);
-        types.call(&mut c, ty, slot, sim_world);
+        types.call(&mut c, Some(ty), slot, sim_world);
         *fields = c.fields;
         h.chat = c.record_text(RecordText::ConditionChat, sim_world);
         sim_world.scenario_mut().remove_element(id);
@@ -455,10 +446,10 @@ mod tests {
     #[test]
     fn changing_page_hides_previous_text_and_resets_alignments() {
         let mut captions = ConditionCaptions::default();
-        captions.show(GAME_ATTRIBUTE);
+        captions.show(Some(ConditionKind::GameAttribute));
         assert_eq!(captions.items[3].text(12, |_| unreachable!()), "12");
-        captions.hide(GAME_ATTRIBUTE);
-        captions.show(CHAT_MESSAGE);
+        captions.hide(Some(ConditionKind::GameAttribute));
+        captions.show(Some(ConditionKind::ChatContains));
         assert_eq!(captions.items.map(|c| c.visible), [true, false, false, false]);
         assert_eq!(captions.items[1].alignment, Some(TextAlignment::Left));
         assert_eq!(captions.items[3].alignment, Some(TextAlignment::Center));
@@ -471,7 +462,7 @@ mod tests {
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields { mTrigger: 1, ..Default::default() };
         types.model.edit().trigger_draft.condition_trigger.names = vec![b"<First>".to_vec(), vec![0xe9]].into();
-        run(TRIGGER_ATTRIBUTE, DetailEvent::Load, &mut f, &types, sim_world);
+        run(ConditionKind::TriggerAttribute, DetailEvent::Load, &mut f, &types, sim_world);
         {
             let mut model = types.model.edit();
             let target = &mut model.trigger_draft.condition_trigger;
@@ -480,7 +471,7 @@ mod tests {
             assert_eq!(target.selected, Some(1));
             target.select(0);
         }
-        run(TRIGGER_ATTRIBUTE, DetailEvent::Store, &mut f, &types, sim_world);
+        run(ConditionKind::TriggerAttribute, DetailEvent::Store, &mut f, &types, sim_world);
         assert_eq!(f.mTrigger, 0);
     }
 
@@ -494,14 +485,14 @@ mod tests {
             mHasTriggerFired: true,
             ..Default::default()
         };
-        run(GAME_ATTRIBUTE, DetailEvent::Load, &mut f, &types, sim_world);
+        run(ConditionKind::GameAttribute, DetailEvent::Load, &mut f, &types, sim_world);
         assert!(types.model.edit().trigger_draft.choices[0].visible);
         let captions = types.model.edit().trigger_draft.condition_captions;
         assert!(!captions.items[1].visible && !captions.items[2].visible && captions.items[3].visible);
-        run(TRIGGER_ATTRIBUTE, DetailEvent::Load, &mut f, &types, sim_world);
+        run(ConditionKind::TriggerAttribute, DetailEvent::Load, &mut f, &types, sim_world);
         assert_eq!(types.model.edit().trigger_draft.condition_checks, [false, true, true]);
         f.mHasTriggerFired = false;
-        run(TRIGGER_ATTRIBUTE, DetailEvent::Store, &mut f, &types, sim_world);
+        run(ConditionKind::TriggerAttribute, DetailEvent::Store, &mut f, &types, sim_world);
         assert!(!f.mIsTriggerOn && f.mHasTriggerFired);
     }
 
@@ -510,7 +501,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields { mHour: 14, ..Default::default() };
-        run(GAME_ATTRIBUTE, DetailEvent::Load, &mut f, &types, sim_world);
+        run(ConditionKind::GameAttribute, DetailEvent::Load, &mut f, &types, sim_world);
         {
             let mut m = types.model.edit();
             let hour = &mut m.trigger_draft.hour;
@@ -529,7 +520,7 @@ mod tests {
             hour.page(591, 680);
             assert_eq!(hour.value(), 23);
         }
-        run(GAME_ATTRIBUTE, DetailEvent::Store, &mut f, &types, sim_world);
+        run(ConditionKind::GameAttribute, DetailEvent::Store, &mut f, &types, sim_world);
         assert_eq!(f.mHour, 23);
     }
 
@@ -542,7 +533,7 @@ mod tests {
         types.model.edit().trigger_draft.hour.set(9);
         types.model.edit().trigger_draft.choices[0].selected = Some(2);
         types.model.edit().trigger_draft.condition_numbers = ["7".into(), "3".into()];
-        run(GAME_ATTRIBUTE, DetailEvent::Store, &mut f, &types, sim_world);
+        run(ConditionKind::GameAttribute, DetailEvent::Store, &mut f, &types, sim_world);
         assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);
         assert_eq!((f.mDifficulty, f.mMinTime, f.mMaxTime, f.mHour), (2, 7, 7, 9));
     }
@@ -552,20 +543,20 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields::default();
-        let h = run(PLAYER_TECHNOLOGY, DetailEvent::Show, &mut f, &types, sim_world);
+        let h = run(ConditionKind::PlayerTechnology, DetailEvent::Show, &mut f, &types, sim_world);
         assert_eq!(types.techs.snapshot(), vec![100, 101, 102]);
         assert_eq!(h.tech_requests, [Vec::<i32>::new()]);
         assert_eq!(&*types.model.edit().trigger_draft.choices[0].lines, &["s100", "s101", "s102"]);
-        let h = run(PLAYER_TECHNOLOGY, DetailEvent::Show, &mut f, &types, sim_world);
+        let h = run(ConditionKind::PlayerTechnology, DetailEvent::Show, &mut f, &types, sim_world);
         assert_eq!(h.tech_requests, [vec![100, 101, 102]]);
         types.model.edit().trigger_draft.choices[0].select(2);
         types.model.edit().trigger_draft.condition_players.count = Some(2);
         types.model.edit().trigger_draft.condition_players.set_player(0, 3);
-        run(PLAYER_TECHNOLOGY, DetailEvent::Store, &mut f, &types, sim_world);
+        run(ConditionKind::PlayerTechnology, DetailEvent::Store, &mut f, &types, sim_world);
         assert_eq!((f.mPlayer, f.mTechnology), (3, 102));
         // a technology not in the list loads as the first line
         f.mTechnology = 5;
-        run(PLAYER_TECHNOLOGY, DetailEvent::Load, &mut f, &types, sim_world);
+        run(ConditionKind::PlayerTechnology, DetailEvent::Load, &mut f, &types, sim_world);
         assert_eq!(types.model.edit().trigger_draft.choices[0].selected, Some(0));
     }
 
@@ -574,7 +565,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields::default();
-        run(PLAYER_ATTRIBUTE, DetailEvent::Show, &mut f, &types, sim_world);
+        run(ConditionKind::PlayerAttribute, DetailEvent::Show, &mut f, &types, sim_world);
         let model = types.model.edit();
         let choices = &model.trigger_draft.choices;
         let lines = &choices[0].lines;
@@ -596,7 +587,7 @@ mod tests {
         let types = ConditionTypes::default();
         types.model.edit().trigger_draft.condition_players.count = Some(2);
         let mut f = EeScenarioConditionFields { mPlayer: 2, mOtherPlayer: 8, ..Default::default() };
-        run(PLAYER_DIPLOMACY, DetailEvent::Load, &mut f, &types, sim_world);
+        run(ConditionKind::PlayerDiplomacy, DetailEvent::Load, &mut f, &types, sim_world);
         {
             let mut m = types.model.edit();
             let players = &mut m.trigger_draft.condition_players;
@@ -605,7 +596,7 @@ mod tests {
             players.select(1, 3);
             players.select(1, 7);
         }
-        run(PLAYER_DIPLOMACY, DetailEvent::Store, &mut f, &types, sim_world);
+        run(ConditionKind::PlayerDiplomacy, DetailEvent::Store, &mut f, &types, sim_world);
         assert_eq!((f.mPlayer, f.mOtherPlayer), (7, 4));
     }
 
@@ -616,11 +607,11 @@ mod tests {
         let mut f = EeScenarioConditionFields { mUsesPlayerAttribute: true, ..Default::default() };
         for compare in [true, false] {
             f.mUsesPlayerAttribute = compare;
-            run(PLAYER_ATTRIBUTE, DetailEvent::Load, &mut f, &types, sim_world);
+            run(ConditionKind::PlayerAttribute, DetailEvent::Load, &mut f, &types, sim_world);
             assert_eq!(types.model.edit().trigger_draft.compare_player_attribute, compare);
             assert_eq!(types.model.edit().trigger_draft.choices[2].visible, compare);
             f.mUsesPlayerAttribute = !compare;
-            run(PLAYER_ATTRIBUTE, DetailEvent::Store, &mut f, &types, sim_world);
+            run(ConditionKind::PlayerAttribute, DetailEvent::Store, &mut f, &types, sim_world);
             assert_eq!(f.mUsesPlayerAttribute, compare);
         }
     }
@@ -640,8 +631,8 @@ mod tests {
             mUsesPlayerAttribute: true,
             ..Default::default()
         };
-        run(PLAYER_ATTRIBUTE, DetailEvent::Show, &mut attribute, &types, sim_world);
-        run(PLAYER_ATTRIBUTE, DetailEvent::Load, &mut attribute, &types, sim_world);
+        run(ConditionKind::PlayerAttribute, DetailEvent::Show, &mut attribute, &types, sim_world);
+        run(ConditionKind::PlayerAttribute, DetailEvent::Load, &mut attribute, &types, sim_world);
         {
             let mut model = types.model.edit();
             let draft = &mut model.trigger_draft;
@@ -654,15 +645,15 @@ mod tests {
             draft.choices[1].select(4);
             draft.set_number(0, "1234567");
         }
-        run(PLAYER_ATTRIBUTE, DetailEvent::Store, &mut attribute, &types, sim_world);
+        run(ConditionKind::PlayerAttribute, DetailEvent::Store, &mut attribute, &types, sim_world);
         assert_eq!((attribute.mAttribute, attribute.mOperator, attribute.mAmount), (15, 4, 123456));
         assert!(!attribute.mUsesPlayerAttribute);
         assert_eq!(attribute.mOtherAttribute, 40);
-        run(PLAYER_ATTRIBUTE, DetailEvent::Hide, &mut attribute, &types, sim_world);
+        run(ConditionKind::PlayerAttribute, DetailEvent::Hide, &mut attribute, &types, sim_world);
         let mut diplomacy =
             EeScenarioConditionFields { mPlayer: 2, mOtherPlayer: 7, mDiplomacy: 1, ..Default::default() };
-        run(PLAYER_DIPLOMACY, DetailEvent::Show, &mut diplomacy, &types, sim_world);
-        run(PLAYER_DIPLOMACY, DetailEvent::Load, &mut diplomacy, &types, sim_world);
+        run(ConditionKind::PlayerDiplomacy, DetailEvent::Show, &mut diplomacy, &types, sim_world);
+        run(ConditionKind::PlayerDiplomacy, DetailEvent::Load, &mut diplomacy, &types, sim_world);
         {
             let mut model = types.model.edit();
             let draft = &mut model.trigger_draft;
@@ -672,11 +663,11 @@ mod tests {
             draft.choices[0].select(0);
             draft.choices[0].select(100);
         }
-        run(PLAYER_DIPLOMACY, DetailEvent::Store, &mut diplomacy, &types, sim_world);
+        run(ConditionKind::PlayerDiplomacy, DetailEvent::Store, &mut diplomacy, &types, sim_world);
         assert_eq!((diplomacy.mPlayer, diplomacy.mOtherPlayer, diplomacy.mDiplomacy), (2, 7, 0));
-        run(PLAYER_DIPLOMACY, DetailEvent::Hide, &mut diplomacy, &types, sim_world);
-        run(PLAYER_ATTRIBUTE, DetailEvent::Show, &mut attribute, &types, sim_world);
-        run(PLAYER_ATTRIBUTE, DetailEvent::Load, &mut attribute, &types, sim_world);
+        run(ConditionKind::PlayerDiplomacy, DetailEvent::Hide, &mut diplomacy, &types, sim_world);
+        run(ConditionKind::PlayerAttribute, DetailEvent::Show, &mut attribute, &types, sim_world);
+        run(ConditionKind::PlayerAttribute, DetailEvent::Load, &mut attribute, &types, sim_world);
         let model = types.model.edit();
         let draft = &model.trigger_draft;
         assert_eq!(draft.condition_players.lines, [Some(5), Some(6)]);
@@ -690,16 +681,16 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut fields = EeScenarioConditionFields::default();
-        run(CHAT_MESSAGE, DetailEvent::Show, &mut fields, &types, sim_world);
-        run(CHAT_MESSAGE, DetailEvent::Load, &mut fields, &types, sim_world);
+        run(ConditionKind::ChatContains, DetailEvent::Show, &mut fields, &types, sim_world);
+        run(ConditionKind::ChatContains, DetailEvent::Load, &mut fields, &types, sim_world);
         assert_eq!(&*types.model.edit().trigger_draft.chat, b"caf\xe9");
-        let saved = run(CHAT_MESSAGE, DetailEvent::Store, &mut fields, &types, sim_world);
+        let saved = run(ConditionKind::ChatContains, DetailEvent::Store, &mut fields, &types, sim_world);
         assert_eq!(saved.chat, b"caf\xe9");
         types.model.edit().trigger_draft.set_chat(b"first\r\nsecond");
-        let edited = run(CHAT_MESSAGE, DetailEvent::Store, &mut fields, &types, sim_world);
+        let edited = run(ConditionKind::ChatContains, DetailEvent::Store, &mut fields, &types, sim_world);
         assert_eq!(edited.chat, b"first");
-        run(CHAT_MESSAGE, DetailEvent::Hide, &mut fields, &types, sim_world);
-        run(CHAT_MESSAGE, DetailEvent::Show, &mut fields, &types, sim_world);
+        run(ConditionKind::ChatContains, DetailEvent::Hide, &mut fields, &types, sim_world);
+        run(ConditionKind::ChatContains, DetailEvent::Show, &mut fields, &types, sim_world);
         assert!(types.model.edit().trigger_draft.chat.is_empty());
     }
 
@@ -707,9 +698,9 @@ mod tests {
     fn always_true_never_touches_form_controls() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = EeScenarioConditionFields::default();
-        let h = run(ALWAYS_TRUE, DetailEvent::Show, &mut f, &ConditionTypes::default(), sim_world);
+        let h = run(ConditionKind::AlwaysTrue, DetailEvent::Show, &mut f, &ConditionTypes::default(), sim_world);
         assert!(h.strings.is_empty() && h.tech_requests.is_empty());
-        let h = run(ALWAYS_TRUE, DetailEvent::Store, &mut f, &ConditionTypes::default(), sim_world);
+        let h = run(ConditionKind::AlwaysTrue, DetailEvent::Store, &mut f, &ConditionTypes::default(), sim_world);
         assert!(h.strings.is_empty() && h.tech_requests.is_empty());
     }
 }

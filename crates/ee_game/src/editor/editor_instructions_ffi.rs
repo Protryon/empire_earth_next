@@ -1,6 +1,6 @@
 //! Synchronize the editor's Instructions draft with scenario media and localization actions.
 use crate::editor::editor_form::SharedEditorModel;
-use crate::editor::editor_instructions::LOCALIZATION;
+use crate::editor::editor_instructions::TextField;
 pub(crate) use crate::editor::editor_selt_ffi::{export_localization, import_localization};
 use crate::ui_runtime::startup_files::{directory, file_names, native};
 use crate::ui_runtime::world_form::FormKey;
@@ -74,13 +74,13 @@ pub(super) fn store(model: &SharedEditorModel, sim_world: &mut ee_sim::World) {
     })(sim_world);
 }
 
-pub(crate) fn submit(form: Option<FormKey>, id: u32) {
+pub(crate) fn submit(form: Option<FormKey>, id: TextField) {
     use crate::editor::scenario_editor::{lookup_text, LookupText};
-    if id == LOCALIZATION {
+    if id == TextField::Localization {
         return;
     }
     let draft = crate::editor::editor_form_ffi::instructions(form);
-    let Some(field) = draft.field(id) else { return };
+    let field = draft.field(id);
     let text = lookup_text(1, |text| match text {
         LookupText::Line(_) => field.to_vec(),
         LookupText::String(id) => crate::hud::hud_direct::resource_string(id as i64).unwrap_or_default().to_vec(),

@@ -259,6 +259,22 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
 }
 
 #[test]
+fn moving_no_unit_moves_nothing() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    (unit.rts.mTileX, unit.rts.mTileY) = (3, 4);
+    let (key, _) = world.units_mut().insert_unit(unit, false);
+    for update in [false, true] {
+        for to in [(0, 0), (8, 9), (OFF_MAP, 6)] {
+            assert!(begin_move(&mut world, None::<UnitHandle>, to, update).is_none());
+        }
+    }
+    let unit = world.units().get(key).unwrap();
+    assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (3, 4));
+    assert!(!world.has_outputs());
+}
+
+#[test]
 fn camera_releases_keep_the_last_target_visible_until_teardown() {
     use crate::units::{cu_records::Release, step::UnitStep};
     let mut world = crate::World::new();

@@ -1335,6 +1335,10 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: Option<Map
 pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<UnitHandle>) -> bool {
     let cls = unit.class();
     let size = cls.tile_size();
+    // The steps below are one footprint wide. Without a farm, or for a class without a size, they would never end.
+    if size <= 0 {
+        return false;
+    }
     let (x, y) = (unit.tile_x(), unit.tile_y());
     let mut tiles = Vec::new();
     let mut dx = -size;
