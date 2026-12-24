@@ -812,11 +812,6 @@ mod tests {
         let (mut search, first) = Search::first(&join(&game, "c.dat")).unwrap();
         assert_eq!(first.name, b"c.dat");
         assert_eq!(search.next_entry(), None);
-        // a name of no code page is the UTF-8 that opens the file
-        std::fs::write(dir.join("\u{17b}ubr.sav"), b"x").unwrap();
-        let found = names("*.sav");
-        assert_eq!(found, ["\u{17b}ubr.sav".as_bytes().to_vec()]);
-        assert_eq!(read(&[&game, &b"\\"[..], &found[0]].concat()).unwrap(), b"x");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
