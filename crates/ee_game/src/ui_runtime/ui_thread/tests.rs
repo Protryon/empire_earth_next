@@ -300,7 +300,7 @@ fn typed([op, a, b, c]: [i64; 4]) -> [i64; 4] {
     } else if is(Op::StatusValueId) {
         [a, i64::from(b as u32), i64::from(c as i32)]
     } else if is(Op::LoadingText) {
-        [i64::from(a as i32), b, c]
+        [i64::from(a as u32), b, c]
     } else if is(Op::SelectTab) {
         [i64::from(a as u8), i64::from(b as i32), c]
     } else if is(Op::SavedGroup) {
