@@ -1,6 +1,6 @@
-use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
+use ee_data::known;
 use ReachDecision::{AssignPlanet, Done, Footprint};
 
 /// The two tiles share one surface region across different continents.

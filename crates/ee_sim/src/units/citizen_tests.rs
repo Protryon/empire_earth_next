@@ -1,11 +1,11 @@
 //! citizen.rs' tests over a mock map: units as records on tiles, the unit utilities as simple rings, every effect
 //! logged.
 
-use ee_data::known;
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TileHandle;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -172,7 +172,8 @@ fn wood_site_is_the_first_ring_tile_on_the_continent_that_takes_the_building() {
 fn resource_kinds() {
     let tree = EeUnitsCzUnit { resource_type: ResourceType::WOOD, family: 1, ..Default::default() };
     let animal = EeUnitsCzUnit { family: FAMILY_ANIMAL, ..Default::default() };
-    let farm = EeUnitsCzUnit { unit_type: known::unit::B_FARM, resource_type: ResourceType::NONE, ..Default::default() };
+    let farm =
+        EeUnitsCzUnit { unit_type: known::unit::B_FARM, resource_type: ResourceType::NONE, ..Default::default() };
     assert!(is_resource_of_kind(&tree, None, ResourceType::WOOD, false));
     assert!(!is_resource_of_kind(&tree, None, ResourceType::FOOD, false));
     assert!(is_resource_of_kind(&tree, None, ResourceType::ANY, false));

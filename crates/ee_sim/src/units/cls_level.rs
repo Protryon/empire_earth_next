@@ -1,10 +1,10 @@
 //! Building and runway terrain edits use one world borrow. Runway construction
 //! can reenter the simulation, so it consumes a plan after that borrow ends.
 
-use ee_data::known;
 use super::rec::MapSource;
 use crate::ids::{MapHandle, UnitClassHandle, UnitHandle};
 use crate::World;
+use ee_data::known;
 
 /// Unit types with special terrain rules.
 mod k {
@@ -34,7 +34,7 @@ pub fn level_ground(
     let Some(class) = world.unit_classes().by_handle(cls) else { return };
     let c = &class.fields;
     let land = super::cls_dispatch::is_land_building(c.category);
-    let unit_type = u64::from(c.unit_type);
+    let unit_type = c.unit_type;
     let size = c.tile_size as u64;
     let (xe, ye) = (x0.wrapping_add(size), y0.wrapping_add(size));
     if matches!(unit_type, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED) {
@@ -83,7 +83,10 @@ pub fn level_ground(
         }
         *z = BUILDING_Z_OFFSET + minimum;
         world.shared.camera.set_following(false);
-    } else if land && c.tile_size == 1 && !matches!(unit_type, known::unit::B_FARM | known::unit::VOLCANO | known::unit::X_CAMERA_OBJECT) {
+    } else if land
+        && c.tile_size == 1
+        && !matches!(unit_type, known::unit::B_FARM | known::unit::VOLCANO | known::unit::X_CAMERA_OBJECT)
+    {
         *z = world.map_by_handle(mesh).expect("level terrain").terrain.z(x0 as u32, y0 as u32);
     }
     if unit_type == known::unit::B_SPACE_TURRET {
@@ -232,7 +235,7 @@ pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: Op
     });
     // The dispatch class controls spacing. The airport's class controls levelling.
     let size = world.unit_classes().by_handle(cls).map_or(0, |c| i64::from(c.fields.tile_size));
-    let runway = world.unit_classes().handle_at(known::unit::B_AIRPORT_RUNWAY);
+    let runway = world.unit_classes().get(known::unit::B_AIRPORT_RUNWAY).map(crate::world::UnitClass::as_handle);
     level_runway(world, origin, footprint, heading);
     let step = match heading {
         0 => [0, size],

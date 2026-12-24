@@ -2,8 +2,9 @@
 //! next engine's view ask of a unit class. Pure over the class's category, type and speed, read through
 //! `ee_sim::world`'s view.
 
-use ee_data::known;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// The categories of a military class (`EEUnitCategory`): air, naval and land fighters, priests, transports, the
 /// naval building, the hero, the animals that fight, the space units
@@ -37,7 +38,7 @@ pub fn military_category(category: EEUnitCategory) -> bool {
 }
 
 /// `IsMilitaryClass`: a mobile military class (not a citizen, a building, a projectile or a naval mine)
-pub fn military_class(category: EEUnitCategory, unit_type: u64, max_velocity: f32, projectile: bool) -> bool {
+pub fn military_class(category: EEUnitCategory, unit_type: ClassId, max_velocity: f32, projectile: bool) -> bool {
     max_velocity > 0.0
         && category != EEUnitCategory::kUnitCategoryLandCitizen
         && category != EEUnitCategory::kUnitCategoryNavalCitizen

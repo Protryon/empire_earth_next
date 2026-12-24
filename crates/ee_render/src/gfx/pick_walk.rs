@@ -7,13 +7,14 @@
 //! The game owns the entry buffer and locks it for each walk. The host sees the current
 //! entry directly, including its temporary hit-test scale, and collects the chosen IDs.
 
-use ee_data::known;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, GeTransformation, GeVector};
+use ee_data::known;
 use ee_sim::geom::catalog::{ModelCatalog, ModelId};
 use ee_sim::geom::collision::{WalkModel, WalkModels};
 use ee_sim::geom::farm::FieldMesh;
 use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::ClassId;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::unit::ModelVolumes;
@@ -271,7 +272,6 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     let best = pick::choose(&hits, first, second, || h.group_nonempty(sim_world))?;
     h.carrier(units[best], sim_world)
 }
-
 
 /// Projectiles, bombs and missiles but those of the player (and with `torpedoes` the torpedoes) are never selected.
 fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {

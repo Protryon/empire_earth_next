@@ -6,7 +6,7 @@
 //! gathering's effects and the goal calls are host operations.
 
 use crate::game_ids::ResourceType;
-use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::build::BuildHost;
@@ -97,14 +97,14 @@ pub(super) trait SiteRecords {
     fn footprint_tiles(&mut self, unit: Option<UnitHandle>) -> Vec<(i32, i32)>;
     fn footprint_units(&mut self, unit: Option<UnitHandle>) -> Vec<UnitHandle>;
     /// `EEGetBlockingUnits` / `EEGetMovableTileUnits(player, type, map tile (x, y), 0, units)`: the units
-    fn blocking_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle>;
-    fn movable_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle>;
+    fn blocking_units(&mut self, player: Option<PlayerHandle>, unit_type: ClassId, x: i32, y: i32) -> Vec<UnitHandle>;
+    fn movable_units(&mut self, player: Option<PlayerHandle>, unit_type: ClassId, x: i32, y: i32) -> Vec<UnitHandle>;
     /// `EEGetTileUnitStanding(unit, player, type, false)`
     fn tile_standing(
         &mut self,
         unit: UnitHandle,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         sim_world: &crate::World,
     ) -> i32;
 }
@@ -129,7 +129,7 @@ pub(super) fn site_taken(
     h: &mut impl SiteRecords,
     target: Option<UnitHandle>,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
 ) -> bool {
     for (x, y) in h.footprint_tiles(target) {
         let units = h.blocking_units(player, unit_type, x, y);
@@ -146,7 +146,7 @@ pub(super) fn footprint_clear(
     h: &mut impl SiteRecords,
     target: Option<UnitHandle>,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     sim_world: &crate::World,
 ) -> bool {
     if sim_world.type_has_role(ee_data::unit_roles::Role::Farm, unit_type) {
@@ -184,7 +184,7 @@ pub(super) fn site_free(
     h: &mut impl SiteRecords,
     target: Option<UnitHandle>,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     sim_world: &crate::World,
 ) -> bool {
     let units = h.footprint_units(target);
@@ -195,9 +195,7 @@ pub(super) fn site_free(
             continue;
         }
         let r = h.site_unit(Some(u), sim_world);
-        if (r.unit_type == known::unit::B_AIRPORT_RUNWAY
-            && unit_type == known::unit::B_AIRPORT
-            && r.player == player)
+        if (r.unit_type == known::unit::B_AIRPORT_RUNWAY && unit_type == known::unit::B_AIRPORT && r.player == player)
             || linked.contains(&u)
         {
             continue;
@@ -287,7 +285,7 @@ mod tests {
     const U: UnitHandle = UnitHandle::fixture(0x1000);
     const Q: PlayerHandle = PlayerHandle::fixture(0x51);
 
-    fn unit(w: &mut World, u: UnitHandle, player: PlayerHandle, unit_type: i32, hp: i32) -> &mut EeUnitsBuildUnit {
+    fn unit(w: &mut World, u: UnitHandle, player: PlayerHandle, unit_type: ClassId, hp: i32) -> &mut EeUnitsBuildUnit {
         let r = w.unit(u);
         r.player = Some(player);
         r.unit_type = unit_type;
@@ -441,7 +439,7 @@ pub struct Harvest {
     pub(super) category: Option<EEUnitCategory>,
     pub(super) hit_points: i32,
     pub(super) resource_type: ResourceType,
-    pub(super) unit_type: i32,
+    pub(super) unit_type: ClassId,
 }
 
 /// Resource and range sampled together before beginning a fish search.

@@ -15,12 +15,12 @@
     clippy::unnecessary_cast
 )]
 
-use ee_data::known;
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
+use ee_data::known;
 
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::units::pm::*;
 
 /// The unit or point a step turns to (`Step1`): the attacked unit (its location, or its tile's centre when it is no
@@ -1016,7 +1016,7 @@ pub(crate) fn spaceship_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &mu
 
 fn collapse_pose(
     original: GeTransformation,
-    unit_type: u32,
+    unit_type: ClassId,
     step: f32,
     epsilon: f32,
     [dx, dy]: [f32; 2],
@@ -1043,7 +1043,7 @@ fn collapse_pose(
 pub(super) struct Collapse {
     unit: UnitHandle,
     original: GeTransformation,
-    unit_type: u32,
+    unit_type: ClassId,
     gate: bool,
     jitter: crate::world::game_hooks::GameplayPair,
     tick: EeUnitsPmTick,
@@ -1070,7 +1070,7 @@ impl Collapse {
         Self {
             unit,
             original: row.map(|u| u.physical_model.location).unwrap_or_default(),
-            unit_type: class.map_or(0, |c| c.fields.unit_type),
+            unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
             gate: class.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryGate),
             jitter: crate::world::game_hooks::GameplayPair::begin(world),
             tick,

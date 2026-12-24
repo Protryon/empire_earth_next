@@ -1,6 +1,5 @@
 //! Choose the most specific unit class behavior before invoking any simulation callbacks.
 #[cfg(not(test))]
-use ee_data::known;
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
@@ -8,6 +7,7 @@ use crate::unit_ids::Domains;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
+use ee_data::known;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Action {
@@ -563,10 +563,7 @@ pub mod game {
                         return (u.unit.hit_points > 0 && u.complex.velocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
                     }
-                    Effect::Dock
-                        if ![known::unit::B_DOCK, known::unit::B_NAVY_YARD]
-                            .contains(&(cls.unit_type as i32)) =>
-                    {
+                    Effect::Dock if ![known::unit::B_DOCK, known::unit::B_NAVY_YARD].contains(&(cls.unit_type)) => {
                         return None
                     }
                     _ => {}
@@ -577,8 +574,7 @@ pub mod game {
                 let hp = u.unit.hit_points;
                 let due = match effect {
                     Effect::Catalina => {
-                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == known::unit::A_CATALINA
-                            && hp != 0
+                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == known::unit::A_CATALINA && hp != 0
                     }
                     Effect::Land => hp > 0,
                     _ => hp != 0,

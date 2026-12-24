@@ -11,8 +11,8 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::hud::resource::Resource;
+use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, GroupId, PlayerId, TechnologyId, UnitHandle};
 #[cfg(test)]
@@ -30,7 +30,6 @@ use crate::hud::main_group::{PanelUnit, UnitTraits};
 
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
-
 
 /// One synchronous HUD read. The published world is a
 /// fixed-address object. Its player slots, map and units may all be replaced
@@ -176,7 +175,8 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
-            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type.raw() as i32);
+            let key =
+                unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type.raw() as i32);
             let (timer, items) = owner.player().fields.queued.map.get(&ClassId::from_record(key)?)?;
             Some((items.first().copied(), *timer))
         },

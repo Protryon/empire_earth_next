@@ -317,7 +317,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
                     records
                         .retained_unit(id)
                         .and_then(|unit| unit.class_in(records.world))
-                        .map_or(0, |class| class.unit_type())
+                        .map(|class| class.unit_type()).unwrap_or_default()
                 },
                 sim_world,
             )

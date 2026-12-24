@@ -1080,8 +1080,7 @@ mod tests {
         shot_a.owner.update(|sim_world| shot_a.animate(ShotAnimation::Rotting, sim_world));
         owner_a.update(|w| {
             let class = w.units().get(a.shot_id).unwrap().unit.unit_class.unwrap();
-            w.unit_classes_mut().get_mut(class).unwrap().fields.unit_type =
-                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+            w.unit_classes_mut().get_mut(class).unwrap().fields.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
         });
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),

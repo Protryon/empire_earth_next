@@ -8,9 +8,10 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use ee_data::known;
+use ee_sim::ids::ClassId;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_data::tables::EeDataGraphicEffectFields;

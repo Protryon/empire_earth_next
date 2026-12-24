@@ -6,8 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
 use crate::units::kinds::ClassKinds;
 use crate::units::uc_body::*;
 #[cfg(test)]
@@ -15,6 +14,7 @@ use crate::units::ucg_ground::UcgRust;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
+use ee_data::known;
 
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
@@ -77,7 +77,7 @@ pub(crate) enum Projection {
 }
 
 impl Projection {
-    pub(crate) fn for_class(kinds: ClassKinds, unit_type: i64, cruise: f32) -> Option<Self> {
+    pub(crate) fn for_class(kinds: ClassKinds, unit_type: ClassId, cruise: f32) -> Option<Self> {
         if kinds.is(super::uck_dispatch::SURFACE_SHIPS | ClassKinds::NAVAL_BUILDING) {
             Some(Self::Plane(0.0))
         } else if kinds.is(ClassKinds::SPACE_BUILDING) {
@@ -323,7 +323,7 @@ pub(super) struct SeaDepth {
 }
 
 impl SeaDepth {
-    pub(super) fn new(depth: f32, unit_type: u32, count: usize) -> Self {
+    pub(super) fn new(depth: f32, unit_type: ClassId, count: usize) -> Self {
         Self {
             depth,
             dolphin: i64::from(unit_type) == known::unit::RES_DOLPHIN,

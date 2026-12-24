@@ -253,7 +253,7 @@ struct Spell {
     target: UnitHandle,
     player: PlayerHandle,
     node: Option<TechNodeId>,
-    unit_type: i32,
+    unit_type: ClassId,
 }
 
 impl Spell {

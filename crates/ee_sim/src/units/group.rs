@@ -12,13 +12,13 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use ee_data::known;
-use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_data::known;
 
 use crate::units::store::{EeUnitRecord, UnitView};
 
@@ -126,7 +126,8 @@ impl MemberFilter {
 /// have already left its list, in which case only its class is available.
 pub struct CommandUnit {
     pub record: Option<EeUnitRecord>,
-    pub unit_type: i64,
+    /// None: no class
+    pub unit_type: Option<ClassId>,
     pub hostile: bool,
 }
 
@@ -185,12 +186,11 @@ impl crate::World {
         let unit_type = record.map_or_else(
             || {
                 if id == EE_UNIT_ID_NONE {
-                    return -1;
+                    return None;
                 }
                 let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
-                key.resolve(self)
-                    .and_then(|(_, u)| self.class(u.unit.unit_class?))
-                    .map_or(-1, |c| c.fields.unit_type.raw().into())
+                let (_, u) = key.resolve(self)?;
+                Some(self.class(u.unit.unit_class?)?.fields.unit_type)
             },
             |record| record.unit_type,
         );
@@ -213,7 +213,7 @@ pub fn world_complex_unit(host: &mut impl Host, id: SavedUnitId, sim_world: &cra
 
 /// A unit's class's type (`mUnitClass->mUnitType`): the store's, else (a selected unit already out of its list)
 /// the object's through the host.
-pub fn unit_type(host: &mut impl Host, id: u32, sim_world: &crate::World) -> i64 {
+pub fn unit_type(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Option<ClassId> {
     host.command_unit_type(id, sim_world)
 }
 
@@ -975,7 +975,7 @@ mod tests {
         assert_eq!(releases, 3);
     }
 
-    fn complex(id: u32, unit_type: i64) -> EeUnitRecord {
+    fn complex(id: u32, unit_type: ClassId) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: id >> 24,

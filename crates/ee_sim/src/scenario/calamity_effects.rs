@@ -266,7 +266,10 @@ impl<'a> CalamityChoices<'a> {
         let class = w.class(w.units().get(cid)?.unit.unit_class?)?;
         let technology = first_compatible(&state.lists().calamities, |id| {
             let node = self.node(id);
-            w.tech().node_data(node).expect("a loaded tech node's data").contains_class(class.fields.unit_type.raw() as i32)
+            w.tech()
+                .node_data(node)
+                .expect("a loaded tech node's data")
+                .contains_class(class.fields.unit_type.raw() as i32)
         })?;
         Some(CastGoal { technology, unit, destination, tile })
     }

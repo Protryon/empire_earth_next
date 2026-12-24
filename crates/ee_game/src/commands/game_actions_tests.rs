@@ -1,12 +1,11 @@
 //! Tests of the game's actions (`game_actions.rs`): a scripted host answering each question by its original numbers
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
-use ee_data::known;
 use ee_base::math::types::GeRectangle;
+use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;

@@ -189,11 +189,7 @@ fn installed_classes(
                 else {
                     return false;
                 };
-                player
-                    .objects
-                    .upgrades
-                    .get(class.fields.unit_type.index())
-                    .is_some_and(|&h| world.upgrade(h).is_some())
+                player.objects.upgrades.get(class.fields.unit_type.index()).is_some_and(|&h| world.upgrade(h).is_some())
             } else {
                 installed_upgrade(world, player, ty as u32, e.attribute)
             }
@@ -263,12 +259,12 @@ fn check_object(
         ObjectAction::UnitAttribute | ObjectAction::ClassAttribute
             if matches!(changed, Some(UnitAttribute::Bonus(_))) || e.attribute == super::NONE =>
         {
-            if e.attribute_unit_type != 0 || e.attribute_unit != super::NONE {
+            if e.attribute_unit_type != ClassId::new(0) || e.attribute_unit != super::NONE {
                 let player = usize::try_from(e.attribute_player)
                     .ok()
                     .and_then(PlayerId::from_index)
                     .and_then(|id| world.player(id));
-                return if e.attribute_unit_type != 0
+                return if e.attribute_unit_type != ClassId::new(0)
                     && player.is_some_and(|p| {
                         crate::scenario::class_effects::installed_upgrade(world, p, e.attribute_unit_type, e.attribute)
                     }) {
@@ -300,7 +296,7 @@ fn check_object(
             if e.attribute_unit != super::NONE {
                 return Ok(());
             }
-            if e.attribute_unit_type != 0 {
+            if e.attribute_unit_type != ClassId::new(0) {
                 return Err(unsupported);
             }
         }

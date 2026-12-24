@@ -4,7 +4,6 @@
 //! (the splash). A moving space unit samples its reaction after damage delivery.
 
 #[cfg(not(test))]
-use ee_data::known;
 use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
@@ -13,9 +12,9 @@ use crate::game_ids::{EEDamageForm, ResourceType};
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::um::lrintf;
+use ee_data::known;
 #[cfg(not(test))]
 use ee_data::mod_events::{ScriptValue, SimEvent};
-
 
 /// One hit's damage arguments (`ComputeDamage`'s after the units).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -426,7 +425,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     let (hit, splash) = hit_sources(
         class,
         launcher,
-        special.then(|| w.unit_classes().handle_at(known::unit::CAPITAL_SHIP_SPECIAL_WEAPON)),
+        special.then(|| w.unit_classes().handle_at(known::unit::CAPITAL_SHIP_SPECIAL_WEAPON.index())),
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,

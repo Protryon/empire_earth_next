@@ -2,11 +2,11 @@
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
-use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -175,7 +175,7 @@ impl Mock {
         &mut self,
         x: i32,
         y: i32,
-        unit_type: u32,
+        unit_type: ClassId,
         player: u64,
         f: impl FnOnce(&mut EeUnitsUnitClassFields),
     ) -> UnitHandle {
@@ -425,8 +425,8 @@ impl UuHost for Mock {
             ..Default::default()
         }
     }
-    fn class_of_type(&mut self, unit_type: i32, _sim_world: &crate::World) -> EeUnitsUuClass {
-        let found = self.units.iter().position(|u| u.class.unit_type as i32 == unit_type);
+    fn class_of_type(&mut self, unit_type: ClassId, _sim_world: &crate::World) -> EeUnitsUuClass {
+        let found = self.units.iter().position(|u| u.class.unit_type == unit_type);
         match found {
             Some(i) => EeUnitsUuClass {
                 obj: UnitClassHandle::from_u64((i as u64 + 1) * 0x100 + 1),

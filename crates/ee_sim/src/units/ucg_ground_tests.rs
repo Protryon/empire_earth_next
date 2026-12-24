@@ -1,9 +1,9 @@
-use ee_data::known;
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
 
 #[derive(Default)]
 pub(crate) struct Ground {

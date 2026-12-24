@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
 
 #[test]
@@ -30,7 +31,7 @@ fn unit() -> TileUnit {
         id: 7,
         hit_points: 10,
         category: Some(EEUnitCategory::kUnitCategoryAirplane),
-        unit_type: 0,
+        unit_type: ClassId::default(),
         blocks_tile: true,
         is_wall: false,
         foundation: false,

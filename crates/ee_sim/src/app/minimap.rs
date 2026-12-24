@@ -3,9 +3,10 @@
 
 #![allow(clippy::excessive_precision)]
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use ee_data::pixel::PixelFormatId::A4R4G4B4;
 
 /// "Not on the map" (`MoveUnit`'s -10000).
@@ -40,7 +41,7 @@ pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
-fn hides_units(category: EEUnitCategory, unit_type: u32, resource: ResourceType) -> bool {
+fn hides_units(category: EEUnitCategory, unit_type: ClassId, resource: ResourceType) -> bool {
     category == EEUnitCategory::kUnitCategoryResource
         && (unit_type == known::unit::RES_FORAGE_BUSH
             || resource == ResourceType::IRON

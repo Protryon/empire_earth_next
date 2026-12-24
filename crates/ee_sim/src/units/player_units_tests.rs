@@ -151,7 +151,7 @@ impl PlayerHost for World {
         let n = self.nodes[TechNodeId::tag(node) as usize - 1];
         Node::for_test(EETechKind::from_id(n.1 as u32), n.2)
     }
-    fn citizen_contains(&mut self, unit_type: u32) -> bool {
+    fn citizen_contains(&mut self, unit_type: ClassId) -> bool {
         self.citizens.contains(&unit_type)
     }
     fn obsolete(&mut self, _: TechnologyId) -> bool {
@@ -252,7 +252,7 @@ impl PlayerHost for World {
     }
 }
 
-fn unit(unit_type: u32) -> EeUnitsPlayerUnit {
+fn unit(unit_type: ClassId) -> EeUnitsPlayerUnit {
     EeUnitsPlayerUnit { complex: None, unit_type, population: 1, hit_points: 10, ..Default::default() }
 }
 
@@ -299,7 +299,8 @@ impl Records {
 #[test]
 fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     let sim_world = &mut crate::World::new();
-    let mut w = World { players: 3, citizens: vec![known::unit::B_CAPITOL], nodes: vec![(500, 0, 0)], ..Default::default() };
+    let mut w =
+        World { players: 3, citizens: vec![known::unit::B_CAPITOL], nodes: vec![(500, 0, 0)], ..Default::default() };
     let mut capitol = complex(1, unit(known::unit::B_CAPITOL));
     capitol.population = 0;
     capitol.technology = Some(TechnologyId::new(500));
@@ -740,7 +741,8 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     use std::ops::ControlFlow::{Break, Continue};
     let seed = world.gameplay_seed();
     let mut phase = FreeUnitPower::Tick;
-    for (producer, draw, made) in [(capitol.1, 0.7, known::unit::CITIZEN), (center.1, 0.2, known::unit::FEMALE_CITIZEN)] {
+    for (producer, draw, made) in [(capitol.1, 0.7, known::unit::CITIZEN), (center.1, 0.2, known::unit::FEMALE_CITIZEN)]
+    {
         let Some(Continue(cursor)) = phase.advance(&mut world, player) else { panic!("missing draw") };
         assert_eq!(cursor.previous, Some(producer));
         assert_eq!(world.gameplay_seed(), seed);
@@ -769,17 +771,18 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
 fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
     use super::super::player::PlayerQuery;
     let mut w = crate::World::new();
-    let [first, second, replacement] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL, known::unit::B_CAPITOL].map(|ty| {
-        let id = crate::ids::ClassId::new(ty as u16);
-        if w.class(id).is_none() {
-            let mut class = crate::world::unit_class::UnitClass::new();
-            class.fields.unit_type = ty;
-            w.unit_classes_mut().insert(id, class);
-        }
-        let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.unit_class = Some(id);
-        w.units_mut().insert(unit, false)
-    });
+    let [first, second, replacement] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL, known::unit::B_CAPITOL]
+        .map(|ty| {
+            let id = crate::ids::ClassId::new(ty as u16);
+            if w.class(id).is_none() {
+                let mut class = crate::world::unit_class::UnitClass::new();
+                class.fields.unit_type = ty;
+                w.unit_classes_mut().insert(id, class);
+            }
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.unit.unit_class = Some(id);
+            w.units_mut().insert(unit, false)
+        });
     w.units_mut().get_mut(first.0).unwrap().rts.next = Some(second.0);
     let mut p = Box::new(crate::world::Player::new());
     p.objects.first_unit = Some(first.1);

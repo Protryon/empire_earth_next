@@ -3,11 +3,11 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
@@ -473,7 +473,7 @@ pub(super) trait UnitLife {
     fn remove(&mut self, sim_world: &mut crate::World);
 }
 
-pub(super) fn loses_resource(category: EEUnitCategory, unit_type: u32) -> bool {
+pub(super) fn loses_resource(category: EEUnitCategory, unit_type: ClassId) -> bool {
     unit_type == known::unit::B_FARM
         || matches!(category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
 }

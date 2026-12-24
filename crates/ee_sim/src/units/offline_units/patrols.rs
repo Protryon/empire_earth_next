@@ -1,11 +1,11 @@
 //! Patrol numbers are shared by all players. The player list owns the route,
 //! each listed point holds a backlink, and towns and goals add their own holds.
 //! Point order is significant for both traversal and closest-point ties.
-use ee_data::known;
 use super::{PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
 use crate::ids::{PatrolGroupId, TownHandle};
-use crate::units::{patrol_group::GroupFields, known::unit::PATHPOINT};
+use crate::units::{known::unit::PATHPOINT, patrol_group::GroupFields};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
+use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]

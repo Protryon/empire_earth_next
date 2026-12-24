@@ -15,10 +15,10 @@
 //! Aircraft and airports require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.
 mod airports;
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitCategory;
 use airports::Airports;
+use ee_data::known;
 mod flight;
 mod group_lists;
 mod group_order;
@@ -230,8 +230,7 @@ fn requires_complex_class(
     idle: Option<&Idle>,
     class: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
 ) -> bool {
-    class.unit_type != known::unit::PATHPOINT
-        && idle.is_some_and(|cx| cx.ambient.is_none())
+    class.unit_type != known::unit::PATHPOINT && idle.is_some_and(|cx| cx.ambient.is_none())
 }
 
 impl UnitArchive {

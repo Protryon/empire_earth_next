@@ -12,13 +12,12 @@
 //! object) is skipped. Every unit of a player's list is a complex unit that is its own (`EEUnit::Init` sets it;
 //! the store's check proves it each tick).
 
-use ee_data::known;
 use crate::ids::PlayerHandle;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::store::UnitView;
-
+use ee_data::known;
 
 /// The picked ids of `ids` for the player object `player` (the store records' `player`), in order.
 pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: &[u32], out: &mut Vec<u32>) {

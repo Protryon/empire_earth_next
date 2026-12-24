@@ -214,14 +214,8 @@ impl GoalPhase {
                             #[cfg(not(test))]
                             let handle = {
                                 use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                                create_from_slot(
-                                    owner,
-                                    crate::ids::known::unit::RES_EAGLE,
-                                    tree.tile,
-                                    0,
-                                    sim_world,
-                                )
-                                .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
+                                create_from_slot(owner, crate::ids::known::unit::RES_EAGLE, tree.tile, 0, sim_world)
+                                    .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
                             };
                             #[cfg(test)]
                             let handle = None;
@@ -589,7 +583,7 @@ pub struct EeUnitsBuildUnit {
     pub first: Option<UnitHandle>,
     pub next: Option<UnitHandle>,
     /// the class's type, tile size, category; `gUnitClassTable[type]`'s technology (`kTechNone` without one)
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub tile_size: i32,
     pub category: EEUnitCategory,
@@ -683,7 +677,6 @@ fn distance_squared_2d(world: &crate::World, u: &crate::world::UnitView, x: f32,
 fn inner_sphere(world: &crate::World, u: &crate::world::UnitView) -> f32 {
     u.class_in(world).map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere)
 }
-
 
 /// `EEUnitClass::IsDropSite()`
 pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
@@ -1453,7 +1446,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
                     category: class.as_ref().map(|c| c.category()),
                     hit_points: r.as_ref().map_or(0, |v| v.hit_points() as i32),
                     resource_type: r.as_ref().map_or(ResourceType::NONE, |v| v.resource_type()),
-                    unit_type: class.map_or(0, |c| c.unit_type().raw() as i32),
+                    unit_type: class.map(|c| c.unit_type()).unwrap_or_default(),
                 }
             },
             sim_world,

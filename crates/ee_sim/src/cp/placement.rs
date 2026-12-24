@@ -10,12 +10,11 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::era::Era;
 use ee_data::known;
-use ee_data::known::unit;
 use ee_data::unit_roles::Role;
 use std::collections::BTreeSet;
 
@@ -58,31 +57,31 @@ pub struct EeCpPlacement {
 // ---- the epoch's classes (the original civilization manager's)
 
 /// `EECPAntiAirClass`
-pub fn anti_air_class(era: Option<Era>) -> i32 {
+pub fn anti_air_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
         Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_AA10_GUN_88MM,
         Some(Digital | Nano) => known::unit::B_AA13_MISSILE_TOWER,
         Some(Space) => known::unit::B_AA15_MISSILE_TOWER,
-        _ => 0,
+        _ => ClassId::new(0),
     }
 }
 
 /// `EECPFishingBoatClass`
-pub fn fishing_boat_class(era: Option<Era>) -> i32 {
+pub fn fishing_boat_class(era: Option<Era>) -> ClassId {
     match era {
         Some(era) if era <= Era::Copper => known::unit::S02_FISHING_BOAT_STONE,
         Some(era) if era <= Era::Industrial => known::unit::S04_FISHING_BOAT_BRONZE,
         Some(_) => known::unit::S11_FISHING_BOAT_MODERN,
-        None => 0,
+        None => ClassId::new(0),
     }
 }
 
 /// `EECPGateClass`
-pub fn gate_class(era: Option<Era>) -> i32 {
+pub fn gate_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
-        Some(Prehistoric | Stone) => 0x2e, // no row of the data: nothing is built
+        Some(Prehistoric | Stone) => ClassId::new(0x2e), // no row of the data: nothing is built
         Some(Copper) => unit::B_GATE_COPPER,
         Some(Bronze | Dark) => unit::B_GATE_BRONZE,
         Some(Middle | Renaissance) => unit::B_GATE_MIDDLE,
@@ -95,7 +94,7 @@ pub fn gate_class(era: Option<Era>) -> i32 {
 }
 
 /// `EECPTowerClass`
-pub fn tower_class(era: Option<Era>) -> i32 {
+pub fn tower_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
         Some(Prehistoric | Stone) => unit::B_GUARD_TOWER_PALEO,
@@ -111,10 +110,10 @@ pub fn tower_class(era: Option<Era>) -> i32 {
 }
 
 /// `EECPWallClass`
-pub fn wall_class(era: Option<Era>) -> i32 {
+pub fn wall_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
-        Some(Prehistoric | Stone) | None => 0,
+        Some(Prehistoric | Stone) | None => ClassId::new(0),
         Some(Copper) => unit::B_WALL_COPPER,
         Some(Bronze | Dark) => unit::B_WALL_BRONZE,
         Some(Middle | Renaissance) => unit::B_WALL_MIDDLE,
@@ -126,22 +125,22 @@ pub fn wall_class(era: Option<Era>) -> i32 {
 }
 
 /// `EECPIsSiteClass`: the dock, navy yard, space dock and the two space classes are built on a shore or space site.
-pub fn is_site_class<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> bool {
+pub fn is_site_class<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId) -> bool {
     h.has_role(Role::ShoreSite, class)
 }
 
-fn is_anti_air(class: i32) -> bool {
+fn is_anti_air(class: ClassId) -> bool {
     class == known::unit::B_AA10_GUN_88MM
         || class == known::unit::B_AA13_MISSILE_TOWER
         || class == known::unit::B_AA15_MISSILE_TOWER
 }
 
 /// `EECPCountOwn`: the player's living units of a class.
-pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> i32 {
+pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: ClassId) -> i32 {
     count_living(&h.owned_placements(), unit_type)
 }
 
-pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], unit_type: i32) -> i32 {
+pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], unit_type: ClassId) -> i32 {
     let mut n = 0;
     for i in placements {
         if i.unit_type == unit_type && i.complex.is_some() && i.hit_points > 0 {
@@ -162,7 +161,7 @@ fn any_within<H: PlaceHost + ?Sized>(h: &mut H, units: &[UnitHandle], center: Ti
     false
 }
 
-fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> Vec<UnitHandle> {
+fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: ClassId) -> Vec<UnitHandle> {
     let mut units = Vec::new();
     let id = h.player_id();
     h.units_of_type(unit_type, id, &mut units);
@@ -170,7 +169,7 @@ fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> Vec<UnitHandle> 
 }
 
 /// `HasUnitNear`: a unit of the type within the squared distance of the tile.
-pub fn has_unit_near<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32, t: Tile, squared: f32) -> bool {
+pub fn has_unit_near<H: PlaceHost + ?Sized>(h: &mut H, unit_type: ClassId, t: Tile, squared: f32) -> bool {
     let units = of_type(h, unit_type);
     any_within(h, &units, t, squared)
 }
@@ -300,7 +299,7 @@ pub(super) fn farm_clearance(safety: SiteSafety, farm: bool, forage: impl FnOnce
 pub fn can_build_at<H: PlaceHost + ?Sized>(
     h: &mut H,
     continent: u16,
-    class: i32,
+    class: ClassId,
     t: Tile,
     size: i32,
     margin: bool,
@@ -361,7 +360,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
 /// CanBuildAt's border: the ring of tiles round the footprint must be walkable for the builders (a fishing boat at a
 /// dock, a space transport at the space classes, a citizen elsewhere) but for one run, which the site classes need
 /// to be at least 3 tiles long.
-fn border_open<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, size: i32) -> bool {
+fn border_open<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, t: Tile, size: i32) -> bool {
     let mut tiles: Vec<Tile> = Vec::new();
     let mut corner = [t[0] - 1, t[1] - 1];
     tiles.push(corner);
@@ -458,7 +457,7 @@ pub(super) struct BuilderSite {
 impl BuilderSite {
     pub(super) fn new(
         tile: Tile,
-        class: i32,
+        class: ClassId,
         shore_site: bool,
         layout: &super::place_host::Layout,
         size: impl FnOnce() -> i32,
@@ -666,7 +665,7 @@ fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle, k
 /// `FindCenterSite`: a settlement at an unclaimed centre, else a temple, university or hospital at a claimed one
 /// (those within `kHomeSiteRange` of the town centre first, then the rest, each by fewer units in matching area
 /// effects and nearest first among equals).
-pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut Tile) -> bool {
+pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, out: &mut Tile) -> bool {
     let mut tile: Tile = [0, 0];
     let mut result = false;
     let all = h.centers();
@@ -797,7 +796,7 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
 }
 
 /// `FindProductionSite`: at the active centres, nearest the town centre first.
-pub fn find_production_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut Tile) -> bool {
+pub fn find_production_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, out: &mut Tile) -> bool {
     let mut centers = Vec::new();
     for c in h.centers() {
         if h.center_active(c) {
@@ -817,7 +816,7 @@ pub fn find_production_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &
 pub fn find_shore_site<H: PlaceHost + ?Sized>(
     h: &mut H,
     s: &EeCpPlacement,
-    class: i32,
+    class: ClassId,
     size: i32,
     out: &mut Tile,
 ) -> bool {
@@ -853,7 +852,7 @@ pub fn find_shore_site<H: PlaceHost + ?Sized>(
 pub fn find_space_site<H: PlaceHost + ?Sized>(
     h: &mut H,
     s: &EeCpPlacement,
-    class: i32,
+    class: ClassId,
     size: i32,
     out: &mut Tile,
 ) -> bool {
@@ -925,7 +924,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     result
 }
 
-fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, range: f32) -> bool {
+fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, t: Tile, range: f32) -> bool {
     if h.has_role(Role::SpacedFromOwnKind, class) {
         has_unit_near(h, class, t, range)
     } else {
@@ -936,7 +935,7 @@ fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, r
 /// `FindTowerSite`: along the town continents' shores on island maps, then at a resource centre (the worked ones
 /// first, nearest the town centre first), then near an open gate, then at a choke point near a town not yet guarded
 /// by that class.
-pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, out: &mut Tile) -> bool {
+pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, size: i32, out: &mut Tile) -> bool {
     let layout = h.layout();
     let flags = layout.map_flags;
     let building = h.building(class);
@@ -1058,7 +1057,7 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
 
 /// `FindWonderSite`: a site with a margin of `size` in rings round the town centre (every ring is listed, as the
 /// original's loop did after a find).
-pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32, out: &mut Tile) -> bool {
+pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, size: u32, out: &mut Tile) -> bool {
     let class_size = h.building(class).size.unwrap_or_default();
     let mut result = false;
     let center = h.layout().town();
@@ -1085,7 +1084,7 @@ pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32,
 }
 
 /// The classes whose sites [`find_site`] takes from the collected shore tiles.
-pub(super) fn uses_collected_sites(class: i32) -> bool {
+pub(super) fn uses_collected_sites(class: ClassId) -> bool {
     matches!(
         class,
         known::unit::B_DOCK
@@ -1098,7 +1097,7 @@ pub(super) fn uses_collected_sites(class: i32) -> bool {
 
 /// `FindSite`: a building site by the class's kind (wonder, granary, dock, centre, airport, tower, production,
 /// anti-air, space) or, for farms, an unbuilt farm foundation.
-pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32, tile: &mut Tile) -> bool {
+pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: ClassId, tile: &mut Tile) -> bool {
     let building = h.building(class);
     let Some(class_size) = building.size else { return false };
     let kind = building.kind;
@@ -1401,7 +1400,7 @@ pub struct EeCpPlaceResult {
 
 #[derive(Clone, Copy)]
 pub(crate) struct SiteRequest<'a> {
-    pub class: i32,
+    pub class: ClassId,
     pub mode: PlacementMode,
     pub at: Tile,
     pub first: i32,

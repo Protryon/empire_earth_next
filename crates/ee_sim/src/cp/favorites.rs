@@ -1,12 +1,12 @@
 //! Choose the four favourite classes in domain order, pausing only
 //! for the two random draws needed to choose a line and then a type.
-use ee_data::known;
 use super::events::FavoriteChoice;
 use super::player_ops::{self as ops, Domain};
 use super::Selection;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::AiKind;
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -102,7 +102,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
             }
         }
         if eligible {
-            lines.add(f.ai_kind, f.unit_type as i32);
+            lines.add(f.ai_kind, f.unit_type);
         }
     }
     lines

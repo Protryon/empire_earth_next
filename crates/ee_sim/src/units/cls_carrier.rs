@@ -15,13 +15,13 @@
 // The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
-use ee_data::known;
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
+use ee_data::known;
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
 mod k {
@@ -35,7 +35,7 @@ use k::*;
 pub struct FlightCommand {
     pub(super) cruise: f32,
     pub(super) command: EEUnitActionID,
-    pub(super) unit_type: u64,
+    pub(super) unit_type: ClassId,
 }
 
 pub trait CarrierHost: MoveHost {

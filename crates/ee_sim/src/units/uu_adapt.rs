@@ -4,7 +4,7 @@
 //! C++ function is one call.
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 
 /// The uu entry points the adapters call (uu_ffi.rs's, each with its note).
 #[cfg(test)]
@@ -30,14 +30,21 @@ pub trait PlacementQueries {
         &mut self,
         player: Option<PlayerHandle>,
         unit: Option<UnitHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         x: i32,
         y: i32,
         skip: bool,
         ignore: i32,
         flag: &mut u8,
     ) -> bool;
-    fn editor_can_place(&mut self, player: Option<PlayerHandle>, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool;
+    fn editor_can_place(
+        &mut self,
+        player: Option<PlayerHandle>,
+        unit_type: ClassId,
+        at: [f32; 3],
+        x: i32,
+        y: i32,
+    ) -> bool;
 }
 
 pub(super) fn tile_center((x, y): (i32, i32)) -> [f32; 3] {
@@ -108,7 +115,7 @@ pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     u: &mut U,
     player: Option<PlayerHandle>,
     unit: Option<UnitHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     tile: [i32; 2],
     skip: bool,
     ignore: i32,
@@ -118,7 +125,7 @@ pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     let r = u.can_place_unit_on_tile(
         player,
         unit,
-        unit_type as i32,
+        unit_type.raw() as i32,
         tile[0] as i32,
         tile[1] as i32,
         skip,
@@ -138,14 +145,14 @@ pub fn can_place<U: PlacementQueries + ?Sized>(
     u: &mut U,
     free_camera: bool,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     at: [f32; 3],
     tile: [i32; 2],
     skip: bool,
     ignore: i32,
 ) -> bool {
     if free_camera {
-        return u.editor_can_place(player, unit_type as i32, at, tile[0] as i32, tile[1] as i32);
+        return u.editor_can_place(player, unit_type.raw() as i32, at, tile[0] as i32, tile[1] as i32);
     }
     let mut flag = false;
     can_place_on_tile(u, player, None, unit_type, tile, skip, ignore, &mut flag)
@@ -176,7 +183,7 @@ mod game {
             &mut self,
             player: Option<PlayerHandle>,
             unit: Option<UnitHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             x: i32,
             y: i32,
             skip: bool,
@@ -202,7 +209,7 @@ mod game {
         fn editor_can_place(
             &mut self,
             player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             at: [f32; 3],
             x: i32,
             y: i32,

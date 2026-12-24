@@ -9,7 +9,7 @@ use super::graphic_effects::{GraphicEffectId, GraphicKind};
 #[cfg(test)]
 use super::outputs::MediaRequest;
 use super::outputs::Output;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::random::URandom;
 use std::sync::atomic::{AtomicU32, Ordering};

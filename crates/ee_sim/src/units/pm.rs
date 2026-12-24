@@ -40,7 +40,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::transform::RotationOrder;
@@ -168,7 +168,7 @@ impl AirRoute {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmClass {
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub tile_size: i32,
     pub pitches_with_terrain: u8,
     pub rolls_with_terrain: u8,

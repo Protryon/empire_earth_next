@@ -24,7 +24,7 @@ impl CarrierHost for Mock {
         unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> FlightCommand {
-        let unit_type = self.unit(unit, sim_world).class_fields.map_or(0, |c| u64::from(c.unit_type));
+        let unit_type = self.unit(unit, sim_world).class_fields.map(|c| c.unit_type).unwrap_or_default();
         FlightCommand {
             cruise: self.classes[(UnitClassHandle::opt_u64(cls) - crate::units::cls_move::tests::CLASS) as usize]
                 .cruise_altitude,

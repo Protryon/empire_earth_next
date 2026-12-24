@@ -1,11 +1,11 @@
 //! ag.rs' tests over a mock world: groups, units and goals as plain records, every world call logged in order (the
 //! statements the C++ bodies made).
 
-use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Default)]

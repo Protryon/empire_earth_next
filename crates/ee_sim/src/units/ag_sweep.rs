@@ -14,7 +14,6 @@
 //! Orders and capture records run on borrowed world data up to the next
 //! goal callback. Goal locations may change later queues and commands.
 
-use ee_data::known;
 use super::{
     goal_obj::{GoalCall, GoalRecord, GoalSeed},
     group_obj::{self as go, GroupOrder},
@@ -26,6 +25,7 @@ use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_geom::position;
 use crate::world::UnitView;
+use ee_data::known;
 
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");
 
@@ -245,7 +245,9 @@ mod live {
             let ty = class.unit_type();
             if velocity > 0.0 && mobile.len() < 10 {
                 mobile.push(c.key());
-            } else if (ty == known::unit::B_AIRPORT || ty == known::unit::B_NAVY_YARD || class.tile_size() > 1) && buildings.len() < 3 {
+            } else if (ty == known::unit::B_AIRPORT || ty == known::unit::B_NAVY_YARD || class.tile_size() > 1)
+                && buildings.len() < 3
+            {
                 buildings.push(c.key());
             }
         }

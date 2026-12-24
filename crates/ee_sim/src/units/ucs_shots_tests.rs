@@ -1,9 +1,9 @@
-use ee_data::known;
 use super::fixture::Event;
 use super::*;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
 
 #[test]
 fn a_projectile_starts_at_full_speed_advancing() {

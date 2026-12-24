@@ -5,7 +5,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -70,7 +70,7 @@ impl World {
         &mut self,
         x: i32,
         y: i32,
-        unit_type: u32,
+        unit_type: ClassId,
         player: u64,
         f: impl FnOnce(&mut EeUnitsUnitClassFields),
     ) -> UnitHandle {
@@ -280,8 +280,8 @@ impl UuHost for World {
             ..Default::default()
         }
     }
-    fn class_of_type(&mut self, unit_type: i32, _sim_world: &crate::World) -> EeUnitsUuClass {
-        match self.units.iter().position(|u| u.class.unit_type as i32 == unit_type) {
+    fn class_of_type(&mut self, unit_type: ClassId, _sim_world: &crate::World) -> EeUnitsUuClass {
+        match self.units.iter().position(|u| u.class.unit_type == unit_type) {
             Some(i) => EeUnitsUuClass {
                 obj: UnitClassHandle::from_u64((i as u64 + 1) * 0x100 + 1),
                 fields: *self.units[i].class,
@@ -419,7 +419,7 @@ impl WorldSearch for World {
     fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<UnitHandle> {
         self.near.clone()
     }
-    fn editor_transport_takes(&mut self, _player: Option<PlayerHandle>, unit_type: i32) -> bool {
+    fn editor_transport_takes(&mut self, _player: Option<PlayerHandle>, unit_type: ClassId) -> bool {
         unit_type == 0x70
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {

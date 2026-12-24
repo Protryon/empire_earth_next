@@ -4,7 +4,7 @@
 //! all three 0 the float form gives 0 and the integer form 0.
 
 use crate::game_ids::TerrainType;
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, TechnologyId};
 use crate::tech::{ftol, um_ceil};
 use crate::tech_tree_ids::EETechEffectKind;
 
@@ -285,7 +285,7 @@ pub fn effect_handler(
 /// What an effect reads of one unit it walks (`EEUnit` and its `EEComplexUnit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechUnitView {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub hit_points: i32,
     /// The complex unit's flight time (0 without one).
     pub flight_time: i32,
@@ -328,7 +328,7 @@ pub struct EeTechUnitStep {
 pub fn unit_step(
     walk: EeTechUnitWalk,
     unit: &EeTechUnitView,
-    class_type: i32,
+    class_type: ClassId,
     old_maximum: u32,
     new_maximum: i32,
 ) -> EeTechUnitStep {
@@ -352,12 +352,12 @@ pub fn unit_step(
 }
 
 /// The line of sight walk (attribute 3): the units of the class's type turn their sight off and on.
-pub fn sight_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
+pub fn sight_applies(unit: &EeTechUnitView, class_type: ClassId) -> bool {
     unit.unit_type == class_type
 }
 
 /// `SetEventAreaEffect`'s walk: the living complex units of the class's type rebuild their area effects.
-pub fn area_effect_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
+pub fn area_effect_applies(unit: &EeTechUnitView, class_type: ClassId) -> bool {
     unit.unit_type == class_type && unit.complex && unit.hit_points > 0
 }
 

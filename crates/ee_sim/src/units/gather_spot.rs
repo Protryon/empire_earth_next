@@ -2,7 +2,7 @@
 //! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::msvc_sort::sort_by;
 
@@ -25,7 +25,7 @@ pub struct TerrainClass {
     pub domains: Domains,
     pub water_kind: i64,
     pub can_cross_forest: bool,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
 }
 
 /// `EEUnitClass::GetTerrainFlags(unit, flags)`'s 17 flags (without `unit`, the class's; `terrain_mask` the unit's stats'

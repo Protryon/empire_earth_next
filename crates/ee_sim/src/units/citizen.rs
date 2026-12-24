@@ -2,11 +2,11 @@
 //! scan from one arena. Shuffle draws and the completion of a reachability
 //! query can reenter the simulation and execute outside that borrow.
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
@@ -39,7 +39,7 @@ pub struct EeUnitsCzUnit {
     pub foundation: u8,
     // the class's
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub family: u32,
     pub tile_size: i32,
@@ -79,16 +79,16 @@ pub trait StorageRecords: CitizenRecords {
 
 #[cfg(test)]
 pub trait WoodSite: CitizenRecords {
-    fn class_tile_size(&mut self, unit_type: i32) -> i32;
+    fn class_tile_size(&mut self, unit_type: ClassId) -> i32;
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
     fn unit_continent(&mut self, u: UnitHandle) -> u16;
-    fn block_takes(&mut self, u: UnitHandle, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
+    fn block_takes(&mut self, u: UnitHandle, unit_type: ClassId, x: i32, y: i32, size: i32) -> bool;
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
 #[cfg(test)]
-pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type: i32) -> Option<[f32; 2]> {
+pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type: ClassId) -> Option<[f32; 2]> {
     let size = h.class_tile_size(unit_type);
     let (s, (w, hgt)) = (h.unit(u), h.map_size());
     for radius in 2..10 {
@@ -408,7 +408,7 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, x.category as u32)
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t.raw() as i32, x.category as u32)
             && t != known::unit::PATHPOINT
             && x.category != EEUnitCategory::kUnitCategoryAmbient
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)

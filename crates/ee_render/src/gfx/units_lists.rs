@@ -5,8 +5,8 @@
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
-use ee_data::known;
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 use ee_sim::geom::graphic_store::GraphicTable;
 
 use crate::gfx::effect_reads::Gobj;
@@ -20,7 +20,6 @@ use crate::gfx::ro_units::{
 use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
-
 
 fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }

@@ -3,13 +3,13 @@
 
 #![cfg(not(test))]
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 
 use crate::units::uu::{self, PlacementReader};
 use crate::units::uu_host::Session as Scoped;
@@ -187,7 +187,7 @@ impl uu_reads::VolcanoSite {
 pub(super) fn units_of_type_on_tiles_in(
     reader: &mut super::uu_cases::View<'_>,
     tiles: &[Tile],
-    unit_type: i32,
+    unit_type: ClassId,
     units: &mut Vec<UnitHandle>,
     _sim_world: &crate::World,
 ) -> i32 {
@@ -195,23 +195,23 @@ pub(super) fn units_of_type_on_tiles_in(
     let count = uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units);
     let ids = noted_units(reader.0, units);
     let n = Note::begin(reader.0, 43);
-    n.t(tiles).i(unit_type.into()).appended(ids, before, count);
+    n.t(tiles).i(unit_type.raw().into()).appended(ids, before, count);
     count
 }
 
 /// `EEGetTileUnitOfType` (39).
-pub(crate) fn tile_unit_of_type_in(world: &crate::World, [x, y]: Tile, unit_type: u32) -> Option<UnitHandle> {
+pub(crate) fn tile_unit_of_type_in(world: &crate::World, [x, y]: Tile, unit_type: ClassId) -> Option<UnitHandle> {
     let r = uu::tile_unit_of_type_in(&mut super::uu_cases::View(world), [x, y], unit_type, None);
     let id = noted_unit(world, r);
     let n = Note::begin(world, 39);
-    n.i(x.into()).i(y.into()).i(unit_type.into()).i(id);
+    n.i(x.into()).i(y.into()).i(unit_type.raw().into()).i(id);
     r
 }
 
 /// `EEGetPlayerUnitsOfType` (40): appended to `units`; their number.
 pub fn player_units_of_type_in(
     owner: &dyn GameWorld,
-    unit_type: i32,
+    unit_type: ClassId,
     index: i32,
     units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
@@ -230,7 +230,7 @@ pub(super) enum PlayerSource {
 /// the roster, and skip the capture if the player no longer exists.
 pub(super) fn units_of_player(
     owner: &dyn GameWorld,
-    unit_type: i32,
+    unit_type: ClassId,
     source: PlayerSource,
     units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
@@ -260,7 +260,7 @@ pub(super) fn units_of_player(
 /// initiating a search. Publish the utility record after that borrow ends.
 #[must_use]
 pub(crate) struct PlayerUnits {
-    unit_type: i32,
+    unit_type: ClassId,
     index: i32,
     before: usize,
     count: i32,
@@ -268,7 +268,7 @@ pub(crate) struct PlayerUnits {
 }
 
 impl PlayerUnits {
-    pub(crate) fn collect(world: &crate::World, unit_type: i32, index: i32, units: &mut Vec<UnitHandle>) -> Self {
+    pub(crate) fn collect(world: &crate::World, unit_type: ClassId, index: i32, units: &mut Vec<UnitHandle>) -> Self {
         let before = units.len();
         let player = if let Some(view) = crate::world::WorldView::from_world(world) {
             view.player(index as usize)
@@ -285,7 +285,7 @@ impl PlayerUnits {
 
     pub(crate) fn record(self, world: &crate::World) -> i32 {
         let n = Note::begin(world, 40);
-        n.i(self.unit_type.into()).i(self.index.into()).appended(self.ids, self.before, self.count);
+        n.i(self.unit_type.raw().into()).i(self.index.into()).appended(self.ids, self.before, self.count);
         self.count
     }
 }
@@ -389,7 +389,7 @@ pub fn pick_wall_pieces(
 pub(super) fn tile_unit_standing_in(
     reader: &mut super::uu_cases::View<'_>,
     (unit, player): (Option<UnitHandle>, Option<PlayerHandle>),
-    unit_type: i32,
+    unit_type: ClassId,
     _sim_world: &crate::World,
 ) -> i32 {
     let player_id = noted_player(reader.0, player);
@@ -398,7 +398,7 @@ pub(super) fn tile_unit_standing_in(
     let result = uu::standing_of(reader, unit, overlap, player, false);
     let unit_id = recorded_id(&unit);
     let n = Note::begin(reader.0, 11);
-    n.i(unit_id).i(player_id).i(unit_type.into()).i(0).i(i64::from(result as i8));
+    n.i(unit_id).i(player_id).i(unit_type.raw().into()).i(0).i(i64::from(result as i8));
     result
 }
 
@@ -423,7 +423,7 @@ pub(super) struct StandingUnits {
     units: Vec<UnitHandle>,
     ids: Vec<u32>,
     player_id: i64,
-    unit_type: i32,
+    unit_type: ClassId,
     standing: i32,
     ignore_owner: bool,
 }
@@ -433,7 +433,7 @@ impl StandingUnits {
         let Self { units, ids, player_id, unit_type, standing, ignore_owner } = self;
         let any = !units.is_empty();
         let n = Note::begin(world, if standing == 2 { 2 } else { 3 });
-        n.i(player_id).i(unit_type.into()).b(ignore_owner).b(any).ids(ids.into_iter());
+        n.i(player_id).i(unit_type.raw().into()).b(ignore_owner).b(any).ids(ids.into_iter());
         (any, units)
     }
 }
@@ -457,12 +457,12 @@ pub(super) fn standing_units(
 pub(crate) fn is_tile_unblocked_in_world(
     world: &crate::World,
     (player, tile): (Option<PlayerHandle>, Option<crate::ids::TileHandle>),
-    unit_class: i32,
+    unit_type: ClassId,
 ) -> bool {
     let (occupancy, player_id) = standing_tile(world, super::rec::TileSource::Handle(tile), player);
-    let r = uu::is_tile_unblocked(&mut super::uu_cases::View(world), player, unit_class, occupancy);
+    let r = uu::is_tile_unblocked(&mut super::uu_cases::View(world), player, unit_type, occupancy);
     let n = Note::begin(world, 50);
-    n.i(player_id).i(unit_class.into()).b(r);
+    n.i(player_id).i(unit_type.raw().into()).b(r);
     r
 }
 
@@ -627,7 +627,7 @@ pub(crate) fn footprint_distance_in(world: &crate::World, unit: Option<UnitHandl
 pub(crate) struct PlaceTileCheck {
     pub player: Option<PlayerHandle>,
     pub unit: Option<UnitHandle>,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub tile: [i32; 2],
     pub skip_player_checks: bool,
     pub ignore_owner: bool,
@@ -642,7 +642,7 @@ pub(crate) fn can_place_unit_on_tile_in(world: &crate::World, req: PlaceTileChec
     let n = Note::begin(world, 49);
     n.i(player_id)
         .i(unit_id)
-        .i(req.unit_type.into())
+        .i(req.unit_type.raw().into())
         .i(req.tile[0].into())
         .i(req.tile[1].into())
         .i(u8::from(req.skip_player_checks).into());
@@ -666,14 +666,14 @@ pub(crate) fn can_place_unit_on_tile_in(world: &crate::World, req: PlaceTileChec
 pub fn can_build_at(
     owner: &dyn GameWorld,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     tile: Tile,
     ignore_owner: bool,
     sim_world: &crate::World,
 ) -> bool {
     // The ordinary placement query checks just the anchor. Ground levelling
     // reads all corners of the foundation, even on the diamond map boundary.
-    let Some(class) = super::rec::ClassRef::at(unit_type as usize).and_then(|c| c.resolve(sim_world)) else {
+    let Some(class) = super::rec::ClassRef::at(unit_type.index()).and_then(|c| c.resolve(sim_world)) else {
         return false;
     };
     let Some(map) = sim_world.map() else { return false };
@@ -699,7 +699,7 @@ pub fn can_build_at(
 pub(crate) fn block_takes_in(
     owner: &dyn GameWorld,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     tile: Tile,
     size: [i32; 2],
     sim_world: &crate::World,
@@ -710,13 +710,13 @@ pub(crate) fn block_takes_in(
 pub(crate) fn block_takes_at(
     world: &crate::World,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     [x, y]: Tile,
     [width, height]: [i32; 2],
 ) -> bool {
     let player_id = noted_player(world, player);
     let n = Note::begin(world, 13);
-    n.i(player_id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
+    n.i(player_id).i(unit_type.raw().into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
     let result = uu_place::block_takes(
         &mut super::uu_cases::View(world),
         player,
@@ -1099,7 +1099,7 @@ pub fn plan_wall_in(
                             let allowed = super::player_kind::can_produce_in(
                                 world,
                                 player,
-                                (tech, known::unit::CITIZEN, 1),
+                                (tech, known::unit::CITIZEN.raw().into(), 1),
                                 true,
                                 3,
                                 None,
@@ -1267,7 +1267,7 @@ pub fn compute_sound_in(volume: f32, at: [f32; 3], sim_world: &crate::World) -> 
 pub fn editor_can_place_in(
     world: &crate::World,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     at: [f32; 3],
     [x, y]: Tile,
 ) -> bool {
@@ -1275,7 +1275,7 @@ pub fn editor_can_place_in(
     let site = uu_place::PlacementSite::read(reader, unit_type, [x, y]);
     let player_id = noted_player(reader.0, player);
     let n = Note::begin(world, 72);
-    n.i(player_id).i(unit_type.into()).p(at).i(x.into()).i(y.into());
+    n.i(player_id).i(unit_type.raw().into()).p(at).i(x.into()).i(y.into());
     let result = uu_world::editor_can_place(reader, player, at, site, world);
     n.b(result);
     result
@@ -1304,13 +1304,13 @@ fn deposit_trace(
     let now = world.simulation_time_ms() as i32;
 
     let b_id = unit.map_or(0, |u| u.rts.unit_id);
-    let b_cls = class.map_or(0, |c| c.fields.unit_type);
+    let b_cls = class.map(|c| c.fields.unit_type).unwrap_or_default();
     let a_id = store.map_or(0, |u| u.rts.unit_id);
     let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
     let msg = format!(
         "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
         b_id,
-        b_cls,
+        b_cls.raw(),
         resource.saved(),
         carried,
         amount,

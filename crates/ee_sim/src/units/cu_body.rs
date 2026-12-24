@@ -5,7 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 #[cfg(not(test))]
-use ee_data::known;
+use crate::ids::ClassId;
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::ids::TechnologyId;
@@ -15,8 +15,8 @@ use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
 };
+use ee_data::known;
 use ee_data::mod_events::{ScriptValue, SimEvent};
-
 
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
 const BUILDING_CATEGORIES: [EEUnitCategory; 5] = [
@@ -813,7 +813,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn affecting_graphic(
         &mut self,
         unit: Option<UnitHandle>,
-        kind: i64,
+        kind: ClassId,
         sim_world: &mut crate::World,
     ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         self.read_record(unit, crate::units::cu_records::AffectingGraphic(kind), sim_world)
@@ -1874,10 +1874,7 @@ impl Product {
         }) {
             return None;
         }
-        Some(Self {
-            scale,
-            citizen: selected.is_some_and(|unit| unit.fields.unit_type == known::unit::CITIZEN),
-        })
+        Some(Self { scale, citizen: selected.is_some_and(|unit| unit.fields.unit_type == known::unit::CITIZEN) })
     }
 
     #[cfg(test)]

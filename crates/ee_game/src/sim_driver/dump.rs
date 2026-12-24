@@ -3,8 +3,8 @@
 //! units and players that differ. Reads only. The C runtime's `%a`, `%lu` (a 32-bit
 //! `unsigned long`), `%ld` and `%08lx` are written as the C++ wrote them ([`hexf`], [`lu`], [`ld`], [`x8`]).
 
-use ee_data::known;
 use crate::gamecpp as gc;
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};

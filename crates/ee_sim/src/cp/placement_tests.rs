@@ -2,7 +2,7 @@
 //! effects a test sets), shared with `resource_center_tests`.
 
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 use ee_data::unit_roles::Role;
@@ -84,7 +84,7 @@ impl Fake {
         t[0] >= 0 && t[1] >= 0 && t[0] < SIZE && t[1] < SIZE
     }
     /// A unit of the player (or not): its handle.
-    pub fn add(&mut self, unit_type: i32, t: Tile, own: bool) -> UnitHandle {
+    pub fn add(&mut self, unit_type: ClassId, t: Tile, own: bool) -> UnitHandle {
         let handle = UnitHandle::fixture(self.units.len() + 1);
         self.units.push(EeCpUnitInfo {
             tile: t,
@@ -137,7 +137,7 @@ impl PlaceHost for Fake {
             map_flags: Some(0),
         }
     }
-    fn building(&mut self, class: i32) -> Building {
+    fn building(&mut self, class: ClassId) -> Building {
         let range = self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1);
         Building { size: Some(self.class_size), range, kind: None }
     }
@@ -168,7 +168,7 @@ impl PlaceHost for Fake {
             })
             .collect()
     }
-    fn units_of_type(&mut self, unit_type: i32, _player_id: u32, units: &mut Vec<UnitHandle>) {
+    fn units_of_type(&mut self, unit_type: ClassId, _player_id: u32, units: &mut Vec<UnitHandle>) {
         units.clear();
         for &u in &self.own {
             if self.units[u.raw() - 1].unit_type == unit_type {
@@ -176,7 +176,7 @@ impl PlaceHost for Fake {
             }
         }
     }
-    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
+    fn dock_inputs(&mut self, class: ClassId) -> Option<DockInputs> {
         let size = self.building(class).size?;
         let nature = (1..=self.units.len()).map(UnitHandle::fixture).filter(|u| !self.own.contains(u)).collect();
         let docks = existing_docks(class, self.owned_placements());
@@ -266,7 +266,7 @@ impl PlaceHost for Fake {
             None => 0,
         }
     }
-    fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
+    fn has_builder_for(&mut self, tile: Tile, class: ClassId) -> bool {
         if class == known::unit::B_SPACE_DOCK {
             return false;
         }

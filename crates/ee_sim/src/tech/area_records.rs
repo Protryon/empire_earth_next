@@ -4,9 +4,9 @@
 
 #[path = "area_checkpoint.rs"]
 mod checkpoint;
-use ee_data::known;
 use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
+use ee_data::known;
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaEffectHandle, AreaMediaHandle, UnitHandle};
@@ -829,7 +829,7 @@ impl AreaEffects {
         };
         let u = UnitView::from_world_handle(w, unit)?;
         let class = u.class_in(w);
-        let kind = class.map_or(0, |c| c.unit_type());
+        let kind = class.map(|c| c.unit_type()).unwrap_or_default();
         let built = u.is_complex() && u.is_built();
         let repairable = e.kind == Some(EEAreaEffectKind::kAreaEffectHealing) && built && {
             let hp = u.hit_points() as i32;
@@ -837,7 +837,7 @@ impl AreaEffects {
         };
         let planet = match kind {
             // Only a space dock or turret can use its carrier's planet.
-            k if [known::unit::B_SPACE_DOCK, known::unit::B_SPACE_TURRET].contains(&(k as i32)) => {
+            known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET => {
                 u.complex_unit_in(w).map(|c| c.complex_fields().planet_id as i32)
             }
             _ => None,

@@ -1,10 +1,10 @@
-use ee_data::known;
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::units::hidden::HiddenFlags;
+use ee_data::known;
 #[derive(Default)]
 struct Mock {
     hp: i32,

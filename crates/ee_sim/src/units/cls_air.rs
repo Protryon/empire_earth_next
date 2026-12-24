@@ -25,7 +25,6 @@
     clippy::field_reassign_with_default
 )]
 
-use ee_data::known;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
@@ -34,6 +33,7 @@ use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::floor;
+use ee_data::known;
 
 pub(super) fn turn_speeds_in(w: &crate::World, unit: Option<&crate::world::Unit>) -> (f32, f32) {
     unit.filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)

@@ -3,7 +3,7 @@
 //! before a callback can run another effect.
 use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -261,7 +261,7 @@ impl<'a> CreationView<'a> {
     fn class(
         &self,
         search: &super::placement::Search,
-        unit_type: i32,
+        unit_type: ClassId,
         copy_from: Option<u32>,
     ) -> Option<UnitClassHandle> {
         let world = self.0;
@@ -351,7 +351,7 @@ fn prepare_area(
             .units()
             .get_by_handle(handle)
             .and_then(|u| world.class(u.unit.unit_class?))
-            .map_or(0, |class| class.fields.unit_type)
+            .map(|class| class.fields.unit_type).unwrap_or_default()
     });
     let filter = AreaFilter { check: 1, area, near: 0 };
     let saved = filter.replace(&mut world.scenario_mut().element_mut(object)?.as_object_mut()?.fields);
@@ -789,7 +789,7 @@ mod live {
     struct Request {
         object: crate::ids::ScenarioElementId,
         player: i32,
-        unit_type: i32,
+        unit_type: ClassId,
         copy_from: Option<u32>,
     }
 
@@ -874,7 +874,7 @@ mod live {
     pub(in crate::scenario) fn create_unit(
         host: &mut EeScenarioHost<'_>,
         player: i32,
-        unit_type: i32,
+        unit_type: ClassId,
         sim_world: &mut crate::World,
     ) {
         let object = host.ctx.run_mut().expect("effect run").object.expect("live scenario element id");
@@ -907,7 +907,7 @@ mod live {
                 }
                 SpawnAction::Search(request, class, search) => {
                     let kind = request.unit_type;
-                    if entry::find_placement(scene, search, kind as u32, &mut run.state.create_location, sim_world) {
+                    if entry::find_placement(scene, search, kind.raw() as u32, &mut run.state.create_location, sim_world) {
                         Spawn::Place(request, class)
                     } else if batch {
                         Spawn::Plan

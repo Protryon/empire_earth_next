@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
+use crate::ids::ClassId;
 use super::cu_transition::{Pause, UnitTransition};
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
@@ -19,6 +19,7 @@ use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, LinkedUnit, Query};
 use crate::units::rec::UnitRef;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 use std::ops::ControlFlow;
 
 /// the sight's off-map tile
@@ -463,7 +464,10 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(
     }
     let s = &mut S { h, unit };
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType), sim_world);
-    if kind == known::unit::B_SPACE_DOCK || kind == known::unit::B_SPACE_TURRET || kind == known::unit::W_ORBITAL_SPACE_STATION {
+    if kind == known::unit::B_SPACE_DOCK
+        || kind == known::unit::B_SPACE_TURRET
+        || kind == known::unit::W_ORBITAL_SPACE_STATION
+    {
         let planet = s.h.read_peer(s.unit, other, Query::Planet, sim_world);
         return s.h.other_planet(s.unit, PlanetDestination::Planet(planet), sim_world);
     }
@@ -1148,7 +1152,7 @@ fn collection<H: CuHost + ?Sized>(
 pub(super) fn get_effect<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    kind: i64,
+    kind: ClassId,
     sim_world: &mut crate::World,
 ) -> Option<Option<GraphicEffectId>> {
     h.affecting_graphic(unit, kind, sim_world)
@@ -1156,7 +1160,7 @@ pub(super) fn get_effect<H: CuHost + ?Sized>(
 
 pub(crate) fn matching_graphic(
     links: impl IntoIterator<Item = crate::ids::AreaEffectHandle>,
-    kind: i64,
+    kind: ClassId,
     mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<GraphicEffectId>),
 ) -> Option<Option<GraphicEffectId>> {
     for effect in links {

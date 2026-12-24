@@ -7,7 +7,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
 
@@ -262,7 +262,7 @@ pub fn find_placement<H: Host>(
     h: &mut H,
     f: &EeScenarioObjectFields,
     area: Option<&EeScenarioAreaRecord>,
-    unit_type: u32,
+    unit_type: ClassId,
     try_random: bool,
     location: &mut [f32; 2],
     sim_world: &mut crate::World,
@@ -388,14 +388,14 @@ pub fn find_placement<H: Host>(
             return Placement::Found;
         }
     }
-    let size = h.read(ScenarioRead::ClassTileSize(unit_type as i32), sim_world) as i32;
+    let size = h.read(ScenarioRead::ClassTileSize(unit_type.raw() as i32), sim_world) as i32;
     shuffle(h, &mut candidates, sim_world);
     let mut lookup: Option<HashSet<(i32, i32)>> = None;
     for &(x, y) in &candidates {
         if found {
             break;
         }
-        if h.read(ScenarioRead::BlockTakes(unit_type as i32, x, y, size), sim_world) == 0 {
+        if h.read(ScenarioRead::BlockTakes(unit_type.raw() as i32, x, y, size), sim_world) == 0 {
             continue;
         }
         if size == 1 {
@@ -410,7 +410,7 @@ pub fn find_placement<H: Host>(
         }
         // a dock or navy yard touches dry land; the yard's test does not depend on the corner (nor writes the location)
         use ee_data::known::unit::{B_DOCK, B_NAVY_YARD};
-        if (found && unit_type == B_DOCK as u32) || unit_type == B_NAVY_YARD as u32 {
+        if (found && unit_type == B_DOCK.raw() as u32) || unit_type == B_NAVY_YARD.raw() as u32 {
             found = false;
             'dry: for tx in x.wrapping_sub(1)..=x.wrapping_add(size) {
                 for ty in y.wrapping_sub(1)..=y.wrapping_add(size) {

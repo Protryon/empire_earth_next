@@ -3,12 +3,12 @@
 //! spending, the real-time profile, the sim hash line every 10 game s, the computer players' share of the
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
-use ee_data::known;
 use super::*;
 use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED};
 use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 
 const GOAL_ATTACK_GROUND: u8 = 3;
 const GOAL_PATROL: u8 = 9;
@@ -216,8 +216,8 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::Un
         // A departure can also be a capture or a removal. Keep the last
         // attacker separate from evidence of damage in the combat log.
         let (x, y) = xy(&u);
-        let cls = k.unit_type();
-        let name = class_name(session, cls as i32);
+        let cls = k.unit_type().raw();
+        let name = class_name(session, cls.into());
         let last = killer.as_ref().map_or(0, |a| a.id());
         let last_owner = killer.as_ref().and_then(|a| a.player_in(world)).map_or(-1, |p| p.id() as i32);
         let text = format!(
@@ -479,9 +479,12 @@ impl Activity {
                 continue;
             }
             let k = r.class_in(world);
-            let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
+            let t = k.as_ref().map(|k| k.unit_type());
             let f = k.as_ref().map_or(u64::MAX, |k| k.family());
-            if f != FAMILY_ANIMAL && f != FAMILY_FISH && t != known::unit::RES_FISH && t != known::unit::B_FARM && t != known::unit::B_ROBOTIC_FARM {
+            if f != FAMILY_ANIMAL
+                && f != FAMILY_FISH
+                && !matches!(t, Some(known::unit::RES_FISH | known::unit::B_FARM | known::unit::B_ROBOTIC_FARM))
+            {
                 let (x, y) = xy(r);
                 let ready = if rtype == ResourceType::WOOD {
                     drop_in(&ready_drops.regular, x, y, WOOD_SLACK)

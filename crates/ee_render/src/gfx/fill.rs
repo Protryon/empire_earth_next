@@ -4,10 +4,10 @@
 //! lists' vectors and names) through [`FillHost`]. The caller makes the calls into other objects (the media, the
 //! ambient counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
 
-use ee_data::known;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
@@ -439,8 +439,7 @@ pub fn fill_unit_fields<H: FillHost>(
             0.0,
         ];
         point[2] = host.mesh_z(point[0], point[1]);
-        let path_marker =
-            class.unit_type() == known::unit::WAYPOINT || class.unit_type() == known::unit::PATHPOINT;
+        let path_marker = class.unit_type() == known::unit::WAYPOINT || class.unit_type() == known::unit::PATHPOINT;
         let carrier_id = unit.hit_points() as i32;
         let carrier = if path_marker { host.unit(world, carrier_id) } else { None };
         if let Some(carrier) = carrier {

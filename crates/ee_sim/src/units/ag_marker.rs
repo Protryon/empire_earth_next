@@ -1,7 +1,6 @@
 //! Capture order confirmations while the issuing group and its goal queues
 //! still belong to the command. Reading a marker never invokes a goal action.
 
-use ee_data::known;
 use crate::ids::UnitId;
 use crate::unit_ids::EEUnitGoalKind as Kind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -9,6 +8,7 @@ use crate::units::{goal_calls::visual_location_in, goals::MarkerQueue, rec::MapS
 use crate::world::{GoalKind, Unit};
 use crate::World;
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq)]

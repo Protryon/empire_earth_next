@@ -246,9 +246,10 @@ impl Member {
             }
             let stats = u.unit.stats.and_then(|stats| world.upgrade(stats));
             stats.is_some_and(|stats| stats.fields.max_velocity != 0.0)
-                || u.unit.unit_class.and_then(|class| world.class(class)).is_some_and(|class| {
-                    class.fields.unit_type == known::unit::B_AIRPORT
-                })
+                || u.unit
+                    .unit_class
+                    .and_then(|class| world.class(class))
+                    .is_some_and(|class| class.fields.unit_type == known::unit::B_AIRPORT)
         });
         Some(Self {
             mobile,
@@ -708,7 +709,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log_route(route);
         route
     }
-    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> Option<ClassId> {
         self.game.command_unit_type(unit, sim_world)
     }
     fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
@@ -891,12 +892,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn can_place_on_tile(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         [x, y]: [i64; 2],
         sim_world: &crate::World,
     ) -> bool {
         let r = self.game.can_place_on_tile(player, unit_type, [x, y], sim_world);
-        self.log(&[CAN_PLACE, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32, u32::from(r)]);
+        self.log(&[CAN_PLACE, self.game.pid(self.inputs, player), unit_type.raw() as u32, x as u32, y as u32, u32::from(r)]);
         true
     }
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>, sim_world: &mut crate::World) {
@@ -1257,11 +1258,11 @@ impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<'_, G> {
     fn make_building(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         [x, y]: [i64; 2],
         _sim_world: &mut crate::World,
     ) -> u32 {
-        self.log(&[MAKE_BUILDING, self.game.pid(self.inputs, player), unit_type as u32, x as u32, y as u32]);
+        self.log(&[MAKE_BUILDING, self.game.pid(self.inputs, player), unit_type.raw() as u32, x as u32, y as u32]);
         DRY_BUILDING
     }
     fn hack_create_building(

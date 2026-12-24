@@ -35,7 +35,7 @@ impl Definition {
         let speeds = [source.unit_type, shot.unit_type].map(|kind| {
             seat.objects
                 .upgrades
-                .get(kind as usize)
+                .get(kind.index())
                 .and_then(|&h| world.upgrade(h))
                 .map_or(0., |s| s.fields.launch_speed)
         });

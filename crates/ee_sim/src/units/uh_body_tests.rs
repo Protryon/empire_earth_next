@@ -1,4 +1,3 @@
-use ee_data::known;
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
@@ -6,6 +5,7 @@ use crate::ids::{
     CalamityClassHandle, ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 
 fn player(number: u8) -> PlayerId {
     PlayerId::new(number).unwrap()

@@ -1,6 +1,6 @@
-use ee_data::known;
 use super::*;
 use crate::ids::UnitHandle;
+use ee_data::known;
 
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;

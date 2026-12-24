@@ -8,11 +8,11 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::LoadTraits;
+use ee_data::known;
 
 const NONE: u32 = u32::MAX;
 const GOAL_LOAD_GARRISON: u8 = 12;

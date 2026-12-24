@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![allow(clippy::too_many_arguments)]
 
-use ee_data::known;
 use super::next_scan::{living, Scan};
 use super::units_bind::{CommandSeat, Seat};
 use crate::astar::cm_query::PathRegion;
@@ -18,6 +17,7 @@ use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 
@@ -630,7 +630,11 @@ fn ready_drops(world: &crate::World, me: PlayerView<'_>) -> Drops {
     for (u, complex) in living(world, me) {
         let Some(c) = u.class_in(world) else { continue };
         let t = c.unit_type();
-        if t != known::unit::B_TOWN_CENTER && t != known::unit::B_CAPITOL && t != known::unit::B_SETTLEMENT && t != known::unit::B_GRANARY {
+        if t != known::unit::B_TOWN_CENTER
+            && t != known::unit::B_CAPITOL
+            && t != known::unit::B_SETTLEMENT
+            && t != known::unit::B_GRANARY
+        {
             continue;
         }
         if !complex.is_built() || u.tile_in(world).is_none() {
@@ -1014,8 +1018,8 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let half = tile_size(&k) / 2;
             let (x, y) = xy(&u);
             let place = || Place { x: x.wrapping_add(half), y: y.wrapping_add(half), reach: half, strength: 0 };
-            let ut = t as u64;
-            if ut == known::unit::B_TOWN_CENTER || ut == known::unit::B_CAPITOL || ut == known::unit::B_SETTLEMENT {
+            let ut = k.unit_type();
+            if matches!(ut, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL | known::unit::B_SETTLEMENT) {
                 drops.push(place());
                 food_drops.push(place());
             } else if ut == known::unit::B_GRANARY {
@@ -1053,9 +1057,9 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             }
             any = true;
             let class = u.class_in(world);
-            let t = class.map_or(u64::MAX, |c| c.unit_type());
+            let t = class.map(|c| c.unit_type());
             let (x, y) = xy(&u);
-            if t == known::unit::B_TOWN_CENTER || t == known::unit::B_CAPITOL {
+            if matches!(t, Some(known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL)) {
                 s.seen_town_x[p as usize] = x;
                 s.seen_town_y[p as usize] = y;
             }
@@ -1198,7 +1202,8 @@ impl ViewInputs {
                     }
                     if site.units == 0 {
                         (site.x, site.y) = xy(u);
-                        site.patch = (u.class_in(world).map(|c| c.unit_type()) == Some(known::unit::RES_FORAGE_BUSH)) as i32;
+                        site.patch =
+                            (u.class_in(world).map(|c| c.unit_type()) == Some(known::unit::RES_FORAGE_BUSH)) as i32;
                         (site.blocked, site.cause) = site_blocked(world, g, s, u);
                     }
                     site.units += 1;
@@ -1292,7 +1297,7 @@ impl ViewInputs {
         };
         let price = |id| {
             let node = store.tree_get(tr, store.node_data(id)?.fields.id)?;
-            Some(Price::prepare(world, player, node, known::unit::B_TOWN_CENTER))
+            Some(Price::prepare(world, player, node, known::unit::B_TOWN_CENTER.raw().into()))
         };
         let missing = first.map(|id| {
             let f = store.fields(id);
@@ -1643,15 +1648,15 @@ fn doing(world: &crate::World, c: &UnitView<'_>) -> i32 {
             match r.resource_type() {
                 ResourceType::FOOD => {
                     let k = r.class_in(world);
-                    let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
+                    let t = k.as_ref().map(|k| k.unit_type());
                     let f = k.as_ref().map_or(u64::MAX, |k| k.family());
-                    if t == known::unit::RES_FORAGE_BUSH {
+                    if t == Some(known::unit::RES_FORAGE_BUSH) {
                         1
                     } else if f == FAMILY_ANIMAL {
                         2
-                    } else if f == FAMILY_FISH || t == known::unit::RES_FISH {
+                    } else if f == FAMILY_FISH || t == Some(known::unit::RES_FISH) {
                         3
-                    } else if t == known::unit::B_FARM || t == known::unit::B_ROBOTIC_FARM {
+                    } else if matches!(t, Some(known::unit::B_FARM | known::unit::B_ROBOTIC_FARM)) {
                         4
                     } else {
                         5

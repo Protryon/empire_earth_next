@@ -18,9 +18,9 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
-use crate::ids::{HerdHandle, PlayerHandle};
+use crate::ids::{ClassId, HerdHandle, PlayerHandle};
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
+use ee_data::known;
 
 use crate::units::player::EeUnitsQueued;
 #[cfg(not(test))]
@@ -235,9 +235,13 @@ fn read_upgrade(
 }
 
 pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
-    details.is_some_and(
-        |(ty, flag)| if complex { ty == known::unit::PATHPOINT || flag == 1 } else { ty != known::unit::PATHPOINT && flag == 0 },
-    )
+    details.is_some_and(|(ty, flag)| {
+        if complex {
+            ty == known::unit::PATHPOINT || flag == 1
+        } else {
+            ty != known::unit::PATHPOINT && flag == 0
+        }
+    })
 }
 
 #[cfg(test)]
@@ -867,7 +871,7 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
 pub(super) struct SavedUnit {
     pub(super) snapshot: Box<super::unit_save::UnitSnapshot>,
     pub handle: crate::ids::UnitHandle,
-    unit_type: u32,
+    unit_type: ClassId,
     complex: bool,
 }
 

@@ -10,6 +10,7 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::ids::ClassId;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::TechnologyId;
@@ -2748,7 +2749,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
             // A null pending slot ends the search.
             let Some(u) = UnitView::from_world_handle(world, me.pending_unit_key(k)) else { break };
             let (ux, uy) = u.tile_xy();
-            if u.class_in(world).is_some_and(|c| c.unit_type() as i32 == unit_type) && ux == x as i64 && uy == y as i64
+            if u.class_in(world).is_some_and(|c| ClassId::from_record(unit_type) == Some(c.unit_type())) && ux == x as i64 && uy == y as i64
             {
                 best = u.id() as i32;
             }
@@ -2790,7 +2791,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
                     Some(g.me_handle.0),
-                    (tech, known::unit::CITIZEN, 1),
+                    (tech, known::unit::CITIZEN.raw().into(), 1),
                     true,
                     3,
                     None,
@@ -3211,7 +3212,7 @@ fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn installed_land_class(world: &crate::World, owner: &crate::world::Player, class: &crate::world::UnitClass) -> bool {
     use crate::unit_ids::EEUnitCategory as Category;
     let c = &class.fields;
-    class.id().index() == c.unit_type as usize
+    class.id() == c.unit_type
         && c.is_complex == 1
         && c.tile_size == 1
         && c.domains == Domains::LAND
@@ -3340,7 +3341,8 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let id = st.forward_id(raw?);
         let c = g.own_in(world, st, id)?;
         let k = c.class_in(world)?.unit_type();
-        if !c.is_built() || !c.has_tile_node() || !matches!(k, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED) {
+        if !c.is_built() || !c.has_tile_node() || !matches!(k, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED)
+        {
             return None;
         }
         if input.header.is_none()
@@ -3489,11 +3491,8 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             .and_then(|id| tech_ops::player_node_in(world, &g.me.view(world).expect("registered player"), id))
             .map(|node| {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
-                let query = crate::cp::player_game::AffordQuery {
-                    node: Some(node),
-                    unit_type: known::unit::CITIZEN,
-                    count: 1,
-                };
+                let query =
+                    crate::cp::player_game::AffordQuery { node: Some(node), unit_type: known::unit::CITIZEN, count: 1 };
                 crate::cp::player_game::free_epoch(world, player, query.node)
                     || crate::units::player_econ::game::affordable(world, Some(g.me_handle.0), query)
             });
@@ -3550,7 +3549,11 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         for u in me.units_in(world) {
             let Some(class) = u.class_in(world) else { continue };
             let k = class.unit_type();
-            if k != known::unit::B_TOWN_CENTER && k != known::unit::B_CAPITOL && k != known::unit::B_SETTLEMENT && !(food && k == known::unit::B_GRANARY) {
+            if k != known::unit::B_TOWN_CENTER
+                && k != known::unit::B_CAPITOL
+                && k != known::unit::B_SETTLEMENT
+                && !(food && k == known::unit::B_GRANARY)
+            {
                 continue;
             }
             if !u.complex_unit_in(world).is_some_and(|c| c.is_built())
@@ -3724,7 +3727,9 @@ fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let p = input.slot_in(world, slot)?;
         p.units_in(world).find_map(|u| {
             let c = u.class_in(world)?;
-            if (c.unit_type() == known::unit::B_TOWN_CENTER || c.unit_type() == known::unit::B_CAPITOL) && u.hit_points() > 0 {
+            if (c.unit_type() == known::unit::B_TOWN_CENTER || c.unit_type() == known::unit::B_CAPITOL)
+                && u.hit_points() > 0
+            {
                 let half = tile_size(&c) / 2;
                 let (x, y) = u.tile_xy();
                 return Some((x as i32 + half, y as i32 + half));
@@ -3747,6 +3752,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (s, map) = StateRef::on_order_map(l, input);
     let Some(g) = input.command_seat(l) else { return 0 };
     let unit_type = class_arg(l, s, 1);
+    let Some(class) = ClassId::from_record(unit_type) else { return 0 };
     let Some(size) = s.read(|world, _| class_at(world, unit_type).map(|c| tile_size(&c))) else { return 0 };
     let Some(handle) = map else { return 0 };
     if !is_int(l, 2) || !is_int(l, 3) {
@@ -3766,7 +3772,8 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     // margin: the footprint grown by a tile on every side is free as well; far: the rings from max inward
     let margin = opt_bool(l, 4, c"margin", false);
     let far = opt_bool(l, 4, c"far", false);
-    let farms = matches!(unit_type as u64, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED) && opt_bool(l, 4, c"farms", false);
+    let farms = matches!(class, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED)
+        && opt_bool(l, 4, c"farms", false);
     let cost = if farms {
         48
     } else if margin {
@@ -3819,7 +3826,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     let req = PlaceTileCheck {
                         player: Some(me_handle.0),
                         unit: None,
-                        unit_type,
+                        unit_type: class,
                         tile: [tx, ty],
                         skip_player_checks: false,
                         ignore_owner: true,
@@ -3827,7 +3834,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     // Generic placement permits inland docks whose production
                     // can never launch. The dock check takes the center of the
                     // 2x2 footprint, while Lua build orders take its origin.
-                    if unit_type == known::unit::B_SPACE_DOCK
+                    if class == known::unit::B_SPACE_DOCK
                         && !crate::units::uu_cloak::space_dock_site_open(
                             &mut &*world,
                             tx + 1,
@@ -3843,7 +3850,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     if margin || farms {
                         let pad = i32::from(margin);
                         let at = [tx - pad, ty - pad];
-                        if !block_takes_at(world, Some(me_handle.0), unit_type, at, [size + 2 * pad; 2]) {
+                        if !block_takes_at(world, Some(me_handle.0), class, at, [size + 2 * pad; 2]) {
                             continue;
                         }
                     }

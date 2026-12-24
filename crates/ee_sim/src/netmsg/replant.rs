@@ -2,7 +2,6 @@
 //! accepted record comes back through the command stream. No proposal ID or
 //! sender address crosses that boundary.
 
-use ee_data::known;
 use super::{is_granary, Simulation, View};
 #[cfg(test)]
 use crate::ids::SavedUnitId;
@@ -11,6 +10,7 @@ use crate::units::uc_create::FarmPlot;
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::World;
+use ee_data::known;
 
 /// One accepted queue entry. The driver consumes it at its original input
 /// position, after fast-selection checks. Equal farm IDs in separate accepted

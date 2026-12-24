@@ -56,7 +56,6 @@ fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
     crate::preload_media::sound_sample_id(object)
 }
 
-
 /// `EEAmbientSoundRecord`'s size and its fields' offsets (ee/EEAmbientSound.h: 152 bytes on every target).
 const RECORD_SIZE: usize = 152;
 const RECORD_INDEX: usize = 0x68;

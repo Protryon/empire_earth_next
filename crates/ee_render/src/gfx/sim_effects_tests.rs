@@ -106,8 +106,10 @@ fn weather_tiles_as_x_y_pairs() {
 fn decals_use_the_ambient_placement_path_and_specific_animal_offsets() {
     use super::effect_placement::TrackAnimal;
     let at = Ge3DPoint::default();
-    for place in [EffectPlace::ImpactDecal { at }, EffectPlace::TrackDecal { at, unit_type: ClassId::new(0x124), heading: [1., 0.] }]
-    {
+    for place in [
+        EffectPlace::ImpactDecal { at },
+        EffectPlace::TrackDecal { at, unit_type: ClassId::new(0x124), heading: [1., 0.] },
+    ] {
         assert!(args_of(&EffectRequest { graphic_effect: graphic(), place }).is_none());
     }
     assert_eq!(TrackAnimal::of(ClassId::new(0x124)), TrackAnimal::Giraffe);

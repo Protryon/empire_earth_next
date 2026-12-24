@@ -1,15 +1,15 @@
 //! Carry out the editor's unit placements and moves on the live world.
 
-use ee_data::known;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_data::known;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitClassHandle, UnitHandle, UnitId};
-use known::unit::X_CAMERA_OBJECT;
 use ee_sim::units::cls_dispatch::class_is_land_building;
 use ee_sim::units::cls_level::LevelSite;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::ffi::resolve_unit_in;
 use ee_sim::units::player_rest::CloakChange;
 use ee_sim::World;
+use known::unit::X_CAMERA_OBJECT;
 
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_place::{parts, transport, unit_power, Boarding, Ghost, MovedUnit, PlacementHost, SepPlaced};

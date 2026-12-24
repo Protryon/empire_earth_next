@@ -66,9 +66,8 @@ impl Propagation {
                 unit.complex.cloaked = 1;
                 let player = unit.rts.player;
                 let class = unit.unit.unit_class;
-                let capitol = class
-                    .and_then(|id| world.class(id))
-                    .is_some_and(|c| c.fields.unit_type == known::unit::B_CAPITOL);
+                let capitol =
+                    class.and_then(|id| world.class(id)).is_some_and(|c| c.fields.unit_type == known::unit::B_CAPITOL);
                 let Some(player) = player.filter(|_| capitol).and_then(|id| world.player(id)).map(|p| p.raw_id())
                 else {
                     world.emit_effect(visual);

@@ -4,11 +4,11 @@
 //!
 //! Points are the units' handles. Between `Load` and `RepairPointers` a route has only the saved ids of its points.
 
-use ee_data::known;
 use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use ee_data::known;
 
 /// The patrol group's fields that the bodies read and write (`id`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -506,7 +506,6 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
     debug_assert!(released.is_none_or(|points| points.is_empty()));
     true
 }
-
 
 fn tile_of(world: &crate::World, handle: UnitHandle) -> (i64, i64) {
     world.units().get_by_handle(handle).map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)))

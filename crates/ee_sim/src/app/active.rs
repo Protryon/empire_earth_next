@@ -152,8 +152,7 @@ fn start_placed(world: &mut crate::World) {
         let cx = world.units().get(key)?;
         if cx.complex.previous_part.is_some()
             || cx.rts.tile_x == -10000
-            || world.class(cx.unit.unit_class?)?.fields.unit_type
-                == known::unit::PATHPOINT
+            || world.class(cx.unit.unit_class?)?.fields.unit_type == known::unit::PATHPOINT
             || (world.class(unit.unit.unit_class?)?.fields.is_inactive && cx.unit.hit_points > 0)
         {
             return None;

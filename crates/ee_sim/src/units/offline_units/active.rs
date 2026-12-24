@@ -1,6 +1,5 @@
 //! Portable active lists store only registered complex unit IDs. Preserve
 //! each list's insertion order. The update order is also the active set.
-use ee_data::known;
 use super::UnitArchive;
 use crate::{
     app::{active::StepList, active_ffi::active_list_in},
@@ -9,6 +8,7 @@ use crate::{
     World,
 };
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
+use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,11 +77,7 @@ impl Activity {
                 if !seen.insert(id)
                     || row.idle.is_none()
                     || !(row.binding.stored || row.retired)
-                    || row
-                        .binding
-                        .class
-                        .as_ref()
-                        .is_none_or(|class| class.kind == known::unit::PATHPOINT)
+                    || row.binding.class.as_ref().is_none_or(|class| class.kind == known::unit::PATHPOINT)
                 {
                     return Err("invalid active unit");
                 }

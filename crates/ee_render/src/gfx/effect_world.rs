@@ -2,9 +2,9 @@
 //! gates an energy wall spans, the farm under a farm's crops, the goal a confirmation shows, a unit's damage. Every read
 //! borrows the world that issued the operation, also while a game loads; none keeps a borrow.
 
-use ee_data::known;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
+use ee_data::known;
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
@@ -21,7 +21,6 @@ use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
 use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EeGfxDamagedTick;
-
 
 // ---- the clock
 

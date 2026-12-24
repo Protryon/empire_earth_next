@@ -1,7 +1,8 @@
 //! The reads' bodies over a mock world (no game, data or window).
-use ee_data::known;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::store::EeCombatStoredUnit;
+use crate::ids::ClassId;
+use ee_data::known;
 
 use std::collections::BTreeMap;
 
@@ -16,7 +17,7 @@ struct Unit {
     stats_scale: f32,
     model: bool,
     built: bool,
-    unit_type: u32,
+    unit_type: ClassId,
     category: EEUnitCategory,
     wall: bool,
     projectile: bool,

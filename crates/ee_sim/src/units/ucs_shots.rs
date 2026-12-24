@@ -1,6 +1,5 @@
 //! Unit creation, launch, flight effects, and target footprints.
 //! The simulation reads the launcher upgrade before applying the launch edits.
-use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_anim::*;
@@ -9,6 +8,7 @@ use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
+use ee_data::known;
 
 pub(crate) struct CargoLaunch {
     class: Option<UnitClassHandle>,

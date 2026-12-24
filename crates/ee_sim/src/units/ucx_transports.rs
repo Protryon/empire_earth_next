@@ -7,7 +7,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::units::uc_body::*;
@@ -15,6 +14,7 @@ use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor_unsigned, lrintf};
+use ee_data::known;
 
 /// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
 /// teleporter spends per full unload

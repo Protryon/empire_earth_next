@@ -17,10 +17,9 @@
 // (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
-use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -28,6 +27,7 @@ use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{floor, floor_unsigned};
+use ee_data::known;
 
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
 pub mod k {
@@ -84,7 +84,7 @@ pub trait TransportMap {
     fn blocked(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: u32,
+        unit_type: ClassId,
         tile: TileHandle,
         sim_world: &crate::World,
     ) -> bool;
@@ -132,8 +132,8 @@ impl Cls {
     pub fn category(&self) -> EEUnitCategory {
         self.f().category
     }
-    pub fn unit_type(&self) -> u32 {
-        self.f().unit_type as u32
+    pub fn unit_type(&self) -> ClassId {
+        self.f().unit_type
     }
     pub fn kinds(&self) -> ClassKinds {
         class_kinds_of(self.category())

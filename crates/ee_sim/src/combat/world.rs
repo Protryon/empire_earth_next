@@ -1,7 +1,6 @@
 //! Reachability, retaliation and shot timing over typed combat queries and actions.
 //! World borrows finish before callbacks that may change the current target or class.
 
-use ee_data::known;
 use super::damage::{HitKind, HitResult};
 use crate::app::minimap::OFF_MAP;
 use crate::astar::pm_entry::EePathWindow;
@@ -9,11 +8,12 @@ use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
-use crate::ids::{AreaHandle, MapHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, MapHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -792,7 +792,7 @@ pub(crate) use super::retaliation::attacked;
 
 // ---- the shot
 
-fn capital(unit_type: u32) -> bool {
+fn capital(unit_type: ClassId) -> bool {
     unit_type == known::unit::SP15_CAPITAL_SHIP || unit_type == known::unit::X_CAPITAL_SHIP_YAMATO
 }
 
@@ -802,7 +802,7 @@ pub(crate) struct ShotPlan {
     class: ShotClass,
     check_line: bool,
     turret: bool,
-    unit_type: u32,
+    unit_type: ClassId,
     special: bool,
 }
 
@@ -1100,10 +1100,11 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
                     && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().is_special_attack)
                         .unwrap_or_default();
                 let unit_type = record.unit_type.unwrap_or(u32::MAX);
-                let turret = class.projectile && unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
-                    let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
-                    model.graphics.turret_count(model.handle) != 0
-                };
+                let turret =
+                    class.projectile && unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
+                        let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
+                        model.graphics.turret_count(model.handle) != 0
+                    };
                 ShotPlan { class, check_line, unit_type, special, turret }
             },
             sim_world,

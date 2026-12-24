@@ -1,11 +1,11 @@
 //! effect.rs, effect_ai.rs and task.rs over a world that logs its calls.
 
-use ee_data::known;
 use crate::scenario::effect_trace::Trace;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
 use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use super::*;

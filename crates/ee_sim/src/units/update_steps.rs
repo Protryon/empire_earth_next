@@ -179,8 +179,8 @@ impl TickData for LiveTick<'_> {
         let goals = self.world.goals();
         self.unit().map_or(0, |u| u.complex.goal_state.map_or(-1, |id| i32::from(goals.kind_id(id).0)))
     }
-    fn unit_type(&self) -> u32 {
-        self.unit_class().map_or(0, |c| c.fields.unit_type)
+    fn unit_type(&self) -> ClassId {
+        self.unit_class().map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn hit_points(&self) -> i32 {
         self.unit().map_or(0, |u| u.unit.hit_points)

@@ -138,7 +138,7 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
     };
     let class = &class.fields;
     let Some(projection) =
-        Projection::for_class(class_kinds_of(class.category), i64::from(class.unit_type), class.cruise_altitude)
+        Projection::for_class(class_kinds_of(class.category), class.unit_type, class.cruise_altitude)
     else {
         return Some(unchanged);
     };

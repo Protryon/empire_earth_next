@@ -1,5 +1,6 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
+use crate::ids::ClassId;
 use crate::combat::captured::FormulaTrace;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
@@ -1075,8 +1076,8 @@ impl crate::units::uc_create::EscapeHost for Mock {
 }
 
 impl crate::units::uc_create::FarmHost for Mock {
-    fn farm_type(&mut self, _: Option<PlayerHandle>) -> u32 {
-        self.farm.unwrap_or_default()
+    fn farm_type(&mut self, _: Option<PlayerHandle>) -> Option<ClassId> {
+        self.farm
     }
     fn farm_owner(&mut self, _: Option<PlayerHandle>, _: Option<UnitClassHandle>) -> Option<u32> {
         self.farm.map(|_| 0)

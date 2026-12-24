@@ -94,7 +94,7 @@ impl Records for Mock {
     fn space_wall_available(&mut self, _player: Option<PlayerHandle>) -> bool {
         self.record(SpaceWallAvailable, 0, 0) != 0
     }
-    fn class_type(&mut self, unit: Option<UnitHandle>) -> i32 {
+    fn class_type(&mut self, unit: Option<UnitHandle>) -> ClassId {
         self.record(ClassType, UnitHandle::opt_u64(unit), 0) as i32
     }
     fn deletable(&mut self, unit: Option<UnitHandle>) -> bool {

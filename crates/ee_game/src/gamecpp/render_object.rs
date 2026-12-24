@@ -1060,7 +1060,8 @@ fn fill_ghost_records(
         let player_color = super::pcolor(g.player, sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
-        let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.unit_type.raw() as i32 as i64;
+        let unit_type =
+            sim_world.unit_classes().by_handle(class).expect("ghost class").fields.unit_type.raw() as i32 as i64;
         if unit_type == known::unit::B_SPACE_TURRET {
             t.m[2][3] += SPACE_TURRET_HEIGHT;
         } else if unit_type == known::unit::W_ORBITAL_SPACE_STATION {

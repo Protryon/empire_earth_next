@@ -9,9 +9,10 @@
 //! Every marker effect is local only and unsaved, so this is the player's view, not the simulation's state; it runs
 //! in the simulation tick (`EEEffectManager::Update`). Selected buildings with a common rally point share its flag.
 
-use ee_data::known;
 use crate::gfx::effect_reads::EffectScope;
 use crate::gfx::{effect_world, goal_reads};
+use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -711,12 +712,8 @@ mod tests {
     fn airports_share_matching_flags_but_keep_their_lines_and_distinct_aircraft_flags() {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
-        let airport = EeGfxGoalUnit {
-            unit_type: known::unit::B_AIRPORT,
-            on_tile: true,
-            queue_count: 3,
-            ..Default::default()
-        };
+        let airport =
+            EeGfxGoalUnit { unit_type: known::unit::B_AIRPORT, on_tile: true, queue_count: 3, ..Default::default() };
         let rally = goal(GoalKind::Location, pt(4.0, 4.0, 0.0));
         w.units = vec![(airport, vec![vec![], vec![rally], vec![rally]]); 2];
         w.player.unit_count = 2;

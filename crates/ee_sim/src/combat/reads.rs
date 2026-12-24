@@ -8,8 +8,8 @@
 //! where and when the original makes them (several reach C++ code that records captures of its own). The facing test
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
-use ee_data::known;
 use crate::world::UnitView;
+use ee_data::known;
 use std::cell::RefCell;
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq, PartialOrd, Ord)]
@@ -31,7 +31,7 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arccos;
 
 use crate::combat::cg_query::QueryContext;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 use crate::combat::geometry::matrix;
@@ -120,7 +120,7 @@ struct Body {
     complex: Option<UnitHandle>,
     player: Option<PlayerHandle>,
     category: Option<EEUnitCategory>,
-    unit_type: u32,
+    unit_type: ClassId,
     wall: bool,
     projectile: bool,
     paratrooper_bomber: bool,

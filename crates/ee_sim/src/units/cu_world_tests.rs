@@ -1,8 +1,8 @@
-use ee_data::known;
 use super::*;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c, f), its answer from `answers` keyed by (op, a, b) (0 else);

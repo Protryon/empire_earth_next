@@ -6,9 +6,9 @@
 //! selection (`active_group`, an `EESelectedGroup`) is the one these members change; `selected_group` is the network
 //! selection.
 
-use ee_data::known;
 use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
+use ee_data::known;
 
 /// Selection decisions use the same generation for the unit, fog of war and player.
 pub trait SelectionRecords: GroupRecords {
@@ -720,7 +720,7 @@ pub struct UpgradeValues {
     pub flight: i32,
     pub hit_points: i32,
     pub kind: i32,
-    pub unit_type: i64,
+    pub unit_type: ClassId,
 }
 
 /// Read the roster in the edit that finishes the upgrade. Each member is

@@ -14,7 +14,7 @@ impl Class {
     ) -> Self {
         Self {
             handle: Some(handle),
-            kind: f.unit_type as i32 as i64,
+            kind: f.unit_type.raw() as i64,
             category: f.category,
             size: f.tile_size as i64,
             fixed: f.max_angular_velocity == 0.,
@@ -130,10 +130,9 @@ mod live {
         fn parts<const N: usize>(&self, i: usize) -> (usize, [Option<GhostId>; N]) {
             ghosts::parts::<N>(self, i)
         }
-        fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
-            indices.map(|index| {
-                rec::ClassRef::at(index as usize)
-                    .and_then(|key| key.resolve(self))
+        fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N] {
+            types.map(|unit_type| {
+                self.class(unit_type)
                     .map(|c| Class::from_fields(c.as_handle(), &c.fields))
                     .unwrap_or_default()
             })
@@ -144,8 +143,8 @@ mod live {
         fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
         }
-        fn farm_type(&self, player: Option<PlayerHandle>) -> i64 {
-            i64::from(crate::units::uc_create::farm_type_in(self, player))
+        fn farm_type(&self, player: Option<PlayerHandle>) -> ClassId {
+            crate::units::uc_create::farm_type_in(self, player).unwrap_or_default()
         }
         fn orient_wall(&mut self, g: GhostId, corner: i32) {
             self.pose(g, |_, t| crate::units::uu_ffi::orient_wall_piece(t, corner));

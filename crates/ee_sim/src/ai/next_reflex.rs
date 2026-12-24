@@ -4,11 +4,11 @@
 //! host and its reads). The danger zones stay the computer player's member (`mDangerZones`), read and written
 //! in their owning World. Orders use the simulation's goal constructors.
 
-use ee_data::known;
 use super::*;
 use crate::cp::player_game::Cp;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 
 /// `kFleeRange`, `kDangerRange`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
 const FLEE_RANGE: i32 = 8;

@@ -3,11 +3,11 @@
 //! (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and the producer's queued goals handed
 //! on (clones, build targets, garrisons, a location moved onto standable ground, a citizen's attack turned into
 //! gathering), the creation sound and effect.
-use ee_data::known;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
+use ee_data::known;
 
 const FAMILY_HELICOPTER: i64 = 0x10;
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;

@@ -8,6 +8,7 @@
 
 use crate::gfx::effect_obj::{with_record, EffectId};
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use ee_sim::ids::ClassId;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};

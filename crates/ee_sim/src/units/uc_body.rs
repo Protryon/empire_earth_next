@@ -3,7 +3,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::game_ids::ResourceType;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
@@ -1230,13 +1230,13 @@ pub trait UcHost {
     #[cfg(not(test))]
     fn class_by_type(
         &mut self,
-        unit_type: u32,
+        unit_type: ClassId,
         sim_world: &crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile);
     #[cfg(test)]
     fn class_by_type(
         &mut self,
-        unit_type: u32,
+        unit_type: ClassId,
         _sim_world: &mut crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
         let profile = super::rec::ClassRef::at(unit_type as usize)
@@ -1410,7 +1410,7 @@ pub trait UcHost {
         }
     }
     #[cfg(test)]
-    fn unit_type_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
+    fn unit_type_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> ClassId {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.unit_type, sim_world)
             .unwrap_or_default()
     }
@@ -2453,7 +2453,7 @@ pub(crate) mod game {
         }
         fn class_by_type(
             &mut self,
-            unit_type: u32,
+            unit_type: ClassId,
             sim_world: &crate::World,
         ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
             let profile = self
@@ -2461,7 +2461,7 @@ pub(crate) mod game {
                     |w| {
                         crate::units::uc_create::ClassProfile::in_world(
                             w,
-                            crate::units::rec::ClassRef::at(unit_type as usize)?,
+                            crate::units::rec::ClassRef::at(unit_type.index())?,
                         )
                     },
                     sim_world,

@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use ee_data::known;
 use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
@@ -15,6 +14,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::tech_consts::EEAreaEffectKind;
+use ee_data::known;
 
 /// Keep both continent queries and the connectivity record in their
 /// original order. Missing site origins skip the second continent query.
@@ -124,7 +124,7 @@ pub(super) fn open_choke_tiles_in(
     world: &crate::World,
     player: &crate::world::Player,
     choke: Option<AreaHandle>,
-    class: i32,
+    class: ClassId,
     units: &mut Vec<UnitHandle>,
 ) -> Vec<Tile> {
     let b = objects::inspect_area_in(world, choke, |a, _| a.hull_bounds).unwrap_or_default();
@@ -138,7 +138,7 @@ pub(super) fn open_choke_tiles_in(
     }
     if units.iter().any(|&handle| {
         crate::world::UnitView::from_world_handle(world, handle)
-            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).map_or(0, |c| c.unit_type().raw() as i32) == class)
+            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).is_some_and(|c| c.unit_type() == class))
     }) {
         return Vec::new();
     }
@@ -205,7 +205,7 @@ pub(super) fn owned_placements_in(
             let (x, y) = u.tile_xy();
             let complex = u.complex_unit_in(w);
             super::place_host::OwnedPlacement {
-                unit_type: class.map_or(0, |c| c.unit_type().raw() as i32),
+                unit_type: class.map(|c| c.unit_type()).unwrap_or_default(),
                 tile: [x as i32, y as i32],
                 hit_points: u.hit_points() as i32,
                 complex: complex.map(|unit| unit.key()),

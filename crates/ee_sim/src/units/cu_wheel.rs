@@ -1,6 +1,7 @@
 //! EEWheel.cpp's arithmetic (the units' lane, round 9): `EEWheel::Update`'s roll and `EEGetAttackFrameSet`'s choice,
 //! over the values the caller reads.
 
+use crate::ids::ClassId;
 use ee_data::known;
 
 /// `kMinimumWheelDistance`: the least share of the top speed or turn rate that rolls a wheel
@@ -58,15 +59,12 @@ pub fn wheel_angle(w: &EeUnitsWheelIn) -> f32 {
 }
 
 /// `kUnitTypeX04RomanLegionnaire`, `kUnitTypeSp15CapitalShip`, `kUnitTypeCapitalShipYamato`
-const SPECIAL_ATTACK_TYPES: [u32; 3] = [
-    known::unit::X04_ROMAN_LEGIONNAIRE,
-    known::unit::SP15_CAPITAL_SHIP,
-    known::unit::X_CAPITAL_SHIP_YAMATO,
-];
+const SPECIAL_ATTACK_TYPES: [u32; 3] =
+    [known::unit::X04_ROMAN_LEGIONNAIRE, known::unit::SP15_CAPITAL_SHIP, known::unit::X_CAPITAL_SHIP_YAMATO];
 
 /// `EEGetAttackFrameSet(unit)`: 0xb for the special attack of Roman Legionnaires and capital ships, 8 when it fires
 /// high over walls, else 0.
-pub fn attack_frame_set(special_attack: bool, unit_type: u32, fires_over_walls: bool, firing_high: bool) -> i32 {
+pub fn attack_frame_set(special_attack: bool, unit_type: ClassId, fires_over_walls: bool, firing_high: bool) -> i32 {
     if special_attack && SPECIAL_ATTACK_TYPES.contains(&unit_type) {
         return 0xb;
     }

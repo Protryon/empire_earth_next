@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::units::host::Numbered;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -26,7 +27,7 @@ struct Mock {
 }
 
 impl Mock {
-    fn add(&mut self, x: f32, y: f32, player: i32, unit_type: u32, sphere: f32) -> crate::ids::UnitHandle {
+    fn add(&mut self, x: f32, y: f32, player: i32, unit_type: ClassId, sphere: f32) -> crate::ids::UnitHandle {
         let class = EeUnitsUnitClassFields {
             unit_type: unit_type as _,
             inner_collision_sphere: sphere,

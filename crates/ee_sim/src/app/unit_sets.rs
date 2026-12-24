@@ -3,7 +3,7 @@
 //! included and an excluded set; `Contains` is the test the effects, the calamities, the civilization builder, the tech
 //! tree and the scenario editor ask.
 
-use crate::ids::UnitSetHandle;
+use crate::ids::{ClassId, UnitSetHandle};
 use crate::world::unit_class::UnitClassTable;
 use std::collections::BTreeSet;
 
@@ -167,7 +167,7 @@ pub type UnitSets = Vec<Option<Box<EeUnitSet>>>;
 /// type set its listed types; an included set adds its own, an excluded set's are never in it; a set with nothing
 /// (no families, types or included set) holds every type. `family` is the unit type's class's family (None: no
 /// class, as the C++'s NULL class).
-pub fn contains(sets: &UnitSets, index: usize, unit_type: u32, family: &dyn Fn(u32) -> Option<u32>) -> bool {
+pub fn contains(sets: &UnitSets, index: usize, unit_type: ClassId, family: &dyn Fn(u32) -> Option<u32>) -> bool {
     let Some(Some(s)) = sets.get(index) else { return false };
     let mut allowed;
     if s.families.is_empty() && s.types.is_empty() && s.included == 0 {
@@ -305,7 +305,7 @@ pub fn set_handle_in(w: &crate::World, index: usize) -> Option<UnitSetHandle> {
 }
 
 /// Check a set handle in the supplied world. No set contains no units.
-pub fn contains_handle_in(w: &crate::World, handle: Option<UnitSetHandle>, unit_type: u32) -> bool {
+pub fn contains_handle_in(w: &crate::World, handle: Option<UnitSetHandle>, unit_type: ClassId) -> bool {
     handle.is_some_and(|set| contains_in(w, set.raw() - 1, unit_type))
 }
 
@@ -349,14 +349,19 @@ fn set_in(w: &crate::World, index: usize) -> Option<&EeUnitSet> {
 
 /// Class creation derives several flags from the same class family.
 impl UnitClassTable {
-    pub(crate) fn set_membership(&self, unit_type: u32) -> impl Fn(usize) -> bool + '_ {
+    pub(crate) fn set_membership(&self, unit_type: ClassId) -> impl Fn(usize) -> bool + '_ {
         let family = family_of_in(self, unit_type);
         move |index| contains(&self.unit_sets.sets, index, unit_type, &|_| family)
     }
 }
 
 /// The first enabled set wins, even when its multiplier is zero.
-pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
+pub(crate) fn variant_factor(
+    classes: &UnitClassTable,
+    unit_type: ClassId,
+    sets: &[i32; 10],
+    factors: &[f32; 10],
+) -> f32 {
     if !sets.iter().any(|&id| id > 0) {
         return 0.0;
     }
@@ -365,7 +370,7 @@ pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i
 }
 
 /// Each linked set tests the same family. Resolve it once per queried type.
-pub fn contains_in(w: &crate::World, index: usize, unit_type: u32) -> bool {
+pub fn contains_in(w: &crate::World, index: usize, unit_type: ClassId) -> bool {
     w.unit_classes().set_membership(unit_type)(index)
 }
 
@@ -381,12 +386,12 @@ pub fn next_type_in(w: &crate::World, index: usize, after: u32) -> u32 {
 }
 
 /// Collects all unit types held by set `index` in `w` in ascending order (empty when no set is at `index`).
-pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
+pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<ClassId> {
     if set_in(w, index).is_none() {
         return Vec::new();
     }
     let count = class_count_in(w);
-    (1..count).filter(|&u| contains_in(w, index, u)).collect()
+    (1..count).filter_map(|u| ClassId::from_record(u as i32)).filter(|&u| contains_in(w, index, u)).collect()
 }
 
 #[cfg(test)]

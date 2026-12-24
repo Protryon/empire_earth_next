@@ -169,7 +169,14 @@ impl Case {
                 self.g.r() % 800
             };
             let projectile = self.g.b(20);
-            self.classes.push(Class { land, family, wall, category, unit_type: ClassId::new(unit_type as u16), projectile });
+            self.classes.push(Class {
+                land,
+                family,
+                wall,
+                category,
+                unit_type: ClassId::new(unit_type as u16),
+                projectile,
+            });
         }
     }
 

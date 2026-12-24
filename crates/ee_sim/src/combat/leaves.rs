@@ -2,11 +2,11 @@
 //! Keep captures at the point of each decision and preserve the original order of
 //! float operations, including double-precision square roots.
 
-use ee_data::known;
 use crate::combat::decide::{drop_point, DropKind, EeCombatDropIn};
 use crate::combat::reads::{QueryHost, Stored};
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
+use ee_data::known;
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::world::WorldHost;
@@ -956,7 +956,7 @@ pub struct EeCombatTargetableIn {
     pub computer: i32,
     /// the class's `category`, `unit_type`, `family`, `CanBeAttacked()`
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub anti_air_damage: f32,
     pub can_be_attacked: i32,
 }
@@ -978,16 +978,25 @@ pub fn targetable(i: &EeCombatTargetableIn) -> bool {
         return false;
     }
     let t = i.unit_type;
-    if t == known::unit::HURRICANE || t == known::unit::WAYPOINT || t == known::unit::B_TANK_OBSTACLE || t == known::unit::VOLCANO {
+    if t == known::unit::HURRICANE
+        || t == known::unit::WAYPOINT
+        || t == known::unit::B_TANK_OBSTACLE
+        || t == known::unit::VOLCANO
+    {
         return false;
     }
-    !(t > known::unit::X11_HAUPTMANN_DURER_PROPHET && (t <= known::unit::X_FLARE_2 || t == known::unit::ANTI_MATTER_STORM))
+    !(t > known::unit::X11_HAUPTMANN_DURER_PROPHET
+        && (t <= known::unit::X_FLARE_2 || t == known::unit::ANTI_MATTER_STORM))
 }
 
 /// `EECanTargetClass(unit, class)`: targetable, and the balloons only by buildings or computer players.
 pub fn can_target_class(i: &EeCombatTargetableIn) -> bool {
     let result = targetable(i);
-    if !result || i.attacker == 0 || (i.unit_type != known::unit::A_BALLOON10_OBSERVATION_BALLOON && i.unit_type != known::unit::A_BALLOON09_HOT_AIR_BALLOON) {
+    if !result
+        || i.attacker == 0
+        || (i.unit_type != known::unit::A_BALLOON10_OBSERVATION_BALLOON
+            && i.unit_type != known::unit::A_BALLOON09_HOT_AIR_BALLOON)
+    {
         return result;
     }
     i.land_building != 0 || i.computer != 0

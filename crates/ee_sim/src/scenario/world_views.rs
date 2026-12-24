@@ -7,7 +7,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -675,7 +675,7 @@ pub(super) fn effect_unit_in(
             Some(view) => player_index(view, player.map(|p| p.key())),
             None => u.player_id().map_or(-1, |id| i32::from(id.raw())),
         },
-        unit_type: class.map_or(0, |k| k.unit_type().raw() as i32),
+        unit_type: class.map(|k| k.unit_type()).unwrap_or_default(),
         category: class.map(|k| k.category()),
         command: complex.map_or(EEUnitActionID::kActionInvalid, |c| c.command_type()),
         disabled: complex.is_some_and(|c| c.complex_fields().is_disabled),
@@ -1850,7 +1850,7 @@ impl ScenarioRecords<'_> {
         ClassPick::Fixed(-1)
     }
 
-    fn first_unit_type(&self, object: &super::elements::EESMObject) -> i32 {
+    fn first_unit_type(&self, object: &super::elements::EESMObject) -> ClassId {
         let Some(id) = super::read_compose::first_unit_id(Some(object)) else { return -1 };
         let handle = if self.offline.is_some() {
             self.saved(id).handle
@@ -1862,7 +1862,7 @@ impl ScenarioRecords<'_> {
         }
         UnitView::from_world_handle(self.world, handle)
             .and_then(|unit| unit.class_in(self.world))
-            .map_or(0, |class| class.unit_type().raw() as i32)
+            .map(|class| class.unit_type()).unwrap_or_default()
     }
 }
 

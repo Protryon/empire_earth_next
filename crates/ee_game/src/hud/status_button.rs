@@ -3,9 +3,9 @@
 //! A button is either a command (an `EEButtonObject` index) or a tech tree node (a unit to build or train, a
 //! technology to research, a calamity). The decisions are here; [`ButtonHost`] reads the world and acts.
 
-use ee_data::known;
 use crate::rts::mouse::PointerShape;
 use ee_base::string_ids;
+use ee_data::known;
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::{CalamityId, ClassId, TechnologyId};
@@ -222,7 +222,6 @@ pub trait ButtonHost {
 
 // the original's constants
 
-
 /// The targeting mode's tail: the mode, the cancel button, the group panel refreshed.
 fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut World) {
     h.set_ui_state(mode, world);
@@ -316,7 +315,8 @@ fn unload(h: &mut impl ButtonHost, world: &mut World) {
     let Some(count) = h.group_count(world) else { return };
     let mut units = 0..count;
     if !units.any(|i| {
-        h.has_unit(i, world) && !(h.unit_type(i, world) == known::unit::B_TELEPORTER && h.held_power(i, world) < h.unload_cost())
+        h.has_unit(i, world)
+            && !(h.unit_type(i, world) == known::unit::B_TELEPORTER && h.held_power(i, world) < h.unload_cost())
     }) {
         return;
     }

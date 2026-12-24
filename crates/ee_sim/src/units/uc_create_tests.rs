@@ -1,9 +1,9 @@
-use ee_data::known;
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_mock::Mock;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 
 #[test]
 fn a_simple_unit_is_created_on_its_tile_and_queued() {

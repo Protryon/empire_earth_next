@@ -122,7 +122,7 @@ pub trait PlayerHost {
         panic!("unexpected settlement check {tech:?}");
     }
     #[cfg(test)]
-    fn citizen_contains(&mut self, unit_type: u32) -> bool {
+    fn citizen_contains(&mut self, unit_type: ClassId) -> bool {
         panic!("unexpected citizen check {unit_type}");
     }
     #[cfg(test)]
@@ -219,7 +219,7 @@ pub trait PlayerHost {
         panic!("unexpected share bonus {remove}");
     }
     #[cfg(test)]
-    fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
+    fn wonder_factors(&mut self, unit_type: ClassId) -> (f32, f32) {
         self.live().read(WonderFactors(unit_type as u32))
     }
     #[cfg(test)]
@@ -227,7 +227,7 @@ pub trait PlayerHost {
         panic!("unexpected upgrade {index} {value}");
     }
     #[cfg(test)]
-    fn class(&mut self, t: i64) -> Option<Class> {
+    fn class(&mut self, t: ClassId) -> Option<Class> {
         self.live().read(super::player_upgrades::ClassAt(ClassId::from_record(t as i32)?))
     }
     #[cfg(test)]
@@ -251,7 +251,7 @@ pub trait PlayerHost {
         panic!("missing hero count {living} {requests}")
     }
     #[cfg(test)]
-    fn can_afford(&mut self, node: Option<TechNodeId>, unit_type: i32, count: i32) -> bool {
+    fn can_afford(&mut self, node: Option<TechNodeId>, unit_type: ClassId, count: i32) -> bool {
         panic!("missing affordability {node:?} {unit_type} {count}")
     }
     #[cfg(test)]
@@ -1450,7 +1450,7 @@ impl ProductionPolicy for PlayerEdit<'_> {
 
 #[cfg(test)]
 impl<H: PlayerHost + ?Sized> ProductionPolicy for H {
-    fn extra(&mut self, class: i64) -> i32 {
+    fn extra(&mut self, class: ClassId) -> i32 {
         self.extra_population(class)
     }
     fn limit(&mut self) -> i32 {

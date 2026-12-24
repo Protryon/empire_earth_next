@@ -1,7 +1,8 @@
-use ee_data::known;
 use super::*;
+use crate::ids::ClassId;
+use ee_data::known;
 
-fn unit(id: u32, unit_type: u64, tile: (i64, i64)) -> OwnUnit {
+fn unit(id: u32, unit_type: ClassId, tile: (i64, i64)) -> OwnUnit {
     OwnUnit { id, class: Some(OwnClass { unit_type, ..OwnClass::default() }), tile, ..OwnUnit::default() }
 }
 

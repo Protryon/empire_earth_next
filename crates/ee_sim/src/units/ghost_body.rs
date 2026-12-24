@@ -1,17 +1,18 @@
 //! Placement footprints and cursor previews. Ghosts are checked simulation handles.
 //! Editor simulation fills the same squares without querying a viewport.
-use ee_data::known;
+use crate::ids::ClassId;
 use super::obj_fields::{GhostEdit, GhostObj};
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Class {
     pub handle: Option<crate::ids::UnitClassHandle>,
-    pub kind: i64,
+    pub kind: ClassId,
     pub category: EEUnitCategory,
     pub size: i64,
     pub fixed: bool,
@@ -22,7 +23,7 @@ pub struct Class {
 
 impl Class {
     pub fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
-        role.is_of(self.set_roles, self.kind as i32, self.category as u32)
+        role.is_of(self.set_roles, self.kind, self.category as u32)
     }
 }
 
@@ -100,13 +101,13 @@ pub trait GhostRecords {
     fn add(&mut self, g: GhostId) {
         self.edit(GhostEdit::Publish(g), |_| ());
     }
-    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N];
-    fn class(&self, index: i64) -> Class {
-        self.classes([index])[0]
+    fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N];
+    fn class(&self, unit_type: ClassId) -> Class {
+        self.classes([unit_type])[0]
     }
     fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class;
     fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class;
-    fn farm_type(&self, player: Option<PlayerHandle>) -> i64;
+    fn farm_type(&self, player: Option<PlayerHandle>) -> ClassId;
     fn orient_wall(&mut self, g: GhostId, corner: i32);
     fn animate(&mut self, g: GhostId, index: i32);
     fn placement(&self, g: GhostId) -> Placement;
@@ -395,7 +396,8 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
             let (count, [Some(g)]) = r.parts(i) else { return None };
             r.edit(g, |o| o.tile(x, y));
             let initial = r.placement(g);
-            let half = (initial.class.kind == known::unit::B_AIRPORT).then(|| (r.class(known::unit::B_AIRPORT).size / 2) as i32);
+            let half = (initial.class.kind == known::unit::B_AIRPORT)
+                .then(|| (r.class(known::unit::B_AIRPORT).size / 2) as i32);
             Some((count, g, initial, half))
         },
         sim_world,

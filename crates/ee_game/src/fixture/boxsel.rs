@@ -32,7 +32,6 @@ use ee_sim::world::UnitView;
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
-
 #[derive(Clone, Debug, Default)]
 struct BoxState {
     seq: u64,

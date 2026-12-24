@@ -7,7 +7,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::TechnologyId;
@@ -20,8 +19,8 @@ use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::production_entry;
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use crate::world::unit_fields::EeUnitsProductionEntry;
+use ee_data::known;
 use ee_data::mod_events::SimEvent;
-
 
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -98,7 +98,7 @@ pub struct OwnUnit {
 /// The class facts the sweep reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OwnClass {
-    pub unit_type: u64,
+    pub unit_type: ClassId,
     /// `IsLandBuilding()`
     pub land_building: bool,
     /// `garrison_capacity > 0`
@@ -149,7 +149,8 @@ pub fn player_cases(
 ) -> Result<(), Divergence> {
     let own: Vec<u32> = p.own.iter().map(|u| u.id).collect();
     let tile_of = |id: u32| p.own.iter().find(|u| u.id == id).map(|u| u.tile);
-    let path_point = p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)).map(|u| u.id);
+    let path_point =
+        p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)).map(|u| u.id);
     let reversed: Vec<u32> = own.iter().rev().copied().collect();
     let from_point: Vec<u32> = match path_point {
         Some(pp) => std::iter::once(pp).chain(own.iter().copied()).collect(),
@@ -317,8 +318,9 @@ pub fn player_cases(
             p.own
                 .iter()
                 .find(|u| {
-                    u.class
-                        .is_some_and(|c| c.unit_type == known::unit::B_GRANARY || c.unit_type == known::unit::B_GRANARY_IMPROVED)
+                    u.class.is_some_and(|c| {
+                        c.unit_type == known::unit::B_GRANARY || c.unit_type == known::unit::B_GRANARY_IMPROVED
+                    })
                 })
                 .map(|u| u.id as i32),
         );
@@ -465,11 +467,11 @@ pub fn player_cases(
         // the table, at the first point, the centre, the corner and the far edge
         let mut classes = vec![NONE];
         if let Some(cl) = p.own.first().and_then(|u| u.class) {
-            classes.push(cl.unit_type as i32);
+            classes.push(cl.unit_type.raw().into());
         }
         if found[2] != NONE {
             if let Some(cl) = p.own.iter().find(|u| u.id as i32 == found[2]).and_then(|u| u.class) {
-                classes.push(cl.unit_type as i32);
+                classes.push(cl.unit_type.raw().into());
             }
         }
         if let Some((_, Some(t))) = w.resource {
@@ -590,7 +592,7 @@ fn run_body(
             host,
             player,
             selection,
-            TechnologyId::new(c.technology),
+            c.technology,
             x as i64,
             y as i64,
             c.queued,
@@ -607,7 +609,7 @@ fn run_body(
             SavedUnitId::from_record(c.target),
             x as i32,
             y as i32,
-            TechnologyId::new(c.technology),
+            c.technology,
             sim_world,
         ),
         SWEEP_DROPOFF_RESOURCE => {
@@ -654,7 +656,7 @@ fn run_body(
             hack::hack_new_unit(
                 host,
                 player,
-                ClassId::from_record(c.technology),
+                ClassId::from_record(c.class),
                 x,
                 y,
                 usize::try_from(c.target).ok().and_then(PlayerId::from_index),
@@ -666,7 +668,6 @@ fn run_body(
 }
 
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
-
 
 fn land_building(c: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(c.category())
@@ -746,8 +747,8 @@ impl PlayerInput {
             w.map()?.tile(x, y).map(|_| (x, y))
         });
         let nodes = nodes(world, &p);
-        let find = |unit_type: u64| {
-            nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type as i64)).map(|(id, _)| *id)
+        let find = |unit_type: ClassId| {
+            nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type.raw() as i64)).map(|(id, _)| *id)
         };
         let build_techs = [find(known::unit::B_GRANARY), find(known::unit::B_HOUSE), find(known::unit::B_CAPITOL)];
         let calamity_indices = nodes
@@ -878,7 +879,7 @@ impl GroupSweep {
                 host.research(
                     player,
                     SavedUnitId::new(c.target as u32),
-                    TechnologyId::new(c.technology),
+                    c.technology,
                     c.queued,
                     sim_world,
                 );

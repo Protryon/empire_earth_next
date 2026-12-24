@@ -8,7 +8,6 @@
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
-use ee_data::known;
 use super::dop_repair::Version;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -18,6 +17,7 @@ use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs, GoalUpdate};
 use crate::world::goal::GoalKind;
+use ee_data::known;
 
 /// a tile off the map
 const TILE_NONE: i32 = -10000;

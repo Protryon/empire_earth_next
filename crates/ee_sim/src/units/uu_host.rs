@@ -6,7 +6,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -341,7 +341,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         super::unit_geom::position_of_in(self.0, unit)
     }
-    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: i32) -> bool {
+    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: ClassId) -> bool {
         uu_world_ops::editor_transport_takes(self, player, unit_type)
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {

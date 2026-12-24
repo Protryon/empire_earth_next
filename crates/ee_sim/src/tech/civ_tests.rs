@@ -1,7 +1,7 @@
 //! The civilization manager's tables, its simulation and the civilization files (civ.rs, civ_apply.rs,
 //! civ_file.rs) over the default rules (civbuilder.yaml's and civpowers.yaml's vanilla values) and test hosts.
 
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, TechnologyId};
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
@@ -414,7 +414,7 @@ impl World {
 }
 
 impl World {
-    fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
+    fn write_stat(&mut self, player: i32, unit: ClassId, stat: UpgradeChange) {
         assert_eq!(player, 1);
         let s = &mut self.stats[unit as usize];
         match stat {
@@ -468,11 +468,11 @@ impl CivHost for World {
             }
         }
     }
-    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, _sim_world: &crate::World) -> Option<f32> {
+    fn checked_value(&mut self, player: i32, unit: ClassId, value: LevelValue, _sim_world: &crate::World) -> Option<f32> {
         assert_eq!(player, 1);
-        (1..5).contains(&unit).then(|| value.resolve(|| 0.5))
+        (1..5).contains(&unit.raw()).then(|| value.resolve(|| 0.5))
     }
-    fn sight(&mut self, player: i32, unit: i64, enabled: bool, _sim_world: &mut crate::World) {
+    fn sight(&mut self, player: i32, unit: ClassId, enabled: bool, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Sight(unit, enabled))
     }
@@ -502,7 +502,7 @@ impl CivHost for World {
             self.log.push(Event::Node(i64::from(tech.raw())));
         }
     }
-    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, _sim_world: &mut crate::World) {
+    fn pulse_sight(&mut self, player: i32, unit: ClassId, radius: f32, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Pulse(unit, radius))
     }
@@ -514,7 +514,7 @@ impl CivHost for World {
 fn apply_upgrade_level(
     h: &mut World,
     index: u32,
-    unit_type: i64,
+    unit_type: ClassId,
     value: f32,
     player: i32,
     sim_world: &mut crate::World,

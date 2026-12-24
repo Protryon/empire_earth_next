@@ -1,6 +1,7 @@
 //! Resource, movement and role predicates on a unit's class record.
 
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitCategory::*;
@@ -72,7 +73,7 @@ pub fn is_priest(class: impl Into<Option<crate::ids::UnitClassHandle>>, world: &
 mod tests {
     use super::*;
 
-    fn class(unit_type: u32, category: EEUnitCategory) -> EeUnitsUnitClassFields {
+    fn class(unit_type: ClassId, category: EEUnitCategory) -> EeUnitsUnitClassFields {
         EeUnitsUnitClassFields { unit_type: unit_type as _, category, ..Default::default() }
     }
 

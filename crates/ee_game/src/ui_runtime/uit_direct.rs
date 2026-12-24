@@ -4,9 +4,9 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_data::known;
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
+use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{
     ButtonHandle, CalamityId, ClassId, PlayerHandle, PlayerKey, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle,
@@ -498,7 +498,7 @@ pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> boo
 // ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
 // the map's size (LLE/UI round 4, fork D). A missing class answers 0 (the C++ would have crashed).
 
-use ee_sim::unit_ids::{EEUnitCategory};
+use ee_sim::unit_ids::EEUnitCategory;
 
 /// The unit's class's view over `f`.
 /// The unit's class turns (`angular_acceleration > 0`).

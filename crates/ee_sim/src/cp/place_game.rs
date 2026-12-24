@@ -16,7 +16,7 @@ use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 use ee_data::known;
 use ee_data::unit_roles::Role;
@@ -123,7 +123,7 @@ impl crate::units::player::PlayerMutation for RecountMorale {
 struct AssessSite<'a> {
     player: crate::ai::CpHandle,
     tile: Tile,
-    strict_class: Option<i32>,
+    strict_class: Option<ClassId>,
     access: SiteAccess<'a>,
 }
 
@@ -191,17 +191,17 @@ impl PlaceHost for Game<'_> {
     fn layout(&mut self) -> Layout {
         Owner::Player(self.ctx.player).read_in(self.world, pw::layout_in).expect("registered player")
     }
-    fn has_role(&mut self, role: Role, class: i32) -> bool {
+    fn has_role(&mut self, role: Role, class: ClassId) -> bool {
         self.world.type_has_role(role, class)
     }
-    fn building(&mut self, class: i32) -> Building {
+    fn building(&mut self, class: ClassId) -> Building {
         Owner::Player(self.ctx.player)
             .read_in(self.world, |world, player| {
                 let record = pw::SiteClass(class).select_in(world);
                 let range = player
                     .objects
                     .upgrades
-                    .get(class as usize)
+                    .get(class.index())
                     .and_then(|&id| world.upgrade(id))
                     .map_or(0.0, |u| u.fields.range);
                 let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.technology?));
@@ -221,10 +221,10 @@ impl PlaceHost for Game<'_> {
     fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
     }
-    fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<UnitHandle>) {
+    fn units_of_type(&mut self, unit_type: ClassId, player_id: u32, units: &mut Vec<UnitHandle>) {
         crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record(self.world);
     }
-    fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
+    fn dock_inputs(&mut self, class: ClassId) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
         (pw::SiteClass(class), Owner::Slot(0)).read_in(self.world, |world, (dock, gaia)| {
             let nature = players::units(world, gaia);
@@ -390,7 +390,7 @@ impl PlaceHost for Game<'_> {
             .read_in(self.world, |w, r| r.region_id_in(w, TilePoint { x: t[0], y: t[1] }, PathRegion::LandMass))
             .expect("live continent manager")
     }
-    fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool {
+    fn has_builder_for(&mut self, tile: Tile, class: ClassId) -> bool {
         Owner::Player(self.ctx.player)
             .read_in(self.world, |mut world, player| {
                 let [x, y] = tile;
@@ -427,7 +427,7 @@ impl PlaceHost for Game<'_> {
     fn next_open_choke(
         &mut self,
         chokes: &mut CandidateAreas<Option<AreaHandle>>,
-        class: i32,
+        class: ClassId,
         units: &mut Vec<UnitHandle>,
     ) -> Option<Vec<Tile>> {
         if chokes.exhausted() {
@@ -450,7 +450,7 @@ impl PlaceHost for Game<'_> {
     }
     fn next_open_block(
         &mut self,
-        class: i32,
+        class: ClassId,
         size: i32,
         block: Block,
         tiles: &mut std::slice::Iter<'_, Tile>,
@@ -484,7 +484,7 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn site_safety(&mut self, tile: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety {
+    fn site_safety(&mut self, tile: Tile, strict_class: Option<ClassId>, access: SiteAccess<'_>) -> SiteSafety {
         AssessSite { player: crate::ai::CpHandle(self.ctx.player), tile, strict_class, access }.apply_in(self.world)
     }
     fn random(&mut self, max: i32) -> i32 {
@@ -507,7 +507,7 @@ impl PlaceHost for Game<'_> {
     fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing {
         RecountMorale { player: self.ctx.player, main, anchor }.apply_in(self.world)
     }
-    fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4] {
+    fn effect_radii(&mut self, class: ClassId) -> [Option<f32>; 4] {
         players::Upgrade(Owner::Player(self.ctx.player), class)
             .read_in(self.world, |world, u| {
                 u.fields.area_effect_templates.map(|index| {
@@ -696,7 +696,7 @@ impl SiteSearch {
                     area.range = player
                         .objects
                         .upgrades
-                        .get(request.class as usize)
+                        .get(request.class.index())
                         .and_then(|&id| world.upgrade(id))
                         .map_or(0., |upgrade| upgrade.fields.range);
                 }
@@ -723,7 +723,7 @@ pub(crate) fn search_site(world: &mut crate::World, me: PlayerHandle, request: p
     let search = SiteSearch::read(world, player, &request);
     ctx.capture = ctx.session.recording.active();
     if let Some(note) = &mut scope {
-        note.word(request.class as u32);
+        note.word(request.class.raw() as u32);
         note.word(request.mode.capture_id() as u32);
         for word in [request.at[0], request.at[1], request.first, request.last] {
             note.word(word as u32);

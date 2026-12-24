@@ -4,22 +4,18 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-#[cfg_attr(test, allow(dead_code))]
-mod k {
-}
-use ee_data::known;
-use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaRef, ClassId, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
-use k::*;
+use ee_data::known;
 
 /// What the herd's unit filter reads of a unit.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FilterUnit {
     pub on_map: bool,
     pub domains: Domains,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
     pub player_id: u32,
@@ -42,7 +38,8 @@ pub(crate) fn herd_filter(
     }
     let kind = if huntable {
         u.unit_type >= known::unit::S02_FISHING_BOAT_STONE
-            && (u.unit_type <= known::unit::S04_FISHING_BOAT_BRONZE || u.unit_type == known::unit::S11_FISHING_BOAT_MODERN)
+            && (u.unit_type <= known::unit::S04_FISHING_BOAT_BRONZE
+                || u.unit_type == known::unit::S11_FISHING_BOAT_MODERN)
     } else {
         !matches!(
             u.category,
@@ -197,7 +194,7 @@ fn units_in_rect(
         let facts = FilterUnit {
             on_map: (x as u32) < cm.width && (y as u32) < cm.height,
             domains: c.map_or(Domains::NONE, |c| c.domains()),
-            unit_type: c.map_or(0, |c| c.unit_type()) as u32,
+            unit_type: c.map(|c| c.unit_type()).unwrap_or_default(),
             category: c.map(|c| c.category()),
             player_id: v.player_in(w).map_or(0, |p| p.id()),
             hit_points: v.hit_points() as i32,

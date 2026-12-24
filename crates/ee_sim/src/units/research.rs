@@ -2,7 +2,7 @@
 //! The shortest queue wins for kinds 0, 2, 7, 8 and non-scenario heroes.
 //! Other orders visit every eligible building and may enqueue five times.
 
-use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
 
@@ -211,7 +211,7 @@ mod tests {
         T::numbered(tag)
     }
 
-    fn unit(id: u32, unit_type: i64) -> EeUnitRecord {
+    fn unit(id: u32, unit_type: ClassId) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: id >> 24,

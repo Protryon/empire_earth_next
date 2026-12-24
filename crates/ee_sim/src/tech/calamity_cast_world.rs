@@ -1,15 +1,15 @@
 //! A cast reads the map, participants, nearby units and continents from one
 //! world. Region searches and placement checks share that same borrow.
-use ee_data::known;
 use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{CalamityClassHandle, UnitHandle};
+use crate::ids::{CalamityClassHandle, ClassId, UnitHandle};
 use crate::tech_consts::EEAreaEffectKind;
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
 use crate::World;
+use ee_data::known;
 use std::sync::atomic::Ordering;
 
 fn area_on_map(map: &Map, x: u32, y: u32, radius: u32) -> bool {
@@ -19,8 +19,8 @@ fn area_on_map(map: &Map, x: u32, y: u32, radius: u32) -> bool {
     has(x.wrapping_sub(r), y) && has(x.wrapping_add(r), y) && has(x, y.wrapping_sub(r)) && has(x, y.wrapping_add(r))
 }
 
-fn unit_type(w: &World, u: &Unit) -> u32 {
-    u.unit.unit_class.and_then(|id| w.class(id)).map_or(0, |c| c.fields.unit_type)
+fn unit_type(w: &World, u: &Unit) -> ClassId {
+    u.unit.unit_class.and_then(|id| w.class(id)).map(|c| c.fields.unit_type).unwrap_or_default()
 }
 
 fn target_facts(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> TargetFacts {
@@ -110,7 +110,7 @@ impl<'a> Cast<'a> {
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.sees_all),
-            radio_man: unit.is_some_and(|u| unit_type(w, u) as i32 == known::unit::INF10_RADIO_MAN),
+            radio_man: unit.is_some_and(|u| unit_type(w, u).raw() as i32 == known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.hit_points),
             power: unit
                 .and_then(|u| u.unit.complex_unit)
@@ -206,7 +206,7 @@ impl CastQueries for Cast<'_> {
                 out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
                     u.unit.hit_points > 0
                         && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM]
-                            .contains(&(unit_type(self.world, u) as i32))
+                            .contains(&(unit_type(self.world, u).raw() as i32))
                 });
             }
             Op::TileSize => out.value = self.tile_size,

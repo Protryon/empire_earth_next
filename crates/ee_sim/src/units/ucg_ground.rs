@@ -6,7 +6,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_body::*;
@@ -15,6 +14,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 #[cfg(test)]
 use ee_base::math::um::floor;
+use ee_data::known;
 
 #[cfg(test)]
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;

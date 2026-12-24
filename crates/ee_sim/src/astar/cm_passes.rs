@@ -14,10 +14,10 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
@@ -300,7 +300,7 @@ pub(crate) fn tile_units_in(world: &crate::World, tl: &TileView<'_>) -> Vec<EeTi
 
 fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
     let c = u.class_in(world);
-    let unit_type = c.map_or(0, |c| c.unit_type());
+    let unit_type = c.map(|c| c.unit_type()).unwrap_or_default();
     EeTileUnit {
         wood: c.is_some_and(|c| c.unit_class().fields.resource_type == ResourceType::WOOD),
         has_amount: u.resource_amount() > 0,
@@ -310,7 +310,9 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
         foundation: u.is_complex() && u.complex_fields().is_foundation,
         alive: u.hit_points() > 0,
         dock: unit_type == known::unit::B_DOCK || unit_type == known::unit::B_NAVY_YARD,
-        space_dock: unit_type == known::unit::B_SPACE_DOCK || unit_type == known::unit::B_SPACE_TURRET || unit_type == known::unit::W_ORBITAL_SPACE_STATION,
+        space_dock: unit_type == known::unit::B_SPACE_DOCK
+            || unit_type == known::unit::B_SPACE_TURRET
+            || unit_type == known::unit::W_ORBITAL_SPACE_STATION,
         id: u.id() as i32,
     }
 }

@@ -1,12 +1,12 @@
 //! cls_condition.rs's tests over a mock world: units with their records, the host's operations as a table of
 //! answers, and a log of the operations asked (the statements' order).
 
-use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -104,7 +104,7 @@ impl Mock {
         self.answers.get(&(op, a, b, c)).copied().unwrap_or_default()
     }
 
-    fn class(&mut self, obj: u64, category: EEUnitCategory, unit_type: u32) -> UnitClassHandle {
+    fn class(&mut self, obj: u64, category: EEUnitCategory, unit_type: ClassId) -> UnitClassHandle {
         let c = EeUnitsUnitClassFields { category, unit_type: unit_type as _, ..Default::default() };
         let class = UnitClassHandle::from_u64(obj).unwrap();
         self.classes.insert(class, Box::new(c));

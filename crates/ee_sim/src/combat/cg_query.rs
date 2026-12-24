@@ -11,12 +11,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[cfg(test)]
-use ee_data::known;
 use crate::combat::damage::EeCombatDamageCall;
 #[cfg(test)]
 use crate::game_ids::EEDamageForm;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
+use ee_data::known;
 
 /// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
 /// ApplyHit's unit effect, Attacked's reach tile, FireShot's drop point, Attacked's units near, and
@@ -476,10 +476,6 @@ impl Facing for Aim {
         out
     }
 }
-
-// Rust entry points of other modules called by their C names (their modules are private).
-#[cfg(not(test))]
-pub(crate) mod rust_calls {}
 
 #[cfg(not(test))]
 impl Aim {

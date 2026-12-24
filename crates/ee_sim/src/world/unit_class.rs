@@ -203,7 +203,7 @@ impl UnitClassTable {
     /// type before moving the box into the indexed table and publishing it.
     pub(crate) fn register_pending(&mut self, handle: UnitClassHandle) {
         let Some(class) = self.pending.iter().find(|class| class.as_handle() == handle) else { return };
-        let id = ClassId::new(class.fields.unit_type as u16);
+        let id = ClassId::new(class.fields.unit_type.raw() as u16);
         if id.index() < self.slots.len() {
             self.set_slot(id, Some(handle));
             self.push_sorted_type(id);

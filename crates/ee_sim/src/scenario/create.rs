@@ -5,6 +5,7 @@
 
 #[cfg(not(test))]
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -274,7 +275,7 @@ fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
             || c.domains != Domains::LAND
             || c.is_complex != 1
             || c.tile_size != 1
-            || class.id().index() != c.unit_type as usize
+            || class.id().index() != c.unit_type.index()
             || world.units().key_of_opt(unit.unit.complex_unit) != unit.key()
             || !installed_class(world, player, class)
         {
@@ -474,7 +475,7 @@ fn installed_building(
         known::unit::B_CYBER_FACTORY,
     ]
     .iter()
-    .any(|kind| *kind as u32 == c.unit_type);
+    .any(|kind| *kind.raw() as u32 == c.unit_type);
     let size = if ordinary {
         2
     } else if wonder {
@@ -605,12 +606,12 @@ pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId,
 /// class, player and ID capacity before dispatching its first point.
 #[cfg(not(test))]
 pub(crate) fn installed_path_points(world: &crate::World, seat: crate::ids::PlayerId, count: u32) -> bool {
-     use ee_data::known::unit::;
+    use crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient;
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
     let Some(owner) = world.player(seat) else { return false };
-    let Some(class) = world.unit_classes().at(known::unit::PATHPOINT) else { return false };
+    let Some(class) = world.unit_classes().get(known::unit::PATHPOINT) else { return false };
     class.fields.unit_type == known::unit::PATHPOINT
         && class.fields.category == kUnitCategoryAmbient
         && class.fields.tile_size == 1
@@ -718,7 +719,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         // damage calculation also needs the current unit's linked stats.
         if !(building || ((land || flare || ship) && c.tile_size == 1))
             || c.is_complex != 1
-            || class.id().index() != c.unit_type as usize
+            || class.id().index() != c.unit_type.index()
             || unit.rts.tile_x != x
             || unit.rts.tile_y != y
             || !crate::units::uu_world::footprint_order([x, y], c.tile_size).all(|[tx, ty]| {
@@ -828,7 +829,7 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn create_unit(&mut self, player: i32, unit_type: i32, _sim_world: &mut crate::World) {
+        fn create_unit(&mut self, player: i32, unit_type: ClassId, _sim_world: &mut crate::World) {
             self.log.push(format!("unit {player} {unit_type}"));
         }
     }

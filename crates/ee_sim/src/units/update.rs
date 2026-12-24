@@ -3,12 +3,12 @@
 //! reentrant operations can change the next decision. Missing records fall back
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
+use ee_data::known;
 
 /// The class behavior selected before any callbacks run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +75,7 @@ pub(super) trait TickData {
     fn tile_x(&self) -> i32;
     fn command(&self) -> EEUnitActionID;
     fn goal_kind(&self) -> i32;
-    fn unit_type(&self) -> u32;
+    fn unit_type(&self) -> ClassId;
     fn hit_points(&self) -> i32;
     fn family(&self) -> u32;
     fn built(&self) -> bool;
@@ -171,7 +171,8 @@ impl<T: TickData> Tick<'_, T> {
 
     fn building_type_and_standing(&self) -> (u32, bool) {
         let kind = self.host.unit_type();
-        let standing = (self.host.family() == FAMILY_WALLS || kind == known::unit::B_HOUSE) && self.host.hit_points() > 0;
+        let standing =
+            (self.host.family() == FAMILY_WALLS || kind == known::unit::B_HOUSE) && self.host.hit_points() > 0;
         (kind, standing)
     }
 
@@ -693,7 +694,7 @@ mod tests {
         tile_x: i32,
         command: EEUnitActionID,
         goal_kind: i32,
-        unit_type: u32,
+        unit_type: ClassId,
         hit_points: i32,
         family: u32,
         built: bool,
@@ -823,7 +824,7 @@ mod tests {
         fn goal_kind(&self) -> i32 {
             self.goal_kind
         }
-        fn unit_type(&self) -> u32 {
+        fn unit_type(&self) -> ClassId {
             self.unit_type
         }
         fn hit_points(&self) -> i32 {

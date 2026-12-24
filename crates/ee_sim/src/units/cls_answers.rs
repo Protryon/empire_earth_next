@@ -2,21 +2,17 @@
 //! round): `CanEnter`, `GetNumGoalQueues`, `SharesRallyPoint`, `SharesResearch`, `CanMoveOnTerrain`,
 //! `GetPassableFlags`.
 
-use ee_data::known;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use ee_data::known;
 use ee_data::unit_roles::Role;
-
-/// The C++ enums the answers test.
-mod k {
-}
-use k::*;
 
 /// `EEUnitClass::CanEnter(other)`: whether units of `c` may board a container of class `other`.
 pub fn can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> bool {
-    let (cat, ty) = (other.category, other.unit_type as u64);
+    let (cat, ty) = (other.category, other.unit_type);
     (c.can_enter_air_transports && cat == EEUnitCategory::kUnitCategoryHelicopterTransport)
         || (c.can_enter_land_transports && cat == EEUnitCategory::kUnitCategoryLandTransport)
         || (c.can_enter_sea_transports && cat == EEUnitCategory::kUnitCategoryNavalTransport)
@@ -25,13 +21,13 @@ pub fn can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> 
         || (c.can_enter_carriers && other.ai_kind == AiKind::AIRCRAFT_CARRIER)
         || (c.can_enter_airports && ty == known::unit::B_AIRPORT)
         || (c.has_role(Role::EntersNavyYards) && ty == known::unit::B_NAVY_YARD)
-        || (c.unit_type as u64 == known::unit::SP15_SPACE_FIGHTER && ty == known::unit::SP15_SPACE_CARRIER)
+        || (c.unit_type == known::unit::SP15_SPACE_FIGHTER && ty == known::unit::SP15_SPACE_CARRIER)
 }
 
 /// `EEUnitClass::GetNumGoalQueues()`: airport 5, navy yard 3, carriers, buildings, airplanes and spaceships 2,
 /// else 1.
 pub fn num_goal_queues(c: &EeUnitsUnitClassFields) -> i32 {
-    let (cat, ty) = (c.category, c.unit_type as u64);
+    let (cat, ty) = (c.category, c.unit_type);
     if ty == known::unit::B_AIRPORT {
         return 5;
     }
@@ -48,13 +44,20 @@ pub fn num_goal_queues(c: &EeUnitsUnitClassFields) -> i32 {
     1
 }
 
-const MILITARY: [u64; 7] =
-    [known::unit::B_BARRACKS, known::unit::B_ARCHERY_RANGE, known::unit::B_SIEGE_FACTORY, known::unit::B_STABLE, known::unit::B_TANK_FACTORY, known::unit::B_CYBER_FACTORY, known::unit::B_CYBER_LABORATORY];
+const MILITARY: [ClassId; 7] = [
+    known::unit::B_BARRACKS,
+    known::unit::B_ARCHERY_RANGE,
+    known::unit::B_SIEGE_FACTORY,
+    known::unit::B_STABLE,
+    known::unit::B_TANK_FACTORY,
+    known::unit::B_CYBER_FACTORY,
+    known::unit::B_CYBER_LABORATORY,
+];
 
 /// `EEUnitClass::SharesRallyPoint(other_type)`: the military buildings among themselves, the town centre and the
 /// capitol, the dock and the navy yard.
-pub fn shares_rally_point(c: &EeUnitsUnitClassFields, other: u64) -> bool {
-    let ty = c.unit_type as u64;
+pub fn shares_rally_point(c: &EeUnitsUnitClassFields, other: ClassId) -> bool {
+    let ty = c.unit_type;
     if MILITARY.contains(&ty) {
         MILITARY.contains(&other)
     } else if ty == known::unit::B_TOWN_CENTER || ty == known::unit::B_CAPITOL {
@@ -67,9 +70,8 @@ pub fn shares_rally_point(c: &EeUnitsUnitClassFields, other: u64) -> bool {
 }
 
 /// `EEUnitClass::SharesResearch(other_type)`: the town centre and the capitol, the two citizens.
-pub fn shares_research(c: &EeUnitsUnitClassFields, other: i64) -> bool {
-    let ty = c.unit_type as u64;
-    let other = other as u64;
+pub fn shares_research(c: &EeUnitsUnitClassFields, other: ClassId) -> bool {
+    let ty = c.unit_type;
     if ty == known::unit::B_TOWN_CENTER || ty == known::unit::B_CAPITOL {
         other == known::unit::B_TOWN_CENTER || other == known::unit::B_CAPITOL
     } else if ty == known::unit::CITIZEN || ty == known::unit::FEMALE_CITIZEN {
@@ -128,20 +130,20 @@ pub fn class_can_move_on_terrain(
 mod tests {
     use super::*;
 
-    fn class(category: EEUnitCategory, unit_type: u64) -> EeUnitsUnitClassFields {
-        EeUnitsUnitClassFields { category, unit_type: unit_type as _, ..Default::default() }
+    fn class(category: EEUnitCategory, unit_type: ClassId) -> EeUnitsUnitClassFields {
+        EeUnitsUnitClassFields { category, unit_type, ..Default::default() }
     }
 
     #[test]
     fn enter() {
-        let mut c = class(EEUnitCategory::kUnitCategoryResource, 5);
-        let heli = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 9);
+        let mut c = class(EEUnitCategory::kUnitCategoryResource, ClassId::new(5));
+        let heli = class(EEUnitCategory::kUnitCategoryHelicopterTransport, ClassId::new(9));
         assert!(!can_enter(&c, &heli));
         c.can_enter_air_transports = true;
         assert!(can_enter(&c, &heli));
         let fighter = class(EEUnitCategory::kUnitCategoryResource, known::unit::SP15_SPACE_FIGHTER);
         assert!(can_enter(&fighter, &class(EEUnitCategory::kUnitCategoryResource, known::unit::SP15_SPACE_CARRIER)));
-        let mut carrier = class(EEUnitCategory::kUnitCategoryResource, 7);
+        let mut carrier = class(EEUnitCategory::kUnitCategoryResource, ClassId::new(7));
         carrier.ai_kind = AiKind::AIRCRAFT_CARRIER;
         c.can_enter_carriers = true;
         assert!(can_enter(&c, &carrier));
@@ -152,32 +154,53 @@ mod tests {
         assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_AIRPORT)), 5);
         assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_NAVY_YARD)), 3);
         assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_DOCK)), 2);
-        let mut naval = class(EEUnitCategory::kUnitCategoryNavalBuilding, 1);
+        let mut naval = class(EEUnitCategory::kUnitCategoryNavalBuilding, ClassId::new(1));
         assert_eq!(num_goal_queues(&naval), 1);
         naval.air_traffic_type = 2;
         assert_eq!(num_goal_queues(&naval), 2);
-        assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryPlanetSpaceship, 1)), 2);
-        assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryResource, 1)), 1);
+        assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryPlanetSpaceship, ClassId::new(1))), 2);
+        assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryResource, ClassId::new(1))), 1);
     }
 
     #[test]
     fn sharing() {
-        assert!(shares_rally_point(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_STABLE), known::unit::B_CYBER_LABORATORY));
-        assert!(!shares_rally_point(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_STABLE), known::unit::B_DOCK));
-        assert!(shares_rally_point(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_NAVY_YARD), known::unit::B_DOCK));
-        assert!(shares_rally_point(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_CAPITOL), known::unit::B_TOWN_CENTER));
-        assert!(!shares_rally_point(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_AIRPORT), known::unit::B_AIRPORT));
-        assert!(shares_research(&class(EEUnitCategory::kUnitCategoryResource, known::unit::FEMALE_CITIZEN), known::unit::CITIZEN));
+        assert!(shares_rally_point(
+            &class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_STABLE),
+            known::unit::B_CYBER_LABORATORY
+        ));
+        assert!(!shares_rally_point(
+            &class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_STABLE),
+            known::unit::B_DOCK
+        ));
+        assert!(shares_rally_point(
+            &class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_NAVY_YARD),
+            known::unit::B_DOCK
+        ));
+        assert!(shares_rally_point(
+            &class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_CAPITOL),
+            known::unit::B_TOWN_CENTER
+        ));
+        assert!(!shares_rally_point(
+            &class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_AIRPORT),
+            known::unit::B_AIRPORT
+        ));
+        assert!(shares_research(
+            &class(EEUnitCategory::kUnitCategoryResource, known::unit::FEMALE_CITIZEN),
+            known::unit::CITIZEN
+        ));
         assert!(!shares_research(
             &class(EEUnitCategory::kUnitCategoryResource, known::unit::FEMALE_CITIZEN),
             known::unit::B_TOWN_CENTER
         ));
-        assert!(shares_research(&class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_TOWN_CENTER), known::unit::B_CAPITOL));
+        assert!(shares_research(
+            &class(EEUnitCategory::kUnitCategoryBuilding, known::unit::B_TOWN_CENTER),
+            known::unit::B_CAPITOL
+        ));
     }
 
     #[test]
     fn terrain() {
-        let mut c = class(EEUnitCategory::kUnitCategoryResource, 1);
+        let mut c = class(EEUnitCategory::kUnitCategoryResource, ClassId::new(1));
         c.terrain_types[0] = true;
         c.terrain_types[12] = true;
         assert_eq!(passable_flags(&c, None), 12);

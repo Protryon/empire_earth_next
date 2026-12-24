@@ -16,7 +16,7 @@ use ee_base::math::um::lrintf;
 /// A selectable unit class in the localized order used by the scenario editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScenarioUnitType {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub domains: Domains,
 }
 
@@ -45,7 +45,7 @@ impl ScenarioUnitCatalog {
                 category: f.category,
                 selectable: f
                     .is_scenario_selectable
-                    .then_some(ScenarioUnitType { unit_type: f.unit_type as i32, domains: f.domains }),
+                    .then_some(ScenarioUnitType { unit_type: f.unit_type, domains: f.domains }),
             });
         }
         ScenarioUnitCatalog { slots, registered: table.sorted_types().to_vec() }

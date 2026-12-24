@@ -1,9 +1,9 @@
-use ee_data::known;
 use super::*;
 use crate::units::{
     ghost_body::tests::{nth, Mock},
     obj_fields::GhostObj,
 };
+use ee_data::known;
 
 #[test]
 fn an_airport_brings_three_runways() {

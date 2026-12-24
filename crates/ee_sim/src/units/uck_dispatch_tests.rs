@@ -1,6 +1,6 @@
-use ee_data::known;
 use super::*;
 use crate::ids::UnitHandle;
+use ee_data::known;
 
 #[test]
 fn projection_preserves_ship_height_and_uses_the_seabed_only_when_needed() {

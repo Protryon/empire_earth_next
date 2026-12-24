@@ -141,7 +141,7 @@ impl Cast {
             && crate::app::unit_sets::contains_in(
                 world,
                 SET_RANGE_PLUS_WEAPON as usize,
-                caster.class_in(world).map_or(0, |c| c.unit_type()) as u32,
+                caster.class_in(world).map(|c| c.unit_type()).unwrap_or_default(),
             );
         let range = cast_range(class, adds, || caster.stats().expect("a unit's stats").range());
         let limit = range.wrapping_mul(range) as f32;

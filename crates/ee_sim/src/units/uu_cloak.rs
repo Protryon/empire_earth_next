@@ -5,12 +5,12 @@
 
 #[cfg(not(test))]
 pub use super::cu_misc::remove_cloak_effect;
-use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 
 /// the opacity range of a cloaked unit seen by an enemy (the original's dynamic initializer subtracts the two)
 const CLOAKED_FULL_OPACITY: f32 = 1.0;

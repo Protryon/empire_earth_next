@@ -11,7 +11,7 @@
 use crate::cp::player_game as cp;
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle};
 
 /// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::kind`).
 #[repr(u32)]
@@ -88,7 +88,7 @@ pub fn pay(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
     tech: Option<crate::ids::TechNodeId>,
-    unit_type: i32,
+    unit_type: ClassId,
     fraction: f32,
     sim_world: &mut crate::World,
 ) {

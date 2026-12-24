@@ -1,11 +1,12 @@
 //! cls_transport.rs's tests: the transports' bodies over a mock world (a small map of terrains and continent ids,
 //! units with their records), each checked against the C++ body's statements worked by hand.
 
-use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::units::host::Numbered;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 struct MockUnit {
@@ -72,7 +73,7 @@ impl Mock {
     }
     fn class(
         category: EEUnitCategory,
-        unit_type: u32,
+        unit_type: ClassId,
         f: impl FnOnce(&mut EeUnitsUnitClassFields),
     ) -> Box<EeUnitsUnitClassFields> {
         let mut c = EeUnitsUnitClassFields { category, unit_type: unit_type as _, ..Default::default() };

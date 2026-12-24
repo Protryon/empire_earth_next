@@ -2,6 +2,7 @@
 //! FNV-1a 64; the record (the tick, the calls, the digest) is written when a later tick's first note ends. Every 20,000
 //! ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is noted unless the capture runs.
 
+use crate::ids::ClassId;
 use super::notes::{Call, CallNotes, Output};
 use crate::game_ids::ResourceType;
 use crate::ids::{UnitClassHandle, UnitHandle};
@@ -19,7 +20,7 @@ pub trait NoteWorld {
     /// `((const RTSUnit*)unit)->mUnitID` of a live unit
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32;
     /// `class->mUnitType` of a live class
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32;
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId;
     /// the complex unit's waypoints: location x, y, z, distance, start distance
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]>;
     /// `mPhysicalModel.GetLocation()`'s x, y, z
@@ -38,8 +39,8 @@ impl NoteWorld for crate::World {
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
         self.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id)
     }
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
-        self.unit_classes().by_handle(class).map_or(0, |c| c.fields.unit_type)
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId {
+        self.unit_classes().by_handle(class).map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]> {
         let Some(list) = self.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {

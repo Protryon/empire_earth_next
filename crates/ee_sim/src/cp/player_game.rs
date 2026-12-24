@@ -18,7 +18,7 @@ use crate::game_ids::ResourceType;
 #[cfg(not(test))]
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
@@ -568,7 +568,7 @@ pub(crate) fn avoids_enemies_in(world: &crate::World, player: &crate::world::Pla
 /// Inputs to a player affordability check.
 pub struct AffordQuery {
     pub node: Option<TechNodeId>,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub count: i32,
 }
 
@@ -1060,7 +1060,7 @@ pub(crate) fn pay_in(
     world: &mut crate::World,
     player: PlayerHandle,
     tech: Option<TechNodeId>,
-    unit_type: i32,
+    unit_type: ClassId,
     fraction: f32,
 ) {
     let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
@@ -1230,7 +1230,7 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::begin(world, 40);
-        note.i(base.into()).i(slot.into()).ids(std::iter::empty());
+        note.i(base.raw().into()).i(slot.into()).ids(std::iter::empty());
         note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }
     if sorted.is_empty() {
@@ -1757,7 +1757,7 @@ impl PlayerMutation for RestoreRoster {
                     x as i32,
                     u.complex_key_in(world).is_some(),
                     terrain,
-                    c.map_or(0, |c| c.unit_type()) as u32,
+                    c.map(|c| c.unit_type()).unwrap_or_default(),
                     c.map_or(Domains::NONE, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.is_projectile),
                     || pw::can_move_on(world, &u, TerrainType::CLIFF),
@@ -2050,8 +2050,8 @@ pub(super) fn player_count(world: &crate::World) -> u32 {
 // The hero count
 
 pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
-    let hero = |class: i64| {
-        class > 0
+    let hero = |class: ClassId| {
+        class > ClassId::new(0)
             && u16::try_from(class)
                 .ok()
                 .and_then(|id| w.class(crate::ids::ClassId::new(id)))

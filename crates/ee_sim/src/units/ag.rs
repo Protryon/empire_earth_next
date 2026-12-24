@@ -2,16 +2,16 @@
 //! Preserve the order of goal changes and callbacks, f32 computations and the
 //! original sort order. A callback can change the next member or its goals.
 
-use ee_data::known;
 use super::goals::QueueEntry;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
+use ee_data::known;
 use ee_data::unit_roles::{Role, Roles};
 
 #[path = "ag_marker.rs"]
@@ -58,7 +58,7 @@ pub struct EeUnitsAgUnit {
     pub detached: u8,
     // the class's
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub set_roles: Option<Roles>,
     pub ai_kind: AiKind,
     pub family: u32,
@@ -86,7 +86,7 @@ pub struct EeUnitsAgUnit {
 
 impl EeUnitsAgUnit {
     fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type, self.category as u32)
     }
     fn flies(&self) -> bool {
         self.has_role(Role::Airplane)

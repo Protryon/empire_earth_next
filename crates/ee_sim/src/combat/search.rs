@@ -5,11 +5,11 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use ee_data::known;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::world::unit::RtsUnitLink;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
+use ee_data::known;
 
 /// The outcome of one candidate, as the capture's trace numbers it (`SearchHost::trace`).
 #[repr(i32)]
@@ -73,7 +73,7 @@ pub struct EeCombatSearchTarget {
     /// its class's `tile_size > 1`
     pub multiple: i32,
     /// its class's `unit_type`
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     /// its stats' attack and maximum velocity
     pub attack: f32,
     pub max_velocity: f32,

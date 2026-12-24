@@ -266,21 +266,21 @@ impl super::step::UnitStep<'_> {
         space.available(self.world.units_mut().resource_users(self.handle), mining)
     }
 
-    pub(super) fn workers_and_type(self) -> (i32, Option<u64>) {
+    pub(super) fn workers_and_type(self) -> (i32, Option<ClassId>) {
         let users = self.world.units_mut().resource_users(self.handle) as i32;
         let kind = self
             .key
             .and_then(|id| self.world.units().get(id))
             .and_then(|u| u.unit.unit_class)
             .and_then(|id| self.world.class(id))
-            .map(|class| class.fields.unit_type.raw().into());
+            .map(|class| class.fields.unit_type);
         (users, kind)
     }
 }
 
 /// Read both inputs before starting the AI's living-unit scan.
 #[cfg(not(test))]
-pub(crate) fn workers_and_type(world: &mut crate::World, resource: Option<UnitHandle>) -> (i32, Option<u64>) {
+pub(crate) fn workers_and_type(world: &mut crate::World, resource: Option<UnitHandle>) -> (i32, Option<ClassId>) {
     super::step::UnitStep::for_tick(world, resource).workers_and_type()
 }
 

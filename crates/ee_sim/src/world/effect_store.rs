@@ -481,7 +481,11 @@ impl IconFrame {
             let group = world.player(complex.rts.player?)?.objects.active_group;
             let group = world.groups().get(group)?;
             let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
-            Some(has(kind) || (matches!(kind, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL) && (has(known::unit::B_TOWN_CENTER) || has(known::unit::B_CAPITOL))))
+            Some(
+                has(kind)
+                    || (matches!(kind, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL)
+                        && (has(known::unit::B_TOWN_CENTER) || has(known::unit::B_CAPITOL))),
+            )
         }
 
         let Some(complex) = super::UnitView::from_world_id(world, id) else { return Self::Hidden };

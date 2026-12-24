@@ -1,7 +1,7 @@
-use ee_data::known;
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -238,12 +238,13 @@ impl Production for Mock {
             return None;
         }
         if !self.aircraft {
-            let queue =
-                if product.family == FAMILY_HELICOPTER && self.unit_type_id(unit, sim_world) != known::unit::B_NAVY_YARD {
-                    2
-                } else {
-                    1
-                };
+            let queue = if product.family == FAMILY_HELICOPTER
+                && self.unit_type_id(unit, sim_world) != known::unit::B_NAVY_YARD
+            {
+                2
+            } else {
+                1
+            };
             return Some(ProductionRoute::Place {
                 queue,
                 rings: 5,
@@ -327,7 +328,7 @@ impl UcHost for Mock {
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.stopped_effects.push(UnitHandle::opt_u64(unit))
     }
-    fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
+    fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> ClassId {
         0
     }
     fn paratrooper_bomber(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> bool {

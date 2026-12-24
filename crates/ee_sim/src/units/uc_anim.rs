@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
@@ -15,6 +14,7 @@ use crate::units::uc_body::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::um_arctan2;
+use ee_data::known;
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;

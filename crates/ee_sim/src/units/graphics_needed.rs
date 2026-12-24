@@ -142,7 +142,7 @@ impl<'w> GraphicsNeeded<'w> {
     }
 
     /// A unit type as `owner` sees it, with what it builds up from, fires, leaves behind and brings along.
-    pub fn class(&mut self, owner: PlayerId, unit_type: i32) {
+    pub fn class(&mut self, owner: PlayerId, unit_type: ClassId) {
         use ee_data::known::unit::{B_AIRPORT, B_AIRPORT_RUNWAY, B_FARM, B_GRANARY, B_GRANARY_IMPROVED};
         if !self.classes.insert((owner, unit_type)) {
             return;
@@ -222,7 +222,7 @@ impl<'w> GraphicsNeeded<'w> {
     }
 }
 
-fn upgrade<'w>(world: &'w World, player: &Player, unit_type: i32) -> Option<&'w crate::world::UnitClassUpgrade> {
+fn upgrade<'w>(world: &'w World, player: &Player, unit_type: ClassId) -> Option<&'w crate::world::UnitClassUpgrade> {
     world.upgrade(*player.objects.upgrades.get(usize::try_from(unit_type).ok()?)?)
 }
 

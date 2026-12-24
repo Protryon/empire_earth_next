@@ -237,7 +237,6 @@ pub enum EEUnitFamily {
     kUnitFamilyTowerSpaceTurret = 0x3b,
 }
 
-
 /// Where a unit class moves (`domains`), set by its category: none for most buildings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Domains(u8);

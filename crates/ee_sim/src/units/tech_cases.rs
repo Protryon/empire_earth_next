@@ -498,10 +498,7 @@ impl super::player::PlayerQuery for GateResearch {
 #[cfg(not(test))]
 pub(crate) fn space_gates(world: &crate::World, node: Option<TechNodeId>, class: Option<UnitClassHandle>) -> bool {
     node.is_some_and(|node| world.tech_available(node))
-        && world
-            .unit_classes()
-            .by_handle(class)
-            .is_some_and(|c| c.fields.unit_type != known::unit::B_GATE_PALISADES)
+        && world.unit_classes().by_handle(class).is_some_and(|c| c.fields.unit_type != known::unit::B_GATE_PALISADES)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).

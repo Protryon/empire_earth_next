@@ -370,7 +370,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"family", int(f.family as i32)),
         (c"tech", int(TechnologyId::to_record(f.technology))),
     ]);
-    push_cost(l, &g, node, known::unit::B_TOWN_CENTER, 0);
+    push_cost(l, &g, node, known::unit::B_TOWN_CENTER.raw().into(), 0);
     l.set_fields(&[
         (c"building", Scalar::Bool(building)),
         (c"size", int(f.tile_size)),
@@ -525,7 +525,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let class = fields.unit_class as i32;
                 let class = (fields.makes_unit && class_at(world, class).is_some()).then(|| TypeName::read(st, class));
                 let producers = data.unit_classes().len();
-                let first = if producers > 0 { data.unit_class(0) as i32 } else { known::unit::CITIZEN };
+                let first = if producers > 0 { data.unit_class(0) as i32 } else { known::unit::CITIZEN.raw().into() };
                 Some((
                     id,
                     fields,
@@ -668,8 +668,10 @@ fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, 
                 .and_then(|id| store.tree_get(tr, id))
                 .and_then(|id| store.node_data(id))
                 .is_some_and(|other| !store.is_epoch_id(other.fields.id))
-                && producer != known::unit::CITIZEN
-                && producer != known::unit::FEMALE_CITIZEN;
+                && !matches!(
+                    ClassId::from_record(producer),
+                    Some(known::unit::CITIZEN | known::unit::FEMALE_CITIZEN)
+                );
             Some((TypeName::read(state, producer), ordinary))
         }) else {
             continue;
@@ -720,7 +722,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_str(l, c"name", tech_name(l, id, &mut buf));
     set_int(l, c"required_sol", e.required_sol);
     set_int(l, c"current_sol", e.current_sol);
-    push_cost(l, g, Some(node), known::unit::B_TOWN_CENTER, 5);
+    push_cost(l, g, Some(node), known::unit::B_TOWN_CENTER.raw().into(), 5);
     set_bool(l, c"available", available);
     set_bool(l, c"researched", researched);
     1
@@ -1197,7 +1199,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(kind) = kind else { return result(l, BAD_ARGUMENT, 0, 0) };
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
-        let unit_type = ClassId::from_record(unit.class_in(world)?.unit_type().raw() as i32)?;
+        let unit_type = unit.class_in(world)?.unit_type();
         let economy = crate::units::player_econ::game::EconomyView { world, player: Some(me_handle.0) };
         Some((unit.id(), economy.can_buy(crate::units::player::ImprovementOrder { unit_type, kind }, None, world)))
     });
@@ -1681,7 +1683,8 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let units = &ids[..count];
     let first = first.max(0);
     let last = last.min(30);
-    let mode = mode.filter(|_| unit_type >= 0);
+    let class = ClassId::from_record(unit_type);
+    let mode = mode.filter(|_| class.is_some());
     let cost = mode.map_or(COST_CALL, |mode| {
         let rings = mode.charged_rings(last);
         COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50
@@ -1695,9 +1698,9 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             st.ids.clear();
             st.ids.extend_from_slice(units);
             st.used = true;
-            let mode = mode.filter(|_| admitted)?;
+            let (mode, class) = (mode.filter(|_| admitted)?, class?);
             let request = crate::cp::placement::SiteRequest {
-                class: unit_type,
+                class,
                 mode,
                 at: [x, y],
                 first,
@@ -2230,7 +2233,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             crate::units::rec::MapSource::Order.select(world)?;
         }
         self.input.slot_in(world, self.enemy)?;
-        let citizen = world.unit_classes().handle_at(known::unit::CITIZEN)?;
+        let citizen = world.unit_classes().handle_at(known::unit::CITIZEN.index())?;
         let key = self.input.player.units_key(world).expect("admitted route binding");
         key.clear_routes(world);
         Some((

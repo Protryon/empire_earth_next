@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
 use crate::game_ids::TerrainType;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
@@ -66,7 +66,7 @@ pub struct EffectUnit {
     pub on_tile: bool,
     pub player: i32,
     pub player_index: i32,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
     pub command: EEUnitActionID,
@@ -671,7 +671,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
         mode: e.attribute_mode as i32,
     };
     let of_classes = UnitAttribute::is_of_classes(e.attribute);
-    let object = if e.attribute_unit == NONE && e.attribute_unit_type == 0 {
+    let object = if e.attribute_unit == NONE && e.attribute_unit_type == ClassId::new(0) {
         let purpose = if of_classes { ObjectUse::Class } else { ObjectUse::Units };
         h.prepare_object(e.object, purpose, sim_world)
     } else {
@@ -718,7 +718,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
             if of_classes {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
                 let p = e.attribute_player;
-                let class = (p >= 0 && e.attribute_unit_type != 0).then_some(e.attribute_unit_type);
+                let class = (p >= 0 && e.attribute_unit_type != ClassId::new(0)).then_some(e.attribute_unit_type);
                 modify_unit_attribute(h, p, class, change, sim_world);
             } else {
                 let id = (e.attribute_unit != NONE).then_some(e.attribute_unit);

@@ -49,7 +49,7 @@ pub struct EeUnitsPlayerUnit {
     pub complex: Option<UnitHandle>,
     /// the class (`unit_class`): `unit_type`, `technology`, `GetPopulationCost()`, `category`, `ai_kind`,
     /// `wonder_bonus`, `wonder_unit_set`
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub technology: Option<TechnologyId>,
     pub population: i32,
     pub category: Option<EEUnitCategory>,
@@ -1004,7 +1004,7 @@ struct HeroCounts {
 }
 
 impl HeroCounts {
-    fn add(&mut self, unit_type: u32, ai_kind: AiKind, orders: impl Iterator<Item = bool>) {
+    fn add(&mut self, unit_type: ClassId, ai_kind: AiKind, orders: impl Iterator<Item = bool>) {
         self.living = self.living.wrapping_add(i32::from(ai_kind == AiKind::HERO));
         self.teleporters = self.teleporters.wrapping_add(i32::from(unit_type == known::unit::B_TELEPORTER));
         for hero in orders {
@@ -1079,7 +1079,7 @@ impl HeroCounts {
                 .into_iter()
                 .chain(fields.build_queue.iter().rev().map(|entry| entry.technology));
             counts.add(
-                source.class_in(w).map_or(0, |c| c.unit_type().raw() as u32),
+                source.class_in(w).map(|c| c.unit_type()).unwrap_or_default(),
                 unit.class_in(w).map_or(AiKind::NONE, |c| c.ai_kind()),
                 orders.map(makes_hero),
             );
@@ -1139,7 +1139,7 @@ impl Population {
 #[derive(Clone, Copy)]
 struct NextProducer {
     pub previous: Option<UnitHandle>,
-    pub producer: u32,
+    pub producer: ClassId,
 }
 impl super::player::PlayerQuery for NextProducer {
     type Output = Option<UnitHandle>;
@@ -1168,7 +1168,7 @@ impl super::player::PlayerQuery for ImprovedUnits {
         crate::world::PlayerView::from_player(p)
             .units_in(w)
             .map(|u| (u.key(), crate::units::player_views::unit_info(w, u.key())))
-            .filter(|(_, info)| info.unit_type == u32::from(self.0.raw()))
+            .filter(|(_, info)| info.unit_type == self.0)
             .collect()
     }
 }
@@ -1235,7 +1235,7 @@ impl CapitolChange {
             let saved = &mut world.player_by_handle_mut(player).expect("placed unit owner").saved;
             saved.end_of_game_count = saved.end_of_game_count.wrapping_add(1);
         }
-        if !CitizenContains(u.unit_type as i32).read(world, player) {
+        if !CitizenContains(u.unit_type).read(world, player) {
             return false;
         }
         let saved = &mut world.player_by_handle_mut(player).expect("capitol owner").saved;
@@ -1376,7 +1376,7 @@ fn register_completion(
     step: &mut super::step::UnitStep<'_>,
     player: Option<PlayerHandle>,
     pending: Option<wonders::Pending>,
-) -> std::ops::ControlFlow<(u32, bool), wonders::Pause> {
+) -> std::ops::ControlFlow<(ClassId, bool), wonders::Pause> {
     use super::player::PlayerQuery;
     use std::ops::ControlFlow::{Break, Continue};
     let power = pending.or_else(|| {
@@ -1618,7 +1618,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// the exploration power's pulse at a new town center or capitol
     #[cfg(test)]
-    fn exploration_pulse(&mut self, unit: UnitHandle, unit_type: u32, sim_world: &mut crate::World) {
+    fn exploration_pulse(&mut self, unit: UnitHandle, unit_type: ClassId, sim_world: &mut crate::World) {
         if unit_type != known::unit::B_TOWN_CENTER && unit_type != known::unit::B_CAPITOL {
             return;
         }
@@ -2082,7 +2082,7 @@ impl FreeUnitPower {
                 Self::Drawn(cursor, draw) => {
                     let made = if draw >= 0.5 { known::unit::CITIZEN } else { known::unit::FEMALE_CITIZEN };
                     let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: None };
-                    if let Some(order) = source.resolve(world).production(made as usize) {
+                    if let Some(order) = source.resolve(world).production(made.index()) {
                         return Some(Break(FreeUnitAction::Produce(cursor, order)));
                     }
                     Self::Search(cursor)

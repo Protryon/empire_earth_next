@@ -1,8 +1,8 @@
-use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -124,22 +124,22 @@ impl GhostRecords for Mock {
         let tail = self.ghosts.get(i..).unwrap_or_default();
         (self.ghosts.len(), std::array::from_fn(|n| tail.get(n).copied()))
     }
-    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
-        indices.map(|index| Class {
-            handle: UnitClassHandle::from_u64(index as u64),
-            kind: index,
+    fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N] {
+        types.map(|unit_type| Class {
+            handle: UnitClassHandle::from_u64(unit_type.raw().into()),
+            kind: unit_type,
             size: 1,
-            fixed: index == known::unit::B_ROBOTIC_FARM,
+            fixed: unit_type == known::unit::B_ROBOTIC_FARM,
             ..Default::default()
         })
     }
     fn gate_class(&self, handle: Option<UnitClassHandle>) -> Class {
-        self.class(UnitClassHandle::opt_u64(handle) as i64)
+        self.class(ClassId::new(UnitClassHandle::opt_u64(handle) as u16))
     }
     fn wall_class(&self, _: Option<PlayerHandle>, tech: TechnologyId) -> Class {
-        self.class(tech.raw().into())
+        self.class(ClassId::new(tech.raw() as u16))
     }
-    fn farm_type(&self, _: Option<PlayerHandle>) -> i64 {
+    fn farm_type(&self, _: Option<PlayerHandle>) -> ClassId {
         known::unit::B_ROBOTIC_FARM
     }
     fn orient_wall(&mut self, _: GhostId, c: i32) {
@@ -383,7 +383,14 @@ fn volcano_needs_unblocked_interior_without_immunity() {
 fn invalid_runway_disqualifies_the_whole_airport() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    crate::units::ghost_make::create(&mut h, known::unit::B_AIRPORT, Some(PlayerHandle::fixture(9)), 0., false, sim_world);
+    crate::units::ghost_make::create(
+        &mut h,
+        known::unit::B_AIRPORT,
+        Some(PlayerHandle::fixture(9)),
+        0.,
+        false,
+        sim_world,
+    );
     h.blocked.push([10, 12]);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(nth(4)).tile, [10, 13]);

@@ -6,11 +6,11 @@
 //! formulas', the unit-list target search's, the missiles', EEMap's sight).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use ee_data::known;
 use crate::gamecpp as gc;
+use ee_data::known;
 
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
-use ee_sim::unit_ids::{EEUnitCategory};
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::iced_ui::ScreenId;
 use crate::menu::menu_event::MenuEvent;

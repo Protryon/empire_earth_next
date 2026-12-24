@@ -908,8 +908,7 @@ impl<H: OrderHost> Ga<'_, H> {
         }
         let unit_type = self.h.unit_type(target, world);
         if self.h.is_drop_site(target, world)
-            || ((unit_type == known::unit::B_DOCK
-                || self.is_type(target, known::unit::B_NAVY_YARD, world))
+            || ((unit_type == known::unit::B_DOCK || self.is_type(target, known::unit::B_NAVY_YARD, world))
                 && self.h.group_count_of(EEUnitCategory::kUnitCategoryAirplane, world) < group.size)
         {
             if !self.is_type(target, known::unit::B_GRANARY_IMPROVED, world)

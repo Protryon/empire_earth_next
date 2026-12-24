@@ -1,4 +1,3 @@
-use ee_data::known;
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads, QueryReads, ReadKey};
 use crate::combat::reads::Link;
@@ -8,6 +7,7 @@ use crate::game_ids::ResourceType;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

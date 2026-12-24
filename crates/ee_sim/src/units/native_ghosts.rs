@@ -52,7 +52,7 @@ fn restore(world: &mut World, id: SavedUnitId, complex: bool) -> Result<GhostHan
     let owner = PlayerId::from_index(record.player as usize)
         .and_then(|slot| world.player(slot))
         .ok_or("missing native ghost owner")?;
-    let class = world.unit_classes().at(record.unit_type as usize).ok_or("missing native ghost class")?;
+    let class = world.unit_classes().at(record.unit_type.index()).ok_or("missing native ghost class")?;
     if class.fields.unit_type != record.unit_type
         || !player_save::class_fits(Some((record.unit_type, class.fields.is_complex)), record.is_complex)
     {

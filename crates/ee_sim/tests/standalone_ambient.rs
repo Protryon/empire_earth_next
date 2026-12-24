@@ -197,7 +197,6 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
 
 #[test]
 fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
-    
     let configure = |world: &mut World| {
         let class = world.class_mut(CLASS).unwrap();
         class.fields.unit_type = known::unit::PATHPOINT;

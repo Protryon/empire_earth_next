@@ -5,7 +5,6 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
-use ee_data::known;
 use crate::app::options_fields::{LobbyOption, SlotField};
 use crate::game_ids::ResourceType;
 use crate::ids::{
@@ -17,6 +16,7 @@ use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
+use ee_data::known;
 
 #[path = "unit_commands.rs"]
 mod unit_commands;
@@ -487,9 +487,6 @@ impl<'a> Record<'a> {
         let b: [u8; 8] = self.get(index);
         (f32::from_le_bytes(b[..4].try_into().unwrap()), f32::from_le_bytes(b[4..].try_into().unwrap()))
     }
-    fn technology(&self, index: u32) -> TechnologyId {
-        TechnologyId::new(self.i32(index))
-    }
     pub(crate) fn gate_order(&self) -> GateOrder {
         let (x, y) = self.point(1);
         GateOrder {
@@ -590,7 +587,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     }
 }
 
-fn is_granary(unit_type: u32) -> bool {
+fn is_granary(unit_type: ClassId) -> bool {
     unit_type == known::unit::B_GRANARY_IMPROVED || unit_type == known::unit::B_GRANARY
 }
 
@@ -1822,7 +1819,7 @@ pub trait Simulation {
     fn group_unit(&mut self, group: Option<GroupId>, index: u32) -> Option<UnitHandle>;
     fn group_contains(&mut self, group: Option<GroupId>, unit: Option<UnitHandle>) -> bool;
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32;
-    fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32;
+    fn unit_type(&mut self, unit: Option<UnitHandle>) -> ClassId;
     fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory>;
     fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
         matches!(
@@ -1899,7 +1896,7 @@ impl Simulation for View<'_> {
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.0.units().get_by_handle(unit).map_or(0, |u| u.unit.hit_points)
     }
-    fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32 {
+    fn unit_type(&mut self, unit: Option<UnitHandle>) -> ClassId {
         self.0
             .units()
             .get_by_handle(unit)
@@ -2118,7 +2115,7 @@ mod tests {
         fn hp(&mut self, _unit: Option<UnitHandle>) -> i32 {
             self.answer(Question::Unit(UnitField::HitPoints)) as i32
         }
-        fn unit_type(&mut self, _unit: Option<UnitHandle>) -> u32 {
+        fn unit_type(&mut self, _unit: Option<UnitHandle>) -> ClassId {
             self.answer(Question::Unit(UnitField::Type)) as u32
         }
         fn category(&mut self, _unit: Option<UnitHandle>) -> Option<EEUnitCategory> {

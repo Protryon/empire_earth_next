@@ -2,11 +2,12 @@
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
-use ee_data::known;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
+use ee_data::known;
 /// .rdata 0x446dc0: the four facing yaws
 const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2];
 /// the gate's direction for the creation and its three parts
@@ -46,7 +47,7 @@ fn new_ghost<H: GhostHost + ?Sized>(
 
 pub fn create<H: GhostHost + ?Sized>(
     h: &mut H,
-    kind: i64,
+    kind: ClassId,
     player: Option<PlayerHandle>,
     rotation: f32,
     is_move: bool,

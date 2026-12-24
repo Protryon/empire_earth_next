@@ -756,8 +756,7 @@ impl Construction for crate::World {
         let Some(&resource) = ResourceType::STOCKED.get(next) else {
             return refund.destination(self);
         };
-        let pricing =
-            crate::tech::pricing::PreparedCost::in_world(self, refund.node, known::unit::CITIZEN);
+        let pricing = crate::tech::pricing::PreparedCost::in_world(self, refund.node, known::unit::CITIZEN.raw().into());
         let computer =
             self.player_by_handle(player).and_then(|p| p.computer.as_deref()).map(|cp| cp.fields.cost_scale());
         BuildAction::Price(RefundPrice { refund, resource, pricing, computer })
@@ -842,7 +841,7 @@ impl Construction for crate::World {
     fn pay(&mut self, player: Option<PlayerHandle>, node: Option<TechNodeId>, fraction: f32) {
         #[cfg(not(test))]
         if let Some(player) = player {
-            crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+            crate::cp::player_game::pay_in(self, player, node, ClassId::new(0x20), fraction);
         }
         #[cfg(test)]
         let _ = (player, node, fraction);
@@ -859,14 +858,7 @@ impl Construction for crate::World {
             let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
             let technology = technology
                 .map_or(Some(TechnologyId::of_epoch(0)), |c| self.technology_of(self.player_by_handle(player), c));
-            super::player_kind::can_produce_in(
-                self,
-                player,
-                (technology, known::unit::CITIZEN, 1),
-                true,
-                3,
-                None,
-            )
+            super::player_kind::can_produce_in(self, player, (technology, known::unit::CITIZEN.raw().into(), 1), true, 3, None)
         }
         #[cfg(test)]
         {

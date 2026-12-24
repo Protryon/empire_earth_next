@@ -17,11 +17,10 @@
 // (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
-use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -33,6 +32,7 @@ use crate::world::{ClassView, UnitView};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
+use ee_data::known;
 use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
@@ -184,7 +184,7 @@ pub(crate) fn unit_record(world: &crate::World, obj: Option<UnitHandle>) -> EeUn
 /// Editor spacing already has the placed class. Tile checks start with its slot.
 #[derive(Clone, Copy)]
 pub enum Overlap {
-    Class(i32),
+    Class(ClassId),
     Set(i32),
 }
 
@@ -246,7 +246,7 @@ impl UuClassView {
     pub fn domains(&self) -> Domains {
         self.0.domains
     }
-    class_field!(unit_type, unit_type, u32);
+    class_field!(unit_type, unit_type, ClassId);
     class_field!(category, category, EEUnitCategory);
     class_field!(family, family, u32);
     class_field!(tile_size, tile_size, i32);
@@ -399,7 +399,7 @@ pub trait PlacementReader {
     fn class_record_for(&mut self, handle: Option<UnitClassHandle>) -> EeUnitsUuClass;
     fn map_handle(&mut self) -> Option<MapHandle>;
     fn tile_handle(&mut self, map: Option<MapHandle>, at: Tile) -> Option<TileHandle>;
-    fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass>;
+    fn class_at(&mut self, unit_type: ClassId) -> Option<EeUnitsUuClass>;
     /// Every place of the tile's list, in its order: `None` for a unit that is gone.
     fn occupants(&mut self, map: Option<MapHandle>, at: Tile) -> Vec<Option<UnitHandle>>;
     /// Editor placement keeps the original tile even if a callback switches the active map.
@@ -522,8 +522,8 @@ impl PlacementReader for super::uu_cases::View<'_> {
     fn tile_handle(&mut self, map: Option<MapHandle>, [x, y]: Tile) -> Option<TileHandle> {
         crate::units::rec::MapSource::Active(map).select(self.0).and_then(|m| m.tile(x.into(), y.into())?.key())
     }
-    fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass> {
-        let class = crate::units::rec::ClassRef::at(slot)?.resolve(self.0)?;
+    fn class_at(&mut self, unit_type: ClassId) -> Option<EeUnitsUuClass> {
+        let class = self.0.class(unit_type)?;
         Some(class_record(&ClassView::from_class(class)))
     }
     fn tile_occupants(&mut self, tile: TileHandle) -> Vec<Option<UnitHandle>> {
@@ -645,9 +645,9 @@ impl<H: UuHost> PlacementReader for H {
         let sim_world = &mut crate::World::new();
         self.map_tile(map, x, y, sim_world)
     }
-    fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass> {
+    fn class_at(&mut self, unit_type: ClassId) -> Option<EeUnitsUuClass> {
         let sim_world = &mut crate::World::new();
-        Some(self.class_of_type(slot as i32, sim_world))
+        Some(self.class_of_type(unit_type, sim_world))
     }
     fn tile_occupants(&mut self, tile: TileHandle) -> Vec<Option<UnitHandle>> {
         self.tile_units(tile)
@@ -785,8 +785,8 @@ pub trait UuHost {
         self.read_placement(|r| r.placed(obj, overlap), sim_world)
     }
     /// `gUnitClassTable[unit_type]`'s record
-    fn class_of_type(&mut self, unit_type: i32, sim_world: &crate::World) -> EeUnitsUuClass {
-        self.read_placement(|reader| reader.class_at(unit_type as usize).unwrap_or_default(), sim_world)
+    fn class_of_type(&mut self, unit_type: ClassId, sim_world: &crate::World) -> EeUnitsUuClass {
+        self.read_placement(|reader| reader.class_at(unit_type).unwrap_or_default(), sim_world)
     }
     /// a class object's record
     #[cfg(test)]
@@ -1150,7 +1150,7 @@ pub fn units_of_type_on_tiles<H: UuHost + ?Sized>(
     h: &mut H,
     tiles: &[Tile],
     player: Option<Option<PlayerHandle>>,
-    unit_type: i32,
+    unit_type: ClassId,
     out: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> i32 {
@@ -1161,7 +1161,7 @@ pub(super) fn units_of_type_on_tiles_in(
     reader: &mut dyn PlacementReader,
     tiles: &[Tile],
     player: Option<Option<PlayerHandle>>,
-    unit_type: i32,
+    unit_type: ClassId,
     out: &mut Vec<UnitHandle>,
 ) -> i32 {
     let map = reader.map_handle();
@@ -1170,7 +1170,7 @@ pub(super) fn units_of_type_on_tiles_in(
         for &[x, y] in tiles {
             for u in reader.occupants(map, [x, y]).into_iter().flatten() {
                 let unit = reader.record(Some(u));
-                if unit.class().unit_type() == unit_type as u32 && player.is_none_or(|p| unit.0.player == p) {
+                if unit.class().unit_type() == unit_type && player.is_none_or(|p| unit.0.player == p) {
                     out.push(u);
                     count += 1;
                 }
@@ -1185,7 +1185,7 @@ pub(super) fn units_of_type_on_tiles_in(
 pub fn tile_unit_of_type<H: UuHost + ?Sized>(
     h: &mut H,
     at: Tile,
-    unit_type: u32,
+    unit_type: ClassId,
     player: Option<Option<PlayerHandle>>,
     sim_world: &crate::World,
 ) -> Option<UnitHandle> {
@@ -1195,7 +1195,7 @@ pub fn tile_unit_of_type<H: UuHost + ?Sized>(
 pub(super) fn tile_unit_of_type_in(
     reader: &mut dyn PlacementReader,
     at: Tile,
-    unit_type: u32,
+    unit_type: ClassId,
     player: Option<Option<PlayerHandle>>,
 ) -> Option<UnitHandle> {
     let map = reader.map_handle();
@@ -1218,12 +1218,12 @@ pub(super) fn tile_unit_of_type_in(
 pub(super) fn player_units_of_type_in(
     reader: &mut dyn PlacementReader,
     units: impl Iterator<Item = UnitHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     out: &mut Vec<UnitHandle>,
 ) -> i32 {
     let mut count = 0;
     for u in units {
-        if reader.record(Some(u)).class().unit_type() == unit_type as u32 {
+        if reader.record(Some(u)).class().unit_type() == unit_type {
             out.push(u);
             count += 1;
         }
@@ -1490,7 +1490,7 @@ pub fn extend_wall<H: UuHost + ?Sized>(
     from: Tile,
     to: Tile,
     player: Option<PlayerHandle>,
-    unit_type: u32,
+    unit_type: ClassId,
     tiles: &mut Vec<Tile>,
     sim_world: &crate::World,
 ) {
@@ -1526,7 +1526,7 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
     h: &mut H,
     tiles: &[Tile],
     player: Option<PlayerHandle>,
-    unit_type: u32,
+    unit_type: ClassId,
     out: &mut Vec<Tile>,
     sim_world: &crate::World,
 ) -> i32 {
@@ -1548,7 +1548,7 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
     let mut around = ring_corners(h, 0, x, y, 1, 1, sim_world);
     around.extend(square_ring(x, y, 1, 1));
     let mut units = Vec::new();
-    units_of_type_on_tiles(h, &around, Some(player), unit_type as i32, &mut units, sim_world);
+    units_of_type_on_tiles(h, &around, Some(player), unit_type, &mut units, sim_world);
     let tile_of = |h: &mut H, u: Option<UnitHandle>| {
         let unit = UuView(h.unit(u, sim_world));
         [unit.tile_x(), unit.tile_y()]
@@ -1836,7 +1836,7 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
     h: &mut H,
     obj: Option<UnitHandle>,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     ignore_owner: bool,
     sim_world: &crate::World,
 ) -> i32 {
@@ -1847,7 +1847,7 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
 /// The same player and placement policy apply to every occupant of the tile.
 pub(super) struct StandingCheck {
     pub player: Option<PlayerHandle>,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub ignore_owner: bool,
 }
 
@@ -1906,7 +1906,7 @@ pub(super) fn standing_of(
 pub fn tile_units_standing<H: UuHost + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     tile: Option<TileHandle>,
     ignore_owner: bool,
     standing: i32,
@@ -1951,13 +1951,13 @@ pub(super) struct TileOccupancy {
 pub(super) fn is_tile_unblocked(
     h: &mut dyn PlacementReader,
     player: Option<PlayerHandle>,
-    unit_class: i32,
+    unit_type: ClassId,
     tile: TileOccupancy,
 ) -> bool {
     if tile.terrain == TerrainType::SPACE {
         return false;
     }
-    let check = StandingCheck { player, unit_type: unit_class, ignore_owner: true };
+    let check = StandingCheck { player, unit_type, ignore_owner: true };
     let mut count = 0;
     for u in tile.units.into_iter().flatten() {
         if !h.record(Some(u)).class().is_tree() && check.standing_in(h, Some(u)) == 2 {

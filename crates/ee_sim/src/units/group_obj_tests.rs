@@ -12,7 +12,9 @@ use crate::astar::{
     request,
 };
 use crate::ids::GroupId;
-use crate::ids::{GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{
+    ClassId, GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey,
+};
 use crate::unit_ids::{Domains, EEUnitActionID, EEUnitCategory, UnitKinds};
 use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
@@ -123,7 +125,7 @@ impl World {
     fn path_refs(&self, path: PathRequestId) -> u32 {
         self.inspect(|world, _| request::get_in(world, path).map_or(0, request::PathRequest::references))
     }
-    fn unit(&mut self, handle: UnitHandle, id: u32, unit_type: i64, kinds: u32) -> UnitHandle {
+    fn unit(&mut self, handle: UnitHandle, id: u32, unit_type: ClassId, kinds: u32) -> UnitHandle {
         self.units.insert(
             handle.raw_u64(),
             GroupUnit {

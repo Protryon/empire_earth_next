@@ -6,9 +6,9 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
@@ -23,7 +23,7 @@ pub struct Image {
     pub complex: bool,
     pub at: (i64, i64),
     pub size: i64,
-    pub kind: i64,
+    pub kind: ClassId,
     pub facing: i64,
     pub owner: Option<PlayerHandle>,
 }
@@ -36,7 +36,7 @@ pub struct Source {
     pub next: Option<UnitHandle>,
     pub at: (i64, i64),
     pub size: i64,
-    pub kind: i64,
+    pub kind: ClassId,
     pub category: EEUnitCategory,
     pub family: i64,
     pub transient: bool,

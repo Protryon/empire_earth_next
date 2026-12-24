@@ -4,7 +4,7 @@
 use super::shot_view::Shot;
 use crate::app::minimap::OFF_MAP;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, UnitHandle};
 use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
 use crate::world::graphic_effects::GraphicEffectId;
 use ee_data::known;
@@ -31,7 +31,7 @@ pub(super) struct Flight {
     pub command: Option<EEUnitActionID>,
     pub location: [f32; 3],
     pub goal: Option<EEUnitGoalKind>,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub health: i32,
     pub flight_time: i32,
     pub cloak: i32,

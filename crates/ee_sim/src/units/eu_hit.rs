@@ -1,9 +1,9 @@
 //! EEUnit::TakeHit. Record borrows end before actions, AI notifications or
 //! effects can re-enter combat. Each hit owns its captured formula result.
 
-use ee_data::known;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Hit {
@@ -62,7 +62,6 @@ impl Loss {
         Some((self.credited_player, if building { 2 } else { 3 }))
     }
 }
-
 
 pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)
@@ -619,7 +618,7 @@ pub mod game {
                         if matches!(damage, Damage::Killed(0)) {
                             let kind = rec::unit_and_class_in(world, unit)
                                 .and_then(|(_, c)| c)
-                                .map_or(0, |c| c.fields.unit_type);
+                                .map(|c| c.fields.unit_type).unwrap_or_default();
                             if damage.explodes(kind) {
                                 let effect = world
                                     .shared

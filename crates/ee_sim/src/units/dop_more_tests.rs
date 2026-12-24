@@ -1,7 +1,8 @@
-use ee_data::known;
 use super::*;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
+use ee_data::known;
 use std::panic::Location;
 use std::sync::Mutex;
 
@@ -122,7 +123,7 @@ fn legacy_foundations_exclude_farms_and_built_units() {
 
 #[test]
 fn commit_in_isolates_record_updates_across_two_independent_worlds() {
-    let make_owner = |unit_type: u32, model_raw: u32, frame: u32| {
+    let make_owner = |unit_type: ClassId, model_raw: u32, frame: u32| {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(3);
         let mut cls = crate::world::UnitClass::new();

@@ -22,14 +22,14 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::game_ids::TerrainType;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_data::known;
 
 /// What `EvaluateCondition` answers for a class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,7 +187,7 @@ impl ActiveGoal {
 #[derive(Clone, Copy, Default)]
 pub struct ClassFacts {
     kinds: ClassKinds,
-    unit_type: u32,
+    unit_type: ClassId,
     heal_delay: f32,
     min_range: f32,
 }

@@ -165,8 +165,8 @@ impl ImpactRequest {
                     .and_then(|unit| super::player_upgrades::launcher_in(world, unit))
                     .unwrap_or_default()
                     .unit_type;
-                input.launcher_cp_base = i32::from(launcher == 749);
-                input.launcher_missile_base = i32::from(launcher == 67);
+                input.launcher_cp_base = i32::from(launcher == ClassId::new(749));
+                input.launcher_missile_base = i32::from(launcher == ClassId::new(67));
             }
         } else if kinds.is(ClassKinds::PROJECTILE) {
             if water {

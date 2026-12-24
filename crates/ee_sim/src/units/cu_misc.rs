@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use super::cu_transition::{Pause, UnitTransition};
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
@@ -14,6 +13,7 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
+use ee_data::known;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query, RecordQuery, SlotPlayer};
@@ -21,7 +21,6 @@ use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Quer
 pub(super) fn water_or_space(terrain: TerrainType) -> bool {
     matches!(terrain, TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER | TerrainType::SPACE)
 }
-
 
 /// A refresh can change the selected view or the rest of the roster. Keep
 /// only the player's handle and the next slot across that callback.

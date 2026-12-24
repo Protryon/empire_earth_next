@@ -1,6 +1,6 @@
 //! The town over a fake world: buildings by address, the tile set and hull as a list.
 
-use crate::ids::{PlayerHandle, TownHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, TownHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use super::town::*;
@@ -22,7 +22,7 @@ struct World {
 }
 
 impl World {
-    fn building(&mut self, p: UnitHandle, x: i32, y: i32, influence: i32, unit_type: i32, wall: bool) {
+    fn building(&mut self, p: UnitHandle, x: i32, y: i32, influence: i32, unit_type: ClassId, wall: bool) {
         let u = EeTownUnit {
             influence: influence as _,
             wall,

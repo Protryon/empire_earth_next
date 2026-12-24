@@ -1,9 +1,9 @@
-use ee_data::known;
 use super::*;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
@@ -220,7 +220,7 @@ impl SiteData for Mock {
     fn unit_class(&self, unit: Option<UnitHandle>) -> ClassSummary {
         self.class_summary(self.unit_classes.get(&UnitHandle::opt_u64(unit)).copied().flatten())
     }
-    fn class_at(&self, unit_type: i64) -> ClassSummary {
+    fn class_at(&self, unit_type: ClassId) -> ClassSummary {
         self.class_ids
             .get(&unit_type)
             .map(|&handle| ClassSummary { handle: Some(handle), kind: unit_type, ..Default::default() })
@@ -363,7 +363,7 @@ impl UbHost for Mock {
     fn append_units(
         &mut self,
         _player: Option<PlayerHandle>,
-        unit_type: u32,
+        unit_type: ClassId,
         units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) -> bool {
@@ -931,7 +931,13 @@ fn the_class_graphic_follows_the_tile_size() {
     let mut w = crate::World::new();
     let mut p = Box::new(crate::world::Player::new());
     let id = crate::ids::PlayerId::new(1).unwrap();
-    for index in [known::unit::FOUNDATION_1X1, known::unit::FOUNDATION_2X2, known::unit::FOUNDATION_3X3, known::unit::FOUNDATION_6X6, known::unit::FOUNDATION_AIRPORT] {
+    for index in [
+        known::unit::FOUNDATION_1X1,
+        known::unit::FOUNDATION_2X2,
+        known::unit::FOUNDATION_3X3,
+        known::unit::FOUNDATION_6X6,
+        known::unit::FOUNDATION_AIRPORT,
+    ] {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.links.model = GraphicObjectHandle::from_raw(index as usize);
         let slot = index as usize;
@@ -942,9 +948,13 @@ fn the_class_graphic_follows_the_tile_size() {
     }
     w.set_player(id, p);
     let mut class = crate::world::UnitClass::new();
-    for (size, upgrade) in
-        [(1, known::unit::FOUNDATION_1X1), (2, known::unit::FOUNDATION_2X2), (3, known::unit::FOUNDATION_3X3), (4, known::unit::FOUNDATION_3X3), (5, known::unit::FOUNDATION_6X6)]
-    {
+    for (size, upgrade) in [
+        (1, known::unit::FOUNDATION_1X1),
+        (2, known::unit::FOUNDATION_2X2),
+        (3, known::unit::FOUNDATION_3X3),
+        (4, known::unit::FOUNDATION_3X3),
+        (5, known::unit::FOUNDATION_6X6),
+    ] {
         class.fields.tile_size = size;
         assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade as usize));
     }
@@ -1069,7 +1079,7 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     let next = |world: &crate::World| {
         let mut walk = HealthWalk {
             player: PlayerHandle::fixture(999),
-            unit_type: 0,
+            unit_type: ClassId::default(),
             ratio: 1.,
             previous: Some(start),
             pending: None,

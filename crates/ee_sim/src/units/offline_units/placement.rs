@@ -3,7 +3,6 @@
 //! terrain and optional empty region grid belong to the caller. Untiled
 //! actors participate in traversal and checksums without a tile reference,
 //! tile list or combat region. A mapless chain records side zero.
-use ee_data::known;
 use super::{Row, UnitArchive};
 use crate::{
     ids::{SavedUnitId, TilePos},
@@ -18,6 +17,7 @@ use crate::{
     World,
 };
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
+use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Rows = BTreeMap<SavedUnitId, Row>;
@@ -232,9 +232,8 @@ impl Placement {
             if size == 0
                 || kinds.is(ClassKinds::MISSILE | ClassKinds::PROJECTILE)
                 || (!building(kinds)
-                    && class.is_some_and(|c| {
-                        [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&(c.kind as i32))
-                    }))
+                    && class
+                        .is_some_and(|c| [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&(c.kind as i32))))
             {
                 continue;
             }

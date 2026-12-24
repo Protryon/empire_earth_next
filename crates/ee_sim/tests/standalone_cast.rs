@@ -1441,7 +1441,6 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
 }
 
 fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
-    
     use ee_sim::world::UnitClassUpgrade;
 
     let session = Session::class_fixture(0, 0, true, HURRICANE, publish);

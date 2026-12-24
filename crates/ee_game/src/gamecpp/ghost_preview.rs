@@ -1,8 +1,8 @@
 //! Presentation inputs for placement. Screen queries use the position at
 //! preview entry and only run when the simulation reaches the corresponding pick.
 
-use ee_data::known;
 use ee_base::math::types::Ge2DPoint;
+use ee_data::known;
 use ee_sim::app::ghosts::{self, GhostPreview};
 use ee_sim::ids::{GhostId, PlayerHandle, UnitHandle};
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};

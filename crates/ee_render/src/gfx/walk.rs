@@ -9,6 +9,7 @@
 
 use crate::gfx::effects::EeGfxColor;
 use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// The render pools' sizes (units, map objects).

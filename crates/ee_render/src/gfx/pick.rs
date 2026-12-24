@@ -7,11 +7,12 @@
 //!
 //! This is the UI's and the renderer's, not the simulation's.
 
-use ee_data::known;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// `kU441C28`: the depth tolerance, in clipping ranges.

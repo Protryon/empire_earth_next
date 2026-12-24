@@ -5,7 +5,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use ee_data::known;
 use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
@@ -15,10 +14,11 @@ use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
+use crate::ids::{AreaHandle, ClassId, GroupId, MapHandle, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{Map, TileView, UnitView, WorldView};
+use ee_data::known;
 
 // ---- the C++ facts
 
@@ -197,7 +197,7 @@ pub(crate) struct TileUnit {
     pub hit_points: i64,
     /// `None`: no class
     pub category: Option<EEUnitCategory>,
-    pub unit_type: u64,
+    pub unit_type: ClassId,
     pub blocks_tile: bool,
     pub is_wall: bool,
     pub foundation: bool,
@@ -223,10 +223,10 @@ impl TileUnit {
 
 /// `EEAIGetResourceKind`: the wood kind of a tree type (1 maples, spruces and cacti; 3 the palms and late trees; 2
 /// others).
-pub(crate) fn resource_kind(unit_type: u64) -> i32 {
+pub(crate) fn resource_kind(unit_type: ClassId) -> i32 {
     match unit_type {
-        0xee | 0xef | 0x151..=0x158 => 1,
-        0x159 | 0x15a | 0x15e..=0x161 => 3,
+        ClassId::new(0xee) | ClassId::new(0xef) | ClassId::new(0x151)..=ClassId::new(0x158) => 1,
+        ClassId::new(0x159) | ClassId::new(0x15a) | ClassId::new(0x15e)..=ClassId::new(0x161) => 3,
         _ => 2,
     }
 }
@@ -476,7 +476,7 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> TileUnit {
         id: u.id(),
         hit_points: u.hit_points(),
         category: c.map(|c| c.category()),
-        unit_type: c.map_or(0, |c| c.unit_type()),
+        unit_type: c.map(|c| c.unit_type()).unwrap_or_default(),
         blocks_tile: c.is_some_and(|c| c.blocks_tile()),
         is_wall: c.is_some_and(|c| c.wall()),
         foundation: foundation(u),
@@ -958,9 +958,11 @@ impl AreaView for SearchView<'_> {
     }
 
     fn live_dock(&mut self, x: i32, y: i32) -> bool {
-        let a = tile_units(self, x, y)
-            .iter()
-            .any(|u| (u.unit_type == known::unit::B_DOCK || u.unit_type == known::unit::B_NAVY_YARD) && u.hit_points > 0 && !u.foundation);
+        let a = tile_units(self, x, y).iter().any(|u| {
+            (u.unit_type == known::unit::B_DOCK || u.unit_type == known::unit::B_NAVY_YARD)
+                && u.hit_points > 0
+                && !u.foundation
+        });
         note_bool(self, Q_LIVE_DOCK, x, y, a, 0, 0)
     }
 

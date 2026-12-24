@@ -4,7 +4,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, TechnologyId};
 use crate::scenario::condition::EeScenarioCondition;
 use crate::scenario::kinds::{Comparison, ConditionKind, EffectKind, Join};
 use crate::scenario::lists::ScenarioElementKind;
@@ -84,7 +84,7 @@ pub struct EeScenarioEffectFields {
     pub text_object: u32,
     pub attribute: u32,
     pub attribute_amount: u32,
-    pub attribute_unit_type: u32,
+    pub attribute_unit_type: ClassId,
     pub attribute_unit: u32,
     pub object: u32,
     pub stance: u32,
@@ -197,7 +197,7 @@ pub struct EeScenarioAreaSave {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScenarioMessageFields {
     pub scroll_speed: i32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub duration: u32,
     pub unit_id: u32,
     pub is_cinematic: bool,
@@ -206,7 +206,13 @@ pub struct EeScenarioMessageFields {
 impl Default for EeScenarioMessageFields {
     /// The constructor's: no scroll speed (-1), the rest 0.
     fn default() -> Self {
-        EeScenarioMessageFields { scroll_speed: -1, unit_type: 0, duration: 0, unit_id: 0, is_cinematic: false }
+        EeScenarioMessageFields {
+            scroll_speed: -1,
+            unit_type: ClassId::default(),
+            duration: 0,
+            unit_id: 0,
+            is_cinematic: false,
+        }
     }
 }
 

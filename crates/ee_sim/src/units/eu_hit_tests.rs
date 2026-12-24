@@ -1,8 +1,8 @@
-use ee_data::known;
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::host::Numbered;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 
 /// The unit that shot the projectile.
 const OWNER: UnitHandle = UnitHandle::fixture(51);

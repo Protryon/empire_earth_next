@@ -4,8 +4,8 @@
 pub mod climate;
 #[path = "../examples/support/physics.rs"]
 mod physics;
-use ee_data::known;
 use ee_base::random::RandomStream;
+use ee_data::known;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in, capture::Writer};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, PlayerId};

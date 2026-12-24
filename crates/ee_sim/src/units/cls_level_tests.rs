@@ -1,10 +1,10 @@
-use ee_data::known;
 use super::*;
 use crate::ids::{ClassId, MapHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, UnitClass, WorldView};
+use ee_data::known;
 
-fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Option<MapHandle>) {
+fn installed(unit_type: ClassId, size: i32) -> (World, Option<UnitClassHandle>, Option<MapHandle>) {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
     map.rts.size = 32;
@@ -28,7 +28,7 @@ fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Opti
     (world, Some(class), Some(mesh))
 }
 
-fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, Option<UnitClassHandle>, Option<MapHandle>) {
+fn fixture(unit_type: ClassId, size: i32) -> (Box<FakeWorld>, World, Option<UnitClassHandle>, Option<MapHandle>) {
     let (mut world, class, mesh) = installed(unit_type, size);
     let mut header = Box::new(FakeWorld::default());
     header.rts.map = mesh;

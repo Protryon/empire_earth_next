@@ -14,7 +14,7 @@ use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use std::sync::Arc;
 
@@ -462,7 +462,7 @@ pub(super) fn base_tiles(world: &crate::World, slot: usize, base: i32) -> Vec<Ba
     };
     owner
         .units_in(world)
-        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() as u32 == base as u32))
+        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type().raw() as u32 == base as u32))
         .map(|u| BaseTile { handle: u.key(), id: u.id(), tile: (u.rts_fields().tile_x, u.rts_fields().tile_y) })
         .collect()
 }
@@ -497,7 +497,7 @@ pub(super) fn next_idle_passenger(
         let u = crate::world::UnitView::from_world_id(world, id)?;
         let complex = u.complex_key_in(world)?;
         let ty = u.class_in(world)?.unit_type();
-        (matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
+        (matches!(ty, ClassId::new(0x20) | ClassId::new(0x1e0)) && passengers.contains(&complex)).then_some(complex)
     })
 }
 
@@ -587,7 +587,7 @@ pub(crate) struct FavoriteClass {
     pub transport: bool,
     pub family: u32,
     pub flies_over: bool,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
 }
 
 /// The domain a class's favourite test is (`domains`: air before sea before space, else land).
@@ -691,7 +691,7 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
 }
 
 /// A unit `GetHeroCount`'s class walk counts: complex, alive, no projectile, bomb, missile or path point.
-pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: EEUnitCategory, unit_type: u32) -> bool {
+pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: EEUnitCategory, unit_type: ClassId) -> bool {
     complex
         && hit_points > 0
         && category != EEUnitCategory::kUnitCategoryProjectile
@@ -731,7 +731,7 @@ pub(crate) fn stranded(
     tile_x: i32,
     complex: bool,
     terrain: Option<TerrainType>,
-    unit_type: u32,
+    unit_type: ClassId,
     domains: Domains,
     projectile: bool,
     can_move: impl FnOnce() -> bool,

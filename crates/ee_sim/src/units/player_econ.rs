@@ -563,7 +563,7 @@ pub mod game {
         world: &mut crate::World,
         player: PlayerHandle,
         node: Option<TechNodeId>,
-        unit_type: i32,
+        unit_type: ClassId,
         fraction: f32,
     ) {
         if node.is_some() {

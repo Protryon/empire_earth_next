@@ -2231,7 +2231,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
 fn installed_patrol_checks_every_point_before_creating_route_units() {
     use ee_sim::{
         ids::{ClassId, TilePos},
-        unit_ids::{EEUnitCategory},
+        unit_ids::EEUnitCategory,
         world::{UnitClass, UnitClassUpgrade},
     };
     let seat = PlayerId::new(1).unwrap();

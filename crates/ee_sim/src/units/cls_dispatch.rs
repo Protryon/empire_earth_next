@@ -1,19 +1,18 @@
 //! Unit-class properties resolved from the live category and kind flags.
-use ee_data::known;
-use crate::ids::UnitClassHandle;
+use crate::ids::{ClassId, UnitClassHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
+use ee_data::known;
 
 /// Ordinary clicks ignore ambient objects. Group selection may include a path point.
-pub fn pickable(category: EEUnitCategory, unit_type: u32, flare: bool) -> bool {
+pub fn pickable(category: EEUnitCategory, unit_type: ClassId, flare: bool) -> bool {
     let kinds = class_kinds_of(category);
-    !kinds.is(ClassKinds::AMBIENT)
-        && (!kinds.is(ClassKinds::BUILDING) || (!flare && unit_type as i32 != known::unit::VOLCANO))
+    !kinds.is(ClassKinds::AMBIENT) && (!kinds.is(ClassKinds::BUILDING) || (!flare && unit_type != known::unit::VOLCANO))
 }
 
-pub fn selectable(category: EEUnitCategory, unit_type: u32, flare: bool) -> bool {
+pub fn selectable(category: EEUnitCategory, unit_type: ClassId, flare: bool) -> bool {
     if class_kinds_of(category).is(ClassKinds::AMBIENT) {
-        unit_type as i32 == known::unit::PATHPOINT
+        unit_type == known::unit::PATHPOINT
     } else {
         pickable(category, unit_type, flare)
     }

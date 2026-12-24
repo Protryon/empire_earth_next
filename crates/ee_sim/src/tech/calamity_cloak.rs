@@ -1,7 +1,6 @@
 //! A cloak owns a generated area on the caster. Sound starts after the
 //! area is installed and stops between its release and clearing the flag.
 
-use ee_data::known;
 use super::{
     area_records::{AreaRecords, AreaVariant},
     calamity_class::ClassSnapshot,
@@ -19,6 +18,7 @@ use crate::world::{
     game_hooks::GameWorld,
 };
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 use std::sync::Arc;
 
 /// The area effect of a cloaked capitol.

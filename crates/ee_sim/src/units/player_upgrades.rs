@@ -38,11 +38,11 @@ impl PlayerQuery for SlotAt {
     }
 }
 
-use ee_data::known;
 use super::player::ImprovementOrder;
 use super::player::{Class, Improvement, PlayerQuery};
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle, StatsHandle, TechnologyId, UnitClassHandle, UnitHandle};
+use ee_data::known;
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.
@@ -67,7 +67,7 @@ pub fn next_research_class(world: &crate::World, player: Option<PlayerHandle>, s
 pub struct HealthUpgrade {
     pub index: usize,
     pub upgrade: StatsHandle,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub factor: f32,
 }
 
@@ -261,7 +261,7 @@ pub(super) fn assign_stats_in(world: &mut crate::World, unit: UnitHandle, owner:
 /// The class remains usable before its player upgrade is installed.
 #[derive(Default)]
 pub(crate) struct Launcher {
-    pub unit_type: u64,
+    pub unit_type: ClassId,
     pub pitch: f32,
     pub speed: Option<f32>,
 }
@@ -273,10 +273,10 @@ pub(crate) fn launcher_in(world: &crate::World, unit: UnitHandle) -> Option<Laun
     let owner = u.rts.player.and_then(|id| world.player_key(id));
     let speed = world
         .player_by_handle(owner)
-        .and_then(|player| player.objects.upgrades.get(kind as usize))
+        .and_then(|player| player.objects.upgrades.get(kind.index()))
         .and_then(|handle| world.upgrade(*handle))
         .map(|upgrade| upgrade.fields.launch_speed);
-    Some(Launcher { unit_type: u64::from(kind), pitch: class.fields.launch_pitch, speed })
+    Some(Launcher { unit_type: ClassId::from(kind), pitch: class.fields.launch_pitch, speed })
 }
 
 #[cfg(test)]

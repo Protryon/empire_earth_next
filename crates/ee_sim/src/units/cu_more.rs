@@ -2,7 +2,6 @@
 //! Placement keeps its geometry local across callbacks. Preserve the original
 //! single-precision operation order for yaw, height and tile calculations.
 
-use ee_data::known;
 use crate::app::capture_record::Record;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
@@ -12,6 +11,7 @@ use crate::units::cu_records::{ClassField, FloatField, Query};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
+use ee_data::known;
 
 /// "TQRS", as `EECaptureTag` builds it (the first letter in the low byte)
 pub const TQRS: u32 = u32::from_le_bytes(*b"TQRS");
@@ -225,7 +225,9 @@ impl super::step::UnitStep<'_> {
         let transform = GeTransformation { m: record.physical_model.location.m };
         let at = match point {
             Some(point) => point,
-            None if record.rts.tile_node.is_some() && class.is_some_and(|c| c.fields.unit_type != known::unit::X_CAMERA_OBJECT) => {
+            None if record.rts.tile_node.is_some()
+                && class.is_some_and(|c| c.fields.unit_type != known::unit::X_CAMERA_OBJECT) =>
+            {
                 [transform.x(), transform.y(), transform.z()]
             }
             None => return,

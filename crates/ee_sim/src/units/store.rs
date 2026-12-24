@@ -9,7 +9,7 @@
 //! Determinism: the game only looks entries up by id. The walks (`clear_player`, the checksums, the checks) are in
 //! key order and what they return does not depend on it.
 
-use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
@@ -44,9 +44,9 @@ pub struct EeUnitRecord {
     /// `RTSUnit::mTileX`, `tile_y`
     pub tile_x: i64,
     pub tile_y: i64,
-    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (None, -1: no class)
+    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (None: no class)
     pub category: Option<EEUnitCategory>,
-    pub unit_type: i64,
+    pub unit_type: Option<ClassId>,
     /// `EEUnit::mUnitClass->mDomains`, `->IsLandBuilding()` (none, false: no class)
     pub domains: Domains,
     pub land_building: bool,
@@ -69,7 +69,7 @@ pub struct EeUnitRecord {
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
         let category = self.category.map_or(u32::MAX, |c| c as u32);
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, category)
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type, category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
@@ -94,7 +94,7 @@ impl EeUnitRecord {
             if let Some(class) = p.unit_class.and_then(|class| world.class(class)) {
                 let c = &class.fields;
                 r.category = Some(c.category);
-                r.unit_type = c.unit_type.into();
+                r.unit_type = Some(c.unit_type);
                 r.domains = c.domains;
                 r.land_building = c.is_land_building_class;
                 r.can_attack_ground = c.can_attack_ground;
@@ -358,7 +358,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     let unit = listed.unwrap_or_else(|| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
     let mut class = crate::world::UnitClass::new();
     class.fields.category = r.category.unwrap_or_default();
-    class.fields.unit_type = r.unit_type as u32;
+    class.fields.unit_type = r.unit_type;
     class.fields.domains = r.domains;
     class.fields.is_land_building_class = r.land_building;
     class.fields.can_attack_ground = r.can_attack_ground;

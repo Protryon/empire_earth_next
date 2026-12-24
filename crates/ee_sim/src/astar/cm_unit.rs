@@ -6,7 +6,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-
 /// What `CanGetTo` reads of the unit and its complex unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reach {
@@ -17,13 +16,13 @@ pub struct Reach {
     pub complex: Option<(EEUnitCategory, Domains, u64)>,
 }
 
-use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::order_terrain;
+use ee_data::known;
 
 /// Only assigning a missing planet or recording a footprint requires
 /// leaving the initial World read. All other routes finish in that read.

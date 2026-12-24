@@ -916,8 +916,9 @@ impl PlayerRepair {
                     };
                     *previous = Some(unit);
                     let v = records.snapshot(unit);
-                    if let Some(complex) =
-                        v.complex.filter(|_| !(live && v.land_building && !v.built && v.unit_type != known::unit::B_FARM))
+                    if let Some(complex) = v
+                        .complex
+                        .filter(|_| !(live && v.land_building && !v.built && v.unit_type != known::unit::B_FARM))
                     {
                         return RepairCallback::AddBuilding(complex);
                     }
@@ -1045,7 +1046,7 @@ impl SightPulse {
 #[derive(Clone, Copy)]
 pub(crate) enum PulseTargets {
     Exploration { player: PlayerHandle, unit: UnitHandle },
-    Placed { player: usize, kind: i32, radius: f32 },
+    Placed { player: usize, kind: ClassId, radius: f32 },
 }
 
 impl PulseTargets {
@@ -1053,7 +1054,6 @@ impl PulseTargets {
         let mut units = Vec::new();
         let radius = match self {
             Self::Exploration { player, unit } => {
-                
                 let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.unit_type);
                 if !matches!(kind, Some(known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL))
                     || !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION)
@@ -1074,8 +1074,8 @@ impl PulseTargets {
                 {
                     previous = Some(unit);
                     let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { continue };
-                    let unit_type = view.class_in(world).map_or(0, |c| c.unit_type().raw() as i32);
-                    if view.has_tile_node() && unit_type == kind {
+                    let unit_type = view.class_in(world).map(|c| c.unit_type());
+                    if view.has_tile_node() && unit_type == Some(kind) {
                         units.push(unit);
                     }
                 }
@@ -2011,7 +2011,7 @@ pub mod game {
         fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
             let unit = crate::world::UnitView::from_world_handle(w, self.unit)?;
             let complex = unit.complex_key_in(w)?;
-            let kind = unit.class_in(w).map_or(0, |c| c.unit_type().raw() as u32);
+            let kind = unit.class_in(w).map(|c| c.unit_type()).unwrap_or_default();
             if !crate::app::unit_sets::contains_handle_in(w, self.set, kind) {
                 return None;
             }

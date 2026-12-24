@@ -2,6 +2,7 @@
 //! original's order, the original's version tests and fix-ups, stopping at the first error as its
 //! `if (theResult == kErrorOK)` chains did.
 
+use crate::ids::ClassId;
 use crate::scenario::fields::*;
 use crate::scenario::ftol;
 use crate::scenario::kinds::{EffectAction, MediaKind, PlayerAction};
@@ -544,7 +545,7 @@ pub fn message_io<S: Stream>(s: &mut S, n: &mut MessageNumbers, major: u32, mino
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MessageNumbers {
     pub scroll_speed: i32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub duration: u32,
     pub unit_id: u32,
     pub cinematic: bool,

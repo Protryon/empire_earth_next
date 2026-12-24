@@ -310,7 +310,7 @@ impl BuildingRequest {
         }
     }
     pub(super) fn blocked(class: i32, capitols: i32) -> bool {
-        class == known::unit::B_CAPITOL && capitols != 0
+        ClassId::from_record(class) == Some(known::unit::B_CAPITOL) && capitols != 0
     }
 }
 
@@ -488,7 +488,7 @@ pub trait Host {
     /// `unit->mPatrolGroup` (a route, for a goal spec's `object`)
     fn unit_patrol_group(&mut self, unit: u32, sim_world: &crate::World) -> Option<PatrolGroupId>;
     /// The listed type or the saved object's class when the unit has left its list.
-    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> Option<ClassId> {
         self.command_unit(unit, None, sim_world).unit_type
     }
     /// `EEActiveGroup::SpreadAroundTile(x, y)`
@@ -586,7 +586,7 @@ pub trait Host {
     fn can_place_on_tile(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         tile: [i64; 2],
         sim_world: &crate::World,
     ) -> bool;
@@ -786,7 +786,7 @@ pub trait ConstructionHost: Host {
     fn make_building(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: i32,
+        unit_type: ClassId,
         tile: [i64; 2],
         sim_world: &mut crate::World,
     ) -> u32;
@@ -896,7 +896,7 @@ pub mod game {
             id: unit,
             hit_points: u.hit_points(),
             category: class.map(|c| c.category()),
-            unit_type: class.map_or(-1, |c| c.unit_type().raw() as i64),
+            unit_type: class.map(|c| c.unit_type()),
             command: if u.is_complex() { u.command_type() } else { EEUnitActionID::kActionInvalid },
             tile_x: x,
             tile_y: y,
@@ -1277,7 +1277,7 @@ pub mod game {
             crate::units::uu_ffi::plan_wall_in(
                 self.owner,
                 ([start.0, start.1], [end.0, end.1]),
-                crate::units::uu_ffi::WallSource::Technology { player, technology: technology.raw() },
+                crate::units::uu_ffi::WallSource::Technology { player, technology },
                 crate::units::uu_world::WallPlacement::Foundation,
                 false,
                 &mut pieces,
@@ -1349,7 +1349,7 @@ pub mod game {
                     crate::units::player_kind::can_produce_in(
                         world,
                         player,
-                        (Some(technology), known::unit::CITIZEN, 1),
+                        (Some(technology), known::unit::CITIZEN.raw().into(), 1),
                         true,
                         3,
                         None,
@@ -1361,7 +1361,7 @@ pub mod game {
         fn can_place_on_tile(
             &mut self,
             player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             sim_world: &crate::World,
         ) -> bool {
@@ -1774,7 +1774,7 @@ pub mod game {
             crate::units::cu_cargo::queue_order(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 unit,
-                technology.raw(),
+                technology,
                 front,
                 sim_world,
             );
@@ -1848,8 +1848,8 @@ pub mod game {
                 .unwrap_or_default()
         }
 
-        fn building(&mut self, id: u32) -> Option<i64> {
-            self.unit_record(id).filter(|u| u.owner == id >> 24 && u.hit_points > 0).map(|u| u.unit_type)
+        fn building(&mut self, id: u32) -> Option<ClassId> {
+            self.unit_record(id).filter(|u| u.owner == id >> 24 && u.hit_points > 0).and_then(|u| u.unit_type)
         }
         fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>) {
             member_ids(self, selection, ids);
@@ -1868,7 +1868,7 @@ pub mod game {
         fn make_building(
             &mut self,
             player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             sim_world: &mut crate::World,
         ) -> u32 {
@@ -2349,7 +2349,7 @@ pub(crate) mod tests {
             self.calls.push(Call::Route(unit));
             self.routes.get(&unit).and_then(|&route| Numbered::numbered(route))
         }
-        fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+        fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> Option<ClassId> {
             if let Some(record) = self.unit(unit, sim_world) {
                 return record.unit_type;
             }
@@ -2386,7 +2386,7 @@ pub(crate) mod tests {
             sim_world: &crate::World,
         ) -> Option<PatrolTarget> {
             let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
-            if self.command_unit_type(unit, sim_world) == known::unit::PATHPOINT {
+            if self.command_unit_type(unit, sim_world) == Some(known::unit::PATHPOINT) {
                 return Some(PatrolTarget::Insert(PatrolInsert { unit, object: None, route: None, sender: 0 }));
             }
             self.calls.push(Call::GoalRoute(unit));
@@ -2528,7 +2528,7 @@ pub(crate) mod tests {
         fn can_place_on_tile(
             &mut self,
             _player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             _sim_world: &crate::World,
         ) -> bool {
@@ -2960,7 +2960,7 @@ pub(crate) mod tests {
             self.research_states.get(&unit).copied().unwrap_or_default()
         }
 
-        fn building(&mut self, id: u32) -> Option<i64> {
+        fn building(&mut self, id: u32) -> Option<ClassId> {
             let sim_world = &mut crate::World::new();
             crate::units::group::world_unit(self, SavedUnitId::new(id), sim_world)
                 .filter(|u| u.hit_points > 0)
@@ -2980,7 +2980,7 @@ pub(crate) mod tests {
         fn make_building(
             &mut self,
             _player: Option<PlayerHandle>,
-            unit_type: i32,
+            unit_type: ClassId,
             [x, y]: [i64; 2],
             _sim_world: &mut crate::World,
         ) -> u32 {

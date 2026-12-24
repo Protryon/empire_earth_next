@@ -1,10 +1,10 @@
-use ee_data::known;
 use super::*;
 use crate::combat::captured::CaptureBytes;
 use crate::combat::query_views::{Field, FixtureReads, ReadKey};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::world::Obstruction;
+use ee_data::known;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,7 +322,7 @@ fn lead_position_falls_back_for_one_waypoint_or_no_forward_root() {
     }
 }
 
-fn class(category: EEUnitCategory, unit_type: u32) -> EeCombatTargetableIn {
+fn class(category: EEUnitCategory, unit_type: ClassId) -> EeCombatTargetableIn {
     EeCombatTargetableIn { category, unit_type, anti_air_damage: 1.0, can_be_attacked: 1, ..Default::default() }
 }
 

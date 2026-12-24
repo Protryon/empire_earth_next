@@ -112,7 +112,7 @@ pub(super) fn pay_class(
                 .and_then(|p| p.objects.technologies)
                 .and_then(|tree| world.tech().tree_get(tree, technology?));
             if let Some(player) = Some(player) {
-                crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+                crate::cp::player_game::pay_in(world, player, node, ClassId::new(0x20), 1.);
             }
         },
         sim_world,
@@ -174,7 +174,7 @@ pub(crate) fn restore_cloaks(
                 ) && crate::app::unit_sets::contains_in(
                     world,
                     power.unit_set as u32 as usize,
-                    class.map_or(0, |c| c.fields.unit_type),
+                    class.map(|c| c.fields.unit_type).unwrap_or_default(),
                 )
             })
         {

@@ -22,7 +22,7 @@ use crate::app::{active::StepList, active_ffi};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -164,7 +164,7 @@ pub trait WorldHost: SaveIo {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsWorldGhost {
     pub id: u32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub player: u32,
     pub hit_points: i32,
     pub tile_x: i32,
@@ -1704,7 +1704,7 @@ impl GhostInit {
     /// Resolve against the loading roster, including players pending installation.
     fn lookup(w: &crate::World, id: u32) -> Option<Self> {
         let ghost = w.world_save_ghosts.records.iter().find(|r| r.id == id)?;
-        let class = w.unit_classes().handle_at(ghost.unit_type as usize)?;
+        let class = w.unit_classes().handle_at(ghost.unit_type.index())?;
         let view = crate::world::WorldView::from_world(w)?;
         if u64::from(ghost.player) >= view.num_players() {
             return None;

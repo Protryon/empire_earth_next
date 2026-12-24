@@ -145,7 +145,7 @@ impl EventUnit {
             complex,
             next: unit.next_id().and_then(|id| w.units().key_of(id)),
             view: EeTechUnitView {
-                unit_type: class.map_or(0, |c| c.unit_type().raw() as i32),
+                unit_type: class.map(|c| c.unit_type()).unwrap_or_default(),
                 hit_points: unit.hit_points() as i32,
                 flight_time: body.as_ref().map_or(0, |cx| cx.complex_fields().flight_time),
                 complex: complex.is_some(),
@@ -162,7 +162,7 @@ impl EventUnit {
 #[derive(Clone, Copy)]
 pub struct EventClass {
     pub handle: UnitClassHandle,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
 }
 
 impl From<&crate::world::UnitClass> for EventClass {
@@ -212,7 +212,7 @@ impl crate::units::player::PlayerQuery for MediaTarget<'_> {
         let class = EventClass::from(world.unit_classes().at(self.effect.unit_class as u32 as usize)?);
         let latest = crate::tech::nodes::LatestEffect {
             id: self.id,
-            unit_type: class.unit_type as i32,
+            unit_type: class.unit_type.raw().into(),
             kind: self.effect.kind(),
         };
         if !latest.read(world, Some(player)) {
@@ -239,10 +239,10 @@ impl EventMedia {
         model: Option<GraphicObjectHandle>,
         epoch: Option<i32>,
     ) -> Option<Self> {
-        let upgrade = (*world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?)?;
+        let upgrade = (*world.player_by_handle(player)?.objects.upgrades.get(class.unit_type.index())?)?;
         let old_model = world.upgrade(upgrade).and_then(|u| u.links.model);
         let owner = world.player_by_handle(player)?;
-        let drawn = epoch.and_then(|epoch| world.drawn_as(owner, class.unit_type as i32, epoch));
+        let drawn = epoch.and_then(|epoch| world.drawn_as(owner, class.unit_type.raw().into(), epoch));
         let model = drawn.and_then(|drawn| drawn.model).or(model);
         let target = ClassMedia::read(world, player, class);
         Some(Self { target, upgrade, old_model, model, scale: drawn.map(|drawn| drawn.scale) })
@@ -265,7 +265,7 @@ impl crate::units::player::PlayerQuery for ConversionSource {
         {
             return None;
         }
-        let from = EventUnit::read(world, self.unit).view.unit_type as u32;
+        let from = EventUnit::read(world, self.unit).view.unit_type;
         Some((from, crate::app::unit_sets::contains_in(world, self.set as usize, from)))
     }
 }
@@ -274,7 +274,7 @@ impl crate::units::player::PlayerQuery for ConversionSource {
 #[derive(Clone, Copy)]
 pub struct ClassTarget {
     pub player: PlayerHandle,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
 }
 
 /// Resolves the replacement class only after the player walk found candidates.
@@ -570,7 +570,7 @@ impl RosterWalk {
 #[derive(Clone, Copy)]
 struct Rescale {
     flight: bool,
-    unit_type: i32,
+    unit_type: ClassId,
     old: u32,
     new: i32,
 }
@@ -620,7 +620,7 @@ impl<'a, R: EventRoster> EventTargets<'a, R> {
         self,
         walk: &mut RosterWalk,
         refresh: Refresh,
-        unit_type: i32,
+        unit_type: ClassId,
         record_steps: bool,
     ) -> Option<(TargetUnit, bool)> {
         walk.next_work(self.0, |unit| {
@@ -671,19 +671,19 @@ pub trait EventEffects {
 /// EVUN headers distinguish before/after sight walks, rescaling,
 /// area-effect updates, and conversions with their flags.
 pub enum WalkRecord {
-    Sight { effect: i32, unit_type: i32, enabled: bool },
-    Rescale { effect: i32, unit_type: i32, flight: bool, pending: bool, old: u32, new: i32 },
-    Area { effect: i32, unit_type: i32 },
+    Sight { effect: i32, unit_type: ClassId, enabled: bool },
+    Rescale { effect: i32, unit_type: ClassId, flight: bool, pending: bool, old: u32, new: i32 },
+    Area { effect: i32, unit_type: ClassId },
     Conversion { effect: i32, from: u32, flags: i32, to: u32 },
 }
 impl WalkRecord {
     fn fields(self) -> [i32; 5] {
         match self {
-            Self::Sight { effect, unit_type, enabled } => [i32::from(enabled), effect, unit_type, 0, 0],
+            Self::Sight { effect, unit_type, enabled } => [i32::from(enabled), effect, unit_type.raw().into(), 0, 0],
             Self::Rescale { effect, unit_type, flight, pending, old, new } => {
-                [2 + i32::from(flight) * 2 + i32::from(pending), effect, unit_type, old as i32, new]
+                [2 + i32::from(flight) * 2 + i32::from(pending), effect, unit_type.raw().into(), old as i32, new]
             }
-            Self::Area { effect, unit_type } => [6, effect, unit_type, 0, 0],
+            Self::Area { effect, unit_type } => [6, effect, unit_type.raw().into(), 0, 0],
             Self::Conversion { effect, from, flags, to } => [7, effect, from as i32, flags, to as i32],
         }
     }
@@ -948,7 +948,7 @@ pub trait EvHost: EventEffects {
     /// EVHP (`capture_rescale`).
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32);
     /// `ee_units_uu_player_units_of_type(unit_type, index)` into an empty list.
-    fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<UnitHandle>;
+    fn units_of_type(&mut self, unit_type: ClassId, index: i32, sim_world: &crate::World) -> Vec<UnitHandle>;
 }
 
 /// Scenario edits share one borrow of the upgrade, player, class and
@@ -968,11 +968,11 @@ pub trait EventEdits {
     ) -> (EeUnitsUnitClassFields, Option<StatsHandle>);
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32);
     fn player_fields(&mut self, player: PlayerHandle) -> Option<&mut EeUnitsPlayerFields>;
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, Option<TechnologyId>);
+    fn convert_levels(&mut self, source: ClassTarget, to: ClassId) -> (Option<UnitClassHandle>, Option<TechnologyId>);
     fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(UnitHandle, EventUnit)>;
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields>;
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle>;
-    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32>;
+    fn unit_types_in_set(&mut self, set: u32) -> Vec<ClassId>;
     fn set_name(&mut self, upgrade: Option<StatsHandle>, resource: f32);
     fn set_range(&mut self, upgrade: Option<StatsHandle>, value: f32);
     fn set_velocity(&mut self, upgrade: Option<StatsHandle>, value: f32);
@@ -982,7 +982,7 @@ pub trait EventEdits {
 
 impl ClassTarget {
     pub(super) fn upgrade_in(self, world: &crate::World) -> Option<StatsHandle> {
-        let index = self.unit_type as usize;
+        let index = self.unit_type.index();
         if index >= world.unit_classes().len() {
             return None;
         }
@@ -1035,7 +1035,8 @@ impl EventEdits for crate::World {
             .upgrade(upgrade)
             .and_then(|u| u.class_id())
             .and_then(|id| self.class(id))
-            .map_or(0, |c| c.fields.unit_type);
+            .map(|c| c.fields.unit_type)
+            .unwrap_or_default();
         let factor = crate::units::player_civ::variant_factor(self, unit_type);
         change_max_hp(self.upgrade_mut(upgrade).map(|u| &mut u.fields), base, factor, values)
     }
@@ -1048,9 +1049,9 @@ impl EventEdits for crate::World {
     /// Snapshot the source levels before touching the destination. Both slots may
     /// reference the same upgrade, and either class may be missing from an old save.
     /// The caller replaces queued technology only after releasing the world borrow.
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
+    fn convert_levels(&mut self, source: ClassTarget, to: ClassId) -> (Option<UnitClassHandle>, Option<TechnologyId>) {
         let Some(player) = self.player_by_handle(source.player) else { return (None, Some(TechnologyId::of_epoch(0))) };
-        let slot = |i: u32| player.objects.upgrades.get(i as usize).copied().unwrap_or_default();
+        let slot = |i: ClassId| player.objects.upgrades.get(i.index()).copied().unwrap_or_default();
         let target = slot(to);
         let origin = slot(source.unit_type);
         if let Some(levels) = self.upgrade(origin).map(|upgrade| upgrade.levels) {
@@ -1087,7 +1088,7 @@ impl EventEdits for crate::World {
         self.upgrade(handle)?;
         Some(handle)
     }
-    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
+    fn unit_types_in_set(&mut self, set: u32) -> Vec<ClassId> {
         crate::app::unit_sets::unit_types_in(self, set as usize)
     }
     fn set_name(&mut self, upgrade: Option<StatsHandle>, resource: f32) {
@@ -1513,7 +1514,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                         }
                         UnitWork::Rescale { flight, old, new } => {
                             if !self.h.loading(sim_world) {
-                                let change = Rescale { flight, unit_type: unit_type as i32, old, new };
+                                let change = Rescale { flight, unit_type, old, new };
                                 self.rescale_units(p, change, capture, k, sim_world);
                             }
                         }
@@ -1549,12 +1550,11 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     fn refresh_units(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: u32,
+        unit_type: ClassId,
         effect: i32,
         refresh: Refresh,
         sim_world: &mut crate::World,
     ) {
-        let unit_type = unit_type as i32;
         let mut walk = RosterWalk::Snapshot { player, handles: None };
         loop {
             let record_steps = self.h.capturing();
@@ -1618,13 +1618,13 @@ fn apply_class(
     v: &EeTechEffectValues,
     result: &mut i32,
     mut capture: Option<&mut Record>,
-) -> Option<(Option<StatsHandle>, u32, UnitWork)> {
+) -> Option<(Option<StatsHandle>, ClassId, UnitWork)> {
     let ClassTargetInput { class, player, effect: e, key } = input;
     let (cf, upgrade) = records.class_data(player, class);
     if let Some(r) = capture.as_deref_mut() {
         r.u32(1);
         r.i32(key);
-        r.i32(cf.unit_type as i32);
+        r.i32(cf.unit_type.raw() as i32);
         capture_upgrade(records, r, upgrade);
     }
     let op = effects::attribute(e.attribute);
@@ -2066,7 +2066,7 @@ impl EvHost for EeScenarioEvGame<'_> {
         let v = unit.view;
         self.unit_steps.push([
             unit.id as i32,
-            v.unit_type,
+            v.unit_type.raw().into(),
             v.hit_points,
             // the record keeps the four facts as bits
             i32::from(v.complex) | i32::from(v.built) << 1 | i32::from(v.on_tile) << 2 | i32::from(v.carried) << 3,
@@ -2081,7 +2081,7 @@ impl EvHost for EeScenarioEvGame<'_> {
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32) {
         crate::tech::capture_rec::capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
-    fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
+    fn units_of_type(&mut self, unit_type: ClassId, index: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
         crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world)
     }
     type Records = crate::World;

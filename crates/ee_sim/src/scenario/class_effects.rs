@@ -3,7 +3,7 @@
 use super::class_attribute::Adjustment;
 use super::effect_types::AttributeChange;
 use super::kinds::{AmountMode, ClassAttribute, EffectAction, ObjectAction, UnitAttribute};
-use crate::ids::{HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
 
@@ -152,7 +152,7 @@ fn queue_change(
     store: &mut super::store::ScenarioStore,
     manager: crate::ids::ScenarioManagerId,
     player: i32,
-    unit_type: u32,
+    unit_type: ClassId,
     c: AttributeChange,
 ) {
     let effect = store.new_element(super::lists::ScenarioElementKind::Effects);
@@ -170,12 +170,12 @@ fn queue_change(
     store.remove_element(effect);
 }
 
-fn capture_args(change: AttributeChange, player: i32, unit_type: Option<u32>) -> [i32; 7] {
+fn capture_args(change: AttributeChange, player: i32, unit_type: Option<ClassId>) -> [i32; 7] {
     [
         change.attribute as i32,
         i32::from(change.percent),
         player,
-        unit_type.map_or(-1, |ty| ty as i32),
+        unit_type.map_or(-1, |ty| ty.raw() as i32),
         change.amount,
         change.mode,
         0,
@@ -253,7 +253,7 @@ impl ClassTarget {
         let updated = world.upgrade_and_class_table_mut(self.upgrade).map(|(u, classes)| {
             let (class, projectile) = u.linked_classes(classes);
             apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
-            (class.map_or(0, |c| c.fields.unit_type), u.fields.is_initialized)
+            (class.map(|c| c.fields.unit_type).unwrap_or_default(), u.fields.is_initialized)
         });
         if changes(change, ClassAttribute::AnimalAiActive) {
             let (ty, active) = updated.unwrap_or_default();
@@ -269,7 +269,7 @@ impl ClassTarget {
 #[derive(Default)]
 pub(super) struct ClassRecord {
     id: i32,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     fields: Option<Upgrade>,
 }
 
@@ -332,7 +332,7 @@ impl Phase {
             world.upgrade(target.upgrade).and_then(|u| world.class(u.class_id()?)).map(|c| c.fields.unit_type);
         if queue {
             if let Some(mid) = manager {
-                queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or(0), change);
+                queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or(ClassId::new(0)), change);
             }
         }
         if let Some(record) = record {

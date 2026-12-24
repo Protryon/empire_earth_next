@@ -2,6 +2,7 @@
 //! Resolve the timer, statistic and power together after that operation. Only
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
+use crate::ids::ClassId;
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -13,7 +14,7 @@ use crate::world::game_hooks::GameWorld;
 
 #[derive(Clone, Copy)]
 struct Power {
-    kind: i32,
+    kind: ClassId,
     set: i32,
     add: bool,
 }
@@ -63,7 +64,7 @@ impl Power {
 /// The first entry grants a power. Removing an uncounted type leaves -1,
 /// and the final zero stays visible until all power callbacks return.
 fn transition(state: &mut EeUnitsPlayerWonders, unit: &EeUnitsPlayerUnit, add: bool) -> bool {
-    let kind = unit.unit_type as i32;
+    let kind = unit.unit_type;
     if add {
         match state.counts.get_mut(&kind) {
             Some(n) => {
@@ -110,7 +111,7 @@ impl Change {
             }
         }
         let u = crate::units::player_views::unit_info(world, self.unit);
-        let kind = u.unit_type as i32;
+        let kind = u.unit_type;
         let state = &mut world.player_by_handle_mut(player).expect("wonder owner").fields.wonder_state;
         if !transition(state, &u, self.add) {
             return None;
@@ -299,7 +300,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
             self.h.changes().wonder(owner, unit, add);
         }
         let u = self.unit(unit);
-        let kind = u.unit_type as i32;
+        let kind = u.unit_type;
         if self.wonders(|w| transition(w, &u, add)) {
             self.fixture_power(owner, Power::of(&u, add), sim_world);
             if !add {

@@ -1,7 +1,7 @@
-use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 
 /// a zeroed row (every field of the generated record is an integer, float or byte array)
 fn row() -> EEUnitClassRecord {

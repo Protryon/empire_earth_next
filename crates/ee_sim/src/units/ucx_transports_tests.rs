@@ -1,8 +1,8 @@
-use ee_data::known;
 use super::*;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_mock::Mock;
+use ee_data::known;
 
 #[derive(Default)]
 pub(crate) struct Transport {
@@ -139,7 +139,8 @@ fn unload_plan(world: &crate::World, unit: UnitHandle) -> UnloadPlan {
 #[test]
 fn siege_towers_unload_with_the_tower_flag() {
     let sim_world = &mut crate::World::new();
-    let (world, unit) = transport_world(EEUnitCategory::kUnitCategoryLandTransport, known::unit::SIEGE06_HEAVY_TOWER, 0);
+    let (world, unit) =
+        transport_world(EEUnitCategory::kUnitCategoryLandTransport, known::unit::SIEGE06_HEAVY_TOWER, 0);
     let mut h = Mock::default();
     assert!(unload_plan(&world, unit).run(&mut h, Some(unit), [3, 4], sim_world).is_none());
     assert_eq!(h.transport.unloaded, Some((Some(unit), [3, 4], true)));

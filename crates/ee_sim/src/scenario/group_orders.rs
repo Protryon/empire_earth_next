@@ -1,12 +1,12 @@
 //! Orders issued to the active group of a scenario effect run.
 
-use ee_data::known;
 use super::placement_effects::PlacementEffects;
 use super::run_state::EeScenarioRunState;
 use crate::ids::UnitHandle;
 use crate::unit_ids::Domains;
 use crate::unit_ids::{EEUnitActionID as Action, UnitKinds};
 use crate::units::group_obj;
+use ee_data::known;
 
 /// A missing id inside the active range represents a stale member. Preserve
 /// its slot so an order can continue to later members.

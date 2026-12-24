@@ -13,9 +13,8 @@
 //! the transport's loading distance is `UMCeil(UMSquare((float)((double)range + (double)half_sphere)))`, `UMCeil` and
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
-use ee_data::known;
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalOrder;
@@ -25,6 +24,7 @@ use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
+use ee_data::known;
 use std::sync::Arc;
 
 /// `kGoalLoadTransport`, `kGoalLoadGarrison`
@@ -218,7 +218,7 @@ pub struct LoadClass {
     pub transport_capacity: i32,
     pub weight: i32,
     pub garrison_technology: TechnologyId,
-    pub unit_type: i64,
+    pub unit_type: ClassId,
     pub can_garrison: bool,
     pub tile_size: i32,
     pub load_range: f32,

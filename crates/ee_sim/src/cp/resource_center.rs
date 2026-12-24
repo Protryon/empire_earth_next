@@ -6,7 +6,7 @@
 //! retains the surviving units in the same world as the placement record.
 
 use crate::game_ids::ResourceType;
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use ee_base::random::float_to_long;
 use ee_data::known;
 
@@ -58,7 +58,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: 
 }
 
 /// `GetMinEffectRadius`: the smallest area effect template radius of the class's upgrade (0: none).
-pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> i32 {
+pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId) -> i32 {
     let mut radius = 0;
     for r in h.effect_radii(class).into_iter().flatten() {
         if radius == 0 || r < radius as f32 {
@@ -234,7 +234,7 @@ pub fn find_resource_unit<H: PlaceHost + ?Sized>(
 }
 
 /// `IsInAreaEffect`: a tile under the class's footprint at (x, y) has an area effect of the kind for the player.
-pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32, kind: i32) -> bool {
+pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: ClassId, kind: i32) -> bool {
     let player = h.player_id();
     kind != 0 && h.has_area_effect(kind, super::place_host::AreaSite::Footprint(class, t), player)
 }
@@ -265,7 +265,7 @@ fn clear_of_units<H: PlaceHost + ?Sized>(h: &mut H, list: &[Option<UnitHandle>],
     found
 }
 
-fn is_production(class: i32) -> bool {
+fn is_production(class: ClassId) -> bool {
     matches!(
         class,
         known::unit::B_BARRACKS
@@ -283,7 +283,7 @@ fn is_production(class: i32) -> bool {
 /// `FindBuildSite`: towers by gold or iron (and a worked centre's food), houses in the main building's morale area,
 /// temples, universities and hospitals clear of their effects, settlements and production buildings in rings round
 /// the centre.
-pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, out: &mut Tile) -> bool {
+pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: ClassId, out: &mut Tile) -> bool {
     let layout = h.layout();
     let building = h.building(class);
     let range = layout.drop_off_distance;
@@ -450,7 +450,13 @@ fn find_house_site<H: PlaceHost + ?Sized>(
 /// FindBuildSite's temples, universities and hospitals: when none of the class (or the paired one) is being built
 /// in the effect's radius of the centre, square rings round its units (those in fewer effects of the kind first;
 /// the centre's units stay in that order), shuffled, clear of the kinds' effects.
-fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, size: i32, out: &mut Tile) -> bool {
+fn find_effect_site<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    c: CenterHandle,
+    class: ClassId,
+    size: i32,
+    out: &mut Tile,
+) -> bool {
     let mut found = false;
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);

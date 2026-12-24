@@ -13,6 +13,7 @@
 
 use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
@@ -34,7 +35,7 @@ pub(crate) mod names {
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OWN: i32 = 93;
     /// the obsolete unit types the retire cheat kills
-    pub(crate) const CP_RETIRED_TYPES: [i32; 17] = [
+    pub(crate) const CP_RETIRED_TYPES: [ClassId; 17] = [
         known::unit::ARCH06_CAVALRY_ARCHER,
         known::unit::GUN_SPEAR04_STONE_THROWER,
         known::unit::ARCH05_CROSS_BOW,
@@ -491,7 +492,8 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         let tree = owner.objects.technologies?;
         let class = complex.class_in(world)?;
         let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class())?)?;
-        (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type().raw() as i32))
+        (world.tech().is_obsolete(node) && complex.hit_points() > 0)
+            .then(|| (complex.key(), class.unit_type().raw() as i32))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
         crate::combat::leaves::seen_by_in(world, Some(unit), Some(Some(viewer)), true)

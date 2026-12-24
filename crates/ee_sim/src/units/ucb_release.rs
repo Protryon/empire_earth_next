@@ -8,8 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::*;
@@ -17,6 +16,7 @@ use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, floor_unsigned, um_cos};
+use ee_data::known;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 const FAMILY_AIRCRAFT: i64 = 5;
@@ -39,7 +39,7 @@ pub struct Passenger {
     family: i64,
     airplane: bool,
     paratrooper: bool,
-    unit_type: i64,
+    unit_type: ClassId,
 }
 #[derive(Default, Clone, Copy)]
 pub struct Exit {
@@ -47,7 +47,7 @@ pub struct Exit {
     traffic: i32,
     facing: u32,
     category: Option<EEUnitCategory>,
-    unit_type: i64,
+    unit_type: ClassId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -172,7 +172,7 @@ fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crat
         family: class.map_or(0, |c| i64::from(c.fields.family)),
         airplane: class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane)),
         paratrooper: class.is_some_and(|c| c.fields.is_paratrooper_bomber),
-        unit_type: class.map_or(0, |c| c.fields.unit_type.raw().into()),
+        unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
     }
 }
 
@@ -431,7 +431,7 @@ impl Exit {
             traffic: class.map_or(0, |c| c.fields.air_traffic_type),
             facing: u.complex.facing as u32,
             category: class.map(|c| c.fields.category),
-            unit_type: class.map_or(0, |c| c.fields.unit_type.raw().into()),
+            unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
         }
     }
 }
@@ -823,7 +823,7 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
     create_placed(h, class, t, placement, foundation, creator, sim_world)
 }
 
-fn building_transform(mut t: GeTransformation, unit_type: i64) -> GeTransformation {
+fn building_transform(mut t: GeTransformation, unit_type: ClassId) -> GeTransformation {
     if unit_type == known::unit::B_DOCK || unit_type == known::unit::B_NAVY_YARD {
         t.m[2][3] = 0.0;
     } else if unit_type != known::unit::X_CAMERA_OBJECT {
@@ -833,7 +833,7 @@ fn building_transform(mut t: GeTransformation, unit_type: i64) -> GeTransformati
 }
 
 pub(super) fn building_site(
-    unit_type: i64,
+    unit_type: ClassId,
     [x, y]: [i32; 2],
     project: impl FnOnce([f32; 3]) -> Option<[f32; 3]>,
 ) -> [f32; 3] {
@@ -1198,10 +1198,8 @@ pub(crate) mod game {
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        let airport = world
-            .unit_classes()
-            .by_handle(objects.0)
-            .is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
+        let airport =
+            world.unit_classes().by_handle(objects.0).is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
         if !airport {
             let objects = (objects.0, objects.1);
             return uc_rest::game::base_ring(world, objects, corners, append, tiles);

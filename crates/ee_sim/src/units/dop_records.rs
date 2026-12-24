@@ -185,7 +185,7 @@ fn finish_fractions(world: &mut World, unit: UnitHandle, legacy: bool) {
         power: stats.map_or(0, |s| s.fields.power),
         garrison_capacity: class.map_or(0, |c| c.fields.garrison_capacity),
     };
-    let kind = class.map_or(0, |c| c.fields.unit_type);
+    let kind = class.map(|c| c.fields.unit_type).unwrap_or_default();
     let land = legacy && class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.category));
     let Some(u) = rec::unit_mut_in(world, unit) else { return };
     crate::units::unit_load::finish_fractions(&mut u.complex, &input);

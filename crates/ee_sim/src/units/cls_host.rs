@@ -6,7 +6,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -184,14 +184,14 @@ impl tr::TransportMap for TransportView<'_> {
     fn blocked(
         &mut self,
         player: Option<PlayerHandle>,
-        unit_type: u32,
+        unit_type: ClassId,
         tile: TileHandle,
         sim_world: &crate::World,
     ) -> bool {
         super::uu_ffi::standing_units(
             &mut super::uu_cases::View(self.world),
             (player, rec::TileSource::Handle(Some(tile))),
-            (unit_type as i32, 2),
+            (unit_type.raw() as i32, 2),
             false,
             sim_world,
         )

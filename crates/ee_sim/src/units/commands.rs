@@ -4,7 +4,7 @@
 
 use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
-use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::group::{unit_type, world_complex_unit, world_unit};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
@@ -14,7 +14,10 @@ use ee_data::known;
 pub const EE_GOAL_KIND_VALUE_BUILD_REPAIR: i32 = 4;
 
 fn is_granary(unit_type: i32) -> bool {
-    unit_type == known::unit::B_GRANARY || unit_type == known::unit::B_GRANARY_IMPROVED
+    matches!(
+        ClassId::from_record(unit_type),
+        Some(known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED)
+    )
 }
 
 /// A unit's tile from the store ((0, 0) for a unit in no list: the bodies read only units of groups just filled).
@@ -30,7 +33,7 @@ impl super::player::PlayerQuery for BuildingTechnology {
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
-        let node = tech.tree_get(player.objects.technologies?, self.0.raw())?;
+        let node = tech.tree_get(player.objects.technologies?, self.0)?;
         Some((tech.node_data(node).map_or(-1, |d| d.fields.unit_class), player.saved.num_capitols))
     }
 }
@@ -45,7 +48,7 @@ impl super::player::PlayerQuery for SplitTarget {
     type Output = (Option<crate::ids::TechNodeId>, Option<crate::ids::UnitHandle>);
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = super::player::PlayerQuery::read(
-            crate::tech::nodes::PlayerTechnology(self.technology.raw()),
+            crate::tech::nodes::PlayerTechnology(self.technology),
             world,
             player,
         );
@@ -134,7 +137,8 @@ pub enum CastCheck {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Eligibility {
-    pub kind: i64,
+    /// None: no class
+    pub kind: Option<ClassId>,
     pub contains: bool,
     pub power: Option<(i32, i32)>,
 }
@@ -169,7 +173,7 @@ impl super::player::PlayerQuery for Caster {
             if !live.complex.is_commandable || live.unit.hit_points <= 0 || !class.fields.has_special_attack {
                 return None;
             }
-            class.fields.unit_type.raw().into()
+            Some(class.fields.unit_type)
         } else {
             let record = world.unit_record(self.unit);
             let hp =
@@ -178,7 +182,7 @@ impl super::player::PlayerQuery for Caster {
                 return None;
             }
             record.map_or_else(
-                || saved.and_then(|u| world.class(u.unit.unit_class?)).map_or(-1, |c| c.fields.unit_type.raw().into()),
+                || Some(world.class(saved?.unit.unit_class?)?.fields.unit_type),
                 |u| u.unit_type,
             )
         };
@@ -187,9 +191,9 @@ impl super::player::PlayerQuery for Caster {
             world
                 .player_by_handle(player)
                 .and_then(|p| p.objects.technologies)
-                .and_then(|tree| tech.tree_get(tree, self.technology.raw()))
+                .and_then(|tree| tech.tree_get(tree, self.technology))
                 .and_then(|node| tech.node_data(node))
-                .is_some_and(|data| data.contains_class(kind as i32))
+                .is_some_and(|data| kind.is_some_and(|kind| data.contains_class(kind.raw().into())))
         };
         let price = |class: Option<crate::ids::CalamityClassHandle>| {
             let power = saved.map_or(0, |u| u.complex.power);
@@ -407,7 +411,7 @@ fn cast_goal(
     technology: TechnologyId,
     sim_world: &mut crate::World,
 ) -> Option<GoalHandle> {
-    let spec = EeGoalSpec::Cast { caster: unit, target, tile: [x, y], technology: technology.raw(), b1c: true };
+    let spec = EeGoalSpec::Cast { caster: unit, target, tile: [x, y], technology, b1c: true };
     host.goal_new(&spec, sim_world)
 }
 
@@ -479,7 +483,7 @@ pub fn cast_calamity(
     }
     let caster_player = host.unit_player(caster, sim_world);
     let group = host.active_group_new(caster_player, sim_world);
-    if technology.raw() != known::tech::TELEPORT && !cast_by_all {
+    if technology != known::tech::TELEPORT && !cast_by_all {
         host.group_ids(selection, &mut ids, sim_world);
         let count = ids.len();
         let mut i = 0usize;
@@ -493,8 +497,8 @@ pub fn cast_calamity(
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
-                let action = if unit_type(host, unit, sim_world) == known::unit::B_CAPITOL
-                    || technology.raw() == known::tech::CONQUISTADORS_SPELL
+                let action = if unit_type(host, unit, sim_world) == Some(known::unit::B_CAPITOL)
+                    || technology == known::tech::CONQUISTADORS_SPELL
                 {
                     EEUnitActionID::kActionCalamityPreCast
                 } else {

@@ -1,9 +1,10 @@
 //! Unit action changes. The handlers preserve random draws and effect ordering. A callback
 //! can restart this handler or change a linked unit, so no record borrow spans a call.
 
-use ee_data::known;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 
 #[cfg(not(test))]
 type ActionHost<'a> = crate::units::unit_queries::ActionQueries<'a>;
@@ -227,8 +228,8 @@ impl<'w> ActionInput<'w> {
     fn herd(&self) -> bool {
         self.live().is_some_and(|(u, _)| u.complex_fields().herd.is_some())
     }
-    fn read_unit_type(&self) -> u32 {
-        self.live().map_or(0, |(_, c)| c.unit_type().raw() as u32)
+    fn read_unit_type(&self) -> ClassId {
+        self.live().map_or(ClassId::new(0), |(_, c)| c.unit_type().raw() as u32)
     }
 }
 
@@ -249,7 +250,7 @@ impl ActionReads<'_> {
     fn herd(&self, sim_world: &crate::World) -> bool {
         self.current(|input| input.herd(), sim_world)
     }
-    fn unit_type(&self, sim_world: &crate::World) -> u32 {
+    fn unit_type(&self, sim_world: &crate::World) -> ClassId {
         self.current(|input| input.read_unit_type(), sim_world)
     }
     fn fire_over_walls(&self, sim_world: &crate::World) -> bool {
@@ -283,10 +284,10 @@ impl ActionReads<'_> {
     fn herd(&mut self, _sim_world: &mut crate::World) -> bool {
         self.host.herd()
     }
-    fn unit_type(&mut self, _sim_world: &mut crate::World) -> u32 {
+    fn unit_type(&mut self, _sim_world: &mut crate::World) -> ClassId {
         self.read_unit_type()
     }
-    fn read_unit_type(&mut self) -> u32 {
+    fn read_unit_type(&mut self) -> ClassId {
         self.host.unit_type()
     }
     fn keep_orders(&mut self, _sim_world: &mut crate::World) -> bool {
@@ -1161,7 +1162,7 @@ mod tests {
         pub(super) commandable: bool,
         pub(super) command: EEUnitActionID,
         pub(super) goal_kind: i32,
-        pub(super) unit_type: u32,
+        pub(super) unit_type: ClassId,
         pub(super) herd: bool,
         pub(super) game_time: i32,
         pub(super) gather_time_2: i32,
@@ -1271,7 +1272,7 @@ mod tests {
         pub(super) fn goal_kind(&mut self) -> i32 {
             self.goal_kind
         }
-        pub(super) fn unit_type(&mut self) -> u32 {
+        pub(super) fn unit_type(&mut self) -> ClassId {
             self.unit_type
         }
         pub(super) fn herd(&mut self) -> bool {

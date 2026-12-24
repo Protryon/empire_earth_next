@@ -405,7 +405,7 @@ struct Fields {
 
 impl Fields {
     fn observe(&mut self, kind: u64, handle: u64, built: bool) {
-                if kind == known::unit::B_FARM || kind == known::unit::B_ROBOTIC_FARM {
+        if kind == known::unit::B_FARM || kind == known::unit::B_ROBOTIC_FARM {
             if built {
                 self.farms.push(handle);
             } else {
@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn field_counts_separate_empty_farms_from_foundations_and_other_food() {
-                let mut fields = Fields::default();
+        let mut fields = Fields::default();
         fields.observe(known::unit::B_GRANARY, 1, true);
         fields.observe(known::unit::B_GRANARY_IMPROVED, 2, false);
         fields.observe(known::unit::B_FARM, 3, true);

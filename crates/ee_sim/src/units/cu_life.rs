@@ -6,7 +6,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_data::known;
 use crate::ids::GraphicObjectHandle;
 use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
@@ -18,6 +17,7 @@ use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
+use ee_data::known;
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
 
@@ -1228,7 +1228,7 @@ pub(super) struct CollisionFlags {
 
 impl CollisionFlags {
     pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
-        use crate::unit_ids::{EEUnitFamily};
+        use crate::unit_ids::EEUnitFamily;
 
         let air = k.domains.has(Domains::AIR);
         let collidable = k.is_collidable

@@ -34,7 +34,7 @@ mod tests {
     use super::*;
     use ee_sim::ids::{ClassId, MapHandle};
     use ee_sim::unit_ids::EEUnitCategory;
-        use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld, Map, Unit, UnitClass};
+    use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld, Map, Unit, UnitClass};
 
     /// A world with a map of 32 by 32 tiles, all at the height 1, and the classes of an airport and its runway.
     fn world() -> (World, MapHandle) {

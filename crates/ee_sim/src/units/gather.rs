@@ -11,7 +11,7 @@
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
 use crate::game_ids::ResourceType;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
@@ -255,7 +255,7 @@ pub(super) fn active_resource_in(world: &crate::World, goal: impl Into<Option<Go
 pub struct GatherUnit {
     pub valid: bool,
     pub disabled: bool,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub hit_points: i32,
     pub resource_type: ResourceType,
     pub resource_amount: i32,
@@ -286,7 +286,7 @@ impl GatherUnit {
         Self {
             valid: u.valid(),
             disabled: u.is_complex() && u.complex_fields().is_disabled,
-            unit_type: u.class_in(world).map_or(0, |c| c.unit_type().raw() as i32),
+            unit_type: u.class_in(world).map(|c| c.unit_type()).unwrap_or_default(),
             hit_points: u.hit_points() as i32,
             resource_type: u.resource_type(),
             resource_amount: u.resource_amount() as i32,

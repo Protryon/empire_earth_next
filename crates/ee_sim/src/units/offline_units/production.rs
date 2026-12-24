@@ -215,7 +215,7 @@ impl Production {
         let kind =
             world.class(unit.unit.unit_class.ok_or("classless producer")?).ok_or("unknown producer")?.fields.unit_type;
         let resolve = |technology| {
-            let (node, job) = Job::resolve(world, owner, kind as i32, technology)?;
+            let (node, job) = Job::resolve(world, owner, kind.raw() as i32, technology)?;
             if world.tech().fields(node).is_allowed == job.locked() {
                 return Err("invalid paid production permission");
             }

@@ -8,13 +8,13 @@
 //! technology, the animal id) passed in [`EeUnitsUnitClassFillIn`] and the patrol action found in the class's
 //! Rust script (script.rs).
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
+use ee_data::known;
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -34,7 +34,6 @@ pub struct EeUnitsUnitClassFillIn {
     /// Whether the AI script provides GetNextPatrolPoint.
     pub has_patrol_action: bool,
 }
-
 
 /// the command that makes a class change behaviour, and the patrol command
 const COMMAND_BEHAVIOR: u32 = 0x1d;

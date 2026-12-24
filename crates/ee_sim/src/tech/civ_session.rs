@@ -381,7 +381,7 @@ impl StatWalk<'_> {
                 let value = match self.batch.value {
                     LevelValue::Fixed(value) => value,
                     scaled @ LevelValue::HitPoints(_) => {
-                        let Some(factor) = EeTechCivStats::hit_point_factor(edit.world, edit.player.into(), unit)
+                        let Some(factor) = EeTechCivStats::hit_point_factor(edit.world, edit.player.into(), unit_type)
                         else {
                             continue;
                         };
@@ -432,14 +432,14 @@ impl<'a> CivilizationEdit<'a> {
 
     /// Advance until a callback. Each step observes the previous write,
     /// even when two rules update the same field.
-    fn advance(&mut self, unit: i64, value: f32, changes: &mut std::slice::Iter<'_, CivApply>) -> Option<Resume> {
+    fn advance(&mut self, unit_type: ClassId, value: f32, changes: &mut std::slice::Iter<'_, CivApply>) -> Option<Resume> {
         let (world, player) = (&mut *self.world, self.player);
         for apply in changes {
-            let stats = EeTechCivStats::for_player(world, player.into(), unit)?;
+            let stats = EeTechCivStats::for_player(world, player.into(), unit_type)?;
             match civ_apply::stat_step(apply, stats, value) {
                 StatStep::Skip => {}
                 StatStep::Write(stat) => {
-                    stat.write(world, player.into(), unit);
+                    stat.write(world, player.into(), unit_type);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
                         crate::units::uu_body::mark_generated(world, player);
                         return Some(Resume::Area(world.player_by_handle(player)?.objects.selected_group?));
@@ -447,8 +447,8 @@ impl<'a> CivilizationEdit<'a> {
                 }
                 StatStep::HitPoints => {
                     let upgrade =
-                        world.player_by_handle(player)?.objects.upgrades.get(unit as i32 as usize).copied().flatten();
-                    if let Some(post) = HealthUpgrade::begin(world, upgrade, i64::from(unit as i32), value, player) {
+                        world.player_by_handle(player)?.objects.upgrades.get(unit_type.index()).copied().flatten();
+                    if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, value, player) {
                         return Some(Resume::Health(post));
                     }
                 }
@@ -507,7 +507,7 @@ impl<'a> CivilizationEdit<'a> {
 /// the last match. A sight callback can change that link.
 struct SightWalk {
     slot: usize,
-    kind: u32,
+    kind: ClassId,
     previous: Option<UnitHandle>,
 }
 
@@ -520,7 +520,7 @@ impl SightWalk {
             Some(previous) => world.units().get_by_handle(previous)?.rts.next.and_then(|id| world.units().key_of(id)),
         };
         while let Some(row) = world.units().get_by_handle(handle) {
-            let kind = row.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type);
+            let kind = row.unit.unit_class.and_then(|id| world.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
             if kind == self.kind {
                 self.previous = handle;
                 return handle;
@@ -561,12 +561,12 @@ use {super::civ_apply::CivHost, crate::units::group_host::GameGroups};
 
 #[cfg(not(test))]
 impl CivHost for Session<'_> {
-    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, sim_world: &crate::World) -> Option<f32> {
+    fn checked_value(&mut self, player: i32, unit_type: ClassId, value: LevelValue, sim_world: &crate::World) -> Option<f32> {
         self.read(
             player,
             |w, p| {
-                EeTechCivStats::for_player(w, p.into(), unit)?;
-                Some(value.resolve(|| crate::units::player_civ::variant_factor(w, unit as u32)))
+                EeTechCivStats::for_player(w, p.into(), unit_type)?;
+                Some(value.resolve(|| crate::units::player_civ::variant_factor(w, unit_type)))
             },
             sim_world,
         )
@@ -588,8 +588,8 @@ impl CivHost for Session<'_> {
             }
         }
     }
-    fn sight(&mut self, player: i32, unit: i64, enabled: bool, sim_world: &mut crate::World) {
-        let mut walk = SightWalk { slot: player as usize, kind: unit as u32, previous: None };
+    fn sight(&mut self, player: i32, unit_type: ClassId, enabled: bool, sim_world: &mut crate::World) {
+        let mut walk = SightWalk { slot: player as usize, kind: unit_type, previous: None };
         while let Some((sight, at)) = (|world: &crate::World| {
             while let Some(current) = walk.next(world) {
                 if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current, None) {
@@ -624,8 +624,8 @@ impl CivHost for Session<'_> {
             tree.walk_in(self.owner).research_node_now(node, sim_world);
         }
     }
-    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World) {
-        crate::units::player_body::PulseTargets::Placed { player: player as usize, kind: unit as i32, radius }
+    fn pulse_sight(&mut self, player: i32, unit_type: ClassId, radius: f32, sim_world: &mut crate::World) {
+        crate::units::player_body::PulseTargets::Placed { player: player as usize, kind: unit_type, radius }
             .run(&GameGroups::for_owner(self.owner), sim_world);
     }
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World) {

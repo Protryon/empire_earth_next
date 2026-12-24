@@ -9,14 +9,14 @@
 //!
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
-use ee_data::known;
-use crate::ids::{PlayerHandle, SavedUnitId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::ag::CommandMarker;
 use crate::units::group::unit_type;
 use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
+use ee_data::known;
 
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
@@ -443,8 +443,8 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
     host.group_ids(selection, &mut ids, sim_world);
     for &unit in &ids {
         let (category, unit_type, airplane) =
-            selected(host, unit, sim_world).map_or((None, -1, false), |u| (u.category, u.unit_type, u.is_airplane()));
-        let queues: &[i64] = if unit_type == known::unit::B_AIRPORT {
+            selected(host, unit, sim_world).map_or((None, None, false), |u| (u.category, u.unit_type, u.is_airplane()));
+        let queues: &[i64] = if unit_type == Some(known::unit::B_AIRPORT) {
             &[0, 1, 2, 3, 4]
         } else if matches!(
             category,
@@ -452,7 +452,7 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
         ) && host.unit_air_traffic_type(unit, sim_world) != 0
         {
             &[0, 1]
-        } else if unit_type == known::unit::B_NAVY_YARD {
+        } else if unit_type == Some(known::unit::B_NAVY_YARD) {
             &[0, 2]
         } else {
             &[]
@@ -532,7 +532,7 @@ mod tests {
         T::numbered(tag)
     }
 
-    fn unit(id: u32, player: usize, unit_type: i64, category: EEUnitCategory) -> EeUnitRecord {
+    fn unit(id: u32, player: usize, unit_type: ClassId, category: EEUnitCategory) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: id >> 24,

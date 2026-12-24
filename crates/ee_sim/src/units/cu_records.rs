@@ -591,7 +591,7 @@ impl Query {
                 let ty = units
                     .get_by_handle(handle)
                     .and_then(|u| world.class(u.unit.unit_class?))
-                    .map_or(0, |c| c.fields.unit_type);
+                    .map(|c| c.fields.unit_type).unwrap_or_default();
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, set, ty));
             }
             Self::NumPlayers => {

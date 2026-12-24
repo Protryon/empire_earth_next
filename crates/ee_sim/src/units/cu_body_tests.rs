@@ -1,8 +1,8 @@
-use ee_data::known;
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[test]
