@@ -793,10 +793,6 @@ impl WorldScope<'static> {
         Self::for_owner(Some(owner), guard)
     }
 
-    pub(crate) fn session(owner: &'static WorldCell) -> Self {
-        Self::for_owner(Some(owner), None)
-    }
-
     fn for_owner(owner: Option<&'static WorldCell>, guard: Option<AccessMode>) -> Self {
         use ee_sim::world::WorldRead;
         #[cfg(not(test))]
@@ -1657,22 +1653,17 @@ mod tests {
         let outer = WorldScope::write_if(true);
         let _enforced = ScopedEnforce::enable();
         let result = std::panic::catch_unwind(|| {
-            WorldScope::session(cell()).apply(|scope| {
-                let _ = scope.token();
-                assert_eq!(held_depths(), (0, 1));
-                panic!("abort the callback");
+            with_world(|world| {
+                WorldScope::outputs(world).apply(|scope| {
+                    let _ = scope.token();
+                    assert_eq!(held_depths(), (0, 1));
+                    panic!("abort the callback");
+                })
             })
         });
         assert_eq!(result.unwrap_err().downcast_ref::<&str>().copied(), Some("abort the callback"));
         assert_eq!(held_depths(), (0, 1));
         drop(outer);
-        assert_eq!(held_depths(), (0, 0));
-    }
-
-    #[test]
-    fn physics_timing_does_not_take_the_gate_while_processing_stop() {
-        assert_eq!(held_depths(), (0, 0));
-        WorldScope::session(cell()).apply(|_| assert_eq!(held_depths(), (0, 0)));
         assert_eq!(held_depths(), (0, 0));
     }
 
