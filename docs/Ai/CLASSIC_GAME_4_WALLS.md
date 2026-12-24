@@ -1,9 +1,9 @@
 # Who defended the wall in game four?
 
 **Yellow never trained a unit at its siege factory.** Blue built a
-line of towers on the attackers' side of a wall. Of the 143 Yellow
-units Blue's guard towers killed, 108 died within twelve tiles of
-that wall. All 108 were on the side away from Blue's Capitol.
+line of towers on the attackers' side of a wall. Of the 157 Yellow
+units Blue's guard towers killed, 118 died within twelve tiles of
+that wall. All 118 were on the side away from Blue's Capitol.
 
 This is the [three-player game](CLASSIC_GAME_4.md) with map seed
 745945081. Red and Yellow also fought each other. Use the player's
@@ -35,12 +35,18 @@ orders for towers near that segment during the game.
 
 Three towers at (65, 54), (62, 51) and (61, 50) also appear as
 explicit targets of player orders. Those records give us IDs.
-They account for 33 of the 108 kills by last hit. The remaining
-75 fall within the geographic count but cannot be assigned to
-an individual tower position this way. Eight of the 108 belonged
+They account for 35 of the 118 kills by last hit. The remaining
+83 fall within the geographic count but cannot be assigned to
+an individual tower position this way. Eight of the 118 belonged
 to active raid rosters aimed at Blue. Other groups can also be
 attacking, defending or crossing the area. These are deaths of
 units of any type. They do not establish how many raids failed.
+
+The first count used `cp unit.death`, which gives 143 kills overall
+and 108 near the wall. The separate `next.death` records add 14
+citizens, ten near the wall. Two of those ten can be assigned to
+the tower at (61, 50) by the final hit on the same victim in the
+same tick. Exclude off-map records when citizens enter a building.
 
 Classic started 11 guard towers for Red and 14 for Yellow. Red
 gated a wall at (81, 90), Yellow at (70, 90), between their

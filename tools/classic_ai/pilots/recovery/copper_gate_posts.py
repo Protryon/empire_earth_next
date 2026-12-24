@@ -15,9 +15,10 @@ def sites(lines, seat, end, towers):
     """Only shots, confirmed kills and built losses can prove completion."""
     rows, posts = [], {}
     choice = None
+    hits = play.WorkerHits()
     for line in lines:
         if not any(k in line for k in (" fort.face ", " next.cmd ", " combat hit ",
-                                      " cp building.lost ", " cp unit.death ", " build.start ")):
+                                      " cp building.lost ", " cp unit.death ", " next next.death ", " build.start ")):
             continue
         event = play.pressure.EVENT.match(line)
         if not event:
@@ -26,9 +27,16 @@ def sites(lines, seat, end, towers):
         if ms >= end:
             continue
         if owner != seat:
-            if verb == "unit.death":
+            if verb in ("unit.death", "next.death"):
                 data = play.KV(body)
-                p = posts.get(data.get("last"))
+                source = data.get("last")
+                if verb == "next.death":
+                    # Worker deaths log the attacker's class but omit its ID.
+                    # Match the hit to this victim in this tick before crediting a post.
+                    if play.pressure.game_log.off_map_citizen(body):
+                        continue
+                    source = hits.source(ms, owner, data)
+                p = posts.get(source)
                 if p and data.get("killer", "").startswith(f"{seat}:b_guard_tower_"):
                     if p["built"] == 0:
                         raise ValueError("unfinished tower credited with a kill")
@@ -78,6 +86,7 @@ def sites(lines, seat, end, towers):
                 posts[d["a"]]["repairs"] += 1
         elif verb == "hit":
             d = play.KV(body)
+            hits.hit(ms, d)
             p = posts.get(d["source"])
             if p:
                 # A projectile can land after a completed tower falls.

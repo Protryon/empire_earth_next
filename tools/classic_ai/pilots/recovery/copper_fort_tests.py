@@ -164,6 +164,13 @@ class Gates(unittest.TestCase):
         late = "EE-AI 15 p3 combat hit source=25 victim=46 owner=2 hp=6"
         follow, = gates.sites(lines+[late], 3, 16, towers)
         self.assertEqual((follow["hits"], follow["damage"]), (2, 14))
+        worker = "EE-AI 15 p2 next next.death unit=citizen x=6 y=7 id=46 killer=3:b_guard_tower_bronze:t"
+        credited, = gates.sites(lines+[late, worker], 3, 17, towers)
+        self.assertEqual((credited["kills"], credited["citizens"]), (2, 2))
+        for wrong in (worker.replace("15 p2", "16 p2"), worker.replace("id=46", "id=47"),
+                      worker.replace("15 p2", "15 p1"), worker.replace("6 y=7", "-10000 y=-10000")):
+            unmatched, = gates.sites(lines+[late, wrong], 3, 17, towers)
+            self.assertEqual(unmatched["kills"], 1)
         with self.assertRaises(ValueError):
             gates.sites(lines[:-1] + [lines[-1].replace("built=1", "built=0")], 3, 15, towers)
 

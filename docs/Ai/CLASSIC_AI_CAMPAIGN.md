@@ -20,7 +20,7 @@ buildings but lost military value even after dropping any one map.
 The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
 orders from the route the dog follows when it can explore.
 
-In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 108
+In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 118
 Yellow units near the first wall. Yellow built a siege factory
 and issued no training orders there. Track this separately from
 target choice by the units already in the field.

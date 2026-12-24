@@ -36,8 +36,8 @@ The [orders](results/classic_gate_roll_orders.csv) cover 34 games on
 12 maps through the matched observation time. All 56 choices came
 from general requests. The AI paid 9,287 stone and started all 56,
 at distances of 3.16 to 4.47 tiles from the gate. Twenty different
-towers dealt 18,372 damage on 926 hits. Fifteen got at least one
-kill, 53 in total. One completed tower and four foundations fell.
+towers dealt 18,372 damage on 926 hits. Nineteen got at least one
+kill, 73 in total. One completed tower and four foundations fell.
 For 32 others the records establish a start but leave completion
 unknown. Some of the 90 repair commands can be help with construction.
 
@@ -46,7 +46,10 @@ checks the normal points away from home, the build command, class
 and stone payment. It follows each foundation by ID. A shot, kill
 or explicit completed loss proves completion. A nearby tower gets
 no credit for another tower's shot. A projectile may still land
-after its source falls.
+after its source falls. The 53 kills in `cp unit.death` have
+explicit last attacker IDs. Matching `next.death` to the final hit
+on the same victim in the same tick adds 20 citizen kills. The
+army and economy comparisons already accounted for worker losses.
 
 ## Same openings, two independent decisions
 
@@ -90,7 +93,7 @@ omitting each map in turn.
 95 fewer citizens in combat. Its army strength at the matched time
 was 3.5% lower. Its towers killed an additional 12,375 in enemy
 military value across the set. This includes all towers and all
-subsequent effects. It is separate from the 53 direct kills.
+subsequent effects. It is separate from the 73 direct kills.
 
 The [placement games](results/classic_gate_roll_games.csv)
 changed orders in 39 pairs. Three first changed after the scoring
@@ -134,7 +137,8 @@ checks both coordinates of the enemy town and skips stalled sites.
 Only `build.lua` changes. In every pair the first differing order
 was at the time of the first placement. The
 [eight starts](results/classic_gate_native_posts.csv) include four
-confirmed firing towers, 397 hits and 12 kills. Both versions had
+confirmed firing towers, 397 hits and 16 kills including four
+citizens. Both versions had
 two wins and four time limits. These selected cases check that the
 code runs as intended. They give no independent estimate of win rate.
 Two [save resumes](results/classic_gate_native_reload.csv) on 1800
