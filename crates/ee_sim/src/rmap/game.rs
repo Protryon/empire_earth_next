@@ -1139,11 +1139,11 @@ impl<'a> Game<'a> {
             let kind_texture = || self.s.resource_terrain_texture[o.kind as usize];
             let texture = match o.kind {
                 MapObject::Stone => {
-                    class = known::unit::RES_STONE_MINE as u32;
+                    class = known::unit::RES_STONE_MINE.raw().into();
                     kind_texture()
                 }
                 MapObject::Gold => {
-                    class = known::unit::RES_GOLD_MINE as u32;
+                    class = known::unit::RES_GOLD_MINE.raw().into();
                     kind_texture()
                 }
                 MapObject::Tree => {
@@ -1155,7 +1155,7 @@ impl<'a> Game<'a> {
                     forest.terrain_texture
                 }
                 MapObject::Berry => {
-                    class = known::unit::RES_FORAGE_BUSH as u32;
+                    class = known::unit::RES_FORAGE_BUSH.raw().into();
                     kind_texture()
                 }
                 MapObject::Animal => {
@@ -1170,11 +1170,11 @@ impl<'a> Game<'a> {
                     -1
                 }
                 MapObject::Fish => {
-                    class = known::unit::RES_FISH as u32;
+                    class = known::unit::RES_FISH.raw().into();
                     -1
                 }
                 MapObject::Iron => {
-                    class = known::unit::RES_IRON as u32;
+                    class = known::unit::RES_IRON.raw().into();
                     kind_texture()
                 }
             };
