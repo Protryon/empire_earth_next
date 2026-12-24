@@ -3,6 +3,7 @@
 //! by closer geometry).
 
 use super::capture;
+use super::commands::FrameCommands;
 use super::model_pass::ModelPass;
 use super::models::*;
 use super::shadows::*;
@@ -121,6 +122,7 @@ fn ground_shadow_blends_without_writing_depth_and_respects_depth_test() {
         depth: Some(&depth_view),
         logical: size,
         physical: size,
+        commands: &FrameCommands::default(),
     };
 
     // Place a 2x2 black shadow quad covering the full clip-space target at z = 0.5 (depth 0.5), opacity 0.5.

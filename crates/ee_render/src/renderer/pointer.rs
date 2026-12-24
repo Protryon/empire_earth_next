@@ -224,7 +224,7 @@ impl PointerPass {
                 pass.draw(0..6, 0..1);
             }
         }
-        targets.queue.submit(Some(encoder.finish()));
+        targets.commands.submit(targets.queue, encoder);
         bind_groups.len() as u64
     }
 }

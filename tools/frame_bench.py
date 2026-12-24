@@ -19,6 +19,9 @@ driver's share of the processor time. --gpu draws with the machine's adapter; --
 
 "cpu" is a frame without its waits: scene (the world read and recorded), ui (the interface) and, with --gpu, acquire,
 submit and swap. "lock" is the wait for the world, which the simulation holds while it ticks.
+
+"render_passes" and "submits" are what the renderer hands the GPU in a frame (the median; the present's with them, the
+interface's own, made by iced, without). On a tile-based GPU every pass loads and stores the whole frame.
 """
 import argparse
 import collections
@@ -91,6 +94,9 @@ def summary(text):
     counts = [tuple(map(int, m)) for m in re.findall(r"(\d+) draws, (\d+) instances, (\d+) static, (\d+) dynamic", text)]
     if counts:
         out.update(zip(("draws", "instances", "static", "dynamic"), (round(statistics.median(c)) for c in zip(*counts))))
+    gpu = [tuple(map(int, m)) for m in re.findall(r"(\d+) render_passes, (\d+) submits", text)]
+    if gpu:
+        out.update(zip(("render_passes", "submits"), (round(statistics.median(c)) for c in zip(*gpu))))
     return out
 
 

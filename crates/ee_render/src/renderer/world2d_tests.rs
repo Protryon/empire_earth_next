@@ -2,6 +2,7 @@
 //! R3.8 (minimap GPU texture), and R3.9 (pointer sprite pass).
 
 use super::capture::read_texture;
+use super::commands::FrameCommands;
 use super::frame::{Rect, Rgba};
 use super::minimap::{MinimapDesc, MinimapGpu};
 use super::pointer::{PointerDesc, POINTER_COLOR_KEY};
@@ -169,6 +170,7 @@ fn world2d_pass_draws_bar_quads_and_respects_depth_zero_hud_mask() {
         depth: Some(&depth_view),
         physical: (16, 8),
         logical: (16, 8),
+        commands: &FrameCommands::default(),
     };
 
     let mut r = Renderer::new();
@@ -220,6 +222,7 @@ fn world2d_pass_draws_clipped_floating_label() {
         depth: Some(&depth_view),
         physical: (64, 24),
         logical: (64, 24),
+        commands: &FrameCommands::default(),
     };
 
     let mut r = Renderer::new();
@@ -302,6 +305,7 @@ fn pointer_pass_draws_color_keyed_sprite_and_shift_overlay() {
         depth: Some(&depth_view),
         physical: (16, 16),
         logical: (16, 16),
+        commands: &FrameCommands::default(),
     };
 
     let mut r = Renderer::new();

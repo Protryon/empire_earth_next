@@ -4,6 +4,7 @@
 #![allow(clippy::single_range_in_vec_init, clippy::type_complexity)]
 
 use super::capture;
+use super::commands::FrameCommands;
 use super::model_pass::{blend_factors, cull_face, ModelPass};
 use super::models::*;
 use super::sky_tests::{clear_depth, pixel};
@@ -351,6 +352,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::default(),
     };
     let mut meshes = MeshTable::default();
     let mesh = meshes.id(MeshKey::default(), square);
@@ -514,6 +516,7 @@ fn specular_highlight_matches_classic_blinn_phong_arithmetic() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::default(),
     };
     let mut meshes = MeshTable::default();
     let textures = TextureLibrary::default();
@@ -898,6 +901,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::default(),
     };
 
     // Load glTF directly into MeshTable (no model cache meshes)
@@ -1380,6 +1384,7 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
         depth: Some(&depth_view),
         physical: (size, size),
         logical: (size, size),
+        commands: &FrameCommands::default(),
     };
 
     let mut ren = Renderer::new();

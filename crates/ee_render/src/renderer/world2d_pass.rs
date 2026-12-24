@@ -301,7 +301,7 @@ impl World2dPass {
                     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
                 }
-                targets.queue.submit(Some(encoder.finish()));
+                targets.commands.submit(targets.queue, encoder);
                 calls += 1;
             }
             i = j;
@@ -369,7 +369,7 @@ impl World2dPass {
                     pass.set_vertex_buffer(0, vb.slice(..));
                     pass.draw(0..verts.len() as u32, 0..1);
                 }
-                targets.queue.submit(Some(encoder.finish()));
+                targets.commands.submit(targets.queue, encoder);
                 calls += 1;
             }
             i = j;
@@ -431,7 +431,7 @@ impl World2dPass {
                     calls += 1;
                 }
             }
-            targets.queue.submit(Some(encoder.finish()));
+            targets.commands.submit(targets.queue, encoder);
         }
         calls
     }

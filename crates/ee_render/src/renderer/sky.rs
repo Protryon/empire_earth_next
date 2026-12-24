@@ -370,7 +370,7 @@ impl SkyPass {
                 pass.draw_indexed(0..*count, 0, 0..1);
             }
         }
-        targets.queue.submit(Some(encoder.finish()));
+        targets.commands.submit(targets.queue, encoder);
         draws.len() as u64
     }
 }

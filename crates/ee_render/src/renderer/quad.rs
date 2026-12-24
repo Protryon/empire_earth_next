@@ -105,7 +105,7 @@ impl QuadPass {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..vertices.len() as u32, 0..1);
         }
-        targets.queue.submit(Some(encoder.finish()));
+        targets.commands.submit(targets.queue, encoder);
         1
     }
 }

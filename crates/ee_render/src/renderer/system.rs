@@ -241,9 +241,17 @@ impl System {
                 frame_limit: settings.frame_limit(),
             },
         );
-        if !shown {
+        if shown {
+            targets.commands.count(1, 1);
+        } else {
             presenter.skipped(gpu);
         }
+    }
+
+    /// The frame ends: the renderer's stats line when one is due.
+    pub fn end_frame(&mut self) -> Option<String> {
+        self.renderer.count_gpu(self.display.commands.take_counts());
+        self.renderer.end_frame()
     }
 }
 

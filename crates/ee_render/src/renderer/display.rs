@@ -11,6 +11,7 @@ use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
 use wgpu::TextureFormat;
 
+use crate::renderer::commands::FrameCommands;
 use crate::renderer::gpu::{poll_until, Gpu, GpuConfig, GPU_WAIT_MS};
 use crate::renderer::log::{install_wgpu_log, log_line};
 use crate::renderer::modes;
@@ -177,7 +178,7 @@ impl ClearPass {
         ClearPass { color: pipeline(false), depth: pipeline(true) }
     }
 
-    fn draw(&self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame, area: Area, clear: Clear) {
+    fn draw(&self, gpu: &Gpu, commands: &FrameCommands, frame: &Frame, area: Area, clear: Clear) {
         let limit = frame.viewport.within(Area::whole(frame.size));
         let texels = frame.texels();
         let Some([x, y, width, height]) = area.within(limit).texels(frame.size, texels) else { return };
@@ -194,7 +195,7 @@ impl ClearPass {
             (Clear::Depth(z), Some(view)) => (&[][..], Some(view), z),
             (Clear::Depth(_), None) => return,
         };
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("clear"),
@@ -217,7 +218,7 @@ impl ClearPass {
             pass.set_scissor_rect(x, y, width, height);
             pass.draw(0..3, 0..1);
         }
-        queue.submit(Some(encoder.finish()));
+        commands.submit(&gpu.queue, encoder);
     }
 }
 
@@ -254,6 +255,7 @@ pub(crate) struct Display {
     pub(crate) window: Option<GameWindow>,
     frame: Option<Frame>,
     clears: Option<ClearPass>,
+    pub(crate) commands: FrameCommands,
     /// brings a scaled frame down to the game's pixels for a read-back
     copy: Option<CopyPass>,
     /// None until the first scene
@@ -271,6 +273,7 @@ impl Display {
             window: None,
             frame: None,
             clears: None,
+            commands: FrameCommands::default(),
             copy: None,
             key_scenes: None,
             draws_world: true,
@@ -373,7 +376,7 @@ impl Display {
     fn clear(&mut self, rectangle: &GeRectangle, clear: Clear) {
         let (Some(gpu), Some(frame), true) = (&self.gpu, &self.frame, self.draws_world) else { return };
         let clears = self.clears.get_or_insert_with(|| ClearPass::new(&gpu.device));
-        clears.draw(&gpu.device, &gpu.queue, frame, Area::rounded(rectangle), clear);
+        clears.draw(gpu, &self.commands, frame, Area::rounded(rectangle), clear);
     }
 
     /// The device and the frame's targets; None without a frame.
@@ -387,6 +390,7 @@ impl Display {
             depth: frame.depth.as_ref(),
             physical: frame.texels(),
             logical: frame.size,
+            commands: &self.commands,
         };
         Some((gpu, targets))
     }
@@ -511,7 +515,8 @@ mod tests {
         let gpu = test.gpu();
         let clears = ClearPass::new(&gpu.device);
         let mut frame = Frame::new(&gpu.device, (8, 8), 1.0, false);
-        let clear = |frame: &Frame, area, color| clears.draw(&gpu.device, &gpu.queue, frame, area, Clear::Color(color));
+        let clear =
+            |frame: &Frame, area, color| clears.draw(&gpu, &FrameCommands::default(), frame, area, Clear::Color(color));
         let shade = |r: u8, g: u8, b: u8| [r, g, b].map(|c| f32::from(c) / 255.0);
         clear(&frame, Area::whole((8, 8)), shade(0x10, 0x20, 0x31));
         frame.viewport = Area { left: 2, top: 0, right: 8, bottom: 8 };
@@ -544,7 +549,7 @@ mod tests {
         assert_eq!((frame.size, frame.texels()), ((8, 6), (16, 12)));
         let clears = ClearPass::new(&gpu.device);
         let green = Clear::Color([0.0, 1.0, 0.0]);
-        clears.draw(&gpu.device, &gpu.queue, &frame, Area { left: 0, top: 0, right: 4, bottom: 6 }, green);
+        clears.draw(&gpu, &FrameCommands::default(), &frame, Area { left: 0, top: 0, right: 4, bottom: 6 }, green);
         let image = read(&gpu, &frame, &mut None).expect("a read-back");
         assert_eq!((image.width, image.height), (8, 6));
         for y in 0..6 {
@@ -561,7 +566,7 @@ mod tests {
         let gpu = test.gpu();
         let clears = ClearPass::new(&gpu.device);
         let frame = Frame::new(&gpu.device, (4, 1), 1.0, true);
-        let depth = |area, z| clears.draw(&gpu.device, &gpu.queue, &frame, area, Clear::Depth(z));
+        let depth = |area, z| clears.draw(&gpu, &FrameCommands::default(), &frame, area, Clear::Depth(z));
         depth(Area::whole((4, 1)), 1.0);
         depth(Area { left: 2, top: 0, right: 4, bottom: 1 }, 0.0);
         let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {

@@ -403,7 +403,7 @@ impl TerrainPass {
                 }
             }
         }
-        queue.submit(Some(encoder.finish()));
+        targets.commands.submit(queue, encoder);
         t.draws.len() as u64 + u64::from(!t.highlights.is_empty()) + t.grid_draws.len() as u64
     }
 
@@ -431,7 +431,7 @@ impl TerrainPass {
                 pass.draw(d.corners.clone(), 0..1);
             }
         }
-        targets.queue.submit(Some(encoder.finish()));
+        targets.commands.submit(targets.queue, encoder);
         water.draws.len() as u64
     }
 

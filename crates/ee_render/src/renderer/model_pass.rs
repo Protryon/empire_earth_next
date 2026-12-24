@@ -664,7 +664,7 @@ impl ModelPass {
                 calls += 1;
             }
         }
-        queue.submit(Some(encoder.finish()));
+        targets.commands.submit(targets.queue, encoder);
         calls
     }
 }
