@@ -1783,7 +1783,7 @@ impl PlayerMutation for RestoreRoster {
 struct FavoritePass<'a> {
     ctx: &'a EeCpPlaceCtx,
     choices: super::favorites::Favorites,
-    selected: Option<u32>,
+    selected: Option<ClassId>,
     restore: Option<RestoreRoster>,
     restore_centers: bool,
     retirements: Vec<UnitHandle>,

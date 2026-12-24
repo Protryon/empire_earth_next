@@ -610,9 +610,8 @@ pub(super) fn flare_tile(world: &crate::World, handle: impl UnitHandleKey) -> Op
 }
 
 /// Set Favorite Units checks movement and attack capabilities on the same class.
-pub(super) fn can_favor(w: &crate::World, slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
-    let Ok(index) = usize::try_from(class) else { return false };
-    w.unit_classes().at(index).is_some_and(|k| favorite_eligible(slot, &k.fields))
+pub(super) fn can_favor(w: &crate::World, slot: crate::scenario::effect_types::Favorite, class: ClassId) -> bool {
+    w.class(class).is_some_and(|k| favorite_eligible(slot, &k.fields))
 }
 
 fn favorite_eligible(
@@ -1355,8 +1354,8 @@ impl ScenarioEdit<'_, '_> {
             .clone()
     }
 
-    pub(super) fn favorite(&self, slot: super::effect_types::Favorite, class: i32) -> Option<u32> {
-        can_favor(self.world, slot, class).then_some(class as u32)
+    pub(super) fn can_favor(&self, slot: super::effect_types::Favorite, class: ClassId) -> bool {
+        can_favor(self.world, slot, class)
     }
 
     pub(super) fn apply_attributes(
@@ -2103,7 +2102,7 @@ pub(super) fn capture_player(world: &crate::World, player: Option<PlayerHandle>,
         world.player_by_handle(cp).and_then(|c| c.computer.as_deref()).map_or((Some([0; 3]), 0), |c| {
             let f = &c.fields;
             (
-                Some([f.favorite_land_type as u32, f.favorite_sea_type as u32, f.favorite_air_type as u32]),
+                Some([f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type].map(|class| class.raw().into())),
                 f.difficulty as i32,
             )
         })

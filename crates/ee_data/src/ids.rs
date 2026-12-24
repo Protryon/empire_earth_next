@@ -19,6 +19,12 @@ impl ClassId {
         u16::try_from(number).ok().map(Self)
     }
 
+    /// Reads the number of a saved record that always names a unit type. One that no table can have becomes the last
+    /// number, which has no class either: like any other unit type that the data no longer has, it finds nothing.
+    pub fn from_saved(number: i32) -> Self {
+        Self::from_record(number).unwrap_or(Self(u16::MAX))
+    }
+
     /// The number a record holds, the inverse of [`Self::from_record`]: -1 for no unit type.
     pub fn to_record(class: Option<Self>) -> i32 {
         class.map_or(-1, |class| class.0.into())

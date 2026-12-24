@@ -79,18 +79,18 @@ fn save_of(f: &EeCpFields, h: &mut Host, minor: u32, time: u32, sim_world: &mut 
 }
 
 /// A record with lists: `centers` centres and the history.
-fn with_lists(mut f: EeCpFields, centers: usize, history: &[(u32, i32)]) -> EeCpFields {
+fn with_lists(mut f: EeCpFields, centers: usize, history: &[(u16, i32)]) -> EeCpFields {
     let l = crate::cp::lists::EeCpLists {
         centers: (0..centers).map(|_| crate::cp::lists::new_center()).collect(),
-        history: history.iter().map(|&(a, b)| (a as u32, b as i32)).collect(),
+        history: history.iter().map(|&(a, b)| (ClassId::new(a), b)).collect(),
         ..Default::default()
     };
     f.lists = Some(Box::new(l));
     f
 }
 
-fn history_of(f: &EeCpFields) -> Vec<(u32, i32)> {
-    f.lists().history.iter().map(|&(a, b)| (a as u32, b as i32)).collect()
+fn history_of(f: &EeCpFields) -> Vec<(u16, i32)> {
+    f.lists().history.iter().map(|&(a, b)| (a.raw(), b)).collect()
 }
 
 fn fresh() -> EeCpFields {
@@ -125,6 +125,9 @@ impl FileSize for i32 {
 impl FileSize for u32 {
     const SIZE: usize = 4;
 }
+impl FileSize for ClassId {
+    const SIZE: usize = 4;
+}
 impl FileSize for f32 {
     const SIZE: usize = 4;
 }
@@ -151,6 +154,11 @@ impl Distinct for i32 {
 impl Distinct for u32 {
     fn distinct(k: u32) -> Self {
         (k + 1) as u32
+    }
+}
+impl Distinct for ClassId {
+    fn distinct(k: u32) -> Self {
+        ClassId::new((k + 1) as u16)
     }
 }
 impl Distinct for f32 {
@@ -230,7 +238,7 @@ fn the_block_starts_with_the_original_s_fields_in_order() {
     let w = |at: usize| u32::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
     assert_eq!(w(0), PLACEMENT);
     // lbd4, favorite_land_type, next_enable_time, then false, then three bools
-    assert_eq!((w(4), w(8), w(12)), (f.lbd4 as u32, f.favorite_land_type as u32, f.next_enable_time as u32));
+    assert_eq!((w(4), w(8), w(12)), (f.lbd4 as u32, f.favorite_land_type.raw().into(), f.next_enable_time as u32));
     assert_eq!(&d[16..20], &[0, u8::from(f.building_damaged), u8::from(f.citizen_damaged), u8::from(f.is_started)]);
     assert_eq!(w(20), f.next_attack_time as u32);
     assert_eq!(d[24], u8::from(f.active));
@@ -311,8 +319,9 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
     let player = world.name_player(&mut p);
     world.set_player(slot, p);
     let loaded = || {
-        let mut snapshot = EeCpFields { favorite_land_type: 87, lists: Some(Box::default()), ..Default::default() };
-        snapshot.lists_mut().history.push((3, 4));
+        let mut snapshot =
+            EeCpFields { favorite_land_type: ClassId::new(87), lists: Some(Box::default()), ..Default::default() };
+        snapshot.lists_mut().history.push((ClassId::new(3), 4));
         LoadedPlayer {
             player,
             snapshot,
@@ -322,7 +331,7 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
     };
     loaded().apply_in(&mut world);
     let f = &mut world.computer_player_mut(slot).unwrap().fields;
-    f.favorite_land_type = 1;
+    f.favorite_land_type = ClassId::new(1);
     f.population_cap = 2;
     f.lists_mut().history.clear();
     let mut seen = Vec::new();
@@ -331,12 +340,13 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
         let f = &world.computer_player(slot).unwrap().fields;
         seen.push((f.favorite_land_type, f.population_cap, f.lists().history.clone()));
     });
-    assert_eq!(seen, [(87, 2, vec![(3, 4)]), (87, 88, vec![(3, 4)])]);
+    let (land, history) = (ClassId::new(87), vec![(ClassId::new(3), 4)]);
+    assert_eq!(seen, [(land, 2, history.clone()), (land, 88, history)]);
     loaded().apply_in(&mut world);
     let old = world.set_player(slot, new_player()).unwrap();
     crate::world::game_hooks::LoadQueue::run(&mut world);
     let f = &world.computer_player(slot).unwrap().fields;
-    assert_ne!(f.favorite_land_type, 87);
+    assert_ne!(f.favorite_land_type, ClassId::new(87));
     assert_ne!(f.population_cap, 88);
     assert!(f.lists().history.is_empty());
     drop(old);
@@ -349,11 +359,11 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    let make_cp = |land: u32| {
+    let make_cp = |land: u16| {
         let mut p = Box::new(crate::world::Player::new_computer());
         p.rts.player_id = 1;
         let f = &mut p.computer_mut().unwrap().fields;
-        f.favorite_land_type = land;
+        f.favorite_land_type = ClassId::new(land);
         f.lists = Some(Box::default());
         p
     };
@@ -373,38 +383,46 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     assert!(Owner::Installed(second_staged_handle).select_in(&second).is_none());
     assert_eq!(
         Owner::Player(first_staged_handle).select_in(&first).unwrap().computer().unwrap().fields.favorite_land_type,
-        12
+        ClassId::new(12)
     );
     assert!(Owner::Player(first_staged_handle).select_in(&second).is_none());
 
     second.install_player_from_handle(slot, second_staged_handle);
     LoadedPlayer {
         player: first_live_handle,
-        snapshot: EeCpFields { favorite_land_type: 51, lists: Some(Box::default()), ..Default::default() },
+        snapshot: EeCpFields {
+            favorite_land_type: ClassId::new(51),
+            lists: Some(Box::default()),
+            ..Default::default()
+        },
         loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 61, ..Default::default() },
         live: true,
     }
     .apply_in(&mut first);
     LoadedPlayer {
         player: second_staged_handle,
-        snapshot: EeCpFields { favorite_land_type: 71, lists: Some(Box::default()), ..Default::default() },
+        snapshot: EeCpFields {
+            favorite_land_type: ClassId::new(71),
+            lists: Some(Box::default()),
+            ..Default::default()
+        },
         loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 81, ..Default::default() },
         live: true,
     }
     .apply_in(&mut second);
 
-    first.computer_player_mut(slot).unwrap().fields.favorite_land_type = 0;
-    second.computer_player_mut(slot).unwrap().fields.favorite_land_type = 0;
+    first.computer_player_mut(slot).unwrap().fields.favorite_land_type = ClassId::default();
+    second.computer_player_mut(slot).unwrap().fields.favorite_land_type = ClassId::default();
     crate::world::game_hooks::LoadQueue::run(&mut first);
     assert!(first.fixups.is_empty());
     assert!(!second.fixups.is_empty());
     // Running `first`'s fixup queue leaves `second`'s pending restore untouched.
-    assert_eq!(first.computer_player(slot).unwrap().fields.favorite_land_type, 51);
+    assert_eq!(first.computer_player(slot).unwrap().fields.favorite_land_type, ClassId::new(51));
     assert_eq!(first.computer_player(slot).unwrap().fields.population_cap, 61);
-    assert_eq!(second.computer_player(slot).unwrap().fields.favorite_land_type, 0);
+    assert_eq!(second.computer_player(slot).unwrap().fields.favorite_land_type, ClassId::new(0));
 
     crate::world::game_hooks::LoadQueue::run(&mut second);
-    assert_eq!(second.computer_player(slot).unwrap().fields.favorite_land_type, 71);
+    assert_eq!(second.computer_player(slot).unwrap().fields.favorite_land_type, ClassId::new(71));
     assert_eq!(second.computer_player(slot).unwrap().fields.population_cap, 81);
-    assert_eq!(first.computer_player(slot).unwrap().fields.favorite_land_type, 51);
+    assert_eq!(first.computer_player(slot).unwrap().fields.favorite_land_type, ClassId::new(51));
 }

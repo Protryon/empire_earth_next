@@ -50,9 +50,8 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     class.fields.max_velocity = 1.;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let edit = ScenarioEdit::new(&mut world, None);
-    assert_eq!(edit.favorite(Air, 1), None);
-    assert_eq!(edit.favorite(Land, 1), Some(1));
-    assert_eq!(edit.favorite(Sea, -1), None);
+    assert!(!edit.can_favor(Air, ClassId::new(1)));
+    assert!(edit.can_favor(Land, ClassId::new(1)));
 }
 
 fn effect_target(f: &Fixture, handle: crate::ids::UnitHandle) -> EffectUnit {
@@ -174,8 +173,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
     use crate::scenario::effect_types::Favorite;
     for slot in [Favorite::Air, Favorite::Land, Favorite::Sea] {
-        assert!(!read_world(|w| can_favor(w, slot, -1)));
-        assert!(!read_world(|w| can_favor(w, slot, 1)));
+        assert!(!read_world(|w| can_favor(w, slot, ClassId::new(1))));
     }
 }
 

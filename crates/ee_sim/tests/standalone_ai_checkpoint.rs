@@ -434,8 +434,11 @@ fn live_manager_rules_and_deadlines_survive_without_native_startup_or_rebasing()
         fields.citizen_damaged = true;
         fields.building_damaged = true;
         fields.is_enable_time_set = true;
-        fields.favorite_land_type = 123;
-        fields.lists_mut().history.extend([(123, 3), (456, 4), (123, 5)]);
+        fields.favorite_land_type = ClassId::new(123);
+        fields
+            .lists_mut()
+            .history
+            .extend([(123, 3), (456, 4), (123, 5)].map(|(unit, epoch)| (ClassId::new(unit), epoch)));
         fields.clone()
     });
     let saved = AiCheckpoint::save(&live).unwrap();
