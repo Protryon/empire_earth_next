@@ -380,9 +380,9 @@ fn media(
         }
         m.present[i] = true;
         let fields = table.read(e, |r| r.fields).unwrap_or_default();
-        m.duration[i] = fields.mDuration as u32;
-        m.size[i] = fields.mSize;
-        m.time1[i] = fields.mTime1 as u32;
+        m.duration[i] = fields.duration as u32;
+        m.size[i] = fields.size;
+        m.time1[i] = fields.time1 as u32;
     }
     m
 }

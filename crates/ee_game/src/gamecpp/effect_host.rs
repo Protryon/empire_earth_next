@@ -43,7 +43,7 @@ impl EffectGame for GameAroundEffects {
         let fields = row.fields();
         let node = sound_manager::current()
             .zip(row.sample())
-            .and_then(|(manager, sample)| manager.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
+            .and_then(|(manager, sample)| manager.play_node(sample, fields.volume, 0.0, 1.0, fields.looping));
         Ok(node.map(held_by_effect))
     }
 
@@ -148,7 +148,7 @@ mod tests {
         owner.update(|world| {
             let mut table = GraphicTable::default();
             let mut row = GraphicDefinition::default();
-            row.fields.mMediaIndex = 1;
+            row.fields.media_index = 1;
             let media = GraphicMedia::new(std::sync::Arc::new(NoFiles));
             let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
             world.install_graphics(table);
@@ -167,7 +167,7 @@ mod tests {
             );
             let slot = super::super::persistent::new_effect_manager(cell, &session);
             world.world_record.mEffectManager = slot as _;
-            let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
+            let fields = EeDataGraphicEffectFields { kind, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
             let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };

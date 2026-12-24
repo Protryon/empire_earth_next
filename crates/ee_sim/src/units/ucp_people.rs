@@ -407,7 +407,7 @@ impl ConversionQuery<'_> {
             let stats = converted.and_then(|u| u.unit.mStats);
             area.stats = Some(stats);
             if player.as_ref().is_some_and(|p| p.player().fields.mAreaConversion) {
-                let radius = world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
+                let radius = world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).float_value;
                 let location = converted.map_or([0.; 3], |u| {
                     let m = &u.physical_model.location.m;
                     [m[0][3], m[1][3], m[2][3]]

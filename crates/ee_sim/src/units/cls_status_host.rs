@@ -63,7 +63,7 @@ impl StatusHost for UnitStep<'_> {
             .world
             .data
             .entry(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
-            .mFloatValue;
+            .float_value;
         Some((timing, target.stats().map_or(0., |s| s.mRange)))
     }
     fn detected(&mut self, source: st::CloakSource, radius: f32) -> bool {

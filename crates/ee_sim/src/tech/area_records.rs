@@ -30,7 +30,7 @@ impl AreaVariant {
     pub fn capture(world: &crate::World, index: u32) -> Self {
         Self {
             template: world.area_template(index).cloned(),
-            morale: crate::world::view::game_variant(world).map(|variant| variant.mMoraleBonus),
+            morale: crate::world::view::game_variant(world).map(|variant| variant.morale_bonus),
         }
     }
 

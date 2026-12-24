@@ -864,7 +864,7 @@ fn load_family(
         &mut |_, _| {},
         &mut |i, rec| {
             let mut v = percents.borrow_mut();
-            let row = ee_data::tables::DbDamageTable::from_bytes(rec).mDamage;
+            let row = ee_data::tables::DbDamageTable::from_bytes(rec).damage;
             v[i as usize * COLS..][..row.len()].copy_from_slice(&row);
         },
         false,
@@ -879,8 +879,8 @@ fn load_family(
             owner,
             rows,
             0.01f32,
-            dmg_scale.mFloatValue,
-            dmg_scale.mFloatValue2,
+            dmg_scale.float_value,
+            dmg_scale.float_value2,
         );
         drop({
             let world = &mut *sim_world;
@@ -1026,7 +1026,7 @@ fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: 
         .into_iter()
         .filter_map(GraphicObjectHandle::from_raw)
         .map(|handle| {
-            let kind = session.graphics.active().lookup(handle).map(|row| row.definition.fields.mKind);
+            let kind = session.graphics.active().lookup(handle).map(|row| row.definition.fields.kind);
             (handle, kind)
         })
         .collect();
@@ -1318,8 +1318,8 @@ mod tests {
         let mut table = GraphicTable::default();
         for index in 1..=2 {
             let mut row = GraphicDefinition::default();
-            row.fields.mMediaIndex = index;
-            row.fields.mKind = 7;
+            row.fields.media_index = index;
+            row.fields.kind = 7;
             table.push(row);
         }
         let handles: Vec<_> = table.handles().collect();

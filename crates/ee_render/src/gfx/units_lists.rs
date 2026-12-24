@@ -44,7 +44,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
             let f = g.fields();
             let (model, texture) = loaded_part(g, animation);
             let center = g.model_info(animation).filter(|_| model.is_some()).map(|m| m.center).unwrap_or_default();
-            (model, texture, g.bar(), center, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
+            (model, texture, g.bar(), center, f.is_drawn, f.alpha_reference, f.opacity)
         })
         .unwrap_or_default();
     let mut r = EeGfxRenderUnit {
@@ -97,7 +97,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
             r.model2 = EeGfxModel::loaded(o.model);
             r.texture2 = EeGfxTexture::loaded(o.texture);
         });
-        r.drawn2 = second.fields().mIsDrawn;
+        r.drawn2 = second.fields().is_drawn;
         r.object2 = Some(second);
     }
     r
@@ -114,8 +114,8 @@ fn object_record(graphics: Option<&GraphicTable>, s: &EeGfxFillObject) -> EeGfxR
         model: EeGfxModel::loaded(model),
         texture: EeGfxTexture::loaded(texture),
         bar,
-        alpha_ref: fields.mAlphaReference,
-        object_opacity: fields.mOpacity,
+        alpha_ref: fields.alpha_reference,
+        object_opacity: fields.opacity,
         model_scale: s.model_scale,
         selection_size: s.selection_size,
         health: s.health,

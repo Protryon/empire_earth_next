@@ -242,9 +242,9 @@ fn healing(amount: i32) -> (World, PlayerHandle, [UnitId; 4]) {
     let step = W::kWorldWonderHealEpochStep as usize;
     let f = W::kWorldWonderHealEpochFactor as usize;
     data.world_entries.resize(a.max(step).max(f) + 1, Default::default());
-    data.world_entries[a].mLongValue = amount;
-    data.world_entries[step].mLongValue = 3;
-    data.world_entries[f].mFloatValue = 0.5;
+    data.world_entries[a].long_value = amount;
+    data.world_entries[step].long_value = 3;
+    data.world_entries[f].float_value = 0.5;
     w.install_data(data.into());
     ReplaceSets(&[DbUnitSet { mID: 1, mUnitTypes: [1, 0, 0, 0, 0, 0, 0, 0], ..Default::default() }]).apply_in(&mut w);
     for ty in [1u16, 2] {
@@ -423,7 +423,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     let player = install(&mut world, 1);
     let mut data = ee_data::tables::SimulationData::default();
     data.animals
-        .push((ee_data::tables::EeDataAnimalFields { mGrowthStep: 0.25, mGrowInterval: 50, ..Default::default() }, 0));
+        .push((ee_data::tables::EeDataAnimalFields { growth_step: 0.25, grow_interval: 50, ..Default::default() }, 0));
     world.install_data(std::sync::Arc::new(data));
     let (_, handle) = world.areas_mut().alloc_herd(9);
     let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
@@ -476,7 +476,7 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
     let player = install(&mut world, 1);
     let mut data = ee_data::tables::SimulationData::default();
     data.animals.push((
-        ee_data::tables::EeDataAnimalFields { mGrowthStep: 0.125, mGrowInterval: 2000, ..Default::default() },
+        ee_data::tables::EeDataAnimalFields { growth_step: 0.125, grow_interval: 2000, ..Default::default() },
         0,
     ));
     world.install_data(std::sync::Arc::new(data));

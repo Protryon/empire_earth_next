@@ -769,7 +769,7 @@ pub struct EeCombatFacingIn {
     pub scale: f32,
 }
 
-/// One turret part: its `mPosition`, the model's `GetTurretPartTransformation(i)`, the unit's `mTurretAngles[i]`.
+/// One turret part: its `position`, the model's `GetTurretPartTransformation(i)`, the unit's `mTurretAngles[i]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTurret {
     pub position: [f32; 3],

@@ -8,7 +8,6 @@
 //! C++'s: `int * 60000` wrapping, `(long)float` truncating, `int * 0.01f` in f32, the drop-off distance's square
 //! root in f64 rounded by `UMFloatToLong`.
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
 use ee_base::random::float_to_long;
@@ -33,7 +32,7 @@ pub fn init(p: &mut EeCpFields, table: &[EeCpBehavior], difficulty: i32, player_
     }
     let b = |k: usize| {
         let row = &table[k];
-        Values { i1: row.mIntValue1, i2: row.mIntValue2, fv: row.mFloatValue }
+        Values { i1: row.int_value1, i2: row.int_value2, fv: row.float_value }
     };
     *p = EeCpFields::default();
     p.mDifficulty = difficulty as u32; // EEDifficultyAILevel(the lobby's difficulty): gameoptions.yaml ai_level

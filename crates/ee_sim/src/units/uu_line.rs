@@ -360,7 +360,7 @@ pub(crate) mod game {
             model.box_top(animation, frame)
         }
         fn sound_frame(&mut self, model: &Self::Model) -> u32 {
-            model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0])
+            model.graphics.fields(model.handle).map_or(0, |g| g.sound1_frames[0])
         }
         fn commit(&mut self, record: &Record) {
             record.commit();

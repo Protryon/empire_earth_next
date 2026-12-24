@@ -836,13 +836,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mAnimal = animal;
         self.f().mPathRequest = None;
         let a = self.animal();
-        self.f().mRadiusSquared = a.mHerdRadius.wrapping_mul(a.mHerdRadius);
-        self.f().mBreeds = a.mBreeds;
+        self.f().mRadiusSquared = a.herd_radius.wrapping_mul(a.herd_radius);
+        self.f().mBreeds = a.breeds;
         if self.f().mBreeds {
-            let t = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval, sim_world);
+            let t = self.h.random_long(a.min_birth_interval, a.max_birth_interval, sim_world);
             self.f().mBirthTimer = t as u32;
         }
-        let n = self.h.random_long(a.mMinHerdSize, a.mMaxHerdSize, sim_world);
+        let n = self.h.random_long(a.min_herd_size, a.max_herd_size, sim_world);
         self.f().mMaxUnits = n;
     }
 
@@ -912,10 +912,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let a = self.animal();
         let now = self.h.game_time();
         let time = if now >= 0 {
-            let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime, sim_world);
+            let r = self.h.random_long(a.min_graze_time, a.max_graze_time, sim_world);
             now.wrapping_add(r) as u32
         } else {
-            graze_time.wrapping_add(a.mMinGrazeTime as u32)
+            graze_time.wrapping_add(a.min_graze_time as u32)
         };
         let (tiles, u) = self
             .h
@@ -936,7 +936,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let attacker = u.last_attacker;
         let herd = u.herd;
         let herd_animal = if herd == self.h.this() { self.f.mAnimal } else { u.herd_animal.expect("live herd fields") };
-        let predator = self.h.animal_fields(herd_animal).mIsPredator;
+        let predator = self.h.animal_fields(herd_animal).is_predator;
         if predator && !(self.h.draw(sim_world) < 0.75) {
             if let Some(attacker) = attacker {
                 if u.attack > 0 && self.h.can_damage(attacker, u.ammo_type, sim_world) {
@@ -1096,8 +1096,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             self.f().mBounds2 = bounds;
             let a = self.animal();
             let margin = self.h.random_long(
-                a.mMaxTerritoryMargin.wrapping_sub(a.mMinTerritoryMargin) / 2,
-                a.mMaxTerritoryMargin,
+                a.max_territory_margin.wrapping_sub(a.min_territory_margin) / 2,
+                a.max_territory_margin,
                 sim_world,
             );
             let b = self.f().mBounds2;
@@ -1160,10 +1160,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let moved = self.h.goal_move(
             Some(unit),
             location,
-            MoveGoal { forced: !a.mIsPredator, face: false, heading: 0.0, keep: false },
+            MoveGoal { forced: !a.is_predator, face: false, heading: 0.0, keep: false },
             sim_world,
         );
-        let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime, sim_world);
+        let r = self.h.random_long(a.min_graze_time, a.max_graze_time, sim_world);
         self.h.set_graze(GrazeTimers::Set { units: &[Some(unit)], time: (r as u32).wrapping_add(time) }, sim_world);
         let held = if moved { self.h.unit(Some(unit), sim_world).held } else { 0 };
         if held == 0 {
@@ -1201,10 +1201,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             self.h.goal_move(
                 young,
                 location,
-                MoveGoal { forced: !a.mIsPredator, face: false, heading: 0.0, keep: false },
+                MoveGoal { forced: !a.is_predator, face: false, heading: 0.0, keep: false },
                 sim_world,
             );
-            let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime, sim_world);
+            let r = self.h.random_long(a.min_graze_time, a.max_graze_time, sim_world);
             self.h.set_graze(GrazeTimers::Set { units: &[young], time: (r as u32).wrapping_add(time) }, sim_world);
         }
     }
@@ -1399,7 +1399,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.reset_graze_times(None, sim_world);
         self.f().mState = 0;
         let a = self.animal();
-        let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
+        let r = self.h.random_long(a.min_hunt_interval, a.max_hunt_interval, sim_world);
         self.f().mChaseTime = (r as u32).wrapping_add(time);
         1000
     }
@@ -1425,7 +1425,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.reset_graze_times(None, sim_world);
         self.f().mState = 0;
         let a = self.animal();
-        let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
+        let r = self.h.random_long(a.min_hunt_interval, a.max_hunt_interval, sim_world);
         self.f().mHuntTime = (r as u32).wrapping_add(time);
         1000
     }
@@ -1447,7 +1447,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             let index = self.h.random_long(0, n, sim_world);
             self.reset_graze_times(Some(index), sim_world);
             let a = self.animal();
-            let r = self.h.random_long(a.mMinRestInterval, a.mMaxRestInterval, sim_world);
+            let r = self.h.random_long(a.min_rest_interval, a.max_rest_interval, sim_world);
             self.f().mFollowTime = (r as u32).wrapping_add(time);
             self.f().mState = 0;
         }
@@ -1474,14 +1474,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 Grazing::ChooseMother => walk.prefer_young = Some(self.h.draw(sim_world) <= 0.065),
                 Grazing::ResetBirthTimer => {
                     let a = self.animal();
-                    let r = self.h.random_long(a.mMinBirthInterval, a.mMaxBirthInterval, sim_world);
+                    let r = self.h.random_long(a.min_birth_interval, a.max_birth_interval, sim_world);
                     self.f.mBirthTimer = time.wrapping_add(r as u32);
                     break;
                 }
             }
         }
         let a = self.animal();
-        if self.f().mState == 0 && a.mAnimalID == 0xb && self.f().mChaseTime <= time {
+        if self.f().mState == 0 && a.animal_id == 0xb && self.f().mChaseTime <= time {
             if self.h.draw(sim_world) <= 0.45 && self.chase(sim_world) {
                 let target = self.target(sim_world);
                 if target.handle.is_some() {
@@ -1490,11 +1490,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 }
             }
             let a = self.animal();
-            let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
+            let r = self.h.random_long(a.min_hunt_interval, a.max_hunt_interval, sim_world);
             self.f().mChaseTime = (r as u32).wrapping_add(time);
         }
         let a = self.animal();
-        if self.f().mState == 0 && a.mAnimalID == 0xa && self.f().mHuntTime <= time {
+        if self.f().mState == 0 && a.animal_id == 0xa && self.f().mHuntTime <= time {
             if self.h.draw(sim_world) <= 0.45 && self.hunt(sim_world) {
                 let target = self.target(sim_world);
                 if target.handle.is_some() {
@@ -1503,18 +1503,18 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 }
             }
             let a = self.animal();
-            let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval, sim_world);
+            let r = self.h.random_long(a.min_hunt_interval, a.max_hunt_interval, sim_world);
             self.f().mHuntTime = (r as u32).wrapping_add(time);
         }
         let a = self.animal();
-        if !a.mIsPredator || !(self.f().mFollowTime <= time) {
+        if !a.is_predator || !(self.f().mFollowTime <= time) {
             return 1000;
         }
         if self.follow_nearest_herd(sim_world) {
             self.f().mState = 2;
         }
         let a = self.animal();
-        let r = self.h.random_long(a.mMinFollowInterval, a.mMaxFollowInterval, sim_world);
+        let r = self.h.random_long(a.min_follow_interval, a.max_follow_interval, sim_world);
         self.f().mFollowTime = (r as u32).wrapping_add(time);
         1000
     }
@@ -1547,7 +1547,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let animal = self.f().mAnimal;
         if animal != 0 {
             let leader = self.f().mLeader;
-            if self.h.member(leader, sim_world).handle.is_none() && self.h.animal_fields(animal).mHasLeader {
+            if self.h.member(leader, sim_world).handle.is_none() && self.h.animal_fields(animal).has_leader {
                 self.pick_leader(sim_world);
             }
         }
@@ -1582,7 +1582,7 @@ impl SavedHerd {
     pub(crate) fn read(world: &crate::World, handle: Option<HerdHandle>) -> Self {
         let mut fields = world.areas().herd_fields(handle).cloned().unwrap_or_default();
         let unit = |id, missing| crate::units::ffi::resolve_unit_in(world, id).map_or(missing, |u| u.rts.mUnitID);
-        fields.mAnimal = world.data().animal_fields(fields.mAnimal).unwrap_or_default().mAnimalID as u32 as u64;
+        fields.mAnimal = world.data().animal_fields(fields.mAnimal).unwrap_or_default().animal_id as u32 as u64;
         let player = world.player_by_handle(fields.mPlayer.live());
         fields.mPlayer = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id() as u32));
         fields.mLeader = unit(fields.mLeader, NO_UNIT);

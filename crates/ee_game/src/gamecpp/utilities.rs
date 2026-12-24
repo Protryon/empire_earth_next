@@ -132,8 +132,8 @@ pub fn play_animation_sound(
     let graphic = crate::preload_media::graphic(go, sim_world);
     let Some(graphic) = graphic.filter(|graphic| anim < graphic.sounds[0].len()) else { return result };
     let sound = |index: usize| graphic.sounds[index][anim];
-    let (first, first_frame) = (sound(0), graphic.fields.mSound1Frames[anim]);
-    let (second, second_frame) = (sound(1), graphic.fields.mSound2Frames[anim]);
+    let (first, first_frame) = (sound(0), graphic.fields.sound1_frames[anim]);
+    let (second, second_frame) = (sound(1), graphic.fields.sound2_frames[anim]);
     if start {
         let sound = if frame == first_frame {
             first

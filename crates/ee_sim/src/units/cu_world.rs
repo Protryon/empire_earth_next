@@ -1248,8 +1248,8 @@ pub(crate) fn go_fanatic(
     let rule = world.data.entry(EEWorldConstant::kWorldFanaticism as u32);
     let time = world.simulation_time_ms();
     let record = world.units_mut().get_mut(key)?;
-    record.complex.mCloaked = time.wrapping_add(rule.mLongValue as u32);
-    let points = ((1.0 - rule.mFloatValue) * record.unit.mHitPoints as f32) as i32;
+    record.complex.mCloaked = time.wrapping_add(rule.long_value as u32);
+    let points = ((1.0 - rule.float_value) * record.unit.mHitPoints as f32) as i32;
     if let Some(ui) = super::eu_body::set_points_in(world, unit, i64::from(points.max(1))) {
         return Some(ui);
     }
@@ -2414,7 +2414,7 @@ impl Reload {
     pub(crate) fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
         use ee_data::world_constants::EEWorldConstant as W;
         let row = data.entry(W::kWorldReloadTimeRandomRange as u32);
-        (row.mFloatValue, row.mFloatValue2)
+        (row.float_value, row.float_value2)
     }
 
     pub(crate) fn prepare(

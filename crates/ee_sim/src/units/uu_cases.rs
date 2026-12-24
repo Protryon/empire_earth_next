@@ -518,7 +518,7 @@ impl super::uu_world::DepositReader for View<'_> {
         container: Option<UnitHandle>,
         _sim_world: &crate::World,
     ) -> super::uu_world::DepositSite {
-        let factor = crate::world::view::game_variant(self.0).unwrap_or_default().mDepositFactor;
+        let factor = crate::world::view::game_variant(self.0).unwrap_or_default().deposit_factor;
         super::uu_world::DepositSite { factor, unit: super::uu::unit_record(self.0, container) }
     }
     fn last_resource(&mut self, unit: Option<UnitHandle>) -> (Option<UnitHandle>, Self::Target) {

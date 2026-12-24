@@ -299,7 +299,7 @@ pub(crate) fn damaged_tick(
 ) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick {
         has_linked2: token.graphic(graphic).linked(1).is_some(),
-        param2: token.graphic(graphic).fields().mParam2,
+        param2: token.graphic(graphic).fields().param2,
         ..Default::default()
     };
     let Some(unit) = unit.filter(|_| !finished) else { return tick };
@@ -327,7 +327,7 @@ pub(crate) fn damaged_tick(
             cloaked_owner = Some(complex.rts.mPlayer.and_then(|id| world.player_key(id)));
         }
     }
-    let kind = TagKind(token.graphic(token.graphic(graphic).linked(0)).fields().mTagPointKind);
+    let kind = TagKind(token.graphic(token.graphic(graphic).linked(0)).fields().tag_point_kind);
     tick.tag_count = Gobj::of(token.session.graphics.active(), model)
         .and_then(|g| g.tag_points(animation as usize, kind))
         .map_or(1, |list| list.len() as u32);

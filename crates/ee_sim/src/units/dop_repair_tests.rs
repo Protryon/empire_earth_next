@@ -370,7 +370,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
 
     let mut world = crate::World::new();
     let mut data = SimulationData::default();
-    data.variants.push(EeDataGameVariantFields { mMoraleBonus: 3, ..Default::default() });
+    data.variants.push(EeDataGameVariantFields { morale_bonus: 3, ..Default::default() });
     world.install_data(data.into());
     world.area_templates.push(None);
     for kind in [EEAreaEffectKind::kAreaEffectHealing, EEAreaEffectKind::kAreaEffectMoraleFromBuildings] {

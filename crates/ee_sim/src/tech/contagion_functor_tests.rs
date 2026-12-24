@@ -192,7 +192,7 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     let fields = EeContagionFunctorFields { mKind: FunctorKind::Fire, mBurn: 25, ..Default::default() };
     world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     world.shared.graphic_effects.replace(vec![Some(crate::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3e, ..Default::default() },
         object: None,
         linked: [0; 3],
     })]);

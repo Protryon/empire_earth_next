@@ -56,10 +56,10 @@ impl RuleNumber {
         }
         let e = get(self.world_row as u32);
         match self.world_value {
-            0 => e.mFloatValue,
-            1 => e.mFloatValue2,
-            2 => e.mLongValue as u32 as f32,
-            _ => e.mLongValue2 as f32,
+            0 => e.float_value,
+            1 => e.float_value2,
+            2 => e.long_value as u32 as f32,
+            _ => e.long_value2 as f32,
         }
     }
 }

@@ -583,7 +583,7 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
     assert!(first.update(World::take_outputs).is_none());
     first.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 2, ..Default::default() },
         object: None,
         linked: [0; 3],
     })]);

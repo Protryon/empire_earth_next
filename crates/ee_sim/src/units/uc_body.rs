@@ -527,7 +527,7 @@ impl UnitEdit {
             }
             Self::ResetTrailFrom(class) => {
                 let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect;
-                let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().mTime1;
+                let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().time1;
                 world.units_mut().get_mut(id)?.complex.mTrailEffectTimer = duration as i32;
             }
             #[cfg(test)]
@@ -1868,7 +1868,7 @@ impl super::step::UnitStep<'_> {
         let Some(graphic) = class.links.mHealEffect else { return };
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
-            heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
+            heal_request(self.handle, (graphic, fields.kind as u32), || match self.world.goals().kind_state(goal) {
                 Some(crate::world::GoalKind::Heal(h)) => h.target,
                 _ => None,
             });

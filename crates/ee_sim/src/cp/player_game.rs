@@ -327,7 +327,7 @@ fn rival_has_wonders(world: &crate::World, player_id: u32, rules: Option<Populat
 
 fn population_weights(data: &ee_data::tables::SimulationData) -> [f32; 2] {
     use super::events as ev;
-    [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN].map(|i| data.cp_behavior(i as usize).mFloatValue)
+    [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN].map(|i| data.cp_behavior(i as usize).float_value)
 }
 
 /// An inactive computer can need the database weights on its first census.

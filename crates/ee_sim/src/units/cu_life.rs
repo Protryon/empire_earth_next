@@ -1848,8 +1848,8 @@ impl PulseSample {
             .effects
             .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
             .unwrap_or_default();
-        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
-        PulseTint { sample: self, period: effect.mIntParam1, params }
+        let params = [effect.param1, effect.param2, effect.param3, effect.param4, effect.param5, effect.param6];
+        PulseTint { sample: self, period: effect.int_param1, params }
     }
 
     fn begin(step: crate::units::step::UnitStep<'_>, now: u32) -> Option<Self> {

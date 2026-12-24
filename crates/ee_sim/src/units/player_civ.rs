@@ -39,7 +39,7 @@ pub fn variant_factor(world: &crate::World, unit_type: u32) -> f32 {
         assert!(crate::world::WorldView::from_world(world).is_none(), "active world game variant");
         return 0.0;
     };
-    crate::app::unit_sets::variant_factor(world.unit_classes(), unit_type, &v.mSets, &v.mFactors)
+    crate::app::unit_sets::variant_factor(world.unit_classes(), unit_type, &v.sets, &v.factors)
 }
 
 /// A civilization's upgrade list: its elements and count.

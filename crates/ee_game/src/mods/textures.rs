@@ -89,7 +89,7 @@ impl<'a> UnitTextures<'a> {
         self.textures.borrow_mut().given.texture(
             library,
             name,
-            (fields.mHasAlpha, fields.mCreateMipMaps, fields.mMipMapBias),
+            (fields.has_alpha, fields.create_mip_maps, fields.mip_map_bias),
         )
     }
 

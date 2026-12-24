@@ -1266,7 +1266,7 @@ mod tests {
         use std::sync::Arc;
         let rows = |value| {
             Arc::new(SimulationData {
-                world_entries: vec![EeDataWorldEntry { mFloatValue: value, ..Default::default() }],
+                world_entries: vec![EeDataWorldEntry { float_value: value, ..Default::default() }],
                 ..Default::default()
             })
         };

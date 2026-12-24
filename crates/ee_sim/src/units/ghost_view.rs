@@ -96,7 +96,7 @@ mod live {
             let frame = placement
                 .model
                 .and_then(|model| graphics.fields(model))
-                .and_then(|gfx| gfx.mStartFrames.get(index as usize).copied())
+                .and_then(|gfx| gfx.start_frames.get(index as usize).copied())
                 .unwrap_or(0) as i32;
             self.edit(g, |o| {
                 o.transformation = placement.transformation;

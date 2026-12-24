@@ -141,7 +141,7 @@ pub(super) fn swim_state(w: &crate::World, u: &crate::world::Unit) -> Option<boo
         return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    if model.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
+    if model.graphics.fields(model.handle)?.frame_counts[2] <= 1 {
         return None;
     }
     const TERRAIN_DEEP_WATER: i64 = 1;

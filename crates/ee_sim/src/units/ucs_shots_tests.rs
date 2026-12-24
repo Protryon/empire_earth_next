@@ -213,7 +213,7 @@ fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
     let world = crate::World::new();
     let effects = &world.shared.graphic_effects;
     effects.replace(vec![Some(EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mDetailLevel: 2, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { detail_level: 2, ..Default::default() },
         object: None,
         linked: [0; 3],
     })]);

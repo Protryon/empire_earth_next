@@ -1048,7 +1048,7 @@ impl EffectRef<'_> {
             .with(|fx| (fx.head.graphic_effect, fx.head.unit.is_set(), attached_unit(token, &fx.head), fx.head.is_2d));
         let g = token.graphic(graphic_effect);
         let unit_id = if has_unit { unit.read(sim_world, |_, u| u.id()) } else { 0xffff_ffff };
-        let _ = self.with(|fx| effect_state::save_base(&fx.record.base, f, g.fields().mID as i32, unit_id));
+        let _ = self.with(|fx| effect_state::save_base(&fx.record.base, f, g.fields().id as i32, unit_id));
         if !is_2d {
             let base = self.with(|fx| effect_state::save_3d(&fx.record.base, f));
             return file_op(token, self, EeGfxEffect3DOp::Save, f, base, version, sim_world);
@@ -1181,9 +1181,9 @@ fn create_parts(
         });
         position = point;
         let g = token.graphic(graphic_effect);
-        let size = g.fields().mSize;
+        let size = g.fields().size;
         let model = effect_world::unit_object(token, unit.handle, sim_world);
-        let list = model.and_then(|m| m.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind)));
+        let list = model.and_then(|m| m.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().kind)));
         let terrain = effect_reads::terrain(sim_world);
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
         if terrain.is_valid_point(x as _, y as _) {
@@ -1310,38 +1310,38 @@ fn facts_at(
             // Detail filters only a visible projection. It must never suppress
             // retirement or change which unit owns the saved counter.
             if f.icon == ee_sim::world::effect_store::IconFrame::Visible
-                && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
+                && r.detail_level as u32 > token.session.graphic_effects.detail()
             {
                 f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
             }
-            f.size = r.mSize;
-            f.start_size = r.mStartSize;
-            f.param1 = r.mParam1;
-            f.param2 = r.mParam2;
-            f.param3 = r.mParam3;
-            f.param4 = r.mParam4;
-            f.param5 = r.mParam5;
-            f.param6 = r.mParam6;
-            f.flag1 = r.mFlag1;
-            f.flag2 = r.mFlag2;
-            f.param7 = r.mParam7;
-            f.param8 = r.mParam8;
-            f.duration = r.mDuration as u32;
-            f.int_param1 = r.mIntParam1 as i32;
-            f.int_param2 = r.mIntParam2 as i32;
-            f.int_param3 = r.mIntParam3 as i32;
+            f.size = r.size;
+            f.start_size = r.start_size;
+            f.param1 = r.param1;
+            f.param2 = r.param2;
+            f.param3 = r.param3;
+            f.param4 = r.param4;
+            f.param5 = r.param5;
+            f.param6 = r.param6;
+            f.flag1 = r.flag1;
+            f.flag2 = r.flag2;
+            f.param7 = r.param7;
+            f.param8 = r.param8;
+            f.duration = r.duration as u32;
+            f.int_param1 = r.int_param1 as i32;
+            f.int_param2 = r.int_param2 as i32;
+            f.int_param3 = r.int_param3 as i32;
             f.has_linked1 = row.linked[0].is_some();
             f.has_linked3 = row.linked[2].is_some();
-            f.alpha = r.mAlpha;
-            f.param9 = r.mParam9;
-            f.param10 = r.mParam10;
-            f.param11 = r.mParam11;
+            f.alpha = r.alpha;
+            f.param9 = r.param9;
+            f.param10 = r.param10;
+            f.param11 = r.param11;
             f.has_effect = true;
-            f.time1 = r.mTime1 as u32;
-            f.time2 = r.mTime2 as i32;
-            f.ends_with_unit = r.mEndsWithUnitOrDuration;
-            f.emit_spread = r.mEmitPositionSpread;
-            f.emit_flat = r.mIsEmitFlat;
+            f.time1 = r.time1 as u32;
+            f.time2 = r.time2 as i32;
+            f.ends_with_unit = r.ends_with_unit_or_duration;
+            f.emit_spread = r.emit_position_spread;
+            f.emit_flat = r.is_emit_flat;
             row.object
         });
         // Only the draws read the object's alpha.
@@ -1606,13 +1606,13 @@ pub(super) fn particle_tick(
         game_over: tick.game_over,
         wind: tick.wind,
         position,
-        duration: f.mDuration as u32,
-        param4: f.mParam4,
-        param8: f.mParam8,
-        param9: f.mParam9,
-        param10: f.mParam10,
-        param11: f.mParam11,
-        flag2: f.mFlag2,
+        duration: f.duration as u32,
+        param4: f.param4,
+        param8: f.param8,
+        param9: f.param9,
+        param10: f.param10,
+        param11: f.param11,
+        flag2: f.flag2,
     }
 }
 pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> Ge3DPoint {
@@ -1628,7 +1628,7 @@ pub(super) fn a_emitter_place(
     sim_world: &ee_sim::World,
 ) {
     let g = ask.head().graphic_effect;
-    let flag1 = token.graphic(g).fields().mFlag1;
+    let flag1 = token.graphic(g).fields().flag1;
     let (location, size, (tx, ty)) = attached_unit(token, &ask.head()).read(sim_world, |w, u| {
         let size = u.class_in(w).expect("a unit's class").unit_class().fields.mTileSize;
         (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
@@ -1723,7 +1723,7 @@ fn plain_step(
 ) -> Option<OpResult> {
     let EeGfxEffectRecord { base, own } = &mut fx.record;
     let g = fx.head.graphic_effect;
-    let duration = || g.map_or(0, |_| token.graphic(g).read(|row| row.fields.mDuration as u32));
+    let duration = || g.map_or(0, |_| token.graphic(g).read(|row| row.fields.duration as u32));
     Some(match own {
         EffectState::Particle2d(own) | EffectState::Particle3d(own) if own.view.is_none() => {
             effect_state::particle_step(&mut EffectOf { base, own }, tick.game_clock).map(|_| ())
@@ -1740,10 +1740,10 @@ fn plain_step(
                 tick_seconds: tick.tick_seconds,
                 tick_time: tick.tick_time,
                 wind: tick.wind,
-                duration: row.fields.mDuration as u32,
-                int_param1: row.fields.mIntParam1 as i32,
-                param3: row.fields.mParam3,
-                flag1: row.fields.mFlag1,
+                duration: row.fields.duration as u32,
+                int_param1: row.fields.int_param1 as i32,
+                param3: row.fields.param3,
+                flag1: row.fields.flag1,
             });
             // (only a velocity particle moves the effect)
             effect_state::plume_step(&mut EffectOf { base, own }, &plume, &mut false)

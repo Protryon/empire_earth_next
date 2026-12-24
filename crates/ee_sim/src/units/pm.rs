@@ -2038,7 +2038,7 @@ impl super::step::UnitStep<'_> {
         let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
             let model = super::cu_body::AnimationModel::read(self.world, self.handle);
-            self.world.graphics().fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
+            self.world.graphics().fields(model.handle).map_or(0, |g| g.frame_times[13] as u32)
         });
         if let Some(u) = self.world.units_mut().get_mut(key) {
             finish_push(&mut u.complex, frame, elapsed);

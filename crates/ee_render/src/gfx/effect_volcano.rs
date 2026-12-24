@@ -352,7 +352,7 @@ pub(crate) fn shape_on_map(
     mesh: &mut EeGfxVolcanoMesh,
     world: &ee_sim::World,
 ) -> OpResult {
-    let height_scale = token.graphic(ask.head().graphic_effect).fields().mSize;
+    let height_scale = token.graphic(ask.head().graphic_effect).fields().size;
     let sizes = volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
     let row = volcano::EE_GFX_VOLCANO_IMAGE_SIDE;

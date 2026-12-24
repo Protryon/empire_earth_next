@@ -397,7 +397,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { kind, ..Default::default() }, None),
             )
         };
         let beam = graphic(0x14);

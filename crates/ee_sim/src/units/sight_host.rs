@@ -100,7 +100,7 @@ impl super::player::PlayerQuery for NextSharer<'_> {
             |_, wonder| {
                 let sharers = source.map(|p| p.sight_sharers().to_vec()).unwrap_or_default();
                 let radius =
-                    wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
+                    wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).float_value);
                 (sharers, radius)
             },
             |viewer| {

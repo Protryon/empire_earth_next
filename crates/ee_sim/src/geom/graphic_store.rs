@@ -124,13 +124,13 @@ impl GraphicTable {
         geometry: GraphicGeometry,
         media: Option<Box<dyn RowMedia>>,
     ) -> Option<GraphicObjectHandle> {
-        if definition.fields.mMediaIndex == 0 {
+        if definition.fields.media_index == 0 {
             self.rows.push(None);
             self.row_keys.push(None);
             return None;
         }
         let row = Arc::new(GraphicRow {
-            targets: geometry.targets.points(definition.fields.mLastFrames[5] as usize),
+            targets: geometry.targets.points(definition.fields.last_frames[5] as usize),
             definition,
             geometry,
             catalog: Default::default(),
@@ -368,7 +368,7 @@ mod tests {
 
     fn definition() -> GraphicDefinition {
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = 7;
+        row.fields.media_index = 7;
         row
     }
 
@@ -425,7 +425,7 @@ mod tests {
         let (mut model, shared) = model_info::tests::sample();
         model.sub_models[0].name = b"turret_a".to_vec();
         let mut definition = definition();
-        definition.fields.mLastFrames[5] = 2;
+        definition.fields.last_frames[5] = 2;
         let fields = definition.fields;
         let mut parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
         let mut builder = CatalogBuilder::default();
@@ -438,7 +438,7 @@ mod tests {
         let mut graphics = GraphicTable::default();
         let mut push = |media| {
             let mut row = GraphicDefinition::default();
-            row.fields.mMediaIndex = media;
+            row.fields.media_index = media;
             graphics.push_with_layout(row, layout.clone())
         };
         let [all, _, other] = [7, 0, 7].map(&mut push);
@@ -481,7 +481,7 @@ mod tests {
         geometry.targets.replace_part(1, &alternate.targets);
         geometry.targets.replace_part(2, &Default::default());
         let mut definition = definition();
-        definition.fields.mLastFrames[5] = 2;
+        definition.fields.last_frames[5] = 2;
         let mut graphics = GraphicTable::default();
         let id = graphics.push_with_geometry(definition, geometry);
         let row = graphics.lookup(id).unwrap();

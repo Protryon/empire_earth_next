@@ -54,11 +54,11 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         let ge = self.token.graphic(effect);
         let f = ge.fields();
         EeGfxDecalEffect {
-            param2: f.mParam2,
-            param3: f.mParam3,
-            param4: f.mParam4,
-            param5: f.mParam5,
-            int_param2: f.mIntParam2,
+            param2: f.param2,
+            param3: f.param3,
+            param4: f.param4,
+            param5: f.param5,
+            int_param2: f.int_param2,
             linked: [ge.linked(0), ge.linked(1), ge.linked(2)],
         }
     }

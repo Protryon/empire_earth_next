@@ -168,7 +168,7 @@ impl EffectRequest<'_> {
         }
         let table = &world.shared.graphic_effects;
         let (kind, level) = table
-            .read(self.graphic_effect, |row| (row.fields.mKind, row.fields.mDetailLevel as u32))
+            .read(self.graphic_effect, |row| (row.fields.kind, row.fields.detail_level as u32))
             .unwrap_or_default();
         let kind = GraphicKind(kind);
         let icon = entry == EffectEntry::Unit && kind.is_area_icon();
@@ -264,8 +264,7 @@ mod tests {
 
     fn placed(owner: &dyn GameWorld, detail: i32) -> EffectRequest<'static> {
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
-        let fields =
-            ee_data::tables::EeDataGraphicEffectFields { mKind: 2, mDetailLevel: detail, ..Default::default() };
+        let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 2, detail_level: detail, ..Default::default() };
         EffectRequest { graphic_effect: Some(table.fixture(fields, None)), ..request(0) }
     }
 
@@ -275,7 +274,7 @@ mod tests {
         let missing = EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE };
         assert_eq!(owner.update(|w| w.create_effect(request(7))), missing);
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
-        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
+        let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 9, ..Default::default() };
         let attachment = EffectRequest {
             graphic_effect: Some(table.fixture(fields, None)),
             place: EffectPlace::Unit { unit: UnitHandle::from_u64(42), keeps_unit: false, tag_point: 0, goal_index: 0 },
@@ -302,7 +301,7 @@ mod tests {
         let (id, unit) = world.units_mut().insert(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
-        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
+        let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 0xf, detail_level: 2, ..Default::default() };
         let graphic_effect = table.fixture(fields, None);
         let request = EffectRequest {
             graphic_effect: Some(graphic_effect),

@@ -414,10 +414,10 @@ fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
     let mut data = SimulationData::default();
     let limit = kWorldUnitImprovementPointsMax as usize;
     data.world_entries.resize(limit + 1, Default::default());
-    data.world_entries[limit].mLongValue = 10;
+    data.world_entries[limit].long_value = 10;
     let mut row = upgrade_default();
-    row.mMaxLevel = 3;
-    row.mFactors[HEALTH].mOffset = 0.1;
+    row.max_level = 3;
+    row.factors[HEALTH].offset = 0.1;
     data.upgrades.push(Some((1, row)));
     world.install_data(data.into());
 

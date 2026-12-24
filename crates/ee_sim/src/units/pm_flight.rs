@@ -250,7 +250,7 @@ pub(super) fn trample_min(world: &crate::World) -> f32 {
     world
         .data
         .world_entry(ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32)
-        .map_or(0.5, |entry| entry.mFloatValue)
+        .map_or(0.5, |entry| entry.float_value)
 }
 
 /// Use one source for both axes, preserving the precomputed inverses.

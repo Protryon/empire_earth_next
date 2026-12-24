@@ -453,7 +453,7 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
         crate::gamecpp::records::with_unit(unit_of(rec.o.caster, sim_world), |rec| rec.rts.mUnitID, sim_world) as i32;
     edit_action(form(rec), |o| &mut o.calamity, |calamity| calamity.caster_id = id);
 }
-/// `(mFirst = the selected group's first unit) != NULL`.
+/// `(first = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
     let first = crate::ui_runtime::uit_world::selected_first_unit(sim_world);
     rec.o.first = r::arena_unit_id(first, sim_world);
@@ -495,13 +495,13 @@ pub(crate) fn mg_button_exists(index: u32) -> bool {
 }
 /// The button's place on the panel (0 without the button).
 pub(crate) fn mg_button_position(index: u32) -> i64 {
-    button_fields(button_at(index)).map_or(0, |button| button.mPosition as i64)
+    button_fields(button_at(index)).map_or(0, |button| button.position as i64)
 }
 pub(crate) fn mg_object_has_hot_key(index: u32) -> bool {
     mg_object_hot_key(index).is_some()
 }
 pub(crate) fn mg_object_hot_key(index: u32) -> Option<crate::input::hotkeyobj::HotKey> {
-    button_fields(button_at(index)).and_then(|button| crate::input::hotkeyobj::database_key(button.mHotKeyIndex))
+    button_fields(button_at(index)).and_then(|button| crate::input::hotkeyobj::database_key(button.hot_key_index))
 }
 pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim_world: &ee_sim::World) -> Option<i32> {
     use crate::hud::status_button::CommandTarget;
@@ -512,7 +512,7 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
             tt::button(node, sim_world) as usize
         }
     };
-    button_fields(object).map(|button| button.mID)
+    button_fields(object).map(|button| button.id)
 }
 
 // ---- the events, the players, the mini map's flare, the texts

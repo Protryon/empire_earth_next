@@ -148,9 +148,9 @@ impl PlayerTick {
                 .player_by_handle(player)
                 .and_then(|owner| owner.objects.mTechnologies)
                 .map_or(0, |tree| w.tech().tree_fields(tree).mCurrentEpoch);
-            let amount = w.data.entry(W::kWorldWonderHealAmount as u32).mLongValue;
-            let step = w.data.entry(W::kWorldWonderHealEpochStep as u32).mLongValue;
-            let factor = w.data.entry(W::kWorldWonderHealEpochFactor as u32).mFloatValue;
+            let amount = w.data.entry(W::kWorldWonderHealAmount as u32).long_value;
+            let step = w.data.entry(W::kWorldWonderHealEpochStep as u32).long_value;
+            let factor = w.data.entry(W::kWorldWonderHealEpochFactor as u32).float_value;
             heal_units(w, player, None, heal_amount(amount, epoch, step, factor))
         } else {
             p.saved.mHealTimer = time;

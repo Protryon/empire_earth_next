@@ -724,7 +724,7 @@ impl AiTypes {
                 let Some(b) = c.choice(1).selected.and_then(|s| self.attributes.get(s as usize)) else {
                     return;
                 };
-                let scale = c.h.behavior(b as usize).mFloatSliderScale;
+                let scale = c.h.behavior(b as usize).float_slider_scale;
                 c.fields.mAIAttribute = b as u32;
                 let v = c.text_int(6);
                 c.fields.mIntValue1 = v as i32;
@@ -773,7 +773,7 @@ impl AiTypes {
                 c.number(6, e.mIntValue1 as i32);
                 c.set_slider(1, e.mIntValue2 as i32, sim_world);
                 c.number(9, e.mIntValue2 as i32);
-                let mut scale = c.h.behavior(b as usize).mFloatSliderScale;
+                let mut scale = c.h.behavior(b as usize).float_slider_scale;
                 if scale == 0 {
                     scale = 1;
                 }
@@ -788,7 +788,7 @@ impl AiTypes {
                 self.attributes.clear();
                 let n = c.h.behavior_count() as u32;
                 for i in 0..n {
-                    if !c.h.behavior(i as usize).mIsSettable {
+                    if !c.h.behavior(i as usize).is_settable {
                         continue;
                     }
                     lines.push(c.string(i + IDS_CP_BEHAVIOR_FIRST, sim_world));
@@ -835,9 +835,9 @@ impl AiTypes {
         let help = b.wrapping_add(IDS_CP_BEHAVIOR_HELP_FIRST);
         let row = c.h.behavior(b as usize);
         let ranges = [
-            (row.mIntValue1Min, row.mIntValue1Max),
-            (row.mIntValue2Min, row.mIntValue2Max),
-            (row.mFloatSliderMin, row.mFloatSliderMax),
+            (row.int_value1_min, row.int_value1_max),
+            (row.int_value2_min, row.int_value2_max),
+            (row.float_slider_min, row.float_slider_max),
         ];
         for (k, (lo, hi)) in ranges.into_iter().enumerate() {
             let k = k as u32;
@@ -857,7 +857,7 @@ impl AiTypes {
                 let v = c.slider(k);
                 c.number(value, v);
             } else {
-                let mut scale = row.mFloatSliderScale;
+                let mut scale = row.float_slider_scale;
                 if scale == 0 {
                     scale = 1;
                 }

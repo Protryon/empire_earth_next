@@ -447,7 +447,7 @@ fn sound_manager() -> Option<SoundManagerId> {
 
 /// The sample id (`None`: no sound manager, or the load failed).
 fn load_sample(name: &[u8], fields: EeDataSoundFields) -> Option<SampleId> {
-    sound_manager().and_then(|m| m.load(name, CategoryId(fields.mCategory as u32), fields.mMaxInstances as u32))
+    sound_manager().and_then(|m| m.load(name, CategoryId(fields.category as u32), fields.max_instances as u32))
 }
 
 fn unload_sample(id: SampleId) {
@@ -862,12 +862,12 @@ fn read_graphics(file: &mut GameFile, mut next: GraphicTable, loader: Arc<Loader
                 let s1 = sound_get(sounds.sound1[k]);
                 row.sounds[0][k] = s1;
                 if s1.is_none() {
-                    row.fields.mSound1Frames[k] = u32::MAX;
+                    row.fields.sound1_frames[k] = u32::MAX;
                 }
                 let s2 = sound_get(sounds.sound2[k]);
                 row.sounds[1][k] = s2;
                 if s2.is_none() {
-                    row.fields.mSound2Frames[k] = u32::MAX;
+                    row.fields.sound2_frames[k] = u32::MAX;
                 }
             }
             // Install shared turrets, animation weapon counts and part zero's
@@ -1039,14 +1039,14 @@ mod tests {
         loader: Arc<dyn GraphicMediaLoader>,
     ) -> Option<GraphicObjectHandle> {
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = index;
+        row.fields.media_index = index;
         table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader))))
     }
 
     #[test]
     fn sound_handles_resolve_by_row_and_playback_can_outlive_the_table() {
         let mut table = SoundTable::default();
-        let fields = EeDataSoundFields { mVolume: 0.5, mCategory: 3, mLooping: true, ..Default::default() };
+        let fields = EeDataSoundFields { volume: 0.5, category: 3, looping: true, ..Default::default() };
         table.push(Sound::new(Box::from(&b"first.wav"[..]), fields));
         let key = table.handle(0).unwrap();
         table.push(Sound::new(Box::from(&b"second.wav"[..]), fields));
@@ -1061,15 +1061,15 @@ mod tests {
         let weak = Arc::downgrade(&playing);
         let other = Arc::downgrade(&table.rows[1]);
         playing.record.set_volume(0.75);
-        assert_eq!(table.lookup(key).unwrap().fields().mVolume, 0.75);
+        assert_eq!(table.lookup(key).unwrap().fields().volume, 0.75);
         assert_eq!(table.rows[1].fields(), fields);
         drop(table);
         assert!(other.upgrade().is_none());
         assert_eq!(&*playing.filename, b"first.wav");
-        assert!(playing.fields().mLooping);
+        assert!(playing.fields().looping);
         drop(playing);
         assert!(weak.upgrade().is_none()); // a metadata reader does not pin the sample
-        assert_eq!(pinned.snapshot().mVolume, 0.75);
+        assert_eq!(pinned.snapshot().volume, 0.75);
         drop(pinned);
         assert!(weak.upgrade().is_none());
         assert!(sounds.record(key).is_none());
@@ -1151,7 +1151,7 @@ mod tests {
         assert!(library.pick(table.clone(), 2, |_, _, _| unreachable!()).is_none());
         let selected = library.pick(table.clone(), 0, |_, low, _| low).unwrap();
         assert_eq!(&*selected.filename, b"second.sgt");
-        assert_eq!(selected.fields.mReverbGain, 0.25);
+        assert_eq!(selected.fields.reverb_gain, 0.25);
         assert_eq!(&*library.pick(table.clone(), 0, |_, _, _| unreachable!()).unwrap().filename, b"first.sgt");
         assert!(Arc::ptr_eq(&selected, &library.pick(table.clone(), 1, |_, low, _| low).unwrap()));
         assert!(Arc::ptr_eq(&selected, &library.pick(table.clone(), 1, |_, _, _| unreachable!()).unwrap()));
@@ -1234,7 +1234,7 @@ mod tests {
         }
         let (a, first) = install(1);
         let (b, second) = install(2);
-        let index = |handle, world| graphic(handle, world).map(|graphic| graphic.fields.mMediaIndex);
+        let index = |handle, world| graphic(handle, world).map(|graphic| graphic.fields.media_index);
         assert_eq!((index(first, &a), index(second, &a)), (Some(1), None));
         assert_eq!((index(first, &b), index(second, &b)), (None, Some(2)));
         for unknown in [0, 1, usize::MAX] {
@@ -1313,7 +1313,7 @@ mod tests {
         let mut row = GraphicDefinition::default();
         row.sounds[0][3] = SoundObjectHandle::from_raw(15);
         row.sounds[1][3] = SoundObjectHandle::from_raw(32);
-        row.fields.mMediaIndex = 1;
+        row.fields.media_index = 1;
         let mut table = GraphicTable::default();
         let handle = table.push(row);
         assert_eq!(table.part(handle, usize::MAX, Tags::Count).sounds, [None, None]);
@@ -1340,7 +1340,7 @@ mod tests {
         let library = world.shared.graphics.clone();
         world.install_graphics(table);
         let reader = world.graphics().lookup(handle).unwrap().clone();
-        assert_eq!(reader.definition.fields.mMediaIndex, 7);
+        assert_eq!(reader.definition.fields.media_index, 7);
         for _ in 0..2 {
             load_ahead(&library, reader.clone());
         }

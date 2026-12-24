@@ -88,7 +88,7 @@ impl FlightOrder {
         let aircraft_tile = aircraft.map_or([0, 0], |(u, _)| tile(u));
         let targets_enemies = aircraft
             .and_then(|(u, _)| crate::world::unit_fields::behavior_fields(world, u.complex.mBehavior))
-            .is_some_and(|b| b.mCanTargetEnemies);
+            .is_some_and(|b| b.can_target_enemies);
         let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
         Self {
             origin,

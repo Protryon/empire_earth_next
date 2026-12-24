@@ -42,7 +42,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, UnitHandle); 2]) {
     }
     let mut table = GraphicTable::default();
     let mut model = GraphicDefinition::default();
-    model.fields.mMediaIndex = 1;
+    model.fields.media_index = 1;
     // One attack point and no weapon: shots start and end at the default point.
     let shape = CemModel {
         counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
@@ -82,12 +82,12 @@ fn fixture(recycle: bool) -> (World, [(UnitId, UnitHandle); 2]) {
     let row = |kind, duration| {
         Some(EffectRow {
             fields: EeDataGraphicEffectFields {
-                mKind: kind,
-                mParam2: if kind == 0x3e { 0.25 } else { 0. },
-                mDetailLevel: if matches!(kind, 0xf | 0x10) { 2 } else { 0 },
-                mDuration: duration,
-                mParam5: 0.75,
-                mParam7: 0.75,
+                kind,
+                param2: if kind == 0x3e { 0.25 } else { 0. },
+                detail_level: if matches!(kind, 0xf | 0x10) { 2 } else { 0 },
+                duration,
+                param5: 0.75,
+                param7: 0.75,
                 ..Default::default()
             },
             object: None,
@@ -388,12 +388,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
         w.shared.graphic_effects.replace(vec![
             None,
             Some(EffectRow {
-                fields: EeDataGraphicEffectFields {
-                    mKind: 0x40,
-                    mDuration: duration,
-                    mParam7: 0.25,
-                    ..Default::default()
-                },
+                fields: EeDataGraphicEffectFields { kind: 0x40, duration, param7: 0.25, ..Default::default() },
                 object: None,
                 linked: [2, 0, 0],
             }),

@@ -87,7 +87,7 @@ impl Row {
         match self.lent_kind.load(Ordering::Relaxed) {
             OWN_KIND => f(&self.record),
             kind => f(&GraphicEffectRecord {
-                fields: EeDataGraphicEffectFields { mKind: kind as i32, ..fields },
+                fields: EeDataGraphicEffectFields { kind: kind as i32, ..fields },
                 object,
                 linked,
             }),
@@ -223,7 +223,7 @@ impl GraphicEffects {
         self.indices()
             .iter()
             .filter_map(|&id| {
-                self.read(id, |r| r.fields.mIsScenarioListed.then_some((r.fields.mID, r.fields.mNameStringId as u32)))?
+                self.read(id, |r| r.fields.is_scenario_listed.then_some((r.fields.id, r.fields.name_string_id as u32)))?
             })
             .collect()
     }
@@ -283,7 +283,7 @@ impl GraphicEffects {
             })?;
             let Some(entry) = self.row(next) else { continue };
             let (object, kind, linked) =
-                entry.read(|record| (record.object, GraphicKind(record.fields.mKind), record.linked));
+                entry.read(|record| (record.object, GraphicKind(record.fields.kind), record.linked));
             if linked != [None; 3] {
                 links.push((next, linked.into_iter().flatten()));
             }
@@ -321,7 +321,7 @@ impl EffectMediaSetup<'_> {
         if !std::ptr::eq(world.shared.graphic_effects.as_ref(), self.catalog) {
             return None;
         }
-        let (object, kind) = self.catalog.read(self.effect, |row| (row.object, row.fields.mKind))?;
+        let (object, kind) = self.catalog.read(self.effect, |row| (row.object, row.fields.kind))?;
         if object.is_some() {
             return object;
         }
@@ -361,8 +361,8 @@ fn effect_ids_distinguish_database_indices_from_retained_rows() {
 #[test]
 fn a_lent_kind_is_seen_until_it_is_returned() {
     let effects = GraphicEffects::default();
-    let row = effects.fixture(EeDataGraphicEffectFields { mKind: 4, mID: 9, ..Default::default() }, graphic(31));
-    let read = || effects.read(row, |record| (record.fields.mKind, record.fields.mID, record.object)).unwrap();
+    let row = effects.fixture(EeDataGraphicEffectFields { kind: 4, id: 9, ..Default::default() }, graphic(31));
+    let read = || effects.read(row, |record| (record.fields.kind, record.fields.id, record.object)).unwrap();
     effects.lend_kind(row, Some(GraphicKind(-3)));
     assert_eq!(read(), (-3, 9, graphic(31)));
     effects.lend_kind(row, None);
@@ -399,7 +399,7 @@ fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
     let table = &session.graphic_effects;
     let mut expected = ee_base::random::LcgRandom::default();
     let direct = table.fixture(Default::default(), graphic(31));
-    let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, None);
+    let fallback = table.fixture(EeDataGraphicEffectFields { kind: 4, ..Default::default() }, None);
     assert_eq!(select(None, &mut world), None);
     assert_eq!(select(Some(direct), &mut world), graphic(31));
     assert_eq!(world.gameplay_seed(), expected.seed);
@@ -418,7 +418,7 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
     let session = world.shared.clone();
     let mut expected = ee_base::random::LcgRandom::default();
     let catalog = session.graphic_effects.clone();
-    let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, None);
+    let fallback = catalog.fixture(EeDataGraphicEffectFields { kind: 5, ..Default::default() }, None);
     catalog.file_media(&[(GraphicObjectHandle::fixture(41), Some(5)), (GraphicObjectHandle::fixture(42), Some(5))]);
     let setup = session.effect_media_setup(session.effect_resources(), fallback).unwrap();
     let foreign = other.shared.clone();
@@ -445,7 +445,7 @@ fn retained_media_cannot_use_another_sessions_draws() {
     let vm = std::rc::Rc::downgrade(&store);
     let token = WorldRead::unpublished_for(&vm);
     let resources = store.shared().effect_resources().clone();
-    let effect = resources.graphic_effects.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, None);
+    let effect = resources.graphic_effects.fixture(EeDataGraphicEffectFields { kind: 4, ..Default::default() }, None);
     resources.graphic_effects.file_media(&[(GraphicObjectHandle::fixture(31), Some(4))]);
     let foreign = WorldStore::default();
     assert!(WorldRead::unpublished_for(&foreign).effect_media_setup(&resources, effect).is_none());

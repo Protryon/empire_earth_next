@@ -110,7 +110,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
         // A zero high-ground threshold treats level ground as elevated,
         // so a default zero height multiplier collapses hits to minimum damage.
         for row in [EEWorldConstant::kWorldHighGroundHeight, EEWorldConstant::kWorldLowGroundHeight] {
-            data.world_entries[row as usize].mFloatValue = 1.;
+            data.world_entries[row as usize].float_value = 1.;
         }
         world.install_data(data.into());
         DamageTables::build(&[[100; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(world);
@@ -325,9 +325,9 @@ impl Driver {
         world.collision_settings.set_unit(16);
         let mut world_entries =
             vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize + 1];
-        world_entries[EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize].mLongValue = 264;
-        world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].mLongValue = 3;
-        world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].mLongValue = 10;
+        world_entries[EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize].long_value = 264;
+        world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].long_value = 3;
+        world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].long_value = 10;
         world.install_data(SimulationData { world_entries, ..Default::default() }.into());
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
@@ -431,7 +431,7 @@ impl Driver {
         };
         let shared = &world.shared;
         shared.graphic_effects.replace(vec![Some(EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
+            fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3e, ..Default::default() },
             object: None,
             linked: [0; 3],
         })]);

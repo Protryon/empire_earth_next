@@ -188,11 +188,11 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     m.behaviors = vec![ee_data::tables::EeDataCpBehavior {
-        mIsSettable: true,
-        mIntValue1Max: 10,
-        mIntValue2Min: 5,
-        mIntValue2Max: 5,
-        mFloatSliderMax: 50,
+        is_settable: true,
+        int_value1_max: 10,
+        int_value2_min: 5,
+        int_value2_max: 5,
+        float_slider_max: 50,
         ..Default::default()
     }];
     let ai = AiTypes::default();

@@ -36,8 +36,8 @@ pub struct EmitterUnit {
     pub transformation: GeTransformation,
 }
 
-/// What the emitter's burst reads: the graphic effect's `mIntParam3` (particles a burst), `mEmitPositionSpread`,
-/// `mIsEmitFlat`, `GetParam1()`..`GetParam6()` (pitch, yaw and speed: centre and spread), `mIntParam1`/`mIntParam2`
+/// What the emitter's burst reads: the graphic effect's `mIntParam3` (particles a burst), `emit_position_spread`,
+/// `is_emit_flat`, `GetParam1()`..`GetParam6()` (pitch, yaw and speed: centre and spread), `mIntParam1`/`mIntParam2`
 /// (the countdown's centre and spread).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EmitterBurst {

@@ -90,7 +90,7 @@ pub(crate) fn push_loaded(
     mut row: GraphicDefinition,
     loaded: LoadedGraphic,
 ) -> Option<GraphicObjectHandle> {
-    row.fields.mMediaIndex = 1;
+    row.fields.media_index = 1;
     table.push_with_media(row, Default::default(), Some(GraphicMedia::with_loaded(loaded)))
 }
 
@@ -137,11 +137,11 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     stats.fields.mMaxHitPoints = 80;
     let mut loaded = LoadedGraphic::default();
     let mut graphic = GraphicDefinition::default();
-    graphic.fields.mStartFrames[13] = 4;
-    graphic.fields.mFrameTimes[13] = 50;
-    graphic.fields.mFrameCounts[13] = 6;
-    graphic.fields.mLastFrames[2] = 9;
-    graphic.fields.mLoops[3] = true;
+    graphic.fields.start_frames[13] = 4;
+    graphic.fields.frame_times[13] = 50;
+    graphic.fields.frame_counts[13] = 6;
+    graphic.fields.last_frames[2] = 9;
+    graphic.fields.loops[3] = true;
     loaded.textures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     loaded.models[2] = h(0x7200);
     loaded.model = h(0x7300);
@@ -153,7 +153,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         ..Default::default()
     };
     let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
-    graphic.fields.mMediaIndex = 1;
+    graphic.fields.media_index = 1;
     let graphic_fields = graphic.fields;
     let geometry = ee_sim::geom::graphic::GraphicGeometry::from_model(&ee_sim::geom::model_info::ModelInfo::from_cem(
         &turret_body(),
@@ -168,7 +168,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     stats.links.mModel = graphic;
     let effect = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
-        EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
+        EeDataGraphicEffectFields { size: 3.0, flag1: true, duration: 1500, ..Default::default() },
         effect_object,
     );
     let class_id = ee_sim::ids::ClassId::new(500);
@@ -531,7 +531,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         to_unit: Some(target),
         ..Default::default()
     };
-    let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM.0 as _, ..Default::default() };
+    let fields = EeDataGraphicEffectFields { kind: EE_GFX_EFFECT_KIND_TRACER_BEAM.0 as _, ..Default::default() };
     let sim_world = &mut *owner.0.lock().unwrap();
     let (beam, projectile) = construct(
         &MockUnits,
@@ -570,7 +570,7 @@ fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not
     let loader = std::sync::Arc::new(Asked::default());
     let mut table = GraphicTable::default();
     let mut row = GraphicDefinition::default();
-    row.fields.mMediaIndex = 1;
+    row.fields.media_index = 1;
     let handle = table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader.clone()))));
     let graphic = Gobj::of(&table, handle).unwrap();
     assert!(!graphic.is_loaded());

@@ -117,7 +117,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mSound1Frames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.sound1_frames[part as usize]).unwrap_or(0)
     }
     fn model_sound2_frame(
         &mut self,
@@ -125,7 +125,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mSound2Frames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.sound2_frames[part as usize]).unwrap_or(0)
     }
     fn graphic_start_frame(
         &mut self,
@@ -133,7 +133,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mStartFrames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.start_frames[part as usize]).unwrap_or(0)
     }
     fn graphic_frame_count(
         &mut self,
@@ -141,7 +141,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mFrameCounts[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.frame_counts[part as usize]).unwrap_or(0)
     }
     fn graphic_last_frame(
         &mut self,
@@ -149,7 +149,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         part: i64,
         _sim_world: &mut crate::World,
     ) -> u32 {
-        graphic.fields().map(|g| g.mLastFrames[part as usize]).unwrap_or(0)
+        graphic.fields().map(|g| g.last_frames[part as usize]).unwrap_or(0)
     }
     fn unit_start_action(&mut self, other: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64, sim_world);

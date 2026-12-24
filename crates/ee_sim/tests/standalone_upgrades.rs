@@ -210,8 +210,8 @@ fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [GraphicObjectH
     }
     let handles = [(media[0], 40), (media[1], 120)].map(|(id, frame_time)| {
         let mut row = GraphicDefinition::default();
-        row.fields.mMediaIndex = id;
-        row.fields.mFrameTimes[0] = frame_time;
+        row.fields.media_index = id;
+        row.fields.frame_times[0] = frame_time;
         table.push(row).unwrap()
     });
     let mut data = (**world.data()).clone();
@@ -244,7 +244,7 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
         unit.unit.mStats = handle;
         let model = UnitGraphic::read(&dest, &unit).model();
         assert_eq!(model, Some(second));
-        assert_eq!(dest.graphics().fields(model).unwrap().mFrameTimes[0], 120);
+        assert_eq!(dest.graphics().fields(model).unwrap().frame_times[0], 120);
     }
     assert_eq!(dest.upgrade(private).unwrap().links.mModel, Some(first));
     assert_eq!(save(dest).unwrap(), bytes);

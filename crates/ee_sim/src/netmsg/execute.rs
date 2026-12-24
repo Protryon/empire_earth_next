@@ -213,10 +213,10 @@ pub mod ffi {
         use ee_data::world_constants::EEWorldConstant as W;
         let entry = |row: W| w.data.entry(row as u32);
         let rate = match resource {
-            2 => entry(W::kWorldTradeRateFoodWood).mFloatValue,
-            3 => entry(W::kWorldTradeRateFoodWood).mFloatValue2,
-            4 => entry(W::kWorldTradeRateStoneIron).mFloatValue,
-            6 => entry(W::kWorldTradeRateStoneIron).mFloatValue2,
+            2 => entry(W::kWorldTradeRateFoodWood).float_value,
+            3 => entry(W::kWorldTradeRateFoodWood).float_value2,
+            4 => entry(W::kWorldTradeRateStoneIron).float_value,
+            6 => entry(W::kWorldTradeRateStoneIron).float_value2,
             _ => 1.0,
         };
         let trade = resource

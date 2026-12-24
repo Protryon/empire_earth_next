@@ -701,8 +701,8 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
         let timing = || world.data.entry(kWorldCamouflageTiming as u32);
         let duration = match transition {
             CamouflageClock::Keep => 0,
-            CamouflageClock::EnterIdle => timing().mLongValue as u32,
-            CamouflageClock::LeaveIdle => timing().mLongValue2,
+            CamouflageClock::EnterIdle => timing().long_value as u32,
+            CamouflageClock::LeaveIdle => timing().long_value2,
         };
         (transition, duration)
     }

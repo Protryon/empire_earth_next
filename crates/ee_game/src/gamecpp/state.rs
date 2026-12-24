@@ -478,7 +478,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         super::set_player_color(pl, crate::gamecpp::records::options_player(l.slot.0).mColor as usize, sim_world);
         let civ_points = (crate::gamecpp::records::options(opt).mLoadType == 0
             && !super::records::player_rts(pl, sim_world).mObserverMode)
-            .then(|| crate::gamecpp::database::data().entry(kWorldCivilizationBuilderPoints as u32).mLongValue as u32);
+            .then(|| crate::gamecpp::database::data().entry(kWorldCivilizationBuilderPoints as u32).long_value as u32);
         let level = crate::gamecpp::records::options(opt).mResources as i64 as i32 as usize;
         let initial = StartingResources {
             citizens: crate::gamecpp::records::options_player(l.slot.0).mStartingCitizens as i32,
@@ -550,9 +550,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         } else {
             let e = crate::gamecpp::database::data().entry(n.world_row as u32);
             if n.world_value == 0 {
-                e.mFloatValue
+                e.float_value
             } else {
-                e.mFloatValue2
+                e.float_value2
             }
         }
     };

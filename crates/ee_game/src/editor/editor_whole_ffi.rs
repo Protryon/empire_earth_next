@@ -136,7 +136,7 @@ impl ActionHost for Host<'_> {
     }
     fn post_ambient_paint(&mut self, terrain: i32, size: u32, world: &mut World) {
         let record = crate::gamecpp::db_media::terrain_slot(terrain as usize);
-        let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).mColorType);
+        let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).color_type);
         let last = (size as i32).wrapping_sub(1);
         let paint = PaintRef::new(SePaintKind::Terrain { terrain, texture });
         paint.queue_area([0, last, last, 0], world);

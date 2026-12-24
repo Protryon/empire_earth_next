@@ -58,21 +58,21 @@ impl Definition {
         let (fields, linked) = table.read(graphic, |row| (row.fields, row.linked_id(0))).ok_or(Error::Failed)?;
         let (child, id) = if let Some(linked) = linked {
             let child = table.index_of(linked);
-            let id = table.fields(child).ok_or(Error::Failed)?.mID;
+            let id = table.fields(child).ok_or(Error::Failed)?.id;
             (child, id)
         } else {
             (NONE, NONE)
         };
         let signature = [
-            fields.mID,
-            fields.mKind as u32,
-            fields.mDuration,
-            u32::from(fields.mFlag1),
-            fields.mParam5.to_bits(),
-            fields.mParam7.to_bits(),
+            fields.id,
+            fields.kind as u32,
+            fields.duration,
+            u32::from(fields.flag1),
+            fields.param5.to_bits(),
+            fields.param7.to_bits(),
             child,
             id,
-            fields.mDetailLevel as u32,
+            fields.detail_level as u32,
         ];
         Ok(Self { graphic, fields, linked, signature })
     }
@@ -132,17 +132,17 @@ impl crate::World {
             if extended {
                 file.write_bool(held.binding.keeps_unit)?;
             }
-            match (projectile, &held.binding.attachment, definition.fields.mKind) {
+            match (projectile, &held.binding.attachment, definition.fields.kind) {
                 (Some(flight), None, _) => flight.write_flight(&mut file, &definition.fields, definition.linked)?,
                 (None, None, kind) if GraphicKind(kind).is_area_icon() => (),
                 (None, Some(Attachment::Glow), 0xd) | (None, Some(Attachment::Farm), 0x29) => (),
                 (None, Some(Attachment::Emitter { time }), 0x3a) => {
                     file.write_f32(*time)?;
-                    file.write_bool(definition.fields.mFlag2)?;
-                    file.write_bool(definition.fields.mEndsWithUnitOrDuration)?;
+                    file.write_bool(definition.fields.flag2)?;
+                    file.write_bool(definition.fields.ends_with_unit_or_duration)?;
                 }
                 (None, Some(Attachment::Damage { finished, children }), 0x3e) => {
-                    file.write_f32(definition.fields.mParam2)?;
+                    file.write_f32(definition.fields.param2)?;
                     file.write_bool(*finished)?;
                     file.write_bool(!children.secondary.is_empty())?;
                     file.write_u32(u32::try_from(children.primary.len()).map_err(|_| Error::Failed)?)?;
@@ -154,7 +154,7 @@ impl crate::World {
                     }
                 }
                 (None, Some(Attachment::Particle { age, last_time, duration }), 0x2e)
-                    if definition.fields.mDuration == *duration =>
+                    if definition.fields.duration == *duration =>
                 {
                     file.write_f32(*age)?;
                     file.write_f32(*last_time)?;
@@ -217,21 +217,21 @@ impl crate::World {
                 id => Some(resolve(id)?),
             };
             let keeps_unit = extended && file.read_bool()?;
-            let visual = match definition.fields.mKind {
+            let visual = match definition.fields.kind {
                 0xd if extended => Some(Attachment::Glow),
                 0x29 if extended => Some(Attachment::Farm),
                 0x3a if extended => {
                     let time = file.read_f32()?;
                     if !time.is_finite()
-                        || file.read_bool()? != definition.fields.mFlag2
-                        || file.read_bool()? != definition.fields.mEndsWithUnitOrDuration
+                        || file.read_bool()? != definition.fields.flag2
+                        || file.read_bool()? != definition.fields.ends_with_unit_or_duration
                     {
                         return Err(Error::Failed);
                     }
                     Some(Attachment::Emitter { time })
                 }
                 0x3e if extended => {
-                    if file.read_u32()? != definition.fields.mParam2.to_bits() {
+                    if file.read_u32()? != definition.fields.param2.to_bits() {
                         return Err(Error::Failed);
                     }
                     let finished = file.read_bool()?;
@@ -251,12 +251,12 @@ impl crate::World {
                     if !age.is_finite() || !last_time.is_finite() {
                         return Err(Error::Failed);
                     }
-                    Some(Attachment::Particle { age, last_time, duration: definition.fields.mDuration })
+                    Some(Attachment::Particle { age, last_time, duration: definition.fields.duration })
                 }
                 _ => None,
             };
             let binding = Binding { keeps_unit, attachment: visual };
-            let projectile = if binding.attachment.is_some() || GraphicKind(definition.fields.mKind).is_area_icon() {
+            let projectile = if binding.attachment.is_some() || GraphicKind(definition.fields.kind).is_area_icon() {
                 if target.is_some() {
                     return Err(Error::Failed);
                 }

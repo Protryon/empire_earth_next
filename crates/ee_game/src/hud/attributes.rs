@@ -19,7 +19,7 @@ pub fn attribute_text(base: f32, bonus: f32) -> (i32, i32) {
     (shown_base, shown_bonus)
 }
 
-/// The armor kind each of the six armor attributes shows (`mAttributes[4..9]`): shock, arrow, pierce, gun, laser,
+/// The armor kind each of the six armor attributes shows (`attributes[4..9]`): shock, arrow, pierce, gun, laser,
 /// missile as the original's blocks read `mArmor`.
 pub const ARMOR_KINDS: [u32; 6] = [0, 2, 1, 3, 5, 4];
 
@@ -61,7 +61,7 @@ pub struct EeScreensHudUnit {
     pub class_repair: i32,
     pub stats_repair: i32,
     pub stats_class_repair: i32,
-    /// The class's upgrade flags: range, area effect, repair, then the armor kinds in `mAttributes[4..9]`' order
+    /// The class's upgrade flags: range, area effect, repair, then the armor kinds in `attributes[4..9]`' order
     /// (shock, pierce, arrow, gun, missile, laser).
     pub upgrades_range: bool,
     pub upgrades_area_effect: bool,
@@ -93,7 +93,7 @@ pub struct EeScreensHudUnit {
     pub using_carbon: bool,
 }
 
-/// One attribute icon `Fill` shows: `mAttributes[slot] = icon` (-1: not shown, nothing else done), the icon's
+/// One attribute icon `Fill` shows: `attributes[slot] = icon` (-1: not shown, nothing else done), the icon's
 /// bitmaps `bitmap` and `bitmap + 1` (`sIconBitmaps`) stretched over the icon rectangle of `rect_icon` (the armor
 /// icons all take the first armor icon's, as the original), and its improvement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

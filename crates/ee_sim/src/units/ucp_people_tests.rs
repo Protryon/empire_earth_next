@@ -224,7 +224,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let index = crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as usize;
         let mut rows: Vec<Option<EffectRow>> = (0..=index).map(|_| None).collect();
         rows[index] = Some(EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mIntParam1: 500, mParam1: 1., ..Default::default() },
+            fields: ee_data::tables::EeDataGraphicEffectFields { int_param1: 500, param1: 1., ..Default::default() },
             object: None,
             linked: [0; 3],
         });
@@ -676,7 +676,7 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     let mut rows: Vec<Option<EffectRow>> = (0..=indicator.max(0xda)).map(|_| None).collect();
     for index in [indicator, 0xd9, 0xda] {
         rows[index as usize] = Some(EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() },
+            fields: ee_data::tables::EeDataGraphicEffectFields { kind: 4, ..Default::default() },
             object: None,
             linked: [0; 3],
         });

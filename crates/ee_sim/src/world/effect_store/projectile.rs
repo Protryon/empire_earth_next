@@ -28,7 +28,7 @@ impl Projectile {
             EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, None),
             _ => return None,
         };
-        let kind = world.shared.graphic_effects.read(request.graphic_effect?, |r| GraphicKind(r.fields.mKind))?;
+        let kind = world.shared.graphic_effects.read(request.graphic_effect?, |r| GraphicKind(r.fields.kind))?;
         let from = UnitView::from_world_handle(world, source)?;
         let to = UnitView::from_world_handle(world, target);
         from.complex_unit_in(world)?;
@@ -64,7 +64,7 @@ impl ProjectileLaunch {
                     start,
                     direction: GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z },
                 };
-                let flight = ShotFlight::launch(&path, fields.mDuration);
+                let flight = ShotFlight::launch(&path, fields.duration);
                 let shot = ProjectileClock::Shot(flight).bind(victim.unit_id(), None).with_impact(
                     linked,
                     path,
@@ -83,7 +83,7 @@ impl ProjectileLaunch {
                     _ => return None,
                 };
                 let mut beam = Tracer::default();
-                beam.set_up(fields.mFlag1, fields.mParam4);
+                beam.set_up(fields.flag1, fields.param4);
                 let projectile = ProjectileClock::beam(&beam, &fields, linked.is_some())
                     .bind(None, victim)
                     .with_impact(linked, Default::default(), Default::default(), point);
@@ -112,10 +112,10 @@ mod tests {
         let row = |continuous| {
             Some(EffectRow {
                 fields: EeDataGraphicEffectFields {
-                    mKind: 0x40,
-                    mDuration: 10,
-                    mParam7: 0.5,
-                    mFlag1: continuous,
+                    kind: 0x40,
+                    duration: 10,
+                    param7: 0.5,
+                    flag1: continuous,
                     ..Default::default()
                 },
                 object: None,

@@ -82,7 +82,7 @@ pub struct EeUnitsStatPoint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Series {
     pub points: Vec<EeUnitsStatPoint>,
-    /// `mMaxValue`
+    /// `max_value`
     pub max: u32,
     /// `mKeepHistory`
     pub keep: bool,

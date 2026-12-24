@@ -2,7 +2,7 @@
 //! positions and classes directly.
 
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(non_snake_case, clippy::unnecessary_cast)]
+#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
@@ -565,7 +565,7 @@ pub(super) fn graphic_kind(
     table: &crate::world::graphic_effects::GraphicEffects,
     graphic: GraphicEffectId,
 ) -> GraphicKind {
-    let kind = table.active_fields(graphic).map_or(0, |f| f.mKind);
+    let kind = table.active_fields(graphic).map_or(0, |f| f.kind);
     GraphicKind::from_id(kind)
 }
 

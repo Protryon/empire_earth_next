@@ -2405,7 +2405,7 @@ fn install_graphics(s: &Session) {
     use ee_sim::world::graphic_effects::EffectRow;
     let row = |kind| {
         let mut row = EffectRow { fields: Default::default(), object: None, linked: [0; 3] };
-        row.fields.mKind = kind;
+        row.fields.kind = kind;
         Some(row)
     };
     s.owner.shared().graphic_effects.replace(vec![None, row(1), row(0x2a), row(0x21)]);

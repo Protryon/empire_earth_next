@@ -189,7 +189,7 @@ pub struct EeRmapGameTile {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGameTerrainInfo {
     pub unit_count: u32,
-    /// `mAmbientUnitChance`, a percentage.
+    /// `ambient_unit_chance`, a percentage.
     pub ambient_chance: i32,
 }
 

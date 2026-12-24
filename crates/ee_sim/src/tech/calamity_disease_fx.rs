@@ -37,7 +37,7 @@ fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
         EffectPlace::Unit { unit: Some(to), keeps_unit: false, tag_point: 0, goal_index: 0 }
     } else {
         let Some(from) = from.filter(|_| graphic_effect.is_some()) else { return true };
-        let kind = world.shared.graphic_effects.read(graphic_effect, |row| row.fields.mKind);
+        let kind = world.shared.graphic_effects.read(graphic_effect, |row| row.fields.kind);
         match kind {
             Some(0x23) => {
                 // Disease samples positions now. The tracer follows both units.
@@ -326,7 +326,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { kind, ..Default::default() }, None),
             )
         };
         let class = ClassSnapshot {
@@ -449,7 +449,7 @@ mod tests {
             world
                 .shared
                 .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, None),
+                .fixture(ee_data::tables::EeDataGraphicEffectFields { kind: 0x23, ..Default::default() }, None),
         );
         world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
             handle: Some(CalamityClassHandle::fixture(17)),
@@ -536,7 +536,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { kind, ..Default::default() }, None),
             )
         };
         let disease = ClassSnapshot {

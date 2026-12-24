@@ -138,7 +138,7 @@ mod tests {
         let stats = geometry.map(|definition| {
             let mut table = GraphicTable::default();
             let mut row = GraphicDefinition::default();
-            row.fields.mMediaIndex = 1;
+            row.fields.media_index = 1;
             let handle = table.push_with_geometry(row, definition);
             world.install_graphics(table);
             assert!(world.graphics().model(handle, 0).is_none());
@@ -158,7 +158,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { kind, ..Default::default() }, None),
             )
         };
         let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), None], ..Default::default() };

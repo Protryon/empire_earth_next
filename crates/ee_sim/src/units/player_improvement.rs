@@ -112,7 +112,7 @@ impl PlayerQuery for Order {
         let (table, quote) = Quote(self.unit_type, self.index).read(world, player)?;
         let row = table.and_then(|table| table.fields(&world.data));
         let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
-        let improvement = quote.priced(self.index as usize, row.as_ref(), world.data.entry(limit as u32).mLongValue);
+        let improvement = quote.priced(self.index as usize, row.as_ref(), world.data.entry(limit as u32).long_value);
         let queue = self.queue(&world.player_by_handle(player)?.fields);
         let (level, _) = self.progress(improvement.level, queue);
         let points = queue
@@ -167,9 +167,9 @@ pub(super) fn duration(world: &crate::World, index: u32, second: bool) -> i32 {
     let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32;
     let entry = world.data.entry(row.wrapping_add(index));
     if second {
-        entry.mLongValue2 as i32
+        entry.long_value2 as i32
     } else {
-        entry.mLongValue
+        entry.long_value
     }
 }
 

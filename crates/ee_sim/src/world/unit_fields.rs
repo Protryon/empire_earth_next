@@ -384,7 +384,7 @@ mod tests {
         let make = |handle, can_flee| {
             let mut data = SimulationData::default();
             data.behaviors.resize(4, None);
-            data.behaviors[1] = Some((handle, EeDataUnitBehaviorFields { mCanFlee: can_flee, ..Default::default() }));
+            data.behaviors[1] = Some((handle, EeDataUnitBehaviorFields { can_flee, ..Default::default() }));
             let mut world = crate::World::new();
             world.install_data(data.into());
             world
@@ -393,8 +393,8 @@ mod tests {
         let other = make(0x2000, false);
         let id = behavior_id_from_index(&first, 1);
         assert_eq!(id, Some(BehaviorId::new(1)));
-        assert!(behavior_fields(&first, id).unwrap().mCanFlee);
-        assert!(!behavior_fields(&other, id).unwrap().mCanFlee);
+        assert!(behavior_fields(&first, id).unwrap().can_flee);
+        assert!(!behavior_fields(&other, id).unwrap().can_flee);
         assert_eq!(behavior_handle(&first, id), 0x1000);
         assert_eq!(behavior_handle(&other, id), 0x2000);
         assert_eq!(other.data.behavior_index(0x1000), None);

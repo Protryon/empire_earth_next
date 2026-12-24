@@ -28,7 +28,7 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
         ..Default::default()
     };
     let mut graphic = GraphicDefinition::default();
-    graphic.fields.mMediaIndex = 4;
+    graphic.fields.media_index = 4;
     let mut parts = [b"".as_slice(); EE_DATA_GRAPHIC_STATES];
     (parts[3], parts[4]) = (b"walk", b"walk");
     let mut models = CatalogBuilder::default();

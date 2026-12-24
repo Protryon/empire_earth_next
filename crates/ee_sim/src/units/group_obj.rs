@@ -2,7 +2,6 @@
 //! Orders carry IDs across callbacks and reacquire records before each edit.
 //! Selection, hot-key and active groups share the same storage.
 
-#![allow(non_snake_case)]
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
@@ -874,7 +873,7 @@ pub(crate) fn new_active_group(world: &mut World, player: Option<PlayerHandle>) 
 
 pub(super) fn update_group_speeds(world: &mut crate::World, group: GroupId) {
     use ee_data::world_constants::EEWorldConstant;
-    let cap = world.data.entry(EEWorldConstant::kWorldGroupSpeedCapFactor as u32).mFloatValue;
+    let cap = world.data.entry(EEWorldConstant::kWorldGroupSpeedCapFactor as u32).float_value;
     let members = world.groups().get(group).map_or(&[][..], |g| g.units.as_slice());
     let values = crate::units::ag::compute_values(
         cap,

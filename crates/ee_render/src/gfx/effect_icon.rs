@@ -85,7 +85,7 @@ impl Default for EeGfxEffectIcon {
 }
 
 /// What the icon's tick reads: the tick, the physics' speed and the graphic effect's duration, size, start size,
-/// `mParam7` (the scale's rate), `mIntParam2` (it scrolls when positive) and `mParam11` (the scroll's rate).
+/// `param7` (the scale's rate), `mIntParam2` (it scrolls when positive) and `param11` (the scroll's rate).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxIconTick {
     pub tick_time: f32,

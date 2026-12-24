@@ -137,7 +137,7 @@ impl AmbientHost for AmbientIoHost<'_> {
             if let Some(sound) = s.sound {
                 loaded = true;
                 let _ = crate::preload_media::sound_load_media(sound);
-                looping = Some(crate::preload_media::sound_fields(sound).mLooping);
+                looping = Some(crate::preload_media::sound_fields(sound).looping);
             }
         }
         (loaded, looping)

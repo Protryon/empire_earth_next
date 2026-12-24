@@ -19,8 +19,8 @@ impl Behavior {
         let b = crate::world::unit_fields::behavior_fields(world, unit.complex.mBehavior)?;
         let melee = world.class(unit.unit.mUnitClass?)?.fields.mIsMelee;
         Some(Self {
-            targets_enemies: b.mCanTargetEnemies,
-            moves_freely: b.mCanMoveFreely || if melee { b.mMeleeCanMoveFreely } else { b.mRangedCanMoveFreely },
+            targets_enemies: b.can_target_enemies,
+            moves_freely: b.can_move_freely || if melee { b.melee_can_move_freely } else { b.ranged_can_move_freely },
         })
     }
 }
@@ -258,9 +258,9 @@ mod tests {
         let mut data = SimulationData::default();
         data.behaviors.push(Some((
             1,
-            EeDataUnitBehaviorFields { mCanTargetEnemies: true, mRangedCanMoveFreely: true, ..Default::default() },
+            EeDataUnitBehaviorFields { can_target_enemies: true, ranged_can_move_freely: true, ..Default::default() },
         )));
-        data.behaviors.push(Some((2, EeDataUnitBehaviorFields { mCanMoveFreely: true, ..Default::default() })));
+        data.behaviors.push(Some((2, EeDataUnitBehaviorFields { can_move_freely: true, ..Default::default() })));
         w.install_data(std::sync::Arc::new(data));
         for slot in [1u8, 2] {
             let mut p = Box::new(Player::new());

@@ -611,7 +611,7 @@ impl Speaker {
             let change = active.map_or(0, |id| go::change_time_of(world, id));
             let now = world.shared.clock.presentation_ms();
             let delay = if change == last.0 {
-                world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
+                world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).long_value as u32
             } else {
                 0
             };

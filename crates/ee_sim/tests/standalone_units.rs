@@ -797,9 +797,9 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     fn behavior(world: &mut World, handle: usize, can_flee: bool) {
         let mut data = SimulationData::default();
         let fields = EeDataUnitBehaviorFields {
-            mCanFlee: can_flee,
-            mCanTargetEnemies: true,
-            mCanPursuePastInitialContactLOS: true,
+            can_flee,
+            can_target_enemies: true,
+            can_pursue_past_initial_contact_los: true,
             ..Default::default()
         };
         data.behaviors = vec![Some((handle, fields)), None, Some((handle + 1, fields))];

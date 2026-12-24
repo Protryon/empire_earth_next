@@ -419,7 +419,7 @@ pub(crate) mod game {
             // releasing the unit. Animations may replace it before path release.
             let turn = turn.and_then(|(aim, animation)| (!aim.is_some_and(|a| a.faces(false))).then_some(animation));
             let frames = frames.map_or((0, 0), |(set, model)| {
-                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
+                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.sound1_frames[set as usize] as i32);
                 (set, sound)
             });
             let mut context = ActionContext { owner, unit, goal, turn, frames, path: None };

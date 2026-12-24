@@ -168,7 +168,7 @@ mod imp {
     /// The sound started: its node, referenced for the caller.
     pub(crate) fn so_play_node(sound: SoundObjectHandle, [volume, pan, pitch]: [f32; 3]) -> Option<Node> {
         let row = crate::preload_media::sound_obj(sound)?;
-        sound_manager()?.play_node(row.sample()?, volume, pan, pitch, row.fields().mLooping)
+        sound_manager()?.play_node(row.sample()?, volume, pan, pitch, row.fields().looping)
     }
     fn play_sample(
         sound: SoundObjectHandle,
@@ -176,7 +176,7 @@ mod imp {
         once: bool,
     ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         let row = crate::preload_media::sound_obj(sound)?;
-        sound_manager()?.play(row.sample()?, volume, pan, pitch, !once && row.fields().mLooping)
+        sound_manager()?.play(row.sample()?, volume, pan, pitch, !once && row.fields().looping)
     }
     pub(crate) fn so_play(
         sound: SoundObjectHandle,
@@ -208,6 +208,6 @@ mod imp {
         }
     }
     pub(crate) fn so_volume(sound: SoundObjectHandle) -> f32 {
-        crate::preload_media::sound_fields(sound).mVolume
+        crate::preload_media::sound_fields(sound).volume
     }
 }

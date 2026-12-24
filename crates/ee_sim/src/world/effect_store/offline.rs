@@ -52,7 +52,7 @@ impl Attachment {
                         next = part.complex.mPreviousPart;
                     }
                 }
-                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.mParam2) else {
+                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.param2) else {
                     return true;
                 };
                 // We need only the transition to zero damage tags. Any
@@ -100,7 +100,7 @@ impl Attachment {
                 let mut emitter = super::emitter::Emitter { time: *time, ..Default::default() };
                 emitter.begin(tick.tick_seconds);
                 *time = emitter.time;
-                unit.expired(*time, fields.mDuration, fields.mFlag2, fields.mEndsWithUnitOrDuration)
+                unit.expired(*time, fields.duration, fields.flag2, fields.ends_with_unit_or_duration)
             }
             Self::Particle { age, last_time, duration } => {
                 let mut particle = super::particle::Particle {
@@ -264,7 +264,7 @@ impl crate::World {
                 let Some((kind, duration)) = self
                     .shared
                     .graphic_effects
-                    .read(request.graphic_effect, |row| (row.fields.mKind, row.fields.mDuration))
+                    .read(request.graphic_effect, |row| (row.fields.kind, row.fields.duration))
                 else {
                     return;
                 };

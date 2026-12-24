@@ -228,7 +228,7 @@ impl TickData for LiveTick<'_> {
     }
     fn grazing_rate(&self) -> (i32, f32) {
         let ticks = self.stats().map_or(0, |s| s.mGatherTimes[6]);
-        (ticks, crate::world::view::game_variant(self.world).unwrap_or_default().mWorkTimeFactor)
+        (ticks, crate::world::view::game_variant(self.world).unwrap_or_default().work_time_factor)
     }
     fn mining_tick(&self) -> MiningTick {
         let world = &*self.world;

@@ -184,10 +184,10 @@ impl ManagerHost for Objects<'_> {
     }
     fn above_detail(&mut self, e: EffectId) -> bool {
         let g = self.token.graphic(self.m.effect(e).with(|fx| fx.head.graphic_effect));
-        // (unsigned long)mDetailLevel > gEffectDetail
+        // (unsigned long)detail_level > gEffectDetail
         let fields = g.fields();
-        !ee_sim::world::graphic_effects::GraphicKind(fields.mKind).is_area_icon()
-            && fields.mDetailLevel as u32 > self.token.session.graphic_effects.detail()
+        !ee_sim::world::graphic_effects::GraphicKind(fields.kind).is_area_icon()
+            && fields.detail_level as u32 > self.token.session.graphic_effects.detail()
     }
     fn new_loaded(&mut self, kind: EffectKind, sim_world: &ee_sim::World) -> Option<EffectId> {
         EffectRef::new_loaded(effect_world::regions(sim_world), self.m.units, &self.m.graphics, kind).map(|e| e.id())
@@ -475,9 +475,9 @@ impl EeGfxEffectManager {
         sim_world: &mut ee_sim::World,
     ) -> (OpResult, Option<u32>) {
         let g = token.graphic(args.graphic_effect).fields();
-        let kind = ee_sim::world::graphic_effects::GraphicKind(g.mKind as i32);
+        let kind = ee_sim::world::graphic_effects::GraphicKind(g.kind as i32);
         let detail_ok = (args.entry == EffectEntry::Unit && kind.is_area_icon())
-            || g.mDetailLevel as u32 <= token.session.graphic_effects.detail();
+            || g.detail_level as u32 <= token.session.graphic_effects.detail();
         use crate::gfx::effect_ctor::{self, Geometry};
         use ee_sim::world::UnitView;
         let (plan, geometry) = if !detail_ok
@@ -519,7 +519,7 @@ impl EeGfxEffectManager {
         let args =
             EeGfxEffectArgs { unit: unit.handle, graphic_effect: Some(icon.graphic_effect), ..Default::default() };
         let fields = token.graphic(args.graphic_effect).fields();
-        if fields.mKind != icon.kind.0 || !icon.kind.is_area_icon() {
+        if fields.kind != icon.kind.0 || !icon.kind.is_area_icon() {
             return;
         }
         let _ = self.register(
@@ -554,7 +554,7 @@ impl EeGfxEffectManager {
             projectile,
             sim_world,
         );
-        if ee_sim::world::graphic_effects::GraphicKind(g.mKind).is_area_icon() {
+        if ee_sim::world::graphic_effects::GraphicKind(g.kind).is_area_icon() {
             self.refresh_attachment(e);
         }
         (result, Some(handle))

@@ -22,7 +22,6 @@
 //! (`(factor + 1.0f) * amount`, `bonus * (float)limit` truncated as `cvttss2si`); the type counts in a `BTreeMap`
 //! (`std::map`'s order; nothing walks it). The free-unit power draws once per attempted producer.
 
-#![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
 #[path = "player_wonders.rs"]
@@ -2186,7 +2185,7 @@ pub fn share_bonus_in(world: &mut crate::World, remove: bool) {
         return;
     }
     let bonus = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32);
-    apply_share_bonus(world, players, remove, bonus.mFloatValue, bonus.mFloatValue2, limit);
+    apply_share_bonus(world, players, remove, bonus.float_value, bonus.float_value2, limit);
 }
 
 /// `EEWorld::ApplyShareBonus`'s balance for player `i` of `players` (indexed by player id; `None`: no player): 1

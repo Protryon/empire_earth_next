@@ -1035,8 +1035,8 @@ fn record_conversion(r: &mut impl SiteEdit, unit: Option<UnitHandle>, player: Op
     }
 }
 
-/// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
-/// `mParam2 > theFraction`: the same test).
+/// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < param2`; EEReplaceUnit's
+/// `param2 > theFraction`: the same test).
 fn damage_effect<H: UbHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
@@ -2464,7 +2464,7 @@ pub mod game {
                 },
                 sim_world,
             )?;
-            let threshold = effects.active_fields(source).map_or(0., |f| f.mParam2);
+            let threshold = effects.active_fields(source).map_or(0., |f| f.param2);
             Some(DamageEffect { graphic: target, threshold })
         }
         fn create_damage_effect(

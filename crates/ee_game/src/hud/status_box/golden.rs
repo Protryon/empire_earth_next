@@ -30,7 +30,7 @@ const FIELD_COUNT: i64 = 0;
 const FIELD_ARMOR_COUNT: i64 = 1;
 /// `mIsResourceShown`.
 const FIELD_RESOURCE_SHOWN: i64 = 2;
-/// `mAttributes[i]` is field 16 + i.
+/// `attributes[i]` is field 16 + i.
 const FIELD_ATTRIBUTES: i64 = 16;
 
 /// The member a (`FIELD_*`).

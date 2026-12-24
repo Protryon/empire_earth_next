@@ -31,7 +31,7 @@ pub struct PlumeTick {
     pub tick_time: f32,
     /// `gWorld.mWindDirection`
     pub wind: Ge3DPoint,
-    /// the graphic effect's `mDuration`, `mIntParam1`, `GetParam3()`, `mFlag1`
+    /// the graphic effect's `mDuration`, `mIntParam1`, `GetParam3()`, `flag1`
     pub duration: u32,
     pub int_param1: i32,
     pub param3: f32,

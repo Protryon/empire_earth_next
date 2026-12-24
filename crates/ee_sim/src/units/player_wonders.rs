@@ -371,8 +371,8 @@ mod tests {
         let mut data = ee_data::tables::SimulationData::default();
         let row = ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as usize;
         data.world_entries.resize_with(row + 1, Default::default);
-        data.world_entries[row].mFloatValue = 0.25;
-        data.world_entries[row].mFloatValue2 = 0.5;
+        data.world_entries[row].float_value = 0.25;
+        data.world_entries[row].float_value2 = 0.5;
         world.install_data(data.into());
         world.population_rules =
             Some(PopulationRules { player_limit: 80, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });

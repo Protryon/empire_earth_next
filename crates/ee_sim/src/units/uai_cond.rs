@@ -153,7 +153,7 @@ impl SearchInput for LiveSearch<'_> {
     }
     fn returns_to_contact(&mut self) -> bool {
         crate::world::unit_fields::behavior_fields(self.world, self.unit.and_then(|u| u.complex.mBehavior))
-            .is_some_and(|b| b.mReturnsToInitialContactLocation)
+            .is_some_and(|b| b.returns_to_initial_contact_location)
     }
     fn suppress_contact(&mut self) -> bool {
         self.goal.is_some_and(|g| g.b1c)

@@ -92,7 +92,7 @@ impl MapCheck {
                 let distance = world
                     .data
                     .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
-                    .mFloatValue;
+                    .float_value;
                 u.physical_model.location.distance_to_point(point) > distance
             }),
             Self::BelowGround => {
@@ -255,9 +255,9 @@ pub struct HerdTrigger {
 impl HerdTrigger {
     fn new(animal: ee_data::tables::EeDataAnimalFields, can_attack: bool) -> Self {
         Self {
-            group_attack: animal.mHasGroupAttack,
-            group_flee: animal.mHasGroupFlee,
-            vengeance: animal.mHasParentalVengeance && can_attack,
+            group_attack: animal.has_group_attack,
+            group_flee: animal.has_group_flee,
+            vengeance: animal.has_parental_vengeance && can_attack,
         }
     }
 }
@@ -336,7 +336,7 @@ impl TriggerState {
             let animation_finished = u.complex.mIsAnimationPaused || {
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
                 let handle = super::uu_body::linked_graphic(world, u, class);
-                world.graphics().fields(handle).is_some_and(|g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+                world.graphics().fields(handle).is_some_and(|g| g.frame_counts[u.complex.mAnimation as usize] == 1)
             };
             return Self { animation_finished, ..Default::default() };
         }
@@ -403,7 +403,7 @@ impl TriggerState {
                     return state;
                 }
                 let owner = super::uai_cond::OwnerState::read(world, Some(u));
-                state.response_range = owner.response(|| world.data.cp_behavior(48).mFloatValue);
+                state.response_range = owner.response(|| world.data.cp_behavior(48).float_value);
                 if let Some(other) = world.units().get_by_handle(target) {
                     state.distance_squared = crate::units::unit_geom::distance_squared_y_first(
                         crate::units::unit_geom::physical_xy(Some(u)),
@@ -457,11 +457,11 @@ pub enum OrderRule {
 impl OrderRule {
     fn allows(self, b: ee_data::tables::EeDataUnitBehaviorFields, queued: impl FnOnce() -> bool) -> bool {
         match self {
-            Self::Target => b.mCanTargetEnemies || queued(),
-            Self::Flee => b.mCanFlee && !queued(),
-            Self::Pursue => b.mCanPursuePastInitialContactLOS || queued(),
-            Self::Return => b.mReturnsToInitialContactLocation && !queued(),
-            Self::Guard => b.mReturnsToInitialContactLocation && b.mCanTargetEnemies,
+            Self::Target => b.can_target_enemies || queued(),
+            Self::Flee => b.can_flee && !queued(),
+            Self::Pursue => b.can_pursue_past_initial_contact_los || queued(),
+            Self::Return => b.returns_to_initial_contact_location && !queued(),
+            Self::Guard => b.returns_to_initial_contact_location && b.can_target_enemies,
         }
     }
     pub(super) fn read(self, world: &crate::World, unit: Option<&crate::world::Unit>) -> bool {

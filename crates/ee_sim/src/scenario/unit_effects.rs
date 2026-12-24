@@ -1148,7 +1148,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     let graphic = owner.update(|w| {
         drop(w.take_outputs());
         w.shared.graphic_effects.fixture(
-            ee_data::tables::EeDataGraphicEffectFields { mKind: 0x10, mDetailLevel: 2, ..Default::default() },
+            ee_data::tables::EeDataGraphicEffectFields { kind: 0x10, detail_level: 2, ..Default::default() },
             None,
         )
     });

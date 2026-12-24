@@ -87,9 +87,9 @@ impl Opponent {
             if world.data().variants.is_empty() {
                 let mut data = world.data().as_ref().clone();
                 data.variants.push(ee_data::tables::EeDataGameVariantFields {
-                    mEpochCostFactor: 1.,
-                    mFirstEpochCostFactor: 1.,
-                    mSecondEpochCostFactor: 1.,
+                    epoch_cost_factor: 1.,
+                    first_epoch_cost_factor: 1.,
+                    second_epoch_cost_factor: 1.,
                     ..Default::default()
                 });
                 world.install_data(Arc::new(data));

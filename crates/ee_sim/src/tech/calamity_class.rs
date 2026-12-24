@@ -432,7 +432,7 @@ pub struct EeCalamityClassFields {
     pub mStartSize: f32,
     /// The hurricane starts after its first graphic finishes.
     pub mStormDelay: u32,
-    /// The volcano starts at its first graphic's mTime1.
+    /// The volcano starts at its first graphic's time1.
     pub mVolcanoDelay: u32,
     pub mEffect2Time: i32,
     pub mEffectTime2: u32,
@@ -548,7 +548,7 @@ impl Default for EeCalamityClassFields {
     }
 }
 
-/// What [`fill`] asks of the class's effects: which are set, each one's `mDuration`, `GetSize()` and `mTime1`.
+/// What [`fill`] asks of the class's effects: which are set, each one's `mDuration`, `GetSize()` and `time1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityClassMedia {
     pub present: [bool; 4],

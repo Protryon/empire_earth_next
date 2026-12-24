@@ -33,7 +33,7 @@ impl Projectile {
         if self.impact.map(|i| i.graphic) != linked || self.impact.is_some_and(|i| !finite(i.point)) {
             return Err(Error::Failed);
         }
-        match (self.clock, fields.mKind) {
+        match (self.clock, fields.kind) {
             (ProjectileClock::Shot(s), 0x21 | 0x26) => {
                 if self.victim.is_none() || !(0.0..=1.0).contains(&s.position) || !s.speed.is_finite() || s.speed <= 0.
                 {
@@ -43,7 +43,7 @@ impl Projectile {
                     let d = i.path.direction;
                     if !finite(i.path.start)
                         || ![d.x, d.y, d.z].into_iter().all(f32::is_finite)
-                        || s.speed != ShotFlight::launch(&i.path, fields.mDuration).speed
+                        || s.speed != ShotFlight::launch(&i.path, fields.duration).speed
                         || i.path.point_at(s.position) != i.point
                     {
                         return Err(Error::Failed);
@@ -54,11 +54,11 @@ impl Projectile {
                 if !(0.0..=1.0).contains(&b.age)
                     || !b.hit_age.is_finite()
                     || !b.impact_age.is_finite()
-                    || b.timed == fields.mFlag1
-                    || b.duration != fields.mDuration
+                    || b.timed == fields.flag1
+                    || b.duration != fields.duration
                     || (b.timed && b.duration == 0)
-                    || b.hit_age != fields.mParam5
-                    || b.impact_age != fields.mParam7
+                    || b.hit_age != fields.param5
+                    || b.impact_age != fields.param7
                     || b.has_impact != linked.is_some()
                     || (!b.timed && b.age != 0.)
                 {
@@ -108,14 +108,14 @@ impl Projectile {
         attachment: UnitId,
         target: Option<UnitId>,
     ) -> Result<Self> {
-        let clock = match fields.mKind {
+        let clock = match fields.kind {
             0x21 | 0x26 if target.is_none() => {
                 ProjectileClock::Shot(ShotFlight { position: file.read_f32()?, speed: file.read_f32()? })
             }
             0x40 => {
                 let age = file.read_f32()?;
                 let tag = file.read_u8()?;
-                let beam = Tracer { age, timed: !fields.mFlag1, impact_created: tag == 1, ..Default::default() };
+                let beam = Tracer { age, timed: !fields.flag1, impact_created: tag == 1, ..Default::default() };
                 let clock = ProjectileClock::beam(&beam, fields, linked.is_some());
                 let ProjectileClock::Beam(b) = clock else { return Err(Error::Failed) };
                 if b.impact_tag()? != tag {

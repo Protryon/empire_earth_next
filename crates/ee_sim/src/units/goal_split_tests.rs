@@ -83,7 +83,7 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
     fn fixture(factor: f32) -> (crate::World, UnitHandle, UnitHandle) {
         let mut world = crate::World::new();
         let mut data = SimulationData::default();
-        data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: factor, ..Default::default() });
+        data.variants.push(EeDataGameVariantFields { work_time_factor: factor, ..Default::default() });
         world.install_data(std::sync::Arc::new(data));
         let mut stats = UnitClassUpgrade::new(None);
         stats.fields.mGatherTimes[0] = 8;

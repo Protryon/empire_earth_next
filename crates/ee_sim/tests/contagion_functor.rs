@@ -174,7 +174,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
             });
         }
         store.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
+            fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x3e, ..Default::default() },
             object: None,
             linked: [0; 3],
         })]);

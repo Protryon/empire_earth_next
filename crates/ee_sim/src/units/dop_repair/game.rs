@@ -53,7 +53,7 @@ impl Repair {
         let (start, last) = model
             .graphics
             .fields(model.handle)
-            .map(|g| (g.mStartFrames[model.animation], g.mLastFrames[model.animation]))
+            .map(|g| (g.start_frames[model.animation], g.last_frames[model.animation]))
             .unwrap_or_default();
         (last <= model.frame).then_some(i64::from(start))
     }

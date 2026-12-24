@@ -176,12 +176,12 @@ pub(super) fn tuning(
         t.largest_sea = r.largest_continent_in(w, k::CATEGORY_WATER);
     }
     let row = |i| w.data.cp_behavior(i);
-    t.epoch_advance_time_scale = row(94).mFloatValue;
+    t.epoch_advance_time_scale = row(94).float_value;
     let (f, d) = (row(124), row(125));
     t.carrier_fighters =
-        [f.mIntValue1, f.mIntValue2, f.mFloatValue as i32, d.mIntValue1, d.mIntValue2, d.mFloatValue as i32];
-    t.population_cap_own_weight = row(93).mFloatValue;
-    t.population_cap_other_weight = row(92).mFloatValue;
+        [f.int_value1, f.int_value2, f.float_value as i32, d.int_value1, d.int_value2, d.float_value as i32];
+    t.population_cap_own_weight = row(93).float_value;
+    t.population_cap_other_weight = row(92).float_value;
     let entry = crate::ai::next_game::capabilities_of(me.player());
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);

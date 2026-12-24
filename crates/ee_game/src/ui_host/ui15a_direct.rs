@@ -600,9 +600,9 @@ pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world:
     let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32 + improvement;
     let times = crate::gamecpp::database::data().entry(row);
     if level == Some(1) {
-        times.mLongValue
+        times.long_value
     } else {
-        times.mLongValue2 as i32
+        times.long_value2 as i32
     }
 }
 
@@ -1313,7 +1313,7 @@ pub(crate) fn sbt_conversion_cost(unit: UnitHandle, sim_world: &ee_sim::World) -
     let cx = r::complex_unit(unit, sim_world);
     let base = crate::gamecpp::database::data()
         .entry(ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32)
-        .mLongValue;
+        .long_value;
     let power = crate::gamecpp::records::with_upgrade(
         crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mStats, sim_world),
         |rec| rec.fields.mPower,

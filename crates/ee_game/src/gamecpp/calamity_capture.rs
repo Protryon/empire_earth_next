@@ -59,9 +59,9 @@ fn effect(table: &GraphicEffects, r: &mut Record, e: Option<GraphicEffectId>) {
         return;
     }
     let fields = table.read(e, |r| r.fields).unwrap_or_default();
-    r.u32(fields.mDuration as u32);
-    r.f32(fields.mSize);
-    r.u32(fields.mTime1 as u32);
+    r.u32(fields.duration as u32);
+    r.f32(fields.size);
+    r.u32(fields.time1 as u32);
 }
 
 fn sound(r: &mut Record, s: Option<ee_sim::ids::SoundObjectHandle>) {
