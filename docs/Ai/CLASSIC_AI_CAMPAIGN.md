@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
+hurt workers left in the original group. Moving the
+whole crew away from the attackers instead saved nine
+of 87 workers within two minutes. Only three selected
+games changed. Verify the single destination on fresh
+maps.
+
 [Keeping a returning miner on the job](CLASSIC_RETURN_MINERS.md)
 gained 4,647 on average but changed only ten of 32
 games. The protected miners delivered less in five

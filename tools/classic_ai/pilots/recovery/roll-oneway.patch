@@ -1,0 +1,49 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -208,23 +208,14 @@
+     return hx, hy
+ end
+
+--- Change only large withdrawals where the ordinary destination is on the
+--- other side of a raiding force. A single worker can be threatened even
+--- though the average worker is moving away from the attackers.
++-- Compare only the mean positions. Keep the retreat together.
+ local function second_exit(memory, citizens, raiders, x, y, hx, hy)
+     local rx, ry, n = 0, 0, #raiders
+     for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
+-    local function direction(c, a, b)
+-        return (a - c.x) * (c.x * n - rx) + (b - c.y) * (c.y * n - ry)
+-    end
+-    local sx, sy, count = 0, 0, 0
+-    for _, c in ipairs(citizens) do
+-        if direction(c, hx, hy) < 0 then
+-            sx, sy, count = sx + c.x, sy + c.y, count + 1
+-        end
+-    end
+-    if count == 0 then return end
++    local sx, sy, count = 0, 0, #citizens
++    for _, c in ipairs(citizens) do sx, sy = sx + c.x, sy + c.y end
+     local dx, dy = sx * n - rx * count, sy * n - ry * count
++    if (hx * count - sx) * dx + (hy * count - sy) * dy >= 0 then return end
+     local best, alt
+     for _, d in ipairs(R.drops(false)) do
+         local dist = R.d2(x, y, d.x, d.y)
+@@ -238,15 +229,9 @@
+         end
+     end
+     if not alt then return end
+-    local send, keep = {}, {}
+-    for _, c in ipairs(citizens) do
+-        if direction(c, hx, hy) < 0 and direction(c, alt.x, alt.y) > 0 then
+-            send[#send+1] = c.id
+-        else
+-            keep[#keep+1] = c.id
+-        end
+-    end
+-    if #send > 0 then return {send=send, keep=keep, x=alt.x, y=alt.y} end
++    local ids = {}
++    for _, c in ipairs(citizens) do ids[#ids+1] = c.id end
++    return {send=ids, keep={}, x=alt.x, y=alt.y}
+ end
+
+ -- EECPRMMilitia: the citizens within 10 tiles and the soldiers within 30 not attacking (and the built towers within

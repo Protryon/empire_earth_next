@@ -98,6 +98,7 @@ to its own [result tables](results/).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
 * [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
+* [Compare split retreats with keeping the crew together](CLASSIC_WITHDRAWAL_SIDES.md).
 
 ## Playtests and release checks
 
