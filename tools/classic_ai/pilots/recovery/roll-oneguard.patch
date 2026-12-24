@@ -1,0 +1,87 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -740,6 +740,72 @@
+         local list = um.req[e]
+         for k, q in ipairs(list) do
+             if try_defender(view, memory, q, goal, slow) then
++                q.n = q.n - 1
++                if q.n == 0 then table.remove(list, k) end
++                return
++            end
++        end
++    end
++end
++
++-- The ordinary pass has tried to fill the training queue. If the field
++-- army falls below half its size when saving began, spend at most one
++-- income sample on replacements during this advance. Keep two hires.
++local function guard_replacements(view, memory, um, room)
++    local age = memory.rs and memory.rs.pending
++    if not age or view.era < ERA.copper or not M.hire_for_jobs(memory)
++        or not memory.civ or not memory.civ.advancing then
++        um.guard_budget = nil
++        return
++    end
++    local g = um.guard_budget
++    if not g or g.age ~= age then
++        g = {age = age, start = view.army_count}
++        um.guard_budget = g
++    end
++    if g.start < 16 or room <= 0 or view.army_count * 2 >= g.start or M.workers(view, memory) < RECOVERY then
++        return
++    end
++    local share, goal = M.reserve_share(view, memory)
++    if not goal or share ~= 1000 then return end
++    local stock = ai.stock()
++    local far = false
++    for _, r in ipairs(RES) do
++        if (goal[r] or 0) > stock[r] + 2 * (view.income[r] or 0) then far = true end
++    end
++    if not far then return end
++    local strength = view.army_count + M.military_in_production_now(view)
++    if strength * 2 >= g.start then return end
++    if not g.left then
++        g.left = {}
++        for _, r in ipairs(RES) do g.left[r] = view.income[r] or 0 end
++        print(string.format("classic_lua guard.budget to=%d start=%d ready=%d limit=%d/%d/%d/%d/%d",
++            age, g.start, strength, g.left.food, g.left.wood, g.left.stone, g.left.gold, g.left.iron))
++    end
++    local function buy(q)
++        if q.n <= 0 then return false end
++        local c = R.class_of(q.class)
++        if c.category ~= "soldier" or c.domain ~= "land"
++            or not require("classic_lua.army").favorite_land_ok(q.class) then return false end
++        local cost = M.cost(q.class)
++        if stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
++        for _, r in ipairs(RES) do
++            if (cost[r] or 0) > math.min(g.left[r], stock[r]) then return false end
++        end
++        if not draws_on(stock, cost, 1, goal, 1000) then return false end
++        local t = M.class_tech(view, q.class)
++        local now = t and ai.techs{id = t.id}[1]
++        if not now or not now.producible or not now.affordable then return false end
++        if start_production(view, memory, q, 1, true) == 0 then return false end
++        for _, r in ipairs(RES) do g.left[r] = g.left[r] - (cost[r] or 0) end
++        print(string.format("classic_lua guard.soldier to=%d class=%s tech=%d start=%d ready=%d left=%d/%d/%d/%d/%d",
++            age, q.class, t.id, g.start, strength, g.left.food, g.left.wood, g.left.stone, g.left.gold, g.left.iron))
++        return true
++    end
++    for e = 1, view.epoch + 1 do
++        local list = um.req[e]
++        for k, q in ipairs(list) do
++            if buy(q) then
+                 q.n = q.n - 1
+                 if q.n == 0 then table.remove(list, k) end
+                 return
+@@ -848,7 +914,10 @@
+             end
+         end
+     end
+-    if room > 0 then relief(view, memory, um) end
++    if room > 0 then
++        guard_replacements(view, memory, um, room)
++        relief(view, memory, um)
++    end
+ end
+
+ return M
