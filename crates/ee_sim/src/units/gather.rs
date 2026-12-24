@@ -11,6 +11,7 @@
 //! Reentrancy: a host call may come back into this goal (the settlements' search sets the storage through the goal's
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -29,7 +30,6 @@ use crate::world::goal::GoalKind;
 /// `kGoalGather`
 pub const GOAL_GATHER: u8 = 6;
 
-const RESOURCE_WOOD: i32 = 3;
 const FAMILY_ANIMAL: i32 = 0x11;
 const FAMILY_FISH: i32 = 0x12;
 /// the squared distance from the resource's centre within which a gatherer stops waiting (0x4475a0)
@@ -102,9 +102,9 @@ pub fn gather_units(
 }
 
 /// Resource kind for the game log while walking the owning player's units.
-pub fn resource_type_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> u64 {
-    let Some(GoalKind::Gather(gather)) = world.goals().kind_state(goal) else { return 0 };
-    world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.resource_type as u64)
+pub fn resource_type_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> ResourceType {
+    let Some(GoalKind::Gather(gather)) = world.goals().kind_state(goal) else { return ResourceType::NONE };
+    world.units().get_by_handle(gather.handles().0).map_or(ResourceType::NONE, |resource| resource.unit.resource_type)
 }
 
 pub(super) fn state_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Gather {
@@ -258,7 +258,7 @@ pub struct GatherUnit {
     pub disabled: bool,
     pub unit_type: i32,
     pub hit_points: i32,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
     pub tile_x: i32,
@@ -289,7 +289,7 @@ impl GatherUnit {
             disabled: u.is_complex() && u.complex_fields().is_disabled,
             unit_type: u.class_in(world).map_or(0, |c| c.unit_type() as i32),
             hit_points: u.hit_points() as i32,
-            resource_type: u.resource_type() as i32,
+            resource_type: u.resource_type(),
             resource_amount: u.resource_amount() as i32,
             carry_amount: u.stats().map_or(0, |s| s.upgrade().fields.carry_amount),
             tile_x: x as i32,
@@ -344,7 +344,7 @@ pub trait GatherHost: BuildHost {
         &mut self,
         unit: UnitHandle,
         resource: Option<UnitHandle>,
-        kind: i32,
+        kind: ResourceType,
         passed: &[UnitHandle],
         sim_world: &mut crate::World,
     ) -> Option<UnitHandle>;
@@ -617,7 +617,7 @@ fn destination(
                     break;
                 }
                 let u = host.build_unit(Some(r), sim_world);
-                if u.resource_type != RESOURCE_WOOD && !u.moving {
+                if u.resource_type != ResourceType::WOOD && !u.moving {
                     break;
                 }
                 passed.push(r);
@@ -791,14 +791,14 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
                 let worker = host.build_unit(Some(unit), sim_world);
                 // A newly launched fishing boat has never carried a resource.
                 if worker.category == EEUnitCategory::kUnitCategoryNavalCitizen && worker.human {
-                    super::world::RESOURCE_FOOD
+                    ResourceType::FOOD
                 } else {
                     worker.resource_type
                 }
             };
             let next = host.next_resource(unit, r, kind, &[], sim_world);
             set_resource(goal, next, host, sim_world);
-            if next.is_none() && kind == super::world::RESOURCE_FOOD {
+            if next.is_none() && kind == ResourceType::FOOD {
                 let scout = super::goals::WorkerOrder::ScoutFish { worker: unit, goal };
                 if scout.assign(host.world_owner(), sim_world) {
                     host.start_action(unit, EEUnitActionID::kActionFindUnexploredArea, sim_world);
@@ -854,7 +854,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
             // FinishGathering
             let r = state(host, goal, sim_world).resource.object();
             let ru = host.build_unit(r, sim_world);
-            if ru.resource_type != RESOURCE_WOOD && ru.family != FAMILY_ANIMAL {
+            if ru.resource_type != ResourceType::WOOD && ru.family != FAMILY_ANIMAL {
                 host.set_gathered(unit, None, sim_world);
             }
             host.reset_active_path(unit, Some(goal), sim_world);
@@ -926,7 +926,9 @@ impl Gather {
                 let u = read(s);
                 !u.valid || u.hit_points == 0 || u.disabled
             }),
-            EEUnitTriggerID::kTriggerResourceTargetIsTree => r.is_some_and(|r| read(r).resource_type == RESOURCE_WOOD),
+            EEUnitTriggerID::kTriggerResourceTargetIsTree => {
+                r.is_some_and(|r| read(r).resource_type == ResourceType::WOOD)
+            }
             EEUnitTriggerID::kTriggerImAFarmer => r.is_some_and(|r| read(r).unit_type == known::unit::B_FARM),
             EEUnitTriggerID::kTriggerFarmNotFound => true,
             EEUnitTriggerID::kTriggerGoalIsResource => self.gathering,
@@ -1111,7 +1113,10 @@ pub fn debug_line(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::Wo
         if g.gathering {
             host.append(&format!(
                 "(uid {id}, at {},{}, type {}, amount {})",
-                u.tile_x, u.tile_y, u.resource_type, u.resource_amount
+                u.tile_x,
+                u.tile_y,
+                u.resource_type.raw(),
+                u.resource_amount
             ));
         } else {
             host.append(&format!("(uid {id}, at {},{})", u.tile_x, u.tile_y));
@@ -1562,11 +1567,11 @@ mod tests {
             &mut self,
             _u: UnitHandle,
             r: Option<UnitHandle>,
-            k: i32,
+            k: ResourceType,
             passed: &[UnitHandle],
             _sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            self.log.push(format!("next resource {r:x} {k} {}", passed.len(), r = UnitHandle::opt_u64(r)));
+            self.log.push(format!("next resource {r:x} {} {}", k.raw(), passed.len(), r = UnitHandle::opt_u64(r)));
             UnitHandle::from_u64(knob(self, "next") as u64)
         }
         fn find_storage(&mut self, _u: UnitHandle, n: bool, _sim_world: &mut crate::World) -> Option<UnitHandle> {
@@ -1726,13 +1731,18 @@ mod tests {
             category: EEUnitCategory::kUnitCategoryAirplane,
             tile_x: 5,
             tile_y: 6,
-            resource_type: 4,
+            resource_type: ResourceType::STONE,
             resource_amount: 40,
             valid: true,
             ..Default::default()
         };
-        *w.unit(R2) =
-            EeUnitsBuildUnit { complex: Some(R2), tile_x: 9, tile_y: 9, resource_type: 3, ..Default::default() };
+        *w.unit(R2) = EeUnitsBuildUnit {
+            complex: Some(R2),
+            tile_x: 9,
+            tile_y: 9,
+            resource_type: ResourceType::WOOD,
+            ..Default::default()
+        };
         *w.unit(S2) = EeUnitsBuildUnit { complex: Some(S2), player: Some(P), ..Default::default() };
         w
     }
@@ -2001,7 +2011,7 @@ mod tests {
         assert_eq!(get(g, sim_world).destination, out);
         // gathering wood with no spot: the next resource, which has one
         change(g, |s| s.gathering = true, sim_world);
-        w.unit(R).resource_type = RESOURCE_WOOD;
+        w.unit(R).resource_type = ResourceType::WOOD;
         w.knobs.insert("next", R2.raw_u64() as i64);
         w.knobs.insert("spot", R2.raw_u64() as i64);
         destination(g, W, &mut out, &mut w, sim_world);

@@ -850,7 +850,8 @@ pub(crate) fn mf_calamity_target_kind(
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = r::current_player_in(sim_world);
-    i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource as i32, buy))
+    let resource = ee_sim::game_ids::ResourceType::STOCKED[resource.index()];
+    i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource, buy))
 }
 
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)

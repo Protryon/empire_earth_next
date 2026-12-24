@@ -9,6 +9,7 @@
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::unit_ids::EEUnitCategory;
 
@@ -27,10 +28,6 @@ pub const PICK_SCALE: f32 = 1.2;
 /// `kTreePickScale`: a tree's (priority 2) scale in both tests.
 pub const TREE_PICK_SCALE: f32 = 0.9;
 
-/// The resource ids `GetUnitPickPriority` reads (`EEResourceType.h`).
-pub const RESOURCE_FOOD: u32 = 2;
-pub const RESOURCE_WOOD: u32 = 3;
-pub const RESOURCE_STONE: u32 = 4;
 /// The unit family and types the picker tests (`EEUnitClassIDs.h`).
 pub const FAMILY_AA_BUILDING: u32 = 0x2e;
 pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
@@ -182,7 +179,7 @@ pub struct EeGfxPickUnit {
     pub hit_points: i32,
     pub family: u32,
     pub category: EEUnitCategory,
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
 }
 
@@ -213,16 +210,15 @@ pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(E
         } else {
             result = 6;
         }
-    } else if u.resource_type == RESOURCE_WOOD {
+    } else if u.resource_type == ResourceType::WOOD {
         result = 2;
-    } else if u.resource_type >= RESOURCE_STONE && u.resource_type < 7 {
+    } else if (ResourceType::STONE..=ResourceType::IRON).contains(&u.resource_type) {
         result = 3;
     }
     if prefer_resources
         && u.category != EEUnitCategory::kUnitCategoryLandCitizen
         && u.category != EEUnitCategory::kUnitCategoryNavalCitizen
-        && u.resource_type >= RESOURCE_FOOD
-        && u.resource_type < 7
+        && ResourceType::STOCKED.contains(&u.resource_type)
         && u.resource_amount > 0
     {
         result = 5;
@@ -369,7 +365,7 @@ mod tests {
         assert_eq!(asked, [EeGfxPickQuestion::LandBuilding, EeGfxPickQuestion::Ally]);
         u.family = FAMILY_AA_BUILDING;
         assert_eq!(priority(&u, false, |_| panic!("asked")), 6);
-        let tree = EeGfxPickUnit { resource_type: RESOURCE_WOOD, resource_amount: 5, ..Default::default() };
+        let tree = EeGfxPickUnit { resource_type: ResourceType::WOOD, resource_amount: 5, ..Default::default() };
         assert_eq!(priority(&tree, false, |_| false), 2);
         assert_eq!(priority(&tree, true, |_| false), 5);
     }
@@ -382,7 +378,7 @@ mod tests {
             complex: true,
             gaia: true,
             hit_points: 50,
-            resource_type: RESOURCE_FOOD,
+            resource_type: ResourceType::FOOD,
             resource_amount: 300,
             ..Default::default()
         };

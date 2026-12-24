@@ -1,6 +1,7 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
@@ -17,7 +18,7 @@ pub enum ScenarioRead {
     PlayerComputer(i32),
     Random(i32, i32),
     Enemy(i32, i32),
-    Resource(i32, i32),
+    Resource(i32, ResourceType),
     Population(i32),
     PopulationLimit(i32),
     UnitCount(i32),

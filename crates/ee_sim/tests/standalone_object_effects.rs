@@ -1,6 +1,7 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::CalamityClassHandle;
 use ee_sim::ids::UnitHandle;
@@ -1188,7 +1189,9 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
         world::{UnitClass, UnitClassUpgrade},
     };
     let slot = PlayerId::new(0).unwrap();
-    for (id, resource, amount) in [(38, 4, 300_000), (50, 5, 300_000), (55, 2, 2500)] {
+    for (id, resource, amount) in
+        [(38, ResourceType::STONE, 300_000), (50, ResourceType::GOLD, 300_000), (55, ResourceType::FOOD, 2500)]
+    {
         let mut s = Session::new();
         let effect = s.schedule(EeScenarioEffectFields { kind: 1, object_action: 0, ..Default::default() });
         let class_id = ClassId::new(id);
@@ -1272,7 +1275,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             assert_eq!(unit.unit.complex_unit, None);
             assert_eq!(unit.rts.tile, Some(TilePos::new(3, 4)));
             assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));
-            assert_eq!(unit.unit.resource_type, resource as u32);
+            assert_eq!(unit.unit.resource_type, resource);
             assert_eq!(unit.unit.resource_amount, if id == 38 { 2000 } else { amount });
             assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().units.items, [saved]);
         });

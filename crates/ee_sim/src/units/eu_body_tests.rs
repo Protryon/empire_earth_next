@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
@@ -418,7 +419,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     let mut resource = Unit::new(true);
     resource.unit.stats = stats;
     resource.unit.resource_amount = 10;
-    resource.unit.resource_type = 2;
+    resource.unit.resource_type = ResourceType::FOOD;
     resource.unit.unit_class = Some(class);
     resource.rts.player = Some(mine);
     let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);

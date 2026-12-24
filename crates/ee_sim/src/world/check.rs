@@ -57,7 +57,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     if !u.is_unit() {
         return;
     }
-    f.word(u.resource_type() as u32);
+    f.word(u.resource_type().saved());
     f.word(u.hit_points() as u32);
     f.word(u.resource_amount() as u32);
     f.word(u32::from(u.hidden_flags().bits()));

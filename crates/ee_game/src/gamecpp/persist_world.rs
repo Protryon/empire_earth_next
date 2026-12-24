@@ -542,7 +542,7 @@ impl WorldHost for PwCtx<'_> {
             hit_points: f.hit_points as i32,
             tile_x: r.tile_x as i32,
             tile_y: r.tile_y as i32,
-            resource_type: f.resource_type as u32,
+            resource_type: f.resource_type.saved(),
             resource_amount: f.resource_amount as i32,
             is_complex: complex,
             ..Default::default()

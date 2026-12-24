@@ -5,6 +5,7 @@ use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
@@ -204,7 +205,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         tree.rts.tile = Some(crate::ids::TilePos::new(0, 0));
         tree.unit.hit_points = 40;
         tree.unit.resource_amount = 300;
-        tree.unit.resource_type = 2;
+        tree.unit.resource_type = ResourceType::FOOD;
         tree.hidden_flags.mark_moved();
         let soldier = w.units_mut().get_mut(soldier_id).unwrap();
         soldier.rts.object_kind.value = 2;
@@ -392,7 +393,10 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         // an EEUnit: no class, its plain members
         let tree = UnitView::from_world_key(t.arena().unwrap(), f.tree_id).unwrap();
         assert!(tree.is_unit() && !tree.is_complex());
-        assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags().bits()), (300, 2, 0x10));
+        assert_eq!(
+            (tree.resource_amount(), tree.resource_type(), tree.hidden_flags().bits()),
+            (300, ResourceType::FOOD, 0x10)
+        );
         assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
         // SAFETY: none
         assert!({ UnitView::from_world_key(t.arena().unwrap(), None::<UnitHandle>) }.is_none());

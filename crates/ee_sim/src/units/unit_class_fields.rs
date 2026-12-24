@@ -11,6 +11,7 @@
 //! technology, the animal id) passed in [`EeUnitsUnitClassFillIn`] and the patrol action found in the class's
 //! Rust script (script.rs).
 
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
@@ -50,8 +51,6 @@ const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_PILLBOX: u32 = ee_data::known::unit::X_PILLBOX as u32;
 const UNIT_TYPE_PROPHET: u32 = ee_data::known::unit::PROPHET as u32;
-
-const RESOURCE_WOOD: i32 = 3;
 
 /// the command that makes a class change behaviour, and the patrol command
 const COMMAND_BEHAVIOR: u32 = 0x1d;
@@ -113,7 +112,7 @@ macro_rules! fill_fields_body {
             category: EEUnitCategory::from_id($i32!(category) as u32)
                 .expect("only a row of a category becomes a class"),
             unit_type: $i32!(unit_type) as u32,
-            resource_type: $i32!(resource_type),
+            resource_type: ResourceType::new($i32!(resource_type)),
             family: $i32!(family) as u32,
             l208: raw_i32($b4!(unused_unit_group)),
             l294: raw_i32($b4!(unused_selection_value)),
@@ -343,7 +342,7 @@ macro_rules! fill_fields_body {
         f.can_change_behavior = f.commands[..8].contains(&COMMAND_BEHAVIOR);
         f.can_patrol = f.commands[..8].contains(&COMMAND_PATROL) && $input.has_patrol_action;
         f.is_obstacle = flag($u8!(is_obstacle));
-        f.is_tree = f.resource_type == RESOURCE_WOOD;
+        f.is_tree = f.resource_type == ResourceType::WOOD;
         f
     }};
 }

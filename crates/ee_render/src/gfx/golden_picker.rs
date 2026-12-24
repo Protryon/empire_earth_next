@@ -8,6 +8,7 @@
 //! case an FNV-1a 64 of its log. This test draws the same stream, runs each case through `pick.rs` and the C++ glue
 //! rewritten here, and compares the digests.
 
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
@@ -291,7 +292,7 @@ impl Case {
             hit_points: unit.hit_points,
             family: class.family,
             category: class.category,
-            resource_type: unit.resource_type,
+            resource_type: ResourceType::from_saved(unit.resource_type),
             resource_amount: unit.resource_amount,
         };
         let log = &mut self.log;

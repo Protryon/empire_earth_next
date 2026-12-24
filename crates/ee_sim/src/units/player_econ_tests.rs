@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
@@ -17,7 +18,7 @@ impl PlayerHost for Host {
         self.calls.push("node");
         TechNodeId::tagged((i64::from(tech) + 1000) as u64)
     }
-    fn cost(&mut self, _: Option<TechNodeId>, _: i32, _: i32) -> i32 {
+    fn cost(&mut self, _: Option<TechNodeId>, _: ResourceType, _: i32) -> i32 {
         self.calls.push("cost");
         10
     }
@@ -37,10 +38,10 @@ impl PlayerHost for Host {
         self.calls.push("info");
         Default::default()
     }
-    fn take(&mut self, _: i32, _: i32) {
+    fn take(&mut self, _: ResourceType, _: i32) {
         self.calls.push("take");
     }
-    fn add(&mut self, _: i32, _: i32) {
+    fn add(&mut self, _: ResourceType, _: i32) {
         self.calls.push("add");
     }
 }

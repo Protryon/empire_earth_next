@@ -12,6 +12,7 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
@@ -189,7 +190,6 @@ const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
 const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
-pub(crate) const RESOURCE_WOOD: i64 = 3;
 /// the path goals' full hit point fraction (.rdata 0x439ff4)
 const FULL: f32 = 1.0;
 
@@ -546,8 +546,7 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
     }
     for u in tl.units_in(world).flatten() {
         let Some(c) = u.class_in(world) else { continue };
-        let r: i32 = c.unit_class().fields.resource_type;
-        if r as i64 == RESOURCE_WOOD {
+        if c.unit_class().fields.resource_type == ResourceType::WOOD {
             return resource_kind(c.unit_type());
         }
     }

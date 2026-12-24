@@ -16,6 +16,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
 use crate::ids::PlayerHandle;
 use crate::units::save_prim::SaveIo;
 
@@ -290,14 +291,14 @@ pub fn save(stats: &EeUnitsPlayerStats, end_time: u32, prim: &mut impl SaveIo) -
 /// One resource transfer, recorded separately for the sender and recipient.
 #[derive(Clone, Copy, Debug)]
 pub struct Tribute {
-    pub resource: i32,
+    pub resource: ResourceType,
     pub amount: i32,
 }
 
 impl Tribute {
     /// The five resources start at food (id 2), followed by the same five received.
     fn credit(self, tributes: &mut [u32; 10], received: bool) {
-        let at = (i32::from(received) * 5 + self.resource - 2) as usize;
+        let at = (i32::from(received) * 5 + self.resource.stock_index()) as usize;
         tributes[at] = tributes[at].wrapping_add(self.amount as u32);
     }
 

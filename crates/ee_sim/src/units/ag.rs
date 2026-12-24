@@ -3,6 +3,7 @@
 //! original sort order. A callback can change the next member or its goals.
 
 use super::goals::QueueEntry;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
@@ -27,7 +28,6 @@ const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
 #[cfg(test)]
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const RESOURCE_WOOD: u32 = 3;
 const FAMILY_ANIMAL: u32 = 0x11;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
@@ -49,7 +49,7 @@ pub struct EeUnitsAgUnit {
     pub tile_y: i32,
     pub hit_points: i32,
     pub resource_amount: i32,
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     pub power: i32,
     pub formation_slot: u32,
     /// `velocity`; `mPhysicalModel.GetLocation()`; `mTile->GetHeight()` (0 without a tile)
@@ -248,7 +248,7 @@ pub trait AgRecords {
     fn unit(&self, u: impl UnitHandleKey) -> EeUnitsAgUnit;
     fn queued_goal(&self, u: UnitHandle, q: u32) -> Option<GoalId>;
     /// `storage accepts this resource type`
-    fn can_take(&self, storage: UnitHandle, resource_type: u32) -> bool;
+    fn can_take(&self, storage: UnitHandle, resource_type: ResourceType) -> bool;
     /// `u->GetNearestFootprintTile(target, &x, &y)`
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32);
     /// `gWorld.mMap->GetTile(x, y) != NULL`
@@ -1090,7 +1090,7 @@ impl AfterCheck {
                 let clear = !behind
                     && current.flatten().is_some_and(|id| {
                         let old = r.unit(id);
-                        old.resource_type != RESOURCE_WOOD && old.family != FAMILY_ANIMAL
+                        old.resource_type != ResourceType::WOOD && old.family != FAMILY_ANIMAL
                     });
                 Some((unit, MemberOrder::GatherOrder { clear, behind }))
             }

@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,7 +58,6 @@ const PATH_SPACE_REGION: i32 = 3;
 const PATH_NON_SPACE: i32 = 4;
 const TILE_FOREST: i32 = 4;
 const TILE_UNIT_OBSTACLE: i32 = 0xc;
-const RESOURCE_WOOD: i64 = 3;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
@@ -306,7 +306,7 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
     let c = u.class_in(world);
     let unit_type = c.map_or(0, |c| c.unit_type());
     EeTileUnit {
-        wood: c.is_some_and(|c| c.unit_class().fields.resource_type as i64 == RESOURCE_WOOD),
+        wood: c.is_some_and(|c| c.unit_class().fields.resource_type == ResourceType::WOOD),
         has_amount: u.resource_amount() > 0,
         blocks: c.is_some_and(|c| c.blocks_tile()),
         gate: c.is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryGate),

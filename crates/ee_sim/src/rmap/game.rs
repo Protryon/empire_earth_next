@@ -9,6 +9,7 @@
 //! Simulation input: every float operation is the C++'s, in its order (RUST_PLAN 2.1); unsigned arithmetic wraps as
 //! the C++'s `unsigned long` did.
 
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::rmap::generator::aoi_noise;
 use crate::rmap::map::{Feature, Object, Rect};
@@ -24,12 +25,6 @@ const RING_SCALE: f32 = 0.35355338;
 const ELEVATION_OFFSET: f32 = -10.0;
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): a terrain's ambient unit chance is a percentage.
 const HEIGHT_EPSILON: f32 = 0.01;
-
-const RESOURCE_FOOD: i32 = 2;
-const RESOURCE_WOOD: i32 = 3;
-const RESOURCE_STONE: i32 = 4;
-const RESOURCE_GOLD: i32 = 5;
-const RESOURCE_IRON: i32 = 6;
 
 const MAP_PLANETS: u32 = 4;
 const MAP_EARTH_OR_MARS: u32 = 8 | 0x10;
@@ -386,7 +381,7 @@ pub trait GameHost: Tiles {
     /// `(*mGamePlayers)[player]->mMaxStartingCitizens`.
     fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32;
     /// `CreateUnitAtPoint` for `(*mGamePlayers)[owner]`; a complex unit is built and paid for. Returns the resource
-    /// type (food 2 .. iron 6) of a new resource unit with an amount, else -1.
+    /// type (one of the five of a stock) of a new resource unit with an amount.
     fn create_unit_at_point(
         &mut self,
         owner: u32,
@@ -395,7 +390,7 @@ pub trait GameHost: Tiles {
         y: f32,
         heading: f32,
         sim_world: &mut crate::World,
-    ) -> i32;
+    ) -> Option<ResourceType>;
     /// `CreateUnitAtTile` for `(*mGamePlayers)[owner]`.
     fn create_unit_at_tile(
         &mut self,
@@ -557,14 +552,14 @@ impl<'a> Game<'a> {
     }
 
     /// The resource terrain under a new resource unit (`PlaceFeatures`' switch): -1 for none.
-    fn resource_texture(&self, resource_type: i32) -> Option<i32> {
+    fn resource_texture(&self, resource_type: ResourceType) -> Option<i32> {
         let t = &self.s.resource_terrain_texture;
         match resource_type {
-            RESOURCE_FOOD => Some(t[3]),
-            RESOURCE_WOOD => Some(t[2]),
-            RESOURCE_STONE => Some(t[0]),
-            RESOURCE_GOLD => Some(t[1]),
-            RESOURCE_IRON => Some(t[6]),
+            ResourceType::FOOD => Some(t[3]),
+            ResourceType::WOOD => Some(t[2]),
+            ResourceType::STONE => Some(t[0]),
+            ResourceType::GOLD => Some(t[1]),
+            ResourceType::IRON => Some(t[6]),
             _ => None,
         }
     }
@@ -1020,7 +1015,7 @@ impl<'a> Game<'a> {
         sim_world: &mut crate::World,
     ) {
         let resource = host.create_unit_at_point(owner, class, x, y, angle, sim_world);
-        if let Some(texture) = self.resource_texture(resource) {
+        if let Some(texture) = resource.and_then(|resource| self.resource_texture(resource)) {
             if texture != -1 {
                 host.paint_terrain(floor(x), floor(y), texture, sim_world);
             }

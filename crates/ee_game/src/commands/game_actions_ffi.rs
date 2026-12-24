@@ -2,6 +2,7 @@
 //! Each call borrows the action record through dispatch.
 
 use core::num::NonZeroUsize;
+use ee_sim::game_ids::ResourceType;
 
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
@@ -298,7 +299,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.stats()).map_or(0, |stats| stats.max_hit_points())
     }
     fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.resource_type() as u32 != 0)
+        unit_view(unit, world).is_some_and(|unit| unit.resource_type() != ResourceType::NONE)
     }
     fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())

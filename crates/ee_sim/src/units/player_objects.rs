@@ -5,6 +5,7 @@
 //!
 //! [`crate::world::Player`] owns every record. Resolve a player's handle in its world to read them.
 
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::wide_text::WideText;
 use ee_base::math::types::GeColor;
@@ -163,11 +164,11 @@ pub(crate) fn clear_statistics(pl: &mut crate::world::Player) {
 
 /// Debit a human directly. Return true when the caller should charge the
 /// computer player's installed slot within the same world edit.
-pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount: i32) -> bool {
+pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: ResourceType, amount: i32) -> bool {
     if pl.objects.computer_player.is_some() {
         return true;
     }
-    pl.saved.resource_caps[resource as usize] -= amount;
+    pl.saved.resource_caps[resource.index()] -= amount;
     false
 }
 
@@ -229,10 +230,10 @@ mod tests {
     fn only_the_human_resource_path_debits_before_dispatch() {
         let mut player = crate::world::Player::new();
         player.saved.resource_caps[2] = 43;
-        assert!(!take_resource(&mut player, 2, 7));
+        assert!(!take_resource(&mut player, ResourceType::FOOD, 7));
         assert_eq!(player.saved.resource_caps[2], 36);
         player.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
-        assert!(take_resource(&mut player, 2, 7));
+        assert!(take_resource(&mut player, ResourceType::FOOD, 7));
         assert_eq!(player.saved.resource_caps[2], 36);
     }
 

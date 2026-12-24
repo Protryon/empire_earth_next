@@ -1,6 +1,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::rmap::map::Ring;
 
@@ -160,7 +161,7 @@ struct Fake {
     classes: Vec<Option<EeRmapGameClass>>,
     citizens: i32,
     ambient: Option<EeRmapGameTerrainInfo>,
-    resource_of: Vec<(u32, i32)>,
+    resource_of: Vec<(u32, ResourceType)>,
 }
 
 impl Fake {
@@ -278,9 +279,9 @@ impl GameHost for Fake {
         y: f32,
         heading: f32,
         _sim_world: &mut crate::World,
-    ) -> i32 {
+    ) -> Option<ResourceType> {
         self.at_point.push((owner, class, x, y, heading));
-        self.resource_of.iter().find(|r| r.0 == class).map_or(-1, |r| r.1)
+        self.resource_of.iter().find(|r| r.0 == class).map(|r| r.1)
     }
     fn create_unit_at_tile(
         &mut self,
@@ -760,7 +761,7 @@ fn start_units_respect_the_citizen_limit_and_paint_resources() {
     h.classes = vec![None, Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 1, is_wall: 0 }), class(1), None];
     h.classes.push(Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 }));
     h.citizens = 1;
-    h.resource_of = vec![(2, RESOURCE_GOLD)];
+    h.resource_of = vec![(2, ResourceType::GOLD)];
     f.unit_names = vec![
         EeRmapGameUnitName { unit_class: 1, size: 1 },
         EeRmapGameUnitName { unit_class: 2, size: 1 },

@@ -8,6 +8,7 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -32,9 +33,6 @@ use super::resource_center as rc;
 pub(crate) mod names {
 
     pub(crate) const CP_FAMILY_FISH: i32 = 0x12;
-    pub(crate) const CP_RESOURCE_FOOD: i32 = 2;
-    pub(crate) const CP_RESOURCE_GOLD: i32 = 5;
-    pub(crate) const CP_RESOURCE_IRON: i32 = 6;
     pub(crate) const CP_MAP_ISLANDS: u32 = 1;
     pub(crate) const CP_MAP_PLANETS: u32 = 4;
 
@@ -1286,7 +1284,7 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
     for f in nature {
         let i = h.unit(f);
         if i.family != CP_FAMILY_FISH
-            || i.resource_type != CP_RESOURCE_FOOD
+            || i.resource_type != ResourceType::FOOD
             || i.resource_amount <= 0
             || i.has_tile == 0
         {

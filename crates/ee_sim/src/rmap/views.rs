@@ -5,6 +5,7 @@
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::AiKind;
@@ -89,7 +90,7 @@ pub(super) struct Class {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Placement {
     pub complex: Option<UnitHandle>,
-    pub resource_type: i32,
+    pub resource_type: ResourceType,
     pub resource_amount: i64,
 }
 
@@ -97,7 +98,7 @@ impl Placement {
     pub(super) fn read(units: &crate::world::unit::Units, u: &crate::world::unit::Unit) -> Self {
         Self {
             complex: u.unit.complex_unit.and_then(|id| units.key_of(id)),
-            resource_type: u.unit.resource_type as i32,
+            resource_type: u.unit.resource_type,
             resource_amount: u.unit.resource_amount as i64,
         }
     }
@@ -181,7 +182,7 @@ mod tests {
             assert_eq!(Placement::read(units, soldier).complex, Some(f.soldier_addr));
             assert_eq!(PlayerHandle::opt_raw(rec::player_key_in(world, soldier.rts.player)), f.player_addr);
             let tree = Placement::read(units, units.get_by_handle(f.tree_addr).unwrap());
-            assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (None, 2, 300));
+            assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (None, ResourceType::FOOD, 300));
             classes(world.unit_classes(), &mut names)
         });
         let c = slots[0].unwrap();

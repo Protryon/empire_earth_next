@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -16,7 +17,6 @@ use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu::*;
 use crate::units::uu_tiles::Tile;
-use crate::units::uu_world::k2::*;
 use crate::units::uu_world::*;
 
 struct Unit {
@@ -983,14 +983,14 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     world.set_player(player, owner);
     let (_, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.resource_type = 1;
+    unit.unit.resource_type = ResourceType::ANY;
     unit.unit.resource_amount = 9;
     let (id, carrier) = world.units_mut().insert(unit, false);
     let credit = DepositCredit { amount: 13, carried: 9, near: false, bonus: 0., series: 0 };
     // These records can change between planning and applying the credit.
     world.units_mut().get_by_handle_mut(container).unwrap().rts.player = Some(player);
-    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.resource_type = 2;
-    assert_eq!(credit.credit(&mut world, Some(container), Some(carrier)), (Some(handle), 2));
+    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.resource_type = ResourceType::FOOD;
+    assert_eq!(credit.credit(&mut world, Some(container), Some(carrier)), (Some(handle), ResourceType::FOOD));
     assert_eq!(world.player_by_handle(handle).unwrap().saved.resource_caps[2], 13);
     assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 9);
     credit.finish(&mut world, Some(container), Some(carrier));
@@ -1012,7 +1012,7 @@ fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     w.add(7, 6, known::unit::B_CAPITOL as u32, 1, |c| c.garrison_bonus = 0.2);
     w.units[h_of(town)].cx.garrison_count = 4;
     let miner = w.add(2, 2, 1, 1, |_| {});
-    w.units[h_of(miner)].unit.resource_type = UU_RESOURCE_GOLD as _;
+    w.units[h_of(miner)].unit.resource_type = ResourceType::GOLD as _;
     w.units[h_of(miner)].unit.resource_amount = 10;
     w.add(3, 3, 3, 0, |_| {}); // the miner's site (the mock's last resource)
     let load = UuView(w.unit(Some(miner), sim_world));

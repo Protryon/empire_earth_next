@@ -15,6 +15,7 @@
 //! Aircraft and airports require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.
 mod airports;
+use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitCategory;
 use airports::Airports;
 mod flight;
@@ -531,7 +532,7 @@ impl UnitArchive {
                     dying: entry.life == UnitLife::Dying,
                     retired,
                     hit_points: u.unit.hit_points,
-                    resource: u.unit.resource_type,
+                    resource: u.unit.resource_type.saved(),
                     amount: u.unit.resource_amount,
                     location: model.location,
                     scale: model.scale,
@@ -979,7 +980,7 @@ impl Row {
             u.rts.tile = Some(crate::ids::TilePos::new(self.tile[0] as u16, self.tile[1] as u16));
         }
         u.unit.hit_points = self.hit_points;
-        u.unit.resource_type = self.resource;
+        u.unit.resource_type = ResourceType::from_saved(self.resource);
         u.unit.resource_amount = self.amount;
         u.physical_model.location = self.location;
         u.physical_model.scale = self.scale;

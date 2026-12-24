@@ -13,6 +13,7 @@
 //! there the model takes the C++'s state back from the golden after each case.
 
 use super::*;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::EEUnitCategory;
 
 const GOLDEN: &str = include_str!("../golden_box.txt");
@@ -557,7 +558,7 @@ fn parse(line: &str, flags: &str) -> (Case, bool, bool) {
         class_garrison,
         friendly: (class_transport > 0 || class_garrison > 0) && friendly,
         two_bars: one("two") == "1",
-        resource_type: res[0].parse().unwrap(),
+        resource_type: ResourceType::new(res[0].parse().unwrap()),
         resource_amount: l(res[1]),
         carry_amount: l(res[2]),
         using_carbon: one("carbon") == "1",

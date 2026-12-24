@@ -90,9 +90,6 @@ fn minimap_map_and_tile_rs_constants() {
         ("kUnitCategoryResource", 1),
         ("kUnitTypeResForageBush", 0x37),
         ("kUnitTypeAirport", 0x42),
-        ("kResourceStone", 4),
-        ("kResourceGold", 5),
-        ("kResourceIron", 6),
         ("kUnitTypeCameraObject", 0x167),
     ]);
 }

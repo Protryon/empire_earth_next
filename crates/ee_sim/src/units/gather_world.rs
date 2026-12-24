@@ -14,9 +14,8 @@ use ee_data::known;
 /// the animal id of a class that is no animal (a mine's)
 /// the squared distance within which a gatherer checks the resource's spots (0x44759c)
 const GATHER_RANGE_SQUARED: f32 = 16.0;
-/// `FindResourceOfKind`'s rings and kind for the search near a drop site (a mine: kind 1)
+/// `FindResourceOfKind`'s rings for the search near a drop site (a mine), which takes any resource
 pub(super) const NEAR_BUILDING_RANGE: i32 = 6;
-pub(super) const NEAR_BUILDING_KIND: i32 = 1;
 
 /// Side tiles contribute two spaces and corners one. Blocked tiles and units
 /// subtract one apiece using the simulation's wrapping unsigned arithmetic.
@@ -461,7 +460,7 @@ mod tests {
             taken: &[UnitHandle],
             _sim_world: &mut crate::World,
         ) -> (Option<UnitHandle>, Option<UnitHandle>) {
-            self.log.push(format!("search {NEAR_BUILDING_RANGE} {NEAR_BUILDING_KIND} {}", taken.len()));
+            self.log.push(format!("search {NEAR_BUILDING_RANGE} 1 {}", taken.len()));
             match self.footprint_units.iter().copied().find(|r| !taken.contains(r)) {
                 Some(found) => (Some(found), None),
                 None => (None, taken.last().copied()),

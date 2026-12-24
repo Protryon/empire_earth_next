@@ -3,6 +3,7 @@
 
 #![cfg(not(test))]
 
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
@@ -95,10 +96,10 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
             .is_wall
             .then_some(kind as u32)
     }
-    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: u32) -> bool {
+    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: ResourceType) -> bool {
         // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one
-        let held = crate::units::rec::unit_in(&self.0, storage).map_or(0, |u| u.unit.resource_type);
-        held == 1 || held == resource_type
+        let held = crate::units::rec::unit_in(&self.0, storage).map_or(ResourceType::NONE, |u| u.unit.resource_type);
+        held == ResourceType::ANY || held == resource_type
     }
     fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32 {
         unit_geom::distance_squared_to_unit_of_in(&self.0, a, b)
@@ -111,7 +112,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     }
 }
 impl StorageRecords for Arena<&mut crate::World> {
-    fn empty_load(&mut self, u: UnitHandle, resource_type: u32) {
+    fn empty_load(&mut self, u: UnitHandle, resource_type: ResourceType) {
         super::uc_body::UnitEdit::EmptyLoad(resource_type).apply_in(self.0, u);
     }
 }
@@ -132,7 +133,7 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
         tile_x: tx as i32,
         tile_y: ty as i32,
         hit_points: u.hit_points() as i32,
-        resource_type: u.resource_type() as u32,
+        resource_type: u.resource_type(),
         on_map: u8::from(u.has_tile_node()),
         disabled: u8::from(x.is_some_and(|x| x.complex_fields().is_disabled)),
         built: u8::from(x.is_some_and(|x| x.is_built())),

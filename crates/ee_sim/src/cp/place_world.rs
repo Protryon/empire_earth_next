@@ -228,7 +228,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
         id: u.id(),
         hit_points: u.hit_points() as i32,
         resource_amount: u.resource_amount() as i32,
-        resource_type: u.resource_type() as i32,
+        resource_type: u.resource_type(),
         valid: u8::from(u.valid()),
         has_tile: u8::from(u.tile_in(w).is_some()),
         has_tile_node: u8::from(u.has_tile_node()),

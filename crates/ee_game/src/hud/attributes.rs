@@ -9,6 +9,7 @@
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// `GetAttributeText`: the base and the bonus shown as "base+bonus", each rounded half up (`(long)(x + 0.5f)`, the
@@ -86,7 +87,7 @@ pub struct EeScreensHudUnit {
     pub garrison_count: i32,
     /// The box has its third and fourth bars (controls 0x33 and 0x32).
     pub two_bars: bool,
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     pub resource_amount: i32,
     pub carry_amount: i32,
     /// `gUsingCarbon`: the wood icon's variant.
@@ -344,16 +345,15 @@ pub fn refresh(unit: &EeScreensHudUnit) -> EeScreensHudRefresh {
             out.garrison_max = u.complex_class_garrison;
         }
     }
-    // the resource types: none 0, any 1, food 2 .. iron 6 (`ee/EEResourceType.h`)
-    if u.resource_type != 0 && u.resource_type != 1 && u.resource_amount > 0 {
+    if u.resource_type != ResourceType::NONE && u.resource_type != ResourceType::ANY && u.resource_amount > 0 {
         out.resource = true;
         out.resource_bitmap = match u.resource_type {
-            2 => 34,
-            3 if u.using_carbon => 48,
-            3 => 32,
-            4 => 28,
-            5 => 30,
-            6 => 36,
+            ResourceType::FOOD => 34,
+            ResourceType::WOOD if u.using_carbon => 48,
+            ResourceType::WOOD => 32,
+            ResourceType::STONE => 28,
+            ResourceType::GOLD => 30,
+            ResourceType::IRON => 36,
             _ => -1,
         };
         if u.category == EEUnitCategory::kUnitCategoryLandCitizen
@@ -455,7 +455,7 @@ mod tests {
             complex: true,
             complex_class_transport: 5,
             cargo_room: 7,
-            resource_type: 3,
+            resource_type: ResourceType::WOOD,
             resource_amount: 9,
             carry_amount: 10,
             category: EEUnitCategory::kUnitCategoryLandCitizen,
@@ -467,7 +467,7 @@ mod tests {
         // the cargo is an unsigned long: a negative amount wraps
         assert_eq!(plan.cargo[0], float_to_long((-2i64 as u32) as f32 + 0.5));
         assert_eq!((plan.resource_bitmap, plan.resource_pair, plan.resource_text), (48, true, [9, 10]));
-        let none = refresh(&EeScreensHudUnit { resource_type: 1, resource_amount: 9, ..unit });
+        let none = refresh(&EeScreensHudUnit { resource_type: ResourceType::ANY, resource_amount: 9, ..unit });
         assert!(!none.resource);
     }
 }

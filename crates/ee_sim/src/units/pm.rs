@@ -38,6 +38,7 @@
     clippy::unnecessary_cast
 )]
 
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -454,7 +455,7 @@ impl MotionGoal {
         let mut goal = Self::linked(&target, &link);
         if matches!(aim, MotionAim::AfterClear) && goal.kind == GOAL_GATHER && goal.work_target.is_some() {
             goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
-                .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
+                .is_some_and(|u| u.resource_type() == ResourceType::WOOD);
         }
         let call = match goal.location_action(aim).filter(|_| link.id.is_some()) {
             Some(super::rust_goal::GoalAction::Location) => match link.stored_location() {
@@ -975,7 +976,6 @@ const MOVE_DISTANCE: f32 = 0.03;
 pub(crate) const GOAL_ATTACK_UNIT: u8 = 2;
 pub(crate) const GOAL_BUILD_REPAIR: u8 = 4;
 pub(crate) const GOAL_GATHER: u8 = 6;
-pub(crate) const RESOURCE_WOOD: u32 = 3;
 pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 pub(crate) const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;

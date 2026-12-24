@@ -3,6 +3,7 @@
 
 #![cfg(not(test))]
 
+use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use ee_base::math::types::Ge2DPoint;
@@ -1283,7 +1284,7 @@ fn deposit_trace(
     carrier: Option<UnitHandle>,
     credit: uu_world::DepositCredit,
     player: Option<PlayerHandle>,
-    res_type: u32,
+    resource: ResourceType,
 ) -> Option<(crate::ai::CpHandle, String)> {
     let pl = world.player_by_handle(player)?;
     if !pl.is_computer()
@@ -1307,7 +1308,7 @@ fn deposit_trace(
         "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
         b_id,
         b_cls,
-        res_type,
+        resource.saved(),
         carried,
         amount,
         f64::from(bonus),
@@ -1347,7 +1348,7 @@ pub fn deposit_load_in(
                     let mut deposit = uu_world::deposit_load(&mut View(world), unit, container, load, world);
                     let n = Note::begin(world, 84);
                     n.i(recorded_id(&load));
-                    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
+                    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type().saved()));
                     note = Some(n.pause());
                     if let Some(target) = deposit.effect.take() {
                         return Some(Pause::Bonus(target, deposit));

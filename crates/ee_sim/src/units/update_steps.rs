@@ -1,6 +1,7 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_anim::*;
@@ -249,9 +250,9 @@ impl TickData for LiveTick<'_> {
             elapsed: world.unit_clock().map_or(0, |clock| clock.tick_time_ms),
         }
     }
-    fn harvest(&mut self, resource: i32) {
+    fn harvest(&mut self, resource: ResourceType) {
         if self.capture {
-            self.world.unit_notes().update(55, i64::from(resource), 1);
+            self.world.unit_notes().update(55, i64::from(resource.saved()), 1);
         }
         let id = self.queries.resolve(self.world).unit().and_then(|u| u.rts.player);
         if let Some(player) = id.and_then(|id| self.world.player_key(id)) {
@@ -263,10 +264,10 @@ impl TickData for LiveTick<'_> {
         let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit.handle);
         crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
     }
-    fn mine_resource_type(&self) -> i32 {
+    fn mine_resource_type(&self) -> ResourceType {
         let w = &*self.world;
         let u = self.queries.resolve(w).unit();
-        u.and_then(|u| w.units().get(u.complex.mine?)).map_or(0, |mine| mine.unit.resource_type as i32)
+        u.and_then(|u| w.units().get(u.complex.mine?)).map_or(ResourceType::NONE, |mine| mine.unit.resource_type)
     }
     fn gate_opening(&self) -> Option<f32> {
         let gate = &self.unit()?.complex;

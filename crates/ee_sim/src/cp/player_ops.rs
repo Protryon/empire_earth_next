@@ -11,6 +11,7 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
@@ -241,8 +242,8 @@ pub(super) fn damage_steps(category: Option<EEUnitCategory>, attacker: i32) -> D
 pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
     let bonus = if extra { player.computer().expect("computer player").fields.extra_resources as i32 } else { 0 };
     let caps = &mut player.saved.resource_caps;
-    for resource in [RESOURCE_GOLD, RESOURCE_IRON] {
-        caps[resource] = caps[resource].wrapping_add(bonus);
+    for resource in [ResourceType::GOLD, ResourceType::IRON] {
+        caps[resource.index()] = caps[resource.index()].wrapping_add(bonus);
     }
     player.computer_mut().expect("computer player").fields.is_started = true;
 }
@@ -562,9 +563,6 @@ pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u3
 pub(crate) const TECH_NONE: i32 = 100000;
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
 pub(crate) const GOAL_UNLOAD_TRANSPORT: u8 = 8;
-pub(crate) const RESOURCE_FOOD: i32 = 2;
-pub(crate) const RESOURCE_GOLD: usize = 5;
-pub(crate) const RESOURCE_IRON: usize = 6;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 pub(crate) const MAP_WATERLESS: i64 = 2;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
@@ -779,11 +777,11 @@ mod tests {
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
         let mut player = crate::world::Player::new_computer();
         player.computer_mut().unwrap().fields.extra_resources = 5;
-        player.saved.resource_caps[RESOURCE_GOLD] = i32::MAX;
+        player.saved.resource_caps[ResourceType::GOLD.index()] = i32::MAX;
         start_player(&mut player, true);
         assert!(player.computer().unwrap().fields.is_started);
-        assert_eq!(player.saved.resource_caps[RESOURCE_GOLD], i32::MIN + 4);
-        assert_eq!(player.saved.resource_caps[RESOURCE_IRON], 5);
+        assert_eq!(player.saved.resource_caps[ResourceType::GOLD.index()], i32::MIN + 4);
+        assert_eq!(player.saved.resource_caps[ResourceType::IRON.index()], 5);
         assert_eq!(Tick::Begin.resume(&mut player, 7), Tick::Skip);
     }
 

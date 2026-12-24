@@ -10,6 +10,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
+use crate::game_ids::ResourceType;
 use crate::ids::{
     ActionHandle, BehaviorId, ClassId, GoalId, GroupId, HerdHandle, PatrolGroupId, PlayerId, SoundInstanceHandle,
     StatsHandle, TilePos, UnitId,
@@ -58,7 +59,7 @@ pub struct EeUnitsObjectKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
-    pub resource_type: u32,
+    pub resource_type: ResourceType,
     /// > 0: alive (a load holds the saved fraction's float bits here until `FinishLoad`)
     pub hit_points: i32,
     /// what a resource has left (saved)

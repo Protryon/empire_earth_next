@@ -14,6 +14,7 @@
 use crate::ai::switches::AiCheats;
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
+use crate::game_ids::ResourceType;
 #[cfg(not(test))]
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
@@ -307,12 +308,12 @@ pub use crate::app::options_fields::is_deathmatch;
 
 /// The caller has already credited the stock and the game log. Both AI
 /// counters are local to this player and require no placement context.
-pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, index: i32, amount: i32) {
+pub(crate) fn record_income(world: &crate::World, player: &crate::world::Player, resource: ResourceType, amount: i32) {
     let session = player.ai_session();
     if crate::ai::personality::trace_on(session) {
-        crate::ai::trace_stats::ee_ai_trace_income(world, player.raw_id(), index, amount);
+        crate::ai::trace_stats::ee_ai_trace_income(world, player.raw_id(), resource, amount);
     }
-    crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
+    crate::ai::next_game::next_income_in(player, resource.stock_index(), amount);
 }
 
 fn rival_has_wonders(world: &crate::World, player_id: u32, rules: Option<PopulationRules>) -> bool {

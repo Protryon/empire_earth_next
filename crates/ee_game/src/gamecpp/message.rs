@@ -34,6 +34,7 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::netmsg::bodies::*;
@@ -706,12 +707,18 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
                 format_into(text.0, b"%s %s ", &[&from, &you]);
             }
             for resource in order {
-                let r = resource as usize;
                 // wood's name is carbon's on the carbon maps
                 let carbon = sim_world.world_record.using_carbon;
-                res(&name, if r == 3 && carbon { IDS_CARBON } else { RESOURCE_NAMES[r] });
+                res(
+                    &name,
+                    if resource == ResourceType::WOOD && carbon {
+                        IDS_CARBON
+                    } else {
+                        RESOURCE_NAMES[resource.index()]
+                    },
+                );
                 // PlatIToA's decimal digits
-                wstr::append(text.0, (amounts[r]).to_string().as_bytes());
+                wstr::append(text.0, amounts[resource.index()].to_string().as_bytes());
                 wstr::append(text.0, b" ");
                 wstr::append(text.0, &wstr::bytes(name.0));
                 wstr::append(text.0, b" ");

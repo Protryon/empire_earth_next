@@ -5,6 +5,7 @@
 //! Loaded centres keep their handles. Restore resolves saved IDs and
 //! retains the surviving units in the same world as the placement record.
 
+use crate::game_ids::ResourceType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use ee_base::random::float_to_long;
 use ee_data::known;
@@ -13,9 +14,7 @@ use super::file::{SaveFile, OK};
 use super::place_host::{
     distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile, CP_NO_TILE,
 };
-use super::placement::{
-    can_build_at, has_tower_near, tower_class, CP_RESOURCE_FOOD, CP_RESOURCE_GOLD, CP_RESOURCE_IRON,
-};
+use super::placement::{can_build_at, has_tower_near, tower_class};
 
 /// `kAreaEffectMoraleFromBuildings` (the house's area effect kind)
 /// cbindgen:ignore
@@ -222,10 +221,14 @@ pub(super) fn center_radius(
 }
 
 /// `FindResourceUnit`: the first unit of the resource type with some left.
-pub fn find_resource_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, resource: u32) -> Option<UnitHandle> {
+pub fn find_resource_unit<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    c: CenterHandle,
+    resource: ResourceType,
+) -> Option<UnitHandle> {
     for u in units(h, c) {
         let i = h.unit(u);
-        if i.resource_type as u32 == resource && i.resource_amount > 0 {
+        if i.resource_type == resource && i.resource_amount > 0 {
             return u;
         }
     }
@@ -303,7 +306,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
             let u = h.unit(list[i]);
             i += 1;
             let rt = u.resource_type;
-            if rt != CP_RESOURCE_GOLD && rt != CP_RESOURCE_IRON && !(rt == CP_RESOURCE_FOOD && active) {
+            if rt != ResourceType::GOLD && rt != ResourceType::IRON && !(rt == ResourceType::FOOD && active) {
                 continue;
             }
             let mut ring = 2;

@@ -19,6 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
@@ -1674,7 +1675,7 @@ impl RecordUpdate for EeUnitsWorldGhost {
         u.rts.tile_x = g.tile_x;
         u.rts.tile_y = g.tile_y;
         if g.resource_type != u32::MAX {
-            u.unit.resource_type = g.resource_type;
+            u.unit.resource_type = ResourceType::from_saved(g.resource_type);
             u.unit.resource_amount = g.resource_amount;
         }
         u.rts.is_valid = false;

@@ -99,6 +99,12 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 22. A unit's triggers are `EEUnitTriggerID` from the script's names to the goal's answer: `script::Trigger::conditions`, `Condition::event`, `GoalArgs::Event` and `EeCombatConditionIn::event`. The 168 constants `TRIGGER_*` that repeated the enum's numbers are gone (456 uses). The set is closed, because the numbers come only from `TRIGGER_NAMES`: a name that is not there reads as `kTriggerInvalid`, the 0 it was. The number itself is written only in the unit notes, the script's hash and the combat capture. A scenario's triggers are another thing and still numbers.
 
+23. A unit's command is `EEUnitActionID` from the script's names to the goals, the notes and the saves (882 uses in 90 places). The set is closed: `from_id` reads a number, and one that names no action is refused by a checkpoint and read as no command by the older stream, as `kActionInvalid` was before.
+
+24. A tile's terrain is `TerrainType`, a small type over `i32` and not an enum, because a mod's table can bring a number without a name here. 56 constants `TERRAIN_*` are gone. No tile is `None`; only the saved runs still write -1 for a hole. `game_ids::tests::terrain_types` pins the numbers.
+
+25. What a unit gathers, carries or is made of is `ResourceType`, also a small type: a unit in an old save can hold any number, and the tests keep 0xffff_fff0 and `u32::MAX` alive. `STOCKED` lists the five that a player has a stock of; it replaces the loops over 2..7. `saved` and `from_saved` are the only way to the unsigned number in saves, checkpoints and captures. `game_ids::tests::values` pins the numbers.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

@@ -5,12 +5,12 @@
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects::{self, AreaKey};
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::AreaRef;
 use crate::world::{MapView, TileView};
 
 const AREA_FOREST: i32 = 3;
-const RESOURCE_WOOD: i64 = 3;
 
 fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
     MapView::from_world(world)?.tile(i64::from(x), i64::from(y))
@@ -74,8 +74,7 @@ pub(super) fn tile_inputs(world: &crate::World, size: i64, terrain: &mut [Option
                         .units_in(world)
                         .flatten()
                         .filter(|u| {
-                            u.class_in(world)
-                                .is_some_and(|c| c.unit_class().fields.resource_type as i64 == RESOURCE_WOOD)
+                            u.class_in(world).is_some_and(|c| c.unit_class().fields.resource_type == ResourceType::WOOD)
                         })
                         .count();
                     (10 * wood as i64) as i32

@@ -9,6 +9,7 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{PathRequestId, UnitHandle};
 use ee_sim::unit_ids::EEUnitActionID;
@@ -467,7 +468,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     (unit.complex.last_resource, cx.refs.last_resource),
                 ] {
                     let target = ee_sim::ids::SavedUnitId::new(target);
-                    let expected = linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != 0);
+                    let expected =
+                        linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != ResourceType::NONE);
                     assert_eq!(live.map(saved), expected.map(|r| r.rts.unit_id));
                 }
                 assert_eq!(unit.complex.container.is_some(), cx.refs.container != u32::MAX);

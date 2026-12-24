@@ -146,7 +146,7 @@ impl AgRecords for Mock {
     fn queued_goal(&self, _u: UnitHandle, _q: u32) -> Option<GoalId> {
         None
     }
-    fn can_take(&self, _storage: UnitHandle, _t: u32) -> bool {
+    fn can_take(&self, _storage: UnitHandle, _t: crate::game_ids::ResourceType) -> bool {
         self.can_take
     }
     fn nearest_footprint(&self, _u: UnitHandle, target: UnitHandle) -> (i32, i32) {

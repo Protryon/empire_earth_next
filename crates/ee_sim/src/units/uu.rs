@@ -18,6 +18,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -316,8 +317,8 @@ impl UuView {
     pub fn hit_points(&self) -> i32 {
         self.unit_fields().hit_points as i32
     }
-    pub fn resource_type(&self) -> u32 {
-        self.unit_fields().resource_type as u32
+    pub fn resource_type(&self) -> ResourceType {
+        self.unit_fields().resource_type
     }
     pub fn resource_amount(&self) -> i32 {
         self.unit_fields().resource_amount as i32

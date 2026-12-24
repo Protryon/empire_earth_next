@@ -2,6 +2,7 @@
 //! logged.
 
 use super::*;
+use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TileHandle;
 use std::collections::BTreeMap;
@@ -118,7 +119,7 @@ impl CitizenRecords for Mock {
     fn wall_type(&mut self, g: Option<GoalId>) -> Option<u32> {
         self.walls.get(&g).copied()
     }
-    fn can_take(&mut self, storage: Option<UnitHandle>, kind: u32) -> bool {
+    fn can_take(&mut self, storage: Option<UnitHandle>, kind: ResourceType) -> bool {
         self.takes || self.units[&UnitHandle::opt_u64(storage)].resource_type == kind
     }
     fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32 {
@@ -133,8 +134,8 @@ impl CitizenRecords for Mock {
     }
 }
 impl StorageRecords for Mock {
-    fn empty_load(&mut self, u: UnitHandle, t: u32) {
-        self.log.push(format!("empty {} {t}", u.raw()));
+    fn empty_load(&mut self, u: UnitHandle, t: ResourceType) {
+        self.log.push(format!("empty {} {}", u.raw(), t.raw()));
         self.units.get_mut(&u.raw_u64()).unwrap().resource_type = t;
     }
 }
@@ -168,15 +169,15 @@ fn wood_site_is_the_first_ring_tile_on_the_continent_that_takes_the_building() {
 
 #[test]
 fn resource_kinds() {
-    let tree = EeUnitsCzUnit { resource_type: 3, family: 1, ..Default::default() };
+    let tree = EeUnitsCzUnit { resource_type: ResourceType::WOOD, family: 1, ..Default::default() };
     let animal = EeUnitsCzUnit { family: FAMILY_ANIMAL, ..Default::default() };
-    let farm = EeUnitsCzUnit { unit_type: UNIT_TYPE_FARM, resource_type: 0, ..Default::default() };
-    assert!(is_resource_of_kind(&tree, None, 3, false));
-    assert!(!is_resource_of_kind(&tree, None, 2, false));
-    assert!(is_resource_of_kind(&tree, None, 1, false));
-    assert!(!is_resource_of_kind(&animal, None, 1, false));
-    assert!(is_resource_of_kind(&animal, Some(&animal), 5, true));
-    assert!(is_resource_of_kind(&farm, Some(&farm), 2, false));
+    let farm = EeUnitsCzUnit { unit_type: UNIT_TYPE_FARM, resource_type: ResourceType::NONE, ..Default::default() };
+    assert!(is_resource_of_kind(&tree, None, ResourceType::WOOD, false));
+    assert!(!is_resource_of_kind(&tree, None, ResourceType::FOOD, false));
+    assert!(is_resource_of_kind(&tree, None, ResourceType::ANY, false));
+    assert!(!is_resource_of_kind(&animal, None, ResourceType::ANY, false));
+    assert!(is_resource_of_kind(&animal, Some(&animal), ResourceType::GOLD, true));
+    assert!(is_resource_of_kind(&farm, Some(&farm), ResourceType::FOOD, false));
 }
 
 #[test]
@@ -243,7 +244,7 @@ fn search(m: &mut Mock, range: i32, taken: &[UnitHandle]) -> u64 {
             center: handle(1),
             wanted: None,
             range,
-            kind: 3,
+            kind: ResourceType::WOOD,
             taken,
             farms: false,
         },
@@ -265,7 +266,7 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
     let mut m = Mock::default();
     m.put(1, 5, 5, |_| {});
     for id in [10, 11, 12] {
-        m.put(id, 6, 5, |u| u.resource_type = 3);
+        m.put(id, 6, 5, |u| u.resource_type = ResourceType::WOOD);
     }
     m.overlaps.insert([6, 5], handles(&[10, 11, 12]));
     let mut search = ResourceSearch::start(
@@ -276,7 +277,7 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
             center: handle(1),
             wanted: None,
             range: 1,
-            kind: 3,
+            kind: ResourceType::WOOD,
             taken: &[],
             farms: false,
         },
@@ -284,7 +285,7 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
     assert!(search.next_ring(&mut m));
     assert_eq!(search.candidate(&mut m).unwrap().handle, handle(10));
     m.overlaps.insert([6, 5], Vec::new());
-    m.units.get_mut(&11).unwrap().resource_type = 4;
+    m.units.get_mut(&11).unwrap().resource_type = ResourceType::STONE;
     assert_eq!(search.candidate(&mut m).unwrap().handle, handle(12));
     assert!(search.candidate(&mut m).is_none());
 }
@@ -294,8 +295,8 @@ fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
     let mut m = Mock::default();
     m.put(1, 5, 5, |u| u.category = EEUnitCategory::kUnitCategoryLandCitizen);
     // the side tiles of (5, 5): (6, 5), (4, 5); a tree at each, the corners empty
-    m.put(10, 6, 5, |u| (u.resource_type, u.category) = (3, EEUnitCategory::kUnitCategoryBuilding));
-    m.put(11, 4, 5, |u| (u.resource_type, u.category) = (3, EEUnitCategory::kUnitCategoryBuilding));
+    m.put(10, 6, 5, |u| (u.resource_type, u.category) = (ResourceType::WOOD, EEUnitCategory::kUnitCategoryBuilding));
+    m.put(11, 4, 5, |u| (u.resource_type, u.category) = (ResourceType::WOOD, EEUnitCategory::kUnitCategoryBuilding));
     let found = search(&mut m, 1, &[]);
     assert!(found == 10 || found == 11);
     // the taken one is skipped
@@ -310,7 +311,9 @@ fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
 fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
     let mut m = Mock::default();
     m.put(1, 5, 5, |u| u.category = EEUnitCategory::kUnitCategoryLandCitizen);
-    m.put(10, 3, 5, |u| (u.resource_type, u.category, u.tile_size) = (3, EEUnitCategory::kUnitCategoryBuilding, 2));
+    m.put(10, 3, 5, |u| {
+        (u.resource_type, u.category, u.tile_size) = (ResourceType::WOOD, EEUnitCategory::kUnitCategoryBuilding, 2)
+    });
     m.overlaps.insert([4, 5], handles(&[10]));
     search(&mut m, 1, &[]);
     assert_eq!(m.gathered, [[4, 5]]);
@@ -348,7 +351,7 @@ fn farm_storage_rechecks_sites_after_the_utility_callback() {
 #[test]
 fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     let mut m = Mock::default();
-    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, 3));
+    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, ResourceType::WOOD));
     m.put(20, 10, 0, |u| u.drop_site = 1);
     m.put(21, 3, 0, |u| u.drop_site = 1);
     m.put(22, 1, 0, |u| (u.drop_site, u.built) = (1, 0));
@@ -368,9 +371,9 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
 #[test]
 fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     let mut m = Mock::default();
-    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, 1));
+    m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, ResourceType::ANY));
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
-    m.put(31, 4, 0, |u| (u.drop_site, u.resource_type) = (1, 6));
+    m.put(31, 4, 0, |u| (u.drop_site, u.resource_type) = (1, ResourceType::IRON));
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
     m.units.get_mut(&1).unwrap().goal_state = Some(GoalId::fixture(50));
     m.units.get_mut(&1).unwrap().goal_kind = GOAL_GATHER;
@@ -385,11 +388,11 @@ fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| {
         (u.category, u.resource_type, u.goal_state, u.goal_kind) =
-            (EEUnitCategory::kUnitCategoryLandCitizen, 3, Some(GoalId::fixture(50)), GOAL_GATHER)
+            (EEUnitCategory::kUnitCategoryLandCitizen, ResourceType::WOOD, Some(GoalId::fixture(50)), GOAL_GATHER)
     });
     m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
-    m.put(31, 3, 0, |u| (u.resource_type, u.built) = (6, 0));
-    m.put(32, 4, 0, |u| u.resource_type = 6);
+    m.put(31, 3, 0, |u| (u.resource_type, u.built) = (ResourceType::IRON, 0));
+    m.put(32, 4, 0, |u| u.resource_type = ResourceType::IRON);
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
     m.drop_sites = vec![31, 32];
     assert_eq!(find_storage(&mut m, 1, false), 32);

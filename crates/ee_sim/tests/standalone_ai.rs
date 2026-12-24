@@ -1,6 +1,7 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::unit_ids::EEUnitActionID;
@@ -1143,7 +1144,7 @@ fn resource_on_map(world: &mut World) -> UnitHandle {
     resource.rts.tile_y = i32::from(middle);
     resource.unit.unit_class = Some(class);
     resource.unit.hit_points = 1;
-    resource.unit.resource_type = 3;
+    resource.unit.resource_type = ResourceType::WOOD;
     resource.unit.resource_amount = 275;
     let (_, handle) = world.units_mut().insert(resource, false);
     let mut neutral = Box::new(Player::new());
@@ -2717,9 +2718,9 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
                 add_field(&store, player, 0x0100_0003, [6, 8], false);
             }
             Plan::Deliver => store.update(|world| {
-                world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = 2;
+                world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = ResourceType::FOOD;
                 let u = world.units_mut().get_by_handle_mut(worker).unwrap();
-                u.unit.resource_type = 2;
+                u.unit.resource_type = ResourceType::FOOD;
                 u.unit.resource_amount = 5;
             }),
             Plan::Approach => {
@@ -2807,9 +2808,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
     let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), None, sim_world));
     store.update(|world| {
         // the town centre takes any resource; the citizen carries wood from the resource
-        world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = 1;
+        world.units_mut().get_by_handle_mut(granary).unwrap().unit.resource_type = ResourceType::ANY;
         let u = world.units_mut().get_by_handle_mut(worker).unwrap();
-        u.unit.resource_type = 3;
+        u.unit.resource_type = ResourceType::WOOD;
         u.unit.resource_amount = 5;
         u.complex.goal_state = Some(goal);
     });

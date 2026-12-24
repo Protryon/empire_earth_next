@@ -19,7 +19,6 @@ mod tests {
         ("UNIT_TYPE_", "kUnitType"),
         ("ACTION_", "kAction"),
         ("FAMILY_", "kUnitFamily"),
-        ("RESOURCE_", "kResource"),
         ("GOAL_", "kGoal"),
     ];
 

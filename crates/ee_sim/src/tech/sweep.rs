@@ -5,6 +5,7 @@ use super::nodes::TreeChecksum;
 use super::pricing::PreparedCost;
 use super::store::{TechNodeData, TechStore};
 use super::tree::{sum_costs, SumCostsNode, SumCostsView, TECH_NONE};
+use crate::game_ids::ResourceType;
 use crate::ids::TechTreeId;
 use crate::World;
 use std::collections::BTreeSet;
@@ -66,7 +67,7 @@ impl SumCostsView for Prices<'_> {
         })
     }
 
-    fn cost(&mut self, id: i32, resource: i32, unit_class: i32) -> i32 {
+    fn cost(&mut self, id: i32, resource: ResourceType, unit_class: i32) -> i32 {
         let price = self.current.get_or_insert_with(|| {
             let node = self.world.tech().tree_get(self.tree, id).expect("live technology");
             PreparedCost::in_world(self.world, node, unit_class)
@@ -154,7 +155,7 @@ impl Sweep {
             let price = PreparedCost::in_world(world, node, class);
             for resource in 0..7 {
                 for scale in [1.0, 0.75, 1.5] {
-                    r.i32(price.resource(world, resource, scale).into());
+                    r.i32(price.resource(world, ResourceType::new(resource), scale).into());
                 }
             }
         }

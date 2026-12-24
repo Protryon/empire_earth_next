@@ -307,23 +307,51 @@ pub enum EEPersistentTag {
     kPersistentEnvironment = 12,
 }
 
-/// EEUnit/EEUnitClass resource_type (also the player's resource index, EEPlayer::AddResource).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEResourceType {
-    /// EEUnit::Init/ResetEEUnit store 0; `!= 0` tests 'is a resource' (EEUCResource::SimpleUnitCreated sets the amount only then) (provisional name)
-    kResourceNone = 0,
-    /// EEComplexUnit::CanTake 0x5f6a1a: a storage of type 1 takes every resource (resource_type == 1 || == inValue); CanGather/status box exclude 0 and 1 (provisional name)
-    kResourceAny = 1,
-    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
-    kResourceFood = 2,
-    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
-    kResourceWood = 3,
-    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
-    kResourceStone = 4,
-    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
-    kResourceGold = 5,
-    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
-    kResourceIron = 6,
+/// What a unit gathers, carries or is made of, and the place of a player's stock of it. A unit can hold a number
+/// without a name here: a scenario may give it one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ResourceType(i32);
+
+impl ResourceType {
+    /// The unit is no resource.
+    pub const NONE: Self = Self(0);
+    /// A storage that takes every resource.
+    pub const ANY: Self = Self(1);
+    pub const FOOD: Self = Self(2);
+    pub const WOOD: Self = Self(3);
+    pub const STONE: Self = Self(4);
+    pub const GOLD: Self = Self(5);
+    pub const IRON: Self = Self(6);
+    /// The five that a player has a stock of, in the order of the stocks.
+    pub const STOCKED: [Self; 5] = [Self::FOOD, Self::WOOD, Self::STONE, Self::GOLD, Self::IRON];
+
+    pub const fn new(raw: i32) -> Self {
+        Self(raw)
+    }
+
+    /// The number the tables, the saves and the messages use.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// The number as saves, checkpoints and captures hold it, without a sign.
+    pub const fn saved(self) -> u32 {
+        self.0 as u32
+    }
+
+    pub const fn from_saved(number: u32) -> Self {
+        Self(number as i32)
+    }
+
+    /// Its place in a list with an entry for every type, such as a player's `resource_caps`.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Its place in [`Self::STOCKED`], as the computer players' scripts count. It is none of them outside of 0..5.
+    pub const fn stock_index(self) -> i32 {
+        self.0.wrapping_sub(Self::FOOD.0)
+    }
 }
 
 /// EEEMStorm::mType: EEEMStorm::GetTypeName names each type (names from its strings; setrilo environment_manager.h
@@ -495,7 +523,9 @@ mod tests {
         assert_eq!(EESoundID::kSoundSlavery as i32, 1058);
         assert_eq!(EEImprovementKind::kImprovementTransport as i32, 15);
         assert_eq!(EEPersistentTag::kPersistentEnvironment as i32, 12);
-        assert_eq!(EEResourceType::kResourceIron as i32, 6);
+        assert_eq!([ResourceType::NONE, ResourceType::ANY].map(ResourceType::raw), [0, 1]);
+        assert_eq!(ResourceType::STOCKED.map(ResourceType::raw), [2, 3, 4, 5, 6]);
+        assert_eq!(ResourceType::from_saved(u32::MAX).saved(), u32::MAX);
         assert_eq!(EEStormType::kStormBlizzard as i32, 4);
         assert_eq!(EEAIAreaKind::kAIAreaHerd as i32, 9);
         assert_eq!(EEAIContinentCategory::kContinentCategoryMapEdge as i32, 5);

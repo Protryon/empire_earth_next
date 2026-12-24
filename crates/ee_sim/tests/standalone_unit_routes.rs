@@ -1,4 +1,5 @@
 //! A completed path can resume without any live path manager or goal arena.
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
@@ -1083,8 +1084,6 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     };
     const NANO: i32 = 13;
     const ORE: ClassId = ClassId::new(20);
-    const WOOD: i32 = 3;
-    const GOLD: i32 = 5;
     #[derive(Clone, Copy, Debug)]
     enum Leave {
         Storage,
@@ -1146,9 +1145,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                     (kept, beams.iter().copied().collect::<Vec<_>>())
                 })
             };
-            let step = |name: &[u8], kind: i32| {
+            let step = |name: &[u8], kind: ResourceType| {
                 store.update(|w| {
-                    w.units_mut().get_by_handle_mut(resource).unwrap().unit.resource_type = kind as u32;
+                    w.units_mut().get_by_handle_mut(resource).unwrap().unit.resource_type = kind;
                     let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
                     w.units_mut().get_by_handle_mut(worker).unwrap().complex.command = Some(action.unwrap());
                     let unit = GoalArgs::Unit(Some(worker));
@@ -1156,10 +1155,12 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 });
             };
             let mut last = 0;
-            for kind in [GOLD, GOLD, WOOD, GOLD, GOLD] {
+            for kind in
+                [ResourceType::GOLD, ResourceType::GOLD, ResourceType::WOOD, ResourceType::GOLD, ResourceType::GOLD]
+            {
                 step(b"GatherResource", kind);
                 let (kept, live) = settle();
-                if epoch < NANO || kind == WOOD {
+                if epoch < NANO || kind == ResourceType::WOOD {
                     assert_eq!((kept, live), (0, vec![]), "{leave:?} in epoch {epoch}");
                 } else {
                     assert_ne!(kept, last, "every load has its own beam");
@@ -1168,7 +1169,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 }
             }
             match leave {
-                Leave::Storage => step(b"FindStorage", GOLD),
+                Leave::Storage => step(b"FindStorage", ResourceType::GOLD),
                 Leave::Death => store.update(|w| {
                     cu_body::kill(&mut Game::for_owner(&store), Some(worker), true, false, false, w);
                 }),

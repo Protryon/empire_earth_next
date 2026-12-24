@@ -3,6 +3,7 @@
 //! tree's checksum, `DependsOn` and `SumCosts`. The C++ nodes keep their members; they pass an [`EeTechNode`] view
 //! and apply the decision that comes back (firing the events, refreshing the interface) in the C++'s order.
 
+use crate::game_ids::ResourceType;
 use crate::tech::ftol;
 use crate::tech_tree_ids::{EETechKind, EETechPrerequisiteFlag as Flag, EETechTreeTechID};
 
@@ -433,7 +434,7 @@ pub trait SumCostsView {
     /// `Get(id)` (the C++ dereferences it without a test: `None` ends the walk here)
     fn node(&mut self, id: i32) -> Option<SumCostsNode>;
     /// the node's virtual `GetCost(resource, unit_class, 1.0f)`
-    fn cost(&mut self, id: i32, resource: i32, unit_class: i32) -> i32;
+    fn cost(&mut self, id: i32, resource: ResourceType, unit_class: i32) -> i32;
     /// `gUnitClassTable[unit_class]->mTechnology`, `TECH_NONE` without the class
     fn class_technology(&mut self, unit_class: i32) -> i32;
 }
@@ -447,7 +448,7 @@ pub fn sum_costs(view: &mut dyn SumCostsView, mut id: i32, unit_class: i32, cost
             break;
         }
         for (i, cost) in costs.iter_mut().enumerate().skip(2) {
-            *cost = cost.wrapping_add(view.cost(node.id, i as i32, unit_class));
+            *cost = cost.wrapping_add(view.cost(node.id, ResourceType::new(i as i32), unit_class));
         }
         let upgrade_id = view.class_technology(node.unit_class);
         if let Some(upgrade) = view.node(upgrade_id) {
@@ -756,9 +757,9 @@ mod tests {
         fn node(&mut self, id: i32) -> Option<SumCostsNode> {
             self.nodes.get(&id).copied()
         }
-        fn cost(&mut self, id: i32, resource: i32, _unit_class: i32) -> i32 {
-            self.calls.push((id, resource));
-            id - 1000 + resource
+        fn cost(&mut self, id: i32, resource: ResourceType, _unit_class: i32) -> i32 {
+            self.calls.push((id, resource.raw()));
+            id - 1000 + resource.raw()
         }
         fn class_technology(&mut self, unit_class: i32) -> i32 {
             self.technology.get(&unit_class).copied().unwrap_or(TECH_NONE)

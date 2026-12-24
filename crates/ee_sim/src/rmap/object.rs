@@ -14,12 +14,12 @@
 
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
+use crate::game_ids::ResourceType;
 use ee_base::plat_core::utf8;
 
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
-use crate::game_ids::EEResourceType::{kResourceFood, kResourceIron};
 use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::game::{
@@ -489,7 +489,7 @@ impl GameHost for PassHost<'_> {
         y: f32,
         heading: f32,
         sim_world: &mut crate::World,
-    ) -> i32 {
+    ) -> Option<ResourceType> {
         let u = create_unit(
             self.world,
             PlacementClass::Slot(class),
@@ -503,13 +503,10 @@ impl GameHost for PassHost<'_> {
             self.world.complete_building(complex, sim_world);
             // SetBuilt marks every part paid after completion callbacks,
             // including units already built when they were placed.
-            return -1;
+            return None;
         }
         let resource = u.resource_type;
-        if (kResourceFood as i32..=kResourceIron as i32).contains(&resource) && u.resource_amount > 0 {
-            return resource;
-        }
-        -1
+        (ResourceType::STOCKED.contains(&resource) && u.resource_amount > 0).then_some(resource)
     }
     fn create_unit_at_tile(
         &mut self,
