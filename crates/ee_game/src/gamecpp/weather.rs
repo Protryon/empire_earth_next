@@ -8,24 +8,29 @@ use std::sync::Arc;
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
 use ee_sim::app::storm::{self as st, StormSchedule, StormState};
 use ee_sim::app::storm::{PendingStorm, StormKind, StormVisual};
+use ee_sim::game_ids::EEGraphicEffectID;
 use ee_sim::ids::EnvironmentHandle;
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
 use ee_sim::world::game_hooks::GameWorld;
 use ee_sim::world::game_hooks::SharedWorld;
 
-use super::persistent::Pf;
 use super::P;
-use ee_base::fs::ResultCode as _;
+use ee_base::fs::{self, GameFile};
 use ee_render::gfx::effect_obj::{self, EffectLink, EffectRef};
 use ee_render::gfx::effect_state::EffectState;
 use ee_render::gfx::effect_storm::ArchivedStorm;
 use ee_render::gfx::effect_storm::EeGfxEffectStorm;
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
-/// `kGraphicEffectRain`, `kGraphicEffectSnow`.
-const EFFECT_RAIN: i64 = 0x54;
-const EFFECT_SNOW: i64 = 0xac;
+/// The effect that shows a storm.
+fn storm_effect(rain: bool) -> EEGraphicEffectID {
+    if rain {
+        EEGraphicEffectID::kGraphicEffectRain
+    } else {
+        EEGraphicEffectID::kGraphicEffectSnow
+    }
+}
 
 /// A storm's effect, referenced while the storm has it.
 struct StormEffect(EffectLink);
@@ -107,7 +112,7 @@ fn fallback(handle: u32, state: &StormState) -> ArchivedStorm {
     ArchivedStorm {
         handle,
         rain,
-        graphic_id: if rain { EFFECT_RAIN } else { EFFECT_SNOW } as i32,
+        graphic_id: storm_effect(rain) as i32,
         tiles: state.tiles.clone(),
         center: state.center,
         radius: radius(state.area.bounds()),
@@ -164,7 +169,7 @@ pub fn ee_gamecpp_capture_storm_sweep(
         let pending = PendingStorm::prepare(world, kind, sim_world);
         let visited = pending.footprint();
         let handle = visited.handle as usize;
-        let graphic = env.graphic_effects().id(if st::is_rain(kind as i32) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
+        let graphic = env.graphic_effects().id(storm_effect(st::is_rain(kind as i32)) as u32);
         // Preserve the original effect creation point before requesting the path.
         let effect = visual(super::fx_world::create_storm(visited, graphic, sim_world), Some(true));
         let state = StormState { visual: effect, ..pending.begin(sim_world) };
@@ -247,17 +252,18 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate, si
 }
 
 /// Load into a staged manager. Geometry may arrive from the effects chunk later.
-pub(super) fn load(world: &dyn GameWorld, m: EnvironmentHandle, f: Pf, sim_world: &mut ee_sim::World) -> i32 {
-    let mut file = f.f();
-    let storms = match load_storms(&mut file) {
-        Ok(storms) => storms,
-        Err(error) => return error.code(),
-    };
+pub(super) fn load(
+    world: &dyn GameWorld,
+    m: EnvironmentHandle,
+    file: &mut GameFile,
+    sim_world: &mut ee_sim::World,
+) -> fs::Result<()> {
+    let storms = load_storms(file)?;
     clear_storms(world, m, sim_world);
     for StormRecord { state, effect } in storms {
         sim_world.storms.add_state(m, effect as usize, state);
     }
-    record(m, sim_world).load_weather_fields(&mut file).code()
+    record(m, sim_world).load_weather_fields(file)
 }
 
 /// Reconnect visuals when available. Only a broken link in the original
@@ -282,13 +288,16 @@ pub fn ee_gamecpp_env_repair(
     0
 }
 
-pub(super) fn save(_world: &dyn GameWorld, m: EnvironmentHandle, f: Pf, sim_world: &ee_sim::World) -> i32 {
-    let mut file = f.f();
+pub(super) fn save(
+    _world: &dyn GameWorld,
+    m: EnvironmentHandle,
+    file: &mut GameFile,
+    sim_world: &ee_sim::World,
+) -> fs::Result<()> {
     let storms = sim_world.storms.storm_states(m);
     let records = storms.into_iter().map(|(handle, state)| StormRecord { state, effect: handle as u32 });
-    save_storms(&mut file, records)
-        .and_then(|()| sim_world.environments.get(m).expect("live weather").save_weather_fields(&mut file))
-        .code()
+    save_storms(file, records)
+        .and_then(|()| sim_world.environments.get(m).expect("live weather").save_weather_fields(file))
 }
 
 pub(super) fn set_weather(
@@ -331,6 +340,7 @@ fn release(storm: StormState, sim_world: &mut ee_sim::World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_base::fs::FsWrite as _;
 
     #[test]
     fn a_storm_without_a_visual_keeps_its_geometry_and_saved_id() {
@@ -341,12 +351,11 @@ mod tests {
         state.tiles = vec![[2, 2], [3, 3]];
         state.center = [2, 2];
         state.area.set(StormRect::at([2, 2]).grown(1, 8));
-        let file = super::super::persistent::MemFile::new(256, 1);
-        let io = Pf(file.handle());
-        save_storms(&mut io.f(), std::iter::once(StormRecord { state: state.clone(), effect: 27 })).unwrap();
+        let mut file = super::super::persistent::MemFile::new(256, 1);
+        save_storms(file.file(), std::iter::once(StormRecord { state: state.clone(), effect: 27 })).unwrap();
         let archive = fallback(27, &state);
-        let _ = file.handle().set_position(0, 0, false);
-        let saved = load_storms(&mut io.f()).unwrap().next().unwrap();
+        let _ = file.file().as_file_mut().set_position(0, 0, false);
+        let saved = load_storms(file.file()).unwrap().next().unwrap();
         let cell = crate::sim_world::WorldCell::isolated();
         let world: &dyn GameWorld = &cell;
         let manager = world.update(|w| new_manager(cell.shared().environment.clone(), w));
@@ -377,11 +386,10 @@ mod tests {
         snow.route.start = [6, 9];
         snow.route.goal = [2, 1];
         world.update(|sim_world| sim_world.storms.add_state(live, 17, snow));
-        let file = super::super::persistent::MemFile::new(512, 1);
-        let io = Pf(file.handle());
-        assert_eq!(world.update(|sim_world| save(world, live, io, sim_world)), 0);
-        let _ = file.handle().set_position(0, 0, false);
-        assert_eq!(world.update(|sim_world| load(world, staged, io, sim_world)), 0);
+        let mut file = super::super::persistent::MemFile::new(512, 1);
+        assert_eq!(world.update(|sim_world| save(world, live, file.file(), sim_world)), Ok(()));
+        let _ = file.file().as_file_mut().set_position(0, 0, false);
+        assert_eq!(world.update(|sim_world| load(world, staged, file.file(), sim_world)), Ok(()));
         let key = world.inspect(|w| w.storms.storm_handles(staged))[0];
         assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
         assert_eq!(key, 17);
@@ -400,16 +408,16 @@ mod tests {
         let world: &dyn GameWorld = &cell;
         let env = cell.shared().environment.clone();
         let manager = world.update(|sim_world| new_manager(env.clone(), sim_world));
-        let file = super::super::persistent::MemFile::new(128, 1);
-        let data = Pf(file.handle());
-        assert_eq!(data.write_ulong(1), 0);
+        let mut file = super::super::persistent::MemFile::new(128, 1);
+        let data = file.file();
+        assert_eq!(data.write_u32(1), Ok(()));
         // Empty route, two rectangles and the start/goal tile coordinates.
         for _ in 0..13 {
-            assert_eq!(data.write_ulong(0), 0);
+            assert_eq!(data.write_u32(0), Ok(()));
         }
-        assert_eq!(data.write_ulong(0x1234), 0);
-        let _ = file.handle().set_position(0, 0, false);
-        assert_ne!(world.update(|sim_world| load(world, manager, data, sim_world)), 0);
+        assert_eq!(data.write_u32(0x1234), Ok(()));
+        let _ = file.file().as_file_mut().set_position(0, 0, false);
+        assert_eq!(world.update(|sim_world| load(world, manager, file.file(), sim_world)), Err(fs::Error::EndOfFile));
         let staged = world.inspect(|w| w.storms.storm_handles(manager));
         assert_eq!(staged.len(), 1);
         assert_eq!(staged[0], 0x1234);

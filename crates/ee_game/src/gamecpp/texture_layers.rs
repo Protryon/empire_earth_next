@@ -5,7 +5,6 @@
 //! is made of the file that one was loaded from, so it has the size of the texture pack in use. The ones that nothing
 //! draws any more go, the oldest first, when they take more than [`MOST_BYTES`].
 
-use super::record::Record;
 use ee_data::traits::{layers_on, LayerMode, TextureLayer};
 use ee_render::openformats::find::{find_picture_in_path, find_texture_in_path};
 use ee_render::openformats::layers::{lay, Layer};
@@ -13,7 +12,7 @@ use ee_render::renderer::textures::{AnimatedTextureId, MadeFrom, TextureLibrary}
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
 use std::collections::HashMap;
-use std::sync::{mpsc, Arc, LazyLock};
+use std::sync::{mpsc, Arc};
 
 /// About fifty textures of the 4x pack, of 1024 x 1024 with their MIP levels.
 const MOST_BYTES: usize = 256 << 20;
@@ -64,27 +63,46 @@ struct Layered {
     coats: HashMap<(i32, i32), Option<Coats>>,
 }
 
-static LAYERED: LazyLock<Record<Layered>> = LazyLock::new(|| Record::new("the layered textures", Layered::default()));
-
 struct Job {
     library: Arc<TextureLibrary>,
     key: Key,
 }
 
-/// The thread that makes the textures, from the first one on.
-static WANTED: LazyLock<parking_lot::Mutex<mpsc::Sender<Job>>> = LazyLock::new(|| {
-    let (wanted, jobs) = mpsc::channel::<Job>();
-    std::thread::Builder::new()
-        .name("texture layers".into())
-        .spawn(move || {
-            for Job { library, key } in jobs {
-                let made = library.made_from(key.0).and_then(|from| make(&library, &from, &key.1));
-                LAYERED.edit(|l| l.finish(&library, &key, made));
-            }
-        })
-        .expect("a thread for the texture layers");
-    parking_lot::Mutex::new(wanted)
-});
+/// A job that is done, with the texture and its size, or none when no layer has a picture for it.
+type Done = (Job, Option<(AnimatedTextureId, usize)>);
+
+/// The thread that makes the textures. It ends with the graphics thread, which has the other ends.
+struct Maker {
+    wanted: mpsc::Sender<Job>,
+    done: mpsc::Receiver<Done>,
+}
+
+impl Maker {
+    fn start() -> Self {
+        let (wanted, jobs) = mpsc::channel::<Job>();
+        let (finished, done) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("texture layers".into())
+            .spawn(move || {
+                for job in jobs {
+                    let made = job.library.made_from(job.key.0).and_then(|from| make(&job.library, &from, &job.key.1));
+                    if finished.send((job, made)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("a thread for the texture layers");
+        Self { wanted, done }
+    }
+}
+
+/// The layered textures and the thread that makes them, from the first one on. The graphics thread's: it takes what is
+/// made at a frame's start.
+#[derive(Default)]
+pub(crate) struct TextureLayers {
+    layered: Layered,
+    maker: Option<Maker>,
+}
 
 /// The texture with the layers laid on it, and its size in bytes. None when no layer has a picture for it.
 fn make(library: &TextureLibrary, from: &MadeFrom, coats: &[Coat]) -> Option<(AnimatedTextureId, usize)> {
@@ -217,39 +235,48 @@ fn everyones() -> &'static [TextureLayer] {
     &crate::mods::active().layers
 }
 
-/// A frame's lists are filled from here on.
-pub(crate) fn begin_frame(library: &Arc<TextureLibrary>, world: &World) {
-    let any = !everyones().is_empty() || world.has_texture_layers();
-    LAYERED.edit(|l| {
+impl TextureLayers {
+    /// A frame's lists are filled from here on.
+    pub(crate) fn begin_frame(&mut self, library: &Arc<TextureLibrary>, world: &World) {
+        let any = !everyones().is_empty() || world.has_texture_layers();
         // (a game without layers holds nothing of them)
-        if any || l.library.is_some() {
-            l.begin(any.then(|| library.clone()), any);
+        if any || self.layered.library.is_some() {
+            self.layered.begin(any.then(|| library.clone()), any);
         }
-    });
-}
-
-/// The texture that a unit is drawn with in place of `own`, its graphic object's; None: with that one.
-pub(crate) fn texture_for(
-    player: i32,
-    unit_type: i32,
-    own: Option<AnimatedTextureId>,
-    world: &World,
-) -> Option<AnimatedTextureId> {
-    let own = own?;
-    let (texture, job) = LAYERED.edit(|l| {
-        if !l.any {
-            return (None, None);
-        }
-        let coats = l.coats.entry((player, unit_type)).or_insert_with(|| coats(player, unit_type, world)).clone();
-        let Some(key) = coats.map(|coats| (own, coats)) else { return (None, None) };
-        let (texture, is_new) = l.texture(key.clone());
-        (texture, l.library.clone().filter(|_| is_new).map(|library| Job { library, key }))
-    });
-    if let Some(job) = job {
-        // (the thread ends with the program)
-        let _ = WANTED.lock().send(job);
+        self.take_made();
     }
-    texture
+
+    fn take_made(&mut self) {
+        for (Job { library, key }, made) in self.maker.iter().flat_map(|maker| maker.done.try_iter()) {
+            self.layered.finish(&library, &key, made);
+        }
+    }
+
+    /// The texture that a unit is drawn with in place of `own`, the one it has without layers; None: with that one.
+    pub(crate) fn texture_for(
+        &mut self,
+        player: i32,
+        unit_type: i32,
+        own: AnimatedTextureId,
+        world: &World,
+    ) -> Option<AnimatedTextureId> {
+        let l = &mut self.layered;
+        if !l.any {
+            return None;
+        }
+        let coats = l.coats.entry((player, unit_type)).or_insert_with(|| coats(player, unit_type, world)).clone()?;
+        self.texture((own, coats))
+    }
+
+    /// The texture for the key when it is made; the first who asks has it made.
+    fn texture(&mut self, key: Key) -> Option<AnimatedTextureId> {
+        let (texture, is_new) = self.layered.texture(key.clone());
+        if let Some(library) = self.layered.library.clone().filter(|_| is_new) {
+            // (a thread that ended makes nothing more: the unit keeps its own texture)
+            let _ = self.maker.get_or_insert_with(Maker::start).wanted.send(Job { library, key });
+        }
+        texture
+    }
 }
 
 #[cfg(test)]
@@ -322,6 +349,29 @@ mod tests {
         layered.begin(Some(library.clone()), true);
         assert_eq!(layered.texture(one), (Some(texture), false));
         assert_eq!(layered.texture(other), (None, false), "no layer has a picture for it: not asked again");
+    }
+
+    #[test]
+    fn the_thread_s_answer_is_taken_at_a_frame_s_start() {
+        let (library, own) = library();
+        let mut layers = TextureLayers::default();
+        layers.layered.begin(Some(library.clone()), true);
+        let key = key(own, "no such layer");
+        assert_eq!(layers.texture(key.clone()), None);
+        let made = |layers: &TextureLayers| layers.layered.entries[&key].made;
+        assert_eq!(made(&layers), Made::Waiting);
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while made(&layers) == Made::Waiting {
+            assert!(std::time::Instant::now() < patience, "the thread answers");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            layers.take_made();
+        }
+        assert_eq!(made(&layers), Made::Plain);
+        // the thread ends when nobody has the layers any more
+        let maker = layers.maker.take().unwrap();
+        drop(layers);
+        drop(maker.wanted);
+        assert!(maker.done.recv().is_err());
     }
 
     #[test]

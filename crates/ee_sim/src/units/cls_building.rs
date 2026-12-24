@@ -5,6 +5,7 @@
 
 use super::rec::MapSource;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use crate::{world::Map, World};
@@ -37,7 +38,6 @@ const GATE_SEARCH_RADIUS: f32 = 2.5;
 /// the unit set of the units a gate opens for (or against)
 #[cfg(not(test))]
 pub(super) const GATE_SET: i32 = 0x62;
-const MOVEMENT_LAND: u8 = 2;
 
 /// A published editor map may be behind the active test map. In that case
 /// no active tile belongs to the published map.
@@ -327,7 +327,7 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>
                     found = false;
                     continue;
                 }
-                class.mDomains & MOVEMENT_LAND != 0
+                class.mDomains.has(Domains::LAND)
             } else {
                 member
             };

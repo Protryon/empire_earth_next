@@ -4,11 +4,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-/// Class dispatch uses row zero's category for an absent class.
-pub(super) fn building(category: u32) -> bool {
-    crate::units::cls_dispatch::is_building(category as usize)
-}
-
 pub(crate) fn clear_goals(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: UnitHandle,
@@ -41,6 +36,9 @@ pub(crate) fn start_action(
 use super::Owner;
 use crate::cp::Selection;
 use crate::ids::UnitHandle;
+use crate::tech_tree_ids::EETechKind;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 
 pub(super) fn units(world: &crate::World, player: &crate::world::Player) -> Vec<UnitHandle> {
     crate::world::PlayerView::from_player(player).units_in(world).map(|u| u.key()).collect()
@@ -56,10 +54,10 @@ impl Selection for Upgrade {
     }
 }
 
-pub(super) fn tech_kind(world: &crate::World, player: &crate::world::Player, tech: i32) -> Option<i32> {
+pub(super) fn tech_kind(world: &crate::World, player: &crate::world::Player, tech: i32) -> Option<EETechKind> {
     let tree = player.objects.mTechnologies?;
     let node = world.tech().tree_get(tree, tech)?;
-    Some(world.tech().node_data(node).map_or(0, |d| d.fields.mKind as i32))
+    world.tech().node_data(node)?.fields.kind()
 }
 
 /// Preserve the player's linked-list order for anti-air placement.
@@ -68,7 +66,7 @@ pub(super) fn wonders(world: &crate::World, player: &crate::world::Player) -> Ve
         .units_in(world)
         .filter_map(|u| {
             let tech = u.class_in(world).map_or(0, |class| class.unit_class().fields.mTechnology);
-            (tech_kind(world, player, tech) == Some(super::placement::CP_NODE_WONDER)).then_some(u.key())
+            (tech_kind(world, player, tech) == Some(EETechKind::kTechKindWonder)).then_some(u.key())
         })
         .collect()
 }

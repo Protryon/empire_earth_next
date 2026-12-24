@@ -293,6 +293,7 @@ pub fn unit_order(
 mod tests {
     use super::*;
     use crate::ids::PlayerHandle;
+    use crate::unit_ids::Domains;
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
@@ -538,9 +539,9 @@ mod tests {
             id: 27,
             player: Some(PlayerHandle::fixture(1)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            valid: 1,
+            valid: true,
             hit_points: 5,
-            domains: crate::units::group::EE_MOVEMENT_LAND,
+            domains: Domains::LAND,
             ..Default::default()
         };
         stage(&mut world, rec);
@@ -562,9 +563,9 @@ mod tests {
             id: 15,
             player: Some(PlayerHandle::fixture(0x55)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
-            valid: 1,
-            built: 1,
+            complex: true,
+            valid: true,
+            built: true,
             goal_kind: -1,
             ..Default::default()
         };
@@ -576,7 +577,7 @@ mod tests {
         assert!(matches!(pick(&world,&ids),Ok(result) if result==[15]));
         let bytes = recorded_on("pick", world.shared.recording.clone(), |_| {
             let recorded = pick(&world, &ids).unwrap_err();
-            stage(&mut world, EeUnitRecord { built: 0, ..unit });
+            stage(&mut world, EeUnitRecord { built: false, ..unit });
             assert_eq!(recorded.finish(), [15]);
             assert!(pick(&world, &[]).unwrap_err().finish().is_empty());
         });
@@ -593,9 +594,9 @@ mod tests {
             owner: 0xfb,
             player: Some(PlayerHandle::fixture(0xfb00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
-            valid: 1,
-            built: 1,
+            complex: true,
+            valid: true,
+            built: true,
             goal_kind: -1,
             ..Default::default()
         };
@@ -615,9 +616,9 @@ mod tests {
             id,
             player: Some(PlayerHandle::fixture(0xfa00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            valid: 1,
+            valid: true,
             hit_points,
-            domains: crate::units::group::EE_MOVEMENT_LAND,
+            domains: Domains::LAND,
             ..Default::default()
         };
         for (id, hp) in [(0xfa00_0001, 5), (0xfa00_0002, 0)] {
@@ -639,7 +640,7 @@ mod tests {
             id: 0xf900_0001,
             player: Some(PlayerHandle::fixture(0xf900)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            can_attack_ground: 1,
+            can_attack_ground: true,
             ..Default::default()
         };
         with_world_mut(|w| stage(w, rec));

@@ -15,6 +15,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
@@ -53,11 +54,7 @@ pub mod k2 {
     pub const UU_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
     pub const UU_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
     pub const UU_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
-    pub const UU_CATEGORY_NAVAL_BUILDING: u32 = 0x15;
-    pub const UU_CATEGORY_SPACE_BUILDING: u32 = 0x20;
-    pub const UU_CATEGORY_GATE: u32 = 0x19;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_MOVEMENT_SEA: u8 = 4;
     pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
     pub const UU_ACTION_GATHER_RESOURCE: i32 = 4004;
     pub const UU_ACTION_WAIT_FOR_OPEN_POSITION: i32 = 4026;
@@ -294,7 +291,7 @@ pub(super) fn unit_tiles_from(
     let class = u.class();
     if class.tile_size() > 1 {
         crate::units::uu::footprint_from(h, u, out);
-    } else if u.0.complex.is_some() && class.domains() & UU_MOVEMENT_SEA != 0 {
+    } else if u.0.complex.is_some() && class.domains().has(Domains::SEA) {
         let mut direction = h.transform(u.0.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
         direction.normalize();
         let scale = margin + class.inner();
@@ -689,8 +686,10 @@ impl BuildingClearance {
             return None;
         }
         let class = u.class();
-        if matches!(class.category(), UU_CATEGORY_NAVAL_BUILDING | UU_CATEGORY_SPACE_BUILDING)
-            && class.air_traffic_type() != 0
+        if matches!(
+            class.category(),
+            EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding
+        ) && class.air_traffic_type() != 0
         {
             return None;
         }
@@ -1107,7 +1106,11 @@ impl WallPlan {
                 continue;
             }
             let pc = p.class();
-            if p.hit_points() > 0 && p.0.player == self.player && pc.is_wall() && pc.category() != UU_CATEGORY_GATE {
+            if p.hit_points() > 0
+                && p.0.player == self.player
+                && pc.is_wall()
+                && pc.category() != EEUnitCategory::kUnitCategoryGate
+            {
                 self.reshaped = complex;
             }
             return Some(WallAction::Shape(complex, corner, reader.transform(complex)));

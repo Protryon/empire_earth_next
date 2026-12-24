@@ -239,7 +239,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
         i.has_class = 1;
         i.unit_type = fields.mUnitType as i32;
         i.tile_size = fields.mTileSize;
-        i.category = fields.mCategory as i32;
+        i.category = fields.mCategory;
         i.family = fields.mFamily as i32;
         i.technology = fields.mTechnology;
         i.land_building = u8::from(fields.mIsLandBuildingClass);

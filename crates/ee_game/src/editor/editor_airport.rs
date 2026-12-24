@@ -61,7 +61,7 @@ mod tests {
         for kind in [kUnitTypeAirport, kUnitTypeAirportRunway] {
             let mut class = UnitClass::new();
             class.fields.mUnitType = kind as u32;
-            class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+            class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
             class.fields.mTileSize = 2;
             world.unit_classes_mut().insert(ClassId::new(kind as u16), class);
         }

@@ -6,6 +6,8 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh).
 
+use ee_sim::unit_ids::EEUnitCategory;
+
 use ee_base::math::types::GeRectangle;
 use ee_render::gfx::render_lists::RenderLists;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia};
@@ -26,8 +28,6 @@ use ee_render::renderer::system::System;
 const GU_UNIT_PANEL_RIGHT: f32 = 0.17;
 const GU_PANEL_TOP: f32 = 0.716_666_64;
 const GU_RIGHT_PANEL_LEFT: f32 = 0.8275;
-/// `kUnitCategorySubmergedNaval`: no ground shadow.
-const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 // ---- EEROUserInterface
 
@@ -150,7 +150,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
     for pair in frame.unit_maps[Layer::Shadow as usize].iter() {
         let Some(list_u) = frame.unit(pair.slot) else { continue };
         let u = &list_u.head;
-        if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
+        if u.category == EEUnitCategory::kUnitCategorySubmergedNaval || !(u.shadow_scale > 0.0) {
             continue;
         }
         let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
@@ -160,7 +160,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
             transformation: u.transformation,
             model: object.shadow_model(),
             texture: ee_render::gfx::raster::EeGfxTexture::loaded(object.shadow_texture()),
-            category: u.category as i32,
+            category: u.category,
             shadow_scale: u.shadow_scale,
             ground_z: u.ground_z,
             scale: u.scale,
@@ -354,7 +354,6 @@ fn te_terrain_frame(
     let highlights: Vec<_> =
         brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
     let grid_runs = &s.grid_runs;
-    let grid_mode = crate::rts::render_objects::grid_mode() != 0;
     let grid_phase = g.renderer().game_scene().clocks.grid_phase;
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
@@ -414,7 +413,7 @@ fn te_terrain_frame(
                         terrain.is_valid_tile(x, y)
                     }));
                 }
-                if grid_mode {
+                if s.grid_mode != 0 {
                     let start = draw.grid_corners.len() as u32;
                     draw.grid_corners.extend(grid_corners(bounds, visible));
                     let end = draw.grid_corners.len() as u32;
@@ -585,10 +584,19 @@ pub struct Snapshot {
     brush: Option<[i32; 4]>,
     /// the map's tile runs as of the frame (four longs each)
     grid_runs: Vec<[i32; 4]>,
+    /// EEROTerrain's `mGridMode`: 0 without the terrain's grid. It stays from frame to frame, until a request steps it.
+    grid_mode: i32,
     /// `gUnitPanelActive`: the current player has a selection or a viewed unit, so the unit panel is shown
     pub(crate) unit_panel: bool,
     /// the HUD is in its cinematic mode
     cinematic: bool,
+}
+
+impl Snapshot {
+    /// The grid's mode one step forwards or backwards through 0..17, wrapping around.
+    pub(crate) fn step_grid(&mut self, backwards: bool) {
+        self.grid_mode = ee_render::gfx::terrain::grid_mode_step(self.grid_mode, backwards);
+    }
 }
 
 /// `gOrthographicView`.

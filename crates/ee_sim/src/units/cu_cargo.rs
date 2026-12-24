@@ -10,21 +10,19 @@
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
+use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use ee_data::mod_events::SimEvent;
 
-/// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
+/// `kTechNone`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
-const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 #[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: i64 = 5000;
 
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
@@ -113,7 +111,7 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         u16::try_from(self.0)
             .ok()
             .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-            .is_some_and(|class| i64::from(class.fields.mAIKind) == AI_KIND_HERO)
+            .is_some_and(|class| class.fields.mAIKind == AiKind::HERO)
     }
     #[cfg(test)]
     fn recorded(
@@ -122,7 +120,8 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> bool {
         let class = UnitClassHandle::from_u64(Query::LookupClass(self.0).recorded(peer, &mut read) as u64);
-        class.is_some() && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == AI_KIND_HERO
+        class.is_some()
+            && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == i64::from(AiKind::HERO.number())
     }
 }
 
@@ -176,7 +175,7 @@ fn finish_paid_research(world: &mut crate::World, node: TechNodeId) -> bool {
     let data = world.tech().node_data(node).map(|d| &d.fields);
     let index = data.map_or(0, |d| d.mUnitClass);
     let class = u16::try_from(index).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)));
-    if class.is_some() || data.is_some_and(|d| d.mKind == 3) {
+    if class.is_some() || data.is_some_and(|d| d.kind() == Some(EETechKind::kTechKindRepeatable)) {
         return false;
     }
     world.tech_mut().fields_mut(node).mIsAllowed = false;
@@ -513,7 +512,7 @@ impl CancellationQueue for UnitStep<'_> {
     fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>> {
         if matching.is_some() {
             let class = super::rec::unit_and_class_in(self.world, self.handle)?.1?;
-            if !super::cls_dispatch::is_land_building(class.fields.mCategory as usize) {
+            if !super::cls_dispatch::is_land_building(class.fields.mCategory) {
                 return None;
             }
         }
@@ -1521,7 +1520,7 @@ impl Landing {
     /// passenger to another tile. Sample the planet and altitude afterwards.
     fn lift(self, step: &mut UnitStep<'_>) -> Option<f32> {
         use super::cu_records::RecordQuery;
-        if Query::Class(ClassField::Domains).get(step.world, self.cargo) & MOVEMENT_AIR == 0 {
+        if !Domains::from_bits(Query::Class(ClassField::Domains).get(step.world, self.cargo) as u8).has(Domains::AIR) {
             return None;
         }
         if let Some(key) = step.world.units().id_of_handle(self.cargo) {
@@ -1540,7 +1539,7 @@ impl Landing {
         let read = |q: Query| q.get(world, self.cargo);
         long(read(Query::HitPoints)) > 0
             && (read(Query::IsHuman) != 0
-                || (read(Query::Class(ClassField::Domains)) & MOVEMENT_AIR == 0
+                || (!Domains::from_bits(read(Query::Class(ClassField::Domains)) as u8).has(Domains::AIR)
                     && read(Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
     }
 }
@@ -1838,8 +1837,12 @@ pub fn replace_cargo<H: CuHost + ?Sized>(
     }
 }
 
+/// Whether a class's answer to `ClassField::Category` is one of the citizens'.
 fn citizen(category: i64) -> bool {
-    category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN
+    matches!(
+        EEUnitCategory::from_id(category as u32),
+        Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+    )
 }
 
 /// `if (c->mContainer) c->mContainer->Dereference(); c->mContainer = NULL;`
@@ -1909,7 +1912,9 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
         if alive {
             h.cargo_unloaded(unit, cargo, sim_world);
             h.set_unit_transformation(unit, cargo, location, sim_world);
-            if h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_AIR != 0 {
+            if Domains::from_bits(h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) as u8)
+                .has(Domains::AIR)
+            {
                 h.set_land_planet(cargo, sim_world);
                 if !h.is_air_base(unit, sim_world) {
                     // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
@@ -1926,7 +1931,8 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
         }
         if long(h.read_peer(unit, cargo, Query::HitPoints, sim_world)) > 0
             && (h.read_peer(unit, cargo, Query::IsHuman, sim_world) != 0
-                || (h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_AIR == 0
+                || (!Domains::from_bits(h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) as u8)
+                    .has(Domains::AIR)
                     && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType), sim_world)
                         != UNIT_TYPE_SP15_SPACE_FIGHTER))
         {
@@ -1959,9 +1965,8 @@ fn identity() -> [[f32; 4]; 4] {
 }
 
 pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> Option<UnitClassHandle> {
-    let category = cls.fields.mCategory;
-    let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
-    if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
+    let kinds = crate::units::kinds::class_kinds_of(cls.fields.mCategory);
+    if kinds.is(crate::units::kinds::ClassKinds::TRANSPORT) {
         Some(cls.as_handle())
     } else {
         None
@@ -2141,7 +2146,7 @@ impl super::cu_records::RecordQuery for UnloadSearch {
         } else {
             FloatField::Range.resolve(world, unit)
         };
-        let linked = self.at.is_none() && self.transport && class.is_some_and(|c| c.fields.mDomains & 4 != 0);
+        let linked = self.at.is_none() && self.transport && class.is_some_and(|c| c.fields.mDomains.has(Domains::SEA));
         Some(self.placement(range, linked, |q| q.get(world, unit)))
     }
     #[cfg(test)]
@@ -2155,7 +2160,9 @@ impl super::cu_records::RecordQuery for UnloadSearch {
         } else {
             FloatField::Range.recorded(None, &mut read)
         };
-        let linked = self.at.is_none() && self.transport && read(Trace::TransportDomains, 0, 0) & 4 != 0;
+        let linked = self.at.is_none()
+            && self.transport
+            && Domains::from_bits(read(Trace::TransportDomains, 0, 0) as u8).has(Domains::SEA);
         Some(self.placement(range, linked, |q| q.recorded(None, &mut read)))
     }
 }

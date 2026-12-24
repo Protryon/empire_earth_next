@@ -3,6 +3,7 @@
 //! `ee_sim::world`'s views; the C++ keeps forwarders for its callers.
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeVector;
 
@@ -17,15 +18,6 @@ pub fn targetable_class(class: &crate::world::UnitClass) -> bool {
     crate::combat::leaves::targetable(&input)
 }
 
-/// `kUnitCategoryResource`
-const CATEGORY_RESOURCE: u64 = 1;
-#[cfg(test)]
-const CATEGORY_BUILDING: u64 = 2;
-#[cfg(test)]
-const CATEGORY_PROJECTILE: u64 = 9;
-#[cfg(test)]
-const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
-
 // the resources (ee/EEResourceType.h)
 const RESOURCE_FOOD: u64 = 2;
 const RESOURCE_WOOD: u64 = 3;
@@ -38,7 +30,7 @@ const RESOURCE_IRON: u64 = 6;
 pub fn is_unit_movable(hit_points: i64, class: &EeUnitsUnitClassFields) -> bool {
     hit_points > 0
         && !class.has_role(Role::NotPushedAside)
-        && (u64::from(class.mCategory) != CATEGORY_RESOURCE || class.mMaxVelocity != 0.0)
+        && (class.mCategory != EEUnitCategory::kUnitCategoryResource || class.mMaxVelocity != 0.0)
 }
 
 /// `EEIsSameResearch`: the same technology, or the two citizens.
@@ -237,25 +229,24 @@ mod tests {
     fn targetable_class_uses_the_supplied_record() {
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = 43;
-        class.fields.mCategory = 2;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         assert!(targetable_class(&class));
-        class.fields.mCategory = CATEGORY_PROJECTILE as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
         assert!(!targetable_class(&class));
     }
 
     #[test]
     fn movable_units_are_alive_and_not_fixed() {
-        let movable = |hit_points, category: u64, velocity| {
-            let class =
-                EeUnitsUnitClassFields { mCategory: category as u32, mMaxVelocity: velocity, ..Default::default() };
+        let movable = |hit_points, category: EEUnitCategory, velocity| {
+            let class = EeUnitsUnitClassFields { mCategory: category, mMaxVelocity: velocity, ..Default::default() };
             is_unit_movable(hit_points, &class)
         };
-        assert!(movable(5, 5, 0.0));
-        assert!(!movable(0, 5, 1.0));
-        assert!(!movable(5, CATEGORY_BUILDING, 1.0));
-        assert!(!movable(5, CATEGORY_PLANET_SPACESHIP, 1.0));
-        assert!(movable(5, CATEGORY_RESOURCE, 0.5));
-        assert!(!movable(5, CATEGORY_RESOURCE, 0.0));
+        assert!(movable(5, EEUnitCategory::kUnitCategoryLand, 0.0));
+        assert!(!movable(0, EEUnitCategory::kUnitCategoryLand, 1.0));
+        assert!(!movable(5, EEUnitCategory::kUnitCategoryBuilding, 1.0));
+        assert!(!movable(5, EEUnitCategory::kUnitCategoryPlanetSpaceship, 1.0));
+        assert!(movable(5, EEUnitCategory::kUnitCategoryResource, 0.5));
+        assert!(!movable(5, EEUnitCategory::kUnitCategoryResource, 0.0));
     }
 
     #[test]

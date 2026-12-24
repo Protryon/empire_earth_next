@@ -7,7 +7,7 @@
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
 
-use super::P;
+use crate::lle::nemsg::NetMessage;
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;
@@ -28,13 +28,13 @@ fn select_ids(data: &[u8]) -> Vec<i32> {
 }
 
 /// Build a game message. Its caller owns any tracing of the received packet.
-pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
-    let Some(&kind) = memory.get(1) else { return 0 };
+pub fn ee_gamecpp_msg_build(memory: &[u8]) -> Option<NetMessage> {
+    let &kind = memory.get(1)?;
     if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
         super::mrecord::new_record_from(memory)
     } else {
         // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
-        0
+        None
     }
 }
 
@@ -72,7 +72,7 @@ const NAMED_LIMIT: usize = 120;
 ///
 /// They rarely fit into one tick. No order acts on a part of the selection: the ticks take the messages in the order
 /// in which they were sent, and an order runs only when the selection before it was the sender's last.
-pub(crate) fn select_these(ids: &[i32]) -> Vec<P> {
+pub(crate) fn select_these(ids: &[i32]) -> Vec<NetMessage> {
     use super::mrecord::{new_record, EeGamecppMrValue, Ids};
     use ee_sim::message_ids::EEMessageID as M;
     let (named, rest) = ids.split_at(ids.len().min(NAMED_LIMIT));
@@ -85,11 +85,11 @@ pub(crate) fn select_these(ids: &[i32]) -> Vec<P> {
     std::iter::once(first).chain(added.map(|(kind, data)| selection_record(kind, &data, None))).collect()
 }
 
-pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> P {
+pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> NetMessage {
     let class = class.map_or(0, |class| class.raw().into());
     let values = [data.len() as i64, 0, 0, class].map(super::mrecord::EeGamecppMrValue::integer);
-    let message = super::mrecord::new_record(kind, &values);
-    super::mrecord::list_assign_slice(message, data);
+    let mut message = super::mrecord::new_record(kind, &values);
+    super::mrecord::list_assign_slice(&mut message, data);
     message
 }
 
@@ -102,7 +102,7 @@ pub fn ee_gamecpp_msg_select_units(
     class: Option<ee_sim::ids::ClassId>,
     kind: u8,
     sim_world: &mut ee_sim::World,
-) -> P {
+) -> NetMessage {
     let current = crate::gamecpp::map::local(sim_world);
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     let ids = super::picker::pick_ids(session, &rectangle, super::picker::PickScope::Owned(current), class, sim_world);
@@ -114,20 +114,21 @@ pub fn ee_gamecpp_msg_select_units(
     }
     // Editor actions re-pick from the rectangle and must run exactly once.
     let mut messages = packets.iter().map(|(mode, data)| {
-        let msg = selection_record(*mode, data, class);
-        super::mrecord::set_rectangle(msg, rectangle);
+        let mut msg = selection_record(*mode, data, class);
+        super::mrecord::set_rectangle(&mut msg, rectangle);
         msg
     });
     let first = messages.next().expect("even an empty selection has a message");
     if action.mKind == crate::commands::game_actions::ActionKind::Lasso {
-        action.selection_tail.extend(messages.filter_map(std::num::NonZeroUsize::new));
+        action.selection_tail.extend(messages);
     }
     first
 }
 
 /// EESelectUnitsIDs: a box selection's compact buffer (the live record `m`'s list) decoded into unit ids.
-pub(super) fn selection_ids(m: P) -> Vec<i32> {
-    super::mrecord::with_list(m, |bytes| select_ids(&bytes[..bytes.len() as u8 as usize]))
+pub(super) fn selection_ids(m: &NetMessage) -> Vec<i32> {
+    let bytes = super::mrecord::list(m);
+    select_ids(&bytes[..bytes.len() as u8 as usize])
 }
 
 // (the farms' sort key and order: ee_sim units uh_body.rs, units round 22)
@@ -163,24 +164,21 @@ mod tests {
             let mut named = Vec::new();
             let messages = select_these(&ids[..n]);
             assert_eq!(messages.len(), 1 + n.saturating_sub(120).div_ceil(63), "{n} units");
-            for (index, &message) in messages.iter().enumerate() {
+            for (index, message) in messages.iter().enumerate() {
                 // (the server's rule for a tick, and a client's packet)
                 let size = nemsg::export_size(message);
-                assert!(size + nemsg::export_size(tick) + 0x1c < 0x240 && size <= 0x200, "{n} units: {size} bytes");
+                assert!(size + nemsg::export_size(&tick) + 0x1c < 0x240 && size <= 0x200, "{n} units: {size} bytes");
                 let kind = nemsg::message_type(message);
                 assert_eq!(kind, if index == 0 { 0x96 } else { 0x4f });
                 if index == 0 {
-                    super::super::mrecord::with_list(message, |list| {
-                        named.extend(list.as_chunks::<4>().0.iter().map(|id| i32::from_le_bytes(*id)));
-                    });
+                    let list = super::super::mrecord::list(message);
+                    named.extend(list.as_chunks::<4>().0.iter().map(|id| i32::from_le_bytes(*id)));
                 } else {
                     named.extend(selection_ids(message));
                 }
-                nemsg::release(message);
             }
             assert_eq!(named, ids[..n]);
         }
-        nemsg::release(tick);
     }
 
     const CREATE_GROUP: u8 = ee_sim::message_ids::EEMessageID::kMessageSavedGroupCreate as u8;
@@ -260,10 +258,8 @@ mod tests {
         let parts: Vec<(u8, u8, Vec<u8>)> = select_these(&chosen)
             .into_iter()
             .map(|message| {
-                let list = super::super::mrecord::with_list(message, <[u8]>::to_vec);
-                let part = (crate::lle::nemsg::message_type(message), 0, list);
-                crate::lle::nemsg::release(message);
-                part
+                let list = super::super::mrecord::list(&message).to_vec();
+                (crate::lle::nemsg::message_type(&message), 0, list)
             })
             .collect();
         assert_eq!(parts.len(), 4);

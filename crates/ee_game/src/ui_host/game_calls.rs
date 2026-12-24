@@ -4,13 +4,12 @@ use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource, OptionsLock}
 use crate::menu::menu_event::MenuEvent;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
-    Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
-    EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
+    Cpp, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out, EeScreensShimText as Text,
+    EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
 };
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::InstanceId;
-use ee_base::fs::FileHandle;
 use ee_sim::app::options_fields::LobbyOption;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
@@ -85,20 +84,16 @@ fn in_folder(file: Vec<u8>, folder: &[u8]) -> Vec<u8> {
 }
 
 /// The campaign's background image (a file of Scenarios, below the scenario prefix) given to `show` when the data
-/// path has it (the model owns it); the
-/// found spec deleted after.
+/// path has it (the
+/// model owns it).
 pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&mut C, &[u8])) {
     let mut name = Vec::new();
     c.campaign_background_image(Out::of(&mut name));
     let mut prefix = Vec::new();
     c.scenario_prefix(Out::of(&mut prefix));
     let file = [&b"Scenarios\\"[..], &prefix, &name].concat();
-    let mut spec = FileHandle::NULL;
-    if c.data_find_file(Text::of(&file), OutFile::of(&mut spec)).is_ok() {
+    if c.data_find_file(Text::of(&file)).is_ok() {
         show(c, &file);
-        if !spec.is_null() {
-            c.spec_delete(spec);
-        }
     }
 }
 
@@ -181,11 +176,8 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
 }
 
 pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: impl Into<MenuEvent>) {
-    let event = event.into();
-    if event != MenuEvent::Numbered(0) {
-        let event = c.screen_event_new(ScreenEvent::Screen(event));
-        c.post_event(event);
-    }
+    let event = c.screen_event_new(ScreenEvent::Screen(event.into()));
+    c.post_event(event);
 }
 
 pub(crate) fn pause_server<C: Cpp + ?Sized>(c: &mut C) {
@@ -347,23 +339,14 @@ pub(crate) fn mg_dump_media<C: Cpp + ?Sized>(
     world_cell: &crate::sim_world::WorldCell,
 ) -> u32 {
     // Replace or append the startup media log, optionally including leaks.
-    let file = c.spec_new();
-    c.spec_set_volume_startup(file);
-    c.spec_set_directory_startup(file, Text::of(b""));
-    c.spec_set_file(file, Text::of(b"Media Dump.txt"));
-    if replace {
-        let _ = c.spec_delete_file(file);
-    }
-    c.spec_create(file);
-    // (the event's result: the open's status code)
-    let r = c.spec_fopen_append(file);
-    if r.is_ok() {
-        c.add_chat_log(Text::of(b"Dumped Media Information."), 0);
-        c.world_dump_media(file, leaks, sim_world, world_cell);
-        c.spec_close(file);
-    }
-    c.spec_delete(file);
-    r.map_or_else(|e| e.code() as u32, |()| 0)
+    let mut file = match c.media_dump_open(replace) {
+        Ok(file) => file,
+        // (the event's result: the open's status code)
+        Err(e) => return e.code() as u32,
+    };
+    c.add_chat_log(Text::of(b"Dumped Media Information."), 0);
+    c.world_dump_media(&mut file, leaks, sim_world, world_cell);
+    0
 }
 
 pub(crate) fn mg_shift<C: Cpp + ?Sized>(c: &mut C, pressed: bool, sim_world: &mut ee_sim::World) {

@@ -1,4 +1,5 @@
 //! Script definitions are supplied independently to each simulation.
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId},
     unit_ids::{EEUnitActionID, EEUnitCategory},
@@ -31,7 +32,7 @@ fn definitions_after(serial: u32, name: &[u8], kind: u32, trigger: bool) -> Worl
     }
     script.actions.insert(kind as i32, action);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
     class.links.mAIScript = Some(script.install(&mut world, name));
     world.unit_classes_mut().insert(CLASS, class);
     world
@@ -114,28 +115,25 @@ fn changed_script_missing_commands_and_invalid_clocks_fail_before_install() {
 
 #[test]
 fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
-    use ee_sim::units::{
-        group::{EE_MOVEMENT_AIR, EE_MOVEMENT_LAND, EE_MOVEMENT_SEA},
-        pm::Kind,
-    };
+    use ee_sim::units::pm::Kind;
     use EEUnitActionID::*;
     use EEUnitCategory::*;
 
     for (category, domain, model, action) in [
-        (kUnitCategoryAmbient, 0, None, kActionIdle),
-        (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionFly),
-        (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionContinueToFly),
-        (kUnitCategoryAirAnimal, EE_MOVEMENT_AIR, Some(Kind::AirAnimal), kActionCircle),
-        (kUnitCategoryBuilding, 0, Some(Kind::Building), kActionIdle),
-        (kUnitCategoryGate, 0, Some(Kind::Building), kActionClosed),
-        (kUnitCategoryGate, 0, Some(Kind::Building), kActionOpen),
-        (kUnitCategoryGate, 0, Some(Kind::Building), kActionOpening),
-        (kUnitCategoryGate, 0, Some(Kind::Building), kActionClosing),
-        (kUnitCategoryLandPriest, EE_MOVEMENT_LAND, Some(Kind::Land), kActionIdle),
-        (kUnitCategoryNavalCitizen, EE_MOVEMENT_SEA, Some(Kind::Naval), kActionAdvance),
-        (kUnitCategoryLand, EE_MOVEMENT_LAND, Some(Kind::Land), kActionUnitRotting),
-        (kUnitCategoryLand, EE_MOVEMENT_LAND, Some(Kind::Land), kActionShouldIReturnToInitialContactLocation),
-        (kUnitCategoryProjectile, 0, Some(Kind::Projectile), kActionAdvance),
+        (kUnitCategoryAmbient, Domains::NONE, None, kActionIdle),
+        (kUnitCategoryAirAnimal, Domains::AIR, Some(Kind::AirAnimal), kActionFly),
+        (kUnitCategoryAirAnimal, Domains::AIR, Some(Kind::AirAnimal), kActionContinueToFly),
+        (kUnitCategoryAirAnimal, Domains::AIR, Some(Kind::AirAnimal), kActionCircle),
+        (kUnitCategoryBuilding, Domains::NONE, Some(Kind::Building), kActionIdle),
+        (kUnitCategoryGate, Domains::NONE, Some(Kind::Building), kActionClosed),
+        (kUnitCategoryGate, Domains::NONE, Some(Kind::Building), kActionOpen),
+        (kUnitCategoryGate, Domains::NONE, Some(Kind::Building), kActionOpening),
+        (kUnitCategoryGate, Domains::NONE, Some(Kind::Building), kActionClosing),
+        (kUnitCategoryLandPriest, Domains::LAND, Some(Kind::Land), kActionIdle),
+        (kUnitCategoryNavalCitizen, Domains::SEA, Some(Kind::Naval), kActionAdvance),
+        (kUnitCategoryLand, Domains::LAND, Some(Kind::Land), kActionUnitRotting),
+        (kUnitCategoryLand, Domains::LAND, Some(Kind::Land), kActionShouldIReturnToInitialContactLocation),
+        (kUnitCategoryProjectile, Domains::NONE, Some(Kind::Projectile), kActionAdvance),
     ] {
         let kind = action as u32;
         let configure = |world: &mut World, condition: i64| {
@@ -152,7 +150,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             let script = commands.install(world, b"linked");
             let class = world.class_mut(CLASS).unwrap();
             class.fields.mIsComplex = 1;
-            class.fields.mCategory = category as u32;
+            class.fields.mCategory = category;
             class.fields.mDomains = domain;
             class.links.mAIScript = Some(script);
             if let Some(model) = model {
@@ -171,7 +169,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             cx.mAngularVelocity.yaw = 0.5;
         }
         if model.is_some() {
-            cx.mIsCitizen = category as u32 == kUnitCategoryNavalCitizen as u32;
+            cx.mIsCitizen = category == kUnitCategoryNavalCitizen;
             cx.mCollisionRadius = 0.25;
             cx.mAnimationTime = 875;
             cx.mUnitVariables = vec![0, 10, 2];
@@ -236,7 +234,7 @@ fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
     use ee_sim::units::pm;
     fn projectile(mut world: World) -> World {
         let shot = world.class_mut(CLASS).unwrap();
-        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
+        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
         shot.fields.mUnitType = 98;
         shot.fields.mIsComplex = 1;
         shot.fields.mIsProjectile = true;

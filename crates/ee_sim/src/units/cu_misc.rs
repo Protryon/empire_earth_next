@@ -7,6 +7,7 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
 use std::ops::ControlFlow::{self, Break, Continue};
@@ -26,10 +27,6 @@ pub(super) fn water_or_space(terrain: i32) -> bool {
     matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | TERRAIN_SPACE)
 }
 
-/// `kMovementSeaOrSpace`
-const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_GATE: i64 = 0x19;
 const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 
 /// A refresh can change the selected view or the rest of the roster. Keep
@@ -532,7 +529,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn update_water_state(&mut self, on_tile: bool) {
         let class = super::rec::unit_and_class_in(self.world, self.handle)
             .and_then(|(_, c)| c)
-            .filter(|c| i64::from(c.fields.mDomains) & MOVEMENT_SEA_OR_SPACE != 0);
+            .filter(|c| c.fields.mDomains.has(Domains::SEA | Domains::SPACE));
         let level = if on_tile {
             if class.is_none() {
                 return;
@@ -1162,8 +1159,10 @@ enum FireRelease {
 
 impl FireRelease {
     fn for_class(mut read: impl FnMut(ClassField) -> i64) -> Self {
-        let category = read(ClassField::Category);
-        if category == CATEGORY_LAND_CITIZEN || category == CATEGORY_GATE || read(ClassField::IsWall) != 0 {
+        let category = EEUnitCategory::from_id(read(ClassField::Category) as u32);
+        if matches!(category, Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryGate))
+            || read(ClassField::IsWall) != 0
+        {
             Self::Fire
         } else if read(ClassField::UnsignedType) == UNIT_TYPE_MARKET_CP {
             Self::Cloak

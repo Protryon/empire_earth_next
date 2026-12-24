@@ -8,6 +8,7 @@
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
+use ee_sim::unit_ids::Domains;
 use std::collections::BTreeSet;
 use std::ffi::CStr;
 use std::sync::atomic::Ordering;
@@ -35,7 +36,7 @@ use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{FrameLists, Layer};
 use super::{set_position, P};
 use crate::mods::presentation;
-use crate::mods::textures::UnitTextures;
+use crate::mods::textures::{ModTextures, UnitTextures};
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
@@ -109,15 +110,28 @@ const RO_CLIFF_TEXTURES: [&CStr; 13] = [
     c"textures\\cliffedge_5",
 ];
 
+/// What the graphics thread keeps for the filling of the render lists from frame to frame.
+pub(crate) struct FillState {
+    pub(crate) ambient: super::ambient_io::AmbientSounds,
+    pub(crate) textures: ModTextures,
+}
+
+impl FillState {
+    /// With the ambient sounds of the database's `records`.
+    pub(crate) fn new(records: &[Option<crate::app::ambient::EeAppAmbientRecord>]) -> Self {
+        Self { ambient: super::ambient_io::AmbientSounds::new(records), textures: ModTextures::default() }
+    }
+}
+
 /// What one filling of the render lists knows of its frame (`EERenderFrameInfo`).
-struct FrameInfo {
+struct FrameInfo<'a> {
     picked_unit: Option<UnitHandle>,
     yaw: f32,
     fighting: f32,
     /// What the ambient sounds hear of the frame; `None` when no update of them is due.
     ambient: Option<crate::app::ambient::EeAppAmbientCounts>,
     /// What the mods have units drawn with.
-    unit_textures: UnitTextures,
+    unit_textures: UnitTextures<'a>,
     scene: FillScene,
 }
 
@@ -209,7 +223,10 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
     if scene_initialised(owner) {
         return;
     }
-    crate::rts::render_objects::post(crate::gamecpp::graphics::RESET_SCENE, 0);
+    {
+        use crate::rts::graphics::{post, Request};
+        post(Request::Scene(ee_render::gfx::game_scene::SceneChange::Reset));
+    }
     owner.graphics().media().effects.reset_queues();
     camera.set_scene_current(false);
     camera.set_following(false);
@@ -674,7 +691,7 @@ fn fill_frame(
     lists: &FrameLists,
     sim_world: &ee_sim::World,
     camera: &ee_render::camera::GameCamera,
-    info: &FrameInfo,
+    info: &FrameInfo<'_>,
 ) -> EeGfxFillFrame {
     EeGfxFillFrame {
         yaw: info.yaw,
@@ -719,7 +736,7 @@ fn fill_live(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_render::camera::GameCamera,
     candidate: &DrawnUnit,
-    info: &mut FrameInfo,
+    info: &mut FrameInfo<'_>,
     sim_world: &ee_sim::World,
 ) {
     enum Filled {
@@ -777,7 +794,7 @@ fn fill_live(
             let list_u = &mut lists.units[pool_index as usize];
             list_u.inner_collision_sphere = cls.inner_collision_sphere();
             list_u.class_scale = cls.unit_class().fields.mScale;
-            list_u.air = cls.domains() & 1 != 0;
+            list_u.air = cls.domains().has(Domains::AIR);
             let r = fill_unit_fields(sim_world, view, list_u, &frame, &mut host);
             host.file(lists, UnitSlot(pool_index));
             // A normal complex unit is its own physical model. Keep the
@@ -859,7 +876,7 @@ fn fill_doppelganger_object(
     image: &dop::Image,
     x: i32,
     y: i32,
-    info: &mut FrameInfo,
+    info: &mut FrameInfo<'_>,
     sim_world: &ee_sim::World,
 ) {
     let unit = image.object.base.mUnit.live();
@@ -934,7 +951,7 @@ fn fill_doppelganger_unit(
     layer: Layer,
     x: i32,
     y: i32,
-    info: &FrameInfo,
+    info: &FrameInfo<'_>,
     sim_world: &ee_sim::World,
 ) {
     let unit = image.object.base.mUnit.live();
@@ -970,7 +987,7 @@ fn fill_doppelganger_unit(
     let ff4 = class.ff4;
     let u = &mut lists.units[lists.unit_count as usize];
     u.head.info = Some(class.handle);
-    u.head.category = class.category as i32;
+    u.head.category = class.category;
     u.head.unit_class_index = class.kind;
     u.head.l118 = class.family as i32;
     u.head.shadow_scale = shadow_scale;
@@ -1027,11 +1044,10 @@ fn fill_ghost_records(
     lists: &mut FrameLists,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    textures: &UnitTextures,
+    textures: &UnitTextures<'_>,
     sim_world: &ee_sim::World,
 ) {
     let mut record = ListGhost::default();
-    let _guard = owner.ghost_section.lock();
     let mut cursor = None;
     while let Some(obj) = {
         let world = sim_world;
@@ -1074,13 +1090,13 @@ fn fill_ghost_records(
         record.unit.head.grid_size = (uc.mTileSize as i64) as i32;
         record.unit.head.player_color = player_color;
         record.unit.head.info = class;
-        record.unit.head.category = (uc.mCategory as i64) as i32;
+        record.unit.head.category = uc.mCategory;
         record.unit.head.is_tinted = false;
         record.unit.head.has_sub_model_offset = false;
         record.unit.head.transformation = t;
         record.unit.inner_collision_sphere = uc.mInnerCollisionSphere;
         record.unit.class_scale = uc.mScale;
-        record.unit.air = (uc.mDomains & 1) != 0;
+        record.unit.air = uc.mDomains.has(Domains::AIR);
         record.land_building = uc.mIsLandBuildingClass;
         (record.tile_x, record.tile_y) = (g.mTileX, g.mTileY);
         for (x, row) in g.mFootprint.iter().enumerate() {
@@ -1223,7 +1239,7 @@ fn drawn_unit(
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
 pub(crate) fn fill_render_lists(
     g: &mut ee_render::renderer::system::System,
-    ambient: &mut super::ambient_io::AmbientSounds,
+    own: &mut FillState,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
@@ -1231,14 +1247,6 @@ pub(crate) fn fill_render_lists(
     let mut drawn: BTreeSet<UnitHandle> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = PlayerHandle::opt_raw(crate::gamecpp::map::local(sim_world));
-    let mut info = FrameInfo {
-        picked_unit: None,
-        yaw: 0.0,
-        fighting: 0.0,
-        ambient: None,
-        unit_textures: UnitTextures::of_frame(g.renderer().texture_library()),
-        scene: Default::default(),
-    };
     let mut count = 0.0f32;
     let time = now();
     if session.camera.lists_current() {
@@ -1247,8 +1255,14 @@ pub(crate) fn fill_render_lists(
     g.renderer().game_scene_mut().clocks.sway.tick(time);
     let camera = &owner.camera;
     terrain_setup(g, owner, camera, sim_world);
-    super::texture_layers::begin_frame(g.renderer().texture_library(), sim_world);
-    info.scene = FillScene::of(g.renderer().game_scene());
+    let mut info = FrameInfo {
+        picked_unit: None,
+        yaw: 0.0,
+        fighting: 0.0,
+        ambient: None,
+        unit_textures: UnitTextures::of_frame(&mut own.textures, g.renderer().texture_library(), sim_world),
+        scene: FillScene::of(g.renderer().game_scene()),
+    };
     let mut lists = owner.frame_lists.lock();
     unload_lists(&mut lists);
     lists.lines.clear();
@@ -1268,7 +1282,7 @@ pub(crate) fn fill_render_lists(
     };
     lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, None, sim_world));
     info.fighting = 0.0;
-    if !free_camera && ambient.count_frame() {
+    if !free_camera && own.ambient.count_frame() {
         info.ambient = Some(Default::default());
     }
     let direction = camera_direction(sim_world);
@@ -1356,7 +1370,7 @@ pub(crate) fn fill_render_lists(
         owner.music.intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
     if let Some(counts) = &info.ambient {
-        ambient.update(counts, sim_world);
+        own.ambient.update(counts, sim_world);
     }
 }
 

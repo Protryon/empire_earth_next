@@ -181,7 +181,7 @@ impl ActiveGoal {
 /// The class fields the triggers use.
 #[derive(Clone, Copy, Default)]
 pub struct ClassFacts {
-    kinds: u64,
+    kinds: ClassKinds,
     unit_type: u32,
     heal_delay: f32,
     min_range: f32,
@@ -876,25 +876,23 @@ pub struct Condition {
 }
 
 /// The class's kinds (its category's entry).
-pub fn class_kinds(cls: &EeUnitsUnitClassFields) -> u64 {
-    EE_UNIT_CLASS_KINDS[(cls.mCategory & 0xff) as usize]
+pub fn class_kinds(cls: &EeUnitsUnitClassFields) -> ClassKinds {
+    class_kinds_of(cls.mCategory)
 }
 
 /// `EEUnitClass::CanAttackMove()` by the kinds.
-pub fn can_attack_move(kinds: u64) -> bool {
-    if kinds & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+pub fn can_attack_move(kinds: ClassKinds) -> bool {
+    if kinds.is(ClassKinds::AIR_ANIMAL) {
         return false;
     }
-    kinds
-        & (EE_CLASS_KIND_HELICOPTER_TRANSPORT
-            | EE_CLASS_KIND_BASIC_PRIEST
-            | EE_CLASS_KIND_HELICOPTER
-            | EE_CLASS_KIND_LAND
-            | EE_CLASS_KIND_LANDABLE
-            | EE_CLASS_KIND_NAVAL
-            | EE_CLASS_KIND_SPACESHIP
-            | EE_CLASS_KIND_SUBMERGED_NAVAL)
-        != 0
+    kinds.is(ClassKinds::HELICOPTER_TRANSPORT
+        | ClassKinds::BASIC_PRIEST
+        | ClassKinds::HELICOPTER
+        | ClassKinds::LAND
+        | ClassKinds::LANDABLE
+        | ClassKinds::NAVAL
+        | ClassKinds::SPACESHIP
+        | ClassKinds::SUBMERGED_NAVAL)
 }
 
 /// One unit's triggers, answered from the records of a single read of the world.
@@ -1107,47 +1105,47 @@ fn landing(r: &mut impl TriggerRecords, x: &Condition, animal: bool, sim_world: 
 /// `EEUnitClass::EvaluateCondition`: the kinds tested deepest first, as the vtables resolved an override.
 fn specialized<T: TriggerRecords>(r: &mut T, x: &Condition, sim_world: &crate::World) -> Check {
     let k = x.cls.kinds;
-    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+    if k.is(ClassKinds::AIR_ANIMAL) {
         landing(r, x, true, sim_world)
-    } else if k & EE_CLASS_KIND_FORTRESS != 0 {
+    } else if k.is(ClassKinds::FORTRESS) {
         fortress(r, x)
-    } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
+    } else if k.is(ClassKinds::BUILDING_PRIEST) {
         building_priest(r, x)
-    } else if k & EE_CLASS_KIND_GATE != 0 {
+    } else if k.is(ClassKinds::GATE) {
         gate(r, x, sim_world)
-    } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
+    } else if k.is(ClassKinds::HELICOPTER_PRIEST) {
         helicopter(r, x, true)
-    } else if k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT | EE_CLASS_KIND_HELICOPTER) != 0 {
+    } else if k.is(ClassKinds::HELICOPTER_TRANSPORT | ClassKinds::HELICOPTER) {
         helicopter(r, x, false)
-    } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
+    } else if k.is(ClassKinds::MINING_BUILDING) {
         mining_building(r, x)
-    } else if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
+    } else if k.is(ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING) {
         naval_building(r, x)
-    } else if k & EE_CLASS_KIND_NAVAL_CITIZEN != 0 {
+    } else if k.is(ClassKinds::NAVAL_CITIZEN) {
         ship(r, x, citizen)
-    } else if k & EE_CLASS_KIND_NAVAL_PRIEST != 0 {
+    } else if k.is(ClassKinds::NAVAL_PRIEST) {
         ship(r, x, priest)
-    } else if k & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+    } else if k.is(ClassKinds::NAVAL_TRANSPORT | ClassKinds::NAVAL) {
         ship(r, x, |_, _| Check::Base)
-    } else if k & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+    } else if k.is(ClassKinds::SPACE_TRANSPORT) {
         spaceship(r, x)
-    } else if k & EE_CLASS_KIND_TORPEDO != 0 {
+    } else if k.is(ClassKinds::TORPEDO) {
         Check::Combat(CombatKind::Torpedo)
-    } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
+    } else if k.is(ClassKinds::BASIC_CITIZEN) {
         citizen(r, x)
-    } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
+    } else if k.is(ClassKinds::BASIC_PRIEST) {
         priest(r, x)
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+    } else if k.is(ClassKinds::BUILDING) {
         building(r, x)
-    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+    } else if k.is(ClassKinds::LANDABLE) {
         landing(r, x, false, sim_world)
-    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+    } else if k.is(ClassKinds::MISSILE) {
         Check::Combat(CombatKind::Missile)
-    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+    } else if k.is(ClassKinds::PROJECTILE) {
         Check::Combat(CombatKind::Projectile)
-    } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
+    } else if k.is(ClassKinds::SPACESHIP) {
         spaceship(r, x)
-    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+    } else if k.is(ClassKinds::SUBMERGED_NAVAL) {
         submerged_naval(r, x)
     } else {
         Check::Base

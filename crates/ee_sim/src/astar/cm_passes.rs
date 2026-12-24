@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::unit_ids::EEUnitCategory;
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
@@ -57,7 +58,6 @@ const TILE_FOREST: i32 = 4;
 const TILE_UNIT_OBSTACLE: i32 = 0xc;
 const TERRAIN_CLIFF: i32 = 9;
 const RESOURCE_WOOD: i64 = 3;
-const CATEGORY_GATE: u64 = 0x19;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
@@ -309,7 +309,7 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
         wood: c.is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD),
         has_amount: u.resource_amount() > 0,
         blocks: c.is_some_and(|c| c.blocks_tile()),
-        gate: c.is_some_and(|c| c.category() == CATEGORY_GATE),
+        gate: c.is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryGate),
         wall: c.is_some_and(|c| c.wall()),
         foundation: u.is_complex() && u.complex_fields().mIsFoundation,
         alive: u.hit_points() > 0,
@@ -2353,7 +2353,7 @@ mod tests {
 
         let mut class = UnitClass::new();
         class.fields.mBlocksTile = true;
-        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         world.unit_classes_mut().insert(ClassId::new(1), class);
         let mut building = Box::new(Unit::new(true));
         building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -29,11 +30,6 @@ use ee_base::math::um::{floor, floor_unsigned};
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
 /// cbindgen:ignore
 pub mod k {
-    pub const TR_CATEGORY_LAND_TRANSPORT: u32 = 0x10;
-    pub const TR_CATEGORY_HELICOPTER_TRANSPORT: u32 = 0x11;
-    pub const TR_CATEGORY_NAVAL_TRANSPORT: u32 = 0x12;
-    pub const TR_CATEGORY_FORTRESS: u32 = 0x1d;
-    pub const TR_CATEGORY_SPACE_TRANSPORT: u32 = 0x21;
     pub const TR_TYPE_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE04_TOWER as u32;
     pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as u32;
     pub const TR_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
@@ -41,8 +37,6 @@ pub mod k {
     pub const TR_TERRAIN_CLIFF: i32 = 9;
     pub const TR_TERRAIN_SHALLOW_WATER: i32 = 10;
     pub const TR_TERRAIN_SPACE: i32 = 12;
-    pub const TR_MOVEMENT_LAND: u8 = 2;
-    pub const TR_MOVEMENT_SPACE: u8 = 8;
     pub const TR_CONTINENT_LAND: u8 = 1;
     pub const TR_CONTINENT_WATER: u8 = 2;
     pub const TR_CONTINENT_CLIFF: u8 = 3;
@@ -141,19 +135,14 @@ impl Cls {
     fn f(&self) -> &EeUnitsUnitClassFields {
         &self.0
     }
-    pub fn category(&self) -> u32 {
-        self.f().mCategory as u32
+    pub fn category(&self) -> EEUnitCategory {
+        self.f().mCategory
     }
     pub fn unit_type(&self) -> u32 {
         self.f().mUnitType as u32
     }
-    pub fn kinds(&self) -> u64 {
-        let c = self.category();
-        if c < 256 {
-            EE_UNIT_CLASS_KINDS[c as usize]
-        } else {
-            0
-        }
+    pub fn kinds(&self) -> ClassKinds {
+        class_kinds_of(self.category())
     }
     fn unloads_anywhere(&self) -> bool {
         self.0.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)
@@ -233,7 +222,7 @@ fn tile_distance_long(center: Tile, t: Tile) -> i32 {
 
 /// The continent kind a transport's shore searches use: 1 (water) or 3 (space).
 fn shore_kind(t: &Un) -> PathRegion {
-    if t.class().f().mDomains & TR_MOVEMENT_SPACE != 0 {
+    if t.class().f().mDomains.has(Domains::SPACE) {
         PathRegion::Space
     } else {
         PathRegion::WaterBody
@@ -274,7 +263,7 @@ pub fn find_gathering_tile<H: TransportMap + ?Sized>(
     from: Tile,
     out: &mut Tile,
 ) -> i32 {
-    if cls.kinds() & EE_CLASS_KIND_TRANSPORT != 0 {
+    if cls.kinds().is(ClassKinds::TRANSPORT) {
         return gathering_tile(h, units, from, out);
     }
     0
@@ -314,7 +303,7 @@ pub fn meeting_tiles<H: TransportMap + ?Sized>(
         return;
     }
     let kind = Un(h.unit(transport)).class().category();
-    if kind == TR_CATEGORY_NAVAL_TRANSPORT || kind == TR_CATEGORY_SPACE_TRANSPORT {
+    if kind == EEUnitCategory::kUnitCategoryNavalTransport || kind == EEUnitCategory::kUnitCategorySpaceTransport {
         *io_unit = *io_transport;
     } else {
         *io_unit = Un(h.unit(unit)).tile();
@@ -326,11 +315,11 @@ fn transport_can_carry<H: TransportMap + ?Sized>(h: &mut H, cls: Cls, cargo: Opt
     let c = Un(h.unit(cargo)).class();
     let f = c.f();
     match cls.category() {
-        TR_CATEGORY_LAND_TRANSPORT => c.flag(&f.mCanEnterLandTransports),
-        TR_CATEGORY_HELICOPTER_TRANSPORT => c.flag(&f.mCanEnterAirTransports),
-        TR_CATEGORY_NAVAL_TRANSPORT => c.flag(&f.mCanEnterSeaTransports),
-        TR_CATEGORY_SPACE_TRANSPORT => c.flag(&f.mCanEnterSpaceTransports),
-        TR_CATEGORY_FORTRESS => c.flag(&f.mCanEnterFortresses),
+        EEUnitCategory::kUnitCategoryLandTransport => c.flag(&f.mCanEnterLandTransports),
+        EEUnitCategory::kUnitCategoryHelicopterTransport => c.flag(&f.mCanEnterAirTransports),
+        EEUnitCategory::kUnitCategoryNavalTransport => c.flag(&f.mCanEnterSeaTransports),
+        EEUnitCategory::kUnitCategorySpaceTransport => c.flag(&f.mCanEnterSpaceTransports),
+        EEUnitCategory::kUnitCategoryFortress => c.flag(&f.mCanEnterFortresses),
         _ => false,
     }
 }
@@ -344,14 +333,14 @@ pub fn can_carry<H: TransportMap + ?Sized>(
     unit2: Option<UnitHandle>,
 ) -> bool {
     let kinds = cls.kinds();
-    if kinds & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::LAND_TRANSPORT) {
         let (a, b) = (Un(h.unit(unit1)).tile(), Un(h.unit(unit2)).tile());
         if a[0] == TR_NONE || b[0] == TR_NONE {
             return false;
         }
         return h.continent_id(a[0], a[1]) == h.continent_id(b[0], b[1]) && transport_can_carry(h, cls, unit2);
     }
-    if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_SPACE_TRANSPORT) != 0 {
+    if kinds.is(ClassKinds::NAVAL_TRANSPORT | ClassKinds::SPACE_TRANSPORT) {
         let (a, b) = (Un(h.unit(unit1)).tile(), Un(h.unit(unit2)).tile());
         if a[0] == TR_NONE || b[0] == TR_NONE {
             return false;
@@ -360,7 +349,7 @@ pub fn can_carry<H: TransportMap + ?Sized>(
         let second = h.continent_id(b[0], b[1]);
         return transport_can_carry(h, cls, unit2) && continents_connect(h, first, second);
     }
-    if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::TRANSPORT) {
         return transport_can_carry(h, cls, unit2);
     }
     false
@@ -434,7 +423,7 @@ pub fn can_unload_at<H: TransportMap + ?Sized>(
     sim_world: &crate::World,
 ) -> bool {
     let kinds = cls.kinds();
-    if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+    if kinds.is(ClassKinds::FORTRESS) {
         if !cls.unloads_anywhere() {
             let t = Un(h.unit(transport));
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -445,23 +434,23 @@ pub fn can_unload_at<H: TransportMap + ?Sized>(
         let player = Un(h.unit(transport)).player();
         return tile.is_some_and(|tile| h.tile_visible_to(tile, player)) && transport_can_unload_at(h, x, y, sim_world);
     }
-    if kinds & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::HELICOPTER_TRANSPORT) {
         let Some(tile) = h.map_tile(x, y, sim_world) else { return false };
         let terrain = h.tile_terrain(tile);
         return terrain != TR_TERRAIN_DEEP_WATER
             && terrain != TR_TERRAIN_CLIFF
             && transport_can_unload_at(h, x, y, sim_world);
     }
-    if kinds & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::LAND_TRANSPORT) {
         return land_can_unload_at(h, transport, x, y, sim_world);
     }
-    if kinds & EE_CLASS_KIND_NAVAL_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::NAVAL_TRANSPORT) {
         return region_can_unload_at(h, transport, x, y, TR_CONTINENT_WATER, sim_world);
     }
-    if kinds & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::SPACE_TRANSPORT) {
         return region_can_unload_at(h, transport, x, y, TR_CONTINENT_SPACE, sim_world);
     }
-    if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+    if kinds.is(ClassKinds::TRANSPORT) {
         return transport_can_unload_at(h, x, y, sim_world);
     }
     false
@@ -586,7 +575,8 @@ impl Trial {
             let from = map.continent_id(unload[0], unload[1]);
             let to = map.continent_id(destination[0], destination[1]);
             if from == to {
-                let at = if (cls.category() == TR_CATEGORY_LAND_TRANSPORT || cls.category() == TR_CATEGORY_FORTRESS)
+                let at = if (cls.category() == EEUnitCategory::kUnitCategoryLandTransport
+                    || cls.category() == EEUnitCategory::kUnitCategoryFortress)
                     && transport.is_some()
                 {
                     Un(map.unit(transport)).tile()
@@ -674,9 +664,9 @@ fn unload_tile_open<H: TransportMap + ?Sized>(
     let category = t.class().category();
     if restrict {
         let terrain = h.tile_terrain(tile);
-        if (category != TR_CATEGORY_NAVAL_TRANSPORT
+        if (category != EEUnitCategory::kUnitCategoryNavalTransport
             || (terrain != TR_TERRAIN_DEEP_WATER && terrain != TR_TERRAIN_SHALLOW_WATER))
-            && (category != TR_CATEGORY_SPACE_TRANSPORT || terrain != TR_TERRAIN_SPACE)
+            && (category != EEUnitCategory::kUnitCategorySpaceTransport || terrain != TR_TERRAIN_SPACE)
         {
             return false;
         }
@@ -875,7 +865,7 @@ pub fn filter_loadable<H: TransportMap + ?Sized>(
     rejected: &mut Vec<Option<UnitHandle>>,
     sim_world: &crate::World,
 ) {
-    if cls.kinds() & EE_CLASS_KIND_TRANSPORT == 0 {
+    if !cls.kinds().is(ClassKinds::TRANSPORT) {
         return;
     }
     let mut i = 0;
@@ -914,13 +904,13 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
     sim_world: &crate::World,
 ) {
     let kinds = cls.kinds();
-    if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+    if kinds.is(ClassKinds::FORTRESS) {
         own_rendezvous(h, transport, out_transport, out_unit);
-    } else if kinds & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+    } else if kinds.is(ClassKinds::HELICOPTER_TRANSPORT) {
         let from = Un(h.unit(transport)).tile();
         find_gathering_tile(h, cls, units, from, out_transport);
         *out_unit = *out_transport;
-    } else if kinds & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
+    } else if kinds.is(ClassKinds::LAND_TRANSPORT) {
         let from = Un(h.unit(transport)).tile();
         let mut nearest: Tile = [0, 0];
         let index = find_gathering_tile(h, cls, units, from, &mut nearest);
@@ -932,7 +922,7 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
         let mut tile = *out_transport;
         meeting_tiles(h, cls, transport, Some(unit), &mut tile, out_transport, sim_world);
         *out_unit = *out_transport;
-    } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_SPACE_TRANSPORT) != 0 {
+    } else if kinds.is(ClassKinds::NAVAL_TRANSPORT | ClassKinds::SPACE_TRANSPORT) {
         let first = units[0];
         let from = Un(h.unit(transport)).tile();
         let unit_tile = Un(h.unit(Some(first))).tile();
@@ -949,7 +939,7 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
             }
         }
         meeting_tiles(h, cls, transport, Some(first), out_transport, out_unit, sim_world);
-    } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+    } else if kinds.is(ClassKinds::TRANSPORT) {
         own_rendezvous(h, transport, out_transport, out_unit);
     }
 }
@@ -991,12 +981,12 @@ impl Unload {
         sim_world: &crate::World,
     ) -> Option<Self> {
         let kinds = cls.kinds();
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+        if kinds.is(ClassKinds::FORTRESS) {
             let at = if !cls.unloads_anywhere() { Un(map.unit(transport)).tile() } else { destination };
             *out = [at; 3];
-        } else if kinds & EE_CLASS_KIND_AIRPLANE != 0 {
+        } else if kinds.is(ClassKinds::AIRPLANE) {
             *out = [destination; 3];
-        } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_SPACE_TRANSPORT) != 0 {
+        } else if kinds.is(ClassKinds::NAVAL_TRANSPORT | ClassKinds::SPACE_TRANSPORT) {
             let (from, capture) = map.unload_origin(transport);
             shore_tile(map, transport, from, destination, destination, true, &mut out[0], sim_world);
             if let Some(t) = landing_tile(map, cls, transport, out[0], destination, sim_world) {
@@ -1005,7 +995,7 @@ impl Unload {
             let route =
                 Route { cls, transport, unload: out[0], first: out[1], destination, capture, line: None, index: 0 };
             return Some(Self { region: Some(route) });
-        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+        } else if kinds.is(ClassKinds::TRANSPORT) {
             *out = [destination; 3];
         } else {
             return None;

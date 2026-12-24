@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use crate::gamecpp::database;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId, ScoreId};
 use ee_audio::sound::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
-use ee_base::fs::{FileHandle, FsFile};
+use ee_base::fs::spec::FileSpec;
+use ee_base::fs::{FsFile, GameFile};
 use ee_base::random::LcgRandom;
 use ee_base::ustring::ByteText;
 use ee_data::keys::KeyIssuer;
@@ -307,13 +308,9 @@ pub(crate) fn media_get(index: u64) -> P {
     usize::try_from(index).map_or(0, |index| database::data().media_handle(index))
 }
 
-/// `fprintf` of one line the Rust side formatted.
-pub(crate) fn print(file: FileHandle, line: &[u8]) {
-    if file.is_null() {
-        return;
-    }
-    let text = ee_base::ustring::until_nul(line);
-    file.try_with(|f| f.spec_mut().write_stream(text));
+/// One line of a dump, up to its first NUL, into the file's stream.
+pub(crate) fn print(file: &mut FileSpec, line: &[u8]) {
+    file.write_stream(ee_base::ustring::until_nul(line));
 }
 
 /// Sound handles are opaque keys. A playback operation holds a reference while the
@@ -462,7 +459,7 @@ fn unload_sample(id: SampleId) {
 // ---- EEGraphicObject
 
 /// `EEDumpGraphicObjectTable`: each graphic object that is loaded, with its file name.
-pub fn dump_graphic_objects(file: FileHandle, sim_world: &ee_sim::World) {
+pub fn dump_graphic_objects(file: &mut FileSpec, sim_world: &ee_sim::World) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
     let graphics = sim_world.graphics();
     for row in graphics.rows() {
@@ -492,7 +489,7 @@ pub(crate) fn unload_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
 // ---- EESoundObject
 
 /// `EESoundObject::Dump`: each sound still loaded, with its use count.
-pub fn dump_sounds(file: FileHandle) {
+pub fn dump_sounds(file: &mut FileSpec) {
     print(file, b"\n\n**********Sound Object Table*********\n\n");
     for row in &database::sounds().rows {
         let count = row.usage.count() as i32;
@@ -742,17 +739,17 @@ fn read_prefixed<F: FsFile, T>(
     result
 }
 
-/// [`read_records`] over the C++ file `file`, opened for reading first and closed after.
+/// [`read_prefixed`] over `file`, opened for reading first and closed after.
 fn read_table<T>(
-    mut file: FileHandle,
+    file: &mut GameFile,
     size: usize,
     begin: impl FnMut(u32) -> bool,
-    lead: impl FnMut(&mut FileHandle, u32) -> T,
+    lead: impl FnMut(&mut GameFile, u32) -> T,
     each: impl FnMut(u32, &[u8], T),
 ) -> i32 {
-    let _ = crate::gamecpp::db_text::file_open_read(file);
-    let result = read_prefixed(&mut file, size, begin, lead, each);
-    let _ = crate::gamecpp::db_text::file_close(file);
+    let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
+    let result = read_prefixed(file, size, begin, lead, each);
+    let _ = file.as_file_mut().close();
     result
 }
 
@@ -769,7 +766,7 @@ pub(crate) fn sound_object_index(sound: SoundObjectHandle) -> i64 {
 
 /// Publish the complete table after decoding all rows. As before, a missing
 /// count leaves the old table intact and a short row is still decoded.
-pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file: FileHandle) -> i32 {
+pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file: &mut GameFile) -> i32 {
     let mut next = SoundTable::next();
     let mut started = false;
     let result = read_table(
@@ -830,7 +827,7 @@ fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
 
 /// A graphic is published only after its record and sound links are complete.
 pub(crate) fn load_graphic_objects(
-    file: FileHandle,
+    file: &mut GameFile,
     media: ee_render::media::GameMedia,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -844,7 +841,7 @@ pub(crate) fn load_graphic_objects(
 }
 
 /// The graphic table, with every row's models for the simulation. Their textures and meshes load at a row's first use.
-fn read_graphics(file: FileHandle, mut next: GraphicTable, loader: Arc<Loader>) -> (i32, Option<GraphicTable>) {
+fn read_graphics(file: &mut GameFile, mut next: GraphicTable, loader: Arc<Loader>) -> (i32, Option<GraphicTable>) {
     use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
     let path = crate::gamecpp::startup::data_path();
     let mut definitions = GraphicDefinitions::with_catalog(FsPathHost(path.as_deref()));
@@ -889,7 +886,7 @@ fn read_graphics(file: FileHandle, mut next: GraphicTable, loader: Arc<Loader>) 
 }
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
-pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, file: FileHandle) -> i32 {
+pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, file: &mut GameFile) -> i32 {
     let mut rows = Vec::new();
     let result = read_table(
         file,
@@ -912,7 +909,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 
 /// `EEMusicObject::LoadTable`: the songs by epoch (a "New Music.txt" override plays in every epoch instead of the
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
-pub fn load_music(file: FileHandle) -> i32 {
+pub fn load_music(file: &mut GameFile) -> i32 {
     let size = ee_data::tables::DbMusic::SIZE;
     let mut next = SongTable { seed: ee_base::time::current_time(), ..SongTable::next() };
     let override_song = read_new_music();
@@ -966,7 +963,7 @@ pub(crate) fn sound_use(sound: SoundObjectHandle, load: bool) {
 
 // ---- the C++ forwards
 
-pub(crate) fn load_music_file(file: FileHandle) -> i32 {
+pub(crate) fn load_music_file(file: &mut GameFile) -> i32 {
     load_music(file)
 }
 

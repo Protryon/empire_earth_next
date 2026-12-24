@@ -2,7 +2,8 @@
 //! actions round's golden driver (`build/ga/drv`, the original units against `EEARust` over one fake world), replayed
 //! against `game_actions.rs`: each call's record loaded, the call made, every op and record message checked in order
 //! and answered from the log, the record compared after it; the destructor's ops after the last call. The log has the
-//! original's numbers (`game_actions_numbers.rs`), less what the game never read of them ([`read_arguments`]).
+//! original's numbers (`game_actions_numbers.rs`), less what the game never read of them ([`read_arguments`])
+//! and the joins of a detected game, of the WON lobby and by a Sierra id, which nothing begins.
 
 use std::collections::HashMap;
 
@@ -101,6 +102,8 @@ fn read_arguments(line: &str, firewall: &mut Option<String>) -> Option<String> {
     match (op, field) {
         // the EE1 lobby's room; its answer about a firewall came back in the connection request
         (NET, N_LOBBY_REJOIN) => return None,
+        // a message ends with its last holder ([`replay`] compares who that is)
+        (MESSAGE_RELEASE, _) => return None,
         (NET, N_FIREWALL) => {
             *firewall = Some(parts[2].clone());
             return None;
@@ -233,9 +236,9 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
         other => panic!("unknown reference action {other}"),
     };
     let mut r = EeScreensGaFields::zeroed(kind);
-    r.mMessage = core::num::NonZeroUsize::new(h.value(t[1]) as usize);
+    r.mMessage = numbered(h.value(t[1]) as usize);
     r.mCalamityClass = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
-    r.mFile = (h.value(t[3]) != 0).then(|| ee_base::fs::FileHandle::from_raw(h.value(t[3]) as usize));
+    r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
     r.mTechnology = n(4) as i32;
     r.mTargetID = n(5) as i32;
     r.mCasterID = n(6) as i32;
@@ -250,7 +253,11 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     r.mStringID = n(17) as i32;
     r.mImprovement = n(18) as i32;
     r.mUnit = n(19) as u32;
-    r.mJoinMode = n(20) as i32;
+    r.mJoin = match n(20) {
+        0 => Join::Host,
+        2 => Join::Address,
+        other => panic!("unknown join {other}"),
+    };
     r.mIsQueued = n(21) as u8;
     r.mScrollLeft = b(22);
     r.mScrollRight = b(23);
@@ -275,9 +282,9 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
     format!(
         "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
         r.mKind as u32,
-        p(r.mMessage),
+        h.name(r.mMessage.as_ref().map_or(0, number_of) as i64),
         p(r.mCalamityClass),
-        if r.mFile.is_none() { "0".to_string() } else { "file".to_string() },
+        if r.saved.is_none() { "0".to_string() } else { "file".to_string() },
         r.mTechnology,
         r.mTargetID,
         r.mCasterID,
@@ -294,7 +301,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         r.mStringID,
         r.mImprovement,
         r.mUnit,
-        r.mJoinMode,
+        if r.mJoin == Join::Host { 0 } else { 2 },
         r.mIsQueued,
         r.mScrollLeft as u8,
         r.mScrollRight as u8,
@@ -459,7 +466,7 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
             let shown = host.posted.take();
             if let Some(posted) = &shown {
                 assert!(r.mMessage.is_none(), "{case}: the message left behind");
-                r.mMessage = posted.mMessage;
+                r.mMessage.clone_from(&posted.mMessage);
                 assert_eq!(show(&handles, &r), after[2..], "{case}: the slot after");
             }
             assert_eq!(show(&handles, shown.as_deref().unwrap_or(&r)), after[2..], "{case}: the record after");
@@ -473,6 +480,9 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
         }
         if let Some(after) = last {
             let mut r = load(&mut handles, &after);
+            let released: Vec<_> = lines[start..k].iter().filter_map(|line| line.strip_prefix("o 3 ")).collect();
+            let held = r.mMessage.as_ref().map(|message| format!("{} ||0||", handles.name(number_of(message) as i64)));
+            assert_eq!(released, held.iter().map(String::as_str).collect::<Vec<_>>(), "{head}: the message given back");
             let mut host = Replay::new(&lines[start..k], &mut handles, head.to_string());
             Ga::new(&mut r, &mut host).free(sim_world);
             assert_eq!(host.next, host.lines.len(), "{head}: the destructor's ops");

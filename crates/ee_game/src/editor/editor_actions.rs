@@ -17,6 +17,7 @@ use std::collections::VecDeque;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
+use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
 use ee_sim::unit_ids::EEUnitTypeID::kUnitTypePathPoint;
 use ee_sim::world::unit::Unit;
@@ -497,7 +498,6 @@ pub enum SeuDelete {
 /// (`DeleteComplexUnit`), the others emptied of resources and killed; the unit tab refreshed when a selected
 /// transport changed.
 pub fn delete_units<H: SelectionHost + ?Sized>(h: &mut H, what: SeuDelete, world: &mut World) {
-    const OFF_MAP: i32 = -10000;
     let count = h.selected_count(world);
     let units: Vec<UnitId> = match what {
         SeuDelete::Unit { player, id } => {
@@ -1037,7 +1037,7 @@ mod tests {
         assert!(h.log.is_empty());
         // the group: path points first, the off-map unit skipped, a simple unit removed whole
         let units = [
-            unit(world, SIMPLE, |unit| (unit.rts.mTileX, unit.rts.mTileY) = (-10000, -10000)),
+            unit(world, SIMPLE, |unit| (unit.rts.mTileX, unit.rts.mTileY) = (OFF_MAP, OFF_MAP)),
             unit(world, SIMPLE, |_| {}),
             unit(world, PATH_POINT, |_| {}),
         ];

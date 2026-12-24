@@ -13,6 +13,7 @@ use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -29,6 +30,7 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 // `RTSUnit::mObjectKind`'s values: an `EEUnit`, an `EEComplexUnit` (0: an `RTSUnit`).
+use crate::units::hidden::HiddenFlags;
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT as OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT as OBJECT_UNIT};
 /// The world's player slots (`RTSWorld::mPlayers`).
 pub const EE_WORLD_PLAYER_SLOTS: usize = 17;
@@ -639,17 +641,13 @@ impl<'t> UnitView<'t> {
     pub fn resource_type(&self) -> u64 {
         self.unit_fields().mResourceType as u64
     }
-    pub fn hidden_flags(&self) -> u8 {
+    pub fn hidden_flags(&self) -> HiddenFlags {
         self.need_unit();
-        self.unit_ref().hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
+        self.unit_ref().hidden_flags.get()
     }
-    pub fn set_hidden_flags(&self, flags: u8) {
+    pub fn set_hidden_flags(&self, flags: HiddenFlags) {
         self.need_unit();
-        self.unit_ref().hidden_flags.store(flags, std::sync::atomic::Ordering::Relaxed);
-    }
-    pub fn or_hidden_flags(&self, bits: u8) {
-        self.need_unit();
-        self.unit_ref().hidden_flags.fetch_or(bits, std::sync::atomic::Ordering::Relaxed);
+        self.unit_ref().hidden_flags.set(flags);
     }
     /// `mUnitClass`'s [`crate::ids::ClassId`]
     pub fn class_id(&self) -> Option<crate::ids::ClassId> {
@@ -1029,8 +1027,8 @@ impl<'t> ClassView<'t> {
     pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
         &self.unit_class().links
     }
-    pub fn category(&self) -> u64 {
-        self.unit_class().fields.mCategory as u64
+    pub fn category(&self) -> EEUnitCategory {
+        self.unit_class().fields.mCategory
     }
     pub fn unit_type(&self) -> u64 {
         self.unit_class().fields.mUnitType as u64
@@ -1044,8 +1042,8 @@ impl<'t> ClassView<'t> {
     pub fn technology(&self) -> i64 {
         self.unit_class().fields.mTechnology as i64
     }
-    pub fn ai_kind(&self) -> u64 {
-        self.unit_class().fields.mAIKind as u64
+    pub fn ai_kind(&self) -> crate::unit_ids::AiKind {
+        self.unit_class().fields.mAIKind
     }
     /// `IsLandBuilding()` (`mIsLandBuildingClass`)
     pub fn land_building(&self) -> bool {
@@ -1076,7 +1074,7 @@ impl<'t> ClassView<'t> {
     pub fn inner_collision_sphere(&self) -> f32 {
         self.unit_class().fields.mInnerCollisionSphere
     }
-    pub fn domains(&self) -> u8 {
+    pub fn domains(&self) -> Domains {
         self.unit_class().fields.mDomains
     }
 }
@@ -1140,8 +1138,8 @@ impl<'t> GroupView<'t> {
     pub fn id(&self) -> GroupId {
         self.id
     }
-    pub fn kind_flags(&self) -> i32 {
-        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or(0)
+    pub fn kind_flags(&self) -> crate::unit_ids::UnitKinds {
+        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or_default()
     }
     pub fn unit_type_count(&self, unit_type: i32) -> i32 {
         self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&i64::from(unit_type)).copied()).unwrap_or(0)

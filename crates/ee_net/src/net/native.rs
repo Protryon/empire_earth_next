@@ -2,13 +2,13 @@
 
 use crate::net::qhost::{ThreadBody, Wait, WaitAny};
 use ee_base::plat_core::sim_clock::Scale;
-use ee_base::ts::{self, MessageThread, SCHEDULER};
+use ee_base::ts::{self, MessageThread};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The engine's event (`TSEvent`): shared by the queues, the threads that wait on it and the sockets that signal it.
 pub type Event = ee_net_tcp::host::Event;
-/// The engine's thread (`TSThread`), registered with the scheduler.
+/// The engine's thread (`TSThread`).
 pub type Thread = Arc<MessageThread>;
 
 /// Monotonic real-time epoch for unscaled transport timeouts and RTT measurement.
@@ -108,9 +108,9 @@ pub fn thread_name(t: &Thread, name: &str) {
     debug_assert_eq!(t.name(), name);
 }
 
-/// `TSScheduler::DestroyThread`: unregistered (the thread runs on).
+/// `TSScheduler::DestroyThread`: the thread itself runs on.
 pub fn thread_free(t: Thread) {
-    let _ = SCHEDULER.unregister(&t);
+    drop(t);
 }
 
 /// The original units a verification names (`QHost::verify`'s unit), the first out of range
@@ -135,5 +135,5 @@ pub fn round_to_nearest() {
 
 /// `TSScheduler::CreateThread(out, the thread's body, 0, false)`, the thread called `name`.
 pub fn thread_new(name: &str, body: ThreadBody) -> Option<Thread> {
-    SCHEDULER.spawn(name, 0, body).ok()
+    MessageThread::spawn(name, 0, body).ok()
 }

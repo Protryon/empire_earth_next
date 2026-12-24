@@ -7,15 +7,14 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Weak};
+use std::sync::{mpsc, Arc, Weak};
 
-use crate::gamecpp::texture_layers::texture_for;
+use crate::gamecpp::texture_layers::TextureLayers;
 use ee_data::traits::Retexture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::renderer::textures::{AnimatedTextureId, TextureLibrary};
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
-use parking_lot::Mutex;
 
 /// Whether a mod gives any unit another texture.
 fn any() -> bool {
@@ -37,17 +36,28 @@ fn layered<T: Copy>(own: Option<T>, given: Option<T>, lay: impl FnOnce(T) -> Opt
     given.or(own).and_then(lay).or(given)
 }
 
+/// The textures that the mods give units, as far as units were drawn with them. The graphics thread's.
+#[derive(Default)]
+pub(crate) struct ModTextures {
+    given: Given,
+    layers: TextureLayers,
+}
+
 /// The textures of the units of one frame.
-pub(crate) struct UnitTextures {
+pub(crate) struct UnitTextures<'a> {
+    textures: RefCell<&'a mut ModTextures>,
     /// None when no mod gives a unit another texture.
     library: Option<Arc<TextureLibrary>>,
     /// By player and unit class, as far as a unit was drawn.
     names: RefCell<BTreeMap<(i32, i32), Option<String>>>,
 }
 
-impl UnitTextures {
-    pub(crate) fn of_frame(library: &Arc<TextureLibrary>) -> Self {
-        Self { library: any().then(|| library.clone()), names: RefCell::default() }
+impl<'a> UnitTextures<'a> {
+    /// A frame's lists are filled from here on.
+    pub(crate) fn of_frame(textures: &'a mut ModTextures, library: &Arc<TextureLibrary>, world: &World) -> Self {
+        textures.given.take_read();
+        textures.layers.begin_frame(library, world);
+        Self { textures: RefCell::new(textures), library: any().then(|| library.clone()), names: RefCell::default() }
     }
 
     /// What a unit is drawn with in the place of `own`, which its graphic has for the part that is drawn (`None`: that
@@ -61,7 +71,7 @@ impl UnitTextures {
         own: Option<AnimatedTextureId>,
     ) -> Option<AnimatedTextureId> {
         let given = own.and_then(|own| self.of_unit(world, player, class, graphic, own));
-        layered(own, given, |under| texture_for(player, class, Some(under), world))
+        layered(own, given, |under| self.textures.borrow_mut().layers.texture_for(player, class, under, world))
     }
 
     fn of_unit(
@@ -76,7 +86,11 @@ impl UnitTextures {
         let mut names = self.names.borrow_mut();
         let name = names.entry((player, class)).or_insert_with(|| Self::name(world, player, class)).as_deref()?;
         let fields = graphic.fields();
-        loaded(library, name, (fields.mHasAlpha, fields.mCreateMipMaps, fields.mMipMapBias))
+        self.textures.borrow_mut().given.texture(
+            library,
+            name,
+            (fields.mHasAlpha, fields.mCreateMipMaps, fields.mMipMapBias),
+        )
     }
 
     fn name(world: &World, player: i32, class: i32) -> Option<String> {
@@ -89,50 +103,72 @@ impl UnitTextures {
     }
 }
 
-/// The pictures read so far for one library, by their names: None while one is read, and for one that is not there.
-#[derive(Default)]
+/// What a thread that read a picture found.
 struct Read {
     library: Weak<TextureLibrary>,
-    textures: BTreeMap<String, Option<AnimatedTextureId>>,
+    name: String,
+    texture: Option<AnimatedTextureId>,
 }
 
-/// The texture of that name, once its picture is read: the first who asks has it read, as the graphic loads its own.
-fn loaded(
-    library: &Arc<TextureLibrary>,
-    name: &str,
-    (has_alpha, mip_maps, mip_bias): (bool, bool, f32),
-) -> Option<AnimatedTextureId> {
-    static READ: Mutex<Option<Read>> = Mutex::new(None);
-    let mut read = READ.lock();
-    let read = read.get_or_insert_default();
-    if read.library.as_ptr() != Arc::as_ptr(library) {
-        *read = Read { library: Arc::downgrade(library), textures: BTreeMap::new() };
+/// The textures read so far for one library, by their names: None while one is read, and for one that is not there.
+struct Given {
+    library: Weak<TextureLibrary>,
+    textures: BTreeMap<String, Option<AnimatedTextureId>>,
+    /// for the threads that read, and what they read since the last frame
+    answer: mpsc::Sender<Read>,
+    read: mpsc::Receiver<Read>,
+}
+
+impl Default for Given {
+    fn default() -> Self {
+        let (answer, read) = mpsc::channel();
+        Self { library: Weak::new(), textures: BTreeMap::new(), answer, read }
     }
-    if let Some(texture) = read.textures.get(name) {
-        return *texture;
-    }
-    read.textures.insert(name.to_string(), None);
-    let (library, name) = (library.clone(), name.to_string());
-    let load = crate::gamecpp::global_objects::with_settings(|p| {
-        let detail = (p.mTextureBitDepth as u32, p.mMIPLevelsToDrop);
-        ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
-    });
-    let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {
-        let texture = library.load(&name, &load);
-        if texture.is_none() {
-            super::running::tell(vec![format!(
-                "the texture {name} cannot be read: its units are drawn with their own"
-            )]);
+}
+
+impl Given {
+    fn take_read(&mut self) {
+        for Read { library, name, texture } in self.read.try_iter() {
+            if library.ptr_eq(&self.library) {
+                self.textures.insert(name, texture);
+            }
         }
-        let mut read = READ.lock();
-        if let Some(read) = read.as_mut().filter(|read| read.library.as_ptr() == Arc::as_ptr(&library)) {
-            read.textures.insert(name, texture);
-        }
-    });
-    if let Err(why) = started {
-        super::running::tell(vec![format!("the mods' textures are not read: {why}")]);
     }
-    None
+
+    /// The texture of that name, once its picture is read: the first who asks has it read, as the graphic loads its own.
+    fn texture(
+        &mut self,
+        library: &Arc<TextureLibrary>,
+        name: &str,
+        (has_alpha, mip_maps, mip_bias): (bool, bool, f32),
+    ) -> Option<AnimatedTextureId> {
+        if self.library.as_ptr() != Arc::as_ptr(library) {
+            (self.library, self.textures) = (Arc::downgrade(library), BTreeMap::new());
+        }
+        if let Some(texture) = self.textures.get(name) {
+            return *texture;
+        }
+        self.textures.insert(name.to_string(), None);
+        let (library, name, answer) = (library.clone(), name.to_string(), self.answer.clone());
+        let load = crate::gamecpp::global_objects::with_settings(|p| {
+            let detail = (p.mTextureBitDepth as u32, p.mMIPLevelsToDrop);
+            ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
+        });
+        let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {
+            let texture = library.load(&name, &load);
+            if texture.is_none() {
+                super::running::tell(vec![format!(
+                    "the texture {name} cannot be read: its units are drawn with their own"
+                )]);
+            }
+            // (nobody takes it when the graphics thread is gone, and the library with it)
+            let _ = answer.send(Read { library: Arc::downgrade(&library), name, texture });
+        });
+        if let Err(why) = started {
+            super::running::tell(vec![format!("the mods' textures are not read: {why}")]);
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -152,6 +188,27 @@ mod tests {
         assert_eq!(layered(Some("own"), Some("without layers"), lay), Some("without layers"));
         assert_eq!(layered(Some("without layers"), None, lay), None);
         assert_eq!(layered(None, None, lay), None);
+    }
+
+    #[test]
+    fn a_texture_that_was_read_is_there_from_the_next_frame_on() {
+        let library = Arc::new(TextureLibrary::default());
+        let mut given = Given { library: Arc::downgrade(&library), ..Given::default() };
+        given.textures.insert("a".into(), None);
+        let texture = AnimatedTextureId::from_raw(7);
+        let read = |library: &Arc<TextureLibrary>, name: &str| Read {
+            library: Arc::downgrade(library),
+            name: name.into(),
+            texture,
+        };
+        given.answer.send(read(&library, "a")).unwrap();
+        // (of another renderer, which is gone)
+        given.answer.send(read(&Arc::default(), "b")).unwrap();
+        let ask = |given: &mut Given| given.texture(&library, "a", (false, false, 0.0));
+        assert_eq!(ask(&mut given), None);
+        given.take_read();
+        assert_eq!(ask(&mut given), texture);
+        assert_eq!(given.textures.len(), 1);
     }
 
     #[test]

@@ -101,9 +101,7 @@ impl<'a> SavedUnit<'a> {
         }
         let Some(unit) = world.units().get_by_handle(handle) else { return (None, None) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
-            crate::units::kinds::EE_UNIT_CLASS_KINDS
-                .get(c.fields.mCategory as usize)
-                .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
+            crate::units::kinds::class_kinds_of(c.fields.mCategory).is(crate::units::kinds::ClassKinds::TRANSPORT)
         });
         let transport = world.units().key_of_opt(unit.unit.mComplexUnit);
         (class.map(crate::world::UnitClass::as_handle), transport)
@@ -168,10 +166,10 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
         ScenarioRead::ClassTileSize(a) => Some(class(a, |k| i64::from(k.mTileSize)).unwrap_or_default()),
         ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.mIsScenarioSelectable)).unwrap_or_default()),
-        ScenarioRead::ClassCategory(a) => class(a, |k| i64::from(k.mCategory)),
+        ScenarioRead::ClassCategory(a) => class(a, |k| k.mCategory as i64),
         ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.mEpoch)),
         ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.mFamily)),
-        ScenarioRead::ClassAiKind(a) => class(a, |k| i64::from(k.mAIKind)),
+        ScenarioRead::ClassAiKind(a) => class(a, |k| k.mAIKind.number().into()),
         ScenarioRead::ClassType(a) => class(a, |k| i64::from(k.mUnitType as i32)),
         ScenarioRead::CategoryInSet(category, set) => {
             Some(i64::from(contains_in(world, set as u32 as usize, category as u32)))

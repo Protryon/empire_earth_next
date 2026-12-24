@@ -12,7 +12,7 @@ fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
     let mut world = World::new();
     let class_id = ee_sim::ids::ClassId::new(1);
     let mut class = ee_sim::world::UnitClass::new();
-    class.fields.mCategory = 2;
+    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     class.fields.mTileSize = 2;
     world.unit_classes_mut().insert(class_id, class);
     let [first, dead, last] = [6., 8., 10.].map(|x| {

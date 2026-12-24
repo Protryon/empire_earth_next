@@ -28,7 +28,7 @@ use ee_sim::netmsg::ne_records::{
 };
 
 use super::calamity_capture::Record;
-use super::P;
+use crate::lle::nemsg::NetMessage;
 
 /// The capture tags (EECaptureTag order: the first letter in the low byte).
 const MC_NMSW: u32 = 0x5753_4d4e;
@@ -37,7 +37,7 @@ const MC_NMEX: u32 = 0x5845_4d4e;
 const MC_NMNE: u32 = 0x454e_4d4e;
 
 /// The message's ExportMessage bytes as their length and the bytes (an empty export: the length only).
-fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
+fn exported_bytes(r: &mut Record, m: &NetMessage) -> Vec<u8> {
     let copy = crate::lle::nemsg::export_msg_bytes(m);
     r.u32(copy.len() as u32);
     r.bytes(&copy);
@@ -46,7 +46,7 @@ fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
 
 /// The message's members as Import filled them (0xffffffff for a type the factory does not build), and a box
 /// selection's unit ids.
-fn members(r: &mut Record, m: P, extension: &[u8]) {
+fn members(r: &mut Record, m: &NetMessage, extension: &[u8]) {
     let message_type = crate::lle::nemsg::message_type(m);
     r.u32(message_type as u32);
     r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
@@ -88,8 +88,8 @@ fn members(r: &mut Record, m: P, extension: &[u8]) {
 }
 
 /// NMIM (NMSW in the sweep): a game message the factory built from `data`.
-pub(crate) fn record_import(recording: &Recording, m: P, data: &[u8], sweeping: bool) {
-    if m == 0 || !recording.active() {
+pub(crate) fn record_import(recording: &Recording, m: &NetMessage, data: &[u8], sweeping: bool) {
+    if !recording.active() {
         return;
     }
     let mut r = Record::default();
@@ -109,25 +109,18 @@ pub(crate) fn record_import(recording: &Recording, m: P, data: &[u8], sweeping: 
     r.commit_to(recording, if sweeping { MC_NMSW } else { MC_NMIM });
 }
 
-/// Builds a game message from a copy of `data` (64 bytes of slack past it); NULL when none.
-fn build_game(recording: &Recording, data: &[u8], sweeping: bool) -> P {
+/// Builds a game message from a copy of `data` (64 bytes of slack past it) and records it, if it is one.
+fn build_game(recording: &Recording, data: &[u8], sweeping: bool) {
     let mut copy = data.to_vec();
     copy.resize(copy.len() + 64, 0);
-    let message = super::msg_objs::ee_gamecpp_msg_build(&copy);
-    record_import(recording, message, &copy, sweeping);
-    message
-}
-
-/// Lets a built message go.
-fn release(m: P) {
-    if m != 0 {
-        crate::lle::nemsg::release(m);
+    if let Some(message) = super::msg_objs::ee_gamecpp_msg_build(&copy) {
+        record_import(recording, &message, &copy, sweeping);
     }
 }
 
 /// NMEX: a game message the physics executes (types 0x41..0xfd), then built again from its export (its NMIM).
-pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: P) {
-    if m == 0 || !recording.active() {
+pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: &NetMessage) {
+    if !recording.active() {
         return;
     }
     let message_type = i64::from(crate::lle::nemsg::message_type(m));
@@ -140,11 +133,11 @@ pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: P) {
     let copy = exported_bytes(&mut r, m);
     members(&mut r, m, &[]);
     r.commit_to(recording, MC_NMEX);
-    release(build_game(recording, &copy, false));
+    build_game(recording, &copy, false);
 }
 
 /// An engine message's export: its type, ExportSize, the export's bytes.
-fn exported(r: &mut Record, m: P) {
+fn exported(r: &mut Record, m: &NetMessage) {
     r.u32(u32::from(crate::lle::nemsg::message_type(m)));
     r.u32(crate::lle::nemsg::export_size(m) as u32);
     exported_bytes(r, m);
@@ -152,11 +145,11 @@ fn exported(r: &mut Record, m: P) {
 
 /// A communications tick's player inputs: their count, then each (an engine message whole, a game message's export
 /// and members).
-fn inputs(r: &mut Record, m: P) {
-    let n = crate::lle::netrecord::input_count(m as usize) as i64;
+fn inputs(r: &mut Record, m: &NetMessage) {
+    let n = crate::lle::netrecord::input_count(m);
     r.u32(n as u32);
     for i in 0..n {
-        let input = crate::lle::netrecord::input_at(m as usize, i as usize) as P;
+        let input = crate::lle::netrecord::input_at(m, i);
         let input_type = i64::from(crate::lle::nemsg::message_type(input));
         if (0x20..=0x3a).contains(&input_type) {
             engine_message(r, input);
@@ -168,7 +161,7 @@ fn inputs(r: &mut Record, m: P) {
 }
 
 /// An engine message: its export, its slots, its wire members (strings, inputs, raw bytes).
-fn engine_message(r: &mut Record, m: P) {
+fn engine_message(r: &mut Record, m: &NetMessage) {
     exported(r, m);
     r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
     r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
@@ -183,7 +176,7 @@ fn engine_message(r: &mut Record, m: P) {
         } else if field.kind == EE_NETMSG_NE_FIELD_INPUTS {
             inputs(r, m);
         } else {
-            crate::lle::netrecord::with_field(m, (i, field.size as usize), |b| r.bytes(b));
+            r.bytes(crate::lle::netrecord::fixed(m, i, field.size as usize));
         }
     }
 }
@@ -196,10 +189,8 @@ fn build_engine(recording: &Recording, data: &[u8]) {
     r.u32(data.len() as u32);
     r.bytes(data);
     // The engine record includes its nested inputs, so do not emit separate import records.
-    let m = crate::lle::netrecord::build(&copy, None);
-    if m != 0 {
-        engine_message(&mut r, m);
-        release(m);
+    if let Some(m) = crate::lle::netrecord::build(&copy, None) {
+        engine_message(&mut r, &m);
     } else {
         r.u32(u32::MAX);
     }
@@ -209,8 +200,7 @@ fn build_engine(recording: &Recording, data: &[u8]) {
 /// One item of the sweep: a game message (NMSW), an engine message (NMNE) or a packing record (NMCU) of its bytes.
 fn sweep_item(recording: &Recording, kind: u8, data: &[u8]) {
     if kind == EE_NETMSG_SWEEP_ITEM_GAME {
-        let m = build_game(recording, data, true);
-        release(m);
+        build_game(recording, data, true);
     } else if kind == EE_NETMSG_SWEEP_ITEM_ENGINE {
         build_engine(recording, data);
     } else {

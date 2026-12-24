@@ -43,7 +43,7 @@ pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {
     let class = &world.class(unit.unit.mUnitClass.expect("marker class id")).expect("live marker class").fields;
     let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
     EeGfxGoalUnit {
-        category: class.mCategory as u32,
+        category: class.mCategory,
         unit_type: class.mUnitType as u32,
         air_traffic_type: class.mAirTrafficType as i32,
         on_tile,
@@ -130,7 +130,7 @@ fn goal_target(world: &World, target: UnitId, to: &mut Ge3DPoint) -> Option<Unit
         .unit
         .mUnitClass
         .and_then(|id| world.class(id))
-        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory as usize))
+        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory))
     {
         if part.rts.mTileNode.is_some() {
             let at = &units.get(part.unit.mComplexUnit?)?.physical_model.location;

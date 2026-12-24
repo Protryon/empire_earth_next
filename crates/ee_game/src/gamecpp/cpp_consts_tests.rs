@@ -96,38 +96,56 @@ fn minimap_map_and_tile_rs_constants() {
         ("kResourceGold", 5),
         ("kResourceIron", 6),
         ("kUnitTypeCameraObject", 0x167),
+        ("kTerrainDeepWater", 1),
+        ("kTerrainShallowWater", 10),
         ("kTerrainSpace", 12),
+    ]);
+}
+
+/// The messages' click markers and sounds, and the storms' effects.
+#[test]
+fn message_and_weather_rs_constants() {
+    check(&[
+        ("kGraphicEffectCommandConfirmationMove", 0xb8),
+        ("kGraphicEffectCommandConfirmationAttack", 0xb9),
+        ("kGraphicEffectCommandConfirmationGatherOther", 0xba),
+        ("kGraphicEffectCommandConfirmationMouseClickNoUnit", 0xd1),
+        ("kGraphicEffectCommandConfirmationMouseClickUnit", 0xd3),
+        ("kGraphicEffectRain", 0x54),
+        ("kGraphicEffectSnow", 0xac),
+        ("kSoundButton2", 0x208),
+        ("kSoundIncomingChatMessage", 0x3ae),
     ]);
 }
 
 /// The save's strings and chunk tags (persist_save.rs; once EESaveLoad.cpp's static_assert "gamecpp persist_save.rs").
 #[test]
 fn persist_save_rs_constants() {
-    use super::persist_save::*;
     check(&[
-        ("IDS_FILE_COULDNT_BE_OPENED", PS_IDS_FILE_COULDNT_BE_OPENED),
-        ("IDS_SAVE_GAME_INCOMPATIBLE_WITH_THIS_VERSION", PS_IDS_SAVE_GAME_INCOMPATIBLE),
-        ("IDS_SAVE_GAME_CONTAINS_INVALID_DATA", PS_IDS_SAVE_GAME_INVALID_DATA),
-        ("IDS_SAVE_GAME_IS_MISSING_DATA_AND_CANNOT", PS_IDS_SAVE_GAME_MISSING_DATA),
-        ("IDS_THERE_ARE_TOO_MANY_PLAYERS_IN_LOBBY", PS_IDS_TOO_MANY_PLAYERS_IN_LOBBY),
-        ("IDS_PLAYER_DOES_NOT_EXIST_IN_SAVED", PS_IDS_PLAYER_NOT_IN_SAVED),
-        ("IDS_THIS_SAVED_GAME_REQUIRES_PLAYERS", PS_IDS_SAVED_GAME_REQUIRES_PLAYERS),
-        ("IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY", PS_IDS_TOO_MANY_PLAYERS_TO_PLAY),
-        ("IDS_THIS_IS_NOT_VALID_MULTIPLAYER_SCENARIO", PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO),
-        ("IDS_ERROR_CREATING_FILE", PS_IDS_ERROR_CREATING_FILE),
-        ("IDS_ERROR_SAVING_FILE", PS_IDS_ERROR_SAVING_FILE),
-        ("IDS_INVALID_FILE_NAME", PS_IDS_INVALID_FILE_NAME),
-        ("kPersistentChecksum", PS_TAG_CHECKSUM),
-        ("kPersistentSeed", PS_TAG_SEED),
-        ("kPersistentCamera", PS_TAG_CAMERA),
-        ("kPersistentMap", PS_TAG_MAP),
-        ("kPersistentPlayers", PS_TAG_PLAYERS),
-        ("kPersistentScenario", PS_TAG_SCENARIO),
-        ("kPersistentWorld", PS_TAG_WORLD),
-        ("kPersistentEffects", PS_TAG_EFFECTS),
-        ("kPersistentMultiplayer", PS_TAG_MULTIPLAYER),
-        ("kPersistentEnvironment", PS_TAG_ENVIRONMENT),
-        ("kPersistentCalamities", PS_TAG_CALAMITIES),
+        ("IDS_FILE_COULDNT_BE_OPENED", 7152),
+        ("IDS_SAVE_GAME_ISNT_VALID", 7153),
+        ("IDS_SAVE_GAME_INCOMPATIBLE_WITH_THIS_VERSION", 7154),
+        ("IDS_SAVE_GAME_CONTAINS_INVALID_DATA", 7156),
+        ("IDS_SAVE_GAME_IS_MISSING_DATA_AND_CANNOT", 7157),
+        ("IDS_THERE_ARE_TOO_MANY_PLAYERS_IN_LOBBY", 10034),
+        ("IDS_PLAYER_DOES_NOT_EXIST_IN_SAVED", 10037),
+        ("IDS_THIS_SAVED_GAME_REQUIRES_PLAYERS", 10038),
+        ("IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY", 10039),
+        ("IDS_THIS_IS_NOT_VALID_MULTIPLAYER_SCENARIO", 10040),
+        ("IDS_ERROR_CREATING_FILE", 10049),
+        ("IDS_ERROR_SAVING_FILE", 10050),
+        ("IDS_INVALID_FILE_NAME", 10068),
+        ("kPersistentChecksum", 1),
+        ("kPersistentSeed", 2),
+        ("kPersistentCamera", 3),
+        ("kPersistentMap", 4),
+        ("kPersistentPlayers", 5),
+        ("kPersistentScenario", 6),
+        ("kPersistentWorld", 7),
+        ("kPersistentEffects", 10),
+        ("kPersistentMultiplayer", 8),
+        ("kPersistentEnvironment", 12),
+        ("kPersistentCalamities", 11),
     ]);
 }
 
@@ -157,8 +175,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kActionSpecialLocation", 2032),
         ("kActionIdle", 5000),
         ("kActionOpen", 15000),
-        ("kMovementAir", 1),
-        ("kMovementSea", 4),
         ("kUnitTypeCapitol", 0x29),
         ("kUnitCategoryGate", 0x19),
         ("kGoalCastCalamity", 11),

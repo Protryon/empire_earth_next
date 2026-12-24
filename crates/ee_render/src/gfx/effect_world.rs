@@ -4,7 +4,9 @@
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
+use ee_sim::game_ids::EETerrainType;
 use ee_sim::ids::{PlayerHandle, StatsHandle, UnitHandle, UnitId};
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::units::uu_body::{foundation_graphic, unit_graphic};
@@ -20,17 +22,9 @@ use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagK
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EeGfxDamagedTick;
 
-/// `kTerrainDeepWater`, `kTerrainShallowWater`.
-const TERRAIN_DEEP_WATER: i64 = 1;
-const TERRAIN_SHALLOW_WATER: i64 = 10;
-/// `kUnitCategoryGate`.
-const CATEGORY_GATE: u32 = 0x19;
 /// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
 const TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;
 const TYPE_GATE_SPACE: u32 = ee_data::known::unit::B_GATE_SPACE as u32;
-/// `kGoalLocation`, `kGoalUnloadTransport`.
-const GOAL_LOCATION: i64 = 1;
-const GOAL_UNLOAD_TRANSPORT: i64 = 8;
 
 // ---- the clock
 
@@ -70,7 +64,8 @@ fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<TileView<'_>> {
 
 /// Whether the tile is deep or shallow water (not off the map).
 pub(crate) fn is_water(world: &ee_sim::World, x: i32, y: i32) -> bool {
-    tile(world, x, y).is_some_and(|tile| matches!(tile.terrain_type(), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER))
+    let water = [EETerrainType::kTerrainDeepWater, EETerrainType::kTerrainShallowWater];
+    tile(world, x, y).is_some_and(|tile| water.iter().any(|&kind| tile.terrain_type() == kind as i64))
 }
 
 /// Whether a ripple stops at the tile: it lies below the water's level.
@@ -158,7 +153,7 @@ pub(crate) fn wall_gate_posts(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Op
 fn gate_posts(unit: &Unit, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
     let gate = world.units().get(unit.unit.mComplexUnit?)?;
     let class = world.class(gate.unit.mUnitClass?)?;
-    if class.fields.mCategory != CATEGORY_GATE {
+    if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
         return None;
     }
     let [left, right] = ee_sim::units::ucn_noted::gate_posts(world, class, gate).map(|post| {
@@ -264,9 +259,9 @@ pub(crate) fn confirm_goal(
     let Some(complex) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else {
         return EeGfxConfirmGoal::NoUnit;
     };
-    let kind_of = |goal| world.goals().get(goal).map(|g| i64::from(g.kind));
+    let kind_of = |goal| world.goals().get(goal).map(|g| g.kind);
     let last = complex.owned_goal_queue(queue as usize).expect("live unit goal queue").goals.last().copied().flatten();
-    if kind_of(last) == Some(GOAL_LOCATION) {
+    if kind_of(last) == Some(EEUnitGoalKind::kGoalLocation as u8) {
         let seen = || {
             tile(world, tx, ty).is_some_and(|tile| {
                 UnitView::from_world_handle(world, unit.as_handle())
@@ -283,7 +278,7 @@ pub(crate) fn confirm_goal(
             EeGfxConfirmGoal::Move
         };
     }
-    if kind_of(complex.complex.mActiveGoal) == Some(GOAL_UNLOAD_TRANSPORT) {
+    if kind_of(complex.complex.mActiveGoal) == Some(EEUnitGoalKind::kGoalUnloadTransport as u8) {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other

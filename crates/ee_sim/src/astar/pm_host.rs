@@ -13,17 +13,18 @@ use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
 use crate::astar::world_view::search_terrain;
 use crate::ids::{GroupId, MapHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
 
-/// `kMovementSea`
-const MOVEMENT_SEA: u8 = 4;
-/// `kUnitCategory*`: the walkers below the water, a naval building
-const CATEGORY_SUBMERGED_NAVAL: u64 = 0xa;
-const CATEGORY_NAVAL_BUILDING: u64 = 0x15;
-const CATEGORY_SEA_ANIMAL: u64 = 0x1b;
 /// `EEUnitClass::IsTransport`'s categories
-const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
+const TRANSPORT_CATEGORIES: [EEUnitCategory; 5] = [
+    EEUnitCategory::kUnitCategoryLandTransport,
+    EEUnitCategory::kUnitCategoryHelicopterTransport,
+    EEUnitCategory::kUnitCategoryNavalTransport,
+    EEUnitCategory::kUnitCategorySpaceTransport,
+    EEUnitCategory::kUnitCategoryFortress,
+];
 
 use crate::world::game_hooks::GameWorld;
 
@@ -40,8 +41,8 @@ pub(crate) fn tile_distance(from: (i64, i64), to: (i64, i64)) -> i64 {
 }
 
 /// The submerged walkers' kind (`IsAirCategory`).
-fn submerged(category: u64) -> bool {
-    category == CATEGORY_SUBMERGED_NAVAL || category == CATEGORY_SEA_ANIMAL
+fn submerged(category: Option<EEUnitCategory>) -> bool {
+    matches!(category, Some(EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal))
 }
 
 /// A contact of a sea walker as `EEAIPathBlockerCollector` tests it.
@@ -49,8 +50,9 @@ fn submerged(category: u64) -> bool {
 pub(crate) struct Contact {
     pub handle: UnitHandle,
     pub velocity: f32,
-    pub domains: u8,
-    pub category: u64,
+    pub domains: Domains,
+    /// `None`: no class
+    pub category: Option<EEUnitCategory>,
     pub active_group: Option<GroupId>,
     pub air_traffic_type: i64,
     pub sphere: f32,
@@ -60,7 +62,7 @@ pub(crate) struct Contact {
 /// `EEAIPathBlockerCollector::Add` up to its tile pass: whether the contact's tiles are looked at for `walker`
 /// (its handle, group, naval kind).
 pub(crate) fn blocks(c: &Contact, walker: UnitHandle, walker_group: Option<GroupId>, naval: bool) -> bool {
-    if c.velocity != 0.0 || c.domains & MOVEMENT_SEA == 0 || c.handle == walker {
+    if c.velocity != 0.0 || !c.domains.has(Domains::SEA) || c.handle == walker {
         return false;
     }
     if submerged(c.category) != naval {
@@ -68,7 +70,7 @@ pub(crate) fn blocks(c: &Contact, walker: UnitHandle, walker_group: Option<Group
     }
     walker_group.is_none()
         || walker_group != c.active_group
-        || (c.category == CATEGORY_NAVAL_BUILDING && c.air_traffic_type != 0)
+        || (c.category == Some(EEUnitCategory::kUnitCategoryNavalBuilding) && c.air_traffic_type != 0)
 }
 
 /// `AddTiles`' size test: at least as big as the walker, or immune to pushes now.
@@ -92,8 +94,8 @@ fn contact_of(world: &crate::World, u: &UnitView<'_>) -> Contact {
     Contact {
         handle: u.key(),
         velocity: complex.mVelocity,
-        domains: f.map_or(0, |f| f.mDomains),
-        category: c.map_or(0, |c| c.category()),
+        domains: f.map_or(Domains::NONE, |f| f.mDomains),
+        category: c.map(|c| c.category()),
         active_group: complex.mActiveGroup,
         air_traffic_type: f.map_or(0, |f| f.mAirTrafficType as i64),
         sphere: f.map_or(0.0, |f| f.mInnerCollisionSphere),
@@ -146,8 +148,8 @@ impl Blockers {
         let game_time = PathClock::read(world).time;
         let wc = walker.class_in(world);
         let mut contacts = Vec::new();
-        if let Some(class) = wc.filter(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0) {
-            let naval = submerged(class.category());
+        if let Some(class) = wc.filter(|c| c.unit_class().fields.mDomains.has(Domains::SEA)) {
+            let naval = submerged(Some(class.category()));
             let sphere = class.unit_class().fields.mInnerCollisionSphere;
             let group = walker.complex_fields().mActiveGroup;
             for h in walker.contacts_in(world).1 {
@@ -194,8 +196,8 @@ pub(super) fn obstacles(
             .collect()
     };
     #[cfg(test)]
-    let tiles = |_: UnitHandle, _: f32, _: Option<u8>| Vec::new();
-    let own = tiles(unit, 0.0, Some(MOVEMENT_SEA));
+    let tiles = |_: UnitHandle, _: f32, _: Option<Domains>| Vec::new();
+    let own = tiles(unit, 0.0, Some(Domains::SEA));
     let blocked = Blockers::read(world, unit)
         .map(|b| b.tiles((goal.x.into(), goal.y.into()), wide, |h, margin| tiles(h, margin, None)))
         .unwrap_or_default();
@@ -418,7 +420,7 @@ pub(super) fn path_budget(w: &crate::World, unit: Option<UnitHandle>, [from, to]
     // each retry. Leave long routes and non-location orders alone.
     if (2..=3).contains(&distance)
         && u.complex_fields().mActiveGroup.is_some()
-        && u.class_in(w).is_some_and(|c| matches!(c.domains(), MOVEMENT_SEA | crate::units::group::EE_MOVEMENT_SPACE))
+        && u.class_in(w).is_some_and(|c| matches!(c.domains(), Domains::SEA | Domains::SPACE))
         && u.goal_in(w).is_some_and(|g| g.0 == crate::units::location::GOAL_LOCATION)
     {
         let order = crate::units::location::get_in(w, u.goal_id());
@@ -736,7 +738,7 @@ mod tests {
     #[test]
     fn only_nearby_group_berths_at_a_corner_use_the_local_budget() {
         use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
-        for (domain, terrain) in [(MOVEMENT_SEA, 1), (crate::units::group::EE_MOVEMENT_SPACE, 12)] {
+        for (domain, terrain) in [(Domains::SEA, 1), (Domains::SPACE, 12)] {
             let mut world = crate::World::new();
             let mut map = Box::new(crate::world::Map::new(1.));
             map.rts.mSize = 12;
@@ -866,8 +868,8 @@ mod tests {
         Contact {
             handle: UnitHandle::fixture(handle),
             velocity: 0.0,
-            domains: MOVEMENT_SEA,
-            category: 1,
+            domains: Domains::SEA,
+            category: Some(EEUnitCategory::kUnitCategoryResource),
             active_group: None,
             air_traffic_type: 0,
             sphere: 1.0,
@@ -881,13 +883,19 @@ mod tests {
         assert!(blocks(&c, UnitHandle::fixture(1), None, false));
         assert!(!blocks(&c, UnitHandle::fixture(2), None, false), "the walker itself");
         assert!(!blocks(&Contact { velocity: 0.5, ..c }, UnitHandle::fixture(1), None, false), "moving");
-        assert!(!blocks(&Contact { domains: 1, ..c }, UnitHandle::fixture(1), None, false), "not at sea");
+        assert!(!blocks(&Contact { domains: Domains::AIR, ..c }, UnitHandle::fixture(1), None, false), "not at sea");
         assert!(!blocks(&c, UnitHandle::fixture(1), None, true), "a submerged walker");
-        assert!(blocks(&Contact { category: CATEGORY_SEA_ANIMAL, ..c }, UnitHandle::fixture(1), None, true));
+        assert!(blocks(
+            &Contact { category: Some(EEUnitCategory::kUnitCategorySeaAnimal), ..c },
+            UnitHandle::fixture(1),
+            None,
+            true
+        ));
         let grouped = Contact { active_group: group(9), ..c };
         assert!(!blocks(&grouped, UnitHandle::fixture(1), group(9), false), "the walker's group");
         assert!(blocks(&grouped, UnitHandle::fixture(1), group(8), false));
-        let dock = Contact { category: CATEGORY_NAVAL_BUILDING, air_traffic_type: 1, ..grouped };
+        let dock =
+            Contact { category: Some(EEUnitCategory::kUnitCategoryNavalBuilding), air_traffic_type: 1, ..grouped };
         assert!(blocks(&dock, UnitHandle::fixture(1), group(9), false), "a carrier dock always");
     }
 

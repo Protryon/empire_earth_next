@@ -1,7 +1,7 @@
 //! Save sections use fixed-width fields and byte runs from the open FSFile.
 //! Reads update seeded values directly, including partial reads.
 
-use ee_base::fs::ResultCode as _;
+use ee_base::fs::{GameFile, ResultCode as _};
 
 /// A single field of the original stream. Reads borrow their destination so a
 /// short read or failure preserves exactly the bytes left untouched by the file.
@@ -120,20 +120,20 @@ impl SaveIo for NativeFields<'_> {
     }
 }
 
-impl SaveIo for crate::units::player_save::SaveCtx {
+impl SaveIo for GameFile {
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         use ee_base::fs::{FsFile, FsWrite};
-        let mut f = self.file();
+        let f = self;
         match field {
             Primitive::ReadU32(v) => f.read_u32().store_in(v),
             Primitive::ReadI32(v) => f.read_i32().store_in(v),
             Primitive::ReadF32(v) => f.read_f32().store_in(v),
-            Primitive::ReadBool(v) => f.read_bool().store_in(v),
+            Primitive::ReadBool(v) => FsFile::read_bool(f).store_in(v),
             Primitive::ReadU16(v) => f.read_u16().store_in(v),
             Primitive::WriteU32(v) => f.write_u32(v).code(),
             Primitive::WriteI32(v) => f.write_i32(v).code(),
             Primitive::WriteF32(v) => f.write_f32(v).code(),
-            Primitive::WriteBool(v) => f.write_bool(v).code(),
+            Primitive::WriteBool(v) => FsWrite::write_bool(f, v).code(),
             Primitive::WriteU16(v) => f.write_u16(v).code(),
         }
     }
@@ -158,9 +158,9 @@ impl FilePrims for NativeFields<'_> {
     }
 }
 
-impl FilePrims for crate::units::player_save::SaveCtx {
+impl FilePrims for GameFile {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        match self.file().read_text(data) {
+        match self.read_text(data) {
             Ok(n) => {
                 *read = n as u32;
                 0
@@ -172,7 +172,7 @@ impl FilePrims for crate::units::player_save::SaveCtx {
         }
     }
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32 {
-        match self.file().write_text(data) {
+        match self.write_text(data) {
             Ok(n) => {
                 *written = n as u32;
                 0

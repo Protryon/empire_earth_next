@@ -1228,6 +1228,7 @@ def editor_step(g, form, words, timeout=90):
 # textures 2..4 carry zero alpha: issue #8's sky-coloured holes) around a citizen of player 1, then Gaia's stone and
 # gold mines picked from the unit tab's World > Resources list (the pick loads their media, as a person's click does)
 # and placed through the tab's ghosts beside it (ghost PLAYER DBOBJECTS-ROW X Y YAW, placeghost PLAYER)
+PARK_ON_PANEL = (0.4, 0.9)
 EDITOR_TEST_STEPS = ('tab 0', 'blank 40 40 3', 'tab 2', 'terrain 39 36 45 45 36', 'tab 3', 'place 1 32 40.5 40.5 0',
                      'radio %56', 'fire %56', 'radio %64', 'fire %64',
                      'unitpick Stone', 'ghost 0 38 43 40 0', 'placeghost 0', 'ghost 0 38 37 43 0', 'placeghost 0',
@@ -1254,8 +1255,11 @@ def editor_test_play(g, results, form):
     must not show the sky through the terrain) and the in-game menu's Return to Editor (an editor form again with the
     game alive). Issue #8's two bugs: textures reloaded at the screen change with their files' zero alpha, and a
     loaded unit freed while the test game's world was cleared."""
-    for words in EDITOR_TEST_STEPS:
-        editor_step(g, form, words)
+    # off the map: while a unit is chosen the editor keeps its ghost under the pointer, also between `ghost` and `placeghost`
+    fixture_driver.pointer(g, form, *PARK_ON_PANEL)
+    placed = [line for words in EDITOR_TEST_STEPS for line in editor_step(g, form, words) if line.startswith('placed')]
+    if placed != ['placed 1'] * EDITOR_TEST_STEPS.count('placeghost 0'):
+        raise RuntimeError(f'the editor did not place each of the test scenario\'s mines: {placed}')
     time.sleep(2)
     milestone(g, results, 'editor-placed', form)
     seq = g.command(f'screenevent {form} {TEST_SCENARIO}')
@@ -1278,8 +1282,26 @@ def editor_test_play(g, results, form):
     return st['form']
 
 
+def game_and_back(g):
+    """A random map played for 5 s and left through the pause menu, back to the main menu."""
+    press(g, None, MAIN, 'single_player', (SINGLE,), 'single player')
+    press(g, None, SINGLE, 'random_map', (fixture_driver.LOBBY,), 'random map setup')
+    time.sleep(5)   # the lobby fills its lists
+    press(g, None, fixture_driver.LOBBY, 'start_game', (GAME,), 'start game', timeout=300)
+    fixture_driver.wait_running(g)
+    time.sleep(5)
+    fixture_driver.dismiss(g, g.state())
+    press(g, None, GAME, 'hud_options', (PAUSE,), 'pause menu')
+    seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'the post-game summary', 120)
+    press(g, None, POST_GAME, 'exit', (SINGLE,), 'post-game closed', 120)
+    press(g, None, SINGLE, 'back', (MAIN,), 'the main menu')
+
+
 def editor(g, a, summary):
     results = summary['milestones']
+    if a.after_game:
+        game_and_back(g)
     press(g, None, MAIN, 'game_tools', (EDITORS,), 'the editors menu')
     milestone(g, results, 'editors-menu', EDITORS)
     st = press(g, None, EDITORS, 'scenario_editor', EDITOR_FORMS, 'the scenario editor', 300)
@@ -2694,6 +2716,7 @@ def main():
     ap.add_argument('--part', choices=list(SCREENS_PARTS), help='screens: the part to run')
     ap.add_argument('--scenes', metavar='SET:SESSION',
                     help='scenes: the reference session to play (render_scenes.py SETS; tools/render_compare.py)')
+    ap.add_argument('--after-game', action='store_true', help='editor: opened after a game in the same process')
     ap.add_argument('--timeout', type=float, default=1800, help='wall seconds the whole run may take')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=None, help='wall seconds of play after the start')

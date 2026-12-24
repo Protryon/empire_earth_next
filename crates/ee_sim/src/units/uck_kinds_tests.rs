@@ -8,7 +8,7 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     world.units_mut().name(&mut unit);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 0x1e;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryBuildingPriest;
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let class = world.unit_classes().by_handle(handle).unwrap();
     unit.rts.mUnitID = 83;
@@ -41,7 +41,7 @@ fn building_update_reads_its_own_calamities_after_dispatch() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     world.units_mut().name(&mut unit);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 2;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let step = ClassUpdate::read(&world, &unit, world.unit_classes().by_handle(class).unwrap());
     assert_eq!(step.update, Update::Sequence(UpdateSequence::Building));
@@ -74,18 +74,19 @@ fn class_effects_keep_derived_class_exceptions() {
         Land, Naval, None, Naval, Dock, Naval, Naval, Naval, Land, Dock, Dock, None, Naval, None, None, Dock, None,
         None, Naval, None,
     ];
-    for (category, &kinds) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
-        assert_eq!(effect_for(kinds), effects.get(category).copied().unwrap_or(Effect::None));
+    for (category, effect) in effects.into_iter().enumerate() {
+        let kinds = class_kinds_of(EEUnitCategory::from_id(category as u32).unwrap());
+        assert_eq!(effect_for(kinds), effect);
     }
 }
 
 #[test]
 fn arrival_and_room_use_the_most_specific_transport() {
     let arrival_for = |k| arrival_for(k, |animal| animal, || unreachable!());
-    assert_eq!(arrival_for(class_kinds_of(0x1c)), Arrival::Decided(true));
-    assert_eq!(arrival_for(class_kinds_of(3)), Arrival::Decided(false));
-    assert_eq!(arrival_for(class_kinds_of(0x12)), Arrival::Transport);
-    assert_eq!(arrival_for(EE_CLASS_KIND_NAVAL), Arrival::Naval);
+    assert_eq!(arrival_for(class_kinds_of(EEUnitCategory::kUnitCategoryAirAnimal)), Arrival::Decided(true));
+    assert_eq!(arrival_for(class_kinds_of(EEUnitCategory::kUnitCategoryAirplane)), Arrival::Decided(false));
+    assert_eq!(arrival_for(class_kinds_of(EEUnitCategory::kUnitCategoryNavalTransport)), Arrival::Transport);
+    assert_eq!(arrival_for(ClassKinds::NAVAL), Arrival::Naval);
     use crate::{
         ids::ClassId,
         units::unit_queries::UnitQueries,
@@ -99,14 +100,18 @@ fn arrival_and_room_use_the_most_specific_transport() {
     let mut cargo = Box::new(Unit::new(true));
     cargo.unit.mUnitClass = Some(key);
     let (_, cargo) = world.units_mut().insert(cargo, true);
-    let read = |world: &mut crate::World, category: u32| {
+    let read = |world: &mut crate::World, category: EEUnitCategory| {
         let mut c = UnitClass::new();
         c.fields.mCategory = category;
         let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
         Room::read(world, UnitQueries { unit: None, class: Some(class) }, Some(cargo))
     };
-    assert!(read(&mut world, 0x10).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
-    let fortress = read(&mut world, 0x1d);
+    assert!(read(&mut world, EEUnitCategory::kUnitCategoryLandTransport).fits(
+        &mut world,
+        |_, _| unreachable!(),
+        |_, _| unreachable!()
+    ));
+    let fortress = read(&mut world, EEUnitCategory::kUnitCategoryFortress);
     let queried = std::cell::Cell::new(false);
     assert!(fortress.fits(
         &mut world,
@@ -122,7 +127,11 @@ fn arrival_and_room_use_the_most_specific_transport() {
         }
     ));
     assert!(!fortress.fits(&mut world, |_, _| 49, |_, _| 50));
-    assert!(!read(&mut world, 3).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
+    assert!(!read(&mut world, EEUnitCategory::kUnitCategoryAirplane).fits(
+        &mut world,
+        |_, _| unreachable!(),
+        |_, _| unreachable!()
+    ));
 }
 
 #[test]
@@ -201,7 +210,8 @@ fn action_and_update_match_original_class_priorities() {
         Update::Sequence(UpdateSequence::Transport),
         Update::Sequence(UpdateSequence::Landable),
     ];
-    for (i, &k) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
+    for i in 0..256 {
+        let k = EEUnitCategory::from_id(i as u32).map_or(ClassKinds::NONE, class_kinds_of);
         assert_eq!(&action_for(k), actions.get(i).unwrap_or(&Action::Sequence(ActionSequence::Base)));
         assert_eq!(&update_for(k), updates.get(i).unwrap_or(&Update::None));
     }
@@ -209,10 +219,8 @@ fn action_and_update_match_original_class_priorities() {
 
 #[test]
 fn unclassified_units_use_the_base_action_without_a_frame_update() {
-    for mask in [0, 1 << 63] {
-        assert_eq!(action_for(mask), Action::Sequence(ActionSequence::Base));
-        assert_eq!(update_for(mask), Update::None);
-    }
+    assert_eq!(action_for(ClassKinds::NONE), Action::Sequence(ActionSequence::Base));
+    assert_eq!(update_for(ClassKinds::NONE), Update::None);
 }
 
 #[test]
@@ -243,14 +251,14 @@ fn shot_selection_respects_explicit_dispatch_and_current_class() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 9;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
     let class = world.unit_classes_mut().insert(class_id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.unit.mUnitClass = Some(class_id);
     let (_, unit) = world.units_mut().insert(actor, false);
     let explicit_base = ActionChange::read(UnitQueries { unit, class: None }.resolve(&world));
     let current = ActionChange::for_unit(&world, unit);
-    assert_eq!((explicit_base.class, explicit_base.action), (None, action_for(0)));
+    assert_eq!((explicit_base.class, explicit_base.action), (None, action_for(ClassKinds::NONE)));
     assert_eq!((current.class, current.action), (Some(class), Action::Projectile));
     let update = ClassUpdate::for_unit(&mut world, unit).unwrap();
     assert!(update.shot.is_some());

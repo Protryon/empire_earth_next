@@ -3,6 +3,7 @@
 
 use crate::ids::UnitId;
 use crate::unit_ids::EEUnitGoalKind as Kind;
+use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::{goal_calls::visual_location_in, goals::MarkerQueue, rec::MapSource};
 use crate::world::{GoalKind, Unit};
 use crate::World;
@@ -57,12 +58,28 @@ fn unload_point(world: &World, goal: Option<crate::ids::GoalId>) -> [f32; 3] {
             .units()
             .get_by_handle(transport)
             .and_then(|u| world.class(u.unit.mUnitClass?))
-            .is_some_and(|c| c.fields.mCategory == 0x1d);
+            .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryFortress);
         if fortress {
             return crate::units::unit_geom::position_of_in(world, transport);
         }
     }
     visual_location_in(world, goal)
+}
+
+/// What the marker of an order confirms. Mods get its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandMarker {
+    Move = 0,
+    Attack = 1,
+    Target = 2,
+    Unload = 3,
+}
+
+impl CommandMarker {
+    /// The number of its graphic effect, which the original and its recordings name it by.
+    pub(crate) fn effect(self) -> u32 {
+        0xb8 + self as u32
+    }
 }
 
 /// Only used while planning a command. Outputs carry neither group nor goal handles.
@@ -71,7 +88,7 @@ pub(crate) struct MarkerOrder {
     pub group: crate::ids::GroupId,
     pub target: Option<crate::ids::UnitHandle>,
     pub player_id: u32,
-    pub command: i32,
+    pub command: CommandMarker,
     pub queue: i32,
 }
 
@@ -96,8 +113,7 @@ impl MarkerOrder {
             (world.script_unit(unit), has_marker(slot, i))
         });
         let units: Vec<_> = units.collect();
-        // the kinds of commands: 0 a move, 1 an attack, 2 a target, 3 an unloading
-        let command = ScriptValue::Whole((self.command - crate::units::group::EE_GROUP_COMMAND_MOVE).into());
+        let command = ScriptValue::Whole(self.command as i64);
         let mut ask = |unit, shown| {
             let answer = ScriptValue::YesNo(shown);
             world.ask_mods(SimEvent::CommandMarker, &[unit, command], answer) == ScriptValue::YesNo(true)
@@ -126,7 +142,8 @@ impl MarkerOrder {
             }
             // Aircraft and space carriers and airports choose the newest nonempty queue.
             let scan = unit.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
-                matches!(c.fields.mAIKind, 0x0f | 0x27) || c.fields.mUnitType == ee_data::known::unit::B_AIRPORT as u32
+                matches!(c.fields.mAIKind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
+                    || c.fields.mUnitType == ee_data::known::unit::B_AIRPORT as u32
             });
             if !scan {
                 selection.index = queue as u32;
@@ -138,17 +155,17 @@ impl MarkerOrder {
             }
             let marker = |placement| GroupMarker { player_id, queue: selection.index, placement };
             match command {
-                0xb8 if location(kind) => {
+                CommandMarker::Move if location(kind) => {
                     if let Some(point) = ground(world, unit, goal, true) {
                         out.push(marker(Move { unit: id, point }));
                     }
                 }
-                0xb9 if kind == Kind::kGoalAttackUnit as u8 => break,
-                0xb9 if kind == Kind::kGoalAttackGround as u8 => {
+                CommandMarker::Attack if kind == Kind::kGoalAttackUnit as u8 => break,
+                CommandMarker::Attack if kind == Kind::kGoalAttackGround as u8 => {
                     out.push(marker(AttackGround(visual_location_in(world, goal))));
                     return out;
                 }
-                0xbb => {
+                CommandMarker::Unload => {
                     out.push(marker(Move { unit: id, point: unload_point(world, goal) }));
                     if out.len() == 10 {
                         return out;
@@ -175,7 +192,7 @@ impl MarkerOrder {
 
         // A missing goal suppresses the fallback even if no effect was shown.
         // This pass also keeps the queue selected by the first pass.
-        if fallback && out.is_empty() && matches!(command, 0xb9 | 0xba) {
+        if fallback && out.is_empty() && matches!(command, CommandMarker::Attack | CommandMarker::Target) {
             for &handle in &members.units {
                 let Some(id) = world.units().id_of_handle(handle) else { continue };
                 let Some(unit) = world.units().get(id) else { continue };
@@ -239,8 +256,10 @@ mod tests {
         let current = world.groups_mut().alloc(group);
         assert_eq!(stale.index(), current.index());
         assert_ne!(stale.gen(), current.gen());
-        let markers =
-            |group| MarkerOrder { group, target: None, player_id: 4, command: 0xba, queue: 1 }.collect(&world, None);
+        let markers = |group| {
+            MarkerOrder { group, target: None, player_id: 4, command: CommandMarker::Target, queue: 1 }
+                .collect(&world, None)
+        };
         assert!(markers(stale).is_empty());
         assert_eq!(markers(current).len(), 1);
     }
@@ -251,7 +270,8 @@ mod tests {
         let count = world.goals().counter();
         let before = world.units().get(id).unwrap().owned_goal_queue(1).unwrap().clone();
         for _ in 0..2 {
-            MarkerOrder { group, target: None, player_id: 4, command: 0xba, queue: 1 }.publish(&mut world);
+            MarkerOrder { group, target: None, player_id: 4, command: CommandMarker::Target, queue: 1 }
+                .publish(&mut world);
         }
         let mut delayed = world.take_outputs().unwrap();
         delayed.pop().unwrap();
@@ -275,7 +295,8 @@ mod tests {
     fn delayed_target_cannot_follow_a_reused_unit_slot() {
         let (mut world, group, id, handle, _) = fixture();
         let markers =
-            MarkerOrder { group, target: Some(handle), player_id: 7, command: 0xba, queue: 1 }.collect(&world, None);
+            MarkerOrder { group, target: Some(handle), player_id: 7, command: CommandMarker::Target, queue: 1 }
+                .collect(&world, None);
         let MarkerPlacement::TargetUnit(target) = markers[0].placement else { panic!("target marker") };
         assert_eq!(world.units().key_of(target), Some(handle));
         world.units_mut().remove(id);
@@ -288,7 +309,8 @@ mod tests {
         let (mut world, group, id, handle, _) = fixture();
         world.groups_mut().get_mut(group).unwrap().units = vec![handle; 12];
         assert_eq!(
-            MarkerOrder { group, target: None, player_id: 3, command: 0xbb, queue: 1 }.collect(&world, None),
+            MarkerOrder { group, target: None, player_id: 3, command: CommandMarker::Unload, queue: 1 }
+                .collect(&world, None),
             vec![
                 GroupMarker {
                     player_id: 3,
@@ -299,7 +321,7 @@ mod tests {
             ]
         );
         world.units_mut().get_mut(id).unwrap().complex.mFormationSlot = 15;
-        assert!(MarkerOrder { group, target: None, player_id: 3, command: 0xbb, queue: 1 }
+        assert!(MarkerOrder { group, target: None, player_id: 3, command: CommandMarker::Unload, queue: 1 }
             .collect(&world, None)
             .is_empty());
     }

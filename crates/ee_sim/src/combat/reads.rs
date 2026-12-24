@@ -126,7 +126,7 @@ pub(crate) fn side_part_in(w: &crate::World, u: &UnitView<'_>) -> Option<bool> {
 struct Body {
     complex: Option<UnitHandle>,
     player: Option<PlayerHandle>,
-    category: u32,
+    category: Option<EEUnitCategory>,
     unit_type: u32,
     wall: bool,
     projectile: bool,
@@ -382,10 +382,10 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                 {
                     continue;
                 }
-                if (source.category != EEUnitCategory::kUnitCategoryBomb as u32
+                if (source.category != Some(EEUnitCategory::kUnitCategoryBomb)
                     && source.unit_type != TYPE_METEOR
                     && matches!(
-                        EEUnitCategory::from_id(body.category),
+                        body.category,
                         Some(
                             EEUnitCategory::kUnitCategoryBuilding
                                 | EEUnitCategory::kUnitCategoryBuilding19
@@ -610,7 +610,7 @@ pub(super) fn gate_closed(goal: super::goal_objects::GoalRecord<'_>, unit: Optio
 /// name).
 fn gate_closed_in(world: &crate::World, target: Option<UnitHandle>) -> bool {
     let Some(record) = store::unit_of_in(world, target) else { return false };
-    if record.category != EEUnitCategory::kUnitCategoryGate as u32
+    if record.category != Some(EEUnitCategory::kUnitCategoryGate)
         || UnitView::from_world_handle(world, target).and_then(|u| side_part_in(world, &u)).unwrap_or(false)
     {
         return false;

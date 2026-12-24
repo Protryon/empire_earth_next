@@ -34,6 +34,9 @@ pub fn drive_lobby(
         super::lan_protocol_live::poll();
     }
     super::lan_protocol_live::watch_page();
+    shell::watch_room(
+        (protocol && super::protocol_live::with(|l| l.in_staging())) || super::lan_protocol_live::in_staging(),
+    );
     super::lobby_launch::pump(sim_world, world_cell);
     let dialog = shell::has_dialog()
         || (protocol && super::protocol_live::with(|l| l.dialog().is_some()))
@@ -72,11 +75,12 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     }
     let own_dialog = shell::has_dialog();
     let state = if super::protocol_live::active() {
-        let (dialog, in_game) = super::protocol_live::with(|l| (l.dialog().is_some(), l.in_staging()));
+        let (dialog, in_room) = super::protocol_live::with(|l| (l.dialog().is_some(), l.in_staging()));
+        let in_game = in_room && !shell::browsing();
         LobbyState { iced_dialog: dialog || own_dialog, in_game, internet: true, ..Default::default() }
     } else if super::lan_protocol_live::active() {
         let dialog = super::lan_protocol_live::has_dialog() || own_dialog;
-        let in_game = super::lan_protocol_live::in_staging();
+        let in_game = super::lan_protocol_live::in_staging() && !shell::browsing();
         LobbyState { iced_dialog: dialog, in_game, lan: true, ..Default::default() }
     } else {
         LobbyState {
@@ -138,6 +142,10 @@ pub(in super::super) fn read_lobby_internet_snapshot() -> lobby_internet::Snapsh
 
 /// The service's controller takes the screen's actions; the lobby's own navigation comes back.
 pub(in super::super) fn dispatch_lobby_internet_action(action: lobby_internet::Action) {
+    if matches!(action, lobby_internet::Action::Logout) {
+        // logging out leaves the game this player is in
+        super::lobby_launch::give_up();
+    }
     let Some(action) = super::protocol_live::with(|l| l.internet_action(action)) else { return };
     match action {
         lobby_internet::Action::BackToMainMenu => shell::exit(),
@@ -147,6 +155,7 @@ pub(in super::super) fn dispatch_lobby_internet_action(action: lobby_internet::A
             shell::show_lan(LanTab::DirectConnect)
         }
         lobby_internet::Action::OpenOptions => shell::show_lan(LanTab::Options),
+        lobby_internet::Action::ReturnToGame => shell::return_to_room(),
         _ => {}
     }
 }

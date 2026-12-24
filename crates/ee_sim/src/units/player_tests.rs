@@ -129,7 +129,7 @@ impl PlayerHost for World {
             cost_resource: n.3,
             required_statistic: n.4,
             required_value: n.5,
-            kind: 0,
+            kind: Some(EETechKind::kTechKindNone),
             has_producer: !n.7.is_empty(),
         }
     }
@@ -239,7 +239,7 @@ fn a_single_resource_needs_the_required_statistic() {
     r.caps([0, 0, 50, 0, 0, 0, 0]);
     // food covers its 40, but the statistic is 0 < 3
     assert!(!r.p(|p| p.can_afford_single(tree_node(1), 0, 1)));
-    r.stats.set(0x18, 3, 1, 0);
+    r.stats.set(0x18, 3, 1, crate::units::player_stats::Recording::On);
     assert!(r.p(|p| p.can_afford_single(tree_node(1), 0, 1)));
     // CanAfford: all resources (wood 40 > 0) fail, the single one holds
     assert!(r.p(|p| p.can_afford(tree_node(1), 0, 1)));
@@ -257,7 +257,7 @@ fn pay_takes_the_single_resource_and_lowers_the_statistic() {
     n.5 = 3;
     let mut r = Run::new(World { nodes: vec![n], scale: 1, ..Default::default() });
     r.caps([0, 0, 50, 0, 0, 0, 0]);
-    r.stats.set(0x18, 3, 1, 0);
+    r.stats.set(0x18, 3, 1, crate::units::player_stats::Recording::On);
     r.p(|p| p.pay(tree_node(1), 0, 0.5, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 30);
     assert!(r.w.log.contains(&"lower 24 3".to_string()));
@@ -314,11 +314,17 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     assert!(r.w.log.is_empty());
     // no wonder mode: no hero test; the cost asked through the virtual CanAfford
     r.w.log.clear();
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), true, 0, &mut reason)), Some(0));
+    assert_eq!(
+        r.p(|p| p.approved_production((1003, 0, 1), true, 0, &mut reason)),
+        Some(Approved { kind: Some(EETechKind::kTechKindNone) })
+    );
     assert_eq!(r.w.log, ["can afford"]);
     // a scenario game ignores the hero limit
     r.w.scenario = true;
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), Some(0));
+    assert_eq!(
+        r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)),
+        Some(Approved { kind: Some(EETechKind::kTechKindNone) })
+    );
     r.w.scenario = false;
     assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
     // the teleporter: one
@@ -331,7 +337,10 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
     // The listed producer has no class record. Presence alone suffices.
-    assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), Some(0));
+    assert_eq!(
+        r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)),
+        Some(Approved { kind: Some(EETechKind::kTechKindNone) })
+    );
     r.w.nodes[0].7.clear();
     assert_eq!(r.p(|p| p.approved_production((1003, 0, 1), false, 3, &mut None)), None);
 }
@@ -339,10 +348,10 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
 #[test]
 fn production_preserves_the_kind_for_the_computer_filter() {
     let mut policy = World::default();
-    for kind in [0, 5, 12] {
+    for kind in [Some(EETechKind::kTechKindNone), Some(EETechKind::kTechKindCalamity), None] {
         let info = Node { kind, has_producer: true, ..Default::default() };
         let candidate = Candidate::new(tree_node(1), info, None, &Default::default(), &Default::default());
-        assert_eq!(candidate.check(&mut policy, None, 0, &mut None), Some(kind));
+        assert_eq!(candidate.check(&mut policy, None, 0, &mut None), Some(Approved { kind }));
     }
 }
 
@@ -599,7 +608,7 @@ fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
     let mut pl = Box::new(crate::world::Player::new());
     pl.objects.mTechnologies = Some(tree);
     pl.saved.mResourceCaps[2] = 35;
-    pl.stats_store.set(3, 7, 0, 0);
+    pl.stats_store.set(3, 7, 0, crate::units::player_stats::Recording::On);
     let player = world.register_unplaced_player(pl);
     use std::panic::Location;
     use std::sync::atomic::{AtomicUsize, Ordering};

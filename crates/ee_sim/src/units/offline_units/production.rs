@@ -2,6 +2,8 @@
 //! and any hero reservation. Rebind by technology ID, checking the refund
 //! price against installed definitions without emitting a gameplay cost event.
 use super::{idle::TECH_NONE, UnitArchive};
+use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::{
     ids::{ClassId, PlayerId, TechNodeId},
     tech::pricing::PreparedCost,
@@ -113,7 +115,7 @@ impl Job {
             | u8::from(node.fields.mIsAvailable) << 1
             | u8::from(node.fields.mIsResearched) << 2
             | u8::from(node.fields.mIsObsolete) << 3
-            | u8::from(class.is_none() && data.mKind != 3) << 4
+            | u8::from(class.is_none() && data.kind() != Some(EETechKind::kTechKindRepeatable)) << 4
             | u8::from(!definition.unit_classes().is_empty()) << 5
             | u8::from(world.tech_available(id)) << 6;
         Ok((id, Self { technology, product, kind: data.mKind, duration: data.mBuildTime, scale, costs, flags, epoch }))
@@ -178,12 +180,12 @@ impl Job {
 }
 
 impl Production {
-    pub(super) fn accepts_producer(&self, category: u32) -> bool {
+    pub(super) fn accepts_producer(&self, category: EEUnitCategory) -> bool {
         use crate::unit_ids::EEUnitCategory;
         // A citizen constructing a paid building carries its technology
         // in mCurrentResearch. Its placement queue is stored separately.
-        category == EEUnitCategory::kUnitCategoryBuilding as u32
-            || (category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+        category == EEUnitCategory::kUnitCategoryBuilding
+            || (category == EEUnitCategory::kUnitCategoryLandCitizen
                 && self.queue.is_empty()
                 && self.current.as_ref().is_some_and(|job| job.flags & 1 != 0))
     }

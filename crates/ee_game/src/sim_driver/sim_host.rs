@@ -46,6 +46,18 @@ pub fn top_form_class() -> String {
     ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
 }
 
+/// The text of the message box on top that waits for its OK. A question or the box of a connection being made is none.
+pub fn message() -> Option<String> {
+    #[cfg(not(test))]
+    {
+        use crate::iced_ui::modal_dialog::DialogMode;
+        let waits = crate::iced_ui::fixture_modal_dialog_mode() == Some(DialogMode::Message { show_ok: true });
+        waits.then(crate::iced_ui::fixture_modal_dialog_text).flatten()
+    }
+    #[cfg(test)]
+    None
+}
+
 /// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     // the model-backed lobby's button: released on its model, its event run
@@ -311,11 +323,10 @@ pub fn request_save(name: &str) {
         V::integer(0),
         V::string(name.as_bytes()),
     ];
-    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values) as usize;
+    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
     if let Some(server) = gc::net::global().server {
         server.send_to_all_and_wait(message, 15000, 12).ok();
     }
-    crate::lle::nemsg::release(message);
 }
 
 /// The UI fixture overrides the startup policy. Only a new batch game
@@ -369,7 +380,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHand
             && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
             && ee_sim::units::cls_dispatch::is_building(
                 gc::records::try_with_unit_class_in(u, |class| class.fields.mCategory, sim_world)
-                    .expect("live unit class") as usize,
+                    .expect("live unit class"),
             )
         {
             return Some(u);
@@ -597,11 +608,11 @@ fn missile_classes_keep_slot_order_and_the_first_launcher() {
     let mut world = ee_sim::World::new();
     let table = world.unit_classes_mut();
     let mut missile = UnitClass::new();
-    missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile as _;
+    missile.fields.mCategory = EEUnitCategory::kUnitCategoryMissile;
     let id = ClassId::new(7);
     let launched = table.insert(id, missile);
     let mut torpedo = UnitClass::new();
-    torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo as _;
+    torpedo.fields.mCategory = EEUnitCategory::kUnitCategoryTorpedo;
     let unarmed = table.insert(ClassId::new(2), torpedo);
     let mut launcher = |i| {
         let mut class = UnitClass::new();
@@ -627,9 +638,8 @@ fn missile_launchers(
     table
         .iter()
         .filter_map(|(id, class)| {
-            let category = class.fields.mCategory as i64;
-            (category == EEUnitCategory::kUnitCategoryMissile as i64
-                || category == EEUnitCategory::kUnitCategoryTorpedo as i64)
+            let category = class.fields.mCategory;
+            (category == EEUnitCategory::kUnitCategoryMissile || category == EEUnitCategory::kUnitCategoryTorpedo)
                 .then(|| (class.as_handle(), first[id.index()]))
         })
         .collect()
@@ -667,8 +677,7 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
                 continue;
             }
             let Some(class) = c.class_in(world) else { continue };
-            if ![EEUnitCategory::kUnitCategoryMissile as u64, EEUnitCategory::kUnitCategoryTorpedo as u64]
-                .contains(&class.category())
+            if ![EEUnitCategory::kUnitCategoryMissile, EEUnitCategory::kUnitCategoryTorpedo].contains(&class.category())
             {
                 armed.push(c.key());
             }

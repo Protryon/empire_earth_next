@@ -314,8 +314,7 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
         MenuEvent::Editor(event) => return crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world),
         MenuEvent::Lobby(event) => crate::lobby::lobby_form_ffi::dispatch(event, sim_world),
-        // no screen's
-        MenuEvent::Numbered(_) => {}
+        MenuEvent::Game(event) => return crate::hud::main_game_ffi::dispatch(&mut Form(form), event, sim_world),
     }
     0
 }

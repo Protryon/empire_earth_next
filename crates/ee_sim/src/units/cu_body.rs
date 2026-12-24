@@ -8,6 +8,7 @@
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
 };
@@ -22,9 +23,13 @@ const UNIT_TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i6
 const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
-const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
-/// `kMovementSpace`
-const MOVEMENT_SPACE: i64 = 8;
+const BUILDING_CATEGORIES: [EEUnitCategory; 5] = [
+    EEUnitCategory::kUnitCategoryBuilding,
+    EEUnitCategory::kUnitCategoryBuilding19,
+    EEUnitCategory::kUnitCategoryGate,
+    EEUnitCategory::kUnitCategoryMiningBuilding,
+    EEUnitCategory::kUnitCategoryFortress,
+];
 /// `kTechNone`
 const TECH_NONE: i64 = 100000;
 /// `kActionDying`, `kActionKill` (the dying actions' range)
@@ -407,8 +412,8 @@ impl DeathCount {
         if read(Query::Class(ClassField::UnitType)) == UNIT_TYPE_PATH_POINT || special {
             return None;
         }
-        let category = read(Query::Class(ClassField::Category));
-        Some(if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 })
+        let category = EEUnitCategory::from_id(read(Query::Class(ClassField::Category)) as u32);
+        Some(if category.is_some_and(|c| BUILDING_CATEGORIES.contains(&c)) { 1 } else { 4 })
     }
 }
 
@@ -2236,7 +2241,7 @@ impl Completion {
                                 .unit
                                 .mUnitClass
                                 .and_then(|id| step.world.class(id))
-                                .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+                                .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory))
                         {
                             if let Some(action) = Self::sight(&step, false) {
                                 return action;
@@ -2383,7 +2388,7 @@ impl RecordQuery for CurrentCommand {
         let Some((u, class)) = super::rec::unit_and_class_in(w, unit) else { return 0 };
         if u.complex.mCommand.is_none()
             || (matches!(self, Self::ForAction)
-                && class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize)))
+                && class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory)))
         {
             return 0;
         }
@@ -3239,17 +3244,17 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: Option<UnitHandle
 struct Layer {
     flies: bool,
     air: bool,
-    domains: i64,
+    domains: Domains,
     interplanetary: bool,
 }
 impl Layer {
     fn read(world: &crate::World, unit: Option<UnitHandle>, selected: Option<UnitClassHandle>) -> Self {
         // A missing peer class falls back to the source, as in SelectedClass.
         let read = |field| Query::SelectedClass(selected, field).get(world, unit);
-        let category = read(ClassField::Category);
-        let domains = read(ClassField::Domains);
+        let category = EEUnitCategory::from_id(read(ClassField::Category) as u32);
+        let domains = Domains::from_bits(read(ClassField::Domains) as u8);
         Self {
-            flies: super::cls_dispatch::flies_over(category as usize, domains as u8),
+            flies: category.is_some_and(|c| super::cls_dispatch::flies_over(c, domains)),
             air: read(ClassField::AirCategory) != 0,
             domains,
             interplanetary: read(ClassField::TravelsBetweenPlanets) != 0,
@@ -3258,8 +3263,8 @@ impl Layer {
     fn overlaps(&self, peer: Self) -> bool {
         self.flies == peer.flies
             && self.air == peer.air
-            && (self.domains ^ peer.domains) & 0xc == 0
-            && !(self.domains & MOVEMENT_SPACE != 0 && (self.interplanetary || peer.interplanetary))
+            && [Domains::SEA, Domains::SPACE].iter().all(|&d| self.domains.has(d) == peer.domains.has(d))
+            && !(self.domains.has(Domains::SPACE) && (self.interplanetary || peer.interplanetary))
     }
 }
 

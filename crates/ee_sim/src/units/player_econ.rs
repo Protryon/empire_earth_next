@@ -487,7 +487,7 @@ pub mod game {
         check: bool,
         wonder: i32,
         text: Option<&mut ByteText>,
-    ) -> Option<i32> {
+    ) -> Option<crate::units::player::Approved> {
         let player = player?;
         let mut host = GameEcon {
             owner: DecisionContext.read(world, Some(player)).recording,

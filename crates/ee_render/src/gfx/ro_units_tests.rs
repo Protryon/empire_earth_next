@@ -50,7 +50,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         sub_model_offset_scale: 0.0,
         fog_scale: 0.6,
         inner_collision_sphere: 0.0,
-        category: 3,
+        category: EEUnitCategory::kUnitCategoryAirplane,
         command_type: 0,
         animation: 2,
         current_frame: 4,

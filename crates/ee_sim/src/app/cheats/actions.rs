@@ -2,6 +2,7 @@
 //! presentation need the application, including for the capture sweep.
 use super::CheatAction;
 use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::player::ImprovementOrder;
 use crate::units::player_units;
 use crate::units::player_upgrades::{next_research_class, ResearchClass};
@@ -39,7 +40,11 @@ impl CheatAction {
                 Resume::AfterUnit { unit, local, simple } => {
                     if simple {
                         let u = world.units().get_by_handle(unit)?;
-                        if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCategory == 1) {
+                        if u.unit
+                            .mUnitClass
+                            .and_then(|id| world.class(id))
+                            .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryResource)
+                        {
                             player_units::queue_kill_in(world, player_units::Roster::OwnerOf(Some(unit)), unit, false);
                         }
                     }

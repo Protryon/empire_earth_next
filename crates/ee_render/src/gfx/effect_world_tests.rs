@@ -20,7 +20,7 @@ fn a_wall_reads_both_gate_posts_in_its_issuing_world() {
     let source = {
         let id = ee_sim::ids::ClassId::new(1);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mCategory = CATEGORY_GATE;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
         world.unit_classes_mut().insert(id, class);
         let links = [1, 2, 3, 4, 5].map(|x| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));

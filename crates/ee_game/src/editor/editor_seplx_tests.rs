@@ -99,7 +99,7 @@ fn long_non_utf8_file_stem_survives_catalog_and_apply() {
 #[test]
 fn technologies_sort_by_their_unit_class() {
     assert_eq!(tech_filter(None), TechFilter::Technologies);
-    assert_eq!(tech_filter(Some((true, 0x1b))), TechFilter::Buildings, "a building before a hero");
-    assert_eq!(tech_filter(Some((false, 0x1b))), TechFilter::Heroes);
-    assert_eq!(tech_filter(Some((false, 3))), TechFilter::Units);
+    assert_eq!(tech_filter(Some((true, AiKind::HERO))), TechFilter::Buildings, "a building before a hero");
+    assert_eq!(tech_filter(Some((false, AiKind::HERO))), TechFilter::Heroes);
+    assert_eq!(tech_filter(Some((false, AiKind::SPECIAL))), TechFilter::Units);
 }

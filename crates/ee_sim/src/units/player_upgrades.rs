@@ -105,7 +105,7 @@ impl PlayerQuery for ClassAt {
             weight: f.mWeight as i64,
             population: f.mWeight,
             teleporter: f.mUnitType == ee_data::known::unit::B_TELEPORTER as u32,
-            hero: f.mAIKind == 0x1b,
+            hero: f.mAIKind == crate::unit_ids::AiKind::HERO,
             improvements: class.links.mImprovements.is_some(),
         })
     }
