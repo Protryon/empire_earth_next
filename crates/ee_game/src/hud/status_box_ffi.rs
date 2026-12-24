@@ -190,7 +190,7 @@ impl StatusBoxHost for Host<'_> {
 }
 
 /// A new selection (`unit`: the call's unit is set).
-pub fn ee_screens_status_box_fill(call: &mut BoxCallHead, unit: bool, sim_world: &World) {
+pub fn status_box_fill(call: &mut BoxCallHead, unit: bool, sim_world: &World) {
     status_box::fill(&mut Host { call, editor: None }, unit, sim_world);
 }
 
@@ -199,14 +199,14 @@ pub(crate) fn fill_editor(call: &mut BoxCallHead, unit: bool, model: &mut HudMod
     status_box::fill(&mut Host { call, editor: Some(model) }, unit, sim_world);
 }
 
-pub fn ee_screens_status_box_refresh(call: &mut BoxCallHead, sim_world: &World) {
+pub fn status_box_refresh(call: &mut BoxCallHead, sim_world: &World) {
     status_box::refresh(&mut Host { call, editor: None }, sim_world);
 }
 
-pub fn ee_screens_status_box_update_queued(call: &mut BoxCallHead, sim_world: &World) {
+pub fn status_box_update_queued(call: &mut BoxCallHead, sim_world: &World) {
     status_box::update_queued_counts(&mut Host { call, editor: None }, sim_world);
 }
 
-pub fn ee_screens_status_box_hide_backgrounds(call: &mut BoxCallHead) {
+pub fn status_box_hide_backgrounds(call: &mut BoxCallHead) {
     status_box::hide_backgrounds(&mut Host { call, editor: None });
 }

@@ -131,6 +131,16 @@ pub(super) fn on_ui<R: Send + 'static>(
     on_ui_with(Duration::from_secs(300), run, post)
 }
 
+/// Wait until the editor's load thread did what it was given, for a step that reads loaded names and tech trees. Only
+/// the UI thread finds the editor; the wait is the driver's, since the load thread's work can need the UI thread.
+#[cfg(not(test))]
+pub(super) fn drain_load_thread() {
+    let loader = on_ui_with(Duration::from_secs(60), |_| crate::editor::editor_form_ffi::shown_load_thread(), post);
+    if let Some(loader) = loader.flatten() {
+        loader.drain();
+    }
+}
+
 /// Take the result once, releasing the mutex before posting another marker.
 #[derive(Debug)]
 struct StepDone {

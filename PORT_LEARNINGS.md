@@ -49169,6 +49169,24 @@ first, its stack walk can fault again before ASan can resolve the original acces
   original's last question does not ask for a free site at all, and now neither does ours. That matters only when a
   building was put there after the order; no game has shown that case.
 
+## The scripted editor gate failed unseen from 23 to 24 December
+
+Nobody ran `tools/sim_editor.py` for a day, and three changes met in it. The images of the batches showed which one did
+what: run the script on an old and a new image, each with the `data/` and `tools/` of its commit.
+
+- **A unit just placed was missing, at random.** Since 5ebe89c6d3 the headless interface loop has no pause, so a step
+  could come before the physics thread put the placed units on the map. Units that went there together also gave another
+  World in the save. Each step now flushes the world first (`sed_steps.rs`).
+- **"The scenario editor was used on thread driver".** Since 420ffab3b1 only the UI thread finds the editor. The driver
+  now asks it for the load thread (`sed_run.rs`). A release build only logs such a use; a debug build stops.
+- **Other digests of the mesh and the save chunks.** The ground's shades come from the game's seed since 6dd4ab043e
+  (meant), and the save version is 302 since efa6f2a589. The reference is renewed. Proof that nothing else changed: a
+  build of the new code with the old shades (seeded by the clock, which the script pins) and version 301 gave the old
+  reference, all 9,358 lines. In a quick save from before and after the change only the points' colour indices and the
+  4 bytes of the seed after them differ in the map's chunk.
+
+A single run says little about a race. Thirty rounds of the same few steps in one script gave a rate for each image.
+
 ## A square without ground under every rally flag (2026-12-24)
 
 - **Seen:** the tile under a building's rally flag looked as if its ground were not drawn. The ground was there: an
@@ -49185,3 +49203,12 @@ first, its stack walk can fault again before ASan can resolve the original acces
   real `DrawQueuedHost`.
 - **In a scripted click test** the first click after a picture gets lost when the picture's pointer was parked over an
   open panel. Click twice, or place the pointer again, before you call it a fault of the game.
+
+## The editor's live check sometimes stops at the quick load (branch rust-harness-iclick, 2026-12-24)
+
+- **Symptom:** `fixture_game.py`'s editor run failed once with `the fixture says 'rejected' for 'iclick 4294967295 26'`,
+  before any game had started. The same run had passed half an hour earlier.
+- **Cause:** a click names a widget by its index in the last listing. Under load the two listings that `settled_widget`
+  compares can both be of the panel shown before `tab 0`; the new panel had no widget 26.
+- **Fix:** a rejected click has done nothing, so `click_widget` reads the listing again and tries up to three times. A
+  widget that stays rejected fails the run as before.

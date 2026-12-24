@@ -114,13 +114,13 @@ pub(crate) fn record_import(recording: &Recording, m: &NetMessage, data: &[u8], 
 fn build_game(recording: &Recording, data: &[u8], sweeping: bool) {
     let mut copy = data.to_vec();
     copy.resize(copy.len() + 64, 0);
-    if let Some(message) = super::msg_objs::ee_gamecpp_msg_build(&copy) {
+    if let Some(message) = super::msg_objs::msg_build(&copy) {
         record_import(recording, &message, &copy, sweeping);
     }
 }
 
 /// NMEX: a game message the physics executes (types 0x41..0xfd), then built again from its export (its NMIM).
-pub fn ee_gamecpp_msgcap_executed(recording: &Recording, m: &NetMessage) {
+pub fn capture_executed_message(recording: &Recording, m: &NetMessage) {
     if !recording.active() {
         return;
     }
@@ -212,7 +212,7 @@ fn sweep_item(recording: &Recording, kind: u8, data: &[u8]) {
 }
 
 /// The sweep (EEMessageCaptureSweep): ee_sim's edge payloads, each item built.
-pub fn ee_gamecpp_msgcap_sweep(recording: &Recording) {
+pub fn capture_message_sweep(recording: &Recording) {
     if !recording.active() {
         return;
     }

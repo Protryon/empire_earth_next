@@ -1,0 +1,63 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3278,10 +3278,58 @@
+     return true
+ end
+
++-- A turned-down frontier call can coincide with a fight at home.
++-- Give a free group a threatened granary within our claim instead.
++local function relief_farms(view, memory)
++    local cap = view.claim_range or 0
++    if cap <= 0 or view.town_x < 0 then return end
++    local a, busy = army(memory), {}
++    for _, key in ipairs(ai.keys(a.packages)) do
++        for _, id in ipairs(a.packages[key].groups) do busy[id] = true end
++    end
++    local site, force, count, dist = nil, nil, 0, nil
++    local groups = G.all(a)
++    for _, id in ipairs(ai.units{type = C.granary, near = {view.town_x, view.town_y, cap}}) do
++        local u = R.unit(id)
++        if u and u.built then
++            local n = #ai.seen{enemy = true, category = "soldier", armed = true, near = {u.x, u.y, GUARD_RADIUS}}
++            if n > 0 and n >= count then
++                local local_guard, choice, d = false, nil, nil
++                for _, g in ipairs(groups) do
++                    if g.role == "army" and not g.sea and not g.air and g.mission ~= 2
++                        and g.phase == "task" and g.task == "defend" and #g.units > 0 then
++                        if d2(g.x, g.y, u.x, u.y) <= 6^2 then
++                            local_guard = true
++                            break
++                        end
++                        local ds = d2(g.cx or g.x, g.cy or g.y, u.x, u.y)
++                        if not busy[g.id] and g.state ~= "fighting" and ds <= (3 * GUARD_RADIUS)^2
++                            and (not d or ds < d) then
++                            choice, d = g, ds
++                        end
++                    end
++                end
++                if not local_guard and choice and (n > count or not dist or d < dist) then
++                    site, force, count, dist = u, choice, n, d
++                end
++            end
++        end
++    end
++    if force then
++        set_place(force, "defend", site.x, site.y, GUARD_RADIUS, 0)
++        print(string.format("classic_lua aid.farms id=%d units=%d x=%d y=%d enemies=%d",
++            force.id, #force.units, site.x, site.y, count))
++    end
++end
++
+ -- AssignSubGroups: a free sub-group (unless counter-attack only), else a counter-attack group
+ local function assign_subgroups(view, memory, pk, counter_only)
+-    local tw = defense_site(view, memory, town_by_id(pk.town))
+-    if tw == nil then return false end
++    local raw = town_by_id(pk.town)
++    local tw = defense_site(view, memory, raw)
++    if tw == nil then
++        if raw and not counter_only then relief_farms(view, memory) end
++        return false
++    end
+     if not counter_only and send_best(view, memory, pk, tw) then
+         return true
+     end

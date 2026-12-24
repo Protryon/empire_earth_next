@@ -211,7 +211,7 @@ fn pair(
 }
 
 /// The sweep (EE-SIM's capture, every five game minutes, under the world).
-pub fn ee_sim_driver_combat_sweep(
+pub fn sim_driver_combat_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     input: &EeSimDriverCombatSweep<'_>,
     world: WorldView<'_>,

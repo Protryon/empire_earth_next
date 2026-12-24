@@ -21,6 +21,17 @@ class Point(unittest.TestCase):
             with self.assertRaises(ValueError):
                 site.inject(text, count)
 
+    def test_turned_down_outpost_then_same_group_to_farms(self):
+        refused = event(f"aid.empty town={site.SITE} x=98 y=54")
+        relief = event("aid.farms id=18 units=7 x=70 y=72 enemies=9")
+        _, row = site.evidence([refused, relief], "farmguard", 0)
+        self.assertEqual((row["action"], row["sent_later"]), ("farmguard", 0))
+        for case in ([refused], [relief], [refused, relief.replace("x=70", "x=71")]):
+            with self.assertRaises(ValueError):
+                site.evidence(case, "farmguard", 0)
+        with self.assertRaises(ValueError):
+            site.evidence([refused, relief], "postgoal", 0)
+
     def test_group_losses_and_survivors_are_distinct(self):
         def record(t, n):
             label = "gone " if not n else ""
@@ -31,6 +42,11 @@ class Point(unittest.TestCase):
         full = prefix + [record(site.AT+20000, 0)]
         self.assertEqual(site.defense(full)["observed_ms"], 20000)
         self.assertEqual(site.defense(full)["remaining"], 0)
+        moved = full[-1].replace("lost=12", "lost=6")
+        with self.assertRaises(ValueError):
+            site.defense(prefix+[moved])
+        push = event("army.push sent=14 enemy=2", site.AT+20000)
+        self.assertEqual(site.defense(prefix+[push, moved])["unlost_at_push"], 6)
         for bad in (prefix[:1], prefix[1:], prefix+[record(site.AT+20000, 7)], full+full[-1:]):
             with self.assertRaises(ValueError):
                 site.defense(bad)
