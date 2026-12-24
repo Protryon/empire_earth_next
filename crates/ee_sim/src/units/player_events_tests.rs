@@ -204,11 +204,11 @@ fn a_save_loads_back_equal() {
     let a: Vec<_> = l.events.iter().map(|x| x.1).collect();
     let b: Vec<_> = m.events.iter().map(|x| x.1).collect();
     assert_eq!(a, b);
-    // a short file: the event pushed with what was read
+    // a short file is an error, and the event that it does not hold is left out
     let mut g = File { words: vec![1, 9, 8, 1], at: 0 };
     let mut n = EeUnitsPlayerEvents::default();
-    assert_eq!(load(&mut n, &mut g), 0);
-    assert_eq!(n.events[0].1, EeUnitsPlayerEvent { source_x: 9, source_y: 8, kind: 1, ..Default::default() });
+    assert_eq!(load(&mut n, &mut g), 5);
+    assert!(n.events.is_empty());
 }
 
 #[test]
