@@ -661,16 +661,18 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
 }
 
 #[test]
-fn marching_line_repair_preserves_empty_ends_and_uses_the_saved_id_width() {
+fn marching_line_repair_looks_up_saved_ends_only() {
     let held = |handle| EffectUnitSlot::held(unit(handle), None);
-    let empty = 1_u64 << 32;
-    assert_eq!(
-        repair_line([held(empty), held(empty + 3)], |id| {
-            assert_eq!(id, 3);
-            unit(47)
-        }),
-        [held(empty), held(47)]
-    );
+    let live = held(1_u64 << 32 | 5);
+    for kept in [live, EffectUnitSlot::Empty, EffectUnitSlot::Saved(0)] {
+        assert_eq!(
+            repair_line([kept, EffectUnitSlot::Saved(3)], |id| {
+                assert_eq!(id, 3);
+                unit(47)
+            }),
+            [kept, held(47)]
+        );
+    }
     assert_eq!(
         repair_line([EffectUnitSlot::Saved(7), EffectUnitSlot::Saved(8)], |id| unit(if id == 7 { 0 } else { 91 })),
         [EffectUnitSlot::Empty, held(91)]
