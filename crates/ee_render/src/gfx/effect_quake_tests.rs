@@ -6,6 +6,7 @@ use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase};
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
@@ -181,4 +182,16 @@ fn a_saved_crack_loads_and_rebuilds() {
     assert_eq!(own!(l, Quake).speed, own!(r, Quake).speed);
     assert_eq!(call(EffectOp::Queue, &mut l, &mut h, &mut x), Ok(()));
     assert!(!own!(l, Quake).model.is_null());
+}
+
+#[test]
+fn a_saved_crack_longer_than_any_map_does_not_load() {
+    let (mut r, mut h, _) = made();
+    for (segments, loaded) in [(0x4000, Ok(())), (0x4001, Err(Error::Failed)), (u32::MAX, Err(Error::Failed))] {
+        own_mut!(r, Quake).segment_count = segments;
+        let mut f = WordFile::default();
+        assert_eq!(quake_file(false, of!(r, Quake), &mut f, &mut h), Ok(()));
+        let mut l = EeGfxEffectRecord::new(GraphicKind::EARTHQUAKE);
+        assert_eq!(quake_file(true, of!(l, Quake), &mut f, &mut h), loaded, "{segments}");
+    }
 }

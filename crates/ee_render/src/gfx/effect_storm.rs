@@ -2,7 +2,7 @@
 //! The legacy effect archive stores their positions alongside the drops,
 //! flakes, thunder timer and presentation parameters.
 
-use ee_base::fs::{FileIo, Result};
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 use ee_sim::world::graphic_effects::GraphicKind;
@@ -381,6 +381,10 @@ pub fn load_storm<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectStorm>, l: &mut EeG
     load_point(f)?;
     r.base.bounding_radius = f.read_f32()?;
     s.loaded = f.read_u32()?;
+    if s.loaded as usize > MAX_DROPS + MAX_NEW_DROPS as usize {
+        s.loaded = 0;
+        return Err(Error::Failed);
+    }
     Ok(())
 }
 
@@ -479,7 +483,6 @@ mod tests {
     use crate::gfx::effect_file_mock::TypedFile;
     use crate::gfx::effect_record::{of, own, own_mut, seen};
     use crate::gfx::effect_state::EeGfxEffectRecord;
-    use ee_base::fs::Error;
     use ee_base::random::URandom;
 
     /// A map of land tiles at height x + y, water where x is 7, 0..20 square; the moves step one tile in x towards
@@ -755,6 +758,14 @@ mod tests {
             assert_eq!(own!(back, Storm).rumble_delay, if kind == GraphicKind::RAIN { 777.0 } else { 0.0 });
             assert_eq!(back.base.bounding_radius, 1.25);
             assert_eq!(own!(back, Storm).loaded, 5);
+            // the most drops that fall at a time, and one more
+            for (drops, loaded) in [(1465, Ok(())), (1466, Err(Error::Failed))] {
+                l.drops.resize(drops, EeGfxStormDrop::default());
+                let mut m = TypedFile::default();
+                assert_eq!(save_storm(seen!(r, Storm), &l, &mut m), Ok(()));
+                assert_eq!(load_storm(of!(back, Storm), &mut EeGfxStormLists::default(), &mut m), loaded);
+            }
+            l.drops.truncate(5);
             // a failed write stops there; a failed read too, the tiles read so far kept
             let mut f = TypedFile { fail_at: Some(3), ..TypedFile::default() };
             assert_eq!(save_storm(seen!(r, Storm), &l, &mut f), Err(Error::Failed));
