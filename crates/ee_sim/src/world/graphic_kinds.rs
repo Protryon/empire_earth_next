@@ -52,6 +52,7 @@ impl GraphicKind {
     pub const DAMAGE_VENT: GraphicKind = GraphicKind(0x35);
     pub const PARTICLE_3D: GraphicKind = GraphicKind(0x39);
     pub const EMITTER: GraphicKind = GraphicKind(0x3a);
+    /// three linked effects made at once; never saved
     pub const MULTI_EFFECT: GraphicKind = GraphicKind(0x3b);
     pub const GOAL: GraphicKind = GraphicKind(0x3c);
     pub const SNOW: GraphicKind = GraphicKind(0x3d);
