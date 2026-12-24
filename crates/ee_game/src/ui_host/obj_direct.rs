@@ -60,10 +60,12 @@ pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
 
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
 /// 16 or 32 bits with alpha and MIP maps; then its stage: the texture's colour and alpha, bilinear with point MIP
-/// filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0 when its file is
-/// not found). It takes the texture pack like every other texture (the description's zeroed `mUseTexturePack` kept it
+/// filtering biased by -1, clamped): the renderer's texture, None when its file is not
+/// found. It takes the texture pack like every other texture (the description's zeroed `mUseTexturePack` kept it
 /// out): the arrow is a model drawn with UVs, so the pack's bigger file only makes it sharper.
-pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLibrary) -> u64 {
+pub(crate) fn arrow_texture(
+    library: &ee_render::renderer::textures::TextureLibrary,
+) -> Option<ee_render::renderer::textures::AnimatedTextureId> {
     let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.texture_bit_depth as u32);
     let load = ee_render::gfx::raster::EeGfxTextureLoad {
         request: TextureRequest {
@@ -81,7 +83,7 @@ pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLi
             alpha_mode: StageOp::Texture,
         },
     };
-    library.load("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
+    library.load("textures\\Unit Facing Arrow", &load)
 }
 
 // ---- the game's camera

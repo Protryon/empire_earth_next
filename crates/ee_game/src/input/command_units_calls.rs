@@ -39,7 +39,7 @@ fn construct(c: &mut Fake, cu: usize, listener: usize) {
     // the arrow's model with its quad (`arrow_mesh`), its ranges and its bounding volumes
     c.cu_model_new(cu);
     c.cu_model_reference(cu);
-    // the "Unit Facing Arrow" texture with its stage (`obj_direct::cu_load_texture`: the renderer's, R4.5b step 5)
+    // the "Unit Facing Arrow" texture with its stage (`obj_direct::arrow_texture`: the renderer's, R4.5b step 5)
     let texture = c.cu_load_texture();
     c.cu_set_texture(cu, texture);
     // (the original then set the arrow's material 0 texture: the draw takes the arrow's texture itself,
