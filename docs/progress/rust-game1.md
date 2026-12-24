@@ -501,3 +501,30 @@ The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 2
 3. Done: `rts/graphics.rs` `RECORDS`, the mouse's two, `TILE_SIZE`.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`: the record locks. The actions' table is gone.
+
+## The change of host
+
+When the host is gone, the first human player left becomes the host (`migrate` in `commands/game_actions.rs`), and the
+others connect to it.
+
+**The desync (repaired).** Before a player becomes the host, its UI thread plays the ticks it still has the messages for
+(`Physics::run_owed_ticks`). It could start in the middle of a tick of the physics thread. The random numbers of that tick
+then went to other receivers than on the other machines: the count was the same, so the checksums stayed equal, but a
+unit got another idle animation, which ended at another tick, and the games went apart later (109 ticks later in the
+provoked game). The UI thread now holds the gate until the last owed tick is played, and the physics thread waits.
+
+**The waits.** All are the original's numbers:
+
+| Wait | Where | What the player sees |
+|---|---|---|
+| 80 s | `ee_net` `client.rs`, `SILENCE_LOST` (75 s, looked at every 10 s) | a host that goes without a word (its window closed, its machine off): the game stands still, and every 10 s a chat line counts down. After Exit game the host says so and there is no such wait |
+| 7 s | `reconnect` in `game_actions_ffi.rs` | the others' game is frozen before they connect once to the new host; "The host is gone", "Attempting to connect to the new host" |
+| 20 s | `ee_net` `server.rs`, `wait_for_reconnects` | the new host waits this long at most for the others, then goes on without those who are missing; they are observers in its game |
+
+The others connect once, about 8 s after the loss. If the new host is not open by then, they don't try again. Seen in
+two provoked games in which the new host opened 28 and 32 s after the loss: it waited its 20 s and played on alone. The
+other player's game stood still until the 80 s of silence were over. Then that player became a host too; there its game
+could not go on, because on the one test machine the first new host already had the port. On a machine of its own it
+should play on alone, which was not tried. Neither player is told that the other still plays.
+
+Nothing is changed here: whether the others should try again until the 20 s are over is a question for the owner.
