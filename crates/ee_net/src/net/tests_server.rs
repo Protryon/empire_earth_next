@@ -618,6 +618,8 @@ op 13 m1
 = 0
 ret 0
 call free
+op s14 v1
+= 0
 ret 0";
 
 #[test]
