@@ -4,11 +4,9 @@
 //! blast (0x14, `EEE2DSmokeMuzzleBlast`, no parts: its puffs trail back along its direction) and the smoke puffs (0xb and
 //! 0xc, `EEE2DSmokePlume`, whose state, tick and files were already `effect_state.rs`'s); their classes deleted.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::PlumeState;
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
@@ -16,7 +14,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     load_plume, load_point, plume_new, plume_step, save_plume, save_point, EeGfxPlumeTick, EffectOf, OpResult, Stop,
@@ -67,14 +65,6 @@ pub struct EeGfx2DPart {
 pub struct EeGfx2DPlace {
     pub position: Ge3DPoint,
     pub height: f32,
-}
-
-fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
-    if g.has_object {
-        g.alpha_ref
-    } else {
-        0.0
-    }
 }
 
 /// `SetUp` of the explosion and exhaust trail: the parts `lift` above a buried unit, the position and radius; 0.
@@ -495,29 +485,21 @@ fn draw_flames(
     let mut t = if fire { GeTransformation::IDENTITY } else { x.camera() };
     let model = pictures.plane();
     let count = if fire { (r.own.last_part as u32).wrapping_add(1) } else { pictures.part_count() };
-    x.set_alpha_ref(alpha_ref(g));
-    let fog = x.get_fog();
     if fire {
         t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);
     }
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
+    x.look(Look::ADDED, g);
     for i in 0..count {
         let texture = pictures.part_texture(i);
         let part = pictures.part(i);
         x.model_texture_at(model, texture, part.draw_frame);
-        let value = x.fog_factor(&part.position, fog);
-        x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-        t.m[0][3] = part.position.x;
-        t.m[1][3] = part.position.y;
-        t.m[2][3] = part.position.z;
+        let value = x.fog_factor(&part.position);
+        x.light(value);
+        t.place(&part.position);
         x.model_transform(model, &t);
         x.model_scale(model, g.size);
         x.model_draw(model, 1.0);
     }
-    x.set_fog(fog);
 }
 
 /// The exhaust trail: each part blended and turned by the angle, growing to seven times the size as the first part
@@ -535,21 +517,15 @@ fn draw_exhaust(
     let growth = (first.draw_frame as f32 - frames.start as i32 as f32) / frames.count as i32 as f32 * height;
     let scale = growth * EXHAUST_GROWTH + height;
     let count = pictures.part_count();
-    x.set_alpha_ref(alpha_ref(g));
     let mut spin = GeTransformation::IDENTITY;
     spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, r.own.draw_angle);
     let mut t = x.camera().compose(&spin);
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Prelit);
+    x.look(Look { lighting: EeGfxLighting::Prelit, ..Look::BLENDED }, g);
     for i in 0..count {
         let texture = pictures.part_texture(i);
         let part = pictures.part(i);
         x.model_texture_at(model, texture, part.draw_frame);
-        t.m[0][3] = part.position.x;
-        t.m[1][3] = part.position.y;
-        t.m[2][3] = part.position.z;
+        t.place(&part.position);
         x.model_transform(model, &t);
         x.model_scale(model, scale);
         x.model_draw(model, 1.0);
@@ -560,7 +536,7 @@ fn draw_exhaust(
 /// delays (time 1, twice time 1) have passed (0xe6b44).
 fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let s = *r.own;
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    let white = EeGfxColor::WHITE;
     let mut p = s.draw_position;
     let age = s.draw_age / g.duration as f32;
     let size = (g.size - g.start_size) * age + g.start_size;
@@ -570,7 +546,7 @@ fn draw_blast(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut Dr
     let delay2 = s.draw_age - g.time1 as f32 * 2.0;
     let alpha = 1.0 - (g.param3 * age + (1.0 - g.param3));
     let offset = -g.alpha;
-    let reference = alpha_ref(g);
+    let reference = g.alpha_reference();
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {
         return;
@@ -593,7 +569,7 @@ pub(crate) fn draw_plume(r: Shown<'_, PlumeState>, g: &EeGfxGraphicFacts, x: &mu
     let s = *r.own;
     let p = s.plume;
     let size = (g.size - g.start_size) * s.draw_age + g.start_size;
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    let white = EeGfxColor::WHITE;
     x.sprite(
         SpriteKind::Blended,
         &s.draw_position,
@@ -602,7 +578,7 @@ pub(crate) fn draw_plume(r: Shown<'_, PlumeState>, g: &EeGfxGraphicFacts, x: &mu
         size,
         (1.0 - s.draw_age) * g.alpha,
         p.brightness,
-        alpha_ref(g),
+        g.alpha_reference(),
     );
 }
 

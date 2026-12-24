@@ -8,7 +8,7 @@ use crate::gfx::effect_file_mock::TypedFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EeGfxParticleTick;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{Stop, EE_GFX_EFFECT_KIND_PARTICLE_2D};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 

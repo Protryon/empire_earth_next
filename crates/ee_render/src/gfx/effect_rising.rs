@@ -8,10 +8,8 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the transformation, the radius)
 //! during the host calls, so no Rust reference to it lives across one.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{OpResult, SaveVersion};
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::UnitHandle;
@@ -21,7 +19,7 @@ use crate::gfx::effect_additive::{additive, EeGfxUnitFrame};
 use crate::gfx::effect_aged::aged;
 use crate::gfx::effect_beam::{beam, load_beam, save_beam, EeGfxBeamUnit};
 use crate::gfx::effect_common::EeGfxParticleGround;
-use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Shown};
+use crate::gfx::effect_draw::{EffectPictures, EffectQueue, Look, Shown};
 use crate::gfx::effect_farm::{farm_effect, farm_file, EeGfxFarmUnit};
 use crate::gfx::effect_follow::{follow, load_shield, save_shield, EE_GFX_EFFECT_KIND_SHIELD};
 use crate::gfx::effect_hurricane::{hurricane, load_hurricane, save_hurricane};
@@ -29,7 +27,7 @@ use crate::gfx::effect_icon::{icon, load_icon, save_icon};
 use crate::gfx::effect_multi::multi;
 use crate::gfx::effect_nuclear::{blast, load_blast, save_blast, EeGfxUnitTile};
 use crate::gfx::effect_orbit::{load_orbit, orbit, save_orbit, EeGfxAnimation, EeGfxOrbital};
-use crate::gfx::effect_particles::{emitter, march, march_file, particle, particle_file, EeGfxEmitterUnit};
+use crate::gfx::effect_particles::{emitter, march, march_file, particle, particle_file};
 use crate::gfx::effect_quake::{quake, quake_file};
 use crate::gfx::effect_record::{EffectState as S, FollowState};
 use crate::gfx::effect_shot::{load_shot, save_shot, shot};
@@ -51,6 +49,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::EeGfxTexture;
 use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::gfx::{effect_sound, effect_world};
+use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
@@ -179,6 +178,17 @@ pub struct EeGfxGraphicFacts {
     pub ends_with_unit: bool,
     pub emit_spread: f32,
     pub emit_flat: bool,
+}
+
+impl EeGfxGraphicFacts {
+    /// The alpha that a texel must have to be drawn: the graphic object's, 0 without one.
+    pub fn alpha_reference(&self) -> f32 {
+        if self.has_object {
+            self.alpha_ref
+        } else {
+            0.0
+        }
+    }
 }
 
 /// The answers for a 3D kind: from the call, the effect's unit and the World.
@@ -976,26 +986,15 @@ pub(crate) fn draw(
     x: &mut DrawList,
 ) {
     let model = pictures.model();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    let ambient = x.get_ambient();
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
+    x.look(Look { lighting: EeGfxLighting::White, ..Look::SOLID }, g);
     x.set_alpha_testing(false);
     x.model_opacity(model, 0.0);
     let (location, mut t) = (r.own.location, r.base.transformation);
-    x.fog_factor(&location, fog);
-    t.m[0][3] = location.x;
-    t.m[1][3] = location.y;
-    t.m[2][3] = location.z;
+    x.fog_factor(&location);
+    t.place(&location);
     x.model_transform(model, &t);
     x.model_scale(model, g.size);
     x.model_draw(model, 1.0);
-    x.set_ambient(ambient);
-    x.set_fog(fog);
-    x.set_alpha_testing(true);
 }
 
 #[cfg(test)]
@@ -1131,7 +1130,7 @@ mod tests {
     }
 
     #[test]
-    fn the_draw_masks_the_depth_and_restores_the_state() {
+    fn the_draw_masks_the_depth() {
         let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
         own_mut!(p, Rising).location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let x = draw(&p, &facts(), &TestPictures::default());
@@ -1148,10 +1147,7 @@ mod tests {
                 "fogfactor 1 2 3 1",
                 "transform 1 2 3",
                 "scale 1.5",
-                "draw 1",
-                "ambient 0 0 0",
-                "fog 1",
-                "alphatest 1"
+                "draw 1"
             ]
         );
         let x = draw(&p, &EeGfxGraphicFacts { has_object: false, ..facts() }, &TestPictures::default());

@@ -207,13 +207,14 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
         "scroll -0.2".into(),
         "draw 1".into(),
         "draw 1".into(),
+        "alpharef 0.5".into(),
+        "zbuffer 2".into(),
+        "blend 1 1".into(),
+        "shading 0".into(),
         "lighting White".into(),
         "fogfactor 1 2 3 1".into(),
         format!("ambient {light} {light} {light}"),
-        "blend 1 1".into(),
-        "shading 0".into(),
         "depth 0 0".into(),
-        "zbuffer 2".into(),
         "zcompare 1".into(),
         "color 1 1 1".into(),
         "material opacity 1".into(),
@@ -221,10 +222,6 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
         "scale 2".into(),
         "texture".into(),
         "draw 1".into(),
-        "fog 1".into(),
-        "depth 0 1".into(),
-        "zbuffer 3".into(),
-        "zcompare 2".into(),
     ]
     .into();
     assert_eq!(x.calls, want);

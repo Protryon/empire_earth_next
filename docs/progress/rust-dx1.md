@@ -449,6 +449,10 @@ pictures, and each commit says what a mod could do or no longer do after it.
       the built-in ones. It can choose its part of the frame, but it cannot look at the World while it is drawn.
     - Gone, because nothing reached it: the goal's time left over its icon (nothing ever set the time, in the original
       either), the shells' second way to be drawn, and the queue drawn with the units' labels.
+13. Done. The states that an effect is drawn in have names (`Look` in `gfx/effect_draw.rs`): added to what is behind it,
+    blended over it, or solid. A draw says its look and changes only what differs from it. Nobody asks for the current
+    states any more: a draw's fog is its pass's, whatever its pieces have switched off before.
+    - For a mod later: a look is a value of four parts (depth, blending, shading, light), which a table can hold.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

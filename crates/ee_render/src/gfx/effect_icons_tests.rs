@@ -135,12 +135,12 @@ fn draw_puts_each_icon_on_the_ground_fog_lit() {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let g = EeGfxGraphicFacts { has_object: true, alpha_ref: 0.25, ..facts() };
     drawn_effect(&mut x, &r, &g, &TestPictures { grounds, ..Default::default() });
-    assert_eq!(&x.calls[..4], ["alpharef 0.25", "zbuffer 2", "blend 1 0", "lighting White"]);
+    assert_eq!(&x.calls[..5], ["alpharef 0.25", "zbuffer 2", "blend 1 0", "shading 1", "lighting White"]);
     // the icon off the map is skipped; the size 0 draws at scale 1
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 2);
     assert!(x.calls.contains(&"transform 2 2 2.05".to_string()));
     assert!(x.calls.contains(&"scale 1".to_string()));
-    assert_eq!(x.calls.last().unwrap(), "fog 1");
+    assert_eq!(x.calls.last().unwrap(), "draw 1");
 }
 
 #[test]

@@ -9,19 +9,18 @@
 //! through the rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++
 //! reads it during the host calls (the region move), so no Rust reference to it lives across one.
 
-use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
+use crate::gestate::CullMode;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::HurricaneState;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
+use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EffectOf, EffectRandom, OpResult, Stop};
-use crate::gfx::lighting::EeGfxLighting;
+use crate::gfx::effect_state::{EffectOf, EffectRandom, OpResult, Stop};
 
 /// `kEffect3DHurricane`.
 pub const EE_GFX_EFFECT_KIND_HURRICANE: EffectKind = EffectKind(0x24);
@@ -153,26 +152,16 @@ pub(crate) fn draw(
     x: &mut DrawList,
 ) {
     let model = pictures.model();
-    let culling = x.get_culling();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     x.set_culling(CullMode::Cw);
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Unit);
+    x.look(Look::SOLID, g);
     let (location, draw_frame, draw_scale) = (r.own.location, r.own.orbit.draw_frame, r.own.orbit.draw_scale);
-    let mut t = identity();
-    t.m[0][3] = location.x;
-    t.m[1][3] = location.y;
-    t.m[2][3] = location.z;
-    x.model_transform(model, &t);
+    x.model_transform(model, &GeTransformation::at(&location));
     x.model_frame(model, draw_frame);
     x.model_scale(model, g.size * draw_scale);
     turn_orbitals(&r.own.orbit, pictures, x);
     let texture = pictures.texture(0);
     x.model_own_texture(model, texture);
     x.model_draw(model, 1.0);
-    x.set_culling(culling);
 }
 
 /// `Load` after the base's (ignored): the media and the orbitals (both results ignored), then the time, frame, spawn

@@ -8,9 +8,9 @@ use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{identity, EffectBase};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
@@ -229,8 +229,8 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
     assert_eq!(
         x.calls,
         [
-            "alpharef 0.5",
             "culling 1",
+            "alpharef 0.5",
             "zbuffer 3",
             "blend 4 5",
             "shading 0",
@@ -241,8 +241,7 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
             "pre 0.877545",
             "pre 0.877545",
             "own texture",
-            "draw 1",
-            "culling 0"
+            "draw 1"
         ]
     );
     // a failed base queue: nothing kept or queued

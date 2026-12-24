@@ -175,8 +175,7 @@ fn the_ball_draws_itself_and_its_glow_additively() {
             "transform 4 5 6",
             "scale 1",
             "texture",
-            "draw 1",
-            "fog 1"
+            "draw 1"
         ]
     );
     assert_eq!(pictures.take_asked(), ["model", "model 1", "texture 0", "texture 0"]);
@@ -193,7 +192,7 @@ fn a_tracer_draws_in_colour_or_textured_dimming_past_half_way() {
     assert_eq!(x.calls[0], "alpharef 0");
     assert_eq!(x.calls[5], "color 1 0.25 0");
     // (1 - 0.75) * 0.5 * 2
-    assert_eq!(x.calls[8..], ["scale 2", "ambient 0.25 0.25 0.25", "draw 1", "fog 1"]);
+    assert_eq!(x.calls[8..], ["scale 2", "ambient 0.25 0.25 0.25", "draw 1"]);
     own_mut!(r, Shot).draw_position = 0.25;
     let x = draw(&r, &facts(), &TestPictures::default());
     assert_eq!((x.calls[5].as_str(), x.calls[9].as_str()), ("texture", "ambient 0.5 0.5 0.5"));
@@ -209,7 +208,7 @@ fn a_shell_draws_as_a_tracer() {
         own_mut!(r, Shot).draw_position = 0.25;
         draw(&r, &facts(), &TestPictures::default()).calls
     });
-    assert_eq!(shell.len(), 12);
+    assert_eq!(shell.len(), 11);
     assert_eq!(shell, tracer);
 }
 

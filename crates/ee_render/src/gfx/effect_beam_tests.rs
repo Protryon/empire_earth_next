@@ -157,16 +157,15 @@ fn queued_on_it_draws_additively() {
         [
             "alpharef 0.5",
             "zbuffer 2",
-            "shading 0",
             "blend 1 1",
+            "shading 0",
             "lighting White",
             "own texture",
             "fogfactor 7 0 0 1",
             "transform 7 0 0",
             "scale 1.5",
             "ambient 0.5 0.5 0.5",
-            "draw 1",
-            "fog 1"
+            "draw 1"
         ]
     );
     assert_eq!(h.calls.last().map(String::as_str), Some("queue Water"));

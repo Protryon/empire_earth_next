@@ -25,16 +25,6 @@ use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
 pub const EE_GFX_EFFECT_KIND_DECAL: EffectKind = EffectKind(0x32);
-pub use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_PARTICLE_2D;
-
-/// The alpha reference of the graphic effect's object (0 without one).
-fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
-    if g.has_object {
-        g.alpha_ref
-    } else {
-        0.0
-    }
-}
 
 /// The decal's and the particle's virtuals.
 pub fn decal<H: Effect2DHost>(
@@ -154,9 +144,9 @@ pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts
     }
     let fade = if a.draw_age >= 0.8 { (1.0 - a.draw_age) * 5.0 } else { 1.0 };
     let t = a.transformation;
-    let p = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-    x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, g.alpha * fade, g.param1, alpha_ref(g));
+    let p = t.position();
+    let white = EeGfxColor::WHITE;
+    x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, g.alpha * fade, g.param1, g.alpha_reference());
 }
 
 /// The particle: in the effect's colour, from the start size to the size, fading with age, glowing with flag 1
@@ -166,7 +156,16 @@ pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, 
     let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
     let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
-    x.sprite(kind, &p.draw_position, color, p.yaw, size, (1.0 - p.draw_age) * g.param1, p.brightness, alpha_ref(g));
+    x.sprite(
+        kind,
+        &p.draw_position,
+        color,
+        p.yaw,
+        size,
+        (1.0 - p.draw_age) * g.param1,
+        p.brightness,
+        g.alpha_reference(),
+    );
 }
 
 #[cfg(test)]

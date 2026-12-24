@@ -8,17 +8,15 @@
 //! Step, Load, Save and the set-up's placing are simulation-side (the drops' random draws come from the effects'
 //! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_storm::EeGfxEffectStorm;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::with_storm;
-use crate::gfx::effect_draw::Shown;
+use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult};
 use crate::gfx::effect_storm::{self, EeGfxStormDraws, StormHost, EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW};
@@ -167,19 +165,13 @@ fn queue<H: Effect3DHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: 
 /// blending, the clouds' light and the scene's fog; then every queued drop's model turned to the camera (a flake also
 /// spun by its angle and fading within 1 of the camera).
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Cloud);
+    x.look(Look { lighting: EeGfxLighting::Cloud, ..Look::BLENDED }, g);
     x.lighting(EeGfxLighting::SceneFog);
     let (snow, model) = (r.base.kind == EE_GFX_EFFECT_KIND_SNOW, r.own.model);
     let draws = r.own.draws.as_deref().map_or(&[][..], |d| &d.draws[..]);
     let mut t = identity();
     for d in draws {
-        t.m[0][3] = d.position.x;
-        t.m[1][3] = d.position.y;
-        t.m[2][3] = d.position.z;
+        t.place(&d.position);
         let yaw = x.camera_yaw();
         if snow {
             t.set_orientation(RotationOrder::Ypr, yaw, 0.0, d.angle);

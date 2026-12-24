@@ -213,8 +213,7 @@ fn impact_queues_and_draws() {
             "ambient 0.5 0.5 0.5",
             "transform 1 2 3",
             "scale 4",
-            "draw 1",
-            "fog 0"
+            "draw 1"
         ]
     );
     // Snapshot drawing has no access to the simulation random stream.
@@ -276,7 +275,7 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
     assert_eq!(r.base.position, Ge3DPoint { x: 7.0, y: 6.0, z: 13.0 });
     own_mut!(r, Sprite).draw_frame = 1;
     drawn_effect(&mut x, &r, &facts(), &pictures(&h));
-    assert_eq!(x.calls, ["alpharef 0.5", "fog 0"]);
+    assert!(x.calls.is_empty(), "nothing is set for a flicker not shown");
     own_mut!(r, Sprite).draw_frame = 2;
     let mut x = LogRaster::default();
     drawn_effect(&mut x, &r, &facts(), &pictures(&h));

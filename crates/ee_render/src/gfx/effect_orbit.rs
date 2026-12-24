@@ -17,16 +17,14 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
 //! move), so no Rust reference to it lives across one.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::OrbitState;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_shot::{load_line, save_line};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
@@ -247,17 +245,9 @@ pub(crate) fn orbit<H: Effect3DHost>(
 /// The projectile's draw.
 fn draw_projectile(r: Shown<'_, OrbitState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.lighting(EeGfxLighting::Prelit);
+    x.look(Look { lighting: EeGfxLighting::Prelit, ..Look::BLENDED }, g);
     let (location, draw_position) = (r.own.shot.location, r.own.shot.draw_position);
-    let mut t = identity();
-    t.m[0][3] = location.x;
-    t.m[1][3] = location.y;
-    t.m[2][3] = location.z;
-    x.model_transform(model, &t);
-    x.set_shading_source(ShadingSource::Material);
+    x.model_transform(model, &GeTransformation::at(&location));
     x.model_scale(model, g.size);
     turn_orbitals(&r.own.orbit, pictures, x);
     let texture = pictures.texture(0);
@@ -402,18 +392,10 @@ fn step_sick<H: Effect3DHost>(
 /// The disease's and the virus's draw.
 fn draw_sick(r: Shown<'_, OrbitState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.model();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Unit);
+    x.look(Look::SOLID, g);
     let (location, draw_frame, draw_age, draw_scroll) =
         (r.own.aged.location, r.own.orbit.draw_frame, r.own.aged.draw_age, r.own.orbit.draw_scroll);
-    let mut t = identity();
-    t.m[0][3] = location.x;
-    t.m[1][3] = location.y;
-    t.m[2][3] = location.z;
-    x.model_transform(model, &t);
+    x.model_transform(model, &GeTransformation::at(&location));
     x.model_frame(model, draw_frame);
     x.model_scale(model, g.size);
     if r.base.kind == EE_GFX_EFFECT_KIND_VIRUS {

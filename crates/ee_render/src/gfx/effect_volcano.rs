@@ -9,7 +9,6 @@
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
@@ -18,7 +17,7 @@ use ee_base::random::float_to_long;
 use ee_sim::geom::bounds;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::Shown;
+use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
 use crate::gfx::effect_reads::{terrain, EffectScope};
@@ -379,15 +378,9 @@ pub(crate) fn shape_on_map(
 
 /// The cone in its vertex colours, z written (0x500a47).
 pub(crate) fn draw(r: Shown<'_, EeGfxEffectVolcano>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Vertex);
-    x.lighting(EeGfxLighting::Terrain);
+    x.look(Look { shading: ShadingSource::Vertex, lighting: EeGfxLighting::Terrain, ..Look::SOLID }, g);
     x.model_draw(r.own.model, 1.0);
-    x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
 }
 
 #[cfg(test)]

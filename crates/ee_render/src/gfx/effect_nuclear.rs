@@ -14,20 +14,18 @@
 //! rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++ reads it
 //! during the host calls (the region move), so no Rust reference to it lives across one.
 
-use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gestate::CompareFunction;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::BlastState;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DNuclearExplosion`, `kEffect3DEnergyWave`.
 pub const EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION: EffectKind = EffectKind(0x28);
@@ -159,16 +157,11 @@ fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dy
     let flash_scale = g.size;
     let fall = 1.0 - draw_rise;
     let lift = (1.0 - fall * fall) * height * 0.5;
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Unit);
+    x.look(Look::SOLID, g);
     let texture = pictures.texture(STEM);
     x.model_texture(cloud, texture);
     x.model_texture(stem, texture);
-    let position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+    let position = t.position();
     let squash = (height - lift) / height;
     let mut c = identity();
     c.scale(squash, squash, 1.0);
@@ -189,30 +182,21 @@ fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dy
     x.model_scroll_v(stem, -draw_scroll);
     x.model_draw(cloud, 1.0);
     x.model_draw(stem, 1.0);
-    x.lighting(EeGfxLighting::White);
-    let mut light = x.fog_factor(&position, fog);
+    x.look(Look::ADDED, g);
+    let mut light = x.fog_factor(&position);
     light = (1.0 - draw_flash * draw_flash) * light;
-    x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
+    x.light(light);
     x.depth_range(0.0, 0.0);
-    x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_zcompare(CompareFunction::Less);
-    x.model_color(flash, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
+    x.model_color(flash, EeGfxColor::WHITE);
     x.model_material_opacity(flash, 1.0);
     let mut f = camera;
-    f.m[0][3] = position.x;
-    f.m[1][3] = position.y;
-    f.m[2][3] = position.z;
+    f.place(&position);
     x.model_transform(flash, &f);
     x.model_scale(flash, flash_scale);
     let texture = pictures.texture(0);
     x.model_texture(flash, texture);
     x.model_draw(flash, 1.0);
-    x.set_fog(fog);
-    x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_zcompare(CompareFunction::LessEqual);
 }
 
 /// The energy wave's virtuals.
@@ -318,8 +302,8 @@ fn draw_wave(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, x: &mut DrawList) 
         return;
     }
     let center = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: g.param5 + t.m[2][3] };
-    let reference = if g.has_object { g.alpha_ref } else { 0.0 };
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    let reference = g.alpha_reference();
+    let white = EeGfxColor::WHITE;
     x.ground_quad(&center, white, 0.0, g.size * draw_phase * 2.0, &heights, g.param4, reference);
 }
 

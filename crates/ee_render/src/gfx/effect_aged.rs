@@ -9,15 +9,13 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
 //! move), so no Rust reference to it lives across one.
 
-use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gestate::CompareFunction;
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::EeGfxEffectAged;
 use crate::gfx::effect_state::{aged_step, identity, EffectOf, OpResult, Stop, EE_GFX_EFFECT_KIND_SCREEN_FLASH};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
-use crate::renderer::scene_state::ShadingSource;
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// The splash's graphics scale when its eased size is zero.
@@ -81,11 +79,7 @@ fn draw_splash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &
     let (t, draw_age) = (r.base.transformation, r.own.draw_age);
     let flatness = 1.0 - draw_age * draw_age;
     let model = pictures.model();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Unit);
+    x.look(Look::BLENDED, g);
     let texture = pictures.texture(0);
     x.model_texture(model, texture);
     let left = 1.0 - draw_age;
@@ -101,33 +95,22 @@ fn draw_splash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &
 fn draw_flash(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let mut camera = x.camera();
     let model = x.standing_plane();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
     let (t, draw_age) = (r.base.transformation, r.own.draw_age);
-    let location = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    x.lighting(EeGfxLighting::White);
-    let mut value = x.fog_factor(&location, fog);
+    let location = t.position();
+    x.look(Look::ADDED, g);
+    let mut value = x.fog_factor(&location);
     value *= 1.0 - draw_age * draw_age;
-    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
+    x.light(value);
     x.depth_range(0.0, 0.0);
-    x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_zcompare(CompareFunction::Less);
-    x.model_color(model, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
+    x.model_color(model, EeGfxColor::WHITE);
     x.model_material_opacity(model, 1.0);
-    camera.m[0][3] = location.x;
-    camera.m[1][3] = location.y;
-    camera.m[2][3] = location.z;
+    camera.place(&location);
     x.model_transform(model, &camera);
     x.model_scale(model, g.size);
     let texture = pictures.texture(0);
     x.model_texture(model, texture);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
-    x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_zcompare(CompareFunction::LessEqual);
 }
 
 /// The water splash or the screen flash.

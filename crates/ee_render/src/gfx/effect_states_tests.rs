@@ -8,9 +8,14 @@ use crate::gfx::draw_list::{DrawItem, FogAnswer, SceneReads, ScreenAnswer};
 use crate::gfx::effect_kinds::{KINDS_2D, KINDS_3D};
 use crate::gfx::gobj_media::LoadedGraphic;
 use crate::gfx::lighting::EeGfxLightingInputs;
+use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_POINT};
 use crate::gfx::raster::LogRaster;
+use crate::media::GameMedia;
+use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::ModelState;
 use crate::renderer::scene_state::{SceneState, ShadingSource};
+use crate::renderer::system::Graphics;
+use crate::renderer::RecordTarget;
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::model_handle::ModelHandle;
 
@@ -112,7 +117,7 @@ fn queued(kind: EffectKind) -> QueuedEffect {
             ..Default::default()
         },
         parts: vec![Default::default(); 2],
-        marching_grounds: vec![EeGfx2DPoint::default(); 4],
+        marching_grounds: vec![EeGfx2DPoint { has: true, ..Default::default() }; 4],
     }
 }
 
@@ -156,6 +161,44 @@ fn the_states_that_each_kind_takes_from_its_pass() {
     assert_eq!(lines, TAKEN);
 }
 
+/// The states of the models that the effects of `kinds`, queued together, are drawn in.
+fn drawn_together(kinds: &[EffectKind]) -> Vec<ModelState> {
+    let effects = LiveEffects::new(Box::new(super::tests::LoggedGame));
+    let media = GameMedia { effects: Arc::new(effects), ..GameMedia::default() };
+    Graphics::new(media).access(|g| {
+        g.renderer().begin_frame((128, 128));
+        let built = g.renderer().built_models_mut();
+        let id = built.create(ModelCounts { polygons: 1, vertices: 3 }, "plane", false);
+        let corner = |x, z| EeGfxMeshVertex {
+            set: EE_GFX_MESH_POINT,
+            point: Ge3DPoint { x, y: 5.0, z },
+            ..EeGfxMeshVertex::default()
+        };
+        let corners = [corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0)];
+        built.store_mesh(id, &corners, &[EeGfxMeshTriangle { set: 1, v: [0, 1, 2] }]);
+        built.material_ranges(id, 1, 3);
+        built.compute_bounds(id);
+        for &kind in kinds {
+            let effect = QueuedEffect { plane_model: EeGfxModel::Built(id), ..queued(kind) };
+            let effects = &g.renderer().media().effects;
+            effects.queues.lock()[EffectQueue::Water as usize].push(None, Arc::new(effect));
+        }
+        g.begin_block(RecordTarget::Effects);
+        queues_draw(g, EffectQueue::Water);
+        let draws = &g.renderer().frame_mut().expect("a frame").effects.models;
+        draws.pieces.iter().map(|piece| draws.states[piece.state as usize].clone()).collect()
+    })
+}
+
+#[test]
+fn no_effect_is_drawn_in_what_the_one_before_it_left() {
+    let (shockwave, blood) = (EffectKind(0x12), EffectKind(0x7));
+    let [alone, first] = [blood, shockwave].map(|kind| drawn_together(&[kind]));
+    assert_eq!((alone.len(), first.len()), (1, 1));
+    assert!(alone[0].fog.is_some() && first[0].fog.is_none() && alone[0].blend != first[0].blend);
+    assert_eq!(drawn_together(&[shockwave, blood]), [first, alone].concat());
+}
+
 /// The kind, its queue and what its draws take from the pass's scene. (The sprites, quads and strips of the effect
 /// batches are drawn in the batch's own states: `gfx::effect_batch`.)
 const TAKEN: &[&str] = &[
@@ -167,6 +210,8 @@ const TAKEN: &[&str] = &[
     "0x8 Water: depth test, depth range, alpha test, culling, color key, specular",
     "0x9 Water: depth test, depth range, alpha test, culling, color key, specular",
     "0xa Water: depth test, depth range, alpha test, culling, color key, specular",
+    "0xf Water: depth test, depth range, alpha test, culling, color key, specular",
+    "0x10 Water: depth test, depth range, alpha test, culling, color key, specular",
     "0x12 Water: depth test, depth range, alpha test, culling, color key, specular",
     "0x2f Water: depth test, depth range, alpha test, culling, color key, specular",
     "0x30 Water: depth test, depth range, alpha test, culling, color key, specular",

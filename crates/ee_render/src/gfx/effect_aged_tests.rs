@@ -163,24 +163,20 @@ fn the_flash_sits_on_its_unit_and_draws_in_front() {
         x.calls,
         [
             "alpharef 0.5",
+            "zbuffer 2",
+            "blend 1 1",
+            "shading 0",
             "lighting White",
             "fogfactor 7 8 9 1",
             "ambient 0.375 0.375 0.375",
-            "blend 1 1",
-            "shading 0",
             "depth 0 0",
-            "zbuffer 2",
             "zcompare 1",
             "color 1 1 1",
             "material opacity 1",
             "transform 7 8 9",
             "scale 3",
             "texture",
-            "draw 1",
-            "fog 1",
-            "depth 0 1",
-            "zbuffer 3",
-            "zcompare 2"
+            "draw 1"
         ]
     );
 }

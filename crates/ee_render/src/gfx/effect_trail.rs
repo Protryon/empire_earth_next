@@ -3,21 +3,18 @@
 //! target (the weapon tag point, the target's model point, the breath's mouth point and the unit's scaled location)
 //! and hand them over in the record; the rest is here.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{Breath, EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect2DWinterBreath`, `kEffect2DLinearProjectile`.
 pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: EffectKind = EffectKind(0x16);
@@ -30,14 +27,6 @@ pub fn is_trail(kind: EffectKind) -> bool {
 
 /// The breath's rise per ms (before the 0.04 scale).
 const BREATH_RISE: f32 = 0.0007;
-
-fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
-    if g.has_object {
-        g.alpha_ref
-    } else {
-        0.0
-    }
-}
 
 /// The record's line (the projectile's path: `start` and the direction in `velocity`).
 fn line(s: &EeGfxEffectSprite) -> Ge3DLine {
@@ -187,7 +176,7 @@ pub fn trail<H: Effect2DHost>(
 /// fading by the breath's fade; 0.
 fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let s = *r.own;
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
+    let white = EeGfxColor::WHITE;
     let mut p = s.draw_position;
     let age = s.draw_age / s.duration as f32;
     let size = (g.size - g.start_size) * age + g.start_size;
@@ -197,7 +186,7 @@ fn draw_breath(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut D
     let delay = s.draw_age - g.time1 as f32;
     let delay2 = s.draw_age - g.time1.wrapping_mul(2) as f32;
     let offset = -g.alpha;
-    let reference = alpha_ref(g);
+    let reference = g.alpha_reference();
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {
         return;
@@ -282,25 +271,17 @@ fn draw_projectile(
 ) {
     let camera = x.camera();
     let model = pictures.plane();
-    x.set_alpha_ref(alpha_ref(g));
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
+    x.look(Look::ADDED, g);
     let texture = pictures.texture(0);
     let (frame, p) = (r.own.draw_frame, r.own.draw_position);
     x.model_texture_at(model, texture, frame);
-    let value = x.fog_factor(&p, fog);
-    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    let value = x.fog_factor(&p);
+    x.light(value);
     let mut t = camera;
-    t.m[0][3] = p.x;
-    t.m[1][3] = p.y;
-    t.m[2][3] = p.z;
+    t.place(&p);
     x.model_transform(model, &t);
     x.model_scale(model, g.size);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
 }
 
 /// The winter breath or the 2D projectile.

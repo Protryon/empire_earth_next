@@ -13,14 +13,12 @@
 //! The jets are a Rust list the record owns (`vent.parts`, made on first use, freed with the record). The C++ host
 //! answers the tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
@@ -329,19 +327,10 @@ pub(crate) fn draw(
 ) {
     let model = pictures.model();
     let texture = pictures.texture(0);
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_shading_source(ShadingSource::Material);
-    if g.flag2 {
-        x.set_blending(BlendFactor::One, BlendFactor::One);
-    } else {
-        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    }
-    x.lighting(EeGfxLighting::White);
+    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: EeGfxLighting::White, ..Look::BLENDED } }, g);
     if g.flag2 {
         let t = r.base.transformation;
-        x.fog_factor(&Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }, fog);
+        x.fog_factor(&t.position());
     }
     let jets = r.own.parts.iter().flat_map(|parts| &parts.list);
     for p in jets.take(r.own.draw_count as usize) {
@@ -352,7 +341,6 @@ pub(crate) fn draw(
         x.model_own_texture(model, texture.at(p.draw_frame));
         x.model_draw(model, 1.0);
     }
-    x.set_fog(fog);
 }
 
 #[cfg(test)]

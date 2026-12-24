@@ -14,16 +14,15 @@
 //!   restored.
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
-use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gestate::CompareFunction;
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
@@ -214,20 +213,11 @@ pub(crate) fn draw(
     if !(size > 0.0) {
         return;
     }
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    let zbuffer = x.get_zbuffer();
-    let zcompare = x.get_zcompare();
     x.set_fog(false);
-    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.look(Look { lighting: EeGfxLighting::White, ..Look::BLENDED }, g);
     x.set_zcompare(CompareFunction::Less);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
     let mut t = GeTransformation::default();
-    t.m[0][3] = position.x;
-    t.m[1][3] = position.y;
-    t.m[2][3] = position.z;
+    t.place(&position);
     t.set_orientation(RotationOrder::Ypr, x.camera_yaw() - 0.7853982, 0.0, 0.0);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     x.model_color(model, c.color);
@@ -245,9 +235,6 @@ pub(crate) fn draw(
         x.model_texture(model, texture);
     }
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
-    x.set_zbuffer(zbuffer);
-    x.set_zcompare(zcompare);
 }
 
 /// The command confirmation's virtuals.

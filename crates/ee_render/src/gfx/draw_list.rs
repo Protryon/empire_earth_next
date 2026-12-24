@@ -19,6 +19,8 @@ use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::gfx::effect_batch::BatchRecorder;
+use crate::gfx::effect_draw::Look;
+use crate::gfx::effect_rising::EeGfxGraphicFacts;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -310,6 +312,8 @@ impl System {
 pub struct DrawList<'s> {
     resources: Resources,
     reads: Option<SceneReads>,
+    /// whether the scene has fog where the list starts
+    pass_fog: bool,
     items: Vec<DrawItem>,
     /// the poses that the list has made so far, each by its model (a root or a built one)
     poses: Vec<(EeGfxModel, ModelDrawState)>,
@@ -328,12 +332,13 @@ impl std::fmt::Debug for Held<'_> {
 impl DrawList<'static> {
     /// A list answering from `reads`.
     pub fn new(resources: Resources, reads: SceneReads) -> DrawList<'static> {
-        DrawList { resources, reads: Some(reads), items: Vec::new(), poses: Vec::new(), held: None }
+        let pass_fog = reads.state.fog_on;
+        DrawList { resources, reads: Some(reads), pass_fog, items: Vec::new(), poses: Vec::new(), held: None }
     }
 
     /// A list for an operation that draws nothing (a step, a load): it answers no read and changes no state.
     pub fn unread(resources: Resources) -> DrawList<'static> {
-        DrawList { resources, reads: None, items: Vec::new(), poses: Vec::new(), held: None }
+        DrawList { resources, reads: None, pass_fog: false, items: Vec::new(), poses: Vec::new(), held: None }
     }
 }
 
@@ -343,6 +348,7 @@ impl<'s> DrawList<'s> {
     pub fn held(resources: Resources, reads: Option<SceneReads>, system: &'s mut System) -> DrawList<'s> {
         DrawList {
             resources,
+            pass_fog: reads.as_ref().is_some_and(|reads| reads.state.fog_on),
             reads,
             items: Vec::new(),
             poses: Vec::new(),
@@ -524,40 +530,21 @@ impl DrawList<'_> {
         self.state().alpha_ref = value;
         self.note(|| format!("alpharef {value}"));
     }
-    pub fn get_alpha_ref(&mut self) -> f32 {
-        self.reads().state.alpha_ref
-    }
-    pub fn get_fog(&mut self) -> bool {
-        self.reads().state.fog_on
-    }
     pub fn set_fog(&mut self, on: bool) {
         self.state().fog_on = on;
         self.note(|| format!("fog {}", on as u32));
-    }
-    pub fn get_ambient(&mut self) -> EeGfxColor {
-        let [red, green, blue] = self.reads().state.ambient_color();
-        EeGfxColor { red, green, blue }
     }
     pub fn set_ambient(&mut self, color: EeGfxColor) {
         self.state().set_ambient_color([color.red, color.green, color.blue]);
         self.note(|| format!("ambient {} {} {}", color.red, color.green, color.blue));
     }
-    pub fn get_zbuffer(&mut self) -> ZBufferMode {
-        self.reads().state.z_buffer
-    }
     pub fn set_zbuffer(&mut self, mode: ZBufferMode) {
         self.state().z_buffer = mode;
         self.note(|| format!("zbuffer {}", mode as u32));
     }
-    pub fn get_zcompare(&mut self) -> CompareFunction {
-        self.reads().state.z_compare
-    }
     pub fn set_zcompare(&mut self, mode: CompareFunction) {
         self.state().z_compare = mode;
         self.note(|| format!("zcompare {}", mode as u32));
-    }
-    pub fn get_blending(&mut self) -> (BlendFactor, BlendFactor) {
-        self.reads().state.blending
     }
     pub fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
         self.state().blending = (source, destination);
@@ -571,9 +558,6 @@ impl DrawList<'_> {
         self.state().alpha_testing = on;
         self.note(|| format!("alphatest {}", on as u32));
     }
-    pub fn get_culling(&mut self) -> CullMode {
-        self.reads().state.culling
-    }
     pub fn set_culling(&mut self, mode: CullMode) {
         self.state().culling = mode;
         self.note(|| format!("culling {}", mode as u32));
@@ -585,10 +569,24 @@ impl DrawList<'_> {
         self.note(|| format!("lighting {kind:?}"));
     }
 
-    /// `GetFogFactor` (the picker's `fog_factor`): 1 unless `fog` is on; else the fog's fade at the point's
-    /// distance from the camera, and the scene's fog turned off.
-    pub fn fog_factor(&mut self, location: &Ge3DPoint, fog: bool) -> f32 {
-        let l = location;
+    /// The states of `look`, and the alpha reference of the graphic object of `g`.
+    pub fn look(&mut self, look: Look, g: &EeGfxGraphicFacts) {
+        self.set_alpha_ref(g.alpha_reference());
+        self.set_zbuffer(look.depth);
+        self.set_blending(look.blending.0, look.blending.1);
+        self.set_shading_source(look.shading);
+        self.lighting(look.lighting);
+    }
+
+    /// White light of the strength `value`.
+    pub fn light(&mut self, value: f32) {
+        self.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    }
+
+    /// The fade at `location` of the fog that the pass has (1 without one). What is drawn after it takes no fog: it is
+    /// dimmed by the fade instead.
+    pub fn fog_factor(&mut self, location: &Ge3DPoint) -> f32 {
+        let (l, fog) = (location, self.pass_fog);
         self.note(|| format!("fogfactor {} {} {} {}", l.x, l.y, l.z, fog as u32));
         if !fog {
             return match self.reads().fog {

@@ -15,6 +15,7 @@ use crate::gfx::effect_state::{EeGfxParticleTick, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
+use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 
 #[derive(Default)]
 struct Host {
@@ -152,7 +153,7 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
     drawn_effect(&mut x, &r, &g, &pictures());
     assert!(x.calls.contains(&"opacity 0.25".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"scale 2".to_string()), "{:?}", x.calls);
-    assert_eq!(x.calls.last().unwrap(), "fog 1");
+    assert_eq!(x.calls.last().unwrap(), "draw 1");
     let g = EeGfxGraphicFacts { flag1: true, ..g };
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     drawn_effect(&mut x, &r, &g, &pictures());

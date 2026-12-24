@@ -169,7 +169,7 @@ fn set_up_and_queue() {
 }
 
 #[test]
-fn the_draw_stretches_the_model_and_restores_it() {
+fn the_draw_stretches_the_model() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     r.base.transformation.m[0][3] = 3.0;
     r.base.transformation.m[1][3] = 4.0;
@@ -182,14 +182,13 @@ fn the_draw_stretches_the_model_and_restores_it() {
         [
             "alpharef 0.75",
             "zbuffer 2",
-            "shading 0",
             "blend 4 5",
+            "shading 0",
             "lighting White",
             "own texture",
             "transform 3 4 0",
             "stretch 6 0.5 0.25",
             "draw 1",
-            "fog 1",
         ]
     );
     // additive under flag 2, with the fog factor at the beam; without a graphic object the alpha reference is 0
@@ -197,7 +196,7 @@ fn the_draw_stretches_the_model_and_restores_it() {
     let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(
         &x.calls[..7],
-        ["alpharef 0", "zbuffer 2", "shading 0", "blend 1 1", "lighting White", "own texture", "fogfactor 3 4 0 1"]
+        ["alpharef 0", "zbuffer 2", "blend 1 1", "shading 0", "lighting White", "own texture", "fogfactor 3 4 0 1"]
     );
 }
 

@@ -8,7 +8,8 @@
 //! `RepairPointers`) was never read: it is gone with the walk that set it. `mL98` was always 0 (its `PrepareQueue`
 //! call was empty).
 
-use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gestate::BlendFactor;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
@@ -16,12 +17,11 @@ use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::EffectPictures;
+use crate::gfx::effect_draw::{EffectPictures, Look};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     marching_offsets_into, square_radius, EffectOf, OpResult, Stop, EE_GFX_EFFECT_KIND_SQUARE_ICONS,
 };
-use crate::gfx::lighting::EeGfxLighting;
 
 /// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
@@ -216,14 +216,11 @@ pub fn marching<H: Effect2DHost>(
 pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let model = pictures.plane();
     let mut scale = g.size;
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
     if scale <= 0.0 {
         scale = 1.0;
     }
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::Zero);
-    x.lighting(EeGfxLighting::White);
+    let blending = (BlendFactor::One, BlendFactor::Zero);
+    x.look(Look { blending, shading: ShadingSource::Vertex, ..Look::ADDED }, g);
     let texture = pictures.texture(0);
     x.model_texture(model, texture);
     let mut t = GeTransformation::IDENTITY;
@@ -232,17 +229,14 @@ pub(crate) fn draw(g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut
         if ground.has {
             let mut p = ground.point;
             p.z += HEIGHT_OFFSET;
-            let value = x.fog_factor(&p, fog);
-            x.set_ambient(crate::gfx::effects::EeGfxColor { red: value, green: value, blue: value });
-            t.m[0][3] = p.x;
-            t.m[1][3] = p.y;
-            t.m[2][3] = p.z;
+            let value = x.fog_factor(&p);
+            x.light(value);
+            t.place(&p);
             x.model_transform(model, &t);
             x.model_scale(model, scale);
             x.model_draw(model, 1.0);
         }
     }
-    x.set_fog(fog);
 }
 
 /// `Load` (`load`) or `Save` of the icons after `EEEffect2D`'s (the C++ returns a failed base save itself; a load

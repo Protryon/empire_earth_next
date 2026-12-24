@@ -241,10 +241,10 @@ fn the_ring_queues_in_2_and_draws_in_pass_4() {
     assert_eq!(pictures.take_asked(), ["command texture 2"]);
     assert_eq!(
         calls[..7],
-        ["alpharef 0.25", "fog 0", "zbuffer 2", "zcompare 1", "blend 4 5", "shading 0", "lighting White"]
+        ["fog 0", "alpharef 0.25", "zbuffer 2", "blend 4 5", "shading 0", "lighting White", "zcompare 1"]
     );
     assert!(calls.iter().any(|c| c.starts_with("frame")));
-    assert_eq!(calls[calls.len() - 2..], ["zbuffer 0", "zcompare 0"]);
+    assert_eq!(calls.last().unwrap(), "draw 1");
     // other states' textures; no draw at the start of its life (size 0)
     for (state, texture) in [(0, 1), (1, 0)] {
         own_mut!(r, Confirm).draw_state = state;

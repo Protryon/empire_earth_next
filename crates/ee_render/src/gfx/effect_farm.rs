@@ -3,15 +3,13 @@
 //! moves the stalks and attaches collision to the farm independently of draw state.
 //! It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the two drawn models.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::Shown;
+use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_volcano::{load_area, save_area};
@@ -633,14 +631,8 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, x: &mut
     if !a.draw_shown {
         return;
     }
-    let (source, destination) = x.get_blending();
-    let zbuffer = x.get_zbuffer();
-    let alpha_ref = x.get_alpha_ref();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBufferMode::TestAndWrite);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(if a.doppelganger { EeGfxLighting::DimUnit } else { EeGfxLighting::Terrain });
+    let lighting = if a.doppelganger { EeGfxLighting::DimUnit } else { EeGfxLighting::Terrain };
+    x.look(Look { lighting, ..Look::SOLID }, g);
     x.model_opacity(a.ground, a.draw_opacity);
     // A field that was never finished has no crops, though a player can remember it with them.
     let crops = !a.crops.is_null();
@@ -651,10 +643,6 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, x: &mut
     if a.draw_crops && crops {
         x.model_draw(a.crops, 1.0);
     }
-    x.set_alpha_ref(alpha_ref);
-    x.set_zbuffer(zbuffer);
-    x.set_blending(source, destination);
-    x.set_shading_source(ShadingSource::Vertex);
 }
 
 #[cfg(test)]

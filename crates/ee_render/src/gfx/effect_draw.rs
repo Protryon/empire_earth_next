@@ -2,6 +2,7 @@
 //! effect and the pictures of its graphic objects. A draw cannot ask the World or change the effect, and what it can
 //! ask for is all in [`EffectPictures`].
 
+use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::EeGfx2DPart;
@@ -9,6 +10,7 @@ use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectState as S}
 use crate::gfx::effect_rising::EeGfxGraphicFacts;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_vent::EeGfxFrames;
+use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::{
     effect_additive, effect_aged, effect_beam, effect_confirm, effect_decal, effect_farm, effect_follow, effect_glow,
@@ -17,6 +19,7 @@ use crate::gfx::{
     effect_vent, effect_volcano, effect_vortex, effect_wall, effect_weather,
 };
 use crate::renderer::scene_pass::ScenePass;
+use crate::renderer::scene_state::ShadingSource;
 
 /// Where in the frame a queue's effects are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +63,35 @@ impl EffectKind {
             _ => EffectQueue::Water,
         }
     }
+}
+
+/// The states that an effect's pieces are drawn in; the others are its pass's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub depth: ZBufferMode,
+    /// what the piece and what is behind it count
+    pub blending: (BlendFactor, BlendFactor),
+    pub shading: ShadingSource,
+    pub lighting: EeGfxLighting,
+}
+
+impl Look {
+    /// Added to what is behind it, in its own light: fire, flashes, beams.
+    pub const ADDED: Look = Look {
+        depth: ZBufferMode::TestOnly,
+        blending: (BlendFactor::One, BlendFactor::One),
+        shading: ShadingSource::Material,
+        lighting: EeGfxLighting::White,
+    };
+    /// Blended by its texture's alpha, lit as a unit, hiding nothing that comes later.
+    pub const BLENDED: Look = Look {
+        depth: ZBufferMode::TestOnly,
+        blending: (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha),
+        shading: ShadingSource::Material,
+        lighting: EeGfxLighting::Unit,
+    };
+    /// As a unit's model: blended, and hiding what is behind it.
+    pub const SOLID: Look = Look { depth: ZBufferMode::TestAndWrite, ..Look::BLENDED };
 }
 
 /// The pictures an effect is drawn with. Every answer is required: one left out would be drawn as nothing, and nobody

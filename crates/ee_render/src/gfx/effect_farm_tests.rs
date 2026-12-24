@@ -292,7 +292,7 @@ fn the_queue_stores_the_field_and_the_draw_follows_it() {
     drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
     assert!(x.calls.contains(&"lighting DimUnit".to_string()));
-    assert_eq!(x.calls.last().unwrap(), "shading 1");
+    assert_eq!(x.calls.last().unwrap(), "draw 1");
     h.doppelganger = None;
     let _ = call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     x.calls.clear();

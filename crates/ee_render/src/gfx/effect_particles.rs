@@ -15,19 +15,18 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
-use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gestate::CompareFunction;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 use ee_sim::world::effect_store::emitter::Path;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::Ground;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, LineEnd};
 use crate::gfx::effect_state::{
@@ -155,36 +154,26 @@ pub(crate) fn draw_particle(
     let model = pictures.model();
     let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_shading_source(ShadingSource::Material);
     if !g.flag1 {
-        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        x.lighting(EeGfxLighting::Unit);
+        x.look(Look::BLENDED, g);
         x.model_opacity(model, (1.0 - p.draw_age) * g.param1);
-        x.set_ambient(EeGfxColor { red: p.brightness, green: p.brightness, blue: p.brightness });
+        x.light(p.brightness);
     } else {
-        let light = x.fog_factor(&p.draw_position, fog);
-        x.set_blending(BlendFactor::One, BlendFactor::One);
-        x.lighting(EeGfxLighting::White);
+        let light = x.fog_factor(&p.draw_position);
+        x.look(Look::ADDED, g);
         x.model_opacity(model, g.param1);
-        let v = (1.0 - p.draw_age) * p.brightness * light;
-        x.set_ambient(EeGfxColor { red: v, green: v, blue: v });
+        x.light((1.0 - p.draw_age) * p.brightness * light);
     }
     x.model_color(model, color);
     let texture = pictures.texture(0);
     x.model_texture(model, texture);
     let mut t = identity();
     t.set_orientation(RotationOrder::Ypr, p.yaw, p.pitch, p.roll);
-    t.m[0][3] = p.draw_position.x;
-    t.m[1][3] = p.draw_position.y;
-    t.m[2][3] = p.draw_position.z;
+    t.place(&p.draw_position);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     x.model_transform(model, &t);
     x.model_scale(model, size);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
 }
 
 /// The emitter's virtuals.
@@ -429,23 +418,13 @@ fn save_march<H: Effect3DHost, F: FileIo>(r: &EffectOf<'_, EeGfxEffectMarch>, f:
 
 /// A line on the screen between the ends, from opaque to 0.3, without fog, over the terrain only (0x4f3c68).
 pub(crate) fn draw_march(r: Shown<'_, EeGfxEffectMarch>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let (from, to) = (r.own.draw_from, r.own.draw_to);
     let start = x.screen_point(&from);
     let end = x.screen_point(&to);
-    let fog = x.get_fog();
-    let zbuffer = x.get_zbuffer();
-    let zcompare = x.get_zcompare();
     x.set_fog(false);
-    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.look(Look { shading: ShadingSource::Vertex, lighting: EeGfxLighting::White, ..Look::BLENDED }, g);
     x.set_zcompare(CompareFunction::Less);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Vertex);
-    x.lighting(EeGfxLighting::White);
     x.screen_line(start, end, 1.0, 0.3);
-    x.set_fog(fog);
-    x.set_zbuffer(zbuffer);
-    x.set_zcompare(zcompare);
 }
 
 #[cfg(test)]

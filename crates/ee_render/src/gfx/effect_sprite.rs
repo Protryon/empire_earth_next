@@ -5,12 +5,10 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the C++ host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_state::EeGfxEffectAged;
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -18,11 +16,10 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{aged_step, load_aged, load_point, save_aged, save_point, EffectOf};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// `kEffect2DImpact` .. the kinds of this file.
@@ -99,15 +96,6 @@ fn at(mut t: GeTransformation, p: &Ge3DPoint) -> GeTransformation {
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
     t
-}
-
-/// The alpha reference of the graphic effect's object (0 without one).
-fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
-    if g.has_object {
-        g.alpha_ref
-    } else {
-        0.0
-    }
 }
 
 /// One step of an animation over `[start, last]`: the new frame and time, or `None` past the last frame.
@@ -348,17 +336,12 @@ fn draw_impact(
 ) {
     let camera = x.camera();
     let model = pictures.plane();
-    x.set_alpha_ref(alpha_ref(g));
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
+    x.look(Look::ADDED, g);
     let texture = pictures.texture(0);
     let (frame, p) = (r.own.draw_frame, r.own.draw_position);
     x.model_texture_at(model, texture, frame);
-    let value = x.fog_factor(&p, fog);
-    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    let value = x.fog_factor(&p);
+    x.light(value);
     let t = at(camera, &p);
     if g.int_param1 != 0 {
         let mut spin = GeTransformation::default();
@@ -376,7 +359,6 @@ fn draw_impact(
     }
     x.model_scale(model, g.size);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
 }
 
 /// 0xe18c9: the blood impact's red alpha-blended sprite at its start, only with blood on; the material back to white.
@@ -386,11 +368,7 @@ fn draw_blood(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, pictures: 
     }
     let camera = x.camera();
     let model = pictures.plane();
-    x.set_alpha_ref(alpha_ref(g));
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::Unit);
+    x.look(Look::BLENDED, g);
     let texture = pictures.texture(0);
     let (frame, start) = (r.own.draw_frame, r.own.start);
     x.model_texture_at(model, texture, frame);
@@ -779,8 +757,8 @@ fn fire_trail<H: Effect2DHost>(
 fn draw_fire_trail(r: Shown<'_, EeGfxEffectSprite>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
     let s = *r.own;
     let size = (g.size - g.start_size) * s.draw_age + g.start_size;
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-    x.sprite(SpriteKind::Glow, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, alpha_ref(g));
+    let white = EeGfxColor::WHITE;
+    x.sprite(SpriteKind::Glow, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, g.alpha_reference());
 }
 
 /// The lightning: additive and lit by the fog, on frames 0 and 2 only, a flicker (0xe2ad7).
@@ -792,24 +770,18 @@ fn draw_lightning(
 ) {
     let camera = x.camera();
     let model = pictures.plane();
-    x.set_alpha_ref(alpha_ref(g));
-    let fog = x.get_fog();
     let frame = r.own.draw_frame;
     if frame == 0 || frame == 2 {
-        x.set_zbuffer(ZBufferMode::TestOnly);
-        x.set_blending(BlendFactor::One, BlendFactor::One);
-        x.set_shading_source(ShadingSource::Material);
-        x.lighting(EeGfxLighting::White);
+        x.look(Look::ADDED, g);
         let texture = pictures.texture(0);
         x.model_texture(model, texture);
         let p = r.base.position;
-        let value = x.fog_factor(&p, fog);
-        x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+        let value = x.fog_factor(&p);
+        x.light(value);
         x.model_transform(model, &at(camera, &p));
         x.model_scale(model, g.size);
         x.model_draw(model, 1.0);
     }
-    x.set_fog(fog);
 }
 
 /// The plasma pulse: additive and lit by the fog (0xe5880).
@@ -821,21 +793,15 @@ fn draw_plasma(
 ) {
     let camera = x.camera();
     let model = pictures.plane();
-    x.set_alpha_ref(alpha_ref(g));
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
+    x.look(Look::ADDED, g);
     let texture = pictures.texture(0);
     let (frame, p) = (r.own.draw_frame, r.own.draw_position);
     x.model_texture_at(model, texture, frame);
-    let value = x.fog_factor(&p, fog);
-    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    let value = x.fog_factor(&p);
+    x.light(value);
     x.model_transform(model, &at(camera, &p));
     x.model_scale(model, g.size);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
 }
 
 /// The pulse wave: additive, facing the camera, as large as its radius, 0.2 above its place, its light fading over the
@@ -847,12 +813,7 @@ fn draw_pulse_wave(
     x: &mut DrawList,
 ) {
     let model = pictures.plane();
-    x.set_alpha_ref(alpha_ref(g));
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
+    x.look(Look::ADDED, g);
     let texture = pictures.texture(0);
     x.model_texture(model, texture);
     let (age, radius, p) = (r.own.draw_age, r.own.draw_radius, r.base.position);
@@ -865,11 +826,10 @@ fn draw_pulse_wave(
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     x.model_transform(model, &t);
     x.model_scale(model, scale);
-    let value = x.fog_factor(&p, fog);
+    let value = x.fog_factor(&p);
     let light = if age < 0.9 { value } else { (1.0 - age) * value * 10.0 };
-    x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
+    x.light(light);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
 }
 
 /// The water ripple: flat, from the start size to the size, fading over its second half (0xe7f90).
@@ -877,8 +837,8 @@ pub(crate) fn draw_ripple(r: Shown<'_, EeGfxEffectAged>, g: &EeGfxGraphicFacts, 
     let (age, p) = (r.own.draw_age, translation(&r.own.transformation));
     let alpha = if age < 0.5 { 1.0 } else { (1.0 - age) * 2.0 };
     let size = (g.size - g.start_size) * age + g.start_size;
-    let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-    x.sprite(SpriteKind::Ground, &p, white, 0.0, size, alpha, 1.0, alpha_ref(g));
+    let white = EeGfxColor::WHITE;
+    x.sprite(SpriteKind::Ground, &p, white, 0.0, size, alpha, 1.0, g.alpha_reference());
 }
 
 /// The sprite of the effect's kind.

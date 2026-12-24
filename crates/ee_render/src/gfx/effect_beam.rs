@@ -4,20 +4,16 @@
 //! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
 //! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 
 /// The citizen beam.
 pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: EffectKind = EffectKind(0x33);
@@ -149,24 +145,16 @@ pub(crate) fn draw(
     if !s.draw_active {
         return;
     }
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_shading_source(ShadingSource::Material);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.lighting(EeGfxLighting::White);
+    x.look(Look::ADDED, g);
     let texture = pictures.texture(0);
     x.model_own_texture(model, texture);
     let location = s.location;
-    let value = x.fog_factor(&location, fog);
-    t.m[0][3] = location.x;
-    t.m[1][3] = location.y;
-    t.m[2][3] = location.z;
+    let value = x.fog_factor(&location);
+    t.place(&location);
     x.model_transform(model, &t);
     x.model_scale(model, s.scale);
-    x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+    x.light(value);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
 }
 
 #[cfg(test)]

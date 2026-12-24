@@ -103,7 +103,7 @@ fn the_blast_wave_grows_ages_and_dims() {
     let scale = (1.0 - fade * fade) * 2.0;
     assert!(x.calls.contains(&format!("scale {scale}")));
     assert!(x.calls.contains(&"ambient 0.5 0.5 0.5".to_string()));
-    assert_eq!(x.calls.last().map(String::as_str), Some("fog 1"));
+    assert_eq!(x.calls.last().map(String::as_str), Some("draw 1"));
     // shrinking (flag 1) at its end: the smallest scale; past half its light dims
     own_mut!(b, Follow).aged.draw_age = 1.0;
     let x = draw(&b, &EeGfxGraphicFacts { flag1: true, ..facts() }, &TestPictures::default());

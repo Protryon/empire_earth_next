@@ -6,21 +6,18 @@
 //!
 //! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::IconState;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_draw::{EffectPictures, Shown};
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DIcon`, `kEffect3DGoal`.
@@ -332,27 +329,19 @@ pub(crate) fn icon<H: Effect3DHost>(
 /// The graphic's model `int_param1` tweened between the kept frame and the next, alpha blended with z
 /// writes and prelit (flag 1), else one-one blended over the z buffer, white lit and dimmed by the fog at its place,
 /// facing the camera; its orbitals turned and textured, the texture's u scrolled for the draw when `int_param2` is
-/// positive; the fog restored.
+/// positive.
 pub(crate) fn draw(r: Shown<'_, IconState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let i = r.own.icon;
     let mut t = i.draw_transformation;
     let model = pictures.model_at(g.int_param1 as u32);
-    let fog = x.get_fog();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_shading_source(ShadingSource::Material);
     if g.flag1 {
-        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        x.lighting(EeGfxLighting::Prelit);
-        x.set_zbuffer(ZBufferMode::TestAndWrite);
+        x.look(Look { lighting: EeGfxLighting::Prelit, ..Look::SOLID }, g);
     } else {
-        x.set_blending(BlendFactor::One, BlendFactor::One);
-        x.lighting(EeGfxLighting::White);
-        let at = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-        let value = x.fog_factor(&at, fog);
-        x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+        x.look(Look::ADDED, g);
+        let value = x.fog_factor(&t.position());
+        x.light(value);
         let yaw = x.camera_yaw();
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        x.set_zbuffer(ZBufferMode::TestOnly);
     }
     let texture = pictures.texture(0);
     x.model_texture(model, texture);
@@ -378,7 +367,6 @@ pub(crate) fn draw(r: Shown<'_, IconState>, g: &EeGfxGraphicFacts, pictures: &dy
         x.model_scroll_u(model, i.draw_scroll);
     }
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
 }
 
 #[cfg(test)]

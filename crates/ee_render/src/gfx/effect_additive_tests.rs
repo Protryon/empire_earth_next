@@ -13,7 +13,7 @@ use crate::gfx::effect_state::Stop;
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::fs::Result;
-use ee_base::math::types::GeVector;
+use ee_base::math::types::{Ge3DPoint, GeVector};
 
 #[derive(Default)]
 struct Host {
@@ -155,8 +155,7 @@ fn the_draw_redraws_the_unit_model_additively() {
             "frame 6",
             "scale 1.25",
             "transform 4 0 0",
-            "draw 1",
-            "fog 1"
+            "draw 1"
         ]
     );
     let g = EeGfxGraphicFacts { has_object: false, ..facts() };
