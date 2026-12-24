@@ -137,25 +137,32 @@ def batteries(lines, seat, end):
     same tower on the player, which can include other parties in the area.
     """
     guns = {d["id"] for t, _, d in fort.pursuit.events(lines, seat, ("fort.gun",)) if t < end}
+    orders = list(fort.responses(lines, seat, fort.BATTERY))
+    guns.update(d["gun"] for d in orders if d["ms"] < end and d["label"] == "fort.volley")
+    pending = iter(orders)
+    markers = tuple(f" p{seat} next next.print classic_lua {tag} " for tag in fort.BATTERY)
     episodes, active = [], {}
-    for d in fort.responses(lines, seat, fort.BATTERY):
-        t, group = d["ms"], d["group"]
-        if t >= end:
-            continue
-        if d["label"] == "fort.passage":
-            previous = active.get(group)
-            if not previous or previous["target"] != d["target"] or kind(previous["type"]) != "wall":
-                raise ValueError("passage without prior wall focus")
-            previous["passage_ms"] = t
-            continue
-        if group in active:
-            active[group]["stop"] = min(t, active[group]["stop"])
-        guns.add(d["gun"])
-        row = d | dict(stop=min(t+300000, end), hits=0, damage=0, return_hits=0,
-                       return_guns=0, destroyed=None, destroyed_by_gun=None, passage_ms=None)
-        active[group] = row
-        episodes.append(row)
     for line in lines:
+        # A killing blow can be logged immediately before the next order
+        # at the same millisecond. Retarget only when we reach that line.
+        if " next.print classic_lua fort." in line and any(s in line for s in markers):
+            d = next(pending)
+            t, group = d["ms"], d["group"]
+            if t >= end:
+                continue
+            if d["label"] == "fort.passage":
+                previous = active.get(group)
+                if not previous or previous["target"] != d["target"] or kind(previous["type"]) != "wall":
+                    raise ValueError("passage without prior wall focus")
+                previous["passage_ms"] = t
+                continue
+            if group in active:
+                active[group]["stop"] = min(t, active[group]["stop"])
+            row = d | dict(stop=min(t+300000, end), hits=0, damage=0, return_hits=0,
+                           return_guns=0, destroyed=None, destroyed_by_gun=None, built=None, passage_ms=None)
+            active[group] = row
+            episodes.append(row)
+            continue
         if " combat hit " not in line and f" p{3-seat} cp building.lost " not in line:
             continue
         e = fort.play.pressure.EVENT.match(line)
@@ -170,7 +177,7 @@ def batteries(lines, seat, end):
                 continue
             if death:
                 if int(d["last_owner"]) == seat:
-                    row.update(destroyed=ms, destroyed_by_gun=int(d["last"] in guns))
+                    row.update(destroyed=ms, destroyed_by_gun=int(d["last"] in guns), built=d.get("built"))
             elif returning:
                 row["return_hits"] += 1
                 row["return_guns"] += int(d["victim"] in guns)

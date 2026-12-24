@@ -3506,3 +3506,90 @@ one-sided caps. For the opposite seat the primary control is
 passive replay as the control. Keep an exact gate target and hits
 within two tiles of it separate. Only a building loss with the
 correct owner and ID counts as that gate falling.
+
+## Escort and firing position
+
+For the [escort study](CLASSIC_ESCORT.md) keep the pinned scripts and
+gate opponent of the preceding section. In the private trial tree run
+
+```bash
+make_arm waved roll-escort
+make_arm wavee roll-escort roll-withdrawguns
+make_arm wavef roll-escort roll-withdrawguns roll-hitgun
+make_arm waveh roll-escort roll-linkguns
+make_arm wavei roll-escort roll-linkguns roll-sharehole
+make_arm wavep roll-escort roll-linkguns roll-sharehole roll-deploygun
+make_arm waveu roll-escort roll-linkguns roll-sharehole roll-deploygun roll-stagegun
+make_arm covergun roll-fortwatch roll-fortorders roll-firstgun roll-guntrack roll-escort
+make_arm bringgun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort
+make_arm screengun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns
+make_arm battery roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns roll-sharehole roll-deploygun roll-finishgun
+make_arm crossgun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-escort roll-linkguns roll-sharehole roll-deploygun roll-stagegun roll-finishgun
+```
+
+Use the same opening checks, seat reversal and after-order clip.
+`covergun` compares to `gunview`. The other group changes compare
+to `fundview`. The harness installs a private `trial_groups.lua`
+per seat. Do not edit the shared group module in a paired run.
+
+For the fixture, `sim` is the path to the benchmark executable,
+`out` a new working directory and `p` this pilot directory. The
+default map set is 1716, 1724, 1778 and 1627443. All expected
+positions must be dry and reachable. Incomplete or shifted formations
+fail the comparison. Use the same version of the fixture in both arms.
+
+```bash
+cases=(outside sortie two raid pair one foot solo inside open push lead follow)
+probe() {
+    local name=$1 source=$2
+    shift 2
+    python3 -I "$p/breach_probe.py" "$out/$name" --exe "$sim" --groups "$source" "$@"
+}
+probe control "$work/classic/lib/groups.lua" --cases "${cases[@]}"
+probe staged "$work/arms/rngwaveu00/lib/groups.lua" --cases "${cases[@]}" --reference "$out/control"
+probe layers "$work/classic/lib/groups.lua" --seeds 1716 1724 --seconds 420 --cases rush layer second double
+probe posts "$work/arms/rngwavep00/lib/groups.lua" --seeds 1716 1724 --seconds 420 --cases rush layer second double --reference "$out/layers"
+probe peek "$work/arms/rngwaveu00/lib/groups.lua" --seeds 1716 1724 --seconds 420 --cases rush layer second double --reference "$out/layers"
+```
+
+The first eleven cases also compare `waved` with the control.
+On `sortie` try `wavee` and `wavef`. On `lead follow` compare
+`waveh` and `wavei` to `waved`, with the same group and starting
+positions in each half. Use `--score` to repeat the measurements in
+place. Keep the same list of cases and seeds or write the shorter
+table elsewhere first. Log and checksum files are read-only inputs.
+
+The natural checkpoint was taken with the second seat on
+`screengun` and the first on `screenwall`, no extra draws. Keep the
+pinned `tools/classic_ai` path in `harness`, the same data overlay
+and the same executable. For a fresh game use
+
+```bash
+export EE_AI_EXP=deposits,spending
+cp -R "$work/classic" "$out/gate"
+cp "$work/arms/rngscreenwall00/build.lua" "$out/gate/"
+python3 -I "$harness/local_duel.py" "$out/saved" --exe "$sim" --seed 1724 --seconds 9000 --random-civ \
+    --incumbent "$out/gate" --candidate "$work/arms/rngscreengun00" --candidate-seat 2 \
+    --verify-save-at-ms 8598000 8650000
+branch() {
+    local ms=$1 name=$2
+    shift 2
+    python3 -I "$p/breach_resume.py" "$out/saved" "$ms" "$out/$name" --exe "$sim" --harness "$harness" "$@"
+}
+branch 8598000 baseline1724
+branch 8598000 postP --groups "$work/arms/rngwavep00/lib/groups.lua"
+branch 8598000 longP --groups "$work/arms/rngwavep00/lib/groups.lua" --raid-patch "$p/roll-finishgun.patch"
+branch 8598000 longU --groups "$work/arms/rngwaveu00/lib/groups.lua" --raid-patch "$p/roll-finishgun.patch"
+branch 8650000 lateRef
+branch 8650000 lateU --groups "$work/arms/rngwaveu00/lib/groups.lua" --raid-patch "$p/roll-finishgun.patch"
+ids=(--gun 33563528 --tower 16784045 --wall 16784036)
+python3 -I "$p/breach_resume.py" impacts "$out/early.csv" "$out"/{baseline1724,postP,longP,longU} "${ids[@]}"
+python3 -I "$p/breach_resume.py" impacts "$out/late.csv" "$out"/{lateRef,lateU} "${ids[@]}"
+```
+
+Check the IDs again if using a different position. Each row uses the
+whole remaining game, with damage restricted to the specified gun.
+The raid's returned count is the first completion message. Blank
+means the raid had no such message in this window. Replay changes
+take effect at load, so neither branch counts as another start from
+Prehistoric.

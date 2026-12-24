@@ -153,6 +153,11 @@ class Guns(unittest.TestCase):
                  message(13, "fort.passage group=1 task=attack target=7 at=3,5", 1)]
         row, = guns.batteries(lines, 1, 14)
         self.assertEqual((row["damage"], row["destroyed_by_gun"], row["passage_ms"]), (350, 1, 13))
+        sim = [message(10, call, 1), hit, lines[5]+" built=1", message(12, call.replace("target=7", "target=8"), 1),
+               hit.replace("11 p1", "12 p1"), hit.replace("11 p1", "12 p1").replace("victim=7", "victim=8")]
+        first, second = guns.batteries(sim, 1, 14)
+        self.assertEqual((first["destroyed"], first["built"], first["stop"]), (12, "1", 12))
+        self.assertEqual((first["damage"], second["damage"]), (350, 350))
         for edit in ("at=9,5", "at=3,0", "reply=650", "escorts=2"):
             change = {"at": "at=3,5", "reply": "reply=0", "escorts": "escorts=4"}[edit.split("=")[0]]
             with self.assertRaises(ValueError):

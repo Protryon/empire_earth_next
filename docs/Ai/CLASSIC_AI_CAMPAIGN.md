@@ -31,6 +31,9 @@ The [gate experiments](CLASSIC_FORWARD_TOWERS.md) check which side of
 the wall a tower covers. The [factory experiments](CLASSIC_SIEGE_PRODUCTION.md)
 reverse those starts to find where an army loses its escort, when it
 buys a gun and what the gun hits.
+The [escort drills and saved assault](CLASSIC_ESCORT.md) separate
+reaching firing range, pulling infantry out of danger, destroying
+a tower and getting through the wall.
 
 ## One request while saving for the next age
 

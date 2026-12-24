@@ -24,7 +24,8 @@ BATTERY = ("fort.volley", "fort.passage")
 FOLLOW = {"mend": ("outerpost", "fort.mend"), "wing": ("outerpost", "fort.wing"),
           "shell": ("fundview", FIRE), "shoot": ("gunview", FIRE),
           "covergun": ("gunview", BATTERY), "bringgun": ("fundview", BATTERY),
-          "screengun": ("fundview", BATTERY),
+          "screengun": ("fundview", BATTERY), "battery": ("fundview", BATTERY),
+          "crossgun": ("fundview", BATTERY),
           "gap": ("fundview", FIRE), "opengap": ("gunview", FIRE)}
 ARMS.update({trial: ARMS[base] for trial, (base, _) in FOLLOW.items()})
 for mode, (_, trigger) in FOLLOW.items():

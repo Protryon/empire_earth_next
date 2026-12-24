@@ -156,3 +156,7 @@ nearby samples fell into the separated category. This makes closing
 up before contact and distinguishing an approaching sortie from a
 distant soldier useful next tests. One slow battle can contribute many
 samples. See the [reproduction steps](CLASSIC_ROLL_DEVELOPMENT.md#gate-and-factory-observations).
+
+The [escort study](CLASSIC_ESCORT.md) follows up with an actual
+breach, a separate infantry attack, cavalry charging the battery
+and an approach resumed from two checkpoints.
