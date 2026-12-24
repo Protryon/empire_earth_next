@@ -623,9 +623,8 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time
             let time = ee_base::time::current_time() as i64;
-            // new NEMRecord(kNetMessageStartGame, {(unsigned long)time})
-            let message =
-                crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
+            // new NEMRecord(MSG_START_GAME, {(unsigned long)time})
+            let message = crate::lle::nemsg::make_fixed(ee_net::msgid::MSG_START_GAME, &[(time as u32)]);
             with_host_tail(|t| t.load_state = 0);
             super::net::global().local_input(message, None).ok();
             super::net::global().set_game_state(ee_net::net::server::GameState::Loading);

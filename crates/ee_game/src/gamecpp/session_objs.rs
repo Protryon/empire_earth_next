@@ -823,7 +823,7 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
     fn filter_player_input(&self, m: &NetMessage) -> bool {
         logic::filter_input(&mut Frame::new(self.0, true).session(), m, |edit| {
             // The host joins through the local input filter: the tick lock first (see `edit`).
-            let passed = if nemsg::message_type(m) == ee_net::net::server::MSG_CLIENT_CONNECTION_REQUEST {
+            let passed = if nemsg::message_type(m) == ee_net::msgid::MSG_CLIENT_CONNECTION_REQUEST {
                 let server = handles(self.0).server;
                 server.and_then(|s| s.with_communications_tick(|| self.edit(edit))).flatten()
             } else {
@@ -1222,8 +1222,7 @@ mod tests {
         let world = WorldScope::write_guard();
         std::thread::spawn(move || {
             let _ready = ready_on_this_thread();
-            let m =
-                nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8, &[0]);
+            let m = nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &[0]);
             said.send(false).unwrap();
             client.handle_message(&m);
             let entered = client.1.command_until(&client.2, |_| ()).is_some();

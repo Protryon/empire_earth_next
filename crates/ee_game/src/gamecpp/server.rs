@@ -18,7 +18,7 @@ use super::server_direct as sd;
 use super::wstr::{self, WStr};
 use super::{net, session_objs};
 use crate::editor::editor_selt::EeScreensSeltArg as Arg;
-use ee_net::msgid::NEMessageID;
+use ee_net::msgid;
 use ee_net::net::ffi_server as sv;
 
 /// The network engine's handles of the session's communications object (the frame's).
@@ -255,10 +255,10 @@ impl SessHost for session_objs::Frame {
         net::global().local_input(message, None).ok();
     }
     fn physics_tick(&mut self, values: [u32; 5]) -> NetMessage {
-        nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values)
+        nemsg::make_fixed(msgid::MSG_PHYSICS_TICK, &values)
     }
     fn check_response(&mut self, id: u32) {
-        let response = nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
+        let response = nemsg::make_fixed(msgid::MSG_PLAYER_CONNECTION_CHECK_RESPONSE, &[id]);
         n(self).local_input(response, None).ok();
     }
 

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::netrecord::EngineMessage;
 use crate::gamecpp::mrecord::GameMessage;
-use ee_net::msgid::NEMessageID;
+use ee_net::msgid;
 use ee_net::net::ffi::MessageIo;
 use ee_sim::ids::NetSlot;
 use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
@@ -331,17 +331,17 @@ pub(crate) fn message_io(recording: Arc<ee_sim::app::capture::Recording>) -> Mes
 pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind: u8, sent: &NetMessage) -> NetMessage {
     // the sent message's first member: the tick's tick, the pause's or unpause's unique ID
     let sent = value(sent, 0) as u32;
-    let mut response = if kind == NEMessageID::kNetMessageCommunicationsTick as u8 {
+    let mut response = if kind == msgid::MSG_COMMUNICATIONS_TICK {
         let comms = crate::gamecpp::session_objs::handles(server);
         let values = [comms.cts_processed(), sent, comms.average_physics_update() as u16 as u32];
-        make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, &values)
+        make_fixed(msgid::MSG_COMMUNICATIONS_TICK_RESPONSE, &values)
     } else {
-        let t = if kind == NEMessageID::kNetMessageUnPauseGame as u8 {
-            NEMessageID::kNetMessageUnPauseGameResponse
+        let t = if kind == msgid::MSG_UNPAUSE_GAME {
+            msgid::MSG_UNPAUSE_GAME_RESPONSE
         } else {
-            NEMessageID::kNetMessagePauseGameResponse
+            msgid::MSG_PAUSE_GAME_RESPONSE
         };
-        make_fixed(t as u8, &[sent])
+        make_fixed(t, &[sent])
     };
     set_originating_slot(&mut response, Some(NetSlot::Host));
     response

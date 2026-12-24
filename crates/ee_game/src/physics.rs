@@ -1262,9 +1262,9 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                 let tick = i64::from(crate::gamecpp::net::global().cts_processed());
                 let slot = frame.current_slot(sim_world);
                 if gc::net::global().is_client() {
-                    // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
+                    // new NEMRecord(MSG_WORLD_DATABASE_CHECKSUM_RESPONSE, {tick, checksum})
                     let mut response = nemsg::make_fixed(
-                        ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
+                        ee_net::msgid::MSG_WORLD_DATABASE_CHECKSUM_RESPONSE,
                         &[tick as u32, checksum as u32],
                     );
                     nemsg::set_originating_slot(&mut response, slot);

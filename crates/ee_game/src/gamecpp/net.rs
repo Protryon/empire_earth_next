@@ -6,7 +6,7 @@
 
 use super::session_objs;
 use crate::lle::nemsg::{self, NetMessage};
-use ee_net::msgid::NEMessageID;
+use ee_net::msgid;
 use ee_net::net::comms::Comms;
 use ee_net::net::ffi_server::EeNetSvEvent;
 use ee_net::net::server::GameState;
@@ -74,7 +74,7 @@ impl Input {
                 Ok(())
             }
             Self::Local(net, message, receiver, guaranteed) => {
-                let starts = nemsg::message_type(&message) == NEMessageID::kNetMessageStartGame as u8;
+                let starts = nemsg::message_type(&message) == msgid::MSG_START_GAME;
                 match (&net.server, &net.client) {
                     (Some(s), _) => {
                         let result = s.process_local_user_input(message, receiver);

@@ -807,7 +807,7 @@ impl SessionHost for CommandContext<'_> {
         }
         let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
-        let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
+        let kind = ee_net::msgid::MSG_CLIENT_RECONNECTION_REQUEST;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, None).ok();
     }

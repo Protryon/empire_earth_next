@@ -583,13 +583,15 @@ impl<M: Message> ServerHandle<M> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE};
+    use crate::msgid::{
+        MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE, MSG_CLIENT_RECONNECTION_REQUEST,
+        MSG_COMMUNICATIONS_TICK_RESPONSE,
+    };
+    use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED};
     use crate::net::ffi::tests::io;
     use crate::net::ffi_client::{ClientHandle, ClientServices, EeNetClMsgFlag as ClientFlag};
     use crate::net::protocol::tests::unused_plugin;
-    use crate::net::server::{
-        MsgFlag, MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_RECONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK_RESPONSE,
-    };
+    use crate::net::server::MsgFlag;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
 

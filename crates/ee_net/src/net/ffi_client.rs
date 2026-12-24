@@ -545,8 +545,8 @@ mod tests {
     /// one packet each time. An input that is longer than that alone is left out.
     #[test]
     fn waiting_inputs_go_in_answers_that_the_server_can_read() {
-        use crate::net::client::{MSG_COMMUNICATIONS_TICK, MSG_COMMUNICATIONS_TICK_RESPONSE};
-        use crate::net::server::{self, MSG_CLIENT_CONNECTION_REQUEST};
+        use crate::msgid::{MSG_CLIENT_CONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK, MSG_COMMUNICATIONS_TICK_RESPONSE};
+        use crate::net::server;
         const INPUT: u8 = 0x4d;
         const TOO_LONG: u8 = 4;
         let runtime = crate::runtime::NetRuntime::new().unwrap();
