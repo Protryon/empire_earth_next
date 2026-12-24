@@ -231,10 +231,15 @@ Before merging or pushing any code change, all of these are required:
    must pass as well.
 3. `bash tools/gates.sh` (test profile; logs in `build/gates/`). It runs the fixture driver
    (`tools/harness/fixture_game.py`: the game's own UI fixture, telemetry and game log, the harness clock through
-   PlatSim; no record layout, mangled name or import hook) on the open tree (`EE_GATES_TREE` names it, default
-   `build/open_data/tree`; there is no binary tree any more). The script ends `GATES PASS` when all of these pass:
+   PlatSim; no record layout, mangled name or import hook) on the data in `build/data-root` (what `fetch_data.py`
+   makes; else `build/open_data/tree`, else the main checkout's `build/data-root`; `EE_GATES_TREE` names another). The
+   script ends `GATES PASS` when all of these pass:
    - a tour: main menu, settings tabs, a random map, 120 s of play, the rendering checks and the F3 input check.
      Pass: `RESULT PASS tour`;
+   - controls: units selected with a box, orders, a house built by hot key and a barracks by click, scrolling. Pass:
+     `RESULT PASS random-game`;
+   - the screens of a single player game, in three parts. Pass: `RESULT PASS screens menus`, `save` and `second`;
+   - the scenario editor and the campaign editor. Pass: `RESULT PASS editor`;
    - a seeded 2-AI Hard Small game to the time cap (`--time-factor 32 --pt-rate 40`). Pass:
      `RESULT PASS ai-game outcome time-cap` with both AI players alive (`alive_computers [2, 3]`; units
      e.g. `[4, 43, 43]`, player 1 being the idle human) and both running the lobby's Classic, classic_lua
