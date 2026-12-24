@@ -8,6 +8,12 @@ gains with averages for 25 policies. It identifies five
 where one game or one map can change the sign of a result
 or leave only a small gain.
 
+The [two training rules](CLASSIC_TOWN_RETESTS.md) saved 72
+and 90 citizens in 64 comparisons each. Both had worse
+military trades. Training at a second building changed
+three games, with a better balance and fewer citizens
+killed each time. Keep checking age timing and the army.
+
 The [Temple limit](CLASSIC_GOLD_FREQUENCY.md) changed
 four games in 128 independent-screen pairs. It saved
 2,150 gold over the first ten minutes in those cases.
