@@ -312,7 +312,7 @@ pub(crate) fn um_clear_multiplayer() {
     crate::ui_host::scr_rec::sc_game_state_multiplayer(false)
 }
 pub(crate) fn ui_mute_in_background() -> bool {
-    crate::gamecpp::preferences::mute_in_background()
+    crate::gamecpp::global_objects::with_settings(|settings| settings.mute_in_background)
 }
 
 // ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
