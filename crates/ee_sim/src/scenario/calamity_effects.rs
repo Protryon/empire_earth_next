@@ -223,7 +223,7 @@ struct CastGoal {
 impl<'a> CalamityChoices<'a> {
     pub(super) fn new(world: &'a crate::World, published: Option<crate::ids::PlayerHandle>, slot: PlayerId) -> Self {
         use crate::units::player_units::Roster;
-        Self { world, player: published.or_else(|| Roster::Slot(slot.index()).resolve_key(world)) }
+        Self { world, player: published.or_else(|| Roster::Slot(slot).resolve_key(world)) }
     }
 
     fn node(&self, id: TechnologyId) -> crate::ids::TechNodeId {

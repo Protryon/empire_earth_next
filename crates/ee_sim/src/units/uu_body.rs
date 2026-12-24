@@ -619,7 +619,9 @@ impl SiteData for crate::World {
         index: i64,
     ) -> (Option<PlayerHandle>, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
-        let target = super::rec::order_player(self, index as usize).map(|p| p.key());
+        let target = crate::ids::PlayerId::from_index(index as usize)
+            .and_then(|slot| super::rec::order_player(self, slot))
+            .map(|p| p.key());
         let (player, purchases, class) = ConversionSource(unit).read(self, target);
         (player, purchases.unwrap_or_default(), class)
     }

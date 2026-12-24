@@ -1,7 +1,7 @@
 //! The civilization manager's tables, its simulation and the civilization files (civ.rs, civ_apply.rs,
 //! civ_file.rs) over the default rules (civbuilder.yaml's and civpowers.yaml's vanilla values) and test hosts.
 
-use crate::ids::{ClassId, TechnologyId};
+use crate::ids::{ClassId, PlayerId, TechnologyId};
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
@@ -10,6 +10,8 @@ use ee_base::fs::Error;
 use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::rules::Rules;
 use std::os::raw::c_char;
+
+const FIRST: PlayerId = PlayerId::new(1).unwrap();
 
 fn with_tables<R>(f: impl FnOnce(&CivTables) -> R) -> R {
     f(&catalog())
@@ -338,7 +340,7 @@ fn powers_by_id() {
     assert_eq!(with_tables(|t| t.power(0x27).copied()), None);
     assert_eq!(with_tables(|t| t.powers[1].id), 0);
     let mut w = World::new();
-    apply_power(&mut w, 1, 0x27, sim_world);
+    apply_power(&mut w, FIRST, 0x27, sim_world);
     assert!(w.log.is_empty());
 }
 
@@ -414,8 +416,8 @@ impl World {
 }
 
 impl World {
-    fn write_stat(&mut self, player: i32, unit: ClassId, stat: UpgradeChange) {
-        assert_eq!(player, 1);
+    fn write_stat(&mut self, player: PlayerId, unit: ClassId, stat: UpgradeChange) {
+        assert_eq!(player, FIRST);
         let s = &mut self.stats[unit.index()];
         match stat {
             UpgradeChange::Attack(v) => s.up_attack = v,
@@ -436,7 +438,7 @@ impl World {
 }
 
 impl CivHost for World {
-    fn apply_stats(&mut self, player: i32, batch: StatBatch<'_>, sim_world: &mut crate::World) {
+    fn apply_stats(&mut self, player: PlayerId, batch: StatBatch<'_>, sim_world: &mut crate::World) {
         for &unit in batch.units {
             let Some(value) = self.checked_value(player, unit, batch.value, sim_world) else { continue };
             for apply in batch.changes {
@@ -446,7 +448,7 @@ impl CivHost for World {
                     StatStep::Write(stat) => {
                         self.write_stat(player, unit, stat);
                         if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                            assert_eq!(player, 1);
+                            assert_eq!(player, FIRST);
                             self.log.push(Event::AreaEffects);
                         }
                     }
@@ -469,20 +471,20 @@ impl CivHost for World {
     }
     fn checked_value(
         &mut self,
-        player: i32,
+        player: PlayerId,
         unit: ClassId,
         value: LevelValue,
         _sim_world: &crate::World,
     ) -> Option<f32> {
-        assert_eq!(player, 1);
+        assert_eq!(player, FIRST);
         (1..5).contains(&unit.raw()).then(|| value.resolve(|| 0.5))
     }
-    fn sight(&mut self, player: i32, unit: ClassId, enabled: bool, _sim_world: &mut crate::World) {
-        assert_eq!(player, 1);
+    fn sight(&mut self, player: PlayerId, unit: ClassId, enabled: bool, _sim_world: &mut crate::World) {
+        assert_eq!(player, FIRST);
         self.log.push(Event::Sight(unit.raw().into(), enabled))
     }
-    fn change_player(&mut self, player: i32, change: PlayerChange, _sim_world: &mut crate::World) {
-        assert_eq!(player, 1);
+    fn change_player(&mut self, player: PlayerId, change: PlayerChange, _sim_world: &mut crate::World) {
+        assert_eq!(player, FIRST);
         match change {
             PlayerChange::MiningLimit(value) => self.log.push(Event::Mining(value)),
             PlayerChange::Technology { technology, allow } => {
@@ -490,29 +492,29 @@ impl CivHost for World {
             }
         }
     }
-    fn research(&mut self, player: i32, tech: TechnologyId, _sim_world: &mut crate::World) {
-        assert_eq!(player, 1);
+    fn research(&mut self, player: PlayerId, tech: TechnologyId, _sim_world: &mut crate::World) {
+        assert_eq!(player, FIRST);
         self.log.push(Event::Research(tech.raw().into()))
     }
     fn research_if(
         &mut self,
-        player: i32,
+        player: PlayerId,
         prerequisite: TechnologyId,
         tech: TechnologyId,
         _sim_world: &mut crate::World,
     ) {
-        assert_eq!(player, 1);
+        assert_eq!(player, FIRST);
         self.log.push(Event::Check(i64::from(prerequisite.raw())));
         if self.researched {
             self.log.push(Event::Node(i64::from(tech.raw())));
         }
     }
-    fn pulse_sight(&mut self, player: i32, unit: ClassId, radius: f32, _sim_world: &mut crate::World) {
-        assert_eq!(player, 1);
+    fn pulse_sight(&mut self, player: PlayerId, unit: ClassId, radius: f32, _sim_world: &mut crate::World) {
+        assert_eq!(player, FIRST);
         self.log.push(Event::Pulse(unit.raw().into(), radius))
     }
-    fn camouflage(&mut self, player: i32, _sim_world: &mut crate::World) {
-        assert_eq!(player, 1);
+    fn camouflage(&mut self, player: PlayerId, _sim_world: &mut crate::World) {
+        assert_eq!(player, FIRST);
         self.log.push(Event::Camouflage)
     }
 }
@@ -521,7 +523,7 @@ fn apply_upgrade_level(
     index: u32,
     unit_type: ClassId,
     value: f32,
-    player: i32,
+    player: PlayerId,
     sim_world: &mut crate::World,
 ) {
     let rules = Rules::default();
@@ -530,7 +532,7 @@ fn apply_upgrade_level(
     apply_level(h, &effect, unit_type, value, player, sim_world);
 }
 
-fn apply_power(h: &mut World, player: i32, id: i32, sim_world: &mut crate::World) {
+fn apply_power(h: &mut World, player: PlayerId, id: i32, sim_world: &mut crate::World) {
     let effect = with_tables(|tables| LevelEffect::power(tables, &Rules::default(), id));
     apply_level(h, &effect, ClassId::new(0), 0., player, sim_world);
 }
@@ -542,15 +544,15 @@ fn each_eligible_class_researches_the_power_and_an_empty_row_suppresses_it() {
     load_standard();
     let mut h = World::new();
     let level = make_upgrade(0, 38);
-    assert!(UpgradePlan::prepare(level).apply(&mut h, 1, sim_world));
+    assert!(UpgradePlan::prepare(level).apply(&mut h, FIRST, sim_world));
     let mut expected = World::new();
-    apply_upgrade_level(&mut expected, 38, ClassId::new(2), 0., 1, sim_world);
-    apply_upgrade_level(&mut expected, 38, ClassId::new(3), 0., 1, sim_world);
+    apply_upgrade_level(&mut expected, 38, ClassId::new(2), 0., FIRST, sim_world);
+    apply_upgrade_level(&mut expected, 38, ClassId::new(3), 0., FIRST, sim_world);
     assert!(!expected.log.is_empty());
     assert_eq!(h.log, expected.log);
     h.log.clear();
     with_tables_mut(|t| t.powers[0].id = 0);
-    assert!(UpgradePlan::prepare(level).apply(&mut h, 1, sim_world));
+    assert!(UpgradePlan::prepare(level).apply(&mut h, FIRST, sim_world));
     assert!(h.log.is_empty());
 }
 
@@ -573,13 +575,13 @@ fn an_upgrade_walks_its_category_set() {
     load_standard();
     let mut w = World::new();
     // category 0 (set 5), level 1 (attack, 0.1): types 2 and 3, a share of the base (at least 1)
-    assert!(UpgradePlan::prepare(make_upgrade(0, 1)).apply(&mut w, 1, sim_world));
+    assert!(UpgradePlan::prepare(make_upgrade(0, 1)).apply(&mut w, FIRST, sim_world));
     assert_eq!(w.stats[2].up_attack, 11.0);
     assert_eq!(w.stats[3].up_attack, 11.0);
     assert_eq!(w.stats[1].up_attack, 10.0);
     // a category whose set is missing still answers true; an unknown category false
-    assert!(UpgradePlan::prepare(make_upgrade(1, 1)).apply(&mut w, 1, sim_world));
-    assert!(!UpgradePlan::prepare(make_upgrade(7, 1)).apply(&mut w, 1, sim_world));
+    assert!(UpgradePlan::prepare(make_upgrade(1, 1)).apply(&mut w, FIRST, sim_world));
+    assert!(!UpgradePlan::prepare(make_upgrade(7, 1)).apply(&mut w, FIRST, sim_world));
     assert_eq!(w.stats[2].up_attack, 11.0);
 }
 
@@ -589,7 +591,7 @@ fn hit_points_scale_by_the_game_variant() {
     let _fixture = CivFixture::empty();
     load_standard();
     let mut w = World::new();
-    assert!(UpgradePlan::prepare(make_upgrade(0, 2)).apply(&mut w, 1, sim_world));
+    assert!(UpgradePlan::prepare(make_upgrade(0, 2)).apply(&mut w, FIRST, sim_world));
     assert_eq!(w.log, [Event::HitPoints(2, 1.5f32 * 0.2), Event::HitPoints(3, 1.5f32 * 0.2)]);
 }
 
@@ -598,7 +600,7 @@ fn range_takes_the_sight_off_around_it() {
     let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     let mut w = World::new();
-    apply_upgrade_level(&mut w, 5, ClassId::new(2), 0.1, 1, sim_world);
+    apply_upgrade_level(&mut w, 5, ClassId::new(2), 0.1, FIRST, sim_world);
     assert_eq!(w.log, [Event::Sight(2, false), Event::Sight(2, true)]);
     // range: 0.5 + max(0.05, 1) (through SetRange); line of sight 8 + max(0.8, 1)
     assert_eq!(w.stats[2].up_range, 1.5);
@@ -610,48 +612,48 @@ fn share_rules_per_stat() {
     let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     let mut w = World::new();
-    apply_upgrade_level(&mut w, 3, ClassId::new(1), 0.25, 1, sim_world); // reload: 1000 - (long)(250.5)
+    apply_upgrade_level(&mut w, 3, ClassId::new(1), 0.25, FIRST, sim_world); // reload: 1000 - (long)(250.5)
     assert_eq!(w.stats[1].up_reload_time, 750);
-    apply_upgrade_level(&mut w, 4, ClassId::new(1), 0.25, 1, sim_world); // armor: + max((long)(base * 0.25 + 0.5), 1)
+    apply_upgrade_level(&mut w, 4, ClassId::new(1), 0.25, FIRST, sim_world); // armor: + max((long)(base * 0.25 + 0.5), 1)
     assert_eq!(w.stats[1].up_armor, [2.0, 3.0, 4.0, 5.0, 6.0, 1.0]);
-    apply_upgrade_level(&mut w, 6, ClassId::new(1), 0.5, 1, sim_world); // speed: 2 * 0.5 + 2
+    apply_upgrade_level(&mut w, 6, ClassId::new(1), 0.5, FIRST, sim_world); // speed: 2 * 0.5 + 2
     assert_eq!(w.stats[1].up_max_velocity, 3.0);
-    apply_upgrade_level(&mut w, 7, ClassId::new(1), 0.1, 1, sim_world); // flight time: + max((long)0.8, 1)
+    apply_upgrade_level(&mut w, 7, ClassId::new(1), 0.1, FIRST, sim_world); // flight time: + max((long)0.8, 1)
     assert_eq!(w.stats[1].up_flight_time, 4);
-    apply_upgrade_level(&mut w, 8, ClassId::new(1), 0.5, 1, sim_world); // area effect: + 2 * 0.5
+    apply_upgrade_level(&mut w, 8, ClassId::new(1), 0.5, FIRST, sim_world); // area effect: + 2 * 0.5
     assert_eq!(w.stats[1].up_area_effect, 3.0);
-    apply_upgrade_level(&mut w, 9, ClassId::new(1), 0.1, 1, sim_world); // gather slots 5 and 4, not the naval citizens
+    apply_upgrade_level(&mut w, 9, ClassId::new(1), 0.1, FIRST, sim_world); // gather slots 5 and 4, not the naval citizens
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
     w.stats[1].class_category = EEUnitCategory::kUnitCategoryNavalCitizen;
-    apply_upgrade_level(&mut w, 9, ClassId::new(1), 0.1, 1, sim_world);
+    apply_upgrade_level(&mut w, 9, ClassId::new(1), 0.1, FIRST, sim_world);
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
-    apply_upgrade_level(&mut w, 17, ClassId::new(1), 0.1, 1, sim_world); // fishing: only the naval citizens
+    apply_upgrade_level(&mut w, 17, ClassId::new(1), 0.1, FIRST, sim_world); // fishing: only the naval citizens
     assert_eq!(w.stats[1].up_gather_times[4], 400);
-    apply_upgrade_level(&mut w, 15, ClassId::new(1), 0.2, 1, sim_world); // build time: x (1 - 0.2)
+    apply_upgrade_level(&mut w, 15, ClassId::new(1), 0.2, FIRST, sim_world); // build time: x (1 - 0.2)
     assert_eq!(w.stats[1].up_build_time_scale, 0.8);
-    apply_upgrade_level(&mut w, 16, ClassId::new(1), 0.5, 1, sim_world); // conversion: x 0.5
+    apply_upgrade_level(&mut w, 16, ClassId::new(1), 0.5, FIRST, sim_world); // conversion: x 0.5
     assert_eq!(w.conversion, 0.5);
-    apply_upgrade_level(&mut w, 18, ClassId::new(1), 0.1, 1, sim_world); // repair: + max((long)1.2, 1)
+    apply_upgrade_level(&mut w, 18, ClassId::new(1), 0.1, FIRST, sim_world); // repair: + max((long)1.2, 1)
     assert_eq!(w.stats[1].up_repair_rate, 8);
     w.log.clear();
-    apply_upgrade_level(&mut w, 19, ClassId::new(1), 0.1, 1, sim_world); // area effect scale: + max(0.4, 1), then the area effects
+    apply_upgrade_level(&mut w, 19, ClassId::new(1), 0.1, FIRST, sim_world); // area effect scale: + max(0.4, 1), then the area effects
     assert_eq!(w.stats[1].up_area_effect_scale, 5.0);
     assert_eq!(w.log, [Event::AreaEffects]);
-    apply_upgrade_level(&mut w, 20, ClassId::new(1), 0.5, 1, sim_world); // high ground: + 0.5
+    apply_upgrade_level(&mut w, 20, ClassId::new(1), 0.5, FIRST, sim_world); // high ground: + 0.5
     assert_eq!(w.high_ground, 0.75);
     w.log.clear();
-    apply_upgrade_level(&mut w, 21, ClassId::new(1), 0.1, 1, sim_world); // population: + (long)(75 * 0.1 + 0.5)
+    apply_upgrade_level(&mut w, 21, ClassId::new(1), 0.1, FIRST, sim_world); // population: + (long)(75 * 0.1 + 0.5)
     assert_eq!(w.share_bonus, 18);
     assert_eq!(w.log, [Event::Population, Event::Population, Event::ReadBonus, Event::SetBonus(18), Event::Population]);
-    apply_upgrade_level(&mut w, 23, ClassId::new(1), 0.25, 1, sim_world); // cost: x (1 - 0.25)
+    apply_upgrade_level(&mut w, 23, ClassId::new(1), 0.25, FIRST, sim_world); // cost: x (1 - 0.25)
     assert_eq!(w.stats[1].up_cost_scale, 0.75);
-    apply_upgrade_level(&mut w, 1, ClassId::new(1), 0.01, 1, sim_world); // attack: a share below 1 adds 1
+    apply_upgrade_level(&mut w, 1, ClassId::new(1), 0.01, FIRST, sim_world); // attack: a share below 1 adds 1
     assert_eq!(w.stats[1].up_attack, 11.0);
     w.stats[1].class_attack = 0;
-    apply_upgrade_level(&mut w, 1, ClassId::new(1), 0.5, 1, sim_world); // no base attack: nothing
+    apply_upgrade_level(&mut w, 1, ClassId::new(1), 0.5, FIRST, sim_world); // no base attack: nothing
     assert_eq!(w.stats[1].up_attack, 11.0);
     w.log.clear();
-    apply_upgrade_level(&mut w, 22, ClassId::new(1), 0.5, 1, sim_world); // no attribute at level 22
+    apply_upgrade_level(&mut w, 22, ClassId::new(1), 0.5, FIRST, sim_world); // no attribute at level 22
     assert!(w.log.is_empty());
 }
 
@@ -676,7 +678,7 @@ fn a_power_level_applies_only_its_power() {
     load_standard();
     let mut w = World::new();
     // flaming arrows (0x26): its technology, then each upgrade whose tech is researched
-    apply_upgrade_level(&mut w, 38, ClassId::new(2), 1.0, 1, sim_world);
+    apply_upgrade_level(&mut w, 38, ClassId::new(2), 1.0, FIRST, sim_world);
     assert_eq!(
         w.log,
         [
@@ -691,28 +693,28 @@ fn a_power_level_applies_only_its_power() {
     );
     w.log.clear();
     w.researched = false;
-    apply_power(&mut w, 1, 0x26, sim_world);
+    apply_power(&mut w, FIRST, 0x26, sim_world);
     assert_eq!(w.log.len(), 4);
     // exploration: a pulse of the power's amount per unit type; advanced mining: its limit; camouflage
     w.log.clear();
-    apply_power(&mut w, 1, 0x2c, sim_world);
+    apply_power(&mut w, FIRST, 0x2c, sim_world);
     assert_eq!(w.log[1..], [Event::Pulse(35, 12.5), Event::Pulse(41, 12.5)]);
     w.log.clear();
-    apply_power(&mut w, 1, 0x2f, sim_world);
+    apply_power(&mut w, FIRST, 0x2f, sim_world);
     assert_eq!(w.log[1], Event::Mining(4));
     w.log.clear();
-    apply_power(&mut w, 1, 0x31, sim_world);
+    apply_power(&mut w, FIRST, 0x31, sim_world);
     assert_eq!(w.log[1], Event::Camouflage);
     // expansionism: disallow, then allow
     w.log.clear();
-    apply_power(&mut w, 1, 0x3a, sim_world);
+    apply_power(&mut w, FIRST, 0x3a, sim_world);
     assert_eq!(w.log[1..], [Event::Allow(1028, false), Event::Allow(1025, true)]);
     // a power without a rule: only its technology; an unknown power: nothing
     w.log.clear();
-    apply_power(&mut w, 1, 0x27 + 3, sim_world);
+    apply_power(&mut w, FIRST, 0x27 + 3, sim_world);
     assert_eq!(w.log[0], Event::Research(7042));
     w.log.clear();
-    apply_power(&mut w, 1, 0x70, sim_world);
+    apply_power(&mut w, FIRST, 0x70, sim_world);
     assert!(w.log.is_empty());
 }
 

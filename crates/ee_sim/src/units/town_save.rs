@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::ids::PlayerId;
 use crate::units::save_prim::{FilePrims, SaveIo};
 
 /// The file's `kErrorOK`.
@@ -14,13 +15,13 @@ const OK: i32 = 0;
 const BEYOND_END: i32 = 0xa;
 
 pub trait TownHost {
-    fn occupied(&mut self, player: u32) -> Vec<usize>;
-    fn snapshot(&mut self, player: u32, index: usize) -> SavedTown;
-    fn stage(&mut self, player: u32, saved: &SavedTown) -> bool;
+    fn occupied(&mut self, player: PlayerId) -> Vec<usize>;
+    fn snapshot(&mut self, player: PlayerId, index: usize) -> SavedTown;
+    fn stage(&mut self, player: PlayerId, saved: &SavedTown) -> bool;
     fn discard(&mut self);
-    fn commit(&mut self, player: u32);
-    fn restore(&mut self, player: u32, index: usize, saved: &SavedTown);
-    fn reorder(&mut self, player: u32, order: &[usize]);
+    fn commit(&mut self, player: PlayerId);
+    fn restore(&mut self, player: PlayerId, index: usize, saved: &SavedTown);
+    fn reorder(&mut self, player: PlayerId, order: &[usize]);
     fn debug(&mut self, text: &str);
 }
 
@@ -41,7 +42,7 @@ pub struct SavedTown {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PendingTowns {
     /// by player id
-    pub players: BTreeMap<u32, Vec<SavedTown>>,
+    pub players: BTreeMap<PlayerId, Vec<SavedTown>>,
     pub counter: i32,
     /// the towns have their areas (0.268 on)
     pub areas: bool,
@@ -108,7 +109,7 @@ fn write(host: &mut (impl SaveIo + FilePrims), counter: i32, players: Vec<Vec<Sa
 /// only when every read succeeded. Returns the last read's result.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn load(host: &mut (impl SaveIo + FilePrims), areas: bool) -> (i32, Option<PendingTowns>) {
-    let mut players_towns: BTreeMap<u32, Vec<SavedTown>> = BTreeMap::new();
+    let mut players_towns: BTreeMap<PlayerId, Vec<SavedTown>> = BTreeMap::new();
     let mut counter = 0;
     let mut r = host.read_long(&mut counter);
     let mut players = 0u32;
@@ -169,7 +170,10 @@ pub fn load(host: &mut (impl SaveIo + FilePrims), areas: bool) -> (i32, Option<P
                     }
                 }
             }
-            players_towns.entry(p).or_default().push(town);
+            // The file holds a list for every player of its session: one past the seats has no towns here.
+            if let Some(player) = PlayerId::from_index(p as usize) {
+                players_towns.entry(player).or_default().push(town);
+            }
             t += 1;
         }
         p += 1;
@@ -182,14 +186,15 @@ pub fn load(host: &mut (impl SaveIo + FilePrims), areas: bool) -> (i32, Option<P
 
 /// `EEMakeSavedTowns`: the player's towns made from the pending ones (each one's area, continent, counters and
 /// flags, in the saved order); false (nothing made) when the save has no areas or an area cannot be read.
-pub fn make(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: u32) -> bool {
+pub fn make(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: PlayerId) -> bool {
     let Some(pending) = pending.filter(|p| p.counter >= 0 && p.areas) else {
         return false;
     };
     for saved in pending.players.get(&player).map_or(&[][..], Vec::as_slice) {
         if !host.stage(player, saved) {
             host.debug(&format!(
-                "EEPlayer: player {player}'s saved town {} could not be read: its towns are rebuilt\n",
+                "EEPlayer: player {}'s saved town {} could not be read: its towns are rebuilt\n",
+                player.raw(),
                 saved.id
             ));
             host.discard();
@@ -212,7 +217,7 @@ fn restore_counter(counter: &mut i32, pending: Option<&PendingTowns>) {
 /// in slot order) takes its id, counters and flags; the towns are indexed by id again, and when every saved town
 /// is matched and no other was rebuilt they take the saved order.
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-fn apply(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: u32) {
+fn apply(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: PlayerId) {
     let Some(pending) = pending.filter(|p| p.counter >= 0) else {
         return;
     };
@@ -241,7 +246,8 @@ fn apply(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: u32) 
     } else {
         host.debug(
             &format!(
-                "EEPlayer: player {player} rebuilt {loaded} towns, {matched} of the {} saved ones: their ids and order are partly the load's\n",
+                "EEPlayer: player {} rebuilt {loaded} towns, {matched} of the {} saved ones: their ids and order are partly the load's\n",
+                player.raw(),
                 saved.len()
             ),
         );
@@ -281,12 +287,12 @@ impl PendingTowns {
 }
 
 struct RepairSource {
-    player: u32,
+    player: PlayerId,
     towns: Option<std::sync::Arc<PendingTowns>>,
 }
 
 fn prepare(world: &mut crate::World, p: crate::ids::PlayerHandle, apply: bool) -> Option<RepairSource> {
-    let player = world.player_by_handle(p)?.raw_id();
+    let player = world.player_by_handle(p)?.player_id()?;
     if apply {
         restore_counter(&mut world.area_ids.town, world.pending_towns.as_deref());
     }

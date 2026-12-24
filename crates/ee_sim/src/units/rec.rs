@@ -231,14 +231,14 @@ pub(super) fn order_map(world: &crate::World) -> Option<crate::world::view::MapV
     world.map().map(crate::world::view::MapView::from_map)
 }
 
-pub(super) fn order_player(world: &crate::World, slot: usize) -> Option<crate::world::PlayerView<'_>> {
+pub(super) fn order_player(world: &crate::World, slot: crate::ids::PlayerId) -> Option<crate::world::PlayerView<'_>> {
     if let Some(view) = WorldView::from_world(world) {
-        return view.player(slot);
+        return view.player(slot.index());
     }
     if !standalone_orders(world) {
         return None;
     }
-    crate::world::PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?)
+    crate::world::PlayerView::from_world(world, slot)
 }
 
 impl MapSource {
@@ -386,27 +386,27 @@ mod terrain_tests {
     #[test]
     fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Player, WorldView};
+        let first = crate::ids::PlayerId::new(1).unwrap();
         let mut world = crate::World::new();
         let mut player = Box::new(Player::new());
         let handle = world.name_player(&mut player);
-        world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+        world.set_player(first, player);
         let map = world.install_map(Box::new(Map::new(1.)));
         assert!(MapSource::Order.select(&world).is_none());
-        assert!(super::order_player(&world, 1).is_none());
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), None);
+        assert!(super::order_player(&world, first).is_none());
+        assert_eq!(crate::units::player_units::Roster::Slot(first).resolve_key(&world), None);
         assert!(super::order_map(&world).is_none());
         world.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().key(), Some(map));
-        assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
-        assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve_key(&world), None);
+        assert_eq!(super::order_player(&world, first).unwrap().key(), handle);
+        assert_eq!(crate::units::player_units::Roster::Slot(first).resolve_key(&world), Some(handle));
         assert_eq!(super::order_map(&world).unwrap().key(), Some(map));
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(MapSource::Order.select(&world).is_none());
-        assert!(super::order_player(&world, 1).is_none());
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), None);
+        assert!(super::order_player(&world, first).is_none());
+        assert_eq!(crate::units::player_units::Roster::Slot(first).resolve_key(&world), None);
         assert!(super::order_map(&world).is_none());
     }
 

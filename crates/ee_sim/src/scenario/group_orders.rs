@@ -313,7 +313,7 @@ impl Finishing {
         }
         if self.task.acknowledge(&GroupSlot::read(world, group, 0)) {
             crate::units::upgrade_media::GroupCue::ScenarioOrder(group)
-                .queue_in(world, crate::units::player_units::Roster::Slot(player.index()));
+                .queue_in(world, crate::units::player_units::Roster::Slot(player));
         }
         None
     }

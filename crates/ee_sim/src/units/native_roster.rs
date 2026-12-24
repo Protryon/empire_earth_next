@@ -347,7 +347,7 @@ mod tests {
             assert_eq!(roster.tiles, Pending::TileOrder(vec![(22, vec![9])]));
             assert_eq!(roster.regions, Pending::RegionOrder(vec![(3, vec![9])]));
             assert_eq!(roster.timers.boats[0], 77);
-            assert_eq!(roster.towns.players[&1][0].area, b"CMRG");
+            assert_eq!(roster.towns.players[&crate::ids::PlayerId::new(1).unwrap()][0].area, b"CMRG");
             assert_eq!(roster.ghosts[0].model_scale, (version >= 285).then_some(2.));
             assert_eq!(roster.continents, b"CMRG!");
             assert_eq!(roster.timers.claim_last[0], 250);

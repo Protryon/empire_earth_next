@@ -892,7 +892,7 @@ impl super::rec::ClassUnit<'_> {
         let unit = self.unit?;
         let class = self.world.class(self.class.links.death_class?)?.as_handle();
         self.world.map()?.tile_at_pos(unit.rts.tile?)?;
-        let owner = super::rec::order_player(self.world, 0)?.id() as i32;
+        let owner = super::rec::order_player(self.world, crate::ids::PlayerId::GAIA)?.id() as i32;
         Some((class, owner, [unit.rts.tile_x, unit.rts.tile_y]))
     }
 }

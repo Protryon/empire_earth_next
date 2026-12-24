@@ -6,7 +6,7 @@
 
 use crate::app::capture;
 use crate::ids::TechnologyId;
-use crate::ids::{ClassId, PlayerHandle};
+use crate::ids::{ClassId, PlayerHandle, PlayerId};
 use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
@@ -148,11 +148,11 @@ pub(super) struct UpgradeRecord {
 }
 
 impl UpgradeRecord {
-    pub(super) fn begin(world: &crate::World, upgrade: u32, player: i32, types: &[ClassId]) -> Self {
-        let handle = crate::units::player_units::Roster::Slot(player as usize).resolve_key(world);
+    pub(super) fn begin(world: &crate::World, upgrade: u32, player: PlayerId, types: &[ClassId]) -> Self {
+        let handle = crate::units::player_units::Roster::Slot(player).resolve_key(world);
         let types = if handle.is_none() { &[] } else { types };
         let mut record = Bytes::default();
-        record.u32(upgrade).i32(player.into());
+        record.u32(upgrade).i32(player.raw().into());
         record.0.extend(civilization_upgrades(world, handle, types, UpgradePhase::Before));
         Self { record, upgrade, types: types.to_vec() }
     }
@@ -504,11 +504,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_apply_halves_of_a_player_outside_the_table() {
+    fn the_apply_halves_of_a_player_who_does_not_play() {
         let world = crate::World::new();
-        let before = UpgradeRecord::begin(&world, 0x10002, 20, &[ClassId::new(2), ClassId::new(3)]);
+        let before =
+            UpgradeRecord::begin(&world, 0x10002, PlayerId::new(16).unwrap(), &[ClassId::new(2), ClassId::new(3)]);
         let bytes = before.finish(&world, None, true);
-        assert_eq!(bytes, [2, 0, 1, 0, 20, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
+        assert_eq!(bytes, [2, 0, 1, 0, 16, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
     }
 
     fn words(b: &[u8]) -> Vec<i32> {

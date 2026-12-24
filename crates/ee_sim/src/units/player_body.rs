@@ -5,7 +5,7 @@
 
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
-use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, PlayerId, TownHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use crate::units::player_areas::{AreaKind, OwnedArea};
@@ -1047,7 +1047,7 @@ impl SightPulse {
 #[derive(Clone, Copy)]
 pub(crate) enum PulseTargets {
     Exploration { player: PlayerHandle, unit: UnitHandle },
-    Placed { player: usize, kind: ClassId, radius: f32 },
+    Placed { player: PlayerId, kind: ClassId, radius: f32 },
 }
 
 impl PulseTargets {
@@ -3093,7 +3093,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         assert_eq!(pulse.advance(&mut world).unwrap().on, on);
     }
     assert!(pulse.advance(&mut world).is_none());
-    assert!(PulseTargets::Placed { player: 1, kind: ClassId::new(0), radius: 2. }
+    assert!(PulseTargets::Placed { player: PlayerId::new(1).unwrap(), kind: ClassId::new(0), radius: 2. }
         .collect(&world)
         .advance(&mut world)
         .is_none());

@@ -10,7 +10,7 @@ use crate::ids::CalamityId;
 #[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{PlayerHandle, PlayerId, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};
 use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechKind;
@@ -470,7 +470,7 @@ pub(crate) fn gate_plan(
     player: Option<crate::ids::PlayerId>,
     technology: crate::ids::TechnologyId,
 ) -> super::ucb_gate::GatePlan {
-    let owner = player.and_then(|player| super::rec::order_player(world, player.index())).map(|p| p.key());
+    let owner = player.and_then(|player| super::rec::order_player(world, player)).map(|p| p.key());
     let Product { player, class, .. } = TechnologyClass(technology).read(world, owner);
     // The old fallback reread the same negative class index as usize.
     // It cannot name a slot in the class table.
@@ -512,8 +512,8 @@ const UCA_FIGHTERS: [TechnologyId; 3] =
     [known::tech::INF15_WATCHMAN, known::tech::INF14_GUARDIAN, known::tech::INF13_SENTINEL];
 
 /// Select a carrier fighter only if the player's technology is both available and allowed.
-pub(super) fn carrier_fighter(world: &crate::World, player: i32) -> Option<usize> {
-    let player = Roster::Slot(player as usize).resolve_key(world);
+pub(super) fn carrier_fighter(world: &crate::World, player: PlayerId) -> Option<usize> {
+    let player = Roster::Slot(player).resolve_key(world);
     let tree = crate::tech::nodes::active_tree(world, player)?;
     let tech = world.tech();
     UCA_FIGHTERS.into_iter().find_map(|technology| {
@@ -832,16 +832,16 @@ mod slot_tests {
         header.rts.players[3] = Some(world.player(pid).unwrap().handle());
         let records = crate::world::WorldView::fixture(&header).fixture_records();
         crate::world::game_hooks::GameSession::publish(&mut world, records);
-        assert_eq!(carrier_fighter(&world, 1), None);
+        assert_eq!(carrier_fighter(&world, PlayerId::new(1).unwrap()), None);
         for (i, node) in nodes.into_iter().enumerate() {
-            assert_eq!(carrier_fighter(&world, 3), Some(UCA_FIGHTERS[i].raw() as usize));
+            assert_eq!(carrier_fighter(&world, PlayerId::new(3).unwrap()), Some(UCA_FIGHTERS[i].raw() as usize));
             if i == 0 {
                 world.tech_mut().fields_mut(node).is_allowed = false;
             } else {
                 world.tech_mut().fields_mut(node).is_available = false;
             }
         }
-        assert_eq!(carrier_fighter(&world, 3), None);
+        assert_eq!(carrier_fighter(&world, PlayerId::new(3).unwrap()), None);
     }
 
     #[test]
