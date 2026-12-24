@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::capture_record::Record;
+use crate::game_ids::ResourceType;
 use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
@@ -569,7 +570,7 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
         let u = world.units_mut().get_mut(f.soldier_id).unwrap();
         u.complex.times_updated = 0xfabcde01u32.wrapping_sub(soldier_checksum());
         u.unit.resource_amount = 300;
-        u.unit.resource_type = 4;
+        u.unit.resource_type = ResourceType::STONE;
         u.complex.flight_time = 43;
         u.complex.garrison_count = 2;
         u.complex.ammunition = 17;

@@ -8,6 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::LoadTraits;
@@ -418,9 +419,9 @@ pub(super) fn accepts_delivery(
     if check_load.is_some_and(|id| world.unit_record(id).is_none_or(|record| record.resource_amount <= 0)) {
         return false;
     }
-    let resource = |unit| world.units().get_by_handle(unit).map_or(0, |u| u.unit.resource_type);
+    let resource = |unit| world.units().get_by_handle(unit).map_or(ResourceType::NONE, |u| u.unit.resource_type);
     let have = resource(site);
-    have == 1 || have == resource(carrier)
+    have == ResourceType::ANY || have == resource(carrier)
 }
 
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {

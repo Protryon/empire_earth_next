@@ -2,6 +2,7 @@
 //! records, waypoints and goals), each checked against the C++ body's statements worked by hand.
 
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -835,7 +836,7 @@ fn stationary_sea_path_checks_depth_and_finishes_against_the_post_request_waypoi
     map.reset_grid(1);
     let (idx, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(0, 0, Some(idx));
-    map.tile_mut(0, 0).unwrap().set_terrain_type(10);
+    map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::SHALLOW_WATER);
     map.tile_mut(0, 0).unwrap().set_ai_value(1);
     world.install_map(map);
     let id = crate::ids::ClassId::new(1);
@@ -1201,7 +1202,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
         for y in 0..10 {
             let (slot, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, y, Some(slot));
-            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
         }
     }
     world.install_map(map);
@@ -1229,7 +1230,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
     assert_eq!(path.len(), 4);
     assert_eq!(path[3].x, 6.8);
     for y in [3, 5] {
-        world.map_mut().unwrap().tile_mut(6, y).unwrap().set_terrain_type(1);
+        world.map_mut().unwrap().tile_mut(6, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     }
     path = original;
     assert!(!retry_final_leg(&world, Some(handle), &mut path));

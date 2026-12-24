@@ -7,6 +7,7 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
@@ -294,7 +295,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.stats()).map_or(0, |stats| stats.max_hit_points())
     }
     fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool {
-        unit_view(unit, world).is_some_and(|unit| unit.resource_type() as u32 != 0)
+        unit_view(unit, world).is_some_and(|unit| unit.resource_type() != ResourceType::NONE)
     }
     fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())

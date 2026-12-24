@@ -51,13 +51,13 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     f.word(u32::from(u.kind()));
     let tile = u.tile_in(world);
     f.flag(tile.is_some());
-    f.word(tile.map_or(0, |t| t.terrain_type() as u32));
+    f.word(tile.map_or(0, |t| t.terrain_type().raw() as u32));
     let owner = u.player_in(world);
     f.word(owner.map_or(NONE, |p| p.id()));
     if !u.is_unit() {
         return;
     }
-    f.word(u.resource_type() as u32);
+    f.word(u.resource_type().saved());
     f.word(u.hit_points() as u32);
     f.word(u.resource_amount() as u32);
     f.word(u32::from(u.hidden_flags().bits()));
@@ -175,7 +175,7 @@ fn map(f: &mut Fold, world: &crate::World, m: &MapView) -> u32 {
             };
             tiles += 1;
             f.word(1);
-            f.word(t.terrain_type() as u32);
+            f.word(t.terrain_type().raw() as u32);
             f.float(t.height());
             f.word(i32::from(t.ai_value()) as u32);
             if t.has_visibility() {

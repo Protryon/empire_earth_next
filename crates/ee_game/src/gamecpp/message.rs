@@ -29,6 +29,7 @@ use ee_base::string_ids::{
     IDS_YOU_TRIBUTE,
 };
 use ee_sim::app::options_fields::SlotField;
+use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId, PlayerKey};
 use ee_sim::netmsg::bodies::*;
@@ -619,13 +620,16 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
                 format_texts(b"%s %s ", &[&from, &wstr::text(IDS_TRIBUTES_YOU)])
             };
             for resource in order {
-                let r = resource as usize;
                 // wood's name is carbon's on the carbon maps
                 let carbon = sim_world.world_record.using_carbon;
-                let name = wstr::text(if r == 3 && carbon { IDS_CARBON } else { RESOURCE_NAMES[r] });
-                text.extend_from_slice(amounts[r].to_string().as_bytes());
+                let name = if resource == ResourceType::WOOD && carbon {
+                    IDS_CARBON
+                } else {
+                    RESOURCE_NAMES[resource.index()]
+                };
+                text.extend_from_slice(amounts[resource.index()].to_string().as_bytes());
                 text.push(b' ');
-                text.extend_from_slice(&name);
+                text.extend_from_slice(&wstr::text(name));
                 text.push(b' ');
             }
             wstr::add_chat_player_line(from, &text, sim_world);

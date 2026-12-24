@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::game_ids::ResourceType;
 use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 
@@ -522,8 +523,8 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     let mut w = crate::World::new();
     let (carrier_id, carrier) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (site_id, site) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    w.units_mut().get_mut(carrier_id).unwrap().unit.resource_type = 7;
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 7;
+    w.units_mut().get_mut(carrier_id).unwrap().unit.resource_type = ResourceType::new(7);
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::new(7);
     assert!(accepts_delivery(&w, Some(carrier), Some(site), None));
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     let load = |w: &mut crate::World, amount| {
@@ -537,9 +538,9 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     load(&mut w, 1);
     assert!(accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 6;
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::IRON;
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
-    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = 1;
+    w.units_mut().get_mut(site_id).unwrap().unit.resource_type = ResourceType::ANY;
     assert!(accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
     assert!(!accepts_delivery(&w, None, Some(site), None));
     assert!(!accepts_delivery(&w, Some(carrier), None, None));

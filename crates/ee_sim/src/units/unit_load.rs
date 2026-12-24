@@ -11,6 +11,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::save_versions::LoadSource;
 use crate::unit_ids::EEUnitActionID;
@@ -348,7 +349,9 @@ pub fn unit_load(host: &mut impl SaveIo, rts: &mut EeUnitsRtsUnitFields, unit: &
 }
 
 fn unit_load_rest(host: &mut impl SaveIo, unit: &mut EeUnitsUnitFields) -> i32 {
-    let status = host.read_ulong(&mut unit.resource_type);
+    let mut kind = unit.resource_type.saved();
+    let status = host.read_ulong(&mut kind);
+    unit.resource_type = ResourceType::from_saved(kind);
     if status != 0 {
         return status;
     }

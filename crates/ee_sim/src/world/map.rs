@@ -4,6 +4,7 @@
 //! `EeMapObjects` / `MapHead`, manual 3-pointer doppelganger buffers, and raw visibility word
 //! allocations with plain Rust `Map` and `Tile` structs owned by `World`.
 
+use crate::game_ids::TerrainType;
 use crate::ids::{HandleKey, KeyKind, MapHandle, TileHandle, TilePos, UnitHandle};
 
 /// A map's effect region table, kept by the renderer's effects (`ee_render` `effect_obj::EffectRegions`).
@@ -21,7 +22,7 @@ pub const fn words_per_tile(players: u32) -> usize {
 #[derive(Clone, Debug, Default)]
 pub struct Tile {
     /// Terrain kind (`terrain_type`).
-    pub terrain_type: i32,
+    pub terrain_type: TerrainType,
     /// Tile elevation (`height`).
     pub height: f32,
     /// AI tile value (`mAIValue`).
@@ -49,7 +50,7 @@ impl Tile {
     /// Creates a zeroed tile with `vis_words` cleared visibility words.
     pub fn with_visibility_words(vis_words: usize) -> Self {
         Self {
-            terrain_type: 0,
+            terrain_type: TerrainType::LAND,
             height: 0.0,
             ai_value: 0,
             units: Vec::new(),
@@ -68,13 +69,13 @@ impl Tile {
 
     /// Terrain kind (`terrain_type`).
     #[inline]
-    pub fn terrain_type(&self) -> i32 {
+    pub fn terrain_type(&self) -> TerrainType {
         self.terrain_type
     }
 
     /// Sets terrain kind (`terrain_type`).
     #[inline]
-    pub fn set_terrain_type(&mut self, terrain: i32) {
+    pub fn set_terrain_type(&mut self, terrain: TerrainType) {
         self.terrain_type = terrain;
     }
 

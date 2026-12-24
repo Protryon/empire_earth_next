@@ -351,6 +351,7 @@ impl Description {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::ResourceType;
 
     #[test]
     fn diagnostic_queue_length_survives_an_entry_removed_by_a_formatter() {
@@ -503,7 +504,7 @@ mod tests {
         record.rts.unit_id = 0x0200_000b;
         record.rts.tile_x = 3;
         record.rts.tile_y = -1;
-        record.unit.resource_type = 1;
+        record.unit.resource_type = ResourceType::ANY;
         record.unit.resource_amount = 4;
         record.unit.hit_points = 12;
         record.complex.goal_state = Some(goal);

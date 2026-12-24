@@ -1,6 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -52,7 +53,7 @@ pub struct Mock {
     pub animation_random: ee_base::random::LcgRandom,
     pub animation_state: u32,
     pub animation_paused: bool,
-    pub terrain: i32,
+    pub terrain: TerrainType,
     pub animations: Vec<(u64, u32)>,
 
     pub trail: i32,

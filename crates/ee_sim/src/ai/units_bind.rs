@@ -300,7 +300,6 @@ fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
 
 const NO_RESEARCH: i64 = 100000;
 const FAMILY_ANIMAL: u64 = 0x11;
-const RESOURCE_FOOD: u64 = 2;
 const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 
 /// All world queries in a Lua call share the simulation thread's read token.
@@ -520,7 +519,7 @@ impl<'t> CommandSeat<'t> {
 
     /// `EECPUnitsIsResource`
     fn is_resource(&self, u: &UnitView<'_>, owner: Option<PlayerView<'_>>, gaia: Option<PlayerHandle>) -> bool {
-        let r = u.resource_type() as i64 - RESOURCE_FOOD as i64;
+        let r = u.resource_type().stock_index();
         (0..5).contains(&r) && u.resource_amount() > 0 && owner.is_none_or(|p| Some(p.key()) == gaia)
     }
 }
@@ -1316,7 +1315,7 @@ impl PlayerMutation for ResourceList<'_, '_> {
                 if !g.is_resource(&u, u.player_in(world), gaia)
                     || u.tile_xy().0 == NO_TILE
                     || !u.tile_in(world).is_some_and(|tile| g.tile_explored(&tile))
-                    || (f.kind >= 0 && u.resource_type() as i32 - RESOURCE_FOOD as i32 != f.kind)
+                    || (f.kind >= 0 && u.resource_type().stock_index() != f.kind)
                 {
                     continue;
                 }
@@ -1450,7 +1449,7 @@ impl<'t> CommandSeat<'t> {
                 ]
             }),
             armed: !resource && armed(u),
-            resource_kind: if resource { (u.resource_type() - RESOURCE_FOOD) as usize } else { 0 },
+            resource_kind: if resource { u.resource_type().stock_index() as usize } else { 0 },
             amount: u.resource_amount() as i32,
         })
     }
@@ -1898,7 +1897,7 @@ fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
         let details = explored.then(|| {
             let regions =
                 Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
-            (regions, tile.terrain_type() as i32)
+            (regions, tile.terrain_type().raw())
         });
         Some((me.tile_seen(&tile), details))
     });

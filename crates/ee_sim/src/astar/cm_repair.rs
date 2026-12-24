@@ -18,15 +18,13 @@ use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::repair::{self, EeAreaTile, NEIGHBOURS};
+use crate::game_ids::TerrainType;
 use crate::ids::AreaHandle;
 
 const TILE_FOREST: i32 = 4;
 const TILE_WATER: i32 = 2;
 const TILE_MAP_EDGE: i32 = 6;
 const TILE_UNIT_OBSTACLE: i32 = 0xc;
-const TERRAIN_DEEP_WATER: i64 = 1;
-const TERRAIN_SHALLOW_WATER: i64 = 10;
-const TERRAIN_SPACE: i64 = 12;
 
 fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: Option<AreaHandle>) {
     if let Some(slot) = r.tables_mut().tables[t as usize].get_mut(index) {
@@ -72,10 +70,10 @@ fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> O
 /// `EEAIAreaTileAt` in `world`: the tile as `repair` reads it, and its path area.
 fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> (EeAreaTile, Option<AreaHandle>) {
     let terrain = crate::astar::cm_host::terrain_in(world, p);
-    let mut t = EeAreaTile { tile: terrain >= 0, ..Default::default() };
+    let mut t = EeAreaTile { tile: terrain.is_some(), ..Default::default() };
     let mut a = None;
-    if t.tile {
-        t.terrain = terrain as i32;
+    if let Some(terrain) = terrain {
+        t.terrain = terrain;
         a = path_area_at_in(world, r, p);
     }
     t.area = a.is_some();
@@ -197,7 +195,7 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
     let mut tiles: Vec<TilePoint> = Vec::new();
     let mut other: Vec<TilePoint> = Vec::new();
     let mut new_id: u16 = 0;
-    if terrain >= 0 {
+    if terrain.is_some() {
         let wall = if kind == TILE_UNIT_OBSTACLE { crate::astar::cm_host::wall_id_in(world, pt) } else { -1 };
         let (around, areas) = neighbours_in(world, r, pt);
         let plan = repair::repair_plan(kind, area_continent_id, continent, wall, &around);
@@ -246,15 +244,15 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
                 *next = next.wrapping_add(1);
                 id
             };
-            let space_region = (terrain == TERRAIN_SPACE).then(|| region(r, PathRegion::Space));
-            let surface_region = (terrain != TERRAIN_SPACE).then(|| region(r, PathRegion::Surface));
+            let space_region = (terrain == Some(TerrainType::SPACE)).then(|| region(r, PathRegion::Space));
+            let surface_region = (terrain != Some(TerrainType::SPACE)).then(|| region(r, PathRegion::Surface));
             let mut water_body = None;
             let mut land_mass = None;
-            if terrain == TERRAIN_DEEP_WATER {
+            if terrain == Some(TerrainType::DEEP_WATER) {
                 water_body = Some(region(r, PathRegion::WaterBody));
             } else if kind != TILE_FOREST {
                 land_mass = Some(region(r, PathRegion::LandMass));
-                if (terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER)
+                if (terrain == Some(TerrainType::DEEP_WATER) || terrain == Some(TerrainType::SHALLOW_WATER))
                     && (kind == TILE_WATER || (kind > TILE_MAP_EDGE && kind <= TILE_UNIT_OBSTACLE))
                 {
                     water_body = Some(region(r, PathRegion::WaterBody));
@@ -399,7 +397,7 @@ mod tests {
                 for x in 0..2 {
                     let (idx, _) = map.take_next_tile(0.0).unwrap();
                     map.set_grid_slot(x, 0, Some(idx));
-                    map.tile_mut(x as i64, 0).unwrap().set_terrain_type(0);
+                    map.tile_mut(x as i64, 0).unwrap().set_terrain_type(TerrainType::LAND);
                 }
                 w.install_map(map);
 
@@ -443,7 +441,7 @@ mod tests {
 
         // Flip tile (0, 0) in `first` only (shallow water on a land continent -> kind change) and repair.
         owner_first.update(|w| {
-            w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_SHALLOW_WATER as i32);
+            w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::SHALLOW_WATER);
             objects::with_town_fields_mut_in(w, TOWN, |t| t.value = 500).unwrap();
         });
         let before = first.1.load(Ordering::Relaxed);

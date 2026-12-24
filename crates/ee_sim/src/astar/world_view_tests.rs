@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
 
 #[test]
@@ -15,11 +16,11 @@ fn tile_facts_keep_signed_ai_values_and_null_nodes() {
     assert!(TileFacts::at(&map, 0, 1).is_none());
     assert!(!TileFacts::at(&map, 1, 0).unwrap().occupied);
     let tile = map.tile_mut(1, 0).unwrap();
-    tile.set_terrain_type(15);
+    tile.set_terrain_type(TerrainType::new(15));
     tile.set_ai_value(-17);
     tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
     let facts = TileFacts::at(&map, 1, 0).unwrap();
-    assert_eq!((facts.terrain, facts.ai), (15, -17));
+    assert_eq!((facts.terrain, facts.ai), (TerrainType::new(15), -17));
     assert_eq!(height_level(facts.height, facts.step), -1);
     assert!(facts.occupied);
 }

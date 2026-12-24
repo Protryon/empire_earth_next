@@ -7,6 +7,7 @@
 
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
@@ -244,7 +245,7 @@ pub(super) fn screened(world: &crate::World, unit: UnitHandle, (x, y): (i32, i32
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().map(|s| &s.upgrade().fields),
-                    12,
+                    TerrainType::SPACE,
                 )
             }));
     let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];

@@ -2,6 +2,7 @@
 //! statements the C++ bodies made).
 
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use std::collections::BTreeMap;
@@ -47,12 +48,18 @@ struct Mock {
     can_get_to: bool,
     can_take: bool,
     seen: bool,
-    tile: Option<(f32, i32)>,
+    tile: Option<(f32, TerrainType)>,
 }
 
 impl Mock {
     fn new() -> Self {
-        Mock { next: 1000, can_attack: true, can_get_to: true, tile: Some((1.0, 0)), ..Default::default() }
+        Mock {
+            next: 1000,
+            can_attack: true,
+            can_get_to: true,
+            tile: Some((1.0, TerrainType::LAND)),
+            ..Default::default()
+        }
     }
     fn obj(&mut self) -> u64 {
         self.next += 1;
@@ -139,7 +146,7 @@ impl AgRecords for Mock {
     fn queued_goal(&self, _u: UnitHandle, _q: u32) -> Option<GoalId> {
         None
     }
-    fn can_take(&self, _storage: UnitHandle, _t: u32) -> bool {
+    fn can_take(&self, _storage: UnitHandle, _t: crate::game_ids::ResourceType) -> bool {
         self.can_take
     }
     fn nearest_footprint(&self, _u: UnitHandle, target: UnitHandle) -> (i32, i32) {
@@ -149,7 +156,7 @@ impl AgRecords for Mock {
     fn has_tile(&self, x: i32, y: i32) -> bool {
         x >= 0 && y >= 0
     }
-    fn tile_at(&self, _p: [f32; 3]) -> Option<(f32, i32)> {
+    fn tile_at(&self, _p: [f32; 3]) -> Option<(f32, TerrainType)> {
         self.tile
     }
     fn can_attack_class(&self, _u: UnitHandle, _c: Option<UnitClassHandle>) -> bool {

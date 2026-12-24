@@ -1,5 +1,6 @@
 use super::*;
 use crate::combat::captured::FormulaTrace;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -700,14 +701,14 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 18);
-    world.unit_classes_mut().get_mut(class).unwrap().fields.resource_type = 2;
+    world.unit_classes_mut().get_mut(class).unwrap().fields.resource_type = ResourceType::FOOD;
     for edit in [UnitEdit::ResourceFrom(Some(source)), UnitEdit::RaiseToCruise(Some(source)), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
     EditTarget::Direct(Some(handle)).edit(&mut world, UnitEdit::LaunchYaw(-0.0), sim_world).unwrap();
     let u = world.units().get(id).unwrap();
     assert_eq!(u.complex.launch_yaw.to_bits(), (-0.0_f32).to_bits());
-    assert_eq!((u.unit.resource_type, u.unit.resource_amount), (2, 47));
+    assert_eq!((u.unit.resource_type, u.unit.resource_amount), (ResourceType::FOOD, 47));
     assert_eq!((u.complex.height, u.complex.flight_time, u.complex.cloaked), (4.0, 123, 300_000));
     world.units_mut().get_mut(id).unwrap().complex.height = 7.0;
     UnitEdit::RaiseToCruise(Some(source)).apply_in(&mut world, handle).unwrap();
@@ -873,14 +874,14 @@ fn goal_edits_keep_optional_slots_and_replace_the_load() {
     for edit in [
         UnitEdit::Formation { slot: Some(12), rank: 3 },
         UnitEdit::Formation { slot: None, rank: -1 },
-        UnitEdit::EmptyLoad(91),
+        UnitEdit::EmptyLoad(ResourceType::new(91)),
         UnitEdit::SpecialAttack(true),
     ] {
         EditTarget::Direct(Some(unit)).edit(&mut world, edit, sim_world).unwrap();
     }
     let record = world.units().get(id).unwrap();
     assert_eq!((record.complex.formation_slot, record.complex.formation_rank), (12, -1));
-    assert_eq!((record.unit.resource_type, record.unit.resource_amount), (91, 0));
+    assert_eq!((record.unit.resource_type, record.unit.resource_amount), (ResourceType::new(91), 0));
     assert!(record.complex.is_special_attack);
 }
 
