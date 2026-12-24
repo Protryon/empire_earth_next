@@ -567,6 +567,65 @@ mod tests {
         assert_eq!(list(&copy), [2, 3, 5, 7]);
     }
 
+    /// One message of every kind, with a value of its own in every field, has the bytes on the wire that it had while a
+    /// message was a number in a table: the count and the digest are that build's.
+    #[test]
+    fn every_message_has_the_bytes_it_had() {
+        use crate::lle::{nemsg, netrecord};
+        use ee_sim::netmsg::ne_records as ne;
+        let (mut count, mut digest) = (0, 0xcbf2_9ce4_8422_2325_u64);
+        let mut add = |bytes: Vec<u8>| {
+            count += 1;
+            for byte in (bytes.len() as u32).to_le_bytes().into_iter().chain(bytes) {
+                digest = (digest ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
+            }
+        };
+        let order = |kind: u8| {
+            let fields = (1..).map(|i| (i, ee_netmsg_record_member(kind, i).kind));
+            let values: Vec<_> = fields
+                .take_while(|&(_, field)| field != EE_NETMSG_RECORD_FIELD_NONE)
+                .map(|(i, field)| match field {
+                    EE_NETMSG_RECORD_FIELD_STRING => EeGamecppMrValue::string("René".as_bytes()),
+                    EE_NETMSG_RECORD_FIELD_LIST => EeGamecppMrValue::ids(Ids::Units(&[1, 0x0203, 0x0004_0506])),
+                    _ => EeGamecppMrValue::integer(0x7182_9304 + i64::from(i) * 0x0101_0101),
+                })
+                .collect();
+            let mut m = new_record(kind, &values);
+            nemsg::set_slot(&mut m, true, 4);
+            nemsg::set_slot(&mut m, false, 3);
+            m
+        };
+        for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
+            add(nemsg::export_msg_bytes(&order(kind)));
+        }
+        for kind in 0x20..=0x3a {
+            let layout = ne::ee_netmsg_ne_type(kind);
+            if layout.class_id == u32::MAX {
+                continue;
+            }
+            let of = |text: bool| {
+                (0..layout.fields).filter(move |&i| match ne::ee_netmsg_ne_field(kind, i).kind {
+                    ne::EE_NETMSG_NE_FIELD_STRING => text,
+                    ne::EE_NETMSG_NE_FIELD_INTEGER | ne::EE_NETMSG_NE_FIELD_BOOL => !text,
+                    _ => false,
+                })
+            };
+            let numbers = of(false);
+            let numbers: Vec<_> = numbers.map(|i| 0x7182_9304 + i64::from(i) * 0x0101_0101).collect();
+            let strings: Vec<_> = of(true).map(|i| &b"abcdefgh"[..=i as usize % 8]).collect();
+            let mut m = netrecord::new_filled(kind, &numbers, &strings);
+            if [0x26, 0x27].contains(&kind) {
+                for &(input, _) in &ee_sim::netmsg::classes::TYPES[..40] {
+                    assert!(netrecord::add_player_input(&mut m, &order(input)));
+                }
+                assert!(netrecord::add_player_input(&mut m, &netrecord::new_filled(0x22, &[1, 42], &[b"one", b"two"])));
+            }
+            nemsg::set_slot(&mut m, true, 2);
+            add(nemsg::export_msg_bytes(&m));
+        }
+        assert_eq!((count, digest), (135, 0x0a52_9ee7_d4ef_1ae2));
+    }
+
     #[test]
     fn the_longest_mod_command_fits_a_packet() {
         use crate::lle::nemsg;
