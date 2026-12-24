@@ -25,27 +25,28 @@ timer (`EE_RENDER_STATS=1`). Cargo's `CARGO_PROFILE_RELEASE_DEBUG=1` gives it sy
 First check that the base works: `$PY tools/harness/posix_game.py --exercise random-game --exe <test image>`. Build one
 test image of `553a8ea76d` too and keep it: it is the "before" of everything below.
 
-## The two test scenes
+## The test scenes
 
-A saved game with a crowd in view is what the numbers should come from. The saves are not in git (they are generated
-game data); the simulator makes them again in some minutes. The game plays out the same for the same seed, but the
-moment and places below were found with Windows builds, so check them with `--find`:
+The numbers should come from a saved game with much in view. The saves are not in git (they are generated game data);
+the simulator makes them again in some minutes. The game plays out the same for the same seed, but the moments and
+places below were found with Windows builds: look at the picture (`--shots`) before you trust a scene.
 
 ```
 $PY tools/build_game.py --bin ee-sim
-$PY tools/sim.py -- --seed 2 --ai 7 --map-size "#1" --lobby 183=#8 --lobby 181=#last --game-seconds 2200 \
-    --save-at 1080000=$PWD/build/fb/18.ees --dump-at 1080000=$PWD/build/fb/18.txt \
-    --save-at 2160000=$PWD/build/fb/36.ees --dump-at 2160000=$PWD/build/fb/36.txt
-$PY tools/frame_bench.py --find build/fb/18.txt
-$PY tools/frame_bench.py --find build/fb/36.txt
+$PY tools/sim.py -- --seed 3 --ai 7 --map-size "#2" --lobby 183=#9 --lobby 181=#last --game-seconds 780     --save-at 720000=$PWD/build/fb/battle.ees --dump-at 720000=$PWD/build/fb/battle.txt
+$PY tools/sim.py -- --seed 2 --ai 7 --map-size "#1" --lobby 183=#8 --lobby 181=#last --game-seconds 2200     --save-at 2160000=$PWD/build/fb/crowd.ees --dump-at 2160000=$PWD/build/fb/crowd.txt
+$PY tools/frame_bench.py --find build/fb/battle.txt          # the places with the most movable units
 ```
 
 | Save | Camera | In view |
 |---|---|---|
-| `18.ees` | 51,27, zoom 100 | 87 units of two players, 32 buildings: a battle |
-| `36.ees` | 55,55, zoom 200 | 200 units of four players, 96 buildings: the most the game can show at once |
+| `battle.ees` | 68,112, zoom 200 (and 100) | a battle: about 40 soldiers of two players, artillery, tanks, explosions, buildings, forest, sea |
+| `crowd.ees` | 45,69, zoom 200 | the most units in one place: 124 within 8 tiles, nearly all of one player |
 
-`tools/frame_bench.py --save build/fb/18.ees --at 51,27 --zoom 100,200 --gpu --shots --exe <test image> --data build/data-root`
+These are the largest fights computer players had in four games. A player's own battle of several hundred units is not
+covered; if you can stage one, do.
+
+`tools/frame_bench.py --save build/fb/battle.ees --at 68,112 --zoom 100,200 --gpu --shots --exe <test image> --data build/data-root`
 loads the save, times every frame with the simulation held and then running, and prints draws, render passes and submits.
 It was written for both systems and has only run on Windows: expect to fix something. Without `--gpu` it uses wgpu's empty
 backend and measures the game's own processor work alone.
@@ -61,7 +62,7 @@ backend and measures the game's own processor work alone.
 
 ## What changed, and how to see it
 
-Each commit builds by itself. Measure `18.ees` at zoom 100 and `36.ees` at zoom 200 before and after.
+Measure `battle.ees` and `crowd.ees` at zoom 200 before and after each commit.
 
 | Commit | What it does for the GPU | What to look at |
 |---|---|---|
@@ -80,9 +81,9 @@ Render passes a frame (medians, WARP; before, a submit each; now 2 submits):
 
 | Scene | before, held / running | now |
 |---|---|---|
-| `18.ees` zoom 100 | 40 / 44 | 3 / 4 |
-| `18.ees` zoom 200 | 59 / 62 | 3 / 4 |
-| `36.ees` zoom 200 | 52 / 70 | 3 / 4 |
+| towns of two players, zoom 100 | 40 / 44 | 3 / 4 |
+| the same, zoom 200 | 59 / 62 | 3 / 4 |
+| a late game's towns, zoom 200 | 52 / 70 | 3 / 4 |
 
 The passes left are the world, the pointer, the copy to the window, and the minimap when it changed; iced's come on top.
 
@@ -121,8 +122,8 @@ at its end about what went wrong on the way.
 
 ## Processor time, for comparison
 
-Without any GPU (wgpu's empty backend, a shared and busy Windows machine), before these changes: 3.8 ms a frame in the
-battle, 5.8 ms with 200 units in view. The simulation is not in these numbers.
+Without any GPU (wgpu's empty backend, a shared and busy Windows machine), before these changes: 4 to 6 ms a frame in
+views of towns. Numbers of the scenes above follow. The simulation is not in these numbers.
 
 ## Rules that matter here
 
