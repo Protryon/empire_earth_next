@@ -45,20 +45,20 @@ pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_si
 /// Keeps the unit under the pointer in the call; whether there is one.
 pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
-        rec.o.mPicked = None;
+        rec.o.picked = None;
         return false;
     };
     let u = pick_at_mouse(owner, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    rec.o.picked = crate::gamecpp::records::arena_unit_id(u, sim_world);
     u.is_some()
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
-        rec.o.mPicked = None;
+        rec.o.picked = None;
         return false;
     };
     let u = pick_at(owner, x, y, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    rec.o.picked = crate::gamecpp::records::arena_unit_id(u, sim_world);
     u.is_some()
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
@@ -145,7 +145,7 @@ pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) {
 }
 
 fn rec_form(rec: &FormCallHead) -> Option<FormKey> {
-    rec.o.mForm
+    rec.o.form
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
     if let Some(form) = crate::ui_runtime::world_form::find(rec_form(rec)) {
@@ -189,7 +189,7 @@ pub(crate) fn mg_cancel_hidden() -> bool {
 
 /// The UI owns the posted text through both HUD display and chat logging.
 pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
-    let text = rec.o.mMessage.as_ref().map_or(&[][..], |msg| msg.mText.bytes());
+    let text = rec.o.message.as_ref().map_or(&[][..], |msg| msg.mText.bytes());
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, text);
 }
 

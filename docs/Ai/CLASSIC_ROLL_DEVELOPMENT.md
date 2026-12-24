@@ -2359,3 +2359,110 @@ the four draws on all eight maps. If direct effects look
 positive, check the remaining rolls and the larger economy
 including the price of losing a worker when food is ample.
 Check any candidate on different maps before promotion.
+
+## Repeat the miner test away from the first maps
+
+The two-minute grace period for active miners after a
+militia withdrawal changed ten of 32 pairs on 1649–1656.
+The town delivered more metal in five minutes even
+though the specific worker kept on the job delivered
+less. The economic lead improved in nine of ten changed
+games, including both selected cases. This could be
+luck, especially with two first workers lost on the
+changed side.
+
+Use `resumemine` unchanged on 1697–1704. Keep
+`7284b8dc55` and ordinary research for both sides,
+Classic versus Classic from Prehistoric, Low Continental,
+random civilizations and the ordinary rotating seats.
+Take 0 and 5 draws first. Compare the exact interrupted
+job, transfers to other work, delivery by the miner
+and total metal and other deliveries over the next five
+minutes. Keep all 16 pairs. If fewer than eight pairs
+change or the crew gain persists, complete 1 and 10
+on these eight maps and check the same measures across
+all four draws. Report average, median and weakest
+results on the same cutoff, both sides' receipts,
+troop losses and citizen deaths under ample and scarce
+food. Check one-sided timeouts. A positive score
+with no repeated direct effect calls for investigation
+before repeating the trial on the new research policy.
+
+## Retreating on either side of a raid
+
+In the [two-seat mining study](CLASSIC_MINING_BOTH_SEATS.md#were-workers-moving-to-new-jobs)
+two orders less than six seconds apart turned 32 workers
+around. A position trace on 1624 P1 showed 42 of 43
+workers in the second group were now ordered toward the
+centre of the raiders. A clear drop within 24 tiles
+of the town would turn only three of those workers
+away. The raid was already near town.
+
+Test a second destination within 24 tiles of the hit.
+Keep the whole group chosen for the ordinary withdrawal.
+Use land-connected completed drops more than ten tiles
+from the hit with no active danger and no visible armed
+enemy within eight tiles. Only consider large groups
+of at least 20 exposed workers at home and more than
+four raiders. Keep any chosen shelter tower. Allow a
+drop outside the core, as the ordinary fallback can do.
+Check whether the direction from a worker to the target
+points toward or away from the mean enemy position.
+Choose the nearest acceptable alternative pointing away
+from the centre for the workers under consideration.
+
+* `twoways` considers the workers whose ordinary direction
+  is toward the attackers. Send only those for whom the
+  new goal points away. Preserve the idle list order.
+* `oneway` evaluates the original goal for the group
+  as a whole and either keeps it or moves everyone
+  to the second destination.
+
+Use earlier mining in the measured seat as on the
+original maps and ordinary Classic in the other seat.
+Keep the guided `7284b8dc55` executable, Low Continental,
+Prehistoric starts, random civilizations and 150 minutes.
+Start with 1624 P1 on all four draws. Also check 1620 P2,
+1627 P1 and 1630 P1 with zero and five extra draws.
+These are selected cases with large casualty swings.
+Compare the same workers' deaths in two and ten minutes,
+total losses over those windows and to a common cutoff,
+deliveries, workforce, army, economic lead and outcomes.
+Observe repeated turns without treating them as a proxy
+for survival. Repeat promising results away from these
+maps before deciding on default play.
+
+For diagnosis only, replay 1624 P1 +1 again with each
+rule enabled at 7,576,385 ms, the withdrawal immediately
+before the worst two-minute interval in the control.
+The full `twoways` pilot already changed a decision at
+5,014,121 ms, over forty minutes earlier. Delaying
+activation allows a comparison at the same attack.
+Keep the extra zero-draw companions for the opening
+check. Use the same game clock and verify all preceding
+simulation ticks. This time limit is specific to the
+diagnostic overlay and must never be used in play.
+Keep the result out of all map estimates.
+
+## Keep the withdrawal together on fresh maps
+
+On ten selected games the two-destination rule increased
+short-window losses among workers staying on the original
+course. The single-destination rule changed three games.
+It saved nine of the 87 affected workers in two minutes and
+eight by ten minutes. Check that mechanism on 1705–1712,
+starting with 0 and 5 extra draws on rotating seats.
+
+Use `7284b8dc55` with the live stock query and `checkmine`
+in the measured seat on both sides of the comparison.
+Use ordinary Classic as the opponent. Keep Prehistoric,
+Low Continental, random civilizations and 150 minutes.
+The `clearway` trial keeps the group intact and tests
+the mean direction as in `oneway`. Remove the unused
+split-group code. Keep the decision receipt and require
+that the worker list be identical in the first changed
+move. Measure the survival of those workers and their
+deliveries over two and ten minutes. Check whole-town
+deaths, deliveries, remaining forces and actual results.
+If few pairs change or the direct effect survives, fill
+in the remaining draws before planning a larger trial.

@@ -85,9 +85,9 @@ pub(crate) fn system_mouse_buffered(used: bool) {
     }
 }
 
-// ---- the lobby's options (`gWorld.mLobbyOptions`) and the communications' locks
+// ---- the lobby's options (`gWorld.lobby_options`) and the communications' locks
 
-/// `&gWorld.mLobbyOptions.mPlayers[i]`.
+/// `&gWorld.lobby_options.mPlayers[i]`.
 pub(crate) fn lobby_slot(i: i64, sim_world: &ee_sim::World) -> P {
     super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), i as u32)
 }
@@ -119,10 +119,10 @@ pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World)
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
 
-/// `gWorld.mGameOptions` allows buying civilizations.
+/// `gWorld.game_options` allows buying civilizations.
 pub(crate) fn can_buy_civilization(sim_world: &ee_sim::World) -> bool {
     let options =
-        records::world_handle(&sim_world.shared) + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);
+        records::world_handle(&sim_world.shared) + core::mem::offset_of!(super::global_objects::WorldM, game_options);
     super::options::can_buy_civilization(options)
 }
 

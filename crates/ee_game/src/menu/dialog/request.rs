@@ -223,7 +223,7 @@ mod tests {
         let second = ask(pending);
         let Some(Answer::Save(PendingSave::Message(m))) = first.finish(yes, || unreachable!()) else { panic!() };
         let Some(Answer::Save(PendingSave::Action(a))) = second.finish(yes, || unreachable!()) else { panic!() };
-        assert_eq!(a.mPaint.as_ref(), Some(&accepted));
+        assert_eq!(a.paint.as_ref(), Some(&accepted));
         assert!(held());
         assert_eq!(accepted.holders(), 2);
         drop((m, a));

@@ -47,8 +47,8 @@ fn display(text: i64, cancel: bool, flag: bool) {
 pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
     let (major, minor) = (super::global_objects::kSaveGameMajorVersion, super::global_objects::kSaveGameMinorVersion);
     header.edit(|f| {
-        f.mMajorVersion = major;
-        f.mMinorVersion = minor;
+        f.major_version = major;
+        f.minor_version = minor;
     });
 }
 

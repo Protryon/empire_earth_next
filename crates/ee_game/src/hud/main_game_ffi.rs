@@ -76,7 +76,7 @@ impl MainGameHost for Form {
         hud_model::record_visible(hud::CTL_CANCEL_UI_MODE, shown);
     }
     fn refresh_group(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.refresh_group = true);
     }
     fn set_main_panel(&mut self, panel: MainPanel) {
         hud_direct::set_main_panel(self.0, panel);

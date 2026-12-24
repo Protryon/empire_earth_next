@@ -141,8 +141,8 @@ fn an_unload_releases_a_shared_texture_once() {
     row.names[31] = b"shadow".as_slice().into();
     row.names[2 + 2 * 3] = b"own".as_slice().into();
     let obj = LoadedGraphic::load(&row, &load);
-    assert_eq!(obj.mTextures[3].unwrap().to_raw(), 3);
-    assert_eq!(obj.mTextures[4].unwrap().to_raw(), 1);
+    assert_eq!(obj.textures[3].unwrap().to_raw(), 3);
+    assert_eq!(obj.textures[4].unwrap().to_raw(), 1);
     obj.unload(&row, &host, load.models);
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);
 }

@@ -11,7 +11,7 @@ pub const INTRO: &[u8] = b"sounds\\eeintro.mp3";
 pub trait MusicHost {
     /// `mSoundManager != NULL`.
     fn has_sound_manager(&self) -> bool;
-    /// `mMusicVolume`.
+    /// `music_volume`.
     fn volume(&self) -> f32;
     fn set_volume(&mut self, v: f32);
     /// `mMusicFileName` (bytes).

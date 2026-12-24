@@ -1,0 +1,43 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -202,15 +202,4 @@
+ end
+
+--- BuildCandidates: the wanted techs of the current and earlier epochs not yet researched
+-local function build_candidates(view, memory)
+-    local rs = M.state(memory)
+-    rs.candidates = {}
+-    for _, t in ipairs(ai.techs{epoch = view.epoch}) do
+-        if is_wanted(t) and not t.researched then
+-            rs.candidates[#rs.candidates + 1] = t.id
+-        end
+-    end
+-end
+-
+ -- Mining upgrades cost food and wood. A shortage of gold can disable the research manager
+ -- precisely when a town would benefit most from faster miners. Leave the epoch budget intact.
+@@ -222,4 +211,24 @@
+     atom_manipulation_tech = "gold", core_mining_tech = "iron",
+ }
++
++-- BuildCandidates: the wanted techs of the current and earlier epochs not yet researched
++local function build_candidates(view, memory)
++    local rs = M.state(memory)
++    -- A queued mining order may still be waiting for a producer or the live
++    -- food and wood reserve. Rebuilding this list must not request it again.
++    local pending
++    if view.era >= ERA.bronze and U().hire_for_jobs(memory) then
++        pending = {}
++        for _, ids in ipairs(rs.ids) do
++            for _, id in ipairs(ids) do pending[id] = true end
++        end
++    end
++    rs.candidates = {}
++    for _, t in ipairs(ai.techs{epoch = view.epoch}) do
++        if is_wanted(t) and not t.researched and not (pending and pending[t.id] and MINING[t.name]) then
++            rs.candidates[#rs.candidates + 1] = t.id
++        end
++    end
++end
+
+ local function choose_mining(view, memory, rs)

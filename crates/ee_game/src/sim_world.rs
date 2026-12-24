@@ -1407,9 +1407,9 @@ mod tests {
         let replacement = worker(first);
         first.install_physics(&replacement);
         first.detach_physics(&old);
-        retained.worker().members.mInputMessagesProcessed.set(7);
-        assert_eq!(first.physics().worker().members.mInputMessagesProcessed.get(), 0);
-        assert_eq!(other.physics().worker().members.mInputMessagesProcessed.get(), 0);
+        retained.worker().members.input_messages_processed.set(7);
+        assert_eq!(first.physics().worker().members.input_messages_processed.get(), 0);
+        assert_eq!(other.physics().worker().members.input_messages_processed.get(), 0);
         assert!(std::ptr::eq(first.physics().worker(), replacement.as_ref()));
         assert!(std::ptr::eq(other.physics().worker(), independent.as_ref()));
         first.detach_physics(&replacement);

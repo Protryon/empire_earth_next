@@ -241,8 +241,8 @@ pub(crate) fn action_begins(fields: &GaState, world: &World) -> Option<EditorAct
     if !presentation::hears(ViewEvent::EditorAction) || !is_edited(world) {
         return None;
     }
-    let paint = fields.mPaint.as_ref().and_then(|paint| paint.with(|paint| paint.kind));
-    let action = match (fields.mKind, &fields.mAction) {
+    let paint = fields.paint.as_ref().and_then(|paint| paint.with(|paint| paint.kind));
+    let action = match (fields.kind, &fields.action) {
         (ActionKind::EditorPaint, _) => action_of(None, paint),
         (ActionKind::EditorWhole, Some(whole)) => whole.with_ref(|action| action_of(Some(&action.kind), None))?,
         (ActionKind::Quick | ActionKind::EditorQuick, _) => EditorAction::QuickSaveLoad,

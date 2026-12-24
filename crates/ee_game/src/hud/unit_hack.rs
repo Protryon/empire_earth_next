@@ -58,7 +58,7 @@ pub trait UnitHackHost {
     fn point_under(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> Option<[f32; 2]>;
 }
 
-/// The hack's record (`mNames`, `mClassIDs`, `mMode`, `mL28`).
+/// The hack's record (`mNames`, `mClassIDs`, `mMode`, `l28`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitHack {
     pub names: Vec<Vec<u8>>,

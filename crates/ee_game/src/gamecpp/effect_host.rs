@@ -56,8 +56,8 @@ pub(super) fn effects_2d() -> EeGfxEffectAnswers2D {
         glow_area,
         effect_visibility: || {
             super::global_objects::with_settings(|settings| EffectVisibility {
-                blood: settings.mShowBlood,
-                battlefield: settings.mDisplayBattlefieldAmbients,
+                blood: settings.show_blood,
+                battlefield: settings.display_battlefield_ambients,
             })
         },
         tile_blocked: |world, x, y| tile(world, x, y).is_some_and(|tile| tile.height() < 0.0),

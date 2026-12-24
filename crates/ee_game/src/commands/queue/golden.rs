@@ -224,7 +224,7 @@ impl ActionHost for Kinds {
         unreachable!()
     }
     fn run(&mut self, action: &mut GameAction, _: &SharedWorld, _: &mut ee_sim::World) {
-        self.0.push(action.mKind);
+        self.0.push(action.kind);
     }
     fn finish(&mut self, action: GameAction, sim_world: &mut ee_sim::World) {
         action.finish(sim_world);
@@ -259,10 +259,10 @@ fn a_posted_action_is_the_queues_until_run_or_cancellation() {
 fn an_action_from_another_thread_runs_as_it_was_posted() {
     let actions = Actions::new();
     std::thread::scope(|scope| {
-        scope.spawn(|| actions.post(GameAction::new_with(ActionKind::Build, |build| build.mTechnology = 37)));
+        scope.spawn(|| actions.post(GameAction::new_with(ActionKind::Build, |build| build.technology = 37)));
     });
     let Some(Pending::Action(build)) = actions.pop() else { panic!() };
-    assert_eq!((build.mKind, build.mTechnology), (ActionKind::Build, 37));
+    assert_eq!((build.kind, build.technology), (ActionKind::Build, 37));
 }
 
 /// The largest batch of the full record had 13 actions, one of them queued twice.

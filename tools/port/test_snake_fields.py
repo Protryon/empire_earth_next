@@ -31,6 +31,12 @@ class Texts(unittest.TestCase):
         self.assertEqual(files['a.rs'], '// `id`, id, `mUnit->mID`, a->mID, `EEUnit::mID`, `Unit::id`\n'
                          'let a = "mID";\n' + "let c = ('\\'', '\"', x.id);\n")
 
+    def test_a_column_of_a_table_stays(self):
+        files = {'a.rs': '// `dbuiback`: `mTexture`\n// `mTexture`\n/* dbmusic.csv mTexture\nmTexture */\n'}
+        sf.rename_the_rest(files, {'mTexture'}, set())
+        self.assertEqual(files['a.rs'],
+                         '// `dbuiback`: `mTexture`\n// `texture`\n/* dbmusic.csv mTexture\ntexture */\n')
+
     def test_a_field_named_as_its_value_is_written_once(self):
         text = 'let A { id: id, name: ref name, x: y } = A { id: id, name: name.x, x: x };'
         self.assertEqual(sf.shorten('', text, {'id', 'name', 'x'}),

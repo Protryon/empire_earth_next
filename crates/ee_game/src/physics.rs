@@ -47,13 +47,12 @@ struct SaveRequests {
 
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
 /// [`EePhysicsObject`]; EEPhysics.cpp is gone). The session owns its random stream.
-#[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EePhysicsMembers {
     /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
-    pub mInputMessagesProcessed: Plain<i32>,
+    pub input_messages_processed: Plain<i32>,
     /// GetOutOfSynchChecksum's last result (written, never read)
-    pub mLastOutOfSynchChecksum: Plain<u32>,
+    pub last_out_of_synch_checksum: Plain<u32>,
     requests: std::sync::Mutex<SaveRequests>,
     /// Wall-time reporting belongs to the worker issuing local input.
     report: std::sync::Mutex<Option<Report>>,
@@ -382,7 +381,7 @@ fn send_auto_save(name: &[u8]) {
     }
 }
 
-/// `gGamePreferences.mSettings`' plain members.
+/// `gGamePreferences.settings`' plain members.
 fn settings() -> crate::app::settings::EeAppSettingsFields {
     gc::global_objects::settings_snapshot()
 }
@@ -430,7 +429,7 @@ fn campaign_text(which: i64, sim_world: &ee_sim::World) -> Vec<u8> {
     }
 }
 
-/// `gWorld.mGameOptions.mCampaignName.GetLength()`
+/// `gWorld.game_options.campaign_name.GetLength()`
 fn campaign_name_length(world: usize) -> i64 {
     let options = crate::gamecpp::records::world_options_ptr(world);
     crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME)
@@ -470,7 +469,7 @@ impl Physics {
 impl EePhysicsObject {
     fn post(&self, request: WorkerMessage) {
         let (message, payload) = request.encode();
-        if let Some(thread) = self.rts.mThread.get() {
+        if let Some(thread) = self.rts.thread.get() {
             thread.post(message, payload, 0, true);
         }
     }
@@ -575,7 +574,7 @@ impl Physics {
 
         self.clear_server_messages();
         drop(with_requests(p, |requests| std::mem::take(&mut requests.waiting)));
-        p.members.mInputMessagesProcessed.set(0);
+        p.members.input_messages_processed.set(0);
         set_frame_rate(p, p.owner, &p.shared, p.shared.clock.timer_seconds(), sim_world);
     }
 
@@ -588,7 +587,7 @@ impl Physics {
 /// `AutoSave`: with autosaves on, names the file "AutoSave <date - time>", records it in the preferences and sends
 /// every player the save request.
 fn auto_save() {
-    if settings().mNumberOfAutoSaves > 0 {
+    if settings().number_of_auto_saves > 0 {
         let t = time_of_day();
         let mut ext = [0u8; 64];
         {
@@ -784,7 +783,7 @@ fn write_out_of_synch(
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* Number of user-input messages processed: {} *******\n",
-            p.members.mInputMessagesProcessed.get()
+            p.members.input_messages_processed.get()
         ),
     );
     put(
@@ -816,9 +815,9 @@ fn out_of_synch_checksum(
     if dump {
         dump_out_of_synch(p, flags, frame, sim_world);
     }
-    let processed = p.members.mInputMessagesProcessed.get() as u32;
+    let processed = p.members.input_messages_processed.get() as u32;
     let sum = ee_sim::units::sync_checksum::compute(sim_world, flags, processed);
-    p.members.mLastOutOfSynchChecksum.set(sum);
+    p.members.last_out_of_synch_checksum.set(sum);
     sum
 }
 
@@ -1125,7 +1124,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
         sim_world.game_log = schedule;
     });
     let (completion, ai_tick) = frame.owner.inspect(std::panic::Location::caller(), |sim_world| {
-        tick_log.after_log(game_log.is_open(), &p.members.mInputMessagesProcessed.get(), sim_world)
+        tick_log.after_log(game_log.is_open(), &p.members.input_messages_processed.get(), sim_world)
     });
     #[cfg(test)]
     let _ = ai_tick;
@@ -1169,7 +1168,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     }
     #[cfg(not(test))]
     let check = {
-        let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel);
+        let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.computer_player_difficulty_level);
         let shared = p.shared.clone();
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
             let manager = scenario_id(sim_world);
@@ -1208,8 +1207,8 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     if !crate::gamecpp::net::global().is_server() {
         return;
     }
-    let Some(threshold_ms) = std::num::NonZeroU32::new(settings().mAutoSaveInMilliseconds) else { return };
-    let interval_ms = p.rts.mTimerInterval.get();
+    let Some(threshold_ms) = std::num::NonZeroU32::new(settings().auto_save_in_milliseconds) else { return };
+    let interval_ms = p.rts.timer_interval.get();
     if !frame.owner.update(std::panic::Location::caller(), |world| {
         world.take_autosave(ee_sim::units::physics_tick::Autosave {
             interval_ms,
@@ -1304,15 +1303,15 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             tape.begin(
                 p.saved(sim_world).mNumTicksDone,
                 TickHeader { inputs, ticks, speed_divisor: divisor },
-                p.rts.mTicksPerSecond.get(),
+                p.rts.ticks_per_second.get(),
                 frame.view(sim_world),
             )
         });
         for (position, input) in batch.zip(queued) {
             let destination = nemsg::for_specific_slot(&input);
-            let mut processed = p.members.mInputMessagesProcessed.get();
+            let mut processed = p.members.input_messages_processed.get();
             position.record(destination, &mut processed);
-            p.members.mInputMessagesProcessed.set(processed);
+            p.members.input_messages_processed.set(processed);
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
             crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, &input);
             if shared.recording.active() {
@@ -1665,11 +1664,11 @@ fn physics_is_borrowed_shared_nested_and_from_two_threads() {
     let handle = physics.as_ref();
     // A nested borrow is the same shared object and sees the outer one's writes: neither is a `&mut`.
     let other = Physics::from_worker(Arc::clone(&physics));
-    handle.rts.mTicksRun.set(3);
+    handle.rts.ticks_run.set(3);
     let inner = other.worker();
     assert!(std::ptr::eq(handle, inner));
-    inner.rts.mTicksRun.set(inner.rts.mTicksRun.get() + 1);
-    assert_eq!(handle.rts.mTicksRun.get(), 4);
+    inner.rts.ticks_run.set(inner.rts.ticks_run.get() + 1);
+    assert_eq!(handle.rts.ticks_run.get(), 4);
     drop(other);
     // The UI and the worker at once.
     let input = test_save_request();
@@ -1677,13 +1676,13 @@ fn physics_is_borrowed_shared_nested_and_from_two_threads() {
         for _ in 0..2 {
             s.spawn(|| {
                 for _ in 0..500 {
-                    handle.rts.mTicksOwed.fetch_add(1, Ordering::Relaxed);
+                    handle.rts.ticks_owed.fetch_add(1, Ordering::Relaxed);
                     with_requests(handle, |requests| requests.waiting.push_back(input.clone()));
                 }
             });
         }
     });
-    assert_eq!(physics.rts.mTicksOwed.load(Ordering::Relaxed), 1000);
+    assert_eq!(physics.rts.ticks_owed.load(Ordering::Relaxed), 1000);
     assert_eq!(physics.members.requests.lock().unwrap().waiting.len(), 1000);
     physics.destroy(sim_world);
     assert_eq!(input.holders(), 1);
@@ -1702,8 +1701,8 @@ fn physics_owns_independent_queues_and_a_world_has_the_original_random_seed() {
     assert_eq!(sim_world.draw().to_bits(), expected.generate().to_bits());
     assert_eq!(sim_world.gameplay_seed(), expected.seed);
     assert_eq!(ee_sim::World::new().gameplay_seed(), 1);
-    a.rts.mTicksRun.set(7);
-    assert_ne!(a.rts.mTicksRun.get(), b.rts.mTicksRun.get());
+    a.rts.ticks_run.set(7);
+    assert_ne!(a.rts.ticks_run.get(), b.rts.ticks_run.get());
     a.destroy(sim_world);
     b.destroy(sim_world);
 }

@@ -19,6 +19,7 @@ CASES = (
     (1641, 1, 0, "dual", "payboth", None),
 )
 CHISEL = (1663, 2, 10, "mining", "paymine", "build")
+TRAIN = (1628, 2, 10, "mining", "paymine", "train")
 
 
 def first_difference(left, right, seat, action, tech=4091):
@@ -31,13 +32,11 @@ def first_difference(left, right, seat, action, tech=4091):
             ms = int(a.split()[1])
             prefix = f"EE-AI {ms} p{seat} next next.cmd "
             balance = mining.funds(previous)
-            # Omitting research can end this seat's turn. On the Chisel replay
-            # a combat hit on the next tick carries the unchanged balance.
-            if tech == 4092:
-                later = int(b.split()[1])
-                retained = later > ms and b.startswith(f"EE-AI {later} p{seat} combat hit ")
-            else:
-                retained = b.startswith(prefix+"move ")
+            # Skipping a payment can end this seat's turn. Accept the same
+            # balance on the next hit before another one-second decision.
+            later = int(b.split()[1])
+            retained = b.startswith(prefix+"move ") or (
+                ms < later < ms + 1000 and b.startswith(f"EE-AI {later} p{seat} combat hit "))
             if (not previous.startswith(prefix+action+" ") or " result=ok " not in previous
                     or not a.startswith(prefix+"research ") or f" a={tech} " not in a or " result=ok " not in a
                     or not retained or balance != mining.funds(b)):
@@ -110,13 +109,16 @@ def check(original, trial, reloads, builds, case, tech=4091):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chisel", action="store_true", help="check the independent Hardened Chisel replay")
+    single = parser.add_mutually_exclusive_group()
+    single.add_argument("--chisel", action="store_true", help="check the independent Hardened Chisel replay")
+    single.add_argument("--train", action="store_true", help="check Metal Working after training on 1628")
     for arg in ("original", "trial", "reloads", "old_exe", "new_exe", "out"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
     builds = tuple(sha256(p.read_bytes()).hexdigest() for p in (args.old_exe, args.new_exe))
     rows, ledger = [], []
-    for case in ((CHISEL,) if args.chisel else CASES):
+    cases = (CHISEL,) if args.chisel else (TRAIN,) if args.train else CASES
+    for case in cases:
         row, records = check(args.original, args.trial, args.reloads, builds, case, 4092 if args.chisel else 4091)
         rows.append(row)
         ledger.extend(records)

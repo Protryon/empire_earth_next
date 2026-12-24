@@ -131,7 +131,7 @@ impl<I: Copy + Ord> EeGfxGraphicTags<I> {
     /// `CollectTagPoints(part, model, parent)` (0xd8bb2): `model`'s tag points (and its sub-models', under the
     /// combined transformation) into the kinds' lists for its root model (not for part 0's model's own when `part`
     /// is not 0), "weapon_mount" into the part's list, "attack" the default point (and the top point at frame
-    /// `last5`, `mLastFrames[5]`), "status bar" the bar (else the box's top raises it). `part0` is `mModels[0]`.
+    /// `last5`, `mLastFrames[5]`), "status bar" the bar (else the box's top raises it). `part0` is `models[0]`.
     #[allow(clippy::too_many_arguments)]
     pub fn collect<M: TagModels<I>>(
         &mut self,

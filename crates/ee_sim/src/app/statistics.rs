@@ -45,7 +45,7 @@ impl Default for ArchivedPlayer {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatsHistory {
     pub records: Vec<ArchivedPlayer>,
-    /// `mCampaignName`
+    /// `campaign_name`
     pub campaign_name: Vec<u8>,
     /// `mStartTime` .. `mIsCampaign`
     pub tail: EeUnitsStatsHistoryTail,
