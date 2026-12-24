@@ -68,7 +68,7 @@ fn kept(slot: &mut Option<SewActionRef>, kind: SewKind, sim_world: &mut ee_sim::
 
 // the paints (kSEAPaint*)
 use crate::editor::editor_actions::SePaintKind;
-// the messages (ee/EEMessageID.h)
+// the messages (ee/GameMessageKind.h)
 const MESSAGE_SELECT_UNIT: i64 = 0x48;
 const MESSAGE_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x49;
 const MESSAGE_UNSELECT_ALL_UNITS: i64 = 0x4b;

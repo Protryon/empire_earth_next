@@ -63,8 +63,8 @@ const EE_FIXTURE_ATTACK_GROUND: i32 = 4;
 const EE_FIXTURE_MOVE: i32 = 5;
 const EE_FIXTURE_KINDS: u64 = 6;
 
-/// The messages each kind waits for (ee/EEMessageID.h: kMessageGatherResource, kMessageRepairUnit x 2,
-/// kMessagePatrol, kMessageAttackGround, kMessagePathTo).
+/// The messages each kind waits for (`GameMessageKind`: GatherResource, RepairUnit x 2,
+/// Patrol, AttackGround, PathTo).
 const EE_FIXTURE_TYPES: [u64; 6] = [0x51, 0x57, 0x57, 0x73, 0x9f, 0x4d];
 /// dbbuttons.csv row 18 "patrol" (EEUIFMGStatusButton::Command 0x12), row 6 "attack_ground"
 const EE_FIXTURE_BUTTON_PATROL: i64 = 18;

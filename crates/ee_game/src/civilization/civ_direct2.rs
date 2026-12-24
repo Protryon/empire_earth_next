@@ -146,7 +146,7 @@ pub(crate) fn civ_upgrades_message(
 }
 
 fn civ_request(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) -> NetMessage {
-    let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
+    let kind = ee_sim::message_ids::GameMessageKind::CivUpgradesRequested;
     civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
 }
 

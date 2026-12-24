@@ -891,7 +891,7 @@ mod tests {
     }
 
     fn save_request() -> NetMessage {
-        crate::gamecpp::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &[])
+        crate::gamecpp::mrecord::new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &[])
     }
 
     #[test]

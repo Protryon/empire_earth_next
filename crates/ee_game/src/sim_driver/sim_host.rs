@@ -326,7 +326,7 @@ pub fn request_save(name: &str) {
         V::integer(0),
         V::string(name.as_bytes()),
     ];
-    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
     if let Some(server) = gc::net::global().server {
         server.send_to_all_and_wait(message, 15000, 12).ok();
     }

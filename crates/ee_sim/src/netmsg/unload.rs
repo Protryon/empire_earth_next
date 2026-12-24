@@ -1,7 +1,8 @@
 //! Immediate unload targets two saved IDs. The sender's current selection
 //! is irrelevant after the command passes the fast-selection check.
-use super::{accepted::linked_unit, t, Record};
+use super::{accepted::linked_unit, Record};
 use crate::ids::{PlayerHandle, UnitHandle, UnitId};
+use crate::message_ids::GameMessageKind as Kind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::cu_cargo::Passenger;
 use crate::World;
@@ -21,13 +22,13 @@ struct Unload {
 }
 
 impl AcceptedUnload {
-    pub fn decode(kind: u8, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Option<Self> {
+    pub fn decode(kind: Kind, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Option<Self> {
         Self::from_record(&Record::new(kind, fields))
     }
 
     pub(super) fn from_record(record: &Record<'_>) -> Option<Self> {
         // The third wire member is reserved. Do not reinterpret it as a force flag.
-        (record.message_type == t::IMMEDIATE_CARGO_UNLOAD)
+        (record.message_type == Kind::ImmediateCargoUnload)
             .then(|| Self { transport: record.u32(1), cargo: record.u32(2) })
     }
 

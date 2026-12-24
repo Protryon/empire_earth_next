@@ -15,7 +15,7 @@ use crate::{
 };
 use ee_sim::{
     ids::{NetSlot, PlayerId},
-    message_ids::EEMessageID as Kind,
+    message_ids::GameMessageKind as Kind,
     netmsg::{
         batch::TickHeader,
         bodies::replay::{Message, Supplement},
@@ -183,11 +183,11 @@ enum Extra {
 
 impl Extra {
     fn read(kind: u8, fields: &mut [u8], text: Option<&[u8]>, sim_world: &ee_sim::World) -> Self {
-        if kind == Kind::kMessageChat as u8 || kind == Kind::kMessageInGameChat as u8 {
+        if kind == Kind::Chat || kind == Kind::InGameChat {
             Self::Chat(text.expect("chat string").to_vec())
-        } else if kind == Kind::kMessageChangeSelectedUnitCollisionSphere as u8 {
+        } else if kind == Kind::ChangeSelectedUnitCollisionSphere {
             Self::Collision(crate::gamecpp::message::COLLISION_SPHERE_MODE)
-        } else if kind == Kind::kMessageCivUpgradesPurchased as u8 {
+        } else if kind == Kind::CivUpgradesPurchased {
             let resource = ee_sim::netmsg::bodies::Record::new(kind, fields).i32(2);
             // Match WStr::resource's fallback without posting an extra native error.
             let name = (resource != 0)
@@ -238,11 +238,11 @@ mod tests {
             Input::snapshot(&m, target, nemsg::message_type(&m), sim_world)
         };
         let request = snapshot(
-            Kind::kMessageCivUpgradesRequested,
+            Kind::CivUpgradesRequested,
             &[V::integer(2), V::integer(-19), V::ids(Ids::Upgrades(&[0x8000_002a, 7])), V::string(b"R\xffme\0extra")],
         );
         let save = snapshot(
-            Kind::kMessageLoadOrSaveGame,
+            Kind::LoadOrSaveGame,
             &[
                 V::integer(0),
                 V::integer(1),
@@ -253,8 +253,8 @@ mod tests {
                 V::string(b""),
             ],
         );
-        let farm = snapshot(Kind::kMessageReplantFarms, &[V::integer(0x8000_0002)]);
-        let chat = snapshot(Kind::kMessageInGameChat, &[V::string(b"hey")]);
+        let farm = snapshot(Kind::ReplantFarms, &[V::integer(0x8000_0002)]);
+        let chat = snapshot(Kind::InGameChat, &[V::string(b"hey")]);
         let batch = Recorded {
             header: TickHeader { inputs: 4, ticks: 1, speed_divisor: 40 },
             rate: 40,
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn preserves_directed_and_broadcast_inputs_at_the_same_pt_as_a_save() {
         let first = Message { slot: 3, target: 1, kind: 0x48, fast: 7, fields: [0x81; 64], list: &[] };
-        let second = Message { target: 255, kind: Kind::kMessageChat as u8, ..first };
+        let second = Message { target: 255, kind: Kind::Chat, ..first };
         let mut batch = Recorded {
             header: TickHeader { inputs: 2, ticks: 0, speed_divisor: 40 },
             rate: 40,

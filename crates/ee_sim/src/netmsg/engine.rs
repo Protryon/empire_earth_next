@@ -1,197 +1,336 @@
-//! The engine messages' wire layouts (`NEMessage.cpp`, 26 classes, the types 0x20..0x3a but 0x2c): the members in wire
-//! order after the 4-byte header, as `classes` is for the game messages. Their class ids follow the game classes'
-//! (`classes::CLASS_COUNT` on). The two communications ticks end with the players' inputs (`Kind::Inputs`: a u8
-//! count, then each nested message, game or engine, in its own layout). Written from the original
-//! `ExportMessage`/`ImportMessage` bodies (RUST_PLAN R5b.4); every fixed class's sum is its `ExportSize` constant.
+//! The engine's messages (`NEMessage.cpp`, 26 types): their layouts on the wire, the members in wire order after the
+//! 4-byte header, and what each type is beyond that. The two communications ticks end with the players' inputs
+//! (`schema::Kind::Inputs`: a u8 count, then each nested message, game or engine, in its own layout). Written from the
+//! original `ExportMessage`/`ImportMessage` bodies (RUST_PLAN R5b.4); every fixed class's sum is its `ExportSize`
+//! constant.
+//!
+//! A message is one data class (`NEMRecord`, lle/NEMessage.h): its fixed members packed in a byte record in wire order,
+//! then the members that never travel; beside the record its strings and the ticks' inputs.
 
-use crate::netmsg::classes::CLASS_COUNT;
+use crate::message_ids::EngineMessageKind as Kind;
+use crate::netmsg::records::{self, FieldKind, RecordField, Response};
 use crate::netmsg::schema::{Field, Kind::*, MsgClass};
 
-/// The first engine class id.
-pub const EE_NETMSG_ENGINE_BASE: u32 = CLASS_COUNT as u32;
-/// How many engine classes there are.
-pub const EE_NETMSG_ENGINE_CLASS_COUNT: usize = 26;
-
-/// `NEMAddPlayer`
-pub const EE_NETMSG_NE_ADD_PLAYER: u32 = EE_NETMSG_ENGINE_BASE;
-/// `NEMAddPlayerResponse`
-pub const EE_NETMSG_NE_ADD_PLAYER_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 1;
-/// `NEMClientConnectionRequest`
-pub const EE_NETMSG_NE_CLIENT_CONNECTION_REQUEST: u32 = EE_NETMSG_ENGINE_BASE + 2;
-/// `NEMClientConnectionRequestResponse`
-pub const EE_NETMSG_NE_CLIENT_CONNECTION_REQUEST_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 3;
-/// `NEMClientDisconnectionNotification`
-pub const EE_NETMSG_NE_CLIENT_DISCONNECTION_NOTIFICATION: u32 = EE_NETMSG_ENGINE_BASE + 4;
-/// `NEMClientDisconnectionNotificationResponse`
-pub const EE_NETMSG_NE_CLIENT_DISCONNECTION_NOTIFICATION_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 5;
-/// `NEMClientReconnectionRequest`
-pub const EE_NETMSG_NE_CLIENT_RECONNECTION_REQUEST: u32 = EE_NETMSG_ENGINE_BASE + 6;
-/// `NEMClientReconnectionRequestResponse`
-pub const EE_NETMSG_NE_CLIENT_RECONNECTION_REQUEST_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 7;
-/// `NEMClientRequestPause`
-pub const EE_NETMSG_NE_CLIENT_REQUEST_PAUSE: u32 = EE_NETMSG_ENGINE_BASE + 8;
-/// `NEMCommunicationsTick`
-pub const EE_NETMSG_NE_COMMUNICATIONS_TICK: u32 = EE_NETMSG_ENGINE_BASE + 9;
-/// `NEMCommunicationsTickResponse`
-pub const EE_NETMSG_NE_COMMUNICATIONS_TICK_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 10;
-/// `NEMPauseGame`
-pub const EE_NETMSG_NE_PAUSE_GAME: u32 = EE_NETMSG_ENGINE_BASE + 11;
-/// `NEMPauseGameResponse`
-pub const EE_NETMSG_NE_PAUSE_GAME_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 12;
-/// `NEMPhysicsTick`
-pub const EE_NETMSG_NE_PHYSICS_TICK: u32 = EE_NETMSG_ENGINE_BASE + 13;
-/// `NEMPlayerConnectionCheck`
-pub const EE_NETMSG_NE_PLAYER_CONNECTION_CHECK: u32 = EE_NETMSG_ENGINE_BASE + 14;
-/// `NEMPlayerConnectionCheckResponse`
-pub const EE_NETMSG_NE_PLAYER_CONNECTION_CHECK_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 15;
-/// `NEMRemovePlayer`
-pub const EE_NETMSG_NE_REMOVE_PLAYER: u32 = EE_NETMSG_ENGINE_BASE + 16;
-/// `NEMServerIsAlive`
-pub const EE_NETMSG_NE_SERVER_IS_ALIVE: u32 = EE_NETMSG_ENGINE_BASE + 17;
-/// `NEMStartGame`
-pub const EE_NETMSG_NE_START_GAME: u32 = EE_NETMSG_ENGINE_BASE + 18;
-/// `NEMStartGameResponse`
-pub const EE_NETMSG_NE_START_GAME_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 19;
-/// `NEMStopGame`
-pub const EE_NETMSG_NE_STOP_GAME: u32 = EE_NETMSG_ENGINE_BASE + 20;
-/// `NEMStopGameResponse`
-pub const EE_NETMSG_NE_STOP_GAME_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 21;
-/// `NEMUnPauseGame`
-pub const EE_NETMSG_NE_UN_PAUSE_GAME: u32 = EE_NETMSG_ENGINE_BASE + 22;
-/// `NEMUnPauseGameResponse`
-pub const EE_NETMSG_NE_UN_PAUSE_GAME_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 23;
-/// `NEMWorldDatabaseChecksum`
-pub const EE_NETMSG_NE_WORLD_DATABASE_CHECKSUM: u32 = EE_NETMSG_ENGINE_BASE + 24;
-/// `NEMWorldDatabaseChecksumResponse`
-pub const EE_NETMSG_NE_WORLD_DATABASE_CHECKSUM_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 25;
-
-const fn class(name: &'static str, fields: &'static [Field]) -> MsgClass {
-    MsgClass { name, fields, import_fields: fields.len() }
+/// What a type of engine message is.
+#[derive(Debug)]
+pub struct EngineMessageType {
+    pub class: MsgClass,
+    /// `GetCountsTowardsPlayerInputThrottle`
+    pub throttled: bool,
+    /// `GetCanSendWhilePaused`
+    pub while_paused: bool,
+    /// `GetMessageLabel`
+    pub label: &'static str,
+    /// The members after the wire's (never exported or imported).
+    locals: &'static [Field],
+    /// The member that holds the send-to-all-and-wait id.
+    pub wait_field: Option<u32>,
+    pub response: Option<Response<Kind>>,
 }
 
-pub static ENGINE_CLASSES: [MsgClass; EE_NETMSG_ENGINE_CLASS_COUNT] = [
-    class("NEMAddPlayer", &[Field::new("mPlayerIndex", U8), Field::new("mPlayerName", WStr)]),
-    class("NEMAddPlayerResponse", &[]),
-    class(
-        "NEMClientConnectionRequest",
-        &[
-            Field::new("mIsBehindFirewall", Bool),
-            Field::new("mVersion", WStr),
-            Field::new("mPlayerName", WStr),
-            Field::new("mBinaryChecksum", U32),
-        ],
-    ),
-    class(
-        "NEMClientConnectionRequestResponse",
-        &[
-            Field::new("mError", I32),
-            Field::new("mUISlotNumber", U8),
-            Field::new("mSendToSlot", U8),
-            Field::new("mCurrentCT", U32),
-            Field::new("mVersion", WStr),
-        ],
-    ),
-    class("NEMClientDisconnectionNotification", &[Field::new("mIsExiting", Bool)]),
-    class("NEMClientDisconnectionNotificationResponse", &[Field::new("mError", I32)]),
-    class("NEMClientReconnectionRequest", &[Field::new("mCurrentCT", U32), Field::new("mPlayerNumber", U32)]),
-    class(
-        "NEMClientReconnectionRequestResponse",
-        &[Field::new("mError", I32), Field::new("mNewSendToSlot", U8), Field::new("mCurrentCT", U32)],
-    ),
-    class("NEMClientRequestPause", &[]),
-    class(
-        "NEMCommunicationsTick",
-        &[
-            Field::new("mCurrentCommunicationsTick", U32),
-            Field::new("mPhysicsTicksToPerform", U8),
-            Field::new("mPhysicsTicksPerSecond", U8),
-            Field::new("mGenerateChecksum", Bool),
-            Field::new("mDumpTheWorld", Bool),
-            Field::new("mPlayerInputs", Inputs),
-        ],
-    ),
-    class(
-        "NEMCommunicationsTickResponse",
-        &[
-            Field::new("mLastCommunicationsTickProcessed", U32),
-            Field::new("mServersCommunicationTick", U32),
-            Field::new("mAveragePhysicsTickTime", U16),
-            Field::new("mPlayerInputs", Inputs),
-        ],
-    ),
-    class("NEMPauseGame", &[Field::new("mUniqueID", U32), Field::new("mSendToAllAndWaitMessageID", U32)]),
-    class("NEMPauseGameResponse", &[Field::new("mUniqueID", U32)]),
-    // (mPhysicsTicksPerSecond is not on the wire)
-    class(
-        "NEMPhysicsTick",
-        &[
-            Field::new("mNumberOfPlayerInputs", U32),
-            Field::new("mPhysicsTicksToPerform", U8),
-            Field::new("mGenerateChecksum", Bool),
-            Field::new("mDumpTheWorld", Bool),
-        ],
-    ),
-    class("NEMPlayerConnectionCheck", &[Field::new("mPingTimeStart", U32)]),
-    class("NEMPlayerConnectionCheckResponse", &[Field::new("mPingTimeStart", U32)]),
-    class(
-        "NEMRemovePlayer",
-        &[
-            Field::new("mPlayerIndex", U8),
-            Field::new("mPlayerIsOOS", Bool),
-            Field::new("mGameIsExiting", Bool),
-            Field::new("mWasBooted", Bool),
-        ],
-    ),
-    class("NEMServerIsAlive", &[]),
-    class("NEMStartGame", &[Field::new("mOffsetStartTime", U32)]),
-    class("NEMStartGameResponse", &[Field::new("mApplicationTimeAtStart", U32)]),
-    class("NEMStopGame", &[]),
-    class("NEMStopGameResponse", &[]),
-    class("NEMUnPauseGame", &[Field::new("mUniqueID", U32), Field::new("mSendToAllAndWaitMessageID", U32)]),
-    class("NEMUnPauseGameResponse", &[Field::new("mUniqueID", U32)]),
-    class("NEMWorldDatabaseChecksum", &[Field::new("mPhysicsTickTrigger", U32), Field::new("mDumpWorld", Bool)]),
-    class(
-        "NEMWorldDatabaseChecksumResponse",
-        &[Field::new("mCommunicationsTick", U32), Field::new("mWorldDatabaseChecksum", U32)],
-    ),
-];
+const fn engine(name: &'static str, fields: &'static [Field], label: &'static str) -> EngineMessageType {
+    EngineMessageType {
+        class: MsgClass { name, fields, import_fields: fields.len() },
+        throttled: false,
+        while_paused: false,
+        label,
+        locals: &[],
+        wait_field: None,
+        response: None,
+    }
+}
 
-/// The engine factory's types (`NEMessage::BuildNEMessage`) and their classes.
-pub static ENGINE_TYPES: [(u8, u32); EE_NETMSG_ENGINE_CLASS_COUNT] = [
-    (0x20, EE_NETMSG_NE_ADD_PLAYER),
-    (0x21, EE_NETMSG_NE_ADD_PLAYER_RESPONSE),
-    (0x22, EE_NETMSG_NE_CLIENT_CONNECTION_REQUEST),
-    (0x23, EE_NETMSG_NE_CLIENT_CONNECTION_REQUEST_RESPONSE),
-    (0x24, EE_NETMSG_NE_CLIENT_DISCONNECTION_NOTIFICATION),
-    (0x25, EE_NETMSG_NE_CLIENT_DISCONNECTION_NOTIFICATION_RESPONSE),
-    (0x26, EE_NETMSG_NE_COMMUNICATIONS_TICK),
-    (0x27, EE_NETMSG_NE_COMMUNICATIONS_TICK_RESPONSE),
-    (0x28, EE_NETMSG_NE_PHYSICS_TICK),
-    (0x29, EE_NETMSG_NE_PLAYER_CONNECTION_CHECK),
-    (0x2a, EE_NETMSG_NE_PLAYER_CONNECTION_CHECK_RESPONSE),
-    (0x2b, EE_NETMSG_NE_REMOVE_PLAYER),
-    (0x2d, EE_NETMSG_NE_START_GAME),
-    (0x2e, EE_NETMSG_NE_START_GAME_RESPONSE),
-    (0x2f, EE_NETMSG_NE_STOP_GAME),
-    (0x30, EE_NETMSG_NE_STOP_GAME_RESPONSE),
-    (0x31, EE_NETMSG_NE_WORLD_DATABASE_CHECKSUM),
-    (0x32, EE_NETMSG_NE_WORLD_DATABASE_CHECKSUM_RESPONSE),
-    (0x33, EE_NETMSG_NE_PAUSE_GAME),
-    (0x34, EE_NETMSG_NE_PAUSE_GAME_RESPONSE),
-    (0x35, EE_NETMSG_NE_UN_PAUSE_GAME),
-    (0x36, EE_NETMSG_NE_UN_PAUSE_GAME_RESPONSE),
-    (0x37, EE_NETMSG_NE_CLIENT_RECONNECTION_REQUEST),
-    (0x38, EE_NETMSG_NE_CLIENT_RECONNECTION_REQUEST_RESPONSE),
-    (0x39, EE_NETMSG_NE_CLIENT_REQUEST_PAUSE),
-    (0x3a, EE_NETMSG_NE_SERVER_IS_ALIVE),
-];
+pub fn info(kind: Kind) -> &'static EngineMessageType {
+    match kind {
+        Kind::AddPlayer => {
+            const {
+                &EngineMessageType {
+                    throttled: true,
+                    ..engine(
+                        "NEMAddPlayer",
+                        &[Field::new("mPlayerIndex", U8), Field::new("mPlayerName", WStr)],
+                        "Add Player",
+                    )
+                }
+            }
+        }
+        Kind::AddPlayerResponse => const { &engine("NEMAddPlayerResponse", &[], "Add Player Response") },
+        Kind::ClientConnectionRequest => {
+            const {
+                &EngineMessageType {
+                    throttled: true,
+                    ..engine(
+                        "NEMClientConnectionRequest",
+                        &[
+                            Field::new("mIsBehindFirewall", Bool),
+                            Field::new("mVersion", WStr),
+                            Field::new("mPlayerName", WStr),
+                            Field::new("mBinaryChecksum", U32),
+                        ],
+                        "Client Connection Request",
+                    )
+                }
+            }
+        }
+        Kind::ClientConnectionRequestResponse => {
+            const {
+                &engine(
+                    "NEMClientConnectionRequestResponse",
+                    &[
+                        Field::new("mError", I32),
+                        Field::new("mUISlotNumber", U8),
+                        Field::new("mSendToSlot", U8),
+                        Field::new("mCurrentCT", U32),
+                        Field::new("mVersion", WStr),
+                    ],
+                    "Client Connection Request Response",
+                )
+            }
+        }
+        Kind::ClientDisconnectionNotification => {
+            const {
+                &EngineMessageType {
+                    throttled: true,
+                    ..engine(
+                        "NEMClientDisconnectionNotification",
+                        &[Field::new("mIsExiting", Bool)],
+                        "Client Disconnection Notification",
+                    )
+                }
+            }
+        }
+        Kind::ClientDisconnectionNotificationResponse => {
+            const {
+                &engine(
+                    "NEMClientDisconnectionNotificationResponse",
+                    &[Field::new("mError", I32)],
+                    "Client Disconnection Notification Response",
+                )
+            }
+        }
+        // answered by the response whose servers' tick is this tick
+        Kind::CommunicationsTick => {
+            const {
+                &EngineMessageType {
+                    response: Some(Response { kind: Kind::CommunicationsTickResponse, mine: 0, theirs: 1 }),
+                    ..engine(
+                        "NEMCommunicationsTick",
+                        &[
+                            Field::new("mCurrentCommunicationsTick", U32),
+                            Field::new("mPhysicsTicksToPerform", U8),
+                            Field::new("mPhysicsTicksPerSecond", U8),
+                            Field::new("mGenerateChecksum", Bool),
+                            Field::new("mDumpTheWorld", Bool),
+                            Field::new("mPlayerInputs", Inputs),
+                        ],
+                        "Communications Tick",
+                    )
+                }
+            }
+        }
+        Kind::CommunicationsTickResponse => {
+            const {
+                &engine(
+                    "NEMCommunicationsTickResponse",
+                    &[
+                        Field::new("mLastCommunicationsTickProcessed", U32),
+                        Field::new("mServersCommunicationTick", U32),
+                        Field::new("mAveragePhysicsTickTime", U16),
+                        Field::new("mPlayerInputs", Inputs),
+                    ],
+                    "Communications Tick Response",
+                )
+            }
+        }
+        // the physics tick's rate is never on the wire: only the local physics thread reads it
+        Kind::PhysicsTick => {
+            const {
+                &EngineMessageType {
+                    locals: &[Field::new("mPhysicsTicksPerSecond", U8)],
+                    ..engine(
+                        "NEMPhysicsTick",
+                        &[
+                            Field::new("mNumberOfPlayerInputs", U32),
+                            Field::new("mPhysicsTicksToPerform", U8),
+                            Field::new("mGenerateChecksum", Bool),
+                            Field::new("mDumpTheWorld", Bool),
+                        ],
+                        "Physics Tick",
+                    )
+                }
+            }
+        }
+        Kind::PlayerConnectionCheck => {
+            const { &engine("NEMPlayerConnectionCheck", &[Field::new("mPingTimeStart", U32)], "Player Connection Check") }
+        }
+        Kind::PlayerConnectionCheckResponse => {
+            const {
+                &engine(
+                    "NEMPlayerConnectionCheckResponse",
+                    &[Field::new("mPingTimeStart", U32)],
+                    "Player Connection Check Response",
+                )
+            }
+        }
+        Kind::RemovePlayer => {
+            const {
+                &EngineMessageType {
+                    while_paused: true,
+                    ..engine(
+                        "NEMRemovePlayer",
+                        &[
+                            Field::new("mPlayerIndex", U8),
+                            Field::new("mPlayerIsOOS", Bool),
+                            Field::new("mGameIsExiting", Bool),
+                            Field::new("mWasBooted", Bool),
+                        ],
+                        "Remove Player",
+                    )
+                }
+            }
+        }
+        Kind::StartGame => const { &engine("NEMStartGame", &[Field::new("mOffsetStartTime", U32)], "Start Game") },
+        Kind::StartGameResponse => {
+            const { &engine("NEMStartGameResponse", &[Field::new("mApplicationTimeAtStart", U32)], "Start Game Response") }
+        }
+        Kind::StopGame => const { &EngineMessageType { throttled: true, ..engine("NEMStopGame", &[], "Stop Game") } },
+        Kind::StopGameResponse => const { &engine("NEMStopGameResponse", &[], "Stop Game Response") },
+        Kind::WorldDatabaseChecksum => {
+            const {
+                &engine(
+                    "NEMWorldDatabaseChecksum",
+                    &[Field::new("mPhysicsTickTrigger", U32), Field::new("mDumpWorld", Bool)],
+                    "World Database Checksum",
+                )
+            }
+        }
+        Kind::WorldDatabaseChecksumResponse => {
+            const {
+                &EngineMessageType {
+                    throttled: true,
+                    ..engine(
+                        "NEMWorldDatabaseChecksumResponse",
+                        &[Field::new("mCommunicationsTick", U32), Field::new("mWorldDatabaseChecksum", U32)],
+                        "World Database Checksum Response",
+                    )
+                }
+            }
+        }
+        // pause and unpause: their unique id first, the send-to-all-and-wait id second; answered by the response with
+        // the same unique id
+        Kind::PauseGame => {
+            const {
+                &EngineMessageType {
+                    throttled: true,
+                    wait_field: Some(1),
+                    response: Some(Response { kind: Kind::PauseGameResponse, mine: 0, theirs: 0 }),
+                    ..engine(
+                        "NEMPauseGame",
+                        &[Field::new("mUniqueID", U32), Field::new("mSendToAllAndWaitMessageID", U32)],
+                        "Pause Game",
+                    )
+                }
+            }
+        }
+        Kind::PauseGameResponse => {
+            const { &engine("NEMPauseGameResponse", &[Field::new("mUniqueID", U32)], "Pause Game Response") }
+        }
+        Kind::UnpauseGame => {
+            const {
+                &EngineMessageType {
+                    throttled: true,
+                    wait_field: Some(1),
+                    response: Some(Response { kind: Kind::UnpauseGameResponse, mine: 0, theirs: 0 }),
+                    ..engine(
+                        "NEMUnPauseGame",
+                        &[Field::new("mUniqueID", U32), Field::new("mSendToAllAndWaitMessageID", U32)],
+                        "Un-Pause Game",
+                    )
+                }
+            }
+        }
+        Kind::UnpauseGameResponse => {
+            const { &engine("NEMUnPauseGameResponse", &[Field::new("mUniqueID", U32)], "Un-Pause Game Response") }
+        }
+        Kind::ClientReconnectionRequest => {
+            const {
+                &engine(
+                    "NEMClientReconnectionRequest",
+                    &[Field::new("mCurrentCT", U32), Field::new("mPlayerNumber", U32)],
+                    "Client Reconnection Request",
+                )
+            }
+        }
+        Kind::ClientReconnectionRequestResponse => {
+            const {
+                &engine(
+                    "NEMClientReconnectionRequestResponse",
+                    &[Field::new("mError", I32), Field::new("mNewSendToSlot", U8), Field::new("mCurrentCT", U32)],
+                    "Client Reconnection Request Response",
+                )
+            }
+        }
+        Kind::ClientRequestPause => {
+            const { &EngineMessageType { throttled: true, ..engine("NEMClientRequestPause", &[], "Client Request Pause") } }
+        }
+        Kind::ServerIsAlive => const { &engine("NEMServerIsAlive", &[], "Server Is Alive") },
+    }
+}
+
+/// The record's members of a type: the wire's, then the local ones.
+fn members(kind: Kind) -> impl Iterator<Item = &'static Field> {
+    let info = info(kind);
+    info.class.fields.iter().chain(info.locals)
+}
+
+/// How many members a type's record has.
+pub fn member_count(kind: Kind) -> u32 {
+    members(kind).count() as u32
+}
+
+/// The bytes of a type's record: its fixed members'.
+pub fn record_size(kind: Kind) -> usize {
+    members(kind).filter_map(|field| field.kind.fixed_size()).sum()
+}
+
+/// Member `index` (0 = the first after the header) of a type's record, `None` past the last. A string's offset is its
+/// number among the type's strings, the inputs' is 0.
+pub fn field(kind: Kind, index: u32) -> Option<RecordField> {
+    let field = records::member(members(kind), index as usize)?;
+    let offset = match field.kind {
+        FieldKind::Text => members(kind).take(index as usize).filter(|before| before.kind == WStr).count(),
+        FieldKind::Inputs => 0,
+        _ => field.offset,
+    };
+    Some(RecordField { offset, ..field })
+}
+
+/// A type's shape for the capture's sweep (NMNE): the fixed bytes after the header before its strings or its players'
+/// inputs, its strings, whether it carries the inputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SweepShape {
+    pub fixed: u32,
+    pub strings: usize,
+    pub inputs: bool,
+}
+
+pub(super) fn sweep_shape(kind: Kind) -> SweepShape {
+    let fields = info(kind).class.fields;
+    let fixed = fields.iter().map_while(|field| field.kind.fixed_size()).sum::<usize>() as u32;
+    let strings = fields.iter().filter(|field| field.kind == WStr).count();
+    SweepShape { fixed, strings, inputs: fields.iter().any(|field| field.kind == Inputs) }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn class(name: &str) -> &'static MsgClass {
+        Kind::ALL.map(|kind| &info(kind).class).into_iter().find(|class| class.name == name).unwrap()
+    }
+
     fn size(name: &str) -> Option<usize> {
-        ENGINE_CLASSES.iter().find(|c| c.name == name).unwrap().fixed_size()
+        class(name).fixed_size()
     }
 
     #[test]
@@ -237,7 +376,7 @@ mod tests {
     fn the_variable_classes_fixed_parts() {
         // the constants their ExportSize adds to the strings' and inputs' sizes
         let fixed = |name: &str| -> usize {
-            let c = ENGINE_CLASSES.iter().find(|c| c.name == name).unwrap();
+            let c = class(name);
             4 + c.fields.iter().filter_map(|f| f.kind.fixed_size()).sum::<usize>()
         };
         assert_eq!(fixed("NEMAddPlayer"), 5);
@@ -248,21 +387,104 @@ mod tests {
     }
 
     #[test]
-    fn types_and_ids() {
-        let mut seen = std::collections::BTreeSet::new();
-        for &(t, c) in &ENGINE_TYPES {
-            assert!((0x20..=0x3a).contains(&t) && t != 0x2c);
-            assert!(seen.insert(t));
-            assert!(c >= EE_NETMSG_ENGINE_BASE && ((c - EE_NETMSG_ENGINE_BASE) as usize) < ENGINE_CLASSES.len());
-        }
-        assert_eq!(seen.len(), 26);
-        // the inputs, where a class has them, come last
-        for c in &ENGINE_CLASSES {
-            for (i, f) in c.fields.iter().enumerate() {
-                if f.kind == Inputs {
-                    assert_eq!(i, c.fields.len() - 1, "{}", c.name);
-                }
+    fn every_type_has_its_info() {
+        for kind in Kind::ALL {
+            let info = info(kind);
+            assert!(!info.label.is_empty());
+            // the inputs, where a class has them, come last
+            let fields = info.class.fields;
+            assert!(!fields[..fields.len().saturating_sub(1)].iter().any(|field| field.kind == Inputs), "{kind:?}");
+            for i in 0..member_count(kind) {
+                assert!(field(kind, i).is_some(), "{kind:?} {i}");
             }
+            assert_eq!(field(kind, member_count(kind)), None);
+        }
+    }
+
+    #[test]
+    fn layouts() {
+        let at = |kind, offset, size| Some(RecordField { kind, offset, size });
+        use FieldKind::{Integer, Text};
+        // error, UI slot, send-to slot, tick, version
+        let kind = Kind::ClientConnectionRequestResponse;
+        let wanted = [at(Integer, 0, 4), at(Integer, 4, 1), at(Integer, 5, 1), at(Integer, 6, 4), at(Text, 0, 0)];
+        assert_eq!([0, 1, 2, 3, 4].map(|i| field(kind, i)), wanted);
+        assert_eq!(record_size(kind), 10);
+        // firewall, version (string 0), name (string 1), checksum
+        let kind = Kind::ClientConnectionRequest;
+        assert_eq!(field(kind, 0).unwrap().kind, FieldKind::Bool);
+        assert_eq!((field(kind, 2), field(kind, 3)), (at(Text, 1, 0), at(Integer, 1, 4)));
+        // the physics tick: four on the wire, the rate after them
+        let tick = Kind::PhysicsTick;
+        assert_eq!((info(tick).class.fields.len(), member_count(tick), record_size(tick)), (4, 5, 8));
+        assert_eq!(field(tick, 4), at(Integer, 7, 1));
+        // the ticks' inputs
+        assert_eq!(field(Kind::CommunicationsTick, 5), at(FieldKind::Inputs, 0, 0));
+        assert_eq!(field(Kind::CommunicationsTickResponse, 3), at(FieldKind::Inputs, 0, 0));
+        assert_eq!(record_size(Kind::CommunicationsTickResponse), 10);
+        // a header-only type
+        assert_eq!((member_count(Kind::ServerIsAlive), record_size(Kind::ServerIsAlive)), (0, 0));
+    }
+
+    #[test]
+    fn flags_responses_labels() {
+        use Kind::*;
+        let of = |flag: fn(&EngineMessageType) -> bool| -> Vec<Kind> {
+            Kind::ALL.into_iter().filter(|&kind| flag(info(kind))).collect()
+        };
+        let throttled = [
+            AddPlayer,
+            ClientConnectionRequest,
+            ClientDisconnectionNotification,
+            StopGame,
+            WorldDatabaseChecksumResponse,
+            PauseGame,
+            UnpauseGame,
+            ClientRequestPause,
+        ];
+        assert_eq!(of(|info| info.throttled), throttled);
+        assert_eq!(of(|info| info.while_paused), [RemovePlayer]);
+        assert_eq!(of(|info| info.wait_field.is_some()), [PauseGame, UnpauseGame]);
+        assert_eq!(of(|info| info.response.is_some()), [CommunicationsTick, PauseGame, UnpauseGame]);
+        let answer = Response { kind: CommunicationsTickResponse, mine: 0, theirs: 1 };
+        assert_eq!(info(CommunicationsTick).response, Some(answer));
+        assert_eq!(info(UnpauseGame).response.unwrap().kind, UnpauseGameResponse);
+        assert_eq!((info(PauseGame).wait_field, info(UnpauseGame).label), (Some(1), "Un-Pause Game"));
+    }
+
+    #[test]
+    fn the_sweep_shapes_are_the_capture_table() {
+        // the capture's table before round 5 (type, fixed, strings, inputs), in type order
+        let table = [
+            (Kind::AddPlayer, 1, 1, false),
+            (Kind::AddPlayerResponse, 0, 0, false),
+            (Kind::ClientConnectionRequest, 1, 2, false),
+            (Kind::ClientConnectionRequestResponse, 10, 1, false),
+            (Kind::ClientDisconnectionNotification, 1, 0, false),
+            (Kind::ClientDisconnectionNotificationResponse, 4, 0, false),
+            (Kind::CommunicationsTick, 8, 0, true),
+            (Kind::CommunicationsTickResponse, 10, 0, true),
+            (Kind::PhysicsTick, 7, 0, false),
+            (Kind::PlayerConnectionCheck, 4, 0, false),
+            (Kind::PlayerConnectionCheckResponse, 4, 0, false),
+            (Kind::RemovePlayer, 4, 0, false),
+            (Kind::StartGame, 4, 0, false),
+            (Kind::StartGameResponse, 4, 0, false),
+            (Kind::StopGame, 0, 0, false),
+            (Kind::StopGameResponse, 0, 0, false),
+            (Kind::WorldDatabaseChecksum, 5, 0, false),
+            (Kind::WorldDatabaseChecksumResponse, 8, 0, false),
+            (Kind::PauseGame, 8, 0, false),
+            (Kind::PauseGameResponse, 4, 0, false),
+            (Kind::UnpauseGame, 8, 0, false),
+            (Kind::UnpauseGameResponse, 4, 0, false),
+            (Kind::ClientReconnectionRequest, 8, 0, false),
+            (Kind::ClientReconnectionRequestResponse, 9, 0, false),
+            (Kind::ClientRequestPause, 0, 0, false),
+            (Kind::ServerIsAlive, 0, 0, false),
+        ];
+        for (kind, fixed, strings, inputs) in table {
+            assert_eq!(sweep_shape(kind), SweepShape { fixed, strings, inputs }, "{kind:?}");
         }
     }
 }

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use ee_base::math::types::GeRectangle;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerId, TechnologyId, UnitHandle};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
@@ -152,7 +152,7 @@ impl Numbered for Replay<'_> {
     fn zoom(&mut self) -> f32 {
         self.call(CAMERA, 0, &[4], &[]).2[0]
     }
-    fn select(&mut self, _: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize {
+    fn select(&mut self, _: GeRectangle, class: Option<ClassId>, kind: GameMessageKind) -> usize {
         // The recorded host logged the input rectangle by its symbolic address.
         let rect = self.handles.value("rect") as usize;
         self.ask(SELECT_UNITS, rect, &[kind as i64, class.map_or(0, |class| class.raw().into())]) as usize

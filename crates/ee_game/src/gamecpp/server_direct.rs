@@ -57,7 +57,7 @@ pub(crate) fn new_connection_response(
     )
 }
 
-/// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
+/// `new EEMRecord(PlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
 pub(crate) fn new_slot_info(
     server: super::session_objs::SessionId,
     player: PlayerId,
@@ -74,7 +74,7 @@ pub(crate) fn new_slot_info(
         V::integer(i64::from(firewalled)),
         V::string(address),
     ];
-    new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
+    new_record(ee_sim::message_ids::GameMessageKind::PlayerSlotInfo, &values)
 }
 
 /// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.

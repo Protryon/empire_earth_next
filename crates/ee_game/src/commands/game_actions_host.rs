@@ -15,7 +15,7 @@ use ee_sim::ids::{
     CalamityClassHandle, ClassId, DoppelgangerId, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle,
     UnitClassHandle, UnitHandle,
 };
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
 
@@ -28,7 +28,7 @@ use crate::sim_world::ReleasedWorld;
 /// The box selection and the click that selects.
 pub trait SelectHost {
     /// A record message (`new EEMRecord(kind, {values})`).
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage;
+    fn record(&mut self, kind: GameMessageKind, values: &[ActionValue]) -> NetMessage;
     /// The selection message for the units in `rectangle` (copied into it), of `class` or of all. A
     /// lasso too large for one message keeps the others in the action's `selection_tail`.
     fn select_units(
@@ -36,7 +36,7 @@ pub trait SelectHost {
         action: &mut EeScreensGaFields,
         rectangle: GeRectangle,
         class: Option<ClassId>,
-        kind: EEMessageID,
+        kind: GameMessageKind,
         world: &mut World,
     ) -> Option<NetMessage>;
     /// Put an action in the UI thread's queue.

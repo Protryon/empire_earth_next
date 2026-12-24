@@ -308,7 +308,7 @@ fn rts_handle_message(p: &EePhysicsObject, message: u32) {
 }
 
 /// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
-fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> NetMessage {
+fn int_record(kind: ee_sim::message_ids::GameMessageKind, values: &[i64]) -> NetMessage {
     let values: Vec<_> = values.iter().map(|&v| crate::gamecpp::mrecord::EeGamecppMrValue::integer(v)).collect();
     crate::gamecpp::mrecord::new_record(kind as u8, &values)
 }
@@ -350,7 +350,7 @@ fn client_has_left() -> bool {
     gc::session_objs::with_current_client(|t| t.has_left_game)
 }
 
-/// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,
+/// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(LoadOrSaveGame,
 /// {0, 1, CTs processed, TMGetTime(), 1, 0, name}), 15000, 12)`; the record's string a UWideString of `name`, a C
 /// string).
 fn send_auto_save(name: &[u8]) {
@@ -366,7 +366,7 @@ fn send_auto_save(name: &[u8]) {
         V::integer(0),
         V::string(name),
     ];
-    let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    let record = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
     if let Some(s) = net.server {
         s.send_to_all_and_wait(record, 15000, 12).ok();
     }
@@ -1376,7 +1376,7 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
     }
     let [first, second] = values;
     let message = int_record(
-        ee_sim::message_ids::EEMessageID::kMessageReportStatistics,
+        ee_sim::message_ids::GameMessageKind::ReportStatistics,
         &[first as u32 as i64, second as u32 as i64],
     );
     gc::net::global().local_input(message, None).ok();
@@ -1431,7 +1431,7 @@ fn deliver_civ_timer(timer: CivTimer, sim_world: &mut ee_sim::World) {
     }
     if let Some(notice) = timer.notice {
         let warning = i64::from(notice == CivNotice::Warning);
-        let message = int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[warning]);
+        let message = int_record(ee_sim::message_ids::GameMessageKind::CivTimerExpired, &[warning]);
         gc::net::global().local_input(message, None).ok();
     }
 }
@@ -1450,7 +1450,7 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
     else {
         return;
     };
-    let mut response = int_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse, &[i64::from(tick)]);
+    let mut response = int_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGameResponse, &[i64::from(tick)]);
     nemsg::set_originating_slot(&mut response, frame.current_slot(sim_world));
     let net = gc::net::global();
     if let Some(server) = net.server {
@@ -1469,7 +1469,7 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         return;
     };
     if ee_base::input::bindings::shift_key_up() {
-        let message = int_record(ee_sim::message_ids::EEMessageID::kMessageExitShiftMode, &[i64::from(game_time)]);
+        let message = int_record(ee_sim::message_ids::GameMessageKind::ExitShiftMode, &[i64::from(game_time)]);
         gc::net::global().local_input(message, None).ok();
     }
 }
@@ -1566,7 +1566,7 @@ fn a_worker_can_return_after_the_shutdown_callback() {
 
 #[cfg(test)]
 fn test_save_request() -> NetMessage {
-    let kind = ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8;
+    let kind = ee_sim::message_ids::GameMessageKind::LoadOrSaveGame;
     gc::mrecord::new_record(kind, &[])
 }
 

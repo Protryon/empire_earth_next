@@ -143,7 +143,7 @@ fn load_game(
         // TEST ONLY: the fixture's load hold (every end on its loading screen, loaded, before it tells the server)
         #[cfg(feature = "test_profile")]
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
-        // kMessageStartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
+        // StartLoadingResponse {the client's send-to slot (the server's own), the local player's id, 0}
         let slot = if net.is_client() {
             // (with a client that is gone the response has no session to go through anyway)
             net.client.as_ref().map_or(0, |c| NetSlot::to_wire(c.my_send_to_slot()))
@@ -156,7 +156,7 @@ fn load_game(
         });
         let values = [slot.into(), id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response = crate::gamecpp::mrecord::new_record(
-            ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,
+            ee_sim::message_ids::GameMessageKind::StartLoadingResponse,
             &values,
         );
         net.local_input(response, None).ok();

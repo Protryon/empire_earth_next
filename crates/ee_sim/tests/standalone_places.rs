@@ -2,7 +2,7 @@
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
-use ee_sim::message_ids::EEMessageID as M;
+use ee_sim::message_ids::GameMessageKind as M;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
 use ee_sim::netmsg::bodies::Record;
@@ -127,26 +127,26 @@ impl Order {
         Self(Message {
             slot: 1,
             target: 0xff,
-            kind: kind as u8,
+            kind: kind.into(),
             fast: 1,
             fields: [0; EE_NETMSG_RECORD_BYTES],
             list: &[],
         })
     }
     fn long(mut self, index: u32, value: i32) -> Self {
-        Record::new(self.0.kind, &mut self.0.fields).set_i32(index, value);
+        self.0.record().unwrap().set_i32(index, value);
         self
     }
     fn float(mut self, index: u32, value: f32) -> Self {
-        Record::new(self.0.kind, &mut self.0.fields).set_f32(index, value);
+        self.0.record().unwrap().set_f32(index, value);
         self
     }
     fn byte(mut self, index: u32, value: u8) -> Self {
-        self.0.fields[record_member(self.0.kind, index).offset as usize] = value;
+        self.0.fields[record_member(self.0.kind.game().unwrap(), index).unwrap().offset] = value;
         self
     }
     fn point(mut self, index: u32, [x, y]: [f32; 2]) -> Self {
-        let at = record_member(self.0.kind, index).offset as usize;
+        let at = record_member(self.0.kind.game().unwrap(), index).unwrap().offset;
         self.0.fields[at..at + 4].copy_from_slice(&x.to_le_bytes());
         self.0.fields[at + 4..at + 8].copy_from_slice(&y.to_le_bytes());
         self
@@ -161,23 +161,23 @@ fn orders(at: [f32; 2], n: usize) -> Vec<Order> {
     let technology = class + 100;
     let inside = [32.5, 32.5];
     let mut out = vec![
-        Order::new(M::kMessageAddPatrolPoint).point(1, at),
-        Order::new(M::kMessageAttackGround).float(1, x).float(2, y),
-        Order::new(M::kMessagePathTo).float(2, x).float(3, y),
-        Order::new(M::kMessageBuildUnit).point(1, at).long(2, technology),
-        Order::new(M::kMessageUnloadTransport).long(2, x as i32).long(3, y as i32),
-        Order::new(M::kMessageSetRallyGoal).point(1, at).long(2, -1).long(3, unit),
-        Order::new(M::kMessageHackANewUnit).long(1, class).point(2, at).byte(3, 1),
-        Order::new(M::kMessageBuildWall).point(1, at).point(2, inside).long(3, technology).long(4, 1),
-        Order::new(M::kMessageBuildWall).point(1, inside).point(2, at).long(3, technology).long(4, 1),
-        Order::new(M::kMessageScrambleAircraft).long(1, x as i32).long(2, y as i32).long(3, unit),
-        Order::new(M::kMessageCastCalamity).long(1, unit).long(2, -1).long(3, x as i32).long(4, y as i32).long(5, 200),
+        Order::new(M::AddPatrolPoint).point(1, at),
+        Order::new(M::AttackGround).float(1, x).float(2, y),
+        Order::new(M::PathTo).float(2, x).float(3, y),
+        Order::new(M::BuildUnit).point(1, at).long(2, technology),
+        Order::new(M::UnloadTransport).long(2, x as i32).long(3, y as i32),
+        Order::new(M::SetRallyGoal).point(1, at).long(2, -1).long(3, unit),
+        Order::new(M::HackANewUnit).long(1, class).point(2, at).byte(3, 1),
+        Order::new(M::BuildWall).point(1, at).point(2, inside).long(3, technology).long(4, 1),
+        Order::new(M::BuildWall).point(1, inside).point(2, at).long(3, technology).long(4, 1),
+        Order::new(M::ScrambleAircraft).long(1, x as i32).long(2, y as i32).long(3, unit),
+        Order::new(M::CastCalamity).long(1, unit).long(2, -1).long(3, x as i32).long(4, y as i32).long(5, 200),
     ];
     for command in [10, 9, 8, 15, 20] {
-        out.push(Order::new(M::kMessageSetAirportCommand).point(1, at).long(2, command).long(3, -1));
+        out.push(Order::new(M::SetAirportCommand).point(1, at).long(2, command).long(3, -1));
     }
     for direction in 0..4 {
-        out.push(Order::new(M::kMessageBuildGate).point(1, at).long(2, technology).long(3, direction).long(4, 1));
+        out.push(Order::new(M::BuildGate).point(1, at).long(2, technology).long(3, direction).long(4, 1));
     }
     out
 }
@@ -196,7 +196,7 @@ fn an_order_with_a_place_outside_the_map_stops_no_game() {
             for (index, order) in orders(at, n).into_iter().enumerate() {
                 let kind = order.0.kind;
                 let played = std::panic::catch_unwind(|| {
-                    let mut select = Order::new(M::kMessageSelectTheseUnits).0;
+                    let mut select = Order::new(M::SelectTheseUnits).0;
                     select.list = all;
                     let header = TickHeader { inputs: 2, ticks: 6, speed_divisor: 1 };
                     Cursor::default().play(&world(), rules, header, &mut [select, order.0]).unwrap();
@@ -220,8 +220,8 @@ fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
             let made = std::panic::catch_unwind(|| {
                 let world = world();
                 let units = world.inspect(|world| world.units().len());
-                let select = Order::new(M::kMessageSelectTheseUnits).0;
-                let unit = Order::new(M::kMessageHackANewUnit).long(1, class.into()).point(2, [32.5, 32.5]);
+                let select = Order::new(M::SelectTheseUnits).0;
+                let unit = Order::new(M::HackANewUnit).long(1, class.into()).point(2, [32.5, 32.5]);
                 let header = TickHeader { inputs: 2, ticks: 0, speed_divisor: 1 };
                 Cursor::default().play(&world, rules, header, &mut [select, unit.byte(3, player).0]).unwrap();
                 world.inspect(|world| world.units().len()) - units

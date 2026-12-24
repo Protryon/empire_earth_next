@@ -13,7 +13,7 @@ use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
 };
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
 use ee_sim::world::game_hooks::SharedWorld;
@@ -132,7 +132,7 @@ fn with_technology<R>(
 }
 
 impl SelectHost for CommandContext<'_> {
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage {
+    fn record(&mut self, kind: GameMessageKind, values: &[ActionValue]) -> NetMessage {
         crate::gamecpp::mrecord::action_record(kind as u32, values)
     }
     fn select_units(
@@ -140,7 +140,7 @@ impl SelectHost for CommandContext<'_> {
         action: &mut EeScreensGaFields,
         rectangle: GeRectangle,
         class: Option<ee_sim::ids::ClassId>,
-        kind: EEMessageID,
+        kind: GameMessageKind,
         world: &mut World,
     ) -> Option<NetMessage> {
         Some(crate::gamecpp::msg_objs::msg_select_units(

@@ -326,7 +326,7 @@ fn a_long_line_is_cut_to_what_a_message_carries() {
         assert!(text.starts_with(std::str::from_utf8(line).expect("whole characters")));
         assert!((398..=400).contains(&line.len()), "{}", line.len());
         let message = crate::gamecpp::mrecord::new_record(
-            ee_sim::message_ids::EEMessageID::kMessageInGameChat as u8,
+            ee_sim::message_ids::GameMessageKind::InGameChat,
             &[crate::gamecpp::mrecord::EeGamecppMrValue::string(line)],
         );
         let tick = nemsg::make_fixed(0x26, &[0; 5]);

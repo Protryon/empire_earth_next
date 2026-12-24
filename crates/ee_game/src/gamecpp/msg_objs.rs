@@ -42,7 +42,7 @@ pub fn msg_build(memory: &[u8]) -> Option<NetMessage> {
 pub(crate) const BOX_LIMIT: usize = 4 * ee_sim::netmsg::units::MAX_IDS;
 
 pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, Vec<u8>)> {
-    use ee_sim::message_ids::EEMessageID as M;
+    use ee_sim::message_ids::GameMessageKind as M;
     let mut packets = Vec::new();
     let mut remaining = &ids[..ids.len().min(BOX_LIMIT)];
     let mut mode = kind;
@@ -55,14 +55,14 @@ pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, V
         if rest.is_empty() {
             return packets;
         }
-        if mode == M::kMessageSelectUnits as u8 {
-            mode = M::kMessageAddUnitsToSelectedGroup as u8;
+        if mode == M::SelectUnits {
+            mode = M::AddUnitsToSelectedGroup;
         }
         remaining = rest;
     }
 }
 
-/// The most units that one `kMessageSelectTheseUnits` names. Each takes 4 bytes, and the message has to fit into a
+/// The most units that one `SelectTheseUnits` names. Each takes 4 bytes, and the message has to fit into a
 /// tick, or into a client's packet.
 const NAMED_LIMIT: usize = 120;
 
@@ -73,14 +73,14 @@ const NAMED_LIMIT: usize = 120;
 /// in which they were sent, and an order runs only when the selection before it was the sender's last.
 pub(crate) fn select_these(ids: &[i32]) -> Vec<NetMessage> {
     use super::mrecord::{new_record, EeGamecppMrValue, Ids};
-    use ee_sim::message_ids::EEMessageID as M;
+    use ee_sim::message_ids::GameMessageKind as M;
     let (named, rest) = ids.split_at(ids.len().min(NAMED_LIMIT));
-    let first = new_record(M::kMessageSelectTheseUnits as u8, &[EeGamecppMrValue::ids(Ids::Units(named))]);
+    let first = new_record(M::SelectTheseUnits, &[EeGamecppMrValue::ids(Ids::Units(named))]);
     let rest: Vec<u32> = rest.iter().map(|&id| id as u32).collect();
     // (an id's top byte is its owner)
     let added = rest
         .chunks(ee_sim::netmsg::units::MAX_IDS)
-        .flat_map(|ids| selection_packets(ids, ids[0] >> 24, M::kMessageAddUnitsToSelectedGroup as u8));
+        .flat_map(|ids| selection_packets(ids, ids[0] >> 24, M::AddUnitsToSelectedGroup));
     std::iter::once(first).chain(added.map(|(kind, data)| selection_record(kind, &data, None))).collect()
 }
 
@@ -180,7 +180,7 @@ mod tests {
         }
     }
 
-    const CREATE_GROUP: u8 = ee_sim::message_ids::EEMessageID::kMessageSavedGroupCreate as u8;
+    const CREATE_GROUP: u8 = ee_sim::message_ids::GameMessageKind::SavedGroupCreate;
 
     /// A player with the units `ids`, played as the network plays the ticks it gets: the messages of each tick by their
     /// kind, field 1 and list. The units of the player's selection and those of control group 3 afterwards.

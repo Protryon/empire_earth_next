@@ -14,7 +14,7 @@ use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
 use ee_sim::ids::{AreaHandle, PlayerId, SavedUnitId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::classes::TYPES;
 use ee_sim::netmsg::codec::Input;
 use ee_sim::netmsg::engine::ENGINE_TYPES;
@@ -165,7 +165,7 @@ fn messages_of(sent: fn(u8) -> bool) -> Vec<Vec<u8>> {
     let me = PlayerId::new(1).expect("a player's number");
     let other = PlayerId::new(2).expect("a player's number");
     let mine: Vec<u8> = (1..=CLASSES.len() as u32).flat_map(|n| unit_id(me, n).to_le_bytes()).collect();
-    let select = EEMessageID::kMessageSelectTheseUnits as u8;
+    let select = GameMessageKind::SelectTheseUnits;
     let select = filled(select, ffi::class_of_type(select), [1, 0, 0, 0], &mine);
     let fillings = [1, unit_id(me, 1), unit_id(other, 2), CLASSES[1].0.into(), 8.5_f32.to_bits()];
     let mut seeds = Vec::new();

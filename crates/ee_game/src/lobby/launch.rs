@@ -491,10 +491,10 @@ pub(crate) mod session {
             server.allow_new_players(false).ok();
         }
         crate::native_runtime::seed_ui_random_from_clock();
-        // `ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {humans, rand()}), 0xff)`
+        // `ProcessGuaranteedLocalUserInput(new EEMRecord(StartLoading, {humans, rand()}), 0xff)`
         let values = [i64::from(humans), i64::from(crate::native_runtime::ui_random())]
             .map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
-        let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
+        let id = ee_sim::message_ids::GameMessageKind::StartLoading;
         crate::editor::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
     }

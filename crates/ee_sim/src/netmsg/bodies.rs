@@ -10,9 +10,10 @@ use crate::game_ids::ResourceType;
 use crate::ids::{
     ClassId, GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle,
 };
+use crate::message_ids::GameMessageKind as Kind;
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
-use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
+use crate::netmsg::records::record_member;
 use crate::netmsg::units;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
@@ -91,10 +92,10 @@ pub enum DaylightCommand {
 impl DaylightCommand {
     pub(crate) const SNAP_HOUR: f32 = 0.35;
 
-    pub fn decode(kind: u8) -> Option<Self> {
+    pub fn decode(kind: Kind) -> Option<Self> {
         match kind {
-            t::TOGGLE_DAY_NIGHT => Some(Self::Toggle),
-            t::SNAP_TO_DAYLIGHT => Some(Self::Snap),
+            Kind::ToggleDayNight => Some(Self::Toggle),
+            Kind::SnapToDaylight => Some(Self::Snap),
             _ => None,
         }
     }
@@ -213,110 +214,6 @@ const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
 const UNIT_SET_FANATICS: usize = 0x2f;
 
-/// The message types (ee/EEMessageID.h).
-pub mod t {
-    pub const PAY_TRIBUTE: u8 = 0x44;
-    pub const SELECT_UNIT: u8 = 0x48;
-    pub const ADD_UNIT_TO_SELECTED_GROUP: u8 = 0x49;
-    pub const REMOVE_UNIT_FROM_SELECTED_GROUP: u8 = 0x4a;
-    pub const UNSELECT_ALL_UNITS: u8 = 0x4b;
-    pub const ATTACK_UNIT: u8 = 0x4c;
-    pub const PATH_TO: u8 = 0x4d;
-    pub const SELECT_UNITS: u8 = 0x4e;
-    pub const ADD_UNITS_TO_SELECTED_GROUP: u8 = 0x4f;
-    pub const ADD_AND_REMOVE_UNITS_FROM_SELECTED_GROUP: u8 = 0x50;
-    pub const GATHER_RESOURCE: u8 = 0x51;
-    pub const RESEARCH_TECHNOLOGY: u8 = 0x52;
-    pub const REMOVE_TECHNOLOGY: u8 = 0x53;
-    pub const MAKE_WORLD_VISIBLE: u8 = 0x55;
-    pub const BUILD_UNIT: u8 = 0x56;
-    pub const REPAIR_UNIT: u8 = 0x57;
-    pub const HALT_SELECTED_GROUP: u8 = 0x58;
-    pub const BUILD_WALL: u8 = 0x59;
-    pub const CHAT: u8 = 0x5a;
-    pub const KILL_UNIT: u8 = 0x5c;
-    pub const START_LOADING: u8 = 0x5d;
-    pub const START_LOADING_RESPONSE: u8 = 0x5e;
-    pub const GAME_SPEED: u8 = 0x5f;
-    pub const GAME_OPTIONS: u8 = 0x60;
-    pub const DROPOFF_RESOURCE: u8 = 0x61;
-    pub const TOGGLE_DAY_NIGHT: u8 = 0x62;
-    pub const SNAP_TO_DAYLIGHT: u8 = 0x63;
-    pub const LOAD_OR_SAVE_GAME: u8 = 0x64;
-    pub const TOGGLE_COLLISION_DETECTION: u8 = 0x65;
-    pub const SET_RALLY_GOAL: u8 = 0x66;
-    pub const LOAD_TRANSPORT: u8 = 0x67;
-    pub const UNLOAD_TRANSPORT: u8 = 0x68;
-    pub const HACK_A_NEW_UNIT: u8 = 0x6b;
-    pub const INCREMENT_EPIC: u8 = 0x6c;
-    pub const ATTACK_PLAYERS: u8 = 0x70;
-    pub const LOAD_UNIT_DATA: u8 = 0x71;
-    pub const ADD_PATROL_POINT: u8 = 0x72;
-    pub const PATROL: u8 = 0x73;
-    pub const SELECT_PATROL_GROUP: u8 = 0x74;
-    pub const CAST_CALAMITY: u8 = 0x75;
-    pub const ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: u8 = 0x76;
-    pub const IMPROVE_UNIT: u8 = 0x77;
-    pub const CHANGE_FORMATION: u8 = 0x78;
-    pub const EXPLORE: u8 = 0x79;
-    pub const UPDATE_PING_STAT: u8 = 0x7a;
-    pub const LOAD_GARRISON: u8 = 0x7b;
-    pub const MIGRATION_SLOT_INFO: u8 = 0x7c;
-    pub const IN_GAME_CHAT: u8 = 0x7d;
-    pub const CIV_UPGRADES_REQUESTED: u8 = 0x7e;
-    pub const CIV_UPGRADES_PURCHASED: u8 = 0x7f;
-    pub const SET_AIRPORT_COMMAND: u8 = 0x80;
-    pub const REPLANT_FARMS: u8 = 0x81;
-    pub const SAVED_GROUP_ADD_SELECTION: u8 = 0x82;
-    pub const SAVED_GROUP_CREATE: u8 = 0x83;
-    pub const SAVED_GROUP_SELECT: u8 = 0x84;
-    pub const CHEAT_CODE: u8 = 0x85;
-    pub const BUILD_GATE: u8 = 0x86;
-    pub const CLEAR_AIRPORT_COMMANDS: u8 = 0x87;
-    pub const ENTER_SHIFT_MODE: u8 = 0x88;
-    pub const EXIT_SHIFT_MODE: u8 = 0x89;
-    pub const STOP_ACTIVE_GROUP: u8 = 0x8a;
-    pub const REMOVE_IMPROVEMENT: u8 = 0x8b;
-    pub const LOCK_UNLOCK: u8 = 0x8c;
-    pub const CHANGE_SELECTED_UNIT_COLLISION_SPHERE: u8 = 0x8d;
-    pub const INCREMENT_RALLY_TIMER: u8 = 0x8e;
-    pub const SMART_FARMERS: u8 = 0x8f;
-    pub const RETURN_TO_BASE: u8 = 0x90;
-    pub const GAME_RESTARTING: u8 = 0x91;
-    pub const HEAL_UNIT: u8 = 0x92;
-    pub const SAVED_GROUP_CLEAR: u8 = 0x93;
-    pub const LOAD_PERCENT: u8 = 0x94;
-    pub const IMMEDIATE_CARGO_UNLOAD: u8 = 0x95;
-    pub const SELECT_THESE_UNITS: u8 = 0x96;
-    pub const LOAD_MAIN_SCREEN: u8 = 0x97;
-    pub const LOAD_MAIN_SCREEN_RESPONSE: u8 = 0x98;
-    pub const SET_DIPLOMATIC_STANCE: u8 = 0x99;
-    pub const ADD_REMOVE_RESOURCES: u8 = 0x9b;
-    pub const SEND_FLARE: u8 = 0x9c;
-    pub const END_CINEMATIC: u8 = 0x9d;
-    pub const SET_UNIT_BEHAVIOR: u8 = 0x9e;
-    pub const ATTACK_GROUND: u8 = 0x9f;
-    pub const SCRAMBLE_AIRCRAFT: u8 = 0xa0;
-    pub const SELECT_PLAYER_CHAT_TYPE: u8 = 0xa1;
-    pub const SELECT_CUSTOM_PLAYER_FOR_CHAT: u8 = 0xa2;
-    pub const RESIGN: u8 = 0xa3;
-    pub const DISBAND: u8 = 0xa4;
-    pub const SELF_DESTRUCT: u8 = 0xa5;
-    pub const REPORT_STATISTICS: u8 = 0xa6;
-    pub const CIV_TIMER_EXPIRED: u8 = 0xa7;
-    pub const LAG_STATUS: u8 = 0xa8;
-    pub const FULL_GAME_OPTIONS: u8 = 0xa9;
-    pub const PLAYER_INFORMATION: u8 = 0xaa;
-    pub const PACK_UNPACK: u8 = 0xab;
-    pub const GO_FANATIC: u8 = 0xac;
-    pub const JIT_MANUFACTURING: u8 = 0xad;
-    pub const EXCHANGE_RESOURCES: u8 = 0xae;
-    /// port: `EEMComputerAI`
-    pub const COMPUTER_AI: u8 = 0xaf;
-    /// port: a mod's command
-    pub const MOD_COMMAND: u8 = 0xb0;
-}
-
 /// A unit order: the units lane's body (ee_units' `ee_units_*`) with the message's members.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {
@@ -428,23 +325,20 @@ pub trait MsgHost {
 
 /// A record's members by wire index (ee_netmsg records.rs: `EEMRecord::Get<T>(i)`).
 pub struct Record<'a> {
-    message_type: u8,
+    message_type: Kind,
     bytes: &'a mut [u8],
 }
 
 impl<'a> Record<'a> {
-    pub fn new(message_type: u8, bytes: &'a mut [u8]) -> Self {
+    pub fn new(message_type: Kind, bytes: &'a mut [u8]) -> Self {
         Record { message_type, bytes }
     }
 
     fn at(&self, index: u32, size: usize) -> usize {
-        let f = record_member(self.message_type, index);
-        assert!(
-            f.kind != EE_NETMSG_RECORD_FIELD_NONE && f.size as usize == size,
-            "ee_netmsg: member {index} of {:#x} is not {size} bytes",
-            self.message_type
-        );
-        f.offset as usize
+        let field = record_member(self.message_type, index).filter(|field| field.size == size);
+        field
+            .unwrap_or_else(|| panic!("ee_netmsg: member {index} of {:?} is not {size} bytes", self.message_type))
+            .offset
     }
 
     fn get<const N: usize>(&self, index: u32) -> [u8; N] {
@@ -601,7 +495,7 @@ fn is_granary(unit_type: u32) -> bool {
 pub fn execute<'r>(
     #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
     h: &mut impl MsgHost,
-    message_type: u8,
+    message_type: Kind,
     slot: u8,
     record: &'r mut [u8],
     list: &[u8],
@@ -641,16 +535,16 @@ fn accepted_edit<'r>(
     executing_selection: impl FnOnce() -> bool,
 ) -> Option<AcceptedEdit<'r>> {
     let message_type = record.message_type;
-    if message_type == t::END_CINEMATIC {
+    if message_type == Kind::EndCinematic {
         return Some(AcceptedEdit::EndCinematic);
     }
-    if message_type == t::CHEAT_CODE {
+    if message_type == Kind::CheatCode {
         return Some(AcceptedEdit::Cheat(AcceptedCheat { slot, code: record.i32(1), parameter: record.i32(2) }));
     }
-    if message_type == t::MOD_COMMAND {
+    if message_type == Kind::ModCommand {
         return Some(AcceptedEdit::Mod(AcceptedModCommand { slot, bytes: list.to_vec() }));
     }
-    if message_type == t::RESIGN {
+    if message_type == Kind::Resign {
         return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
     }
     if let Some(command) = DaylightCommand::decode(message_type) {
@@ -659,13 +553,13 @@ fn accepted_edit<'r>(
     if let Some(speed) = GameSpeed::decode(record) {
         return Some(AcceptedEdit::Speed(speed));
     }
-    if message_type == t::INCREMENT_EPIC {
+    if message_type == Kind::IncrementEpic {
         return Some(AcceptedEdit::Player(PlayerEdit::Epoch(AcceptedEpoch { slot })));
     }
-    if message_type == t::SET_DIPLOMATIC_STANCE {
+    if message_type == Kind::SetDiplomaticStance {
         return Some(AcceptedEdit::Player(PlayerEdit::Stance(AcceptedStance::from_record(slot, record))));
     }
-    if message_type == t::REPLANT_FARMS {
+    if message_type == Kind::ReplantFarms {
         return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, record.u32(1))));
     }
     if let Some(input) = AcceptedUnload::from_record(record) {
@@ -693,34 +587,34 @@ pub use membership::{AcceptedSelection, SavedRecall};
 
 /// Decode only the command payload. The caller chooses the player and selection,
 /// and decides whether any execution results belong in the original record.
-pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
+pub fn decode_order(m: &Record<'_>, message_type: Kind) -> Option<Order> {
     Some(match message_type {
-        t::ADD_PATROL_POINT => {
+        Kind::AddPatrolPoint => {
             let (x, y) = m.point(1);
             Order::AddPatrolPoint { x, y }
         }
-        t::ATTACK_GROUND => Order::AttackGround { x: m.f32(1), y: m.f32(2) },
-        t::ATTACK_UNIT => Order::AttackUnit { target: m.unit(1), queued: m.bool(2), convert: m.bool(3) },
-        t::BUILD_UNIT => {
+        Kind::AttackGround => Order::AttackGround { x: m.f32(1), y: m.f32(2) },
+        Kind::AttackUnit => Order::AttackUnit { target: m.unit(1), queued: m.bool(2), convert: m.bool(3) },
+        Kind::BuildUnit => {
             // the tile: the point's (long) casts, as the original's
             let (x, y) = m.point(1);
             Order::BuildUnit { technology: m.technology(2), x: i32(x), y: i32(y), queued: m.bool(3) }
         }
-        t::CAST_CALAMITY => Order::CastCalamity {
+        Kind::CastCalamity => Order::CastCalamity {
             caster: m.unit(1),
             target: m.unit_or_none(2),
             x: m.i32(3),
             y: m.i32(4),
             technology: m.technology(5),
         },
-        t::CLEAR_AIRPORT_COMMANDS => Order::ClearAirportCommands,
-        t::DROPOFF_RESOURCE => Order::DropoffResource { target: m.unit(1) },
-        t::EXPLORE => Order::Explore,
-        t::GATHER_RESOURCE => Order::Gather { target: m.unit(1), queued: m.bool(2) },
-        t::HEAL_UNIT => Order::HealUnit { target: m.unit(1) },
-        t::LOAD_GARRISON => Order::LoadGarrison { target: m.unit(1) },
-        t::LOAD_TRANSPORT => Order::LoadTransport { transport: m.unit(1), passenger: m.unit_or_none(2) },
-        t::PATH_TO => Order::PathTo {
+        Kind::ClearAirportCommands => Order::ClearAirportCommands,
+        Kind::DropoffResource => Order::DropoffResource { target: m.unit(1) },
+        Kind::Explore => Order::Explore,
+        Kind::GatherResource => Order::Gather { target: m.unit(1), queued: m.bool(2) },
+        Kind::HealUnit => Order::HealUnit { target: m.unit(1) },
+        Kind::LoadGarrison => Order::LoadGarrison { target: m.unit(1) },
+        Kind::LoadTransport => Order::LoadTransport { transport: m.unit(1), passenger: m.unit_or_none(2) },
+        Kind::PathTo => Order::PathTo {
             facing: m.f32(1),
             x: m.f32(2),
             y: m.f32(3),
@@ -729,23 +623,25 @@ pub fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
             queued: m.bool(6),
             group_movement: m.bool(7),
         },
-        t::PATROL => Order::Patrol { target: m.unit_or_none(1) },
-        t::REPAIR_UNIT => Order::Repair { target: m.unit(1), queued: m.bool(2) },
-        t::RESEARCH_TECHNOLOGY => Order::Research { building: m.unit(1), technology: m.technology(2), five: m.bool(3) },
-        t::SET_AIRPORT_COMMAND => {
+        Kind::Patrol => Order::Patrol { target: m.unit_or_none(1) },
+        Kind::RepairUnit => Order::Repair { target: m.unit(1), queued: m.bool(2) },
+        Kind::ResearchTechnology => {
+            Order::Research { building: m.unit(1), technology: m.technology(2), five: m.bool(3) }
+        }
+        Kind::SetAirportCommand => {
             let (x, y) = m.point(1);
             Order::SetAirportCommand { x, y, command: m.i32(2), target: m.unit_or_none(3), queued: m.bool(4) }
         }
-        t::SMART_FARMERS => Order::SmartFarmers { target: m.unit(1) },
-        t::STOP_ACTIVE_GROUP => Order::StopActiveGroup,
-        t::UNLOAD_TRANSPORT => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
-        t::BUILD_GATE => Order::BuildGate(m.gate_order()),
-        t::BUILD_WALL => Order::BuildWall { technology: m.technology(3), start: m.point(1), end: m.point(2) },
-        t::SET_RALLY_GOAL => {
+        Kind::SmartFarmers => Order::SmartFarmers { target: m.unit(1) },
+        Kind::StopActiveGroup => Order::StopActiveGroup,
+        Kind::UnloadTransport => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
+        Kind::BuildGate => Order::BuildGate(m.gate_order()),
+        Kind::BuildWall => Order::BuildWall { technology: m.technology(3), start: m.point(1), end: m.point(2) },
+        Kind::SetRallyGoal => {
             let (x, y) = m.point(1);
             Order::SetRallyGoal { building: m.unit(3), x, y, target: m.unit_or_none(2), queued: m.bool(4) }
         }
-        t::HACK_A_NEW_UNIT => {
+        Kind::HackANewUnit => {
             let (x, y) = m.point(2);
             let unit_type = match m.i32(1) {
                 -1 => None,
@@ -820,7 +716,7 @@ impl OrderResult {
     }
 }
 
-fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_world: &mut crate::World) -> bool {
+fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: Kind, sim_world: &mut crate::World) -> bool {
     let Some(order) = decode_order(&b.m, message_type) else { return false };
     if !order.is_near() {
         return true;
@@ -850,9 +746,9 @@ enum SelectionEdit {
 impl SelectionEdit {
     fn decode(record: &Record<'_>) -> Option<Self> {
         match record.message_type {
-            t::INCREMENT_RALLY_TIMER => Some(Self::RallyTimer { queue: usize::from(record.u8(1)) }),
-            t::LOCK_UNLOCK => Some(Self::Gate { locked: record.bool(1) }),
-            t::SET_UNIT_BEHAVIOR => Some(Self::Behavior { index: i64::from(record.i32(1)) }),
+            Kind::IncrementRallyTimer => Some(Self::RallyTimer { queue: usize::from(record.u8(1)) }),
+            Kind::LockUnlock => Some(Self::Gate { locked: record.bool(1) }),
+            Kind::SetUnitBehavior => Some(Self::Behavior { index: i64::from(record.i32(1)) }),
             _ => None,
         }
     }
@@ -951,9 +847,9 @@ pub(super) enum SelectedInput {
 impl SelectedInput {
     pub(super) fn decode(m: &Record<'_>) -> Option<Self> {
         Some(match m.message_type {
-            t::KILL_UNIT => Self::Kill { single: m.u8(1) == 0 },
-            t::PACK_UNPACK => Self::Pack(m.bool(1)),
-            t::REMOVE_TECHNOLOGY => {
+            Kind::KillUnit => Self::Kill { single: m.u8(1) == 0 },
+            Kind::PackUnpack => Self::Pack(m.bool(1)),
+            Kind::RemoveTechnology => {
                 let change = if m.bool(3) && !m.bool(4) {
                     Research::Toggle
                 } else {
@@ -1207,13 +1103,13 @@ fn civ_timer_active(view: &mut dyn Simulation, local: Option<PlayerHandle>) -> b
 /// The players', the lobby's and the world's bodies.
 fn players<H: MsgHost + ?Sized>(
     b: &mut Body<'_, '_, H>,
-    message_type: u8,
+    message_type: Kind,
     sim_world: &mut crate::World,
 ) -> Option<PlayerOrder> {
     let order = match message_type {
         // The debug mode is a local input. Resolve the first member and edit
         // its class and matching sea units in the same simulation borrow.
-        t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE => {
+        Kind::ChangeSelectedUnitCollisionSphere => {
             let (_, group) = b.selection(sim_world);
             group?;
             let mode = b.h.collision_mode();
@@ -1222,7 +1118,7 @@ fn players<H: MsgHost + ?Sized>(
             }
             PlayerOrder::Sphere { group, mode }
         }
-        t::CIV_TIMER_EXPIRED => {
+        Kind::CivTimerExpired => {
             let local = b.current(sim_world);
             if !b.h.inspect(|v| civ_timer_active(v, local), sim_world) {
                 return None;
@@ -1236,15 +1132,15 @@ fn players<H: MsgHost + ?Sized>(
             b.chat_text(ChatText::SelectionExpired, false);
             PlayerOrder::LockCivilizations { local }
         }
-        t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
+        Kind::SelectCustomPlayerForChat | Kind::SelectPlayerChatType => {
             let sender = b.sender(sim_world)?;
-            if message_type == t::SELECT_CUSTOM_PLAYER_FOR_CHAT {
+            if message_type == Kind::SelectCustomPlayerForChat {
                 PlayerOrder::ChatTarget { sender }
             } else {
                 PlayerOrder::ChatType { sender }
             }
         }
-        t::PAY_TRIBUTE => {
+        Kind::PayTribute => {
             let from = b.sender(sim_world);
             let to = PlayerId::new(b.m.u8(6)).and_then(|to| b.player(to, sim_world));
             let amounts = tribute_amounts(&b.m);
@@ -1341,7 +1237,7 @@ pub struct GameSpeed(pub f32);
 
 impl GameSpeed {
     pub fn decode(record: &Record<'_>) -> Option<Self> {
-        (record.message_type == t::GAME_SPEED).then(|| Self(record.f32(1)))
+        (record.message_type == Kind::GameSpeed).then(|| Self(record.f32(1)))
     }
 
     /// The lowest and the highest speed of the players' speed keys: the world table's range, whose end is the rules'
@@ -1599,15 +1495,15 @@ impl PlayerNotice {
     }
 }
 
-fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_world: &mut crate::World) {
+fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: Kind, sim_world: &mut crate::World) {
     match message_type {
         // EEMChat (0x4bcd63): the multiplayer lobby's chat line, which nothing sends any more (no game opens that
         // lobby; PORT_LEARNINGS, p3-2c)
-        t::CHAT => {}
+        Kind::Chat => {}
         // EEMInGameChat (0x4bfdd2): the chat line shown if the sender's chat target (all, allies, enemies, chosen
         // players) takes the local player and observers reach only observers; the game log and the scenario's last
         // chat line take it
-        t::IN_GAME_CHAT => {
+        Kind::InGameChat => {
             let sender = b.sender(sim_world);
             let local = b.current(sim_world);
             if let Some(sender) = sender {
@@ -1653,14 +1549,14 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         // the lobby: EEMGameOptions (0x4bec38) one option, EEMFullGameOptions (0x4be7b7) all but the B53 flag (and the
         // port's Lock Difficulty after them);
         // EEMPlayerInformation (0x4c3589) and EEMUpdatePingStat (0x4c8972) a slot's field
-        t::GAME_OPTIONS => {
+        Kind::GameOptions => {
             let (k, v) = (b.m.i32(1) as i64, b.m.u32(2) as i64);
             if let Some(option) = LobbyOption::from_number(k) {
                 b.h.option(option, if option.is_flag() { (v > 0) as i64 } else { v }, sim_world);
             }
             b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
-        t::FULL_GAME_OPTIONS => {
+        Kind::FullGameOptions => {
             // (option, member): the original's order
             const FULL: [(LobbyOption, u32); 18] = [
                 (LobbyOption::LoadType, 7),
@@ -1694,14 +1590,14 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             b.h.option(LobbyOption::LockDifficulty, b.m.bool(20) as i64, sim_world);
             b.h.world_command(WorldCommand::OptionsChanged, sim_world);
         }
-        t::PLAYER_INFORMATION => {
+        Kind::PlayerInformation => {
             // a field no slot has changes nothing
             let Some(field) = SlotField::from_number(b.m.i32(2) as i64) else { return };
             let Some(seat) = usize::try_from(b.m.i32(4)).ok().and_then(LobbySeat::from_index) else { return };
             let value = b.m.u32(1) as i64;
             b.h.world_command(WorldCommand::PlayerInfo { seat, field, raw: value, ping: b.m.f32(3) }, sim_world);
         }
-        t::UPDATE_PING_STAT => {
+        Kind::UpdatePingStat => {
             let Some(seat) = LobbySeat::from_index(b.m.u8(1).into()) else { return };
             b.h.world_command(
                 WorldCommand::PlayerInfo { seat, field: SlotField::Ping, raw: 0, ping: b.m.f32(2) },
@@ -1710,7 +1606,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         }
         // the loading: EEMLoadMainScreenResponse (0x4c0b60) and EEMStartLoadingResponse (0x4c7e84) count each slot's
         // first answer on the server; when all have answered the game starts, or every player shows the main screen
-        t::LOAD_MAIN_SCREEN_RESPONSE => {
+        Kind::LoadMainScreenResponse => {
             if !b.h.is_server() {
                 return;
             }
@@ -1726,7 +1622,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 b.h.with_replies(server, |s| s.main_count = 0);
             }
         }
-        t::START_LOADING_RESPONSE => {
+        Kind::StartLoadingResponse => {
             if !b.h.is_server() {
                 return;
             }
@@ -1751,7 +1647,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
         }
         // EEMLoadPercent (0x4c142a): a slot's loading progress, capped at 100 (the message keeps the cap)
-        t::LOAD_PERCENT => {
+        Kind::LoadPercent => {
             if b.m.u32(2) > 100 {
                 b.m.set_u32(2, 100);
             }
@@ -1761,20 +1657,20 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             );
         }
         // the world's one-call bodies
-        t::COMPUTER_AI => b.body(GameMessage::ComputerAi, sim_world),
-        t::GAME_RESTARTING => b.h.world_command(WorldCommand::MigratingOff, sim_world),
-        t::LAG_STATUS => {
+        Kind::ComputerAi => b.body(GameMessage::ComputerAi, sim_world),
+        Kind::GameRestarting => b.h.world_command(WorldCommand::MigratingOff, sim_world),
+        Kind::LagStatus => {
             b.h.world_command(WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 }, sim_world)
         }
         // the bodies that need the game's host
-        t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased, sim_world),
-        t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested, sim_world),
-        t::LOAD_MAIN_SCREEN => b.body(GameMessage::LoadMainScreen, sim_world),
-        t::LOAD_OR_SAVE_GAME => b.body(GameMessage::LoadOrSaveGame, sim_world),
-        t::LOAD_UNIT_DATA => b.body(GameMessage::LoadUnitData, sim_world),
-        t::MIGRATION_SLOT_INFO => b.body(GameMessage::MigrationSlotInfo, sim_world),
-        t::SEND_FLARE => b.body(GameMessage::SendFlare, sim_world),
-        t::START_LOADING => b.body(GameMessage::StartLoading, sim_world),
+        Kind::CivUpgradesPurchased => b.body(GameMessage::CivUpgradesPurchased, sim_world),
+        Kind::CivUpgradesRequested => b.body(GameMessage::CivUpgradesRequested, sim_world),
+        Kind::LoadMainScreen => b.body(GameMessage::LoadMainScreen, sim_world),
+        Kind::LoadOrSaveGame => b.body(GameMessage::LoadOrSaveGame, sim_world),
+        Kind::LoadUnitData => b.body(GameMessage::LoadUnitData, sim_world),
+        Kind::MigrationSlotInfo => b.body(GameMessage::MigrationSlotInfo, sim_world),
+        Kind::SendFlare => b.body(GameMessage::SendFlare, sim_world),
+        Kind::StartLoading => b.body(GameMessage::StartLoading, sim_world),
         // (also the messages only a recorded game's playback acted on, Record Frames and Zoom Info: there is none)
         _ => {}
     }
@@ -2294,19 +2190,19 @@ mod tests {
             }
         }
     }
-    fn record(message_type: u8, members: &[(u32, &[u8])]) -> [u8; EE_NETMSG_RECORD_BYTES] {
+    fn record(message_type: Kind, members: &[(u32, &[u8])]) -> [u8; EE_NETMSG_RECORD_BYTES] {
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         for &(i, bytes) in members {
-            let f = record_member(message_type, i);
-            assert_eq!(f.size as usize, bytes.len());
-            r[f.offset as usize..f.offset as usize + bytes.len()].copy_from_slice(bytes);
+            let field = record_member(message_type, i).unwrap();
+            assert_eq!(field.size, bytes.len());
+            r[field.offset..field.offset + bytes.len()].copy_from_slice(bytes);
         }
         r
     }
 
     fn run(
         h: &mut Script,
-        message_type: u8,
+        message_type: Kind,
         r: &mut [u8; EE_NETMSG_RECORD_BYTES],
         list: &[u8],
         sim_world: &mut crate::World,
@@ -2322,9 +2218,9 @@ mod tests {
     fn cinematic_end_is_an_accepted_edit_before_any_game_dispatch() {
         let sim_world = &mut crate::World::new();
         let mut host = Script::default();
-        let mut bytes = record(t::END_CINEMATIC, &[]);
+        let mut bytes = record(Kind::EndCinematic, &[]);
         assert!(matches!(
-            execute(&mut host, t::END_CINEMATIC, 3, &mut bytes, &[], sim_world),
+            execute(&mut host, Kind::EndCinematic, 3, &mut bytes, &[], sim_world),
             Some(AcceptedEdit::EndCinematic)
         ));
         assert!(host.world.is_empty());
@@ -2336,8 +2232,8 @@ mod tests {
         let mut host = Script::default();
         let clock = host.simulation_owner().inspect(|world| world.shared.clock.clone());
         for (kind, expected, running, hour) in [
-            (t::TOGGLE_DAY_NIGHT, DaylightCommand::Toggle, true, None),
-            (t::SNAP_TO_DAYLIGHT, DaylightCommand::Snap, false, Some(0.35)),
+            (Kind::ToggleDayNight, DaylightCommand::Toggle, true, None),
+            (Kind::SnapToDaylight, DaylightCommand::Snap, false, Some(0.35)),
         ] {
             let prior = host.simulation_owner().inspect(|world| world.saved_physics());
             let mut bytes = record(kind, &[]);
@@ -2381,8 +2277,8 @@ mod tests {
         for locked in [false, true] {
             header.options.lock_speed = locked;
             GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-            let mut bytes = record(t::GAME_SPEED, &[(1, &2f32.to_le_bytes())]);
-            let edit = execute(&mut Script::default(), t::GAME_SPEED, 3, &mut bytes, &[], &mut world);
+            let mut bytes = record(Kind::GameSpeed, &[(1, &2f32.to_le_bytes())]);
+            let edit = execute(&mut Script::default(), Kind::GameSpeed, 3, &mut bytes, &[], &mut world);
             assert_eq!(matches!(edit, Some(AcceptedEdit::Speed(_))), !locked);
         }
     }
@@ -2397,7 +2293,7 @@ mod tests {
         for world in [&mut game, &mut world] {
             world.install_data(speed_table());
         }
-        let kind = t::GAME_SPEED;
+        let kind = Kind::GameSpeed;
         let before = game.rts_record.game_speed;
         GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
         assert_eq!(game.rts_record.game_speed, before);
@@ -2425,7 +2321,7 @@ mod tests {
         let mut live = Script::default();
         let mut replay = crate::World::new();
         let untouched = crate::World::new();
-        let kind = t::TOGGLE_COLLISION_DETECTION;
+        let kind = Kind::ToggleCollisionDetection;
         for (unit, mode, expected) in [
             (1_i32, 0_i32, (2000, 15)),
             (3, -1, (3, 15)),
@@ -2453,7 +2349,7 @@ mod tests {
         let group = world.groups_mut().alloc(crate::world::Group::default());
         install_selection(&mut world, Some(group));
         let player = accepted::sender(&world, 3).unwrap().handle();
-        let kind = t::CHANGE_FORMATION;
+        let kind = Kind::ChangeFormation;
         let mut bytes = record(kind, &[(1, &5_i32.to_le_bytes()), (2, &[1])]);
         let order = Record::new(kind, &mut bytes);
         assert!(order.apply_local(&mut world, None));
@@ -2468,13 +2364,10 @@ mod tests {
     #[test]
     fn every_record_type_runs_on_an_empty_world() {
         let sim_world = &mut crate::World::new();
-        for t in 0x41..=0xfdu8 {
-            if crate::netmsg::records::netmsg_record_class(t) == u32::MAX {
-                continue;
-            }
+        for kind in Kind::ALL {
             let mut h = Script::default();
             let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
-            run(&mut h, t, &mut r, &[], sim_world);
+            run(&mut h, kind, &mut r, &[], sim_world);
         }
     }
 
@@ -2484,10 +2377,10 @@ mod tests {
         let mut h = Script::default().on(Question::Sender, 0x50);
         let point = [7.9_f32.to_le_bytes(), (-2.75_f32).to_le_bytes()].concat();
         let mut r = record(
-            t::BUILD_GATE,
+            Kind::BuildGate,
             &[(1, &point), (2, &91_i32.to_le_bytes()), (3, &4_i32.to_le_bytes()), (4, &2_i32.to_le_bytes())],
         );
-        run(&mut h, t::BUILD_GATE, &mut r, &[], sim_world);
+        run(&mut h, Kind::BuildGate, &mut r, &[], sim_world);
         assert!(h.reads.is_empty());
         assert_eq!(
             h.orders,
@@ -2510,8 +2403,8 @@ mod tests {
         let mut h = Script::default().on(Question::Sender, 0x50).on(Question::Group, SELECTED);
         let x = 3.5f32.to_le_bytes();
         let y = (-2.25f32).to_le_bytes();
-        let mut r = record(t::PATH_TO, &[(1, &1.0f32.to_le_bytes()), (2, &x), (3, &y), (4, &[1]), (7, &[1])]);
-        run(&mut h, t::PATH_TO, &mut r, &[], sim_world);
+        let mut r = record(Kind::PathTo, &[(1, &1.0f32.to_le_bytes()), (2, &x), (3, &y), (4, &[1]), (7, &[1])]);
+        run(&mut h, Kind::PathTo, &mut r, &[], sim_world);
         let path = Order::PathTo {
             x: 3.5,
             y: -2.25,
@@ -2523,22 +2416,22 @@ mod tests {
         };
         assert_eq!(h.orders[0], (0x50, selected(), path));
         // the moved point back in the record
-        let m = Record::new(t::PATH_TO, &mut r);
+        let m = Record::new(Kind::PathTo, &mut r);
         assert_eq!((m.f32(2), m.f32(3)), (4.5, -3.25));
         // the cheat's unit: the sender alone, the class made kept
         let mut h = Script::default().on(Question::Sender, 0x50);
-        let mut r = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (3, &[2])]);
-        run(&mut h, t::HACK_A_NEW_UNIT, &mut r, &[], sim_world);
+        let mut r = record(Kind::HackANewUnit, &[(1, &9i32.to_le_bytes()), (3, &[2])]);
+        run(&mut h, Kind::HackANewUnit, &mut r, &[], sim_world);
         assert_eq!(h.orders[0].1, None);
-        assert_eq!(Record::new(t::HACK_A_NEW_UNIT, &mut r).i32(1), 77);
+        assert_eq!(Record::new(Kind::HackANewUnit, &mut r).i32(1), 77);
         assert!(!h.reads.contains(&Question::Group));
         // the build: the tile through (long)
         let mut h = Script::default();
         let mut p = [0u8; 8];
         p[..4].copy_from_slice(&7.9f32.to_le_bytes());
         p[4..].copy_from_slice(&(-0.5f32).to_le_bytes());
-        let mut r = record(t::BUILD_UNIT, &[(1, &p), (2, &5i32.to_le_bytes()), (3, &[2])]);
-        run(&mut h, t::BUILD_UNIT, &mut r, &[], sim_world);
+        let mut r = record(Kind::BuildUnit, &[(1, &p), (2, &5i32.to_le_bytes()), (3, &[2])]);
+        run(&mut h, Kind::BuildUnit, &mut r, &[], sim_world);
         assert_eq!(h.orders[0].2, Order::BuildUnit { technology: TechnologyId::new(5), x: 7, y: 0, queued: true });
     }
 
@@ -2552,22 +2445,22 @@ mod tests {
             bytes
         };
         let mut wall = record(
-            t::BUILD_WALL,
+            Kind::BuildWall,
             &[(1, &point(2.5, -3.0)), (2, &point(4.0, 9.25)), (3, &7i32.to_le_bytes()), (4, &2i32.to_le_bytes())],
         );
         let build = Order::BuildWall { technology: TechnologyId::new(7), start: (2.5, -3.0), end: (4.0, 9.25) };
-        assert_eq!(decode_order(&Record::new(t::BUILD_WALL, &mut wall), t::BUILD_WALL), Some(build));
+        assert_eq!(decode_order(&Record::new(Kind::BuildWall, &mut wall), Kind::BuildWall), Some(build));
         let mut host = Script::default().on(Question::ByIndex, 0x40).on(Question::Group, SELECTED);
-        run(&mut host, t::BUILD_WALL, &mut wall, &[], sim_world);
+        run(&mut host, Kind::BuildWall, &mut wall, &[], sim_world);
         assert_eq!(host.reads, [Question::ByIndex, Question::Group]);
         assert_eq!(host.orders, [(0x40, selected(), build)]);
 
         let mut rally = record(
-            t::SET_RALLY_GOAL,
+            Kind::SetRallyGoal,
             &[(1, &point(5.0, 7.0)), (2, &(-1i32).to_le_bytes()), (3, &11i32.to_le_bytes()), (4, &[2])],
         );
         let mut host = Script::default().on(Question::Sender, 0x50);
-        run(&mut host, t::SET_RALLY_GOAL, &mut rally, &[], sim_world);
+        run(&mut host, Kind::SetRallyGoal, &mut rally, &[], sim_world);
         assert_eq!(host.reads, [Question::Sender]);
         assert_eq!(
             host.orders,
@@ -2578,26 +2471,26 @@ mod tests {
             )]
         );
 
-        let mut hack = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (2, &point(1.0, 2.5)), (3, &[5])]);
+        let mut hack = record(Kind::HackANewUnit, &[(1, &9i32.to_le_bytes()), (2, &point(1.0, 2.5)), (3, &[5])]);
         let original = hack;
         let command = Order::HackNewUnit { unit_type: Some(ClassId::new(9)), x: 1.0, y: 2.5, player: PlayerId::new(5) };
-        assert_eq!(decode_order(&Record::new(t::HACK_A_NEW_UNIT, &mut hack), t::HACK_A_NEW_UNIT), Some(command));
+        assert_eq!(decode_order(&Record::new(Kind::HackANewUnit, &mut hack), Kind::HackANewUnit), Some(command));
         assert_eq!(hack, original);
         let mut host = Script::default().on(Question::Sender, 0x70);
-        run(&mut host, t::HACK_A_NEW_UNIT, &mut hack, &[], sim_world);
+        run(&mut host, Kind::HackANewUnit, &mut hack, &[], sim_world);
         assert_eq!(host.reads, [Question::Sender]);
         assert_eq!(host.orders, [(0x70, None, command)]);
-        assert_eq!(Record::new(t::HACK_A_NEW_UNIT, &mut hack).i32(1), 77);
-        assert_eq!(decode_order(&Record::new(t::DISBAND, &mut []), t::DISBAND), None);
+        assert_eq!(Record::new(Kind::HackANewUnit, &mut hack).i32(1), 77);
+        assert_eq!(decode_order(&Record::new(Kind::Disband, &mut []), Kind::Disband), None);
     }
 
     /// The number comes from another machine.
     #[test]
     fn a_number_that_names_no_player_is_read_as_none() {
         let route = |number: i32| {
-            let mut wall = record(t::BUILD_WALL, &[(4, &number.to_le_bytes())]);
-            let m = Record::new(t::BUILD_WALL, &mut wall);
-            decode_order(&m, t::BUILD_WALL).unwrap().route(&m)
+            let mut wall = record(Kind::BuildWall, &[(4, &number.to_le_bytes())]);
+            let m = Record::new(Kind::BuildWall, &mut wall);
+            decode_order(&m, Kind::BuildWall).unwrap().route(&m)
         };
         for number in [0u8, 1, 16] {
             assert_eq!(route(number.into()), OrderRoute::NamedGroup(PlayerId::new(number)));
@@ -2610,8 +2503,8 @@ mod tests {
     #[test]
     fn only_minus_one_names_no_unit() {
         let order = |number: i32| {
-            let mut patrol = record(t::PATROL, &[(1, &number.to_le_bytes())]);
-            decode_order(&Record::new(t::PATROL, &mut patrol), t::PATROL)
+            let mut patrol = record(Kind::Patrol, &[(1, &number.to_le_bytes())]);
+            decode_order(&Record::new(Kind::Patrol, &mut patrol), Kind::Patrol)
         };
         assert_eq!(order(-1), Some(Order::Patrol { target: None }));
         for number in [0, 0x0100_0002, -2, i32::MIN] {
@@ -2631,9 +2524,9 @@ mod tests {
     fn the_load_percent_keeps_its_cap() {
         let sim_world = &mut crate::World::new();
         let mut h = Script::default();
-        let mut r = record(t::LOAD_PERCENT, &[(1, &4i32.to_le_bytes()), (2, &250u32.to_le_bytes())]);
-        run(&mut h, t::LOAD_PERCENT, &mut r, &[], sim_world);
-        assert_eq!(Record::new(t::LOAD_PERCENT, &mut r).u32(2), 100);
+        let mut r = record(Kind::LoadPercent, &[(1, &4i32.to_le_bytes()), (2, &250u32.to_le_bytes())]);
+        run(&mut h, Kind::LoadPercent, &mut r, &[], sim_world);
+        assert_eq!(Record::new(Kind::LoadPercent, &mut r).u32(2), 100);
         assert_eq!(h.world, [WorldCommand::LoadPercent { player: 4, percent: 100 }]);
     }
 
@@ -2655,7 +2548,7 @@ mod tests {
             world.player_by_handle_mut(from).unwrap().fields.tribute_held = [21, 35, 44, 52, 63];
         });
         let mut r = record(
-            t::PAY_TRIBUTE,
+            Kind::PayTribute,
             &[
                 (1, &21u32.to_le_bytes()),
                 (2, &52u32.to_le_bytes()),
@@ -2666,7 +2559,7 @@ mod tests {
             ],
         );
         let AcceptedEdit::Player(PlayerEdit::Record(edit)) =
-            execute(&mut h, t::PAY_TRIBUTE, 3, &mut r, &[], sim_world).unwrap()
+            execute(&mut h, Kind::PayTribute, 3, &mut r, &[], sim_world).unwrap()
         else {
             panic!("player edit")
         };
@@ -2765,8 +2658,8 @@ mod tests {
                     .on(Question::FindUnit, 0x70)
                     .on(Question::Unit(UnitField::Complex), 0x70)
                     .on(Question::Unit(UnitField::Category), (EEUnitCategory::kUnitCategoryAirplane as u32).into());
-                let mut r = record(t::SCRAMBLE_AIRCRAFT, &[(field, &v.to_le_bytes())]);
-                run(&mut host, t::SCRAMBLE_AIRCRAFT, &mut r, &[], sim_world);
+                let mut r = record(Kind::ScrambleAircraft, &[(field, &v.to_le_bytes())]);
+                run(&mut host, Kind::ScrambleAircraft, &mut r, &[], sim_world);
                 assert_eq!(host.commands.len(), sent, "field {field}, tile {v}");
             }
         }
@@ -2784,25 +2677,25 @@ mod tests {
         };
         for (v, sent) in far.map(|v| (v, 0)).into_iter().chain([(-3.5, 1), (900.0, 1)]) {
             for at in [point(v, 5.0), point(5.0, v)] {
-                assert_eq!(orders(t::SET_RALLY_GOAL, &[(1, &at)], sim_world), sent, "rally point {v}");
-                assert_eq!(orders(t::SET_AIRPORT_COMMAND, &[(1, &at)], sim_world), sent, "airport {v}");
-                assert_eq!(orders(t::BUILD_UNIT, &[(1, &at)], sim_world), sent, "{v}");
+                assert_eq!(orders(Kind::SetRallyGoal, &[(1, &at)], sim_world), sent, "rally point {v}");
+                assert_eq!(orders(Kind::SetAirportCommand, &[(1, &at)], sim_world), sent, "airport {v}");
+                assert_eq!(orders(Kind::BuildUnit, &[(1, &at)], sim_world), sent, "{v}");
                 for wall in [[&at, &point(1.0, 1.0)], [&point(1.0, 1.0), &at]] {
                     let fields: [(u32, &[u8]); 2] = [(1, wall[0]), (2, wall[1])];
-                    assert_eq!(orders(t::BUILD_WALL, &fields, sim_world), sent, "wall {v}");
+                    assert_eq!(orders(Kind::BuildWall, &fields, sim_world), sent, "wall {v}");
                 }
             }
             for fields in [[v, 5.0], [5.0, v]].map(|at| at.map(f32::to_le_bytes)) {
-                assert_eq!(orders(t::ATTACK_GROUND, &[(1, &fields[0]), (2, &fields[1])], sim_world), sent, "{v}");
-                assert_eq!(orders(t::PATH_TO, &[(2, &fields[0]), (3, &fields[1])], sim_world), sent, "path {v}");
+                assert_eq!(orders(Kind::AttackGround, &[(1, &fields[0]), (2, &fields[1])], sim_world), sent, "{v}");
+                assert_eq!(orders(Kind::PathTo, &[(2, &fields[0]), (3, &fields[1])], sim_world), sent, "path {v}");
             }
         }
         for (facing, sent) in far.map(|v| (v, 0)).into_iter().chain([(-3.2, 1), (6.3, 1)]) {
-            assert_eq!(orders(t::PATH_TO, &[(1, &facing.to_le_bytes())], sim_world), sent, "facing {facing}");
+            assert_eq!(orders(Kind::PathTo, &[(1, &facing.to_le_bytes())], sim_world), sent, "facing {facing}");
         }
         for (v, sent) in [(i32::MIN, 0), (i32::MAX, 0), (-1, 1), (900, 1)] {
-            for (kind, field) in [(t::UNLOAD_TRANSPORT, 2), (t::UNLOAD_TRANSPORT, 3), (t::CAST_CALAMITY, 3)] {
-                assert_eq!(orders(kind, &[(field, &v.to_le_bytes())], sim_world), sent, "message {kind:#x}, tile {v}");
+            for (kind, field) in [(Kind::UnloadTransport, 2), (Kind::UnloadTransport, 3), (Kind::CastCalamity, 3)] {
+                assert_eq!(orders(kind, &[(field, &v.to_le_bytes())], sim_world), sent, "message {kind:?}, tile {v}");
             }
         }
     }
@@ -2820,8 +2713,8 @@ mod tests {
         let before = store(&h);
         for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
             for sell in [0, 1] {
-                let mut r = record(t::EXCHANGE_RESOURCES, &[(1, &[sell]), (2, &resource.to_le_bytes()), (3, &[1])]);
-                run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[], sim_world);
+                let mut r = record(Kind::ExchangeResources, &[(1, &[sell]), (2, &resource.to_le_bytes()), (3, &[1])]);
+                run(&mut h, Kind::ExchangeResources, &mut r, &[], sim_world);
                 assert_eq!(store(&h), before, "resource {resource}, sell {sell}");
             }
         }
@@ -2832,9 +2725,9 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let (mut h, sender) = market(250, 0);
         let recording = h.simulation_owner().inspect(|world| world.shared.recording.clone());
-        let mut r = record(t::EXCHANGE_RESOURCES, &[(1, &[1]), (2, &2i32.to_le_bytes()), (3, &[1])]);
+        let mut r = record(Kind::ExchangeResources, &[(1, &[1]), (2, &2i32.to_le_bytes()), (3, &[1])]);
         let bytes = crate::app::capture::tests::recorded_on("market", recording, |_| {
-            run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[], sim_world)
+            run(&mut h, Kind::ExchangeResources, &mut r, &[], sim_world)
         });
         let expected = [
             [1, 99, 250, 1, 100, 99],
@@ -2880,16 +2773,16 @@ mod tests {
         for (index, add, left) in orders {
             let fields: [(u32, &[u8]); 4] =
                 [(1, &200u32.to_le_bytes()), (2, &index.to_le_bytes()), (3, &2i32.to_le_bytes()), (4, &[add])];
-            let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
-            AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(&mut world);
+            let mut r = record(Kind::AddRemoveResources, &fields);
+            AcceptedCommand::decode(3, Kind::AddRemoveResources, &mut r).unwrap().apply_in(&mut world);
             assert_eq!(stores(&world), left, "player {index}, add {add}");
         }
         for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
             for add in [0, 1] {
                 let fields: [(u32, &[u8]); 4] =
                     [(1, &1u32.to_le_bytes()), (2, &2i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
-                let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
-                AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(&mut world);
+                let mut r = record(Kind::AddRemoveResources, &fields);
+                AcceptedCommand::decode(3, Kind::AddRemoveResources, &mut r).unwrap().apply_in(&mut world);
                 assert_eq!(stores(&world), [300, 300], "resource {resource}, add {add}");
             }
         }
@@ -2912,15 +2805,15 @@ mod tests {
         fn stock(world: &mut crate::World, resource: ResourceType, amount: u32, add: u8) {
             let fields: [(u32, &[u8]); 4] =
                 [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.raw().to_le_bytes()), (4, &[add])];
-            let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
-            AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(world);
+            let mut r = record(Kind::AddRemoveResources, &fields);
+            AcceptedCommand::decode(3, Kind::AddRemoveResources, &mut r).unwrap().apply_in(world);
         }
         let pay = |world: &mut crate::World, amount: u32| {
             let amounts = [0, 0, amount, 0, 0, 0, 0];
             let order =
                 PlayerOrder::Tribute { from: Some(from), to: Some(to), amounts, order: vec![ResourceType::FOOD] };
-            let mut r = record(t::PAY_TRIBUTE, &[]);
-            order.apply_in(world, &Record::new(t::PAY_TRIBUTE, &mut r)).is_some()
+            let mut r = record(Kind::PayTribute, &[]);
+            order.apply_in(world, &Record::new(Kind::PayTribute, &mut r)).is_some()
         };
         // nothing is held yet: neither paid nor given back; more than there is: not taken
         assert!(!pay(&mut world, 100));
@@ -2953,8 +2846,8 @@ mod tests {
         for (cheats, sees_all) in [(false, false), (true, true)] {
             header.fields.cheats_enabled = cheats;
             GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-            let mut r = record(t::MAKE_WORLD_VISIBLE, &[]);
-            AcceptedCommand::decode(3, t::MAKE_WORLD_VISIBLE, &mut r).unwrap().apply_in(&mut world);
+            let mut r = record(Kind::MakeWorldVisible, &[]);
+            AcceptedCommand::decode(3, Kind::MakeWorldVisible, &mut r).unwrap().apply_in(&mut world);
             assert_eq!(world.player_by_handle(player).unwrap().rts.sees_all, sees_all);
         }
     }
@@ -2963,8 +2856,8 @@ mod tests {
     fn single_purchase_buys_one_lot_and_tallies_food() {
         let sim_world = &mut crate::World::new();
         let (mut h, sender) = market(0, 250);
-        let mut r = record(t::EXCHANGE_RESOURCES, &[(2, &2i32.to_le_bytes())]);
-        run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[], sim_world);
+        let mut r = record(Kind::ExchangeResources, &[(2, &2i32.to_le_bytes())]);
+        run(&mut h, Kind::ExchangeResources, &mut r, &[], sim_world);
         h.simulation_owner().inspect(|world| {
             let s = &world.player_by_handle(sender).unwrap().saved;
             assert_eq!((s.resource_caps[2], s.resource_caps[5], s.resource_trade[0]), (100, 149, 100));
@@ -2977,12 +2870,12 @@ mod tests {
         let (mut h, player) = market(300, 0);
         let recording = h.simulation_owner().inspect(|world| world.shared.recording.clone());
         let mut r = record(
-            t::ADD_REMOVE_RESOURCES,
+            Kind::AddRemoveResources,
             &[(1, &200u32.to_le_bytes()), (2, &2i32.to_le_bytes()), (3, &2i32.to_le_bytes())],
         );
         let bytes = crate::app::capture::tests::recorded_on("stock", recording, |_| {
-            run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[], sim_world);
-            run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[], sim_world);
+            run(&mut h, Kind::AddRemoveResources, &mut r, &[], sim_world);
+            run(&mut h, Kind::AddRemoveResources, &mut r, &[], sim_world);
         });
         let expected = [[0, 200, 300, 2], [0, 200, 100, 0]]
             .into_iter()
@@ -3011,7 +2904,7 @@ mod tests {
     fn cheat_frame_decodes_without_invoking_a_player_callback() {
         let sim_world = &mut crate::World::new();
         let mut host = Script::default();
-        let kind = t::CHEAT_CODE;
+        let kind = Kind::CheatCode;
         let mut bytes = record(kind, &[(1, &12i32.to_le_bytes()), (2, &4i32.to_le_bytes())]);
         let Some(AcceptedEdit::Cheat(command)) = execute(&mut host, kind, 7, &mut bytes, &[], sim_world) else {
             panic!("expected cheat code")
@@ -3024,9 +2917,9 @@ mod tests {
     fn increment_epic_researches_the_senders_next_epoch_and_stops_at_the_end() {
         let sim_world = &mut crate::World::new();
         let mut host = Script::default();
-        let mut record = record(t::INCREMENT_EPIC, &[]);
+        let mut record = record(Kind::IncrementEpic, &[]);
         let Some(AcceptedEdit::Player(PlayerEdit::Epoch(order))) =
-            execute(&mut host, t::INCREMENT_EPIC, 7, &mut record, &[], sim_world)
+            execute(&mut host, Kind::IncrementEpic, 7, &mut record, &[], sim_world)
         else {
             panic!("expected increment epic")
         };
@@ -3067,10 +2960,10 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut h = selected_pair();
         h.deletable.push(UnitHandle::fixture(0x22));
-        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[0])]), &[], sim_world);
+        run(&mut h, Kind::KillUnit, &mut record(Kind::KillUnit, &[(1, &[0])]), &[], sim_world);
         assert!(h.killed.is_empty());
         assert_eq!(h.inspections, 1);
-        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[], sim_world);
+        run(&mut h, Kind::KillUnit, &mut record(Kind::KillUnit, &[(1, &[1])]), &[], sim_world);
         assert_eq!(h.killed, [Some(UnitHandle::fixture(0x22))]);
         assert!(h.refunds.is_empty());
     }
@@ -3086,11 +2979,11 @@ mod tests {
             factor: 0.5,
         });
         let expected = h.quote.unwrap();
-        let mut kill = record(t::KILL_UNIT, &[(1, &[0])]);
-        run(&mut h, t::KILL_UNIT, &mut kill, &[], sim_world);
+        let mut kill = record(Kind::KillUnit, &[(1, &[0])]);
+        run(&mut h, Kind::KillUnit, &mut kill, &[], sim_world);
         assert!(h.quote.is_some());
         h.deletable.push(UnitHandle::fixture(0x11));
-        run(&mut h, t::KILL_UNIT, &mut kill, &[], sim_world);
+        run(&mut h, Kind::KillUnit, &mut kill, &[], sim_world);
         assert_eq!(h.refunds, [(expected, 0)]);
         assert_eq!(h.killed, [Some(UnitHandle::fixture(0x11))]);
         assert_eq!(h.inspections, 2);
@@ -3126,10 +3019,10 @@ mod tests {
         header.rts.players[2] = buyer;
         header.fields.current_player = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
+        let mut bytes = record(Kind::ImproveUnit, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
         let mut h = Script::default();
         let Some(AcceptedEdit::Player(PlayerEdit::Improve(input))) =
-            execute(&mut h, t::IMPROVE_UNIT, 7, &mut bytes, &[], sim_world)
+            execute(&mut h, Kind::ImproveUnit, 7, &mut bytes, &[], sim_world)
         else {
             panic!("expected an accepted improvement");
         };
@@ -3153,7 +3046,7 @@ mod tests {
         let mut h = selected_pair();
         h.deletable.extend([0x11, 0x22, 0x33, 0x44].map(UnitHandle::fixture));
         h.after_kill.extend([(Question::Count, 3), (Question::At(1), 0x33), (Question::At(2), 0x44)]);
-        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[], sim_world);
+        run(&mut h, Kind::KillUnit, &mut record(Kind::KillUnit, &[(1, &[1])]), &[], sim_world);
         assert_eq!(h.killed, [0x11, 0x33].map(UnitHandle::from_u64));
         assert_eq!(h.inspections, 2);
     }
@@ -3162,8 +3055,8 @@ mod tests {
     fn selection_keeps_its_length_but_resolves_the_next_member_after_a_kill() {
         let mut h = selected_pair();
         h.deletable.extend([0x11, 0x33].map(UnitHandle::fixture));
-        let mut bytes = record(t::KILL_UNIT, &[(1, &[1])]);
-        let record = Record::new(t::KILL_UNIT, &mut bytes);
+        let mut bytes = record(Kind::KillUnit, &[(1, &[1])]);
+        let record = Record::new(Kind::KillUnit, &mut bytes);
         let (mut orders, first) = SelectedOrders::start(
             &mut h,
             SelectedInput::decode(&record).unwrap(),
@@ -3194,7 +3087,7 @@ mod tests {
     fn civilization_expiry_observes_admission_and_the_post_notice_roster() {
         let sim_world = &mut crate::World::new();
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
-        let kind = t::CIV_TIMER_EXPIRED;
+        let kind = Kind::CivTimerExpired;
         for excluded in [PlayerField::CivChosen, PlayerField::Observer] {
             let mut h = Script::default().on(Question::Player(excluded), 1);
             let mut r = record(kind, &[(1, &[0])]);
@@ -3243,12 +3136,12 @@ mod tests {
             id
         });
         let decode = |slot, kind| AcceptedCommand::decode(slot, kind, &mut record(kind, &[])).unwrap();
-        let shift = decode(1, t::ENTER_SHIFT_MODE);
-        let visibility = decode(1, t::MAKE_WORLD_VISIBLE);
+        let shift = decode(1, Kind::EnterShiftMode);
+        let visibility = decode(1, Kind::MakeWorldVisible);
         let report = AcceptedCommand::decode(
             1,
-            t::REPORT_STATISTICS,
-            &mut record(t::REPORT_STATISTICS, &[(1, &9i32.to_le_bytes()), (2, &8i32.to_le_bytes())]),
+            Kind::ReportStatistics,
+            &mut record(Kind::ReportStatistics, &[(1, &9i32.to_le_bytes()), (2, &8i32.to_le_bytes())]),
         )
         .unwrap();
         world.player_mut(a).unwrap().rts.slot = 5;
@@ -3256,13 +3149,13 @@ mod tests {
         shift.apply_in(&mut world);
         visibility.apply_in(&mut world);
         report.apply_in(&mut world);
-        decode(2, t::EXIT_SHIFT_MODE).apply_in(&mut world);
+        decode(2, Kind::ExitShiftMode).apply_in(&mut world);
         let first = world.player(a).unwrap();
         assert!(!first.fields.shift_mode && !first.rts.sees_all);
         let moved = world.player(b).unwrap();
         assert!(moved.fields.shift_mode && moved.rts.sees_all);
         assert_eq!((moved.stats_store.last(0x14), moved.stats_store.last(0x15)), (9, 8));
-        decode(1, t::EXIT_SHIFT_MODE).apply_in(&mut world);
+        decode(1, Kind::ExitShiftMode).apply_in(&mut world);
         assert!(!world.player(b).unwrap().fields.shift_mode);
     }
 
@@ -3287,32 +3180,32 @@ mod tests {
             .on(Question::At(0), 12)
             .on(Question::Unit(UnitField::Complex), 13)
             .on(Question::Unit(UnitField::HitPoints), 20);
-        for kind in [t::ENTER_SHIFT_MODE, t::MAKE_WORLD_VISIBLE] {
+        for kind in [Kind::EnterShiftMode, Kind::MakeWorldVisible] {
             run(&mut h, kind, &mut record(kind, &[]), &[], sim_world);
         }
-        let mut jit = record(t::JIT_MANUFACTURING, &[]);
+        let mut jit = record(Kind::JitManufacturing, &[]);
         assert!(!h.simulation_owner().inspect(|world| world
             .player_by_handle(sender)
             .unwrap()
             .fields
             .jit_manufacturing));
-        run(&mut h, t::JIT_MANUFACTURING, &mut jit, &[], sim_world);
+        run(&mut h, Kind::JitManufacturing, &mut jit, &[], sim_world);
         assert_eq!(h.commands, [(Some(UnitHandle::fixture(13)), UnitCommand::Jit)]);
         h.simulation_owner().inspect(|world| {
             let player = world.player_by_handle(sender).unwrap();
             assert!(player.fields.shift_mode && player.rts.sees_all && player.fields.jit_manufacturing);
         });
-        let kind = t::EXIT_SHIFT_MODE;
+        let kind = Kind::ExitShiftMode;
         run(&mut h, kind, &mut record(kind, &[]), &[], sim_world);
-        let kind = t::SELECT_CUSTOM_PLAYER_FOR_CHAT;
+        let kind = Kind::SelectCustomPlayerForChat;
         run(&mut h, kind, &mut record(kind, &[(1, &2_i32.to_le_bytes()), (2, &[1])]), &[], sim_world);
         // (a number that names no player)
         for player in [-1, 17, i32::MAX] {
             run(&mut h, kind, &mut record(kind, &[(1, &player.to_le_bytes()), (2, &[1])]), &[], sim_world);
         }
-        let kind = t::SELECT_PLAYER_CHAT_TYPE;
+        let kind = Kind::SelectPlayerChatType;
         run(&mut h, kind, &mut record(kind, &[(1, &4_i32.to_le_bytes())]), &[], sim_world);
-        let kind = t::REPORT_STATISTICS;
+        let kind = Kind::ReportStatistics;
         run(&mut h, kind, &mut record(kind, &[(1, &5_i32.to_le_bytes()), (2, &6_i32.to_le_bytes())]), &[], sim_world);
         h.simulation_owner().inspect(|world| {
             let player = world.player_by_handle(sender).unwrap();
@@ -3341,17 +3234,17 @@ mod tests {
 
     #[test]
     fn accepted_gate_resolves_the_slot_and_selection_when_applied() {
-        let mut bytes = record(t::LOCK_UNLOCK, &[(1, &[1])]);
-        let command = AcceptedCommand::decode(3, t::LOCK_UNLOCK, &mut bytes).unwrap();
+        let mut bytes = record(Kind::LockUnlock, &[(1, &[1])]);
+        let command = AcceptedCommand::decode(3, Kind::LockUnlock, &mut bytes).unwrap();
         bytes.fill(0);
-        assert!(AcceptedCommand::decode(3, t::PAY_TRIBUTE, &mut bytes).is_none());
+        assert!(AcceptedCommand::decode(3, Kind::PayTribute, &mut bytes).is_none());
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
         install_selection(&mut world, Some(group));
         command.apply_in(&mut world);
         assert!(world.units().get(id).unwrap().complex.is_locked);
-        AcceptedCommand::decode(3, t::LOCK_UNLOCK, &mut bytes).unwrap().apply_in(&mut world);
+        AcceptedCommand::decode(3, Kind::LockUnlock, &mut bytes).unwrap().apply_in(&mut world);
         assert!(!world.units().get(id).unwrap().complex.is_locked);
     }
 
@@ -3382,7 +3275,7 @@ mod tests {
             install_selection(world, Some(group));
             (a, b)
         });
-        let kind = t::INCREMENT_RALLY_TIMER;
+        let kind = Kind::IncrementRallyTimer;
         for now in [17, 27] {
             h.simulation_owner().update(|world| {
                 let mut saved = world.physics_snapshot(None);
@@ -3426,9 +3319,9 @@ mod tests {
             install_selection(world, Some(group));
             (a, b)
         });
-        run(&mut h, t::LOCK_UNLOCK, &mut record(t::LOCK_UNLOCK, &[(1, &[1])]), &[], sim_world);
-        let mut stance = record(t::SET_UNIT_BEHAVIOR, &[(1, &3i32.to_le_bytes())]);
-        run(&mut h, t::SET_UNIT_BEHAVIOR, &mut stance, &[], sim_world);
+        run(&mut h, Kind::LockUnlock, &mut record(Kind::LockUnlock, &[(1, &[1])]), &[], sim_world);
+        let mut stance = record(Kind::SetUnitBehavior, &[(1, &3i32.to_le_bytes())]);
+        run(&mut h, Kind::SetUnitBehavior, &mut stance, &[], sim_world);
         assert!(h.commands.is_empty());
         h.simulation_owner().inspect(|world| {
             let first = &world.units().get(a).unwrap().complex;
@@ -3446,10 +3339,10 @@ mod tests {
             .on(Question::Count, 1)
             .on(Question::Player(PlayerField::Id), 7)
             .on(Question::Unit(UnitField::PackedClass), 0x33);
-        run(&mut h, t::PACK_UNPACK, &mut record(t::PACK_UNPACK, &[(1, &[1])]), &[], sim_world);
+        run(&mut h, Kind::PackUnpack, &mut record(Kind::PackUnpack, &[(1, &[1])]), &[], sim_world);
         let mut h = h.on(Question::Unit(UnitField::IsPacked), 1);
-        let mut unpack = record(t::PACK_UNPACK, &[(1, &[0])]);
-        run(&mut h, t::PACK_UNPACK, &mut unpack, &[], sim_world);
+        let mut unpack = record(Kind::PackUnpack, &[(1, &[0])]);
+        run(&mut h, Kind::PackUnpack, &mut unpack, &[], sim_world);
         assert_eq!(
             h.commands,
             [(
@@ -3458,7 +3351,7 @@ mod tests {
             )]
         );
         let mut h = h.on(Question::CanPlace, 1);
-        run(&mut h, t::PACK_UNPACK, &mut unpack, &[], sim_world);
+        run(&mut h, Kind::PackUnpack, &mut unpack, &[], sim_world);
         assert_eq!(
             h.commands[1],
             (
@@ -3475,7 +3368,7 @@ mod tests {
     #[test]
     fn accepted_stance_owns_the_wire_fields_until_the_slot_is_resolved() {
         let sim_world = &mut crate::World::new();
-        let kind = t::SET_DIPLOMATIC_STANCE;
+        let kind = Kind::SetDiplomaticStance;
         let mut r = record(kind, &[(1, &2i32.to_le_bytes()), (2, &(-1i32).to_le_bytes())]);
         let mut h = Script::default();
         let Some(AcceptedEdit::Player(PlayerEdit::Stance(input))) = execute(&mut h, kind, 7, &mut r, &[], sim_world)
@@ -3494,7 +3387,7 @@ mod tests {
     fn accepted_replant_preserves_the_wire_id_without_dispatching_a_proposal() {
         let sim_world = &mut crate::World::new();
         for target in [0x8000_0001u32, u32::MAX] {
-            let kind = t::REPLANT_FARMS;
+            let kind = Kind::ReplantFarms;
             let mut r = record(kind, &[(1, &target.to_le_bytes())]);
             let mut h = Script::default();
             let Some(AcceptedEdit::Replant(input)) = execute(&mut h, kind, 7, &mut r, &[], sim_world) else {
@@ -3509,8 +3402,8 @@ mod tests {
     fn research_changes_notify_once_per_member_including_the_last() {
         let sim_world = &mut crate::World::new();
         let mut h = selected_pair().on(Question::FindUnit, 0x11).on(Question::Unit(UnitField::Complex), 0x33);
-        let mut r = record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (3, &[1])]);
-        run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[], sim_world);
+        let mut r = record(Kind::RemoveTechnology, &[(1, &7i32.to_le_bytes()), (3, &[1])]);
+        run(&mut h, Kind::RemoveTechnology, &mut r, &[], sim_world);
         assert_eq!(h.commands, [(Some(UnitHandle::fixture(0x33)), UnitCommand::JitToggle); 2]);
         assert_eq!(h.player_commands, [(0x50, PlayerCommand::UpdateJit); 2]);
     }
@@ -3522,9 +3415,11 @@ mod tests {
             .on(Question::FindUnit, 0x11)
             .on(Question::Count, 1)
             .on(Question::Unit(UnitField::Complex), 0x22);
-        let mut r =
-            record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (2, &42i32.to_le_bytes()), (3, &[1]), (4, &[1])]);
-        run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[], sim_world);
+        let mut r = record(
+            Kind::RemoveTechnology,
+            &[(1, &7i32.to_le_bytes()), (2, &42i32.to_le_bytes()), (3, &[1]), (4, &[1])],
+        );
+        run(&mut h, Kind::RemoveTechnology, &mut r, &[], sim_world);
         assert_eq!(
             h.commands,
             [(Some(UnitHandle::fixture(0x22)), UnitCommand::RemoveResearch { technology: TechnologyId::new(42) }); 5]
@@ -3546,7 +3441,7 @@ mod tests {
             world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() })
         });
         h.answers.push((Question::Group, group.to_raw() as i64));
-        let kind = t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE;
+        let kind = Kind::ChangeSelectedUnitCollisionSphere;
         run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[], sim_world);
         assert_eq!(h.inspections, 0);
         assert_eq!(h.simulation_owner().inspect(|world| world.class(id).unwrap().fields.inner_collision_sphere), 1.05);
@@ -3565,7 +3460,7 @@ mod tests {
             .on(Question::Unit(UnitField::MaxHitPoints), 100)
             .on(Question::Unit(UnitField::CanDisband), 1);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
-        run(&mut h, t::DISBAND, &mut r, &[], sim_world);
+        run(&mut h, Kind::Disband, &mut r, &[], sim_world);
         assert_eq!(h.disbands, [(0x50, Some(UnitHandle::fixture(0x80)), 0.375)]);
         assert_eq!(h.decisions[0], (DecisionKind::DisbandRefund, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
         assert_eq!(h.sounds[0], MessageSound::CashRegister);
@@ -3574,19 +3469,19 @@ mod tests {
     #[test]
     fn one_option_and_one_value_of_a_slot_by_their_numbers() {
         let sim_world = &mut crate::World::new();
-        let mut one = |message: u8, members: [(u32, u32); 3]| {
+        let mut one = |message: Kind, members: [(u32, u32); 3]| {
             let mut h = Script::default();
             let members = members.map(|(member, value)| (member, value.to_le_bytes()));
             let mut r = record(message, &members.each_ref().map(|(member, value)| (*member, &value[..])));
             run(&mut h, message, &mut r, &[], sim_world);
             (h.options, h.world)
         };
-        let mut option = |number, value| one(t::GAME_OPTIONS, [(1, number), (2, value), (2, value)]).0;
+        let mut option = |number, value| one(Kind::GameOptions, [(1, number), (2, value), (2, value)]).0;
         assert_eq!(option(4, u32::MAX), [(LobbyOption::EpochStart, i64::from(u32::MAX))]);
         assert_eq!(option(13, 5), [(LobbyOption::RevealMap, 1)]);
         assert!([18, 19, u32::MAX].iter().all(|&number| option(number, 1).is_empty()));
         // the slot's index, the value's number, the value
-        let mut slot = |number| one(t::PLAYER_INFORMATION, [(4, 3), (2, number), (1, 7)]).1;
+        let mut slot = |number| one(Kind::PlayerInformation, [(4, 3), (2, number), (1, 7)]).1;
         let seat = LobbySeat::from_index(3).unwrap();
         let taken = |field| [WorldCommand::PlayerInfo { seat, field, raw: 7, ping: 0. }];
         assert_eq!(slot(0), taken(SlotField::Kind));
@@ -3595,7 +3490,7 @@ mod tests {
         // no seat has that number
         assert!([16, u32::MAX]
             .iter()
-            .all(|&seat| { one(t::PLAYER_INFORMATION, [(4, seat), (2, 0), (1, 7)]).1.is_empty() }));
+            .all(|&seat| { one(Kind::PlayerInformation, [(4, seat), (2, 0), (1, 7)]).1.is_empty() }));
     }
 
     #[test]
@@ -3604,8 +3499,8 @@ mod tests {
         let mut h = Script::default();
         let members: [(u32, &[u8]); 4] =
             [(7, &3i32.to_le_bytes()), (17, &[1]), (4, &(-1i32).to_le_bytes()), (20, &[1])];
-        let mut r = record(t::FULL_GAME_OPTIONS, &members);
-        run(&mut h, t::FULL_GAME_OPTIONS, &mut r, &[], sim_world);
+        let mut r = record(Kind::FullGameOptions, &members);
+        run(&mut h, Kind::FullGameOptions, &mut r, &[], sim_world);
         let o = &h.options;
         assert_eq!(o.len(), 19);
         assert_eq!(o[0], (LobbyOption::LoadType, 3));
@@ -3631,10 +3526,10 @@ mod tests {
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         let shown = |h: &Script| h.world.iter().any(|c| matches!(c, WorldCommand::ShowChat { .. }));
         let mut h = script(1);
-        run(&mut h, t::IN_GAME_CHAT, &mut r, &[], sim_world);
+        run(&mut h, Kind::InGameChat, &mut r, &[], sim_world);
         assert!(!shown(&h));
         let mut h = script(0);
-        run(&mut h, t::IN_GAME_CHAT, &mut r, &[], sim_world);
+        run(&mut h, Kind::InGameChat, &mut r, &[], sim_world);
         assert!(shown(&h));
         assert_eq!(
             h.world,
@@ -3657,10 +3552,11 @@ mod tests {
         let mut buffer = [0u8; 256];
         let n = units::compress(&[0x0102_0304, 0x0102_0305], 9, &mut buffer);
         let mut h = Script::default();
-        let mut r = record(t::SELECT_UNITS, &[(1, &[n])]);
+        let mut r = record(Kind::SelectUnits, &[(1, &[n])]);
         let list = &buffer[..n as usize];
-        let expected = AcceptedSelection::decode(0, t::SELECT_UNITS, &mut r, list, false).unwrap();
-        let Some(AcceptedEdit::Selection(input)) = execute(&mut h, t::SELECT_UNITS, 0, &mut r, list, sim_world) else {
+        let expected = AcceptedSelection::decode(0, Kind::SelectUnits, &mut r, list, false).unwrap();
+        let Some(AcceptedEdit::Selection(input)) = execute(&mut h, Kind::SelectUnits, 0, &mut r, list, sim_world)
+        else {
             panic!("selection input")
         };
         assert_eq!(input, expected);
@@ -3696,9 +3592,9 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut h =
             selected_pair().on(Question::Unit(UnitField::Complex), 13).on(Question::Unit(UnitField::HitPoints), 20);
-        let mut bytes = record(t::JIT_MANUFACTURING, &[]);
+        let mut bytes = record(Kind::JitManufacturing, &[]);
         h.after_jit.extend([(Question::Count, 3), (Question::Unit(UnitField::Complex), 17)]);
-        run(&mut h, t::JIT_MANUFACTURING, &mut bytes, &[], sim_world);
+        run(&mut h, Kind::JitManufacturing, &mut bytes, &[], sim_world);
         assert_eq!(h.commands, [13, 17].map(|unit| (UnitHandle::from_u64(unit), UnitCommand::Jit)));
         assert!(h.player_commands.is_empty(), "no notification for an absent sender");
     }
@@ -3764,8 +3660,8 @@ mod tests {
             .on(Question::Network(NetworkField::IsServer), 1)
             .on(Question::Network(NetworkField::LoadResponses), 255)
             .on(Question::Network(NetworkField::Humans), 0);
-        let mut r = record(t::START_LOADING_RESPONSE, &[(1, &[211]), (2, &[0xff])]);
-        run(&mut host, t::START_LOADING_RESPONSE, &mut r, &[], sim_world);
+        let mut r = record(Kind::StartLoadingResponse, &[(1, &[211]), (2, &[0xff])]);
+        run(&mut host, Kind::StartLoadingResponse, &mut r, &[], sim_world);
         assert_eq!(host.world, [WorldCommand::LoadResponses { count: 0 }]);
     }
 
@@ -3777,8 +3673,8 @@ mod tests {
             .on(Question::Network(NetworkField::Humans), 2);
         let mut respond = |count| {
             host.answers.push((Question::Network(NetworkField::LoadResponses), count));
-            let mut r = record(t::START_LOADING_RESPONSE, &[(1, &[5]), (2, &[1]), (3, &[2])]);
-            run(&mut host, t::START_LOADING_RESPONSE, &mut r, &[], sim_world);
+            let mut r = record(Kind::StartLoadingResponse, &[(1, &[5]), (2, &[1]), (3, &[2])]);
+            run(&mut host, Kind::StartLoadingResponse, &mut r, &[], sim_world);
             std::mem::take(&mut host.world)
         };
         let first = [
@@ -3800,18 +3696,18 @@ mod tests {
                 .on(Question::Network(NetworkField::LoadedHumans), 2)
         };
         let started = |h: &Script| h.world.contains(&WorldCommand::StartGame);
-        let mut r = record(t::LOAD_MAIN_SCREEN_RESPONSE, &[(1, &[4]), (2, &[1])]);
+        let mut r = record(Kind::LoadMainScreenResponse, &[(1, &[4]), (2, &[1])]);
         let mut h = script();
-        run(&mut h, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[], sim_world);
+        run(&mut h, Kind::LoadMainScreenResponse, &mut r, &[], sim_world);
         assert!(!started(&h));
         // the same slot again counts nothing
-        run(&mut h, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[], sim_world);
+        run(&mut h, Kind::LoadMainScreenResponse, &mut r, &[], sim_world);
         assert!(!started(&h));
-        let mut r = record(t::LOAD_MAIN_SCREEN_RESPONSE, &[(1, &[5]), (2, &[1])]);
+        let mut r = record(Kind::LoadMainScreenResponse, &[(1, &[5]), (2, &[1])]);
         let mut replacement = script();
-        run(&mut replacement, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[], sim_world);
+        run(&mut replacement, Kind::LoadMainScreenResponse, &mut r, &[], sim_world);
         assert!(!started(&replacement));
-        run(&mut h, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[], sim_world);
+        run(&mut h, Kind::LoadMainScreenResponse, &mut r, &[], sim_world);
         assert!(started(&h));
         assert_eq!(h.replies.main_count, 0);
         assert_eq!(replacement.replies.main_count, 1);

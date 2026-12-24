@@ -21,7 +21,7 @@ pub struct AcceptedReplant {
 }
 
 impl AcceptedReplant {
-    /// The two fields of an accepted kMessageReplantFarms. The high bits
+    /// The two fields of an accepted ReplantFarms. The high bits
     /// of a saved unit ID are significant. Only all ones means selection.
     pub fn new(slot: u8, target: u32) -> Self {
         Self { slot, target }

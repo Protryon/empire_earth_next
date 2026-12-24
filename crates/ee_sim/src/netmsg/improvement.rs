@@ -1,7 +1,8 @@
 //! Resolve an accepted improvement against the session that executes it.
-use super::{accepted, t, Record};
+use super::{accepted, Record};
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle};
+use crate::message_ids::GameMessageKind as Kind;
 
 /// Wire fields only. A unit can change hands between receipt and execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +14,7 @@ pub struct AcceptedImprovement {
 
 impl AcceptedImprovement {
     pub fn decode(record: &Record<'_>) -> Option<Self> {
-        (record.message_type == t::IMPROVE_UNIT)
+        (record.message_type == Kind::ImproveUnit)
             .then(|| Self { target: record.u32(1), kind: EEImprovementKind::from_id(record.u32(2)) })
     }
 

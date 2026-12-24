@@ -1,7 +1,8 @@
 //! Membership is applied inside the caller's fast-selection scope. Membership
 //! notifications can modify the selection before the next unit or replay pass.
-use super::{accepted, box_ids, t, Record, Simulation, View};
+use super::{accepted, box_ids, Record, Simulation, View};
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::message_ids::GameMessageKind as Kind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::World;
 
@@ -49,7 +50,7 @@ impl AcceptedSelection {
     /// temporary selection scope. Only toggles run twice during replay.
     pub fn decode(
         slot: u8,
-        kind: u8,
+        kind: Kind,
         fields: &mut [u8; EE_NETMSG_RECORD_BYTES],
         list: &[u8],
         executing_selection: bool,
@@ -65,22 +66,22 @@ impl AcceptedSelection {
 
     pub(super) fn from_record(slot: u8, record: &Record<'_>, list: &[u8]) -> Option<Self> {
         let edit = match record.message_type {
-            t::SELECT_UNITS => Edit::Replace(box_ids(list)),
-            t::ADD_UNITS_TO_SELECTED_GROUP => Edit::Add(box_ids(list)),
-            t::ADD_AND_REMOVE_UNITS_FROM_SELECTED_GROUP => Edit::Toggle(box_ids(list)),
-            t::ADD_UNIT_TO_SELECTED_GROUP => Edit::ToggleOne(record.u32(1)),
-            t::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP => Edit::AddOne(record.u32(1)),
-            t::REMOVE_UNIT_FROM_SELECTED_GROUP => Edit::Remove(record.i32(1)),
-            t::SELECT_UNIT => Edit::Select(record.u32(1)),
-            t::UNSELECT_ALL_UNITS => Edit::Clear,
-            t::SELECT_THESE_UNITS => {
+            Kind::SelectUnits => Edit::Replace(box_ids(list)),
+            Kind::AddUnitsToSelectedGroup => Edit::Add(box_ids(list)),
+            Kind::AddAndRemoveUnitsFromSelectedGroup => Edit::Toggle(box_ids(list)),
+            Kind::AddUnitToSelectedGroup => Edit::ToggleOne(record.u32(1)),
+            Kind::AlwaysAddUnitToSelectedGroup => Edit::AddOne(record.u32(1)),
+            Kind::RemoveUnitFromSelectedGroup => Edit::Remove(record.i32(1)),
+            Kind::SelectUnit => Edit::Select(record.u32(1)),
+            Kind::UnselectAllUnits => Edit::Clear,
+            Kind::SelectTheseUnits => {
                 Edit::Explicit(list.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect())
             }
-            t::SAVED_GROUP_ADD_SELECTION => Edit::AddSaved(record.u8(1)),
-            t::SAVED_GROUP_CLEAR => Edit::ClearSaved(record.u8(1)),
-            t::SAVED_GROUP_SELECT => Edit::Recall { index: record.u8(1), center_camera: record.bool(2) },
-            t::SAVED_GROUP_CREATE => Edit::CreateSaved(record.u8(1)),
-            t::SELECT_PATROL_GROUP => Edit::Patrol(record.u32(1)),
+            Kind::SavedGroupAddSelection => Edit::AddSaved(record.u8(1)),
+            Kind::SavedGroupClear => Edit::ClearSaved(record.u8(1)),
+            Kind::SavedGroupSelect => Edit::Recall { index: record.u8(1), center_camera: record.bool(2) },
+            Kind::SavedGroupCreate => Edit::CreateSaved(record.u8(1)),
+            Kind::SelectPatrolGroup => Edit::Patrol(record.u32(1)),
             _ => return None,
         };
         Some(Self { slot, edit, executing_selection: false })
@@ -316,9 +317,9 @@ mod tests {
         let player = w.name_player(&mut p);
         w.set_player(slot, p);
         let id = SavedUnitId::from_parts(slot, 9).raw();
-        let kind = t::ADD_UNIT_TO_SELECTED_GROUP;
+        let kind = Kind::AddUnitToSelectedGroup;
         let mut record = [0; EE_NETMSG_RECORD_BYTES];
-        let offset = record_member(kind, 1).offset as usize;
+        let offset = record_member(kind, 1).unwrap().offset;
         record[offset..offset + 4].copy_from_slice(&id.to_le_bytes());
         let input = AcceptedSelection::decode(4, kind, &mut record, &[], true).unwrap();
         let recording = w.shared.recording.clone();
@@ -432,8 +433,8 @@ mod tests {
     #[test]
     fn explicit_membership_owns_complete_ids_in_wire_order() {
         let mut list = vec![255, 255, 255, 254, 5, 0, 0, 0, 5, 0, 0, 0, 255];
-        let input =
-            AcceptedSelection::decode(1, t::SELECT_THESE_UNITS, &mut [0; EE_NETMSG_RECORD_BYTES], &list, true).unwrap();
+        let input = AcceptedSelection::decode(1, Kind::SelectTheseUnits, &mut [0; EE_NETMSG_RECORD_BYTES], &list, true)
+            .unwrap();
         list.clear();
         assert_eq!(input.edit, Edit::Explicit(vec![0xfeff_ffff, 5, 5]));
         assert!(!input.executing_selection);

@@ -7,7 +7,7 @@ use ee_sim::astar::continent_grid::TilePoint;
 use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TechnologyId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::ffi::{self, Incoming};
@@ -196,7 +196,7 @@ pub fn run_messages(data: &[u8]) {
 
 /// The messages that only the host sends, for a player or in its own name, and the selections they may need.
 pub fn run_host_messages(data: &[u8]) {
-    let sent = |kind| !players_send(kind) || kind == EEMessageID::kMessageSelectTheseUnits as u8;
+    let sent = |kind| !players_send(kind) || kind == GameMessageKind::SelectTheseUnits;
     drop(run(data, sent, |slot| if slot % 4 == 3 { NetSlot::Host.raw() } else { slot % 4 }));
 }
 
@@ -213,14 +213,14 @@ fn run(data: &[u8], pass: fn(u8) -> bool, sender: fn(u8) -> u8) -> WorldStore {
         }
         let slot = sender(slot);
         // An order for another selection than the player's last one does not run, which would be nearly all of them.
-        let selects = kind == EEMessageID::kMessageSelectTheseUnits as u8;
+        let selects = kind == GameMessageKind::SelectTheseUnits;
         let fast = if selects { fast } else { cursor.selection.get(usize::from(slot)).copied().unwrap_or(fast) };
         let mut message = Message { slot, target: 0xff, kind, fast, fields, list };
         let extra = [match text {
             None => Supplement::None,
-            Some(text) if kind == EEMessageID::kMessageInGameChat as u8 => Supplement::Chat(text),
+            Some(text) if kind == GameMessageKind::InGameChat => Supplement::Chat(text),
             // (no resource: the player's own name)
-            Some(name) if kind == EEMessageID::kMessageCivUpgradesPurchased as u8 => {
+            Some(name) if kind == GameMessageKind::CivUpgradesPurchased => {
                 Supplement::Civilization { name, resource: 0, can_buy: true, allow_custom: true }
             }
             Some(text) => Supplement::Text(text),

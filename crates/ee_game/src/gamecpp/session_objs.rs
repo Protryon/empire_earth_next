@@ -123,7 +123,7 @@ pub(crate) enum FarmTransport {
 
 fn replant_message(unit_id: ee_sim::ids::SavedUnitId) -> NetMessage {
     super::mrecord::new_record(
-        ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
+        ee_sim::message_ids::GameMessageKind::ReplantFarms,
         &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id.raw()))],
     )
 }
@@ -178,7 +178,7 @@ impl FarmRoute {
     pub(super) fn pending_replants(&self) -> Vec<u32> {
         let Some(FarmTransport::Server(weak)) = self.capture() else { return Vec::new() };
         let Some(server) = weak.upgrade() else { return Vec::new() };
-        let kind = ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8;
+        let kind = ee_sim::message_ids::GameMessageKind::ReplantFarms;
         let mut ids: Vec<_> =
             server.pending_local_inputs(kind).iter().map(|order| super::mrecord::word(order, 1)).collect();
         // All ones is the player's manual selection, not an automatic
@@ -649,7 +649,7 @@ pub(crate) fn refuse_slot(server: SessionId, seat: LobbySeat) {
 /// A human player's connection quality sent to everyone.
 pub(super) fn send_ping_stat(server: SessionId, seat: LobbySeat, ping: f32, sim_world: &ee_sim::World) {
     if sim_world.lobby_options.seat(seat).fields.kind().is_person() {
-        // kMessageUpdatePingStat {the seat, the ping (a float)} to the server's local input
+        // UpdatePingStat {the seat, the ping (a float)} to the server's local input
         let values = [
             super::mrecord::EeGamecppMrValue::integer(seat.raw().into()),
             super::mrecord::EeGamecppMrValue {
@@ -659,7 +659,7 @@ pub(super) fn send_ping_stat(server: SessionId, seat: LobbySeat, ping: f32, sim_
             },
         ];
         let message =
-            super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
+            super::mrecord::new_record(ee_sim::message_ids::GameMessageKind::UpdatePingStat, &values);
         handles(server).local_input(message, None).ok();
     }
 }
@@ -1029,7 +1029,7 @@ mod tests {
                     });
                 }
             });
-            let answer = ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8;
+            let answer = ee_sim::message_ids::GameMessageKind::LoadMainScreenResponse;
             let sent = queue.pending_local_inputs(answer).len();
             let dropped = with_server_tail(id, |tail| tail.num_dropped_loaders);
             assert_eq!((sent, dropped), (round, round as u8), "round {round}");
@@ -1143,7 +1143,7 @@ mod tests {
     #[test]
     fn server_reads_pending_granary_ids_from_the_game_record() {
         use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
-        let kind = ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8;
+        let kind = ee_sim::message_ids::GameMessageKind::ReplantFarms;
         let m = new_record(kind, &[EeGamecppMrValue::integer(0x8000_0002)]);
         assert_eq!(server_field(&m, 1), 0x8000_0002);
     }

@@ -1,5 +1,5 @@
 //! A game message's fields, string and list, and what the codec and the bodies read of them.
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
@@ -356,7 +356,7 @@ pub(crate) fn new_full_options(options: &ee_sim::app::options::GameOptions) -> N
         EeGamecppMrValue::string(options.map_type.bytes()),
         i(o.lock_difficulty as i64), // port
     ];
-    new_record(EEMessageID::kMessageFullGameOptions as u8, &values)
+    new_record(GameMessageKind::FullGameOptions, &values)
 }
 
 /// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
@@ -378,7 +378,7 @@ pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> NetM
         i(p.engine as i32 as i64),
         i(p.computer_difficulty.map_or(-1, i64::from)),
     ];
-    new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values)
+    new_record(GameMessageKind::FullPlayerInformation, &values)
 }
 
 /// A game action's record value (`ActionValue`) as the sender's (were EEARust.cpp's EEMRecordValue
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_running_body_reads_what_was_given_while_the_message_is_edited() {
-        let mut m = NetMessage::from(GameMessage::new(EEMessageID::kMessageSelectUnits as u8, false));
+        let mut m = NetMessage::from(GameMessage::new(GameMessageKind::SelectUnits, false));
         list_assign_slice(&mut m, &[1, 2, 3]);
         let running = m.clone();
         execute_body(&running, |fields, given| {
@@ -481,7 +481,7 @@ mod tests {
     fn chat_text_owns_its_bytes_up_to_the_first_nul() {
         use crate::lle::nemsg;
         let mut text = b"Ren\xc3\xa9\0ignored".to_vec();
-        let m = new_record(EEMessageID::kMessageInGameChat as u8, &[EeGamecppMrValue::string(&text)]);
+        let m = new_record(GameMessageKind::InGameChat, &[EeGamecppMrValue::string(&text)]);
         text.fill(0);
         let wire = nemsg::export_msg_bytes(&m);
         drop(m);
@@ -494,7 +494,7 @@ mod tests {
     fn engine_tick_owns_game_input_across_concurrent_exports() {
         use crate::lle::{nemsg, netrecord};
         let mut tick = netrecord::new_filled(0x26, &[], &[]);
-        let child = new_record(EEMessageID::kMessageSelectUnits as u8, &[]);
+        let child = new_record(GameMessageKind::SelectUnits, &[]);
         assert!(nemsg::is_game(&child) && !nemsg::is_game(&tick));
         assert!(netrecord::add_player_input(&mut tick, &child));
         let wire = nemsg::export_msg_bytes(&tick);
@@ -551,7 +551,7 @@ mod tests {
     fn selection_message_owns_its_list_across_export_and_import() {
         use crate::lle::nemsg;
         let values = [4, 0, 0, 12].map(EeGamecppMrValue::integer);
-        let mut m = new_record(EEMessageID::kMessageSelectUnits as u8, &values);
+        let mut m = new_record(GameMessageKind::SelectUnits, &values);
         let mut data = [2, 3, 5, 7];
         list_assign_slice(&mut m, &data);
         data.fill(0);
@@ -690,7 +690,7 @@ mod tests {
     #[test]
     fn selection_rectangle_round_trips_without_touching_adjacent_fields() {
         use ee_base::math::types::GeRectangle;
-        let kind = EEMessageID::kMessageSelectUnits as u8;
+        let kind = GameMessageKind::SelectUnits;
         assert!(field_range(kind, 3, 4).is_none());
         let mut message = new_record(kind, &[4, 0, 0, 12].map(EeGamecppMrValue::integer));
         let rect = GeRectangle { bottom: -1.5, left: 0.5, right: 2.0, top: 17.25 };

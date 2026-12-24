@@ -927,7 +927,7 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
 
 #[test]
 fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_inputs() {
-    use ee_sim::message_ids::EEMessageID;
+    use ee_sim::message_ids::GameMessageKind;
     use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
     let saved = physics::checkpoint_batch(8, &[], None, None);
     let mut restored = RestoredBatch::restore(&saved).unwrap();
@@ -937,7 +937,7 @@ fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_input
     assert_eq!(batch.header.ticks, 1);
     assert_eq!(batch.messages.len(), 1);
     assert_eq!(batch.messages[0].fast, 7);
-    assert_eq!(batch.messages[0].kind, EEMessageID::kMessageSnapToDaylight as u8);
+    assert_eq!(batch.messages[0].kind, GameMessageKind::SnapToDaylight.into());
 }
 
 #[test]

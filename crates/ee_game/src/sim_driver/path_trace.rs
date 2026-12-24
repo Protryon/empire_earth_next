@@ -197,7 +197,7 @@ impl Fixture {
 
     fn tick(&mut self, ms: i32, world: &ee_sim::World) -> io::Result<()> {
         use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-        use ee_sim::message_ids::EEMessageID as M;
+        use ee_sim::message_ids::GameMessageKind as M;
         if self.count == 0 {
             if !self.sent {
                 let Some(map) = world.map() else { return Ok(()) };
@@ -238,12 +238,12 @@ impl Fixture {
             };
             ids.sort_unstable();
             let class = u16::try_from(self.kind).ok().map(ee_sim::ids::ClassId::new);
-            let packets = crate::gamecpp::msg_objs::selection_packets(&ids, 1, M::kMessageSelectUnits as u8);
+            let packets = crate::gamecpp::msg_objs::selection_packets(&ids, 1, M::SelectUnits);
             for (kind, data) in packets {
                 send(crate::gamecpp::msg_objs::selection_record(kind, &data, class))?;
             }
             send(new_record(
-                M::kMessagePathTo as u8,
+                M::PathTo,
                 &[
                     V::float(0.),
                     V::float(self.target[0]),

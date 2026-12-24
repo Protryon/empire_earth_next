@@ -247,7 +247,7 @@ mod tests {
             }
             world.set_player(ee_sim::ids::PlayerId::new(index).unwrap(), player);
         }
-        let kind = ee_sim::message_ids::EEMessageID::kMessageImproveUnit as u8;
+        let kind = ee_sim::message_ids::GameMessageKind::ImproveUnit;
         let message = crate::gamecpp::mrecord::new_record(kind, &[]);
         let mut host = Network { owner, shared: &shared, message: &message };
         for unit in [THEIRS + 1, THEIRS, THEIRS] {
