@@ -12,31 +12,17 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::smoke::Emission;
 pub use ee_sim::world::effect_store::smoke::{
-    Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick,
+    Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick, SmokeUnit,
 };
 use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 
-/// What a smoke generator's tick reads of its unit (`smoke_unit`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxSmokeUnit {
-    pub has_unit: bool,
-    /// the unit's physical model's position
-    pub position: Ge3DPoint,
-    /// it is dying: that is its command
-    pub dead: bool,
-    /// the damage smoke's: the unit's hit points and its stats' maximum, its tag points of kind 0
-    pub hit_points: i32,
-    pub max_hit_points: i32,
-    pub has_tag_points: bool,
-    pub tag_point_count: u32,
-}
-
 /// What the smoke generators ask.
 pub trait SmokeGeneratorHost: EffectHost + RandomHost + SmokeHost {
-    fn smoke_unit(&mut self, kind: GraphicKind) -> EeGfxSmokeUnit;
+    /// None without a unit
+    fn smoke_unit(&mut self, kind: GraphicKind) -> Option<SmokeUnit>;
 }
 
 /// Whether `kind` is a smoke generator's.
@@ -74,22 +60,15 @@ pub fn smoke<H: SmokeGeneratorHost>(
         }
         // the puffs (the damage smoke's at its unit's tag points)
         EffectOp::Step => {
-            let u = h.smoke_unit(r.base.kind);
             let t = EeGfxSmokeTick {
                 tick_seconds: g.tick_seconds,
                 tick_time: g.tick_time,
-                has_unit: u.has_unit,
-                unit_position: u.position,
-                unit_dead: u.dead,
-                hit_points: u.hit_points,
-                max_hit_points: u.max_hit_points,
+                unit: h.smoke_unit(r.base.kind),
                 duration: g.duration,
                 shortest_interval: g.time1,
                 longest_interval: g.time2,
                 spread: g.param1,
                 health_limit: g.param2,
-                has_tag_points: u.has_tag_points,
-                tag_point_count: u.tag_point_count,
             };
             smoke_step(&h.effect_random(), r, &t, h)
         }
@@ -200,7 +179,7 @@ mod tests {
     struct Host {
         random: std::sync::Arc<EffectRandom>,
         calls: Vec<String>,
-        unit: EeGfxSmokeUnit,
+        unit: Option<SmokeUnit>,
     }
 
     impl EffectHost for Host {
@@ -236,7 +215,7 @@ mod tests {
     }
 
     impl SmokeGeneratorHost for Host {
-        fn smoke_unit(&mut self, _kind: GraphicKind) -> EeGfxSmokeUnit {
+        fn smoke_unit(&mut self, _kind: GraphicKind) -> Option<SmokeUnit> {
             self.unit
         }
     }
@@ -261,11 +240,11 @@ mod tests {
     #[test]
     fn a_smoke_on_a_dead_unit_ends() {
         let mut r = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
-        let mut h = Host { unit: EeGfxSmokeUnit { has_unit: true, ..Default::default() }, ..Default::default() };
+        let mut h = Host { unit: Some(SmokeUnit::default()), ..Default::default() };
         let g = EeGfxGraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
         assert_eq!(call(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
         assert_eq!(own!(r, Smoke).time, 125.0);
-        h.unit.dead = true;
+        h.unit = Some(SmokeUnit { dead: true, ..Default::default() });
         assert_eq!(call(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
 

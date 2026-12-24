@@ -20,6 +20,7 @@ use crate::gfx::effect_parts::{load_plume, plume_new, plume_step, save_plume, Ee
 use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_smoke::{
     load_smoke, save_smoke, smoke_set_up, smoke_step, EeGfxEffectSmoke, EeGfxSmokeSetUp, EeGfxSmokeTick, SmokeHost,
+    SmokeUnit,
 };
 use ee_base::fs::FsWrite;
 use ee_base::math::um;
@@ -714,8 +715,8 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!((h.placed.len(), own!(r, Smoke).since_emit), (2, 0.0));
     // on a unit: the unit's position, its death ends it
     let mut u = EeGfxEffectRecord::new(GraphicKind::SMOKE_GENERATOR);
-    let tu =
-        EeGfxSmokeTick { has_unit: true, unit_position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 }, unit_dead: true, ..t };
+    let on = SmokeUnit { position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 }, dead: true, ..Default::default() };
+    let tu = EeGfxSmokeTick { unit: Some(on), ..t };
     assert_eq!(smoke_step(&rng, of!(u, Smoke), &tu, &mut h), Err(Stop::Ended));
     // the destruction smoke draws and counts down but places nothing
     let mut d = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
@@ -728,17 +729,14 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!((h.placed.len(), own!(d, Smoke).since_emit), (before, 150.0));
     // the damage smoke: below param 2's share, a puff per tag point at its interval
     let mut s = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
+    let su = SmokeUnit { hit_points: 25, max_hit_points: 100, tag_points: Some(2), ..Default::default() };
     let ts = EeGfxSmokeTick {
         tick_time: 100.0,
-        has_unit: true,
-        hit_points: 25,
-        max_hit_points: 100,
+        unit: Some(su),
         shortest_interval: 100,
         longest_interval: 500,
         spread: 1.0,
         health_limit: 0.5,
-        has_tag_points: true,
-        tag_point_count: 2,
         ..Default::default()
     };
     // interval: lrintf(400 * 0.5 + 100) = 300
@@ -758,12 +756,28 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     assert_eq!(h.placed, want);
     assert_eq!(own!(s, Smoke).since_emit, 0.0);
     // healed past param 2's share, or dead: it ends
-    assert_eq!(smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { hit_points: 60, ..ts }, &mut h), Err(Stop::Ended));
-    assert_eq!(smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { unit_dead: true, ..ts }, &mut h), Err(Stop::Ended));
+    assert_eq!(
+        smoke_step(
+            &rng,
+            of!(s, Smoke),
+            &EeGfxSmokeTick { unit: Some(SmokeUnit { hit_points: 60, ..su }), ..ts },
+            &mut h
+        ),
+        Err(Stop::Ended)
+    );
+    assert_eq!(
+        smoke_step(&rng, of!(s, Smoke), &EeGfxSmokeTick { unit: Some(SmokeUnit { dead: true, ..su }), ..ts }, &mut h),
+        Err(Stop::Ended)
+    );
     // time2 below time1: the unsigned difference. The interval rounds to 2^31 + 256, past the `long` range,
     // where the UCRT's lrintf answers 0 (ee_ge um.rs): it puffs at the unit at once
     let mut w = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
-    let tw = EeGfxSmokeTick { shortest_interval: 500, longest_interval: 100, has_tag_points: false, ..ts };
+    let tw = EeGfxSmokeTick {
+        shortest_interval: 500,
+        longest_interval: 100,
+        unit: Some(SmokeUnit { tag_points: None, ..su }),
+        ..ts
+    };
     let before = h.placed.len();
     assert_eq!(smoke_step(&rng, of!(w, Smoke), &tw, &mut h), Ok(()));
     assert_eq!(h.placed.len(), before + 1);

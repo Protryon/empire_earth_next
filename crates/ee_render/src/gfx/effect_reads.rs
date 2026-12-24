@@ -24,7 +24,7 @@ use crate::gfx::effect_confirm::EeGfxConfirmUnit;
 use crate::gfx::effect_glow::{EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
-use crate::gfx::effect_smoke::EeGfxSmokeUnit;
+use crate::gfx::effect_smoke::SmokeUnit;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
@@ -766,8 +766,7 @@ impl Ask<'_> {
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`); the damage smoke's (kind 0x2c) whole unit
-    pub fn smoke_unit(&self, kind: GraphicKind, sim_world: &ee_sim::World) -> EeGfxSmokeUnit {
-        let mut facts = EeGfxSmokeUnit::default();
+    pub fn smoke_unit(&self, kind: GraphicKind, sim_world: &ee_sim::World) -> Option<SmokeUnit> {
         if kind == GraphicKind::DAMAGE_SMOKE {
             let (hp, max, anim, location, command) = self.unit.read(sim_world, |w, u| {
                 let c = u.complex_unit_in(w).expect("damage smoke's complex unit");
@@ -781,20 +780,19 @@ impl Ask<'_> {
             });
             let graphic = self.graphic_of(self.unit.handle, sim_world);
             let list = graphic.as_ref().and_then(|g| g.tag_points(anim, TagKind::SMOKE));
-            facts.has_unit = true;
-            facts.position = position(&location);
-            facts.dead = command == EEUnitActionID::kActionDead;
-            facts.hit_points = hp as i32;
-            facts.max_hit_points = max as i32;
-            facts.has_tag_points = list.is_some();
-            facts.tag_point_count = count(list.as_ref()) as u32;
-        } else if self.unit.handle.is_some() {
+            Some(SmokeUnit {
+                position: position(&location),
+                dead: command == EEUnitActionID::kActionDead,
+                hit_points: hp as i32,
+                max_hit_points: max as i32,
+                tag_points: list.is_some().then(|| count(list.as_ref()) as u32),
+            })
+        } else {
+            self.unit.handle?;
             let (location, command) = self.view_complex(|c| (physical(&c).location, c.command_type()), sim_world);
-            facts.has_unit = true;
-            facts.position = position(&location);
-            facts.dead = command == EEUnitActionID::kActionDead;
+            let dead = command == EEUnitActionID::kActionDead;
+            Some(SmokeUnit { position: position(&location), dead, ..Default::default() })
         }
-        facts
     }
     /// The damage smoke's tag point `i` at its unit's frame in its scaled location (its kind 0 points)
     pub fn smoke_tag_point(&self, i: u32, sim_world: &ee_sim::World) -> Ge3DPoint {

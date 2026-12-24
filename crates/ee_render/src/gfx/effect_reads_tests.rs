@@ -350,8 +350,8 @@ fn the_unit_reads_its_physical_model() {
     assert_eq!(a.unit_frame(sim_world), EeGfxUnitFrame { frame: 7, animation: 2 });
     assert_eq!(a.beam_unit(sim_world), EeGfxBeamUnit { complex: true, animation: 2, frame: 7 });
     assert_eq!(ask(&w, &r, 1).beam_unit(sim_world), EeGfxBeamUnit::default());
-    let s = a.smoke_unit(GraphicKind::DAMAGE_SMOKE, sim_world);
-    assert!(s.has_unit && !s.has_tag_points);
+    let s = a.smoke_unit(GraphicKind::DAMAGE_SMOKE, sim_world).unwrap();
+    assert_eq!(s.tag_points, None);
     assert_eq!(s.position, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert!(s.dead);
 }

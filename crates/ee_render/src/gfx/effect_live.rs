@@ -29,7 +29,7 @@ use crate::gfx::effect_reads::{Ask, EffectScope, EffectUnit, Gobj, GraphicEffect
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState as S};
 use crate::gfx::effect_rising::RisingHost;
 use crate::gfx::effect_shockwave::ShockwaveHost;
-use crate::gfx::effect_smoke::{EeGfxSmokeUnit, SmokeGeneratorHost, SmokeHost};
+use crate::gfx::effect_smoke::{SmokeGeneratorHost, SmokeHost, SmokeUnit};
 use crate::gfx::effect_sprite::{RippleHost, SpriteHost};
 use crate::gfx::effect_state::{EffectRandom, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_storm::{EeGfxEffectStorm, RainHost, StormHost, Thunder};
@@ -668,7 +668,7 @@ impl WeatherHost for LiveHost<'_> {
 }
 
 impl SmokeGeneratorHost for LiveHost<'_> {
-    fn smoke_unit(&mut self, kind: GraphicKind) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, kind: GraphicKind) -> Option<SmokeUnit> {
         self.ask().smoke_unit(kind, self.world)
     }
 }
