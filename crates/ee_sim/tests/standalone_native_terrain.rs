@@ -445,7 +445,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let id = state.staged.player.player;
             let player = ee_sim::world::PlayerView::from_player(player);
             assert_eq!(player.herds().len(), state.herds.len());
-            assert_eq!(player.towns().len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
+            assert_eq!(player.towns().len(), roster.towns.players.get(&id).map_or(0, Vec::len));
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();
