@@ -2,6 +2,14 @@
 
 ## Retesting close decisions
 
+[Hand Axe alongside earlier mining](CLASSIC_JOINT_RESEARCH.md)
+gained 6,954 in average lead and 7,820 on the median
+map over mining alone. The median draw tied. One map
+accounts for the whole increase in deaths outside the
+food surplus window against ordinary play. On that map
+119 of the 126 extra deaths while moving followed a
+withdrawal order.
+
 [Letting guards cross the boundary to protect a worker](CLASSIC_GUARD_WORKERS.md)
 saved 358 citizens compared with the strict limit.
 Against ordinary play the exception cost 36 citizens,
