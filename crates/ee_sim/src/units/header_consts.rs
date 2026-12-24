@@ -290,7 +290,7 @@ mod tests {
         let action = "crate::unit_ids::EEUnitActionID::kActionIdle as u32";
         assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
         assert_eq!(rust_value(&defs, "kActionAttack", action), None);
-        let typed = "crate::unit_ids::EEUnitGoalKind::kGoalHealUnit";
+        let typed = "crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8";
         assert_eq!(rust_value(&defs, "kGoalHealUnit", typed), Some(15));
         assert_eq!(rust_value(&defs, "kGoalAttackUnit", typed), None);
         assert_eq!(header_value(&defs, "kGoalHealUnit", 0), vec![15]);
