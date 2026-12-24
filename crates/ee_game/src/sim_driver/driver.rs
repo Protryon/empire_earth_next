@@ -316,21 +316,30 @@ fn with_new_line(text: &[u8]) -> Vec<u8> {
 
 /// A message box that a wait of the driver runs into.
 #[derive(Default)]
-pub struct StandingMessage(Option<(Instant, String)>);
+pub struct StandingMessage {
+    since: Option<(Instant, String)>,
+    /// The one that was there before what the wait is for began.
+    before: Option<String>,
+}
 
 impl StandingMessage {
-    /// A scenario's own messages are closed by the game in the tick after they open. One that stays this long is there
-    /// for a player.
+    /// One that stays this long is there for a player.
     const STANDS: Duration = Duration::from_secs(1);
+
+    /// Without `before`: a message of the scenario, which stands until its game is left.
+    pub fn after(before: Option<String>) -> Self {
+        Self { since: None, before }
+    }
 
     /// The message `now`, once the same one has stood long enough.
     pub fn seen(&mut self, message: Option<String>, now: Instant) -> Option<&str> {
-        let since = match (&self.0, &message) {
+        let message = message.filter(|text| self.before.as_ref() != Some(text));
+        let since = match (&self.since, &message) {
             (Some((since, before)), Some(text)) if before == text => *since,
             _ => now,
         };
-        self.0 = message.map(|text| (since, text));
-        self.0.as_ref().filter(|(since, _)| now - *since >= Self::STANDS).map(|(_, text)| text.as_str())
+        self.since = message.map(|text| (since, text));
+        self.since.as_ref().filter(|(since, _)| now - *since >= Self::STANDS).map(|(_, text)| text.as_str())
     }
 }
 
@@ -902,9 +911,12 @@ impl Driver {
 
     // ------------------------------------------------------------------------------------------------ the menus
 
-    fn wait_for(&self, what: &str, seconds: f64, mut test: impl FnMut() -> bool) {
+    fn wait_for(&self, what: &str, seconds: f64, test: impl FnMut() -> bool) {
+        self.wait_past(StandingMessage::default(), what, seconds, test);
+    }
+
+    fn wait_past(&self, mut standing: StandingMessage, what: &str, seconds: f64, mut test: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs_f64(seconds);
-        let mut standing = StandingMessage::default();
         loop {
             // (read before the test: a pass during it ends the wait below at once)
             let passes = *lock(&self.passes);
@@ -1602,11 +1614,13 @@ impl Driver {
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
     /// menu, settled.
     fn leave_game(&self, session_cell: &crate::sim_world::WorldCell) {
+        // The game takes its scenario's message along when it is left.
+        let standing = StandingMessage::after(self.game.message());
         self.game.cancel_game();
         let mut last = 0;
         let mut exited = false; // (the summary's exit once: a second close, still queued, would close the next form)
         let summary = self.events.form_post_game_summary;
-        self.wait_for("the single player menu after the game", 120.0, || {
+        self.wait_past(standing, "the single player menu after the game", 120.0, || {
             let top = self.game.top_form();
             if top != last {
                 self.note(&format!("UI form {top}"));

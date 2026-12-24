@@ -38,6 +38,19 @@ fn a_wait_ends_at_a_message_that_stays() {
 }
 
 #[test]
+fn leaving_a_game_goes_past_the_message_its_scenario_left() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    let (scenario, lost) = (|| Some("Build a town center.".to_owned()), || Some("The host has gone.".to_owned()));
+    let mut standing = StandingMessage::after(scenario());
+    assert_eq!(standing.seen(scenario(), at(0)), None);
+    assert_eq!(standing.seen(scenario(), at(5)), None);
+    assert_eq!(standing.seen(lost(), at(6)), None);
+    assert_eq!(standing.seen(lost(), at(7)), Some("The host has gone."));
+}
+
+#[test]
 fn the_c_library_numbers() {
     assert_eq!(c_atol("  42xyz"), 42);
     assert_eq!(c_atol("-7"), -7);
