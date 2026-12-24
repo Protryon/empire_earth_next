@@ -1,5 +1,5 @@
-//! The scenario editor's events (the editor's form, `EEUIFScenarioEditor`, and its trigger tab): each event is an
-//! `EEScreenEvent` code and its handler here, over the editor's pages, camera, files and actions ([`SeHost`]).
+//! The scenario editor's events (the editor's form, `EEUIFScenarioEditor`, and its trigger tab): each event is a [`ScenarioEvent`]
+//! and its handler here, over the editor's pages, camera, files and actions ([`SeHost`]).
 //!
 //! The iced editor sends its controls' changes to the pages typed; the events those controls once sent are only in
 //! the captured traces of the original, whose replay is in `scenario_editor/captured.rs`.
@@ -7,34 +7,42 @@
 use crate::editor::editor_tscreen::TriggerCommand;
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
 
-/// The trigger tab's events (`EESEEvents.cpp`'s classes): the list's pick, new, duplicate, delete, up, down, sort,
-/// the debug ids, a name or text box's Enter; the camera centred on the area, the effect's action.
-pub const EE_SCREENS_SE_SELECT_ENTRY: u32 = 0x2402;
-pub const EE_SCREENS_SE_NEW_ENTRY: u32 = 0x2403;
-pub const EE_SCREENS_SE_DUPLICATE_ENTRY: u32 = 0x2404;
-pub const EE_SCREENS_SE_DELETE_ENTRY: u32 = 0x2405;
-pub const EE_SCREENS_SE_INC_PRIORITY: u32 = 0x2406;
-pub const EE_SCREENS_SE_DEC_PRIORITY: u32 = 0x2407;
-pub const EE_SCREENS_SE_ALPHA_SORT: u32 = 0x2408;
-pub const EE_SCREENS_SE_SHOW_DEBUG_IDS: u32 = 0x2409;
-pub const EE_SCREENS_SE_SELECT_NAME: u32 = 0x240a;
-pub const EE_SCREENS_SE_CENTER_CAMERA_ON_AREA: u32 = 0x240f;
-pub const EE_SCREENS_SE_CHANGE_EFFECT_ACTION: u32 = 0x2412;
-
-/// The editor form's own events and its tabs': the player combo box's change, the camera's home rotation, the
-/// civilization builder's button, the triggers-only load (Ctrl+L), the player tab's epoch box, the main buttons' load,
-/// save, test and exit, the exit question's answers.
-pub const EE_SCREENS_SE_NEW_PLAYER: u32 = 0x2420;
-pub const EE_SCREENS_SE_HOME_ROTATION: u32 = 0x2421;
-pub const EE_SCREENS_SE_OPEN_CIV_BUILDER: u32 = 0x2422;
-pub const EE_SCREENS_SE_LOAD_TRIGGERS_ONLY: u32 = 0x2423;
-pub const EE_SCREENS_SE_DISPLAY_EPOCH: u32 = 0x2425;
-pub const EE_SCREENS_SE_LOAD_SCENARIO: u32 = 0x2428;
-pub const EE_SCREENS_SE_SAVE_SCENARIO: u32 = 0x2429;
-pub const EE_SCREENS_SE_TEST_SCENARIO: u32 = 0x242a;
-pub const EE_SCREENS_SE_EXIT_SCENARIO: u32 = 0x242b;
-pub const EE_SCREENS_SE_SAVE_BEFORE_EXIT: u32 = 0x242c;
-pub const EE_SCREENS_SE_EXIT_WITHOUT_SAVING: u32 = 0x242d;
+crate::menu::menu_event::screen_events! {
+    /// The events of the trigger tab (`EESEEvents.cpp`'s classes), of the editor's form and of its other tabs.
+    pub enum ScenarioEvent {
+        /// A pick in the trigger tab's list.
+        SelectEntry = 0x2402,
+        NewEntry = 0x2403,
+        DuplicateEntry = 0x2404,
+        DeleteEntry = 0x2405,
+        IncPriority = 0x2406,
+        DecPriority = 0x2407,
+        AlphaSort = 0x2408,
+        /// The scenario manager's debug ids shown or hidden.
+        ShowDebugIds = 0x2409,
+        /// Enter in a name or text box.
+        SelectName = 0x240a,
+        CenterCameraOnArea = 0x240f,
+        ChangeEffectAction = 0x2412,
+        /// Another player to edit.
+        NewPlayer = 0x2420,
+        /// The camera's home rotation.
+        HomeRotation = 0x2421,
+        OpenCivBuilder = 0x2422,
+        /// Ctrl+L.
+        LoadTriggersOnly = 0x2423,
+        /// The player tab's epoch box.
+        DisplayEpoch = 0x2425,
+        LoadScenario = 0x2428,
+        SaveScenario = 0x2429,
+        TestScenario = 0x242a,
+        ExitScenario = 0x242b,
+        /// The exit question's Yes.
+        SaveBeforeExit = 0x242c,
+        /// The exit question's No.
+        ExitWithoutSaving = 0x242d,
+    }
+}
 
 /// The editor's own actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +66,7 @@ pub(crate) trait SeHost {
     fn update_object_selection(&mut self, sim_world: &mut ee_sim::World);
     /// The editor form's `ClearSelection`.
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World);
-    fn selected_unit_count(&mut self) -> u32;
+    fn selected_unit_count(&mut self, sim_world: &ee_sim::World) -> u32;
     fn center_on_unit(&mut self, index: u32, sim_world: &mut ee_sim::World);
 
     /// The area page's centre, when it has one.
@@ -90,56 +98,54 @@ pub(crate) trait SeHost {
 
 /// The camera centred on the editor's selected unit `selection` (`None`, or past the selection: nothing).
 pub(crate) fn center_object_unit(h: &mut dyn SeHost, selection: Option<u32>, sim_world: &mut ee_sim::World) {
-    if let Some(index) = selection.filter(|&index| index < h.selected_unit_count()) {
+    if let Some(index) = selection.filter(|&index| index < h.selected_unit_count(sim_world)) {
         h.center_on_unit(index, sim_world);
     }
 }
 
-/// One of the editor's events; `None` for another form's. Every handler but the civilization builder's answers
-/// `kErrorOK`.
-pub(crate) fn dispatch(h: &mut dyn SeHost, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+/// Every handler but the civilization builder's answers 0, `kErrorOK`.
+pub(crate) fn dispatch(h: &mut dyn SeHost, event: ScenarioEvent, sim_world: &mut ee_sim::World) -> i32 {
     match event {
-        EE_SCREENS_SE_SELECT_ENTRY => h.trigger_tab(TriggerCommand::SelectEntry, sim_world),
-        EE_SCREENS_SE_NEW_ENTRY => h.trigger_tab(TriggerCommand::NewEntry, sim_world),
-        EE_SCREENS_SE_DUPLICATE_ENTRY => h.trigger_tab(TriggerCommand::DuplicateEntry, sim_world),
-        EE_SCREENS_SE_DELETE_ENTRY => h.trigger_tab(TriggerCommand::DeleteEntry, sim_world),
-        EE_SCREENS_SE_INC_PRIORITY => h.trigger_tab(TriggerCommand::IncPriority, sim_world),
-        EE_SCREENS_SE_DEC_PRIORITY => h.trigger_tab(TriggerCommand::DecPriority, sim_world),
-        EE_SCREENS_SE_ALPHA_SORT => h.trigger_tab(TriggerCommand::AlphaSort, sim_world),
-        EE_SCREENS_SE_SHOW_DEBUG_IDS => {
+        ScenarioEvent::SelectEntry => h.trigger_tab(TriggerCommand::SelectEntry, sim_world),
+        ScenarioEvent::NewEntry => h.trigger_tab(TriggerCommand::NewEntry, sim_world),
+        ScenarioEvent::DuplicateEntry => h.trigger_tab(TriggerCommand::DuplicateEntry, sim_world),
+        ScenarioEvent::DeleteEntry => h.trigger_tab(TriggerCommand::DeleteEntry, sim_world),
+        ScenarioEvent::IncPriority => h.trigger_tab(TriggerCommand::IncPriority, sim_world),
+        ScenarioEvent::DecPriority => h.trigger_tab(TriggerCommand::DecPriority, sim_world),
+        ScenarioEvent::AlphaSort => h.trigger_tab(TriggerCommand::AlphaSort, sim_world),
+        ScenarioEvent::ShowDebugIds => {
             h.toggle_debug_ids(sim_world);
             h.trigger_tab(TriggerCommand::SelectEntry, sim_world);
         }
-        EE_SCREENS_SE_SELECT_NAME => h.trigger_tab(TriggerCommand::SelectName, sim_world),
-        EE_SCREENS_SE_CENTER_CAMERA_ON_AREA => {
+        ScenarioEvent::SelectName => h.trigger_tab(TriggerCommand::SelectName, sim_world),
+        ScenarioEvent::CenterCameraOnArea => {
             if let Some(center) = h.area_center() {
                 h.center_on_area(center, sim_world);
             }
         }
-        EE_SCREENS_SE_CHANGE_EFFECT_ACTION => h.change_effect_action(sim_world),
-        EE_SCREENS_SE_NEW_PLAYER => {
+        ScenarioEvent::ChangeEffectAction => h.change_effect_action(sim_world),
+        ScenarioEvent::NewPlayer => {
             h.reselect_unit_type(sim_world);
             h.fill_tech_lists(sim_world);
         }
-        EE_SCREENS_SE_HOME_ROTATION => h.home_rotation(sim_world),
-        EE_SCREENS_SE_OPEN_CIV_BUILDER => return Some(h.open_civ_builder()),
-        EE_SCREENS_SE_LOAD_TRIGGERS_ONLY => h.load_triggers(sim_world),
-        EE_SCREENS_SE_DISPLAY_EPOCH => h.rebuild_tech_lists(sim_world),
-        EE_SCREENS_SE_LOAD_SCENARIO => {
+        ScenarioEvent::HomeRotation => h.home_rotation(sim_world),
+        ScenarioEvent::OpenCivBuilder => return h.open_civ_builder(),
+        ScenarioEvent::LoadTriggersOnly => h.load_triggers(sim_world),
+        ScenarioEvent::DisplayEpoch => h.rebuild_tech_lists(sim_world),
+        ScenarioEvent::LoadScenario => {
             let kind = FileKind::of(h.in_editor());
             h.post_load_event(SaveLoadEvent::OpenLoad(kind), sim_world);
         }
-        EE_SCREENS_SE_SAVE_SCENARIO => h.post_action(EditorAction::Save, sim_world),
-        EE_SCREENS_SE_TEST_SCENARIO => h.post_action(EditorAction::Test, sim_world),
-        EE_SCREENS_SE_EXIT_SCENARIO => h.ask_exit(),
-        EE_SCREENS_SE_SAVE_BEFORE_EXIT => {
+        ScenarioEvent::SaveScenario => h.post_action(EditorAction::Save, sim_world),
+        ScenarioEvent::TestScenario => h.post_action(EditorAction::Test, sim_world),
+        ScenarioEvent::ExitScenario => h.ask_exit(),
+        ScenarioEvent::SaveBeforeExit => {
             h.post_action(EditorAction::Save, sim_world);
             h.exit_after_save();
         }
-        EE_SCREENS_SE_EXIT_WITHOUT_SAVING => h.post_action(EditorAction::Exit, sim_world),
-        _ => return None,
+        ScenarioEvent::ExitWithoutSaving => h.post_action(EditorAction::Exit, sim_world),
     }
-    Some(0)
+    0
 }
 
 /// `atoi` of a run of decimal digits (the CRT's: past `i32::MAX` it answers `i32::MAX`; an empty run 0).

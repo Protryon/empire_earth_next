@@ -142,7 +142,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
         recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
-    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
+    fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -312,6 +312,9 @@ impl ServerHost for Replay {
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
         self.num(format!("s16 m{m} {} {slot}", originating as u32));
     }
+    fn msg_from_client(&self, m: Msg, slot: u8) {
+        self.num(format!("s16 m{m} 1 {slot}"));
+    }
     fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool {
         self.num(format!("s17 m{m} {}", f as u32)) != 0
     }
@@ -361,6 +364,9 @@ impl ServerHost for Replay {
     }
     fn player_send_to_slot(&self, player: u8) -> u8 {
         self.num(format!("s30 {player}")) as u8
+    }
+    fn refuse_player_input(&self, m: Msg) {
+        self.fail(format!("m{m} came from a client without a seat"));
     }
     fn filter_player_input(&self, m: Msg) -> bool {
         self.num(format!("s31 m{m}")) != 0
@@ -465,6 +471,7 @@ fn replay(lines: Vec<String>) {
                 c.set(BaseField::NumHumanPlayers, 1);
                 comms = Some(c.clone());
                 let s = Server::new(host.clone(), c, a);
+                s.takes_from_all.store(true, Ordering::SeqCst);
                 server = Some(s);
             }
             "free" => {

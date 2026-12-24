@@ -69,6 +69,7 @@ pub(crate) fn ui_manager_new(
     sim_world: &mut ee_sim::World,
 ) -> std::sync::Arc<crate::ui_runtime::ui_objects::EeScreensUiManagerFields> {
     crate::ui_runtime::world_stack::reset();
+    owner.ui.input_done();
     crate::ui_runtime::ui_manager_ffi::new_manager(owner, session, sim_world)
 }
 
@@ -82,7 +83,7 @@ pub(crate) fn ui_manager_delete(
     if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::release(m);
     }
-    drop_form(crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME), sim_world);
+    drop_form(world_form::by_id(crate::iced_ui::FORM_MAIN_GAME).map(|form| form.key()), sim_world);
     crate::ui_runtime::world_stack::reset();
     // World forms release their private copies before the shared database bindings.
     crate::input::hotkeyobj::delete_all();

@@ -6,7 +6,7 @@
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerKey, TechNodeId, UnitHandle, UnitHandleKey};
 
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
@@ -14,16 +14,6 @@ pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
         let point = world.mouse_location();
         (point.x, point.y)
     })
-}
-
-pub(crate) fn mm_redraw_all() {
-    crate::frame::request_redraw();
-}
-pub(crate) fn manager_lock_for_copy() {
-    crate::frame::enter();
-}
-pub(crate) fn manager_unlock_for_copy() {
-    crate::frame::leave();
 }
 
 use crate::hud::main_form_fields::{action, with_fields};
@@ -241,8 +231,10 @@ pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) ->
 pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
     node_data(node, sim_world).map_or(0, |d| d.mKind) as i64
 }
-pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.mUnitClass) as i64
+/// The class the node makes: none for 0 and below.
+pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ClassId> {
+    let class = node_data(node, sim_world)?.mUnitClass;
+    u16::try_from(class).ok().filter(|&class| class > 0).map(ClassId::new)
 }
 pub(crate) fn sbt_node_makes_unit(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
     node_data(node, sim_world).is_some_and(|d| d.mMakesUnit)
@@ -541,8 +533,8 @@ pub(crate) fn sb_is_gate_fill(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
         })
         .unwrap_or(false)
 }
-pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, index: i64, sim_world: &ee_sim::World) -> bool {
-    rec.class_at(index, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32, sim_world)
+pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> bool {
+    rec.class_at(class, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32, sim_world)
         .unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).

@@ -191,6 +191,9 @@ impl Network<'_> {
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>, sim_world: &mut ee_sim::World) {
         let Frame { message, kind, slot, fields, list, .. } = frame;
+        if !ee_sim::netmsg::bodies::is_for_its_sender(sim_world, slot, &Record::new(kind, fields)) {
+            return;
+        }
         let owner = self.owner;
         match execute(owner, self, message, kind, slot, fields, list, sim_world) {
             Some(AcceptedEdit::Player(edit)) => {

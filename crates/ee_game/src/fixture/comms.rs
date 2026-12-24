@@ -77,11 +77,8 @@ pub fn fill(m: &mut EETestComms, fields: Option<[u32; 4]>) {
     }
 }
 
-/// The render thread calls it, so it reads `gCommunications` only under the UI copy lock, taken without waiting (as
-/// the bridge's ui_test takes it: a UI event can hold the lock while it waits for the render thread): the UI thread's
-/// actions and events replace the communications object under that lock (EEAJoinOrHostAGame's delete and new when a
-/// game is set up), and a read between the delete and the new (the legacy tour's crash here) used a freed object.
-/// When the lock is busy the mirror keeps its last values until the next present.
+/// The render thread calls it. It reads a hold of its own on the session's objects, which the UI thread may replace
+/// meanwhile.
 #[cfg_attr(feature = "test_profile", expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(feature = "test_profile", no_mangle)]
 pub extern "C" fn EETestCommsRefresh() {
@@ -91,7 +88,6 @@ pub extern "C" fn EETestCommsRefresh() {
         if crate::ui_runtime::ui_objects::manager().is_none() {
             return;
         }
-        let Some(_frame) = crate::frame::FrameGuard::try_hold() else { return };
         let net = crate::gamecpp::net::global();
         let fields = net.comms.is_some().then(|| {
             let get = |f| net.get(f);

@@ -8,14 +8,14 @@ use ee_base::lle_enums::KeyCode;
 use ee_mods::editor::{ControlKind, ControlName, ControlValue, EditorKey, EditorParts, EditorTab, Place, Side};
 use ee_mods::ui::screens::Word;
 
-use super::editor_elevation::{ElevationRow, ElevationTool};
+use super::editor_elevation::{ElevationRow, ElevationState, ElevationTool};
 use super::editor_form::{
     EditorModel, CIV_LEFT, MINIMAP_RECT, TOOLBAR_BUTTONS, TOOLBAR_QUICK_LOAD, TOOLBAR_QUICK_SAVE,
 };
 use super::editor_groups::EditorPage;
-use super::editor_map::{MapKind, MapMode, MapRow};
-use super::editor_terrain::{TerrainPaintMode, TerrainRow};
-use super::editor_unit::{UnitFilter, UnitPalette, UnitSort};
+use super::editor_map::{MapChoice, MapDraft, MapEdit, MapLevel, MapMode, MapRow};
+use super::editor_terrain::{TerrainPaintMode, TerrainRow, TerrainSelection};
+use super::editor_unit::{UnitFilter, UnitFilters, UnitPalette, UnitSort};
 
 /// The bottom panel's top: the rows stack upwards from it.
 pub(crate) const PANEL_TOP: f32 = 606.0;
@@ -313,33 +313,33 @@ fn area_of(parts: &EditorParts, controls: &[Option<ModControl>], name: &ControlN
 
 /// The map tab's control of the role.
 pub(crate) fn map_control(role: &str) -> Option<MapRow> {
-    MapRow::from_id(match role.strip_prefix("map.")? {
-        "create_map_button" => 0x65,
-        "blank_map" => 0x6e,
-        "random_map" => 0x6f,
-        "seeded_map" => 0x6d,
-        "width" => 0x6b,
-        "width_label" => 0x66,
-        "height" => 0x6c,
-        "height_label" => 0x67,
-        "default_terrain" => 0x69,
-        "default_terrain_label" => 0x64,
-        "map_size" => 0x72,
-        "map_size_label" => 0x73,
-        "map_style" => 0x6a,
-        "map_style_label" => 0x68,
-        "seed" => 0x70,
-        "seed_label" => 0x71,
-        "elevation_file" => 0x75,
-        "elevation_file_label" => 0x74,
-        "land_height" => 0x79,
-        "land_height_label" => 0x77,
-        "water_cutoff" => 0x7d,
-        "water_cutoff_label" => 0x7a,
-        "land_cutoff" => 0x78,
-        "land_cutoff_label" => 0x76,
-        "water_depth" => 0x7c,
-        "water_depth_label" => 0x7b,
+    Some(match role.strip_prefix("map.")? {
+        "create_map_button" => MapRow::Create,
+        "blank_map" => MapRow::Mode(MapMode::Blank),
+        "random_map" => MapRow::Mode(MapMode::Random),
+        "seeded_map" => MapRow::Mode(MapMode::Seeded),
+        "width" => MapRow::Choice(MapChoice::Width),
+        "width_label" => MapRow::ChoiceLabel(MapChoice::Width),
+        "height" => MapRow::Choice(MapChoice::Height),
+        "height_label" => MapRow::ChoiceLabel(MapChoice::Height),
+        "default_terrain" => MapRow::Choice(MapChoice::Terrain),
+        "default_terrain_label" => MapRow::ChoiceLabel(MapChoice::Terrain),
+        "map_size" => MapRow::Choice(MapChoice::Size),
+        "map_size_label" => MapRow::ChoiceLabel(MapChoice::Size),
+        "map_style" => MapRow::Choice(MapChoice::Style),
+        "map_style_label" => MapRow::ChoiceLabel(MapChoice::Style),
+        "seed" => MapRow::Edit(MapEdit::Seed),
+        "seed_label" => MapRow::DrawnSeed,
+        "elevation_file" => MapRow::Choice(MapChoice::ElevationFile),
+        "elevation_file_label" => MapRow::ChoiceLabel(MapChoice::ElevationFile),
+        "land_height" => MapRow::Edit(MapEdit::Level(MapLevel::LandHeight)),
+        "land_height_label" => MapRow::LevelLabel(MapLevel::LandHeight),
+        "water_cutoff" => MapRow::Edit(MapEdit::Level(MapLevel::WaterCutoff)),
+        "water_cutoff_label" => MapRow::LevelLabel(MapLevel::WaterCutoff),
+        "land_cutoff" => MapRow::Edit(MapEdit::Level(MapLevel::LandCutoff)),
+        "land_cutoff_label" => MapRow::LevelLabel(MapLevel::LandCutoff),
+        "water_depth" => MapRow::Edit(MapEdit::Level(MapLevel::WaterDepth)),
+        "water_depth_label" => MapRow::LevelLabel(MapLevel::WaterDepth),
         _ => return None,
     })
 }
@@ -451,44 +451,83 @@ pub(crate) fn role_area(role: &str) -> Option<Area> {
     }
 }
 
-/// What a control of the editor's own shows: None for one that shows no value.
-pub(crate) fn own_value(model: &EditorModel, role: &str) -> Option<ControlValue> {
-    let line = |line: Option<usize>| line.map(|line| ControlValue::Whole(line as i64));
-    let mut none = |_| String::new();
-    if let Some(row) = map_control(role) {
-        return match row.kind {
-            MapKind::Radio => Some(ControlValue::YesNo(MapMode::from_radio(row.id) == Some(model.map_mode))),
-            MapKind::Combo => line(row.value(&model.map, &mut none).2),
-            MapKind::Edit => Some(ControlValue::Text(row.value(&model.map, &mut none).0)),
-            MapKind::Label | MapKind::Create => None,
-        };
+/// What the editor and its mods' controls show: all that a handler can ask for, and cheap to copy.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct EditorValues {
+    map: Arc<MapDraft>,
+    map_mode: MapMode,
+    elevation: ElevationState,
+    terrain: TerrainSelection,
+    unit_filters: UnitFilters,
+    unit_palette: UnitPalette,
+    player: usize,
+    unit_line: Option<usize>,
+    cargo_line: Option<usize>,
+    mods: Arc<ModPanel>,
+}
+
+impl EditorValues {
+    pub(crate) fn of(model: &EditorModel) -> EditorValues {
+        EditorValues {
+            map: model.map.clone(),
+            map_mode: model.map_mode,
+            elevation: model.elevation,
+            terrain: model.terrain,
+            unit_filters: model.unit_filters,
+            unit_palette: model.unit_palette,
+            player: model.player_selector.index(),
+            unit_line: model.unit_classes.selected,
+            cargo_line: model.cargo.selected,
+            mods: model.mods.clone(),
+        }
     }
-    if let Some(row) = elevation_control(role) {
-        return match row {
-            ElevationRow::Radio(tool) => Some(ControlValue::YesNo(model.elevation.tool == tool)),
-            ElevationRow::Slider(tool) => Some(ControlValue::Whole(model.elevation.position(tool).into())),
+
+    pub(crate) fn value(&self, control: &ControlName) -> Option<ControlValue> {
+        match control {
+            ControlName::Own(role) => self.own_value(role),
+            ControlName::Mods { of, name } => self.mods.value(*of, name),
+        }
+    }
+
+    /// What a control of the editor's own shows: None for one that shows no value.
+    fn own_value(&self, role: &str) -> Option<ControlValue> {
+        let line = |line: Option<usize>| line.map(|line| ControlValue::Whole(line as i64));
+        let mut none = |_| String::new();
+        if let Some(row) = map_control(role) {
+            return match row {
+                MapRow::Mode(mode) => Some(ControlValue::YesNo(mode == self.map_mode)),
+                MapRow::Choice(_) => line(row.value(&self.map, &mut none).2),
+                MapRow::Edit(_) => Some(ControlValue::Text(row.value(&self.map, &mut none).0)),
+                _ => None,
+            };
+        }
+        if let Some(row) = elevation_control(role) {
+            return match row {
+                ElevationRow::Radio(tool) => Some(ControlValue::YesNo(self.elevation.tool == tool)),
+                ElevationRow::Slider(tool) => Some(ControlValue::Whole(self.elevation.position(tool).into())),
+                _ => None,
+            };
+        }
+        if let Some(row) = terrain_control(role) {
+            return match row {
+                TerrainRow::Radio(mode) => Some(ControlValue::YesNo(self.terrain.mode == mode)),
+                TerrainRow::Types => line(self.terrain.kind.map(|kind| kind as usize)),
+                TerrainRow::Colours => line(self.terrain.colour.map(|colour| colour as usize)),
+                _ => None,
+            };
+        }
+        if let Some(filter) = unit_filter(role) {
+            return Some(ControlValue::YesNo(filter.checked(self.unit_filters)));
+        }
+        if let Some(palette) = unit_palette(role) {
+            return Some(ControlValue::YesNo(self.unit_palette == palette));
+        }
+        match role {
+            "editor.player_list" => line(Some(self.player)),
+            "units.unit_list" => line(self.unit_line),
+            "units.cargo_list" => line(self.cargo_line),
             _ => None,
-        };
-    }
-    if let Some(row) = terrain_control(role) {
-        return match row {
-            TerrainRow::Radio(mode) => Some(ControlValue::YesNo(model.terrain.mode == mode)),
-            TerrainRow::Types => line(model.terrain.kind.map(|kind| kind as usize)),
-            TerrainRow::Colours => line(model.terrain.colour.map(|colour| colour as usize)),
-            _ => None,
-        };
-    }
-    if let Some(filter) = unit_filter(role) {
-        return Some(ControlValue::YesNo(filter.checked(model.unit_filters)));
-    }
-    if let Some(palette) = unit_palette(role) {
-        return Some(ControlValue::YesNo(model.unit_palette == palette));
-    }
-    match role {
-        "editor.player_list" => line(Some(model.player_selector.index())),
-        "units.unit_list" => line(model.unit_classes.selected),
-        "units.cargo_list" => line(model.cargo.selected),
-        _ => None,
+        }
     }
 }
 

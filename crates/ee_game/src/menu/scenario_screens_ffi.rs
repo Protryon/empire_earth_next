@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 
+use ee_audio::sound::managerobj::InstanceId;
 use ee_sim::World;
 
 use crate::iced_ui::{nav::Model, ScreenId};
@@ -262,11 +263,11 @@ impl IntroHost for Form {
         ee_base::plat_core::time::sleep(milliseconds);
     }
 
-    fn stop_sound(&mut self, sound: u32, _: &World) {
+    fn stop_sound(&mut self, sound: InstanceId, _: &World) {
         game_view::stop_sound(&mut Ffi, sound);
     }
-    fn play_sound(&mut self, last: Option<u32>) -> Option<u32> {
-        game_calls::si_play_sound(&mut Ffi, last)
+    fn play_sound(&mut self) -> Option<InstanceId> {
+        game_calls::si_play_sound(&mut Ffi)
     }
     fn set_sound_latency(&mut self, milliseconds: u32, _: &World) {
         game_view::set_sound_latency(&mut Ffi, milliseconds);

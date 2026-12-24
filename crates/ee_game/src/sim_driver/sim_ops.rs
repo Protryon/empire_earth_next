@@ -114,7 +114,7 @@ pub fn location(cx: usize, sim_world: &ee_sim::World) -> GeTransformation {
 fn direct_float(op: O, p: usize, a: &[i64; 6], sim_world: &ee_sim::World) -> Option<f64> {
     Some(match op {
         O::ComplexAttack => f64::from(crate::gamecpp::records::with_upgrade(
-            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(p, |rec| rec.unit.mStats, sim_world)),
+            crate::gamecpp::records::with_unit(p, |rec| rec.unit.mStats, sim_world),
             |rec| rec.fields.mAttack,
             sim_world,
         )),
@@ -154,5 +154,3 @@ pub fn hdd(op: O, p: usize, a: &[i64], sim_world: &ee_sim::World) -> f64 {
     ai[..a.len()].copy_from_slice(a);
     direct_float(op, p, &ai, sim_world).unwrap_or(0.0)
 }
-
-pub use crate::frame::FrameGuard as UiLock;

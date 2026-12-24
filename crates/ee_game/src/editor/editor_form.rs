@@ -19,19 +19,22 @@ use crate::hud::main_game::MainGameEvent;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
-use std::sync::Mutex;
+use std::cell::{RefCell, RefMut};
 
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{SavedUnitId, UnitHandle};
 use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTConditionWrapper,
     EeScenarioTEffectWrapper, EeScenarioTriggerFields,
 };
 
+use ee_sim::scenario::kinds::{ConditionKind, EffectAction, EffectKind, Join, ObjectAction, PlayerAction};
 use ee_sim::scenario::lists::ScenarioElementKind;
 use ee_sim::scenario::store::{ScenarioElement, ScenarioLists};
 
 // ---- the form's first rows
 
+// The indexes and ids of the form's controls are keys: of `dbuicontrols`, which places and names them, and of the
+// scripted editor's commands.
 pub(crate) const MINIMAP_INDEX: u32 = 0;
 pub(crate) const MINIMAP_ID: u32 = 8;
 pub(crate) const PLAYER_INDEX: u32 = 1;
@@ -68,9 +71,6 @@ pub(crate) enum FormCommand {
         hidden: bool,
     },
 }
-
-/// `<NONE>`, the music file name the constructor gives the form.
-pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 
 /// What the form asks of a tab group. Each tab answers the ones its class overrode (`editor_groups.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,7 +194,7 @@ pub(crate) const TOOLBAR_QUICK_SAVE: u32 = 13;
 pub(crate) const TOOLBAR_ROWS: u32 = EDITOR_TABS.len() as u32 + TOOLBAR_BUTTONS.len() as u32 + 2;
 pub(crate) const CIV_LEFT: u32 = 307;
 pub(crate) const TAB_BASE: u32 = 220;
-pub(crate) const HIDE_UI: u32 = crate::editor::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
+pub(crate) const HIDE_UI: u32 = 0x12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolbarRow {
@@ -256,21 +256,8 @@ pub(crate) fn editor_width() -> f32 {
 
 /// The civilization builder's button's id and help string, its normal and pressed sources.
 pub(crate) const CIV_BUILDER_ID: u32 = 17;
-pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
 /// Numbered groups from the shared toolbar (0) through the trigger tab (14).
 pub(crate) const EDITOR_GROUP_COUNT: u32 = 15;
-
-// the scenario's records (`ee_sim scenario::ids`; the host static_asserts them)
-const CONDITION_OBJECT: u32 = 1;
-const CONDITION_PLAYER_ATTRIBUTE: u32 = 2;
-const EFFECT_NONE: u32 = 0;
-const EFFECT_OBJECT: u32 = 1;
-const EFFECT_PLAYER: u32 = 2;
-const OBJECT_ACTION_CLASS_NAME: u32 = 10;
-const OBJECT_ACTION_CLASS_ATTRIBUTE: u32 = 12;
-const PLAYER_ACTION_MODIFY_TECH_TREE: u32 = 5;
-const OPERATOR_AND: i32 = 1;
-const OPERATOR_OR: i32 = 2;
 
 /// Unmarking can precede release while cargo and status panels still need the unit.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -285,8 +272,6 @@ pub(crate) trait TabHost {
     fn group_call(&mut self, tab: TabKey, call: GroupCall, sim_world: &mut ee_sim::World);
     /// The game's render list: only its base object for a full view, else every object.
     fn set_full_view(&mut self, full: bool);
-    /// Request the next editor frame.
-    fn redraw(&mut self);
     /// `EESetGameViewRectangle` (left, top, right, bottom).
     fn set_game_view(&mut self, rectangle: [f32; 4]);
 }
@@ -375,18 +360,16 @@ pub struct EditorForm {
     /// Stable key of the world form that owns this editor.
     shell: FormKey,
     /// The action scrolling the map at the window's edges.
-    edge_scroll: Mutex<Option<GameAction>>,
+    edge_scroll: RefCell<Option<GameAction>>,
     /// The load thread, from the form's opening to its exit.
-    load_thread: Mutex<Option<Loader>>,
+    load_thread: RefCell<Option<Loader>>,
     /// The form owns one quick-save file action, shared by Quick Save and Quick Load.
-    quick_action: Mutex<Option<GameAction>>,
+    quick_action: RefCell<Option<GameAction>>,
     pub(crate) model: SharedEditorModel,
     #[cfg(not(test))]
     pub(super) tabs: crate::editor::editor_groups_ffi::Tabs,
     #[cfg(not(test))]
-    pub(crate) shortcuts: Mutex<crate::input::hud_shortcuts::Groups>,
-    /// the selected units' ids (`mSelectedUnits`, in its order)
-    selected: Mutex<Vec<u32>>,
+    pub(crate) shortcuts: RefCell<crate::input::hud_shortcuts::Groups>,
 }
 
 impl EditorForm {
@@ -418,11 +401,10 @@ impl EditorForm {
             #[cfg(not(test))]
             tabs: Default::default(),
             #[cfg(not(test))]
-            shortcuts: Mutex::default(),
-            quick_action: Mutex::default(),
-            edge_scroll: Mutex::default(),
-            load_thread: Mutex::default(),
-            selected: Mutex::new(Vec::new()),
+            shortcuts: RefCell::default(),
+            quick_action: RefCell::default(),
+            edge_scroll: RefCell::default(),
+            load_thread: RefCell::default(),
         }
     }
 
@@ -439,25 +421,25 @@ impl EditorForm {
 
     /// Another hold on the file action of Quick Save and Quick Load, `None` before the form is built.
     pub(crate) fn quick_action(&self) -> Option<GameAction> {
-        self.quick_action.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(GameAction::share)
+        self.quick_action.borrow().as_ref().map(GameAction::share)
     }
 
     /// Another hold on the edge scroll, `None` before the form is built.
     pub(crate) fn edge_scroll(&self) -> Option<GameAction> {
-        self.edge_scroll.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(GameAction::share)
+        self.edge_scroll.borrow().as_ref().map(GameAction::share)
     }
 
     pub(crate) fn load_thread(&self) -> Option<Loader> {
-        self.load_thread.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.load_thread.borrow().clone()
     }
 
     fn set_load_thread(&self, loader: Option<Loader>) {
-        *self.load_thread.lock().unwrap_or_else(|e| e.into_inner()) = loader;
+        self.load_thread.replace(loader);
     }
 
     // Host operations can reenter the form. Drop each guard before calling out.
-    fn model(&self) -> std::sync::MutexGuard<'_, EditorModel> {
-        self.model.lock()
+    fn model(&self) -> RefMut<'_, EditorModel> {
+        self.model.edit()
     }
 
     pub(crate) fn snapshot(&self) -> EditorModel {
@@ -482,22 +464,9 @@ impl EditorForm {
         self.model().saved_view
     }
 
-    pub fn selected_count(&self) -> usize {
-        self.selected.lock().map_or(0, |s| s.len())
-    }
-
-    /// The selected unit `index`'s id (`EEUnitHandle`'s `kNone` past the end).
-    pub fn selected_id(&self, index: usize) -> u32 {
-        self.selected.lock().ok().and_then(|s| s.get(index).copied()).unwrap_or(u32::MAX)
-    }
-
-    fn resolve<H: EditorFormHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-        h.unit(id, sim_world)
-    }
-
     fn first_unit<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-        let first = self.selected.lock().ok().and_then(|s| s.first().copied());
-        Self::resolve(h, first?, sim_world)
+        let first = sim_world.editor.selected.first()?.raw();
+        h.unit(first, sim_world)
     }
 
     // ---- the constructor
@@ -505,7 +474,7 @@ impl EditorForm {
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
     pub(crate) fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        *self.edge_scroll.lock().unwrap_or_else(|e| e.into_inner()) = Some(h.new_scroll());
+        *self.edge_scroll.borrow_mut() = Some(h.new_scroll());
         {
             let mut state = self.model();
             state.entity_group_enabled = false;
@@ -519,7 +488,7 @@ impl EditorForm {
         // The first four logical rows belong to the minimap, player, status and help.
         let mut index = HELP_INDEX + 1;
         self.create_panels(h, &mut index, sim_world);
-        *self.quick_action.lock().unwrap_or_else(|e| e.into_inner()) = Some(h.quick_action());
+        self.quick_action.replace(Some(h.quick_action()));
         {
             let mut state = self.model();
             state.toolbar_start = Some(index);
@@ -544,7 +513,7 @@ impl EditorForm {
 
     /// Camera keys, trigger-only save and load, and debug shortcuts.
     fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
-        use crate::editor::scenario_editor::{EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY};
+        use crate::editor::scenario_editor::ScenarioEvent;
         use crate::input::camera::CameraEvent;
         use ScreenEvent::{Camera, Game, Screen};
         let event = |event: ScreenEvent| Some(UiEvent::new(event));
@@ -558,13 +527,13 @@ impl EditorForm {
             0,
             EditorKey::Home,
             [None; 2],
-            [event(Screen(EE_SCREENS_SE_HOME_ROTATION.into())), None, None],
+            [event(Screen(ScenarioEvent::HomeRotation.into())), None, None],
         );
 
         let ctrl = [Some(EditorKey::Control), None];
         let released = |event| [None, None, event];
         h.shortcut(self, 0, EditorKey::S, ctrl, released(Some(UiEvent::new(EditorEvent::SaveTriggers))));
-        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY.into()))));
+        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(ScenarioEvent::LoadTriggersOnly.into()))));
         h.shortcut(self, 0, EditorKey::Tab, [None; 2], [event(Game(MainGameEvent::ToggleHidden)), None, None]);
         let dump = |replace| released(event(Game(MainGameEvent::DumpMedia { replace, leaks: false })));
         h.shortcut(self, 1, EditorKey::D, ctrl, dump(false));
@@ -586,11 +555,11 @@ impl EditorForm {
 
     /// The destructor's releases and deletes, in the original's order.
     pub(crate) fn destroy<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        drop(self.edge_scroll.lock().unwrap_or_else(|e| e.into_inner()).take());
+        drop(self.edge_scroll.take());
         for page in EditorPage::ALL {
             h.delete_tab(self, page, sim_world);
         }
-        drop(self.quick_action.lock().unwrap_or_else(|e| e.into_inner()).take());
+        drop(self.quick_action.take());
     }
 
     // ---- the tabs
@@ -635,17 +604,15 @@ impl EditorForm {
         }
     }
 
-    /// `EnterFullView` / `LeaveFullView`: the game's render list, the mini map hidden or shown, everything redrawn.
+    /// `EnterFullView` / `LeaveFullView`: the game's render list, the mini map hidden or shown.
     pub(crate) fn enter_full_view<H: TabHost + ?Sized>(&self, h: &mut H) {
         h.set_full_view(true);
         self.model().minimap_visible = false;
-        h.redraw();
     }
 
     pub(crate) fn leave_full_view<H: TabHost + ?Sized>(&self, h: &mut H) {
         h.set_full_view(false);
         self.model().minimap_visible = true;
-        h.redraw();
     }
 
     /// `ExitEditor(test)`: back on the map tab, the load thread asked to test the scenario (from the editor or the
@@ -755,16 +722,21 @@ impl EditorForm {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;
         }
+        self.preview_placement(h, sim_world);
+        self.group_call(h, GroupCall::Update, sim_world);
+        if let Some(scroll) = self.edge_scroll().filter(|_| !self.current_tab().full_view) {
+            h.edge_scroll(&scroll, sim_world);
+        }
+    }
+
+    /// The chosen unit's ghost at the pointer.
+    pub(crate) fn preview_placement<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         h.preview_placement(
             #[cfg(not(test))]
             self.owner,
             &self.session,
             sim_world,
         );
-        self.group_call(h, GroupCall::Update, sim_world);
-        if let Some(scroll) = self.edge_scroll().filter(|_| !self.current_tab().full_view) {
-            h.edge_scroll(&scroll, sim_world);
-        }
     }
 
     /// `UpdateKeyboard` before the form's own: `;` quick saves, `/` quick loads, T / Shift+T step the grid, 1-8 and
@@ -853,25 +825,14 @@ impl EditorForm {
     ) {
         let id = h.unit_id(unit, sim_world);
         h.mark(self, unit, SelectionChange::Select, sim_world);
-        let count = {
-            let mut s = self.selected.lock().unwrap_or_else(|e| e.into_inner());
-            s.push(id);
-            s.len()
-        };
+        sim_world.editor.selected.push(SavedUnitId::new(id));
+        let count = sim_world.editor.selected.len();
         if h.carries_cargo(unit, sim_world) {
             self.cargo_add(1);
             self.show_cargo(h, true, sim_world);
         }
         if count == 1 {
             self.show_status(h, Some(unit), sim_world);
-        }
-    }
-
-    /// The selection's entry `k` removed.
-    fn remove(&self, k: usize) {
-        let mut s = self.selected.lock().unwrap_or_else(|e| e.into_inner());
-        if k < s.len() {
-            s.remove(k);
         }
     }
 
@@ -886,14 +847,14 @@ impl EditorForm {
     /// `DeselectFirstUnit`: the first unit taken out (the cargo panel hidden with the last carrier), dereferenced,
     /// the next one's status shown.
     pub(crate) fn deselect_first<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        if self.selected_count() == 0 {
+        if sim_world.editor.selected.is_empty() {
             return;
         }
         let unit = self.first_unit(h, sim_world);
         if let Some(unit) = unit {
             h.mark(self, unit, SelectionChange::Unmark, sim_world);
         }
-        self.remove(0);
+        sim_world.editor.selected.remove(0);
         if let Some(unit) = unit {
             self.release_unit(h, unit, sim_world);
         }
@@ -909,19 +870,19 @@ impl EditorForm {
         unit: Option<UnitHandle>,
         sim_world: &mut ee_sim::World,
     ) {
-        let ids: Vec<u32> = self.selected.lock().map(|s| s.clone()).unwrap_or_default();
-        let Some(k) = ids.iter().position(|&id| Self::resolve(h, id, sim_world) == unit) else {
+        let ids = sim_world.editor.selected.clone();
+        let Some(k) = ids.iter().position(|id| h.unit(id.raw(), sim_world) == unit) else {
             return;
         };
         if let Some(unit) = unit {
             h.mark(self, unit, SelectionChange::Unmark, sim_world);
         }
-        let first = unit == Self::resolve(h, ids[0], sim_world);
+        let first = unit == h.unit(ids[0].raw(), sim_world);
         let carrier = unit.is_some_and(|unit| h.carries_cargo(unit, sim_world));
         if carrier && self.cargo_add(-1) == 0 {
             self.show_cargo(h, false, sim_world);
         }
-        self.remove(k);
+        sim_world.editor.selected.remove(k);
         if let Some(unit) = unit {
             h.mark(self, unit, SelectionChange::Release, sim_world);
         }
@@ -934,14 +895,11 @@ impl EditorForm {
     /// `ClearSelection`: every unit (from the last) unmarked and dereferenced, the cargo panel and the status
     /// hidden.
     pub(crate) fn clear_selection<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        loop {
-            let last = self.selected.lock().ok().and_then(|s| s.last().copied());
-            let Some(id) = last else { break };
-            if let Some(unit) = Self::resolve(h, id, sim_world) {
+        while let Some(id) = sim_world.editor.selected.last().copied() {
+            if let Some(unit) = h.unit(id.raw(), sim_world) {
                 h.mark(self, unit, SelectionChange::Release, sim_world);
             }
-            let mut s = self.selected.lock().unwrap_or_else(|e| e.into_inner());
-            s.pop();
+            sim_world.editor.selected.pop();
         }
         self.model().cargo_units = 0;
         self.show_cargo(h, false, sim_world);
@@ -1020,11 +978,11 @@ fn ld(v: i32) -> String {
     v.to_string()
 }
 
-fn operator(out: &mut Vec<u8>, op: i32) {
-    if op == OPERATOR_AND {
-        out.extend_from_slice(b" AND");
-    } else if op == OPERATOR_OR {
-        out.extend_from_slice(b" OR");
+fn operator(out: &mut Vec<u8>, op: Join) {
+    match op {
+        Join::And => out.extend_from_slice(b" AND"),
+        Join::Or => out.extend_from_slice(b" OR"),
+        Join::End | Join::Other(_) => {}
     }
 }
 
@@ -1100,7 +1058,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
     let effect_objects: Vec<_> = (0..n_effects).map(|e| r.effect_objects(e)).collect();
     for (i, e) in effects.iter().enumerate().skip(1) {
         let Some(e) = e else { continue };
-        let mut unused = e.mType != EFFECT_NONE;
+        let mut unused = !e.is(EffectKind::None);
         for list in effects_of.iter() {
             if !unused {
                 break;
@@ -1119,7 +1077,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
     let used_condition = |c: usize| conditions_of.iter().any(|l| l.iter().any(|entry| entry.mValue as usize == c));
     for (i, c) in conditions.iter().enumerate().skip(1) {
         let Some(c) = c else { continue };
-        let unused = c.mType >= CONDITION_PLAYER_ATTRIBUTE && !used_condition(i);
+        let unused = !c.is(ConditionKind::AlwaysTrue) && !c.is(ConditionKind::Object) && !used_condition(i);
         if unused {
             let name = r.name(Conditions, i);
             line(&mut out, &[b"Condition: (", &name, b") is not used in any trigger\n"]);
@@ -1157,7 +1115,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
                 break;
             }
             let Some(c) = c else { continue };
-            if c.mType != CONDITION_OBJECT || c.mObjectIndex != iv {
+            if !c.is(ConditionKind::Object) || c.mObjectIndex != iv {
                 continue;
             }
             if used_condition(j) {
@@ -1203,9 +1161,10 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             let k = entry.mEffectIndex as usize;
             // a missing effect is listed as BAD EFFECT above
             let Some(e) = effects.get(k).copied().flatten() else { continue };
-            if (e.mType == EFFECT_OBJECT
-                && (e.mObjectAction == OBJECT_ACTION_CLASS_NAME || e.mObjectAction == OBJECT_ACTION_CLASS_ATTRIBUTE))
-                || (e.mType == EFFECT_PLAYER && e.mPlayerAction == PLAYER_ACTION_MODIFY_TECH_TREE)
+            if let Some(
+                EffectAction::Object(ObjectAction::ClassName | ObjectAction::ClassAttribute)
+                | EffectAction::Player(PlayerAction::ModifyTechTree),
+            ) = e.action()
             {
                 let tn = r.name(Triggers, t);
                 let en = r.name(Effects, k);

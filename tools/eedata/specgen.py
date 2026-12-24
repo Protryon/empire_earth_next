@@ -296,6 +296,11 @@ def generate():
         t['key'] = overlay.KEYS.get(name, 'row')
         if name in overlay.DERIVED:
             t['derived'] = {k: list(v) for k, v in overlay.DERIVED[name].items()}
+        if name in overlay.LEAST:
+            for fn in overlay.LEAST[name]:
+                if fn not in byname or byname[fn]['cls'] != 'named' or (byname[fn]['type'], byname[fn]['count']) != ('s32', 1):
+                    raise SystemExit(f'overlay.LEAST: {name}.{fn} is not a whole number the text carries')
+            t['least'] = dict(overlay.LEAST[name])
         if name in overlay.EPOCH_FLAGS:
             fn, key = overlay.EPOCH_FLAGS[name]
             if fn not in byname or byname[fn]['cls'] != 'named' or byname[fn]['type'] != 'bool':

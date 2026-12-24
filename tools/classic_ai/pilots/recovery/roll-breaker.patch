@@ -1,0 +1,61 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -403,5 +403,5 @@
+
+ -- the candidates a group would fight now: records with kind and priority, nearest first
+-local function candidates(g, cx, cy, radius)
++local function candidates(g, cx, cy, radius, ordinary)
+     local r = radius
+     local f = {enemy = true, near = {cx, cy, r}}
+@@ -491,4 +491,35 @@
+         end
+     end
++    -- An ordinary land attack may switch targets when a worker or
++    -- fishing boat takes cover. Keep other orders, including siege.
++    if ordinary then
++        local defs
++        for i = #out, 1, -1 do
++            local c = out[i]
++            if c.kind == "citizen" or c.kind == "boat" then
++                if not defs then
++                    defs = defences_near(cx, cy, M.LEASH_SCAN, 1)
++                    -- Only give up the target if this group can attack
++                    -- its tower and no other defence covers that tower.
++                    local exposed = {}
++                    for _, tower in ipairs(out) do
++                        if tower.kind == "tower" and cover(defs, tower.u.x, tower.u.y) == 0 then
++                            for _, d in ipairs(defs) do
++                                if d.x == tower.u.x and d.y == tower.u.y then
++                                    exposed[#exposed + 1] = d
++                                end
++                            end
++                        end
++                    end
++                    defs = exposed
++                end
++                if defended(defs, c.u.x, c.u.y) then
++                    out.protected = out.protected or {}
++                    out.protected[c.u.id] = true
++                    table.remove(out, i)
++                end
++            end
++        end
++    end
+     table.sort(out, function(a, b)
+         if a.p ~= b.p then
+@@ -968,5 +999,14 @@
+         radius = g.radius
+     end
+-    local cands = candidates(g, cx, cy, radius)
++    local ordinary = full_post and g.task == "attack" and g.role == "army" and not g.sea
++    if ordinary then
++        for _, u in ipairs(recs) do
++            if u.category == "siege" or string.find(u.type or "", "samson", 1, true) then
++                ordinary = false
++                break
++            end
++        end
++    end
++    local cands = candidates(g, cx, cy, radius, ordinary)
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then

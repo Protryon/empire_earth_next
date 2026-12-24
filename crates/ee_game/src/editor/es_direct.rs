@@ -10,7 +10,6 @@ use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 use ee_sim::ids::PlayerHandle;
@@ -253,10 +252,7 @@ pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
 
 use crate::gamecpp::net;
 use ee_net::net::ffi_comms::EeNetCommsField;
-
-/// `kSlotNone`, `kSlotServer` (rust/net/msgid.h).
-const SLOT_NONE: u8 = 255;
-const SLOT_SERVER: u8 = 254;
+use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
@@ -440,11 +436,6 @@ pub fn sc_dsu_has_sound() -> bool {
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
-/// `gWorld.GetCurrentPlayer()`.
-pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    PlayerHandle::opt_raw(records::current_player_in(sim_world))
-}
-
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
     i64::from(ee_sim::units::group_obj::selected_formation_type(sim_world))
@@ -495,14 +486,6 @@ pub fn gv_rasterizer_count() -> u32 {
 pub fn sound_set_latency(milliseconds: u32) {
     if let Some(manager) = ee_audio::sound::managerobj::current() {
         let _ = manager.set_latency(milliseconds);
-    }
-}
-
-/// `gSoundManager->RegisterOneShotSound(sample, id)`.
-pub fn sound_register_one_shot(sample: u32, id: u32) {
-    let ids = SampleId::from_raw(sample).zip(InstanceId::from_raw(id));
-    if let (Some(manager), Some((sample, id))) = (ee_audio::sound::managerobj::current(), ids) {
-        manager.register_one_shot(sample, id);
     }
 }
 

@@ -22,7 +22,7 @@ use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame,
 use ee_render::gfx::game_scene::{GameScene, SceneEnvironment};
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
 use ee_render::gfx::raster::EeGfxTextureLoad;
-use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit, ObjectSlot, UnitSlot};
+use ee_render::gfx::render_lists::{ListGhost, ListLine, ListUnit, ObjectSlot, UnitSlot};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks};
 use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::models::AddressMode;
@@ -38,6 +38,7 @@ use super::ro_lists::{FrameLists, Layer};
 use super::{set_position, P};
 use crate::mods::presentation;
 use crate::mods::textures::UnitTextures;
+use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
@@ -111,25 +112,24 @@ const RO_CLIFF_TEXTURES: [&CStr; 13] = [
 ];
 
 /// What one filling of the render lists knows of its frame (`EERenderFrameInfo`).
-pub(super) struct FrameInfo {
-    pub(super) picked_unit: Option<UnitHandle>,
-    pub(super) yaw: f32,
-    pub(super) fighting: f32,
-    pub(super) frame: u32,
+struct FrameInfo {
+    picked_unit: Option<UnitHandle>,
+    yaw: f32,
+    fighting: f32,
     /// What the ambient sounds hear of the frame; `None` when no update of them is due.
-    pub(super) ambient: Option<crate::app::ambient::EeAppAmbientCounts>,
+    ambient: Option<crate::app::ambient::EeAppAmbientCounts>,
     /// What the mods have units drawn with.
-    pub(super) unit_textures: UnitTextures,
-    pub(super) scene: FillScene,
+    unit_textures: UnitTextures,
+    scene: FillScene,
 }
 
 /// What a filling reads of the renderer's scene, copied once the frame's clocks and camera are set.
 #[derive(Clone, Copy, Default)]
-pub(super) struct FillScene {
+struct FillScene {
     show_hidden: i32,
     camera_yaw: f32,
     sea_level: f32,
-    pub(super) sway: u32,
+    sway: u32,
     grid_phase: f32,
     /// the area effects' ring, which the ground circles use too
     area_effect: ee_render::gfx::raster::EeGfxTexture,
@@ -331,12 +331,10 @@ pub fn frame_clocks_and_camera(
         clear(0.0, bars.top_bar_end + 1.0);
         clear(bars.bottom_bar_start, height);
         if step.show_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(true, sim_world);
-            crate::frame::request_redraw();
+            UiSignal::HudBackgrounds(true).post();
         }
         if step.hide_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(false, sim_world);
-            crate::frame::request_redraw();
+            UiSignal::HudBackgrounds(false).post();
         }
     }
     g.renderer().game_scene_mut().clocks.letterbox_zoom = step.zoom;
@@ -668,7 +666,7 @@ impl FillHost for GameFill<'_> {
             .get_raw(g)
             .is_some_and(|gr| ee_sim::ids::UnitHandle::from_u64(complex).is_some_and(|unit| gr.units.contains(&unit)))
     }
-    fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
+    fn parts(&mut self, ru: &mut ListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
         let Some(object) = Gobj::of(self.world.graphics(), ru.head.source) else { return };
         // the unit's parts are the simulation's: the drawn part is the one at the same place in the graphic
@@ -909,12 +907,12 @@ fn fill_live(
             let head = &mut lists.units[pool_index as usize].head;
             let own = graphic.texture(head.animation as usize);
             let (player, class) = (head.player_id, head.unit_class_index as i32);
-            head.texture = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
+            let drawn = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
             let head = *head;
             let (opacity, transformation) = (head.opacity, head.transformation);
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
-            lists.insert_unit(layer, head.texture.or(own), slot);
+            lists.insert_unit_model(layer, own, drawn, slot);
             if complex != 0 && !is_foundation {
                 lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
             }
@@ -1095,8 +1093,7 @@ fn fill_doppelganger_unit(
     let slot = UnitSlot(lists.unit_count);
     let own = graphic.texture(animation as usize);
     let drawn = info.unit_textures.drawn(sim_world, image.owner as i32, class.kind as i32, &graphic, own);
-    lists.units[slot.0 as usize].head.texture = drawn;
-    lists.insert_unit(layer, drawn.or(graphic.texture(0)), slot);
+    lists.insert_unit_model(layer, graphic.texture(0), drawn, slot);
     lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
     lists.unit_count = slot.0 + 1;
 }
@@ -1109,7 +1106,7 @@ fn fill_ghost_records(
     textures: &UnitTextures,
     sim_world: &ee_sim::World,
 ) {
-    let mut record = EeGfxListGhost::default();
+    let mut record = ListGhost::default();
     let _guard = owner.ghost_section.lock();
     let mut cursor = None;
     while let Some(obj) = {
@@ -1307,7 +1304,6 @@ pub fn fill_render_lists(
         picked_unit: None,
         yaw: 0.0,
         fighting: 0.0,
-        frame: 0,
         ambient: None,
         unit_textures: UnitTextures::of_frame(g.renderer().texture_library()),
         scene: Default::default(),
@@ -1334,7 +1330,7 @@ pub fn fill_render_lists(
         (crate::iced_ui::hud_model::world_selection().outline(), scope)
     } else {
         #[cfg(not(test))]
-        let editor = crate::editor::editor_form_ffi::editor_selection_box();
+        let editor = crate::iced_ui::editor_view().and_then(|view| view.outline);
         #[cfg(test)]
         let editor = None::<ee_base::math::types::GeRectangle>;
         (editor, super::picker::PickScope::Pickable)
@@ -1350,7 +1346,6 @@ pub fn fill_render_lists(
         let ticks = if camera.counts_own_frames() { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
         let clocks = &mut g.renderer().game_scene_mut().clocks;
         clocks.frame = ticks.unwrap_or(clocks.frame).wrapping_add(1);
-        info.frame = clocks.frame;
     }
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
@@ -1418,8 +1413,6 @@ pub fn fill_render_lists(
             live == 0 || super::records::with_unit_in(live, |u| u.unit.mHitPoints == 1, sim_world)
         };
     }
-    // RFIL (TEST ONLY)
-    super::ro_views::rc_fill(&mut lists, g, owner, camera, &info, count, sim_world);
     drop(lists);
     camera.set_lists_current(true);
     let music_due = {
@@ -1448,84 +1441,12 @@ fn draw_ground_circle(
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
     let ground = ee_render::gfx::effect_common::EeGfxParticleGround::Terrain(terrain_in(sim_world));
     let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
-    lists.lines.push(EeGfxListLine {
+    lists.lines.push(ListLine {
         points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
         texture: scene.area_effect,
         width: scene.grid_phase,
     });
 }
-
-/// RFIL's world key (TEST ONLY; EERenderCapture.cpp's WorldKey): the fill's world as far as two runs can differ in it,
-/// FNV-1a over the current player and its viewed units, every tile of the visible rows (its sight and remembered
-/// units) and every unit on them (its id, hit points, resource, and a complex unit's location, frame, animation,
-/// command, build state and selection).
-pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::World, player: u64, group: u64) -> u64 {
-    let mut key = Fnv::new();
-    let player = world.player_by_handle(player).expect("published RFIL player");
-    let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-    let id = |unit: Option<ee_sim::ids::UnitHandle>| {
-        unit.map_or(0, |unit| world.units().get_by_handle(unit).expect("live viewed unit").rts.mUnitID)
-    };
-    key.add(player.raw_id());
-    key.add(id(player.objects.mViewedUnit));
-    key.add(id(player.objects.mSelectedViewedUnit));
-    let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
-    let map = world.map_by_handle(header.rts().get().mMap).expect("published RFIL map");
-    let terrain = owner.terrain_views.read(header.rts().get().mMap);
-    for &[y, first, last] in terrain.visible_rows() {
-        for x in first..=last {
-            let tile = map.tile(i64::from(x as u32), i64::from(y as u32));
-            key.add(x as u32);
-            key.add(y as u32);
-            let visibility = tile.map_or(0, |tile| tile.visibility(player.raw_id() as usize));
-            let visible = player.rts.mSeesAll || visibility > 0;
-            let seen = player.rts.mSeesAll || visibility > 1;
-            key.add(visible as u32 | (seen as u32) << 1);
-            key.add(tile.map_or(0, |tile| tile.doppelgangers().len() as u32));
-            let Some(tile) = tile else { continue };
-            for &handle in tile.units() {
-                let Some(unit) = world.units().get_by_handle(handle) else { continue };
-                key.add(unit.rts.mUnitID);
-                key.add(unit.unit.mHitPoints as u32);
-                key.add(unit.unit.mResourceAmount as u32);
-                let Some(cx) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { continue };
-                for row in cx.physical_model.location.m {
-                    for v in row {
-                        key.bytes(&v.to_le_bytes());
-                    }
-                }
-                key.add(cx.physical_model.frame);
-                key.add(cx.complex.mNextFrame as u32);
-                key.bytes(&cx.complex.mAnimationFraction.to_le_bytes());
-                key.add(cx.complex.mAnimation);
-                key.add(ee_sim::units::script::command_kind(world, cx.complex.mCommand));
-                let member = cx.key().is_some_and(|unit| selected.contains(&unit));
-                key.add(cx.complex.mIsBuilt as u32 | (member as u32) << 1);
-            }
-        }
-    }
-    key.0
-}
-
-/// FNV-1a, 64 bits (RFIL's world key).
-struct Fnv(u64);
-
-impl Fnv {
-    fn new() -> Fnv {
-        Fnv(14695981039346656037)
-    }
-    fn bytes(&mut self, data: &[u8]) {
-        for b in data {
-            self.0 ^= *b as u64;
-            self.0 = self.0.wrapping_mul(1099511628211);
-        }
-    }
-    fn add(&mut self, value: u32) {
-        self.bytes(&value.to_le_bytes());
-    }
-}
-
-// the member functions' forwarders (EERenderObject.cpp)
 
 #[cfg(test)]
 mod tests {
@@ -1581,18 +1502,6 @@ mod tests {
         assert_eq!(t.m[3], [0.0, 0.0, 0.0, 1.0]);
         assert_eq!(t.m[0][0], 1.0);
         assert_eq!(t.m[1][1], 1.0);
-    }
-
-    #[test]
-    fn the_world_key_is_fnv_1a() {
-        let mut k = Fnv::new();
-        k.bytes(b"a");
-        assert_eq!(k.0, 0xaf63dc4c8601ec8c);
-        let mut k = Fnv::new();
-        k.add(1);
-        let mut j = Fnv::new();
-        j.bytes(&[1, 0, 0, 0]);
-        assert_eq!(k.0, j.0);
     }
 
     #[test]

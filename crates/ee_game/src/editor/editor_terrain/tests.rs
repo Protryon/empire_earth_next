@@ -59,9 +59,9 @@ fn tab(_h: &mut Rec) -> TerrainTab {
 fn palette_rows_keep_the_canvas_and_script_positions() {
     let mut h = Rec::new();
     let t = tab(&mut h);
-    assert_eq!(t.model.lock().terrain_start, Some(20));
+    assert_eq!(t.model.edit().terrain_start, Some(20));
     assert!(h.log.is_empty());
-    assert!(t.model.lock().terrain_centered);
+    assert!(t.model.edit().terrain_centered);
     let golden = include_str!("../../../../../tools/sim_editor/expected.txt");
     for offset in 0..8 {
         let Some(row) = TerrainRow::at(20, 20 + offset) else {
@@ -82,17 +82,17 @@ fn palette_publishes_tinted_selection_and_keeps_the_preview_on_leave() {
     let mut tab = tab(&mut h);
     tab.load_palette(|_| Default::default(), |index| vec![[(index * 16) as f32 / 48.; 3]; 8]);
     tab.load_previews(|_| Some(ee_iced::Rgba { width: 1, height: 1, pixels: vec![255; 4], scale: 1 }));
-    assert!(tab.model.lock().terrain_preview.is_none());
+    assert!(tab.model.edit().terrain_preview.is_none());
     tab.enter(&mut h, sim_world);
-    let initial = tab.model.lock().terrain_preview.clone().unwrap();
+    let initial = tab.model.edit().terrain_preview.clone().unwrap();
     assert_eq!(initial.corners, [[32. / 48.; 3]; 4]);
     tab.pick_type(&mut h, 2, sim_world);
-    assert_eq!(tab.model.lock().terrain_preview.as_ref().unwrap().corners, [[16. / 48.; 3]; 4]);
+    assert_eq!(tab.model.edit().terrain_preview.as_ref().unwrap().corners, [[16. / 48.; 3]; 4]);
     tab.pick_colour(2);
-    let last = tab.model.lock().terrain_preview.clone().unwrap();
+    let last = tab.model.edit().terrain_preview.clone().unwrap();
     assert_eq!(last.corners, [[1.; 3]; 4]);
     tab.leave(&mut h, sim_world);
-    let model = tab.model.lock();
+    let model = tab.model.edit();
     assert!(!model.terrain_active);
     assert_eq!(model.terrain_preview.as_ref(), Some(&last));
 }
@@ -104,25 +104,25 @@ fn paint_action_follows_the_radios_and_lists() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
     let t = tab(&mut h);
-    t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
+    t.model.edit().terrain.mode = TerrainPaintMode::Bulldozer;
     assert_eq!(t.paint_action(), (PaintAction::Bulldozer, Some(false)));
-    t.model.lock().terrain = TerrainSelection::default();
+    t.model.edit().terrain = TerrainSelection::default();
     assert_eq!(t.paint_action(), (PaintAction::None, None));
     t.pick_type(&mut h, 0, sim_world);
     t.pick_colour(2);
     assert_eq!(t.paint_action(), (PaintAction::Terrain(7, 3), Some(true)));
     t.select_terrain(&mut h, 1, sim_world);
-    t.model.lock().terrain.colour = None;
+    t.model.edit().terrain.colour = None;
     assert_eq!(t.paint_action(), (PaintAction::Terrain(8, 0), Some(true)));
     t.select_terrain(&mut h, 2, sim_world);
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 2), Some(true)));
     h.log.clear();
     assert_eq!(t.begin_paint(), PaintAction::Terrain(9, 2));
-    assert!(t.model.lock().terrain_centered);
-    t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
-    assert!(t.model.lock().terrain_centered);
+    assert!(t.model.edit().terrain_centered);
+    t.model.edit().terrain.mode = TerrainPaintMode::Bulldozer;
+    assert!(t.model.edit().terrain_centered);
     assert_eq!(t.begin_paint(), PaintAction::Bulldozer);
-    assert!(!t.model.lock().terrain_centered);
+    assert!(!t.model.edit().terrain_centered);
     assert!(h.log.is_empty());
 }
 
@@ -136,7 +136,7 @@ fn mouse_and_check() {
     h.log.clear();
     t.update(&mut h, sim_world);
     assert_eq!(h.picks[0], (form_key(), [5., 6.], BrushPick::Ground { centered: true }));
-    t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
+    t.model.edit().terrain.mode = TerrainPaintMode::Bulldozer;
     t.mouse_move(&mut h, [1.0, 2.0], sim_world);
     assert_eq!(h.picks[1], (form_key(), [1., 2.], BrushPick::Ground { centered: false }));
     h.current = false;
@@ -169,9 +169,6 @@ fn model_picks_publish_terrain_and_colour_without_reading_controls() {
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 3), Some(true)));
     assert_eq!(h.log.len(), 2);
     assert_eq!(h.log, [TerrainChange::Unload(7), TerrainChange::Load(9)]);
-    for mode in [TerrainPaintMode::Terrain, TerrainPaintMode::Bulldozer] {
-        assert_eq!(TerrainPaintMode::from_radio(mode.control_id()), Some(mode));
-    }
 }
 
 #[test]
@@ -185,7 +182,7 @@ fn palette_follows_the_paint_tables_instead_of_control_handles() {
     );
     assert_eq!(t.ramps, [vec![[16.0; 3]], vec![[32.0; 3]], vec![[48.0; 3]]]);
     t.pick_type(&mut Rec::new(), 0, sim_world);
-    let selection = t.model.lock().terrain;
+    let selection = t.model.edit().terrain;
     assert_eq!(t.entries[selection.kind.unwrap() as usize].0, "TerrainIndex(0)");
     assert_eq!(t.ramps[selection.colour.unwrap() as usize], [[32.0; 3]]);
 }
@@ -199,7 +196,7 @@ fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls()
     t.mount(&mut index);
     assert_eq!(index, 28);
     assert_eq!(t.sets, [1, 0, 0]);
-    assert_eq!(t.model.lock().terrain.colour, Some(1));
+    assert_eq!(t.model.edit().terrain.colour, Some(1));
     t.enter(&mut h, sim_world);
     t.leave(&mut h, sim_world);
     assert_eq!(h.log.len(), 2);

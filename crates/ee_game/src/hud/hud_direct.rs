@@ -81,16 +81,12 @@ impl<'a> FormCallHead<'a> {
     /// Copy the requested facts from the catalog retained by this form's owner.
     pub(crate) fn class_at<R>(
         &self,
-        index: i64,
+        class: ee_sim::ids::ClassId,
         read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
         sim_world: &ee_sim::World,
     ) -> Option<R> {
         self.owner?;
-        let slot = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
-        {
-            let world = sim_world;
-            world.class(slot).map(read)
-        }
+        sim_world.class(class).map(read)
     }
 
     /// The first operation on a live form retains its placement session across
@@ -140,13 +136,13 @@ pub(crate) struct BoxCallHead {
     pub(crate) text: CallText,
 }
 
-/// Each call locks the shared status fields once and lets go: the box's other calls may call back into the UI.
+/// Each call borrows the shared status fields once and lets go: the box's other calls may call back into the UI.
 impl BoxCallHead {
     pub(crate) fn fields(&self) -> crate::hud::main_form_fields::EeScreensStatusBoxFields {
-        *self.o.mBox.lock().expect("status fields")
+        *self.o.mBox.borrow()
     }
     pub(crate) fn edit_fields(&self, edit: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensStatusBoxFields)) {
-        edit(&mut self.o.mBox.lock().expect("status fields"))
+        edit(&mut self.o.mBox.borrow_mut())
     }
     pub(crate) fn count(&self, which: IconCount) -> u32 {
         match which {
@@ -196,8 +192,9 @@ impl<'a> EeScreensCursorRead<'a> {
         self.group.map_or(&[], |group| ee_sim::units::group_obj::members(world, group))
     }
 
-    pub(crate) fn player_handle(&self, world: &ee_sim::World) -> u64 {
-        self.player.map_or(0, |id| world.player_handle(id))
+    /// The player whose cursor it is, one still being loaded among them.
+    pub(crate) fn player_key(&self, world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+        world.player_key(self.player?)
     }
 
     /// The unit under the pointer.
@@ -208,16 +205,6 @@ impl<'a> EeScreensCursorRead<'a> {
     /// The first unit of the selection.
     pub(crate) fn first_unit(&self, world: &ee_sim::World) -> Option<ee_sim::ids::UnitHandle> {
         world.units().key_of_opt(self.first)
-    }
-
-    /// [`Self::target_unit`] as a number, for the callers that other lanes are changing.
-    pub(crate) fn target_handle(&self, world: &ee_sim::World) -> usize {
-        crate::gamecpp::records::unit_handle_opt_in(self.target, world)
-    }
-
-    /// [`Self::first_unit`] as a number, for the callers that other lanes are changing.
-    pub(crate) fn first_handle(&self, world: &ee_sim::World) -> u64 {
-        crate::gamecpp::records::unit_handle_opt_in(self.first, world) as u64
     }
 
     #[cfg(test)]

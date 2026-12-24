@@ -164,7 +164,6 @@ mod tests {
 pub mod app;
 pub mod commands;
 pub mod editor;
-mod frame;
 pub mod hud;
 pub mod input;
 pub mod menu;
@@ -233,8 +232,18 @@ pub fn run_aoc(args: &[String]) -> i32 {
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
         return gamecpp::posix_main::run(owner, args);
     }
+    install_crash_report();
     let args = args.to_owned();
     ee_base::plat_winit::run(move || run_windowed(owner, &args), rts::graphics::redraw_requested)
+}
+
+/// A panic leaves a text file in the game's folder, or beside the user's config.yaml when that folder can't be written.
+fn install_crash_report() {
+    let folders = [ee_base::plat_core::path::native_data_root().ok(), ee_base::plat_core::config::user_folder()];
+    let folders: Vec<_> = folders.into_iter().flatten().collect();
+    if ee_game_platform::crash_report::install(gamecpp::entry::ENTRY_COMMIT, &folders).is_none() {
+        eprintln!("no folder for crash reports: none will be written");
+    }
 }
 
 fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {

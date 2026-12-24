@@ -3,16 +3,15 @@
 
 mod layers;
 
-use crate::frame::FrameGuard;
 use crate::ui_runtime::world_form::{self, Slot};
 use ee_base::plat_ui::rect::UiRect;
-use std::sync::{Arc, Mutex};
+use std::rc::Rc;
 use world_form::{FormKey, WorldForm};
 
 // Navigation keeps the registered owner alive through callbacks. A replacement
 // with the same database ID is a different form.
 #[derive(Clone)]
-struct Layer(Arc<WorldForm>);
+struct Layer(Rc<WorldForm>);
 
 impl PartialEq for Layer {
     fn eq(&self, other: &Self) -> bool {
@@ -21,99 +20,92 @@ impl PartialEq for Layer {
 }
 impl Eq for Layer {}
 
+/// The world forms' places, a part of [`world_form::Forms`].
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     stack: Vec<Layer>,
     visible: Vec<Layer>,
     covered: bool,
-    input_requested: bool,
 }
 
-static STATE: Mutex<State> =
-    Mutex::new(State { stack: Vec::new(), visible: Vec::new(), covered: false, input_requested: false });
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    world_form::with_forms(|forms| f(&mut forms.stack))
+}
+
+/// Change which forms are on the stack, and tell the screens and the other threads.
+fn change_stack(change: impl FnOnce(&mut State)) {
+    let ids: Vec<u32> = with(|state| {
+        change(state);
+        state.stack.iter().map(|layer| layer.0.id()).collect()
+    });
+    #[cfg(not(test))]
+    crate::iced_ui::publish_world_forms(ids);
+    #[cfg(test)]
+    let _ = ids;
+}
 
 pub(crate) fn current_key() -> Option<FormKey> {
-    STATE.lock().unwrap().stack.last().map(|layer| layer.0.key())
+    with(|state| state.stack.last().map(|layer| layer.0.key()))
 }
 
-pub(crate) fn current() -> Option<Arc<WorldForm>> {
-    STATE.lock().unwrap().stack.last().map(|layer| layer.0.clone())
-}
-
-pub(crate) fn form_by_id(id: u32) -> Option<FormKey> {
-    world_form::by_id(id).map(|state| state.key())
+pub(crate) fn current() -> Option<Rc<WorldForm>> {
+    with(|state| state.stack.last().map(|layer| layer.0.clone()))
 }
 
 pub(crate) fn is_visible(form: Option<FormKey>) -> bool {
-    STATE.lock().unwrap().visible.iter().any(|layer| Some(layer.0.key()) == form)
+    with(|state| state.visible.iter().any(|layer| Some(layer.0.key()) == form))
 }
 
-pub(crate) fn visible_forms() -> Vec<Arc<WorldForm>> {
-    STATE.lock().unwrap().visible.iter().map(|layer| layer.0.clone()).collect()
+pub(crate) fn visible_forms() -> Vec<Rc<WorldForm>> {
+    with(|state| state.visible.iter().map(|layer| layer.0.clone()).collect())
 }
 
-pub(crate) fn stacked_forms() -> Vec<Arc<WorldForm>> {
-    STATE.lock().unwrap().stack.iter().map(|layer| layer.0.clone()).collect()
+pub(crate) fn stacked_forms() -> Vec<Rc<WorldForm>> {
+    with(|state| state.stack.iter().map(|layer| layer.0.clone()).collect())
 }
 
-pub(crate) fn stack_snapshot() -> Vec<(Arc<WorldForm>, bool)> {
-    let state = STATE.lock().unwrap();
-    state.stack.iter().map(|layer| (layer.0.clone(), state.visible.contains(layer))).collect()
+pub(crate) fn stack_snapshot() -> Vec<(Rc<WorldForm>, bool)> {
+    with(|state| state.stack.iter().map(|layer| (layer.0.clone(), state.visible.contains(layer))).collect())
 }
 
 pub(crate) fn set_top_covered(covered: bool) {
-    STATE.lock().unwrap().covered = covered;
+    with(|state| state.covered = covered);
 }
 
 pub(crate) fn top_covered() -> bool {
-    STATE.lock().unwrap().covered
-}
-
-pub(crate) fn request_input_update() {
-    STATE.lock().unwrap().input_requested = true;
-}
-
-pub(crate) fn input_requested() -> bool {
-    STATE.lock().unwrap().input_requested
-}
-
-pub(crate) fn finish_input() {
-    STATE.lock().unwrap().input_requested = false;
+    with(|state| state.covered)
 }
 
 pub(crate) fn reset() {
-    *STATE.lock().unwrap() = State::default();
+    let mut old = State::default();
+    change_stack(|state| core::mem::swap(state, &mut old));
 }
 
 pub(crate) fn forget(form: FormKey) {
-    let mut state = STATE.lock().unwrap();
-    state.stack.retain(|layer| layer.0.key() != form);
-    state.visible.retain(|layer| layer.0.key() != form);
+    change_stack(|state| {
+        state.stack.retain(|layer| layer.0.key() != form);
+        state.visible.retain(|layer| layer.0.key() != form);
+    });
 }
 
-// Hold the recursive frame guard through each transition, releasing the
-// collection mutex before calling game code that can query the same stack.
+// Game code runs between the uses of the stack, and can query the same stack.
 pub(crate) fn push(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
-    let _guard = FrameGuard::hold();
     if let Some(form) = form.and_then(world_form::get) {
         layers::push(&mut Live, Layer(form), sim_world);
     }
 }
 
 pub(crate) fn pop(sim_world: &mut ee_sim::World) {
-    let _guard = FrameGuard::hold();
     layers::pop(&mut Live, sim_world);
 }
 
 pub(crate) fn pop_to(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
-    let _guard = FrameGuard::hold();
     if let Some(form) = form.and_then(world_form::get) {
         layers::pop_to(&mut Live, Layer(form), sim_world);
     }
 }
 
 pub(crate) fn swap(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
-    let _guard = FrameGuard::hold();
     if let Some(form) = form.and_then(world_form::get) {
         layers::swap_form(&mut Live, Layer(form), sim_world);
     }
@@ -140,34 +132,34 @@ impl Live {
 impl layers::StackHost for Live {
     type Form = Layer;
     fn stack_len(&self) -> usize {
-        STATE.lock().unwrap().stack.len()
+        with(|state| state.stack.len())
     }
     fn stack(&self, i: usize) -> Layer {
-        STATE.lock().unwrap().stack[i].clone()
+        with(|state| state.stack[i].clone())
     }
     fn stack_push(&mut self, form: Layer) {
-        STATE.lock().unwrap().stack.push(form);
+        change_stack(|state| state.stack.push(form));
     }
     fn stack_pop(&mut self) {
-        STATE.lock().unwrap().stack.pop();
+        change_stack(|state| drop(state.stack.pop()));
     }
     fn visible_len(&self) -> usize {
-        STATE.lock().unwrap().visible.len()
+        with(|state| state.visible.len())
     }
     fn visible(&self, i: usize) -> Layer {
-        STATE.lock().unwrap().visible[i].clone()
+        with(|state| state.visible[i].clone())
     }
     fn visible_push(&mut self, form: Layer) {
-        STATE.lock().unwrap().visible.push(form);
+        with(|state| state.visible.push(form));
     }
     fn visible_pop(&mut self) {
-        STATE.lock().unwrap().visible.pop();
+        with(|state| state.visible.pop());
     }
     fn visible_insert(&mut self, i: usize, form: Layer) {
-        STATE.lock().unwrap().visible.insert(i, form);
+        with(|state| state.visible.insert(i, form));
     }
     fn visible_erase(&mut self, i: usize) {
-        STATE.lock().unwrap().visible.remove(i);
+        with(|state| state.visible.remove(i));
     }
     fn rect(&self, form: Layer) -> UiRect {
         form.0.rectangle()
@@ -210,9 +202,6 @@ mod tests {
         stacked_forms().iter().any(|f| Some(f.key()) == form)
     }
 
-    /// The tests that change the process's one stack take turns.
-    static TURN: Mutex<()> = Mutex::new(());
-
     #[test]
     fn a_stale_event_cannot_reach_a_replacement_with_the_same_database_id() {
         let register = || world_form::register(world_form::FormSpec { form_id: 303, ..Default::default() });
@@ -232,7 +221,6 @@ mod tests {
 
     #[test]
     fn snapshots_preserve_stack_order_while_a_covering_world_hides_the_previous_one() {
-        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let sim_world = &mut ee_sim::World::new();
         let a = world_form::register(world_form::FormSpec { form_id: 301, ..Default::default() });
         let b = world_form::register(world_form::FormSpec { form_id: 302, ..Default::default() });
@@ -248,10 +236,7 @@ mod tests {
             [(301, false), (302, true)]
         );
         set_top_covered(true);
-        request_input_update();
-        assert!(top_covered() && input_requested());
-        finish_input();
-        assert!(top_covered() && !input_requested());
+        assert!(top_covered());
         set_top_covered(false);
         pop_to(Some(a), sim_world);
         assert_eq!(visible_forms().iter().map(|f| f.id()).collect::<Vec<_>>(), [301]);
@@ -267,7 +252,6 @@ mod tests {
     #[test]
     fn the_loading_screen_replaces_the_world_form_and_the_screens_over_it() {
         use crate::iced_ui::{current_form_is, nav_pop, nav_push};
-        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let sim_world = &mut ee_sim::World::new();
         let game = world_form::register(world_form::FormSpec { form_id: 304, ..Default::default() });
         push(Some(game), sim_world);
@@ -285,7 +269,6 @@ mod tests {
     #[test]
     fn a_mods_form_goes_with_the_menu_under_it() {
         use crate::iced_ui::{close_top, nav_pop, nav_pop_mod_forms, nav_push, nav_top, navigate, ScreenId};
-        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let sim_world = &mut ee_sim::World::new();
         for screen in [ScreenId::GameTools, ScreenId::ModForm] {
             assert!(nav_push(screen, sim_world));

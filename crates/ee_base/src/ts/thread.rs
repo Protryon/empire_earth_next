@@ -90,20 +90,21 @@ pub struct MessageThread {
     posted: Mutex<VecDeque<Posted>>,
     /// signalled by every post
     arrived: Condvar,
-    name: Mutex<String>,
+    /// What the system, a debugger and a crash report call it.
+    name: String,
     id: OnceLock<ThreadId>,
     priority: AtomicU8,
     native: Mutex<Native>,
 }
 
 impl MessageThread {
-    pub(super) fn new(id: Option<ThreadId>) -> Self {
+    pub(super) fn new(name: &str, id: Option<ThreadId>) -> Self {
         let thread = MessageThread {
             message_lock: ReentrantMutex::new(),
             messages: Mutex::default(),
             posted: Mutex::default(),
             arrived: Condvar::new(),
-            name: Mutex::default(),
+            name: name.to_owned(),
             id: OnceLock::new(),
             priority: AtomicU8::new(ThreadPriority::Normal.index()),
             native: Mutex::default(),
@@ -164,12 +165,8 @@ impl MessageThread {
         }
     }
 
-    /// Stores the name (shown nowhere; spawned threads are named at their start).
-    pub fn set_name(&self, name: &str) {
-        *lock(&self.name) = name.to_owned();
-    }
-    pub fn name(&self) -> String {
-        lock(&self.name).clone()
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn priority(&self) -> ThreadPriority {
@@ -213,11 +210,7 @@ impl MessageThread {
 
     /// Starts `body` on a new thread for this registered object (`stack` bytes of stack, 0 for the default).
     pub(super) fn spawn(self: &Arc<Self>, stack: u32, body: Box<dyn FnOnce() + Send + 'static>) -> Result<(), Error> {
-        let mut builder = std::thread::Builder::new();
-        let name = self.name();
-        if !name.is_empty() {
-            builder = builder.name(name);
-        }
+        let mut builder = std::thread::Builder::new().name(self.name.clone());
         if stack != 0 {
             builder = builder.stack_size((stack.max(65536) as usize).next_multiple_of(65536));
         }
@@ -337,7 +330,7 @@ mod tests {
     #[test]
     fn receive_counts_quit_and_user_messages_or_queued_ids() {
         let scheduler = Scheduler::new();
-        let t = MessageThread::new(None);
+        let t = MessageThread::new("test", None);
         assert_eq!(t.receive(&scheduler), Err(Error::NotFound));
         t.post(0x11, 0, 0, false);
         assert_eq!(t.receive(&scheduler), Err(Error::NotFound));
@@ -352,7 +345,7 @@ mod tests {
     #[test]
     fn a_wait_ends_with_a_post() {
         let scheduler = Scheduler::new();
-        let t = MessageThread::new(None);
+        let t = MessageThread::new("test", None);
         t.post(MESSAGE_USER, 0, 0, true);
         t.wait_posted(Duration::MAX); // at once: the message is there
         assert!(t.receive(&scheduler).is_ok());
@@ -371,7 +364,7 @@ mod tests {
     #[test]
     fn a_priority_is_kept() {
         // a thread not started yet: the value is only kept (applied at its start)
-        let t = MessageThread::new(None);
+        let t = MessageThread::new("test", None);
         assert_eq!(t.priority(), ThreadPriority::Normal);
         t.set_priority(ThreadPriority::BelowNormal);
         assert_eq!(t.priority(), ThreadPriority::BelowNormal);

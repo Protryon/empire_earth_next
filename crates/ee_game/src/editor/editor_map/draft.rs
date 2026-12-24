@@ -1,5 +1,6 @@
 //! Map choices and edits retained by the editor. Tables follow the game's list order.
 use super::*;
+use ee_base::string_ids;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapDraft {
@@ -64,30 +65,29 @@ impl MapDraft {
         self.size
     }
 
-    pub(crate) fn pick(&mut self, id: u32, row: usize) {
-        match id {
-            ID_WIDTH if row < MAP_SIZES.len() => self.width = row,
-            ID_HEIGHT if row < MAP_SIZES.len() => self.height = row,
-            ID_DEFAULT_TERRAIN if row < self.terrain_names.len() => self.terrain = row,
-            ID_MAP_STYLE if row < self.styles.len() => self.style = row,
-            ID_RANDOM_SIZE if row < self.sizes.len() => self.size = row,
+    pub(crate) fn pick(&mut self, choice: MapChoice, row: usize) {
+        match choice {
+            MapChoice::Width if row < MAP_SIZES.len() => self.width = row,
+            MapChoice::Height if row < MAP_SIZES.len() => self.height = row,
+            MapChoice::Terrain if row < self.terrain_names.len() => self.terrain = row,
+            MapChoice::Style if row < self.styles.len() => self.style = row,
+            MapChoice::Size if row < self.sizes.len() => self.size = row,
             // SetCurrentSelection compares against zero when no list row has been selected yet.
-            ID_ELEVATION_FILE if row <= self.files.len() && self.file.unwrap_or_default() != row => {
+            MapChoice::ElevationFile if row <= self.files.len() && self.file.unwrap_or_default() != row => {
                 self.file = Some(row)
             }
             _ => {}
         }
     }
 
-    pub(crate) fn edit(&mut self, id: u32, text: String) {
-        match id {
-            ID_SEED_EDIT => self.seed = text,
-            ID_WATER_DEPTH => self.water_depth = text,
-            ID_WATER_CUTOFF => self.water_cutoff = text,
-            ID_LAND_HEIGHT => self.land_height = text,
-            ID_LAND_CUTOFF => self.land_cutoff = text,
-            _ => {}
-        }
+    pub(crate) fn edit(&mut self, edit: MapEdit, text: String) {
+        *match edit {
+            MapEdit::Seed => &mut self.seed,
+            MapEdit::Level(MapLevel::WaterDepth) => &mut self.water_depth,
+            MapEdit::Level(MapLevel::WaterCutoff) => &mut self.water_cutoff,
+            MapEdit::Level(MapLevel::LandHeight) => &mut self.land_height,
+            MapEdit::Level(MapLevel::LandCutoff) => &mut self.land_cutoff,
+        } = text;
     }
 
     pub(crate) fn elevation(&self) -> Option<MapElevation> {
@@ -101,59 +101,55 @@ impl MapDraft {
         })
     }
 
-    pub(crate) fn visible(&self, mode: MapMode, id: u32) -> bool {
-        if MapMode::from_radio(id).is_some() {
-            return true;
-        }
-        if mode == MapMode::Blank && self.file.unwrap_or_default() > 0 {
-            match id {
-                ID_HEIGHT | ID_HEIGHT_LABEL => return false,
-                ID_LAND_CUTOFF_LABEL..=ID_WATER_CUTOFF => return true,
-                _ => {}
-            }
-        }
-        kind_controls(mode.radio_control()).contains(&id)
+    /// A blank map takes its heights from the picked elevation file.
+    pub(crate) fn raised(&self, mode: MapMode) -> bool {
+        mode == MapMode::Blank && self.file.unwrap_or_default() > 0
     }
 
-    pub(crate) fn choices(&self, id: u32, tr: &mut impl FnMut(u32) -> String) -> (Vec<String>, Option<usize>) {
+    pub(crate) fn choices(
+        &self,
+        choice: MapChoice,
+        tr: &mut impl FnMut(u32) -> String,
+    ) -> (Vec<String>, Option<usize>) {
         let dimensions = || MAP_SIZES.iter().map(i32::to_string).collect();
-        match id {
-            ID_WIDTH => (dimensions(), Some(self.width)),
-            ID_HEIGHT => (dimensions(), Some(self.height)),
-            ID_DEFAULT_TERRAIN => (self.terrain_names.iter().copied().map(tr).collect(), Some(self.terrain)),
-            ID_MAP_STYLE => (self.styles.clone(), Some(self.style)),
-            ID_RANDOM_SIZE => (self.sizes.iter().copied().map(tr).collect(), Some(self.size)),
-            ID_ELEVATION_FILE => {
+        match choice {
+            MapChoice::Width => (dimensions(), Some(self.width)),
+            MapChoice::Height => (dimensions(), Some(self.height)),
+            MapChoice::Terrain => (self.terrain_names.iter().copied().map(tr).collect(), Some(self.terrain)),
+            MapChoice::Style => (self.styles.clone(), Some(self.style)),
+            MapChoice::Size => (self.sizes.iter().copied().map(tr).collect(), Some(self.size)),
+            MapChoice::ElevationFile => {
                 let mut lines = vec![tr(20009)];
                 lines.extend(self.files.iter().map(|name| String::from_utf8_lossy(name).into_owned()));
                 (lines, self.file)
             }
-            _ => (vec![], None),
         }
     }
 
-    pub(crate) fn text(&self, id: u32, tr: &mut impl FnMut(u32) -> String) -> String {
-        tr(match id {
-            ID_WIDTH_LABEL => IDS_MAP_WIDTH,
-            ID_HEIGHT_LABEL => IDS_SE_MAP_MAP_HEIGHT,
-            ID_BLANK_RADIO => IDS_BLANK,
-            ID_SEED_RADIO => IDS_SEED,
-            ID_RANDOM_RADIO => IDS_RANDOM,
-            ID_DEFAULT_TERRAIN_LABEL => IDS_DEFAULT_TERRAIN,
-            ID_MAP_STYLE_LABEL => IDS_SE_MAP_MAP_TYPE,
-            ID_RANDOM_SIZE_LABEL => IDS_INGAME_MAP_SIZE,
-            ID_ELEVATION_FILE_LABEL => IDS_ELEVATION_FILE,
-            ID_LAND_CUTOFF_LABEL => IDS_LAND_CUTOFF,
-            ID_LAND_HEIGHT_LABEL => IDS_LAND_HEIGHT,
-            ID_WATER_DEPTH_LABEL => IDS_WATER_DEPTH,
-            ID_WATER_CUTOFF_LABEL => IDS_WATER_CUTOFF,
-            ID_SEED_EDIT => return self.seed.clone(),
-            ID_SEED_LABEL => return self.drawn_seed.to_string(),
-            ID_WATER_DEPTH => return self.water_depth.clone(),
-            ID_WATER_CUTOFF => return self.water_cutoff.clone(),
-            ID_LAND_HEIGHT => return self.land_height.clone(),
-            ID_LAND_CUTOFF => return self.land_cutoff.clone(),
-            _ => return String::new(),
+    /// The text of a control that is no drop-down list.
+    pub(crate) fn text(&self, row: MapRow, tr: &mut impl FnMut(u32) -> String) -> String {
+        tr(match row {
+            MapRow::ChoiceLabel(MapChoice::Width) => string_ids::IDS_MAP_WIDTH,
+            MapRow::ChoiceLabel(MapChoice::Height) => string_ids::IDS_SE_MAP_MAP_HEIGHT,
+            MapRow::ChoiceLabel(MapChoice::Terrain) => string_ids::IDS_DEFAULT_TERRAIN,
+            MapRow::ChoiceLabel(MapChoice::Style) => string_ids::IDS_SE_MAP_MAP_TYPE,
+            MapRow::ChoiceLabel(MapChoice::Size) => string_ids::IDS_INGAME_MAP_SIZE,
+            MapRow::ChoiceLabel(MapChoice::ElevationFile) => string_ids::IDS_ELEVATION_FILE,
+            MapRow::Mode(MapMode::Blank) => string_ids::IDS_BLANK,
+            MapRow::Mode(MapMode::Seeded) => string_ids::IDS_SEED,
+            MapRow::Mode(MapMode::Random) => string_ids::IDS_RANDOM,
+            MapRow::LevelLabel(MapLevel::LandCutoff) => string_ids::IDS_LAND_CUTOFF,
+            MapRow::LevelLabel(MapLevel::LandHeight) => string_ids::IDS_LAND_HEIGHT,
+            MapRow::LevelLabel(MapLevel::WaterDepth) => string_ids::IDS_WATER_DEPTH,
+            MapRow::LevelLabel(MapLevel::WaterCutoff) => string_ids::IDS_WATER_CUTOFF,
+            MapRow::Create => string_ids::IDS_CREATE_MAP,
+            MapRow::DrawnSeed => return self.drawn_seed.to_string(),
+            MapRow::Edit(MapEdit::Seed) => return self.seed.clone(),
+            MapRow::Edit(MapEdit::Level(MapLevel::WaterDepth)) => return self.water_depth.clone(),
+            MapRow::Edit(MapEdit::Level(MapLevel::WaterCutoff)) => return self.water_cutoff.clone(),
+            MapRow::Edit(MapEdit::Level(MapLevel::LandHeight)) => return self.land_height.clone(),
+            MapRow::Edit(MapEdit::Level(MapLevel::LandCutoff)) => return self.land_cutoff.clone(),
+            MapRow::Choice(_) => return String::new(),
         })
     }
 }
@@ -162,7 +158,7 @@ impl MapTab {
     /// No model guard crosses a world operation. Creating a blank map re-enters the editor for its elevation.
     pub(in crate::editor) fn create_from_model(&self, host: &mut impl MapHost) {
         let (mode, draft) = {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             model.map_elevation = if model.map_mode == MapMode::Blank { model.map.elevation() } else { None };
             (model.map_mode, model.map.clone())
         };
@@ -179,7 +175,7 @@ impl MapTab {
             MapMode::Random | MapMode::Seeded => {
                 if mode == MapMode::Random {
                     let seed = host.draw_seed();
-                    self.model.lock().map_mut().drawn_seed = seed;
+                    self.model.edit().map_mut().drawn_seed = seed;
                 } else {
                     host.set_seed(draft.seed.parse().unwrap_or_default());
                 }

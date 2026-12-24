@@ -68,6 +68,9 @@ def parse_telemetry(text):
                 t['camera'] = dict(x=float(p[1]), y=float(p[2]), z=float(p[3]), tx=float(p[5]), ty=float(p[6]),
                                    zoom=float(p[8]), mode=int(p[10]), valid=int(p[12]), valid_target=int(p[13]),
                                    size=int(p[15]))
+            elif p[:1] == ['mouse'] and len(p) == 6:
+                # "mouse <x> <y> tile <x> <y>": the game's own pointer in the window, and the tile under it
+                t['mouse'] = dict(x=float(p[1]), y=float(p[2]), tile=(int(p[4]), int(p[5])))
         except (IndexError, ValueError):
             pass
     return t

@@ -3,6 +3,7 @@
 use crate::ui_runtime::{cpp_events::ScreenEvent, game_event::UiEvent, world_form::FormKey};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
+use ee_base::string_ids;
 
 use crate::commands::game_actions::ActionKind;
 use crate::commands::game_actions_ffi::{set_camera_unit, set_location};
@@ -14,11 +15,9 @@ use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
-use crate::editor::scenario_editor::{EditorAction, SeHost};
+use crate::editor::scenario_editor::{EditorAction, ScenarioEvent, SeHost};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::menu::save_load::SaveLoadEvent;
-
-const IDS_SAVE_SCENARIO_BEFORE_EXITING: i64 = 10014;
 
 /// The editor form, or the current one without a form.
 struct Editor(Option<FormKey>);
@@ -71,11 +70,11 @@ impl SeHost for Editor {
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World) {
         calls::run_form_command(FormCommand::ClearSelection, sim_world);
     }
-    fn selected_unit_count(&mut self) -> u32 {
-        calls::sefm_selected_count()
+    fn selected_unit_count(&mut self, sim_world: &ee_sim::World) -> u32 {
+        sim_world.editor.selected.len() as u32
     }
     fn center_on_unit(&mut self, index: u32, sim_world: &mut ee_sim::World) {
-        let id = crate::editor::editor_form_ffi::selected_unit_id(index);
+        let id = crate::editor::editor_form_ffi::selected_unit_id(index, sim_world);
         center_camera(|fields, sim_world| set_camera_unit(fields, id, sim_world), sim_world);
     }
 
@@ -133,7 +132,7 @@ impl SeHost for Editor {
     }
     fn ask_exit(&mut self) {
         use crate::menu::dialog::request::{Answer, Request};
-        let text = crate::hud::hud_direct::resource_string(IDS_SAVE_SCENARIO_BEFORE_EXITING);
+        let text = crate::hud::hud_direct::resource_string(string_ids::IDS_SAVE_SCENARIO_BEFORE_EXITING.into());
         let choices = crate::menu::question_answers_ffi::scenario_exit().map(|q| q.map(Answer::Question));
         crate::menu::dialog_inputs_ffi::show(
             crate::menu::dialog::Display::YesNoCancel,
@@ -145,8 +144,7 @@ impl SeHost for Editor {
     }
 }
 
-/// One of the editor's events and its result; `None` for another form's.
-pub(crate) fn dispatch(form: Option<FormKey>, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+pub(crate) fn dispatch(form: Option<FormKey>, event: ScenarioEvent, sim_world: &mut ee_sim::World) -> i32 {
     crate::editor::scenario_editor::dispatch(&mut Editor(form), event, sim_world)
 }
 

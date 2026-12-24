@@ -1,7 +1,7 @@
 """The Rust workspace gates and cargo helpers.
 
   python -I tools/rust_build.py sim-deps               check ee_sim production dependencies
-  python -I tools/rust_build.py gate                   language catalogs, sim-deps, sim-locks, cargo test, clippy -D warnings, rustfmt --check
+  python -I tools/rust_build.py gate                   language catalogs, sim-deps, sim-locks, iced views, cargo test, clippy -D warnings, rustfmt --check
 
 Outputs stay under this checkout's build/rust, so worktrees do not share them.
 """
@@ -178,9 +178,17 @@ def gate():
     print("== sim-locks", flush=True)
     if subprocess.run([sys.executable, "-I", ROOT / "tools" / "port" / "sim_locks.py"]).returncode:
         sys.exit("rust gate: sim-locks failed")
-    steps = [("test", ["test", "--workspace", "--no-fail-fast"]),
+    print("== sim-globals", flush=True)
+    if subprocess.run([sys.executable, "-I", ROOT / "tools" / "port" / "test_sim_globals.py"]).returncode:
+        sys.exit("rust gate: sim-globals failed")
+    print("== iced views", flush=True)
+    if subprocess.run([sys.executable, "-I", ROOT / "tools" / "iced_view_coverage.py", "--check"]).returncode:
+        sys.exit("rust gate: iced views failed")
+    # Without the feature Cargo leaves out, without a word, the tests of ee_sim that watch draws.
+    draws = ["--features", "ee_sim/test-rng"]
+    steps = [("test", ["test", "--workspace", *draws, "--no-fail-fast"]),
              ("standalone replay", ["run", "--locked", "-p", "ee_sim", "--example", "standalone_physics"]),
-             ("clippy", ["clippy", "--workspace", "--no-deps", "--all-targets", "--", "-D", "warnings"]),
+             ("clippy", ["clippy", "--workspace", *draws, "--no-deps", "--all-targets", "--", "-D", "warnings"]),
              ("rustfmt", ["fmt", "--check", *fmt_packages()])]
     for name, args in steps:
         print(f"== {name}", flush=True)

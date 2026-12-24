@@ -1,4 +1,10 @@
 use super::*;
+
+/// A sound the game gave the record.
+fn node(number: usize) -> Option<SoundNode> {
+    std::num::NonZeroUsize::new(number).map(SoundNode)
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Field {
     ReadUlong,
@@ -685,8 +691,8 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         assert_eq!(step.fields.mIntPlaceHolder1, 5);
         owner.update(|w| {
             w.active_casts.edit_order(0, handle, |head| {
-                head.links.mSound = 77;
-                head.links.mSecondarySound = 78;
+                head.links.mSound = node(77);
+                head.links.mSecondarySound = node(78);
                 head.links.mTargetLocation.x = 42.;
             })
         });
@@ -701,7 +707,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         assert_eq!(fields.mDiscreteUpdateTime, 20.);
         assert_eq!(fields.mTimeElapsedSinceLastUpdate, 2.);
         assert_eq!(links.mEffectHandle.mValue, 11);
-        assert_eq!((links.mSound, links.mSecondarySound), (77, 78));
+        assert_eq!((links.mSound, links.mSecondarySound), (node(77), node(78)));
         assert_eq!(links.mTargetLocation.x, 42.);
         step.fields.mTimeAlive = 25.;
         owner.update(|sim_world| step.commit(sim_world));
@@ -733,14 +739,14 @@ fn disaster_commit_publishes_geometry_but_keeps_camera_and_sound_changes() {
         world.active_casts.edit_order(0, handle, |live| {
             live.fields.mEpicenterFactor = 0.75;
             live.links.mShakeLocation.x = 3.;
-            live.links.mSound = 5;
+            live.links.mSound = node(5);
         })
     });
     owner.update(|sim_world| step.commit(sim_world));
     let (_, _, fields, links) = owner.inspect(|world| world.active_casts.order(0).unwrap());
     assert_eq!((fields.mTimeAlive, fields.mEpicenterFactor), (12., 0.75));
     assert_eq!((links.mRectangle.left, links.mTargetLocation.x), (4., 7.));
-    assert_eq!((links.mEffectHandle.mValue, links.mShakeLocation.x, links.mSound), (31, 3., 5));
+    assert_eq!((links.mEffectHandle.mValue, links.mShakeLocation.x, links.mSound), (31, 3., node(5)));
 }
 
 #[test]
@@ -754,8 +760,8 @@ fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
     assert_eq!(step.tile, head.tail.mTilePlaceHolder1);
     assert_eq!(step.handle, CastHandle::fixture(1));
     assert!(step.capture);
-    head.links.mSound = 7;
-    head.links.mSecondarySound = 8;
+    head.links.mSound = node(7);
+    head.links.mSecondarySound = node(8);
     step.fields.mBoolPlaceHolder1 = true;
     step.links.mTargetLocation = Ge3DPoint::new(5., 8., 3.);
     step.links.mEffectHandle.mValue = 94;
@@ -763,7 +769,7 @@ fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
     assert!(head.fields.mBoolPlaceHolder1);
     assert_eq!(head.links.mEffectHandle.mValue, 94);
     assert_eq!(head.links.mTargetLocation, step.links.mTargetLocation);
-    assert_eq!((head.links.mSound, head.links.mSecondarySound), (7, 8));
+    assert_eq!((head.links.mSound, head.links.mSecondarySound), (node(7), node(8)));
     assert_eq!(head.tail.mTilePlaceHolder1, step.tile);
 }
 

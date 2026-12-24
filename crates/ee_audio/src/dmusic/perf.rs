@@ -384,7 +384,7 @@ impl<S: Sink> Performance<S> {
             if !s.downloaded {
                 return false;
             }
-            for m in s.messages.lock().expect("no panics while locked").iter() {
+            for m in &s.messages {
                 match &m.kind {
                     Kind::Band(Some(b)) => self.synth.prepare_fonts(b),
                     Kind::Style { style: Some(st), .. } => {
@@ -452,7 +452,7 @@ impl<S: Sink> Performance<S> {
             repeats: 1.into(),
             length,
             downloaded: true,
-            messages: messages.into(),
+            messages,
             ..Segment::default()
         }
     }
@@ -780,19 +780,10 @@ impl<S: Sink> Performance<S> {
         self.time = 0;
         let start = if repeat != 0 { sgt.loop_start } else { sgt.play_start };
         let end = if repeat != 0 && sgt.loop_end != 0 { sgt.loop_end } else { sgt.length };
-        {
-            let mut messages = sgt.messages.lock().expect("no panics while locked");
-            for m in messages.iter_mut() {
-                if m.time == 0xffff_ffff {
-                    m.time = start;
-                }
-                if m.time < start || m.time > end {
-                    continue;
-                }
-                let at = self.time.wrapping_add(m.time).wrapping_sub(start);
-                let conflict = if matches!(m.kind, Kind::Note { .. }) { Conflict::Append } else { Conflict::Replace };
-                self.control_queue.add(m, at, conflict);
-            }
+        for m in sgt.messages.iter().filter(|m| (start..=end).contains(&m.time)) {
+            let at = self.time.wrapping_add(m.time).wrapping_sub(start);
+            let conflict = if matches!(m.kind, Kind::Note { .. }) { Conflict::Append } else { Conflict::Replace };
+            self.control_queue.add(m, at, conflict);
         }
         let groove = Message { time: 0, kind: Kind::Command(Command { groove_level: 1, ..Command::default() }) };
         self.control_queue.add(&groove, 0, Conflict::Keep);
