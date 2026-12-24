@@ -1692,3 +1692,37 @@ same citizen to the same building. Exclude incomplete
 windows from rate comparisons and count them. Retain
 the whole game in the main comparison regardless of
 exposure, onset or offset.
+
+## Can the mining rule follow the current scripts?
+
+The [first eight-map comparison](CLASSIC_MINING_BUDGET.md)
+identified enough purchases to check the implementation.
+Preserve the prices, waiting periods and choices from that
+comparison. Use names from the game's technology tree, the
+named Bronze era and the existing land economy switch.
+Keep other modes on the ordinary research manager. Report
+the request separately from the eventual purchase.
+
+On 1545, 1547, 1548 and 1551, compare the historical
+`ore` overlay with the named `mining` implementation.
+Use the current scripts on `7284b8dc55` and the ordinary
+draw from the same seats as before. Match all gameplay
+events (allow the renamed selection message), ticks and
+research orders through the full 150-minute budget.
+Check a reload with the second upgrade selected and its
+producer still waiting, if that interval recurs. This is
+a replay check, separate from the policy comparison.
+
+## Mining on the third playtest map
+
+Keep the [third playtest setup](CLASSIC_GAME3_REMATCH.md#the-high-map)
+separate. Compare the named mining rule in P2 with ordinary
+Byzantine Rome. Both play an unchanged Classic opponent
+in P1 with the local player's civilization bonuses. Use
+the current scripts and simulator from `7284b8dc55`.
+Start in Prehistoric on High Continental 1323416794 with
+the same four draws, the same clocks and the same timeout
+rule. Compare orders, metal work, delivery totals, the
+army, building losses, citizens and age timing. One map
+can show what the AI did in that situation. It cannot
+supply a second estimate of general strength.

@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_mining as study
+import copper_mining_replay as replay
 
 
 def sample(ms, iron=0, seat=1):
@@ -26,6 +27,18 @@ def payment(ms, *, kind=6, worker=7, store=9, load=15, extra=1):
 
 
 class Mining(unittest.TestCase):
+    def test_replay_allows_only_the_expected_renaming(self):
+        old = [request(4), order(6)]
+        new = [old[0].replace(study.TRIAL, study.REQUEST), old[1]]
+        self.assertEqual(list(replay.canonical(old, 1, False)), new)
+        self.assertEqual(list(replay.canonical(new, 1, True)), new)
+        h = study.history([sample(1), *new, sample(10)], 1, 10)
+        item, = study.ledger(h)
+        self.assertEqual((item["request_ms"], item["waited_ms"]), (4, 2))
+        for lines, seat, named in ((old, 2, False), (new, 2, True), (old, 1, True), (new, 1, False)):
+            with self.assertRaises(ValueError):
+                list(replay.canonical(lines, seat, named))
+
     def test_selections_are_not_purchases(self):
         h = study.history([sample(1), order(5), request(8), order(10, "failed"), request(18, 4092),
                            order(20, tech=4092), sample(21), order(21)], 1, 21)

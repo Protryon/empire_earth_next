@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+The [named mining pilot](CLASSIC_MINING_REPLAY.md) matched
+the original through 39,853 simulation ticks. All four
+loads replayed, including one while the town was waiting
+to pay for Hardened Chisel.
+
 The [mining budget retest](CLASSIC_MINING_BUDGET.md)
 raised deliveries on eight of eight map averages. Time
 between full loads fell from 150 to 127 seconds for
