@@ -1,6 +1,8 @@
+use super::RowControl::{Edit, Label, Neither};
 use super::*;
+use PlayerKind::{Closed, Computer, Human, Observer, Open};
 
-fn slot(kind: u32, n: u32, local: bool) -> EeScreensLobbySlot {
+fn slot(kind: PlayerKind, n: u32, local: bool) -> EeScreensLobbySlot {
     EeScreensLobbySlot { kind, slot: n, is_local: local, ..Default::default() }
 }
 
@@ -11,100 +13,105 @@ fn single_player() -> EeScreensLobbyContext {
 
 #[test]
 fn every_selected_line_exists_and_open_and_computer_map_back() {
-    for menu in 1..=5 {
-        let lines = player_type_lines(menu);
-        for kind in 0..5 {
-            let line = player_type_line(menu, kind).unwrap();
-            assert!((line as usize) < lines.len(), "menu {menu} kind {kind}");
+    use TypeMenu::{Free, Own, ScenarioFree, ScenarioTaken, Taken};
+    for menu in [Free, Taken, Own, ScenarioFree, ScenarioTaken] {
+        let lines = menu.lines();
+        for kind in [Human, Computer, Observer, Open, Closed] {
+            let line = menu.line_of(kind);
+            assert!((line as usize) < lines.len(), "menu {menu:?} kind {kind:?}");
         }
         // an open or a computer line is that type again
-        for (i, &l) in lines.iter().enumerate() {
-            let back = player_type_from_menu(i as u32, menu);
-            match l {
-                EE_SCREENS_LOBBY_LINE_OPEN => assert_eq!(back, 3),
-                EE_SCREENS_LOBBY_LINE_COMPUTER => assert_eq!(back, 0),
-                EE_SCREENS_LOBBY_LINE_CLOSED => assert_eq!(back, 4),
-                EE_SCREENS_LOBBY_LINE_OBSERVE => assert_eq!(back, 2),
-                _ => assert_eq!(back, 1),
-            }
+        for (i, &(text, _)) in lines.iter().enumerate() {
+            let kind = match text {
+                SlotText::Open => Open,
+                SlotText::Computer => Computer,
+                SlotText::Closed => Closed,
+                SlotText::Observe => Observer,
+                SlotText::Name => Human,
+            };
+            assert_eq!(menu.kind_of(i as u32), Some(kind));
+            assert_eq!(menu.line_of(kind), i as u32, "menu {menu:?} kind {kind:?}");
+        }
+        assert_eq!(menu.kind_of(lines.len() as u32), None);
+        // the menu without the name
+        if let Some(free) = menu.without_name() {
+            assert_eq!(free.lines(), &lines[1..]);
         }
     }
-    assert_eq!(player_type_from_menu(3, 5), 5);
-    assert_eq!(player_type_from_menu(0, 6), 5);
-    assert_eq!(player_type_line(0, 1), None);
-    assert!(player_type_lines(7).is_empty());
 }
 
 #[test]
 fn the_single_player_setup() {
     let c = single_player();
-    let mut human = slot(1, 0, true);
+    let mut human = slot(Human, 0, true);
     human.is_ready = true;
     let r = host_row(&human, &c);
-    assert_eq!((r.menu, r.text, r.controls), (3, EE_SCREENS_LOBBY_TEXT_NAME, [1, 1, 1, 1]));
-    let computer = slot(0, 1, false);
+    assert_eq!((r.menu, r.text, r.controls), (TypeMenu::Own, SlotText::Name, [Edit, Edit, Edit, Edit]));
+    let computer = slot(Computer, 1, false);
     let r = host_row(&computer, &c);
-    assert_eq!((r.menu, r.text, r.controls), (1, EE_SCREENS_LOBBY_TEXT_COMPUTER, [2, 1, 2, 1]));
+    assert_eq!((r.menu, r.text, r.controls), (TypeMenu::Free, SlotText::Computer, [Neither, Edit, Neither, Edit]));
     // the host edits the computer's team, citizens and engine; nobody's ready box shows in a single-player game
     let p = player_plan(&computer, &c);
-    assert_eq!((p.ready, p.team, p.citizens, p.engine), ([0, 0], [1, 0], [1, 0], [1, 0]));
+    assert_eq!((p.ready, p.team, p.citizens, p.engine), (Shown::NEITHER, Shown::EDIT, Shown::EDIT, Shown::EDIT));
     let p = player_plan(&human, &c);
-    assert_eq!((p.ready, p.colour, p.team), ([0, 0], [0, 1], [0, 1]));
+    assert_eq!((p.ready, p.colour, p.team), (Shown::NEITHER, Shown::LABEL, Shown::LABEL));
     // the computer's type box is the host's to change
     let n = name_plan(&computer, &c);
-    assert_eq!((n.box_mode, n.label_mode), (1, 0));
-    let closed = slot(4, 5, false);
-    assert_eq!(host_row(&closed, &c).text, EE_SCREENS_LOBBY_TEXT_CLOSED);
+    assert_eq!((n.box_shown, n.label_shown), (true, false));
+    let closed = slot(Closed, 5, false);
+    assert_eq!(host_row(&closed, &c).text, SlotText::Closed);
 }
 
 #[test]
 fn rows_past_eight_never_show() {
     let c = single_player();
-    let computer = slot(0, 9, false);
+    let computer = slot(Computer, 9, false);
     let p = player_plan(&computer, &c);
-    assert_eq!((p.team, p.citizens, p.engine), ([0, 0], [0, 0], [0, 0]));
-    assert_eq!(name_plan(&computer, &c).box_mode, 0);
+    assert_eq!((p.team, p.citizens, p.engine), (Shown::NEITHER, Shown::NEITHER, Shown::NEITHER));
+    assert!(!name_plan(&computer, &c).box_shown);
 }
 
 #[test]
 fn saved_games_show_open_slot_names_without_a_type_menu() {
     let c = EeScreensLobbyContext { load_type: 2, ..single_player() };
-    let open = slot(3, 2, false);
+    let open = slot(Open, 2, false);
     let n = name_plan(&open, &c);
-    assert_eq!((n.box_mode, n.label_mode), (0, 1));
-    assert_eq!(host_row(&open, &c).text, EE_SCREENS_LOBBY_TEXT_NAME);
+    assert_eq!((n.box_shown, n.label_shown), (false, true));
+    assert_eq!(host_row(&open, &c).text, SlotText::Name);
 }
 
 #[test]
 fn a_scenarios_rows() {
     let c = EeScreensLobbyContext { load_type: 1, host_ready: true, ..single_player() };
-    let open = slot(3, 4, false);
+    let open = slot(Open, 4, false);
     let r = host_row(&open, &c);
-    assert_eq!((r.menu, r.text, r.controls), (4, EE_SCREENS_LOBBY_TEXT_COMPUTER, [2, 2, 2, 2]));
-    let mut human = slot(1, 2, false);
-    assert_eq!(host_row(&human, &c).menu, 5);
+    assert_eq!(
+        (r.menu, r.text, r.controls),
+        (TypeMenu::ScenarioFree, SlotText::Computer, [Neither, Neither, Neither, Neither])
+    );
+    let mut human = slot(Human, 2, false);
+    assert_eq!(host_row(&human, &c).menu, TypeMenu::ScenarioTaken);
     human.b36 = true;
-    assert_eq!(host_row(&human, &c).menu, 1);
+    assert_eq!(host_row(&human, &c).menu, TypeMenu::Free);
     // a ready scenario host's open slot plays as a computer: its team and citizens show as labels
     let p = player_plan(&open, &c);
-    assert_eq!((p.team, p.citizens), ([0, 1], [0, 1]));
+    assert_eq!((p.team, p.citizens), (Shown::LABEL, Shown::LABEL));
 }
 
 #[test]
 fn a_clients_rows() {
     let c = EeScreensLobbyContext { server: false, multiplayer: true, load_type: 0, host_ready: false };
-    let me = slot(1, 3, true);
+    let me = slot(Human, 3, true);
     let r = client_row(&me, &c);
-    assert_eq!((r.menu, r.controls), (3, [1, 1, 1, 0]));
-    let other = slot(1, 4, false);
-    assert_eq!(client_row(&other, &c).controls, [0, 0, 0, 0]);
-    assert_eq!(name_plan(&me, &c).box_mode, 1); // not ready yet: the own type box
-    assert_eq!(name_plan(&other, &c).box_mode, 0);
-    assert_eq!(player_plan(&me, &c).ready, [1, 0]);
+    assert_eq!((r.menu, r.controls), (TypeMenu::Own, [Edit, Edit, Edit, Label]));
+    let other = slot(Human, 4, false);
+    assert_eq!(client_row(&other, &c).controls, [Label; 4]);
+    assert!(name_plan(&me, &c).box_shown); // not ready yet: the own type box
+    assert!(!name_plan(&other, &c).box_shown);
+    assert_eq!(player_plan(&me, &c).ready, Shown::EDIT);
 }
 
 #[test]
-fn pairs_and_engines() {
-    assert_eq!([row_pair(0), row_pair(1), row_pair(2), row_pair(u32::MAX)], [[1, 0], [0, 1], [0, 0], [0, 0]]);
+fn a_saved_engine_has_its_line_or_the_first() {
     assert_eq!([0, 1, 2, 3, 4, 9].map(|c| engine_line(c, &[0, 1, 3])), [0, 1, 0, 2, 0, 0]);
 }

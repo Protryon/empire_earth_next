@@ -15,8 +15,9 @@ use crate::editor::editor_place::{parts, transport, unit_power, Boarding, Ghost,
 use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_whole_ffi::Host;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::records::{
-    complex_unit, edit_unit_in, player_in, try_with_unit_in, with_class_at_in, with_unit_in, with_unit_mut_in,
+    complex_unit, edit_unit_in, player_in, try_with_unit_in, with_class_at_in, with_unit_in,
 };
 use crate::sim_world::WorldCell;
 
@@ -73,13 +74,13 @@ fn create_at(
 
 impl PlacementHost for Host<'_> {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-        let Some(preview) = &self.0 else { return R::default() };
+        let Some(preview) = &self.placement else { return R::default() };
         let _placement = preview.world.ghost_section.clone().lock_arc();
         work(self)
     }
 
-    fn post(&mut self, action: usize) {
-        crate::commands::runtime::post(action);
+    fn post(&mut self) {
+        crate::commands::runtime::post(GameAction::whole(self.action));
     }
 
     fn ghost_count(&self, world: &World) -> usize {
@@ -91,13 +92,13 @@ impl PlacementHost for Host<'_> {
     }
 
     fn clear_ghosts(&mut self, world: &mut World) {
-        if let Some(placement) = &self.0 {
+        if let Some(placement) = &self.placement {
             crate::gamecpp::world::clear_ghosts(placement.world, world);
         }
     }
 
     fn show_ghost(&mut self, unit: SavedUnitId, yaw: f32, world: &mut World) {
-        let Some(preview) = &self.0 else { return };
+        let Some(preview) = &self.placement else { return };
         let source = (|w: &World| {
             let unit = resolve_unit_in(w, unit.raw())?;
             let player = unit.rts.mPlayer.and_then(|id| w.player_key(id));
@@ -215,26 +216,8 @@ impl PlacementHost for Host<'_> {
             .expect("live editor unit");
     }
 
-    fn align_airport(&mut self, unit: SavedUnitId, mut z: f32, world: &mut World) -> f32 {
-        let turn = |unit: Option<UnitHandle>, facing: u32, world: &mut World| {
-            with_unit_mut_in(unit, |unit| unit.complex.mFacing = facing, world);
-        };
-        let airport = complex_handle(unit, world);
-        let (tile, mut next) =
-            with_unit_in(airport, |unit| ([unit.rts.mTileX, unit.rts.mTileY], unit.complex.mNextPart), world);
-        let facing = ee_sim::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]) as u32;
-        turn(airport, facing, world);
-        let mesh = world.rts_record.mMap;
-        while let Some(part) = next {
-            let part = world.units().key_of(part);
-            if part.is_none() {
-                break;
-            }
-            turn(part, facing, world);
-            LevelSite::Placed(part).level(world, mesh, &mut z);
-            next = with_unit_in(part, |unit| unit.complex.mNextPart, world);
-        }
-        z
+    fn align_airport(&mut self, unit: SavedUnitId, z: f32, world: &mut World) -> f32 {
+        super::editor_airport::align_airport(complex_handle(unit, world), z, world)
     }
 
     fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], mut z: f32, world: &mut World) -> f32 {
@@ -244,8 +227,8 @@ impl PlacementHost for Host<'_> {
     }
 
     fn delete_unit(&mut self, unit: SavedUnitId, world: &mut World) {
-        // Begin either posted its own reference or declined a stale unit.
-        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world).release(world);
+        // a unit that is gone posts nothing
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world);
     }
 }
 

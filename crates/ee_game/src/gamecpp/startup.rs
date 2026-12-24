@@ -455,7 +455,7 @@ pub fn start_workers(
     sim_world: &mut ee_sim::World,
 ) {
     let shared = sim_world.shared.clone();
-    super::music_io::create(owner);
+    let music = super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
     let graphics = crate::rts::graphics::GraphicsId::current();
     verify(graphics.is_some(), 2018);
@@ -467,7 +467,7 @@ pub fn start_workers(
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
     let preload = owner.preload.clone();
-    shutdown.register(move || shut_down_workers(owner, &preload, physics));
+    shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
 }
 
@@ -508,10 +508,10 @@ fn video_mode_changed_text(mode: &VideoMode) -> String {
 }
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
-pub fn stop_sounds() {
-    super::music_io::request_stop();
-    super::ambient_io::game_stop_sounds();
-    super::ambient_io::game_set_enabled(false);
+pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
+    owner.music.stop();
+    super::ambient_io::stop_sounds();
+    super::ambient_io::set_enabled(false);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
@@ -595,10 +595,11 @@ fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: 
 ///
 /// Each of these threads may need the World before it reads its quit message, so no wait for one holds it (holding it
 /// deadlocked Quit Game); only the deletions do.
-pub fn shut_down_workers(
+pub(crate) fn shut_down_workers(
     owner: &'static crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
+    music: super::music_io::Manager,
 ) {
     stop_physics_timer(owner);
     super::comm_delete(false);
@@ -612,7 +613,7 @@ pub fn shut_down_workers(
             done.wait();
         },
         || owner.detach_physics(&retiring),
-        move || stop_workers(owner, preload, physics, &mut ReleasedWorld::new(owner)),
+        move || stop_workers(owner, preload, physics, music, &mut ReleasedWorld::new(owner)),
     );
 }
 
@@ -621,6 +622,7 @@ fn stop_workers(
     owner: &crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
+    music: super::music_io::Manager,
     world: &mut ReleasedWorld<'_>,
 ) {
     world.command(|sim_world| physics.destroy(sim_world));
@@ -631,7 +633,7 @@ fn stop_workers(
         crate::rts::graphics::shutdown_direct(graphics);
     }
     world.command(super::gfx_delete);
-    super::music_io::shutdown();
+    drop(music); // its thread ends
     world.command(super::app_direct_ops::user_interface_delete);
     super::picker::reset(owner);
     crate::sim_world::set_enforce_guard(owner, false);
@@ -786,7 +788,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &
     verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
     // (the start made the mixer: checked above)
     let sound_manager = ee_audio::sound::managerobj::SoundManagerId::create;
-    let Some(sm) = mixer.and_then(|mixer| sound_manager(sound_path(), mixer, 50, 0)) else {
+    let Some(sm) = mixer.and_then(|mixer| sound_manager(sound_path(), mixer, 50, None)) else {
         return false;
     };
     // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
@@ -1045,7 +1047,7 @@ fn load_civ_table(file: FileHandle, table: CivFile, sim_world: &mut ee_sim::Worl
         };
         {
             let world = &mut *sim_world;
-            source.install(world.tech_mut(), &bytes)
+            ee_base::fs::ResultCode::code(&source.install(world.tech_mut(), &bytes))
         }
     }
     #[cfg(test)]
@@ -1205,7 +1207,7 @@ fn load_database(
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file, sim_world);
     verify(r == KESE_OK, 0x4b3);
     verify(!file.is_null(), 0x4b4);
-    super::ambient_io::game_load(file);
+    super::ambient_io::load_records(file);
     super::file_spec_delete(file);
     if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32) {
         crate::preload_media::sound_use(alarm, true);
@@ -1290,7 +1292,6 @@ fn delete_database(
         crate::preload_media::sound_use(alarm, false);
     }
     super::db_media::animal_unload();
-    super::ambient_io::game_clear_sounds();
     drop({
         let world = &mut *sim_world;
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)

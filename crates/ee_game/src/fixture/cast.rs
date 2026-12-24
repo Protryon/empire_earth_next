@@ -6,21 +6,22 @@
 //! calamity <enum> alive <ms>", and "TEST UI calamity <enum> ended" (or "... timeout" after 90 s).
 
 use crate::gamecpp::records::{read_unit_in, visit_player_units_in, UnitKey};
-use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use ee_sim::ids::UnitHandle;
+use ee_sim::tech::calamity_class::{kind_number, target_kind, ClassKey, TargetKind};
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
 
 use super::host::{self, Call, EeFixtureOp as Op};
 
 /// The local player's first living unit, the caster.
-fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<usize> {
+fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     let p = world.in_arena(sim_world).current_player()?;
     let mut first = None;
     visit_player_units_in(
         &p,
         |_, u| {
             if first.is_none() && u.complex_key().is_some() && u.hit_points() > 0 {
-                first = Some(u.handle() as usize);
+                first = Some(u.key());
             }
         },
         sim_world,
@@ -36,9 +37,9 @@ pub(super) fn nearest(
     x: i64,
     y: i64,
     sim_world: &ee_sim::World,
-) -> Option<(u32, u64)> {
+) -> Option<(u32, UnitHandle)> {
     let current = world.current_player_handle();
-    let mut best: Option<((u32, u64), i64)> = None;
+    let mut best: Option<((u32, UnitHandle), i64)> = None;
     for k in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(k) else { continue };
         if (Some(p.handle()) == current) != mine {
@@ -51,7 +52,7 @@ pub(super) fn nearest(
                 let (dx, dy) = (ux - x, uy - y);
                 let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
                 if u.complex_key().is_some() && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {
-                    best = Some(((u.id(), u.handle()), d));
+                    best = Some(((u.id(), u.key()), d));
                 }
             },
             sim_world,
@@ -74,7 +75,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
         }
         for row in 0..sim_world.calamity_classes.class_count() {
             let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(row)) else { continue };
-            if i64::from(class.kind as u32) != class_enum {
+            if i64::from(kind_number(class.kind)) != class_enum {
                 continue;
             }
             let Some(caster) =
@@ -87,11 +88,11 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
             x = camera.f(0) as i32 as i64 + offset;
             y = camera.f(1) as i32 as i64;
             let player = world.of(sim_world).in_arena(sim_world).current_player().map_or(0, |p| p.id());
-            let destination = match target_kind(class.kind) {
-                EE_CALAMITY_TARGET_UNIT => {
+            let destination = match class.kind.map(target_kind) {
+                Some(TargetKind::Unit) => {
                     nearest(owner, &world.of(sim_world), false, x, y, sim_world).map(|(id, _)| CastTarget::Unit(id))
                 }
-                EE_CALAMITY_TARGET_LOCATION => Some(CastTarget::Location(x as i32, y as i32)),
+                Some(TargetKind::Location) => Some(CastTarget::Location(x as i32, y as i32)),
                 _ => Some(CastTarget::Global),
             };
             let pending = destination.and_then(|target| {
@@ -124,7 +125,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 owner.inspect(std::panic::Location::caller(), |world| {
                     world.active_casts.iter().rev().find_map(|cast| {
                         let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass))?;
-                        (class.kind == class_enum as i32).then_some(cast.fields.mTimeAlive as i32)
+                        (i64::from(kind_number(class.kind)) == class_enum).then_some(cast.fields.mTimeAlive as i32)
                     })
                 })
             })

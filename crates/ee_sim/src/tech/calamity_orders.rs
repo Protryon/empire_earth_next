@@ -1,10 +1,8 @@
 //! Orders issued by a calamity. Resolve the actors and price together before
 //! capture, then release the world for goal destruction, payment and effects.
 
-use super::{
-    calamity_class::{ClassSnapshot, Phase},
-    calamity_update::kind,
-};
+use super::calamity_class::{ClassSnapshot, Phase};
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{CastHandle, PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::rec;
 use crate::world::{
@@ -300,11 +298,11 @@ enum Order {
 pub struct PreparedOrder(Order);
 
 impl OrderPhase {
-    pub fn select(class: i32, phase: Phase) -> Option<Self> {
+    pub fn select(class: Calamity, phase: Phase) -> Option<Self> {
         match (class, phase) {
-            (kind::SPECIAL_ATTACK, Phase::Update { .. }) => Some(Self::Attack),
-            (kind::SPECIAL_LOCATION, Phase::Update { .. }) => Some(Self::Location),
-            (kind::CONSCRIPTION, Phase::Start) => Some(Self::Conscript),
+            (Calamity::kCalamitySpecialAttack, Phase::Update { .. }) => Some(Self::Attack),
+            (Calamity::kCalamitySpecialLocation, Phase::Update { .. }) => Some(Self::Location),
+            (Calamity::kCalamityConscription, Phase::Start) => Some(Self::Conscript),
             _ => None,
         }
     }
@@ -549,12 +547,12 @@ mod tests {
     #[test]
     fn order_phases_only_replace_the_actionable_pass() {
         let update = Phase::Update { elapsed: 10. };
-        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, Phase::Start), Some(OrderPhase::Conscript));
-        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, update), None);
-        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, Phase::Start), None);
-        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, update), Some(OrderPhase::Attack));
-        assert_eq!(OrderPhase::select(kind::SPECIAL_LOCATION, update), Some(OrderPhase::Location));
-        assert_eq!(OrderPhase::select(kind::FIRE, update), None);
+        assert_eq!(OrderPhase::select(Calamity::kCalamityConscription, Phase::Start), Some(OrderPhase::Conscript));
+        assert_eq!(OrderPhase::select(Calamity::kCalamityConscription, update), None);
+        assert_eq!(OrderPhase::select(Calamity::kCalamitySpecialAttack, Phase::Start), None);
+        assert_eq!(OrderPhase::select(Calamity::kCalamitySpecialAttack, update), Some(OrderPhase::Attack));
+        assert_eq!(OrderPhase::select(Calamity::kCalamitySpecialLocation, update), Some(OrderPhase::Location));
+        assert_eq!(OrderPhase::select(Calamity::kCalamityFire, update), None);
     }
 
     #[test]

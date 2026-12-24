@@ -2,6 +2,65 @@
 
 ## Retesting close decisions
 
+The [mining budget retest](CLASSIC_MINING_BUDGET.md)
+raised deliveries on eight of eight map averages. Time
+between full loads fell from 150 to 127 seconds for
+both metals. The military exchange worsened on five maps.
+Check the same rules over four draws on 16 maps.
+
+[Emergency orders in Bronze and Dark](CLASSIC_EMERGENCY_PRICES.md)
+left threatened towns with soldiers more often. Paying
+from income saved 18 citizens in the first ten minutes
+and lost 101 more later. A second producer saved 28
+overall, concentrated on one map and draw.
+
+Letting ordinary attacks [drop covered civilian targets](CLASSIC_TOWER_COVER.md)
+saved 210 citizens and 147 completed buildings across
+64 pairs. Military losses rose by 235 units. The economic
+lead swung between sets of eight maps. Check both seats
+on new maps before adopting the rule.
+
+Directing [raids toward mine sightings](CLASSIC_RAID_MINES.md)
+changed two games on current sight and three using short
+memory. In one case 13 hits near the mine cut ten-minute
+iron deliveries by 60. Neither pilot increased the number
+of miners killed close to a patch.
+
+On [16 fresh maps](CLASSIC_NEW_GUARDS.md), the earlier
+Copper guard saved nine citizens at zero extra draws. Across
+four offsets it lost 150 more citizens and left 125 fewer
+workers. Only four maps changed. The Temple limit changed
+no orders and needs its second frequency check.
+
+The [standalone granary check](CLASSIC_FIELD_REPLAY.md)
+matched eight maps on both sides of the host fix. All 14
+players with granaries had staffed fields. Both checkpoint
+resumes matched the full game.
+
+[Buying a substitute defender](CLASSIC_SUBSTITUTES.md)
+changed only two of 32 games on the next eight maps.
+Both towns lost fewer citizens but more buildings.
+Farms accounted for 27 of 30 net additional completed
+building losses. Check the same rule on sixteen more maps.
+
+[Where the worker died](CLASSIC_MINE_RECOVERY.md) matters.
+The two targeting rules each killed 38 citizens doing metal
+work within three tiles of a mine. Of 26 distinct incidents
+there with prior production and ten minutes of follow-up,
+only three matched their earlier deliveries in minutes six
+through ten. Test whether a party can reach a staffed mine.
+
+[Returning defenders](CLASSIC_GUARD_RETURNS.md) can repeat
+the same move every second. Switching them to the normal
+movement timer removed 4,058 of 4,059 rapid repeats but
+citizen deaths rose by 342. All four tested changes left
+smaller armies. Keep the existing movement rule.
+
+Raids [prioritizing mining crews](CLASSIC_MINER_RAIDS.md)
+killed 17 more metal workers across 64 games. The enemy
+delivered 266 less metal out of 1.42 million and finished
+with the same number of victories. Keep normal targeting.
+
 The [release checks](CLASSIC_ROLL_RELEASE.md) cover guard
 destinations and blocked docks. In Stone, clear the launch
 once after three minutes of stalled production. The second

@@ -31,7 +31,7 @@ impl SelectHost for Host {
     ) -> Option<MessageRef> {
         unreachable!()
     }
-    fn post(&mut self, _: usize) {}
+    fn post(&mut self, _: super::GameAction) {}
     fn mouse(&mut self) -> [f32; 2] {
         [0.0; 2]
     }

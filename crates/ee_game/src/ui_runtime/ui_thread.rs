@@ -12,6 +12,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
+use ee_sim::app::options_fields::SlotField;
 use ee_sim::World;
 
 /// The locks a message is handled under.
@@ -24,7 +25,11 @@ pub(crate) enum UiLock {
 /// What changed in the lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LobbyUpdate {
-    Player { slot: i32, flags: i32 },
+    /// A slot's one value, or (`None`) its whole row.
+    Player {
+        slot: i32,
+        field: Option<SlotField>,
+    },
     Options,
     Form,
 }
@@ -232,8 +237,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             Some(form) => h.pop_to(form, world),
         }),
         UiSignal::ScreenRequest => paused_ui_read(h, |h| h.run_screen_request(world)),
-        // the save is released with the signal
-        UiSignal::QuickLoad(_save) => {
+        UiSignal::QuickLoad => {
             if pause_graphics_thread(h) {
                 h.quick_load(world);
             }

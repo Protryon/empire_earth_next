@@ -1,5 +1,4 @@
 use super::{EeScreensUserInterfaceFields, FormKey, QueuedDialog};
-use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
@@ -20,7 +19,7 @@ pub(crate) enum UiSignal {
     LoadPercent(u32),
     LoadingText(i32),
     /// The editor's quick save is ready to load. The save is held until then.
-    QuickLoad(GameAction),
+    QuickLoad,
     Event(UiEvent),
     EnterEditor {
         already_open: bool,

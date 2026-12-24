@@ -20,7 +20,9 @@ use crate::input::mouse_modes::MouseMode;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
+use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use ee_sim::tech::calamity_class::TargetKind;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
@@ -202,7 +204,7 @@ use crate::civilization::civ_whole::CivQuestion;
 use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
-use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer};
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer, LobbyRule};
 use ee_audio::sound::conductorobj::ConductorId;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 
@@ -291,7 +293,7 @@ pub(crate) enum IntroFlag {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PlayerInformation {
-    pub field: u32,
+    pub field: SlotField,
     pub slot: u32,
     pub value: i32,
 }
@@ -304,6 +306,9 @@ plain_args!(
     MouseMode,
     EditorKey,
     PlayerInformation,
+    LobbyOption,
+    LobbyRule,
+    PlayerKind,
     &HudMessage,
     [i32; 2],
     std::num::NonZeroI32,
@@ -448,6 +453,14 @@ rets!(u8, u32, i32, u64, i64, usize, isize, f32);
 impl ShimRet for Option<FormKey> {
     fn from_fake(v: i64) -> Self {
         FormKey::from_word(v as usize)
+    }
+}
+
+/// The fake's answer is the kind's number.
+#[cfg(test)]
+impl ShimRet for Option<TargetKind> {
+    fn from_fake(v: i64) -> Self {
+        [TargetKind::Global, TargetKind::Location, TargetKind::Unit].into_iter().find(|&kind| kind as i64 == v)
     }
 }
 
@@ -1038,8 +1051,8 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_towns(player: PlayerId) = ui14a_direct::player_register_towns;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_towns(player: PlayerId) = ui14a_direct::player_assign_towns;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
-    fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
-    fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
+    fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::set_enabled_by_preference;
+    fn ambient_restart() = crate::gamecpp::ambient_io::restart;
     @sim_world: &ee_sim::World; fn select_default_scenario(name: EeScreensShimText) = uit_direct::select_default_scenario;
     fn server_set_humans(humans: u32) = ui14a_direct::server_set_humans;
     fn server_set_multiplayer(multiplayer: bool) = ui14a_direct::server_set_multiplayer;
@@ -1057,9 +1070,9 @@ shims! {
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
     fn post_boot_client(message: Option<u32>) = ui15a_direct::post_boot_client;
-    fn music_pause() = ui15a_direct::music_pause;
-    fn ambient_stop_sounds() = crate::gamecpp::ambient_io::game_stop_sounds;
-    fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
+    @world_cell: &crate::sim_world::WorldCell; fn music_pause() = ui15a_direct::music_pause;
+    fn ambient_stop_sounds() = crate::gamecpp::ambient_io::stop_sounds;
+    fn ambient_pause() = crate::gamecpp::ambient_io::pause;
     @sim_world: &mut ee_sim::World; fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn post_editor_quick_load() = editor_more_direct::post_editor_quick_load;
     fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
@@ -1178,7 +1191,7 @@ shims! {
     fn mf_has_caster(rec: &FormCallHead) -> bool = uit_direct::mf_has_caster;
     fn mf_calamity_set(rec: &FormCallHead, calamity: i32) = ui14a_direct::mf_calamity_set;
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
-    @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
+    @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> Option<TargetKind> = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
     fn server_unpause() = ui14a_direct::server_unpause;
@@ -1230,7 +1243,7 @@ shims! {
     @sim_world: &ee_sim::World; fn lobby_set_variant(value: u32) = uit_lobby::lobby_set_variant;
     fn um_player_name(id: u32, out: EeScreensShimOut) = ui15a_direct::um_player_name;
     @sim_world: &ee_sim::World; fn lobby_player_reset(slot: u32) = ui15a_direct::lobby_player_reset;
-    @sim_world: &ee_sim::World; fn lobby_player_set_type(slot: u32, value: u32) = uit_lobby::lobby_player_set_type;
+    @sim_world: &ee_sim::World; fn lobby_player_set_type(slot: u32, kind: PlayerKind) = uit_lobby::lobby_player_set_type;
     @sim_world: &ee_sim::World; fn lobby_player_set_slot(slot: u32, value: u32) = uit_lobby::lobby_player_set_slot;
     @sim_world: &ee_sim::World; fn lobby_player_set_color(slot: u32, value: u32) = uit_lobby::lobby_player_set_color;
     @sim_world: &ee_sim::World; fn lobby_player_set_citizens(slot: u32, value: u32) = uit_lobby::lobby_player_set_citizens;
@@ -1478,7 +1491,7 @@ shims! {
     fn read_player(slot: usize) -> LobbyPlayer = scr_rec::read_player;
     fn write_player(slot: usize, player: &LobbyPlayer) = scr_rec::write_player;
     fn read_options(options: usize) -> EeScreensLobbyOptionsRecord = scr_rec::read_options;
-    @sim_world: &ee_sim::World; fn lobby_set_option(option: u32, value: i64) = crate::lobby::lobby_form_ffi::ee_screens_lobby_set_option;
+    @sim_world: &ee_sim::World; fn lobby_set_option(option: LobbyOption, value: i64) = crate::lobby::lobby_form_ffi::set_option;
     @sim_world: &ee_sim::World; fn send_full_options() = es_direct::send_full_options;
     @sim_world: &ee_sim::World; fn world_lobby_single() = scr_rec::world_lobby_single;
     @sim_world: &ee_sim::World; fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
@@ -1521,7 +1534,7 @@ shims! {
     fn sc_dsu_has_sound() -> bool = es_direct::sc_dsu_has_sound;
     fn sc_dsu_volume(volume: f32) = ui15a_direct::sc_dsu_volume;
     fn sc_send_player_information(info: PlayerInformation) = es_direct::sc_send_player_information;
-    fn sc_send_game_option(option: i32, value: i32) = es_direct::sc_send_game_option;
+    fn sc_send_game_option(option: LobbyOption, value: i32) = es_direct::sc_send_game_option;
     fn sc_send_start_loading(flag: u8, time: i32) = es_direct::sc_send_start_loading;
     fn sc_game_state_multiplayer(multiplayer: bool) = scr_rec::sc_game_state_multiplayer;
     // EEScreens.cpp's texts (texts_calls.rs)
@@ -1575,7 +1588,7 @@ shims! {
     fn rc_mouse_sensitivity(value: f32) = cpp_direct::rc_mouse_sensitivity;
     fn rc_left_handed(left: bool) = ee_base::input::bindings::set_mouse_left_handed;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
-    fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
+    fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::set_enabled;
     fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = es_direct::rc_display_screens;
     fn rc_external_lobby() = crate::lobby::entry::start_external_lobby;
@@ -1591,7 +1604,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     @sim_world: &ee_sim::World; fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
-    fn rc_le_rule(which: u32, arg: u32) -> u32 = lobby_form::le_rule;
+    fn rc_le_rule(rule: LobbyRule) -> u32 = lobby_form::le_rule;
     fn rc_go_request_pause() = es_direct::rc_go_request_pause;
     @sim_world: &mut ee_sim::World; fn rc_go_exit() = cpp_direct::rc_go_exit;
     // EEUIFMainGame.cpp's host whole (main_form_calls.rs)
@@ -1827,11 +1840,11 @@ shims! {
     @sim_world: &mut ee_sim::World; fn ug_resize_menu(a: bool, b: bool) = ui14a_direct::ug_resize_menu;
     @world_cell: &crate::sim_world::WorldCell; fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_prepare_save() = cpp_direct::ug_prepare_save;
-    fn ug_music() = uit_globals::ug_music;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_music() = uit_globals::ug_music;
     @sim_world: &mut ee_sim::World; fn ug_save_scenario() -> i64 = ui15a_direct::ug_save_scenario;
     fn ug_save_error() = ui15a_direct::ug_save_error;
     @world_cell: &crate::sim_world::WorldCell; fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
-    fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
     fn ug_file_is_scenario(file: FileHandle) -> bool = ui15a_direct::ug_file_is_scenario;
     fn ug_delete_file(file: FileHandle) = fs_direct::spec_delete;

@@ -65,6 +65,8 @@ impl PostGameEvent {
         })
     }
 
+    /// Its number, for the recorded cases.
+    #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         match self {
             Self::Page(tab) => 0x1900 + tab.page(),

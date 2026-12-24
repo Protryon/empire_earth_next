@@ -2,7 +2,7 @@
 //! and the deferred stop/start pair without holding the mixer lock between calls.
 //! The toolkit replay uses the same decisions with a recording host.
 
-use super::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
+use super::managerobj::{Node, SampleId, SoundManagerId};
 
 /// `StartMusic`'s default track when the volume comes up with no track chosen yet.
 pub const INTRO: &[u8] = b"sounds\\eeintro.mp3";
@@ -33,12 +33,16 @@ pub trait MusicHost {
     /// The instance's `Reference()` / `Dereference()`.
     fn reference(&mut self, i: Node);
     fn dereference(&mut self, i: Node);
-    /// The sound manager's `Stop(i, false)`, `Unload(id)`, `Load(name, 0, 1)` (`None`: failed),
+    /// Wants the track `name`: [`track_loaded`] follows once it is loaded, unless another call comes first. While it
+    /// is awaited, `file_name` is its name.
+    fn request(&mut self, name: &[u8]);
+    /// Wants no track any more.
+    fn forget_request(&mut self);
+    /// The sound manager's `Stop(i, false)`, `Unload(id)`,
     /// `PlayAndReturnReferencedNode(id, volume, 0, 1, true, NULL)` (`None`: no node, as without a track),
     /// `SetSoundParameters(i, volume, 0, 1)`.
     fn stop(&mut self, i: Node);
     fn unload(&mut self, id: SampleId);
-    fn load(&mut self, name: &[u8]) -> Option<SampleId>;
     fn play(&mut self, id: Option<SampleId>, volume: f32) -> Option<Node>;
     fn set_parameters(&mut self, i: Node, volume: f32);
     /// `mCriticalSection->Enter()` / `Leave()`.
@@ -85,8 +89,8 @@ fn play_if_silent(h: &mut impl MusicHost) {
     }
 }
 
-/// `StartMusic`: loads and starts a track unless it is the current one (the names compared lower-cased; the lower-
-/// cased name is kept, the file is loaded by the name as given).
+/// `StartMusic`: stops the music and wants another track, unless it is the current one (the names compared lower-cased;
+/// the lower-cased name is kept, the file is loaded by the name as given).
 pub fn start_music(h: &mut impl MusicHost, name: &[u8]) {
     if !h.has_sound_manager() {
         return;
@@ -100,9 +104,15 @@ pub fn start_music(h: &mut impl MusicHost, name: &[u8]) {
         remove_and_stop_sound_instance(h);
         h.unload(id);
     }
-    let id = h.load(name);
+    h.set_music_id(None);
+    h.request(name);
+}
+
+/// The wanted track is there (`None`: it could not be loaded) and starts.
+pub fn track_loaded(h: &mut impl MusicHost, name: &[u8], id: Option<SampleId>) {
     h.set_music_id(id);
     if id.is_some() {
+        let lower = h.lower(name);
         h.set_file_name(&lower);
         h.set_start_flag(true);
         h.lock();
@@ -113,6 +123,7 @@ pub fn start_music(h: &mut impl MusicHost, name: &[u8]) {
 
 /// `StopMusic`: stops the music and unloads the track.
 pub fn stop_music(h: &mut impl MusicHost) {
+    h.forget_request();
     remove_and_stop_sound_instance(h);
     let Some(id) = h.music_id() else {
         return;
@@ -156,6 +167,12 @@ pub fn update_music(h: &mut impl MusicHost) {
 }
 
 pub(super) struct State {
+    /// The track that a thread is to load ([`SoundManagerId::serve_music`]), as its screen names it.
+    wanted: Option<Vec<u8>>,
+    /// A thread loads the tracks.
+    loader: bool,
+    /// The manager goes.
+    closed: bool,
     name: Vec<u8>,
     id: Option<SampleId>,
     volume: f32,
@@ -166,7 +183,41 @@ pub(super) struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { name: Vec::new(), id: None, volume: 1.0, start: false, stop: false, instance: None }
+        Self {
+            wanted: None,
+            loader: false,
+            closed: false,
+            name: Vec::new(),
+            id: None,
+            volume: 1.0,
+            start: false,
+            stop: false,
+            instance: None,
+        }
+    }
+}
+
+impl State {
+    pub(super) fn wanted(&self) -> Option<&[u8]> {
+        self.wanted.as_deref()
+    }
+    /// Whether the caller is the one thread that loads the tracks from here on.
+    pub(super) fn take_loader(&mut self) -> bool {
+        !std::mem::replace(&mut self.loader, true)
+    }
+    pub(super) fn close(&mut self) {
+        self.closed = true;
+    }
+    pub(super) fn closed(&self) -> bool {
+        self.closed
+    }
+}
+
+/// The track `name` is decoded: loaded and started, unless its screen has wanted another one, or none, since.
+pub(super) fn loaded(state: &mut State, manager: SoundManagerId, name: &[u8], load: impl FnOnce() -> Option<SampleId>) {
+    if state.wanted() == Some(name) {
+        state.wanted = None;
+        track_loaded(&mut Playback { manager, state }, name, load());
     }
 }
 
@@ -186,7 +237,7 @@ impl MusicHost for Playback<'_> {
         self.state.volume = v
     }
     fn file_name(&self) -> Vec<u8> {
-        self.state.name.clone()
+        self.state.wanted.as_ref().map_or_else(|| self.state.name.clone(), |name| self.lower(name))
     }
     fn set_file_name(&mut self, name: &[u8]) {
         self.state.name = name.to_vec()
@@ -232,8 +283,11 @@ impl MusicHost for Playback<'_> {
     fn unload(&mut self, id: SampleId) {
         let _ = self.manager.unload(id);
     }
-    fn load(&mut self, name: &[u8]) -> Option<SampleId> {
-        self.manager.load(name, CategoryId(0), 1)
+    fn request(&mut self, name: &[u8]) {
+        self.state.wanted = Some(name.to_vec());
+    }
+    fn forget_request(&mut self) {
+        self.state.wanted = None;
     }
     fn play(&mut self, id: Option<SampleId>, volume: f32) -> Option<Node> {
         self.manager.play_node(id?, volume, 0.0, 1.0, true)
@@ -273,7 +327,8 @@ pub fn update(manager: SoundManagerId) {
 pub fn release(manager: SoundManagerId) {
     with_playback(manager, |h| {
         remove_and_stop_sound_instance(h);
-        *h.state = State::default();
+        let State { loader, closed, .. } = *h.state;
+        *h.state = State { loader, closed, ..State::default() };
     });
 }
 

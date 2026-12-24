@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, MusicSource, OutputSettings, Sample, SampleState};
-use crate::sound::conductor::{embellishment, result_code, ConductorFields, OK};
+use crate::sound::conductor::{embellishment, result_code, ConductorFields, ScoreId, OK};
 use crate::sound::conductorobj::*;
 use crate::sound::manager::result_code as sound_code;
 use crate::sound::manager::FileSpec;
@@ -373,9 +373,9 @@ impl MixerPlugin for FakePlugin {
         t("deactivate".into());
         mixer_result(fail())
     }
-    fn output_rate(&self) -> u32 {
+    fn output_rate(&self) -> Option<u32> {
         t("rate".into());
-        w(|w| w.output_rate)
+        w(|w| (w.output_rate != 0).then_some(w.output_rate))
     }
     fn set_music_source(&self, source: Option<MusicSource>) {
         t(format!("musicsrc{}", source.is_some() as i32));
@@ -710,6 +710,11 @@ fn channel_or_none(s: Sample) -> u32 {
     w(|w| w.samples.get(&s.0).and_then(|s| s.state.channel)).unwrap_or(u32::MAX)
 }
 
+/// Whether the node's sound is on the first channel, 0, where the original did not call it playing.
+fn on_first_channel(n: Node) -> bool {
+    n.fields().and_then(|f| f.sample).is_some_and(|s| channel_or_none(s) == 0)
+}
+
 /// The ids as the C++ printed them (none: -1).
 fn sample_text(id: Option<SampleId>) -> i32 {
     id.map_or(-1, |id| id.raw() as i32)
@@ -817,13 +822,14 @@ impl Replay {
                 t("cpu ds getname".into());
                 let v = is_valid();
                 t("msg5".into());
-                let rate = mx.plugin().expect("a live mixer").output_rate();
+                let rate = mx.plugin().expect("a live mixer").output_rate().unwrap_or(0);
                 format!("{} 0 FakeMixer {} 1 {rate}", bits(0.25), b(v))
             }
             "newmgr" => {
                 let mx = mixerobj::active().expect("an active mixer");
                 pool_lock_new();
-                let mgr = SoundManagerId::create(path(i(3) as i32), mx, u(1), u(2)).expect("a live mixer");
+                let mgr = SoundManagerId::create(path(i(3) as i32), mx, u(1), Some(u(2)).filter(|&count| count != 0))
+                    .expect("a live mixer");
                 self.manager = Some(mgr);
                 let (p0, p1) = path_refs();
                 let av = mgr.available_channels().unwrap_or(0);
@@ -910,13 +916,14 @@ impl Replay {
             }
             "get" => {
                 let id = instance(1);
-                let left = by_id(m, id, 0, SoundManagerId::time_left).unwrap_or(-1);
+                let left = by_id(m, id, PlayTime::Milliseconds(0), SoundManagerId::time_left).map_or(-1, PlayTime::raw);
                 let rate = by_id(m, id, 0, SoundManagerId::sample_rate).unwrap_or(0);
                 let sid = by_id(m, id, None, |m, id| Some(m.sample_id(id))).flatten();
                 let vol = by_id(m, id, 1.0, SoundManagerId::volume).unwrap_or(0.0);
                 let pitch = by_id(m, id, 1.0, SoundManagerId::pitch).unwrap_or(0.0);
                 let pan = by_id(m, id, 0.0, SoundManagerId::pan).unwrap_or(0.0);
-                let playing = by_id(m, id, false, SoundManagerId::is_playing).unwrap_or(false);
+                let playing = by_id(m, id, false, SoundManagerId::is_playing).unwrap_or(false)
+                    && !m.zip(id).and_then(|(m, id)| m.find_untraced(id)).is_some_and(on_first_channel);
                 // (this one took no lock for the none id)
                 let looping = m.zip(id).and_then(|(m, id)| m.is_looping(id)).unwrap_or(false);
                 format!(
@@ -934,7 +941,7 @@ impl Replay {
                 let sid = mn.and_then(|(m, n)| m.node_sample_id(n));
                 let pitch = mn.and_then(|(m, n)| m.node_pitch(n)).unwrap_or(0.0);
                 let pan = mn.and_then(|(m, n)| m.node_pan(n)).unwrap_or(0.0);
-                let playing = mn.and_then(|(m, n)| m.node_is_playing(n)).unwrap_or(false);
+                let playing = mn.is_some_and(|(m, n)| m.node_is_playing(n).unwrap_or(false) && !on_first_channel(n));
                 let looping = mn.and_then(|(m, n)| m.node_is_looping(n)).unwrap_or(false);
                 let id = mn.and_then(|(m, n)| m.node_instance_id(n));
                 format!(
@@ -947,7 +954,9 @@ impl Replay {
                     sample_text(sid)
                 )
             }
-            "total" => format!("{}", by_id(m, sample(1), 0, SoundManagerId::total_play_time).unwrap_or(-1)),
+            "total" => by_id(m, sample(1), PlayTime::Milliseconds(0), SoundManagerId::total_play_time)
+                .map_or(-1, PlayTime::raw)
+                .to_string(),
             op if op.starts_with("setn") => {
                 let which: u32 = op[4..].parse().unwrap();
                 // (the C++ node setters answered OK without a manager or a node)
@@ -1078,7 +1087,9 @@ impl Replay {
                 w(|w| w.max_channels = u(1));
                 "-".into()
             }
-            "left" => format!("{}", by_id(m, instance(1), 0, SoundManagerId::time_left).unwrap_or(-1)),
+            "left" => by_id(m, instance(1), PlayTime::Milliseconds(0), SoundManagerId::time_left)
+                .map_or(-1, PlayTime::raw)
+                .to_string(),
             op => panic!("unknown op {op}"),
         }
     }
@@ -1093,16 +1104,20 @@ impl Replay {
     fn conductor(&mut self, c: Option<ConductorId>, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
         match a[0] {
             "cload" => match c.ok_or(ConductorError::Invalid).and_then(|c| c.load_score(a[1].as_bytes())) {
-                Ok(id) => format!("{OK} {id}"),
+                Ok(id) => format!("{OK} {}", id.raw()),
                 Err(e) => format!("{} -7", e.code()),
             },
-            "cplay" => format!("{}", conductor_status(c, |c| c.play(i(1) as i32))),
-            "cqueue" => format!("{}", conductor_status(c, |c| c.queue(i(1) as i32))),
+            "cplay" => format!("{}", conductor_status(c, |c| c.play(ScoreId(i(1) as i32)))),
+            "cqueue" => format!("{}", conductor_status(c, |c| c.queue(ScoreId(i(1) as i32)))),
             "cstop" => format!("{}", conductor_status(c, ConductorId::stop)),
             "ctrans" => {
-                format!("{}", conductor_status(c, |c| c.transition_to(i(1) as i32, embellishment(i(2) as u32))))
+                format!(
+                    "{}",
+                    conductor_status(c, |c| c
+                        .transition_to(ScoreId::from_raw(i(1) as i32), embellishment(i(2) as u32)))
+                )
             }
-            "cunload" => format!("{}", conductor_status(c, |c| c.unload_score(i(1) as i32))),
+            "cunload" => format!("{}", conductor_status(c, |c| c.unload_score(ScoreId(i(1) as i32)))),
             "cstate" => {
                 // (the C++ started it again for a state above 1, running or not)
                 let r = conductor_status(c, |c| match i(1) {
@@ -1146,10 +1161,10 @@ impl Replay {
                 format!("{r} {}", fields(c).channel_group_count)
             }
             "cscore" => {
-                let Some((c, score)) = c.and_then(|c| Some((c, c.score(i(1) as i32)?))) else {
+                let Some((c, score)) = c.and_then(|c| Some((c, c.score(ScoreId(i(1) as i32))?))) else {
                     return "null".into();
                 };
-                let id = c.run(|t, _, _| t.score_id(&score)).flatten().unwrap_or(-1);
+                let id = c.run(|t, _, _| t.score_id(&score)).flatten().map_or(-1, ScoreId::raw);
                 let rep = score.repeat_count();
                 let n = {
                     let k = expected.find("setrep").unwrap();
@@ -1166,7 +1181,7 @@ impl Replay {
                 c.and_then(|c| c.run(|_, _, _| ()));
                 "-1".into()
             }
-            "cplaying" => format!("{}", c.and_then(ConductorId::playing).unwrap_or(-1)),
+            "cplaying" => format!("{}", c.and_then(ConductorId::playing).map_or(-1, ScoreId::raw)),
             "cget" => {
                 let f = fields(c);
                 format!(
@@ -1342,6 +1357,10 @@ fn menu_music_playback() {
     w(|w| w.line.clear());
     menu_music::select(m, b"Song.wav");
     menu_music::update(m);
+    // the screens go on while the loading thread decodes the track
+    assert_eq!(w(|w| (std::mem::take(&mut w.line), w.samples.len())), (String::new(), 0));
+    m.load_music();
+    menu_music::update(m);
     assert!(w(|w| std::mem::take(&mut w.line)).contains("playch"));
     assert_eq!(w(|w| w.samples.len()), 1);
     let finds = w(|w| w.finds);
@@ -1354,6 +1373,7 @@ fn menu_music_playback() {
     assert!(w(|w| std::mem::take(&mut w.line)).contains("stopch"));
     assert!(w(|w| w.samples.is_empty()));
     menu_music::set_volume(m, 0.75);
+    m.load_music();
     menu_music::update(m);
     assert!(w(|w| std::mem::take(&mut w.line)).contains("playch"));
     assert_eq!(w(|w| w.samples.len()), 1);
@@ -1361,7 +1381,13 @@ fn menu_music_playback() {
     menu_music::update(m);
     assert!(w(|w| std::mem::take(&mut w.line)).contains("stopch"));
     assert!(w(|w| w.samples.is_empty()));
+    // silence wanted before the track is there
     menu_music::select(m, b"Outro.wav");
+    menu_music::select(m, b"none");
+    m.load_music();
+    assert!(w(|w| w.samples.is_empty()));
+    menu_music::select(m, b"Outro.wav");
+    m.load_music();
     r.run("delmgr", "");
     r.run("shutdown", "");
     r.run("cleanup", "");

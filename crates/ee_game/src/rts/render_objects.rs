@@ -70,9 +70,10 @@ pub fn grid_mode() -> i32 {
 }
 
 /// The render object `kind`'s pass `which`.
-pub fn pass(
+pub(crate) fn pass(
     g: &mut System,
     frame: &mut ro_views::Snapshot,
+    ambient: &mut crate::gamecpp::ambient_io::AmbientSounds,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     kind: RenderObject,
@@ -99,13 +100,13 @@ pub fn pass(
         (Terrain, RenderScene) => ro_views::terrain_render_scene(g),
         (GroundShadows, FrameStarting) => {
             owner.command(|sim_world| render_object::frame_clocks_and_camera(g, owner, &owner.camera, sim_world));
-            owner.command(|sim_world| render_object::fill_render_lists(g, owner, session, sim_world));
+            owner.command(|sim_world| render_object::fill_render_lists(g, ambient, owner, session, sim_world));
         }
         (GroundShadows, RenderScene) => {
             ro_views::ground_shadows_render_scene(g, owner, frame, session.graphics.active());
         }
         (Units, FrameStarting) => {
-            owner.command(|sim_world| render_object::fill_render_lists(g, owner, session, sim_world))
+            owner.command(|sim_world| render_object::fill_render_lists(g, ambient, owner, session, sim_world))
         }
         (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, owner, frame, session, false),
         (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, owner, frame, session),

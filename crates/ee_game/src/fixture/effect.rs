@@ -22,7 +22,7 @@
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_render::gfx::sim_effects::args_of;
-use ee_sim::ids::{PlayerId, UnitHandle};
+use ee_sim::ids::PlayerId;
 use ee_sim::world::effects::{EffectPlace, EffectRequest};
 use ee_sim::world::graphic_effects::GraphicKind;
 use ee_sim::world::{World, WorldView};
@@ -51,8 +51,7 @@ pub(super) fn run(line: &[u8], owner: &'static crate::sim_world::WorldCell, sim_
     let to = on_ground(x + REACH, y, sim_world).unwrap_or(at);
     let unit = |mine: bool| {
         let view = WorldView::from_world(sim_world)?;
-        let (_, handle) = nearest(owner, &view, mine, i64::from(tx), i64::from(ty), sim_world)?;
-        UnitHandle::from_u64(handle)
+        nearest(owner, &view, mine, i64::from(tx), i64::from(ty), sim_world).map(|(_, unit)| unit)
     };
     let tiles: Vec<[i32; 2]> = (ty - WEATHER_REACH..=ty + WEATHER_REACH)
         .flat_map(|ty| (tx - WEATHER_REACH..=tx + WEATHER_REACH).map(move |tx| [tx, ty]))
@@ -113,7 +112,7 @@ pub(super) fn run_unit(line: &[u8], owner: &crate::sim_world::WorldCell, sim_wor
 pub(super) fn remove_unit(x: u64, y: u64, owner: &crate::sim_world::WorldCell, sim_world: &mut World) -> &'static str {
     let tile = (x as i64 / 100, y as i64 / 100);
     let Some(view) = WorldView::from_world(sim_world) else { return "rejected" };
-    let unit = nearest(owner, &view, true, tile.0, tile.1, sim_world).and_then(|(_, unit)| UnitHandle::from_u64(unit));
+    let unit = nearest(owner, &view, true, tile.0, tile.1, sim_world).map(|(_, unit)| unit);
     let (Some(player), Some(unit)) = (view.current_player_key(), unit) else { return "unit-unknown" };
     ee_sim::units::player_units::kill_unit(owner, player, unit, true, sim_world);
     "unit-removed"

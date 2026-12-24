@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use std::collections::BTreeMap;
 
@@ -90,7 +91,7 @@ impl UhHost for Mock {
         self.rust.push("node_calamity");
         (node == 50).then_some(crate::tech::calamity_class::ClassSnapshot {
             handle: Some(CalamityClassHandle::fixture(51)),
-            kind: 6,
+            kind: Some(Calamity::kCalamityPlague),
             cast_by_all: true,
             ..Default::default()
         })
@@ -358,7 +359,7 @@ fn calamities_and_ghosts() {
     assert!(h.rust.is_empty());
     assert_eq!(
         calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 3, sim_world),
-        (Some(crate::ids::CalamityClassHandle::fixture(51)), 6, true)
+        (Some(crate::ids::CalamityClassHandle::fixture(51)), 7, true)
     );
     assert_eq!(h.rust, ["node_calamity"]);
 }
