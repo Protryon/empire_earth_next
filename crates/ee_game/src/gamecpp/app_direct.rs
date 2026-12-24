@@ -27,7 +27,7 @@ pub(crate) fn set_stance(
         other,
         stance,
         flag,
-        super::minimap::ee_gamecpp_minimap_redraw,
+        super::minimap::minimap_redraw,
         sim_world,
     );
 }

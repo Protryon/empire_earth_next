@@ -41,7 +41,7 @@ The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (no
 | 4 | **Fixed.** UI thread, the World: `pause_graphics` (`ui_calls.rs`, `startup.rs`), `resume_graphics` (`server.rs`, `ui_objects_ffi.rs`), `load_main_screen` (`message.rs`), the queue barrier in `clear_game` and `EE_SCREENS_UG_OP_RELEASE_SCENE` | the graphics thread to answer a message | it handles its queue in order, and 0x504 (release the scene, posted by the loader) and the screenshot took the World: with one of them queued ahead, the answer never came. Both go behind the later messages now while another thread has the World, and the screenshot's asker waits for the screenshot, not for the queue |
 | 5 | **Fixed.** Quit (`startup.rs` `stop_workers`), the World | the loader, the graphics thread and the music thread to end | the loader runs `owner.command`; the graphics thread as in 4; the music thread reads the epoch with `owner.inspect` when it starts a song |
 | 6 | UI thread, the World: `stop_physics`, `clear_game` | the physics thread to stop its timer | in `sim-no-locks.md`; the branch `rust-load-hang` fixes the UI's part |
-| 7 | **Fixed.** UI thread, the store: `ee_preload_wait_for_queue` | the loader's queue | in `sim-no-locks.md` |
+| 7 | **Fixed.** UI thread, the store: `wait_for_queue` | the loader's queue | in `sim-no-locks.md` |
 | 8 | **Fixed.** `persist_save.rs` `unmute`, the World | one rendered frame | in `sim-no-locks.md` |
 | 9 | **Fixed.** `ActionBorrow::take` (`game_actions_cpp_host.rs`), perhaps the World | another thread to give an action back | only if two threads ran one action; no such case found. It is refused at once now |
 | 10 | A scripted editor step (EE-SIM), the World: `drain_editor_queue` | the editor's loader | its jobs run `owner.command`. Test driver only |
@@ -133,20 +133,17 @@ deadlock, only cost time.
 Read again on `92dde033af` for one question: can two threads each wait for a lock the other has? Found by reading, not by a
 run. I found no such pair among the statics above. Each one that stays says so in the code, with its reason.
 
-The three locks of a session (`session_objs.rs` `SessionLock`), every caller followed:
+A session's three locks (`session_objs.rs`) are gone, one commit for each. Why each could go:
 
-- `Search`: taken by a connection request and by a ping's answer, both inside an edit of the World. It guards nothing more.
-- `Fast`: the tick and a selection take it inside the World. Any other order takes it without the World, but only to read
-  the selection's number, one byte that is written in one step and only inside the World. Without the lock the order gets
-  the old or the new number, as now, and the UI thread no longer waits for the order that is running.
-- `Attempt`: keeps two threads from removing the same player twice. In the open lobby the server's threads boot inside the
-  World. While a game loads they do not, so there the lock is needed until the removal starts by taking the player's seat:
-  whoever gets the seat does the rest.
+- `Search` was taken by a connection request and by a ping's answer, both inside an edit of the World. It guarded nothing more.
+- `Fast` was taken by the tick and a selection inside the World. Any other order took it without the World, but only to
+  read the selection's number, one byte that is written in one step and only inside the World. The order still gets the
+  old or the new number, and the UI thread no longer waits for the order that is running.
+- `Attempt` kept two threads from removing the same player twice. The removal now starts by taking the player's seat
+  (`take_seat`), and whoever gets the seat does the rest.
 
-So all three can go. The branch `rust-game1-session-locks` does it, one commit for each; it is not on the trunk yet and still
-has the old field names of `ee_render` and `ee_game`. Its test removes the same player from two threads, 1000 times. The leave
-message goes out once each time; with the seat looked up and emptied in two steps, it went out twice in the ninth round. An order in the open lobby runs unframed and does not take `Fast`; if it did,
-it and a boot would take `Fast` and the lobby's lock in opposite orders today.
+The test for the last one removes the same player from two threads, 1000 times. The leave message goes out once each time;
+with the seat looked up and emptied in two steps, it goes out twice after a few rounds.
 
 Two places are worth knowing:
 

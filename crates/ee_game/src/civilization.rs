@@ -43,7 +43,7 @@ fn replay(
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
-pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
+pub fn civ_init(f: &mut EeGameCivFields) {
     if f.name.is_null() {
         f.name = ee_sim::wide_text::WideText::new();
     }
@@ -56,7 +56,7 @@ pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
 }
 
 /// `AddPoints`: to both the available and the maximum points.
-pub fn ee_gamecpp_civ_add_points(player: impl ee_sim::ids::PlayerKey, amount: i32, sim_world: &mut ee_sim::World) {
+pub fn civ_add_points(player: impl ee_sim::ids::PlayerKey, amount: i32, sim_world: &mut ee_sim::World) {
     Change::AddPoints(amount as u32).apply(player, sim_world);
 }
 
@@ -74,7 +74,7 @@ pub(crate) fn refresh_purchased(
     replay(owner, player.key(), ReplayKind::Refresh, sim_world);
 }
 
-pub fn ee_gamecpp_civ_apply_level21(
+pub fn civ_apply_level21(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: impl PlayerKey,
     sim_world: &mut ee_sim::World,
@@ -90,7 +90,7 @@ pub(crate) fn reapply_purchased(
     replay(owner, player.key(), ReplayKind::Reapply, sim_world);
 }
 
-pub fn ee_gamecpp_civ_apply_deferred(
+pub fn civ_apply_deferred(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: impl PlayerKey,
     sim_world: &mut ee_sim::World,
@@ -175,7 +175,7 @@ mod tests {
         let mut civ = EeGameCivFields::default();
         civ.deferred_upgrades.push(12);
         civ.available_points = 50;
-        ee_gamecpp_civ_init(&mut civ);
+        civ_init(&mut civ);
         assert!(!civ.name.is_null());
         assert!(civ.name.bytes().is_empty());
         assert!(civ.deferred_upgrades.as_slice().is_empty());

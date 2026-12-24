@@ -1,0 +1,35 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -968,6 +968,32 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
++    -- Guard the approach, but do not fight inside a known enemy
++    -- tower's range beyond the home claim. Keep direct worker defense.
++    local cap = view.claim_range or 0
++    if full_post and g.task == "defend" and g.role == "pool" and not g.sea
++        and tx >= 0 and cap > 0 and near(g.x, g.y, tx, ty, cap) then
++        local defs, k = nil, 1
++        for _, c in ipairs(cands) do
++            local u = c.u
++            local drop = false
++            if not near(u.x, u.y, tx, ty, cap) then
++                defs = defs or defences_near(cx, cy, M.LEASH_SCAN, 1)
++                drop = defended(defs, u.x, u.y) and ((u.attack or 0) <= 0 or
++                    #ai.units{category = "citizen", near = {u.x, u.y, (u.range or 0) // 100 + 3}, limit = 1} == 0)
++            end
++            if drop then
++                cands.protected = cands.protected or {}
++                cands.protected[u.id] = true
++                print(string.format("classic_lua pool.cover id=%d target=%d class=%s at=%d,%d n=%d",
++                    g.id, u.id, u.type, u.x, u.y, #recs))
++            else
++                cands[k] = c
++                k = k + 1
++            end
++        end
++        for j = k, #cands do cands[j] = nil end
++    end
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
+         set_state(g, "fighting")

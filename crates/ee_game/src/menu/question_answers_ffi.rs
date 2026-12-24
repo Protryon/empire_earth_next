@@ -15,7 +15,7 @@ use crate::menu::save_load::SaveLoadEvent;
 #[cfg(not(test))]
 pub(crate) fn run(answer: Answer, world: &mut ee_sim::World) {
     match answer {
-        Answer::RestartClient(owner) => crate::menu::single_player_ffi::ee_screens_join_restart_client(&[], owner),
+        Answer::RestartClient(owner) => crate::menu::single_player_ffi::join_restart_client(&[], owner),
         Answer::Handler(handler, text) => handler(&text),
         Answer::Question(question) => dispatch(question, world),
         Answer::Boot { player, accepted } => crate::lobby::lobby_form_ffi::answer_boot(player, accepted, world),
@@ -71,9 +71,7 @@ fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
         Question::Scenario(event) => {
             crate::editor::scenario_editor_ffi::dispatch(None, event, sim_world);
         }
-        Question::Civilization(question) => {
-            crate::civilization::civ_whole_ffi::ee_screens_cb_answer(question, sim_world)
-        }
+        Question::Civilization(question) => crate::civilization::civ_whole_ffi::civ_builder_answer(question, sim_world),
     }
 }
 

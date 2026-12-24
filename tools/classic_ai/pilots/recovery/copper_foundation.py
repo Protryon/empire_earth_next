@@ -16,7 +16,7 @@ ENTRY = b"local function assign_subgroups(view, memory, pk, counter_only)\n"
 
 
 def tag(base, count):
-    if base not in ("home", "postgoal") or not 0 <= count <= 10:
+    if base not in ("home", "postgoal", "farmguard") or not 0 <= count <= 10:
         raise ValueError("unknown case")
     return base if not count else f"{base}case{count}"
 
@@ -36,10 +36,13 @@ def inject(source, count):
     return source.replace(ENTRY, ENTRY + extra.encode())
 
 
-def prepare(root, baseline, change, probe):
+def prepare(root, baseline, change, probe, farmguard=None):
     main = probe.read_bytes()
+    roles = [("home", baseline), ("postgoal", change)]
+    if farmguard:
+        roles.append(("farmguard", farmguard))
     for count in range(1, 11):
-        for role, path in [("home", baseline), ("postgoal", change)]:
+        for role, path in roles:
             source = inject(path.read_bytes(), count)
             dest = root/("rng"+tag(role, count)+"00")
             dest.mkdir()
@@ -49,6 +52,7 @@ def prepare(root, baseline, change, probe):
 
 def evidence(lines, role, count):
     values, decision, fell = [], [], []
+    relief = []
     for line in lines:
         if f" p{SEAT} " not in line:
             continue
@@ -62,24 +66,35 @@ def evidence(lines, role, count):
             decision.append((int(line.split()[1]), "home"))
         if f"classic_lua aid.empty town={SITE} " in line:
             decision.append((int(line.split()[1]), "postgoal"))
+        if "classic_lua aid.farms " in line:
+            data = frontier.pressure.game_log.kv(line.partition(" | ")[0])
+            relief.append((int(line.split()[1]), *(int(data[k]) for k in ("id", "units", "x", "y", "enemies"))))
         if f"building.lost unit=b_settlement id={SITE} " in line:
             if " built=0 " not in line:
                 raise ValueError("settlement completed before destruction")
             fell.append(int(line.split()[1]))
     if len(values) != count or any(not 0 <= d <= 65535 for d in values):
         raise ValueError("missing or invalid draws")
-    if not decision or decision[0] != (AT, role):
+    expected = "postgoal" if role == "farmguard" else role
+    if not decision or decision[0] != (AT, expected):
         raise ValueError("wrong first order")
-    return values, dict(action=decision[0][1], decisions=len(decision),
-                        sent_later=int(any(a != role for _, a in decision)),
-                        fell_ms=fell[0] if fell else None)
+    if role == "farmguard":
+        if not relief or relief[0] != (AT, 18, 7, 70, 72, 9):
+            raise ValueError("wrong relief group, granary or enemy count")
+    elif relief:
+        raise ValueError("unexpected order to the granary")
+    return values, dict(action=role, decisions=len(decision),
+                        sent_later=int(any(a != expected for _, a in decision)), fell_ms=fell[0] if fell else None)
 
 
 def defense(lines):
     """How long did the same seven soldiers remain on duty? Cap survivors at the last report."""
     before, after, gone = None, [], None
+    push, released = {}, 0
     pattern = re.compile(rf"EE-AI (\d+) p{SEAT} next next\.print group (gone )?id=18 (.*)")
     for line in lines:
+        if f" p{SEAT} next next.print classic_lua army.push sent=" in line:
+            push[int(line.split()[1])] = int(frontier.pressure.game_log.kv(line)["sent"])
         match = pattern.fullmatch(line.partition(" | ")[0])
         if not match:
             continue
@@ -92,7 +107,11 @@ def defense(lines):
             raise ValueError("group disappeared or changed duty")
         lost = int(fields["lost"])
         if match[2]:
-            if lost != 12:
+            # A push can empty a duty group without a death. Do not
+            # infer which individuals joined it from the count alone.
+            released = 12 - lost
+            if (released < 0 or (released and (push.get(ms, 0) < released
+                                               or not after or after[-1][1] != released))):
                 raise ValueError("unexpected loss total")
             gone = ms
         else:
@@ -105,9 +124,12 @@ def defense(lines):
     if [before[1][k] for k in ("task", "units", "lost")] != ["defend", "7", "5"]:
         raise ValueError("unexpected starting guard")
     last = after[-1][0]
-    return dict(post_x=int(after[0][2]["tx"]), post_y=int(after[0][2]["ty"]),
-                gone_ms=gone, observed_ms=(gone or last)-AT,
-                remaining=0 if gone else after[-1][1], last_report_ms=last)
+    result = dict(post_x=int(after[0][2]["tx"]), post_y=int(after[0][2]["ty"]),
+                  gone_ms=gone, observed_ms=(gone or last)-AT,
+                  remaining=0 if gone else after[-1][1], last_report_ms=last)
+    if released:
+        result["unlost_at_push"] = released
+    return result
 
 
 def army_source(run):
@@ -133,7 +155,9 @@ def read(root, role, count, seen, first):
     return run, info | defense(lines)
 
 
-def measure(root, counts):
+def measure(root, counts, reference="home", trial="postgoal"):
+    if (reference, trial) not in (("home", "postgoal"), ("home", "farmguard"), ("postgoal", "farmguard")):
+        raise ValueError("unknown comparison")
     if counts[0] != 0 or counts != sorted(set(counts)):
         raise ValueError("start with the original pair")
     seen, first = {}, {}
@@ -141,10 +165,10 @@ def measure(root, counts):
     prices = after.battles.exchange.prices()
     names = frontier.pressure.priority.units()
     for count in counts:
-        pairs = [read(root, role, count, seen, first) for role in ("home", "postgoal")]
+        pairs = [read(root, role, count, seen, first) for role in (reference, trial)]
         a, b = [g for g, _ in pairs]
         if count == 0:
-            first.update(home=a, postgoal=b)
+            first.update({reference:a, trial:b})
         delta = audit.compare(b, a, earliest=AT)
         if delta["order_ms"] != AT:
             raise ValueError("first change missed the aid call")
@@ -170,16 +194,19 @@ if __name__ == "__main__":
     make = sub.add_parser("prepare")
     for k in ("out", "baseline", "change", "main"):
         make.add_argument(k, type=Path)
+    make.add_argument("--farmguard", type=Path)
     run = sub.add_parser("measure")
     run.add_argument("bank", type=Path)
     run.add_argument("out", type=Path)
     run.add_argument("counts", nargs="+", type=int)
+    run.add_argument("--reference", choices=["home", "postgoal"], default="home")
+    run.add_argument("--trial", choices=["postgoal", "farmguard"], default="postgoal")
     args = parser.parse_args()
     if args.action == "prepare":
-        prepare(args.out, args.baseline, args.change, args.main)
+        prepare(args.out, args.baseline, args.change, args.main, args.farmguard)
     else:
         groups = dict(games=[], after=[], forces=[])
-        for kind, record in measure(args.bank, args.counts):
+        for kind, record in measure(args.bank, args.counts, args.reference, args.trial):
             groups[kind].append(record)
         args.out.mkdir(exist_ok=True, parents=True)
         for kind, rows in groups.items():

@@ -20,7 +20,7 @@ fn se_unit_call<T: Copy>(
     }
 }
 
-pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_world: &mut ee_sim::World) {
+pub fn wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_world: &mut ee_sim::World) {
     if wall.get(|w| w.editor) {
         se_unit_call(wall, |tools| &tools.wall, UnitEvent::CancelWall, sim_world);
     } else {
@@ -28,7 +28,7 @@ pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_wo
     }
 }
 
-pub fn ee_screens_wall_build(
+pub fn wall_build(
     owner: &'static crate::sim_world::WorldCell,
     wall: &Placement<EeScreensBuildWallFields>,
     sim_world: &mut ee_sim::World,
@@ -41,7 +41,7 @@ pub fn ee_screens_wall_build(
     }
 }
 
-pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_world: &mut ee_sim::World) {
+pub fn gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_world: &mut ee_sim::World) {
     if gate.get(|g| g.editor) {
         se_unit_call(gate, |tools| &tools.gate, UnitEvent::CancelGate, sim_world);
     } else {
@@ -49,7 +49,7 @@ pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_wo
     }
 }
 
-pub fn ee_screens_gate_build(
+pub fn gate_build(
     owner: &'static crate::sim_world::WorldCell,
     gate: &Placement<EeScreensBuildGateFields>,
     x: f32,
@@ -67,7 +67,7 @@ pub fn ee_screens_gate_build(
 /// No point yet (-99, -99).
 const NO_POINT: EeScreensPoint = EeScreensPoint { x: -99.0, y: -99.0 };
 
-pub fn ee_screens_wall_initialize(wall: &Placement<EeScreensBuildWallFields>, player: i32) {
+pub fn wall_initialize(wall: &Placement<EeScreensBuildWallFields>, player: i32) {
     wall.set(|w| {
         w.start = NO_POINT;
         w.end = NO_POINT;
@@ -76,11 +76,11 @@ pub fn ee_screens_wall_initialize(wall: &Placement<EeScreensBuildWallFields>, pl
     });
 }
 
-pub fn ee_screens_wall_terminate() {
+pub fn wall_terminate() {
     crate::ui_host::ui14a_direct::pl_unlock_cursor();
 }
 
-pub fn ee_screens_gate_clear_ghosts(
+pub fn gate_clear_ghosts(
     gate: &Placement<EeScreensBuildGateFields>,
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
@@ -90,7 +90,7 @@ pub fn ee_screens_gate_clear_ghosts(
     ee_sim::app::ghosts::clear_in(sim_world);
 }
 
-pub fn ee_screens_gate_initialize(
+pub fn gate_initialize(
     owner: &crate::sim_world::WorldCell,
     gate: &Placement<EeScreensBuildGateFields>,
     player: i32,
@@ -105,11 +105,11 @@ pub fn ee_screens_gate_initialize(
     });
 }
 
-pub fn ee_screens_gate_terminate(
+pub fn gate_terminate(
     gate: &Placement<EeScreensBuildGateFields>,
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) {
-    ee_screens_gate_clear_ghosts(gate, owner, sim_world);
+    gate_clear_ghosts(gate, owner, sim_world);
     crate::ui_host::ui14a_direct::pl_unlock_cursor();
 }

@@ -117,7 +117,7 @@ impl PlayersHost for Host {
     }
 
     fn engine_count(&mut self) -> u32 {
-        crate::cp_engine::ee_cp_engine_choice_count() as u32
+        crate::cp_engine::engine_choice_count() as u32
     }
 
     fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
@@ -434,12 +434,12 @@ impl PlayersHost for Host {
 
     fn redraw_minimap(&mut self, sim_world: &mut ee_sim::World) {
         if sim_world.minimap.installed() {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
+            crate::gamecpp::minimap::minimap_redraw(sim_world);
         }
     }
 
     fn recolor_minimap(&mut self, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(sim_world);
+        crate::gamecpp::minimap::minimap_recolor(sim_world);
     }
 }
 

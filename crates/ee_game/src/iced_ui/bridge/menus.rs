@@ -497,7 +497,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         }
         MenuAction::CampaignScenario(act) => {
             if let Some(event) = super::super::with_nav_model(ScreenId::CampaignScenario, |m| act.apply(m)).flatten() {
-                crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
+                crate::menu::menus_ffi::dispatch_screen_event(event, None, sim_world);
             }
         }
         MenuAction::ModalDialog(act) => {

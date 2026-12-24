@@ -40,7 +40,7 @@ impl CheatHost for Host<'_> {
         let line = c_line(line);
         super::wstr::add_chat_text(line.as_bytes());
         if let Some(recording) = self.0 {
-            crate::app::world_capture::ee_app_capture_cheat_list(recording, &line);
+            crate::app::world_capture::capture_cheat_list(recording, &line);
         }
     }
     fn goto(&mut self, x: f32, y: f32, sim_world: &mut ee_sim::World) {
@@ -175,7 +175,7 @@ impl CheatSweepHost for SweepHost<'_> {
 }
 
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
-pub fn ee_gamecpp_capture_cheat_sweep(
+pub fn run_cheat_sweep(
     owner: &crate::sim_world::WorldCell,
     world: Option<ee_sim::world::Header>,
     recording: &Recording,

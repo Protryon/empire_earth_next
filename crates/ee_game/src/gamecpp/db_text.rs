@@ -264,7 +264,7 @@ pub(crate) fn report_mod_problems(sim_world: &mut ee_sim::World) {
 
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
 /// the same content; a broken one stops the game with its message.
-pub fn ee_gamecpp_db_load_rules(sim_world: &mut ee_sim::World) {
+pub fn db_load_rules(sim_world: &mut ee_sim::World) {
     let mut rules = super::database::data().rules.clone();
     let res = with_content(br"db\", |c| rules.load(c));
     if crate::mods::table("gameoptions").is_some() {
@@ -283,7 +283,7 @@ pub fn ee_gamecpp_db_load_rules(sim_world: &mut ee_sim::World) {
 }
 
 /// EEDumpRules: EE_DUMP_CONTENT's rules dump (after the db tables are loaded).
-pub fn ee_gamecpp_db_dump_rules() {
+pub fn db_dump_rules() {
     let Some(file) = dump_file() else {
         return;
     };

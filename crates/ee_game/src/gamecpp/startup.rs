@@ -255,7 +255,7 @@ pub(super) fn initialize_services(
         shutdown.register(ee_base::input::system::shutdown);
         ee_base::input::system::initialize(super::game_window().is_some(), key_names, 250);
         fp::round_to_nearest();
-        if !ee_gamecpp_startup_sounds(cell, shutdown) {
+        if !startup_sounds(cell, shutdown) {
             super::window_os_op(0);
             let message = super::wstr::text(string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
             let title = super::wstr::text(string_ids::IDS_ERROR_CANT_RUN_16EA);
@@ -264,7 +264,7 @@ pub(super) fn initialize_services(
         }
         fp::round_to_nearest();
         shutdown.register(ee_net::net::protocol::shutdown);
-        super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone(), cell);
+        super::entry::entry_initialize_network(net_handle.clone(), cell);
         crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
         fp::round_to_nearest();
         load_database(cell, &session.shared, shutdown, sim_world);
@@ -310,7 +310,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     graphics.access(|g| {
         let area = super::ro_raster::raster_table().drawn_in(g, false, |l| {
             ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts);
-            super::ro_units::ee_gamecpp_ru_load_media(l);
+            super::ro_units::render_units_load_media(l);
             let area = super::ro_views::create_sky_model(l);
             ee_render::gfx::shadows::create_shadow_model(l);
             area
@@ -514,7 +514,7 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
     crate::rts::graphics::wait_for_queue();
-    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
+    crate::preload::wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
     }
@@ -721,7 +721,7 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 /// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[inline(never)]
-pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &mut Shutdown) -> bool {
+pub fn startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &mut Shutdown) -> bool {
     use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
     use ee_audio::sound::mixerobj::{self, MixerId};
     shutdown.register(mixerobj::delete_all);
@@ -1071,7 +1071,7 @@ fn load_database(
         sim_world.install_data(data);
     };
     super::db_text::report_mod_problems(sim_world);
-    super::db_text::ee_gamecpp_db_load_rules(sim_world);
+    super::db_text::db_load_rules(sim_world);
     let mut k = 0usize;
     for (load, line) in TABLES_1_PRE {
         load_table(k, |file, _| load(file), line, sim_world);
@@ -1164,7 +1164,7 @@ fn load_database(
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
     create_plane_models(&cell.graphics());
     allocate_pools();
-    super::db_text::ee_gamecpp_db_dump_rules();
+    super::db_text::db_dump_rules();
     let environment = shared.environment.clone();
     shutdown.register(move || cell.command(|sim_world| delete_database(cell, &environment, sim_world)));
 }

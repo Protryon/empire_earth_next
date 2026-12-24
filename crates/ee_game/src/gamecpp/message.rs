@@ -276,7 +276,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
         let world = &mut *sim_world;
         migration.begin(world)
     } {
-        super::world::ee_gamecpp_world_remove_player(owner, false, index as u32, sim_world);
+        super::world::world_remove_player(owner, false, index as u32, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
     if index as u32 == super::records::player_rts(current(sim_world), sim_world).player_id
@@ -543,7 +543,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             let Some(slot) = slot.map(|slot| &mut slot.fields) else { return };
             match field {
                 SlotField::Engine => {
-                    let listed = i64::from(value) < crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64;
+                    let listed = i64::from(value) < crate::cp_engine::engine_choice_count() as u32 as i64;
                     slot.engine = if listed { value } else { crate::cp_engine::CHOICE_CLASSIC as u32 };
                 }
                 SlotField::Ready => slot.is_ready = value > 0,
@@ -598,11 +598,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
-            crate::game_log::ee_game_log_chat(
-                sim_world,
-                super::records::player_rts(sender, sim_world).player_id as u32,
-                text,
-            );
+            crate::game_log::log_chat(sim_world, super::records::player_rts(sender, sim_world).player_id as u32, text);
         }
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line
@@ -683,7 +679,7 @@ pub fn msg_player_act(
         }
         PlayerCommand::RedrawMinimap => {
             if pl == current(sim_world) {
-                super::minimap::ee_gamecpp_minimap_redraw(sim_world);
+                super::minimap::minimap_redraw(sim_world);
             }
         }
         PlayerCommand::UpdateJit => {

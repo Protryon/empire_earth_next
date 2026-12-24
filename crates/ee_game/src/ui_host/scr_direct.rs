@@ -96,7 +96,7 @@ pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World)
         ScreenAnswer::CloseCampaign => crate::menu::scenario_screens::CampaignEvent::MessageClosed.into(),
         ScreenAnswer::RestoreDefaults => crate::menu::settings_form::SettingsEvent::RestoreYes.into(),
     };
-    crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
+    crate::menu::menus_ffi::dispatch_screen_event(event, None, sim_world);
 }
 
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {

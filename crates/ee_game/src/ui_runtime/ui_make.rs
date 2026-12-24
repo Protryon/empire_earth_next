@@ -46,7 +46,7 @@ pub(crate) fn new_hud(
 pub(crate) fn um_new_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     let Some(owner) = crate::ui_runtime::ui_objects::manager_for(manager) else { return };
     let mut editor = crate::civilization::EeGameCivFields::default();
-    crate::civilization::ee_gamecpp_civ_init(&mut editor);
+    crate::civilization::civ_init(&mut editor);
     let points = crate::editor::es_direct::civ_builder_points() as u32;
     (editor.max_points, editor.available_points) = (points, points);
     let form = world_form::register_editor(editor);
