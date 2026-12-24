@@ -6,6 +6,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::app::settings::SettingsTexts;
 use crate::iced_ui::ScreenId;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::PlayerInformation;
@@ -370,7 +371,7 @@ pub fn options_player(options: usize, index: u32) -> usize {
 
 /// `gGamePreferences.settings.last_quick_save = EEShimText(name)`.
 pub fn settings_set_last_quick_save(name: EeScreensShimText) {
-    str_direct::assign_wide_text(settings_member(gobj::SET_LAST_QUICK_SAVE), name);
+    gobj::set_settings_text(|texts| &mut texts.last_quick_save, name.bytes());
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
@@ -442,7 +443,7 @@ pub fn gv_grab_scroll_speed() -> f32 {
 
 /// `EEShimOut(out, gGamePreferences.GetSettings().rasterizer_name)` (a UString).
 pub fn gt_rasterizer_name(out: EeScreensShimOut) {
-    out.0.extend(wstr::narrow::bytes(settings_member(gobj::SET_RASTERIZER_NAME)));
+    out.0.extend(gobj::settings_text(|texts| &texts.rasterizer_name));
 }
 
 /// `EEShimOut(out, UWideString(gGamePreferences.GetSettings().audio_device))`.
@@ -503,12 +504,12 @@ pub fn gv_rasterizer_is_current(index: u32) -> bool {
 
 /// `gPlayerName = EEShimText(text)`.
 pub fn tp_player(text: EeScreensShimText) {
-    str_direct::assign_wide_text(settings_member(gobj::SET_PLAYER_NAME), text);
+    gobj::set_settings_text(|texts| &mut texts.player_name, text.bytes());
 }
 
 /// `gGamePreferences.GetSettings().rasterizer_name = std::string(text).c_str()`.
 pub fn tp_rasterizer_setting(text: EeScreensShimText) {
-    wstr::narrow::assign(settings_member(gobj::SET_RASTERIZER_NAME), text.bytes());
+    gobj::set_settings_text(|texts| &mut texts.rasterizer_name, text.bytes());
 }
 
 /// `snprintf(settings.audio_device, sizeof, "%s", text)`: the text cut to 127 bytes and terminated.
@@ -526,12 +527,12 @@ pub fn tp_audio_device(text: EeScreensShimText) {
 
 /// `gGamePreferences.settings.SetLoadSavedGameName(EEShimString(text))`: `last_game_file = UString(text)`.
 pub fn tp_load_saved_name(text: EeScreensShimText) {
-    gobj::LoadName::SavedGame.assign_bytes(text.bytes());
+    gobj::set_settings_text(|texts| &mut texts.last_game_file, text.bytes());
 }
 
 /// `SetLoadScenarioName(EEShimString(text))`: `last_scenario_file = UString(text)`.
 pub fn tp_load_scenario_name(text: EeScreensShimText) {
-    gobj::LoadName::Scenario.assign_bytes(text.bytes());
+    gobj::set_settings_text(|texts| &mut texts.last_scenario_file, text.bytes());
 }
 
 // ---- the selection
@@ -969,24 +970,21 @@ pub fn rc_le_disconnect() {
     guaranteed_local(message);
 }
 
-/// The game settings' member at `offset` (`gGamePreferences.settings`).
-fn settings_member(offset: usize) -> usize {
-    gobj::prefs() + gobj::PREFS_SETTINGS + offset
-}
-
 /// `EEShimOut(out, gGamePreferences.settings.last_auto_save)`.
 pub fn last_auto_save(o: EeScreensShimOut) {
-    str_direct::out_wide(o, settings_member(gobj::SET_LAST_AUTO_SAVE));
+    o.0.extend(gobj::settings_text(|texts| &texts.last_auto_save));
 }
 
 /// `EEShimOut(out, gGamePreferences.settings.last_quick_save)`.
 pub fn last_quick_save(o: EeScreensShimOut) {
-    str_direct::out_wide(o, settings_member(gobj::SET_LAST_QUICK_SAVE));
+    o.0.extend(gobj::settings_text(|texts| &texts.last_quick_save));
 }
 
-/// The folder the game was installed from.
+/// The folder the game runs from, in upper case: never a stored path, since a play folder can move.
 pub fn installed_directory() -> Vec<u8> {
-    wstr::narrow::bytes(settings_member(gobj::SET_INSTALLED_DIRECTORY))
+    let mut directory = ee_base::ustring::startup_path(true).clone();
+    directory.change_case(ee_base::plat_core::utf8::upper);
+    directory.bytes().to_vec()
 }
 
 // ---- the random map generators, the save checks and the world's media dump (LLE/UI round 12: were EEScreens.cpp's
@@ -1066,27 +1064,27 @@ pub(crate) fn world_dump_media(
 
 // ---- the names and map types taken from a file
 
-/// The file name without its extension (its last four bytes), kept as `target`. An empty name leaves the
-/// target as it was.
-fn name_from_file(target: gobj::LoadName, name: &[u8]) {
+/// The file name without its extension (its last four bytes), kept as the text `which`. An empty name leaves the
+/// text as it was.
+fn name_from_file(which: impl FnOnce(&mut SettingsTexts) -> &mut Vec<u8>, name: &[u8]) {
     if !name.is_empty() {
-        target.assign_bytes(&name[..name.len().saturating_sub(4)]);
+        gobj::set_settings_text(which, &name[..name.len().saturating_sub(4)]);
     }
 }
 
 /// The saved game loaded last: the file `name` without its extension.
 pub fn load_saved_game_name_from_file(name: EeScreensShimText) {
-    name_from_file(gobj::LoadName::SavedGame, name.bytes())
+    name_from_file(|texts| &mut texts.last_game_file, name.bytes())
 }
 
 /// The scenario loaded last: the file `name` without its extension.
 pub fn load_scenario_name_from_file(name: EeScreensShimText) {
-    name_from_file(gobj::LoadName::Scenario, name.bytes())
+    name_from_file(|texts| &mut texts.last_scenario_file, name.bytes())
 }
 
 /// The same of the scenario the intro found.
 pub fn load_scenario_name_from_intro() {
-    name_from_file(gobj::LoadName::Scenario, found_scenario().0.file.bytes())
+    name_from_file(|texts| &mut texts.last_scenario_file, found_scenario().0.file.bytes())
 }
 
 /// The map type of the lobby's options: the scenario the intro found.

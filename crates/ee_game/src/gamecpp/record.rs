@@ -23,14 +23,6 @@ impl<T> Record<T> {
         f(&value)
     }
 
-    /// A copy. Nothing is held while the caller uses it.
-    pub(super) fn get(&self) -> T
-    where
-        T: Copy,
-    {
-        self.read(|value| *value)
-    }
-
     pub(super) fn edit<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         let value = self.value.lock();
         let Ok(mut value) = value.try_borrow_mut() else {
@@ -59,6 +51,6 @@ mod tests {
     #[test]
     fn a_record_can_be_read_while_it_is_read() {
         let score = Record::new("the score", 1);
-        assert_eq!(score.read(|value| *value + score.get()), 2);
+        assert_eq!(score.read(|value| *value + score.read(|again| *again)), 2);
     }
 }
