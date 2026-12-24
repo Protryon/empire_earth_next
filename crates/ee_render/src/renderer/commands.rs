@@ -20,6 +20,7 @@
 //!   nothing, over an earlier frame's depth.
 
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 
 use super::targets::FrameTargets;
 
@@ -39,12 +40,106 @@ enum Attachments {
     Color,
 }
 
+/// A buffer's bound range.
+#[derive(PartialEq)]
+struct BoundBuffer {
+    buffer: wgpu::Buffer,
+    offset: u64,
+    size: wgpu::BufferSize,
+}
+
+impl BoundBuffer {
+    /// Binds `slice` in `slot`; whether it was not bound already.
+    fn change(slot: &mut Option<BoundBuffer>, slice: &wgpu::BufferSlice<'_>) -> bool {
+        let (buffer, offset, size) = (slice.buffer(), slice.offset(), slice.size());
+        let bound = slot.as_ref().is_some_and(|b| (b.offset, b.size) == (offset, size) && b.buffer == *buffer);
+        if !bound {
+            *slot = Some(BoundBuffer { buffer: buffer.clone(), offset, size });
+        }
+        !bound
+    }
+}
+
+/// The vertex buffers a pipeline here reads at most.
+const VERTEX_SLOTS: usize = 2;
+
+/// A render pass that leaves out the calls setting what is already set: each one costs when it is recorded, when the
+/// pass is encoded and in the driver. (wgpu itself leaves out a pipeline or bind group set again, not the others.)
+pub struct FramePass {
+    pass: wgpu::RenderPass<'static>,
+    /// x, y, width, height, near, far
+    viewport: Option<[f32; 6]>,
+    scissor: Option<[u32; 4]>,
+    vertices: [Option<BoundBuffer>; VERTEX_SLOTS],
+    indices: (Option<BoundBuffer>, wgpu::IndexFormat),
+}
+
+impl FramePass {
+    fn new(pass: wgpu::RenderPass<'static>) -> FramePass {
+        FramePass {
+            pass,
+            viewport: None,
+            scissor: None,
+            vertices: [const { None }; VERTEX_SLOTS],
+            indices: (None, wgpu::IndexFormat::Uint16),
+        }
+    }
+
+    pub fn set_viewport(&mut self, x: f32, y: f32, w: f32, h: f32, near: f32, far: f32) {
+        if self.viewport.replace([x, y, w, h, near, far]) != Some([x, y, w, h, near, far]) {
+            self.pass.set_viewport(x, y, w, h, near, far);
+        }
+    }
+
+    /// `rect`: left, top, width and height.
+    pub fn set_scissor_rect(&mut self, rect: [u32; 4]) {
+        if self.scissor.replace(rect) != Some(rect) {
+            let [x, y, w, h] = rect;
+            self.pass.set_scissor_rect(x, y, w, h);
+        }
+    }
+
+    pub fn set_vertex_buffer(&mut self, slot: usize, slice: wgpu::BufferSlice<'_>) {
+        if BoundBuffer::change(&mut self.vertices[slot], &slice) {
+            self.pass.set_vertex_buffer(slot as u32, slice);
+        }
+    }
+
+    pub fn set_index_buffer(&mut self, slice: wgpu::BufferSlice<'_>, format: wgpu::IndexFormat) {
+        let (bound, last) = &mut self.indices;
+        let changed = BoundBuffer::change(bound, &slice);
+        if std::mem::replace(last, format) != format || changed {
+            self.pass.set_index_buffer(slice, format);
+        }
+    }
+
+    pub fn set_pipeline(&mut self, pipeline: &wgpu::RenderPipeline) {
+        self.pass.set_pipeline(pipeline);
+    }
+
+    pub fn set_bind_group(&mut self, index: u32, group: &wgpu::BindGroup, offsets: &[u32]) {
+        self.pass.set_bind_group(index, group, offsets);
+    }
+
+    pub fn set_blend_constant(&mut self, color: wgpu::Color) {
+        self.pass.set_blend_constant(color);
+    }
+
+    pub fn draw(&mut self, vertices: Range<u32>, instances: Range<u32>) {
+        self.pass.draw(vertices, instances);
+    }
+
+    pub fn draw_indexed(&mut self, indices: Range<u32>, base_vertex: i32, instances: Range<u32>) {
+        self.pass.draw_indexed(indices, base_vertex, instances);
+    }
+}
+
 /// The pass being recorded.
 struct OpenPass {
     attachments: Attachments,
     /// the colour it draws into
     color: wgpu::TextureView,
-    pass: wgpu::RenderPass<'static>,
+    pass: FramePass,
     /// the depth is 1 everywhere: the pass began so, and nothing was drawn since
     depth_is_far: bool,
 }
@@ -53,6 +148,13 @@ impl OpenPass {
     fn is_on(&self, targets: &FrameTargets<'_>, attachments: Attachments) -> bool {
         self.attachments == attachments && self.color == *targets.color
     }
+}
+
+/// Bytes for a buffer, written at the submit.
+struct StagedWrite {
+    buffer: wgpu::Buffer,
+    offset: u64,
+    bytes: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -64,6 +166,35 @@ struct Recording {
     before: Vec<wgpu::CommandBuffer>,
     /// whole targets cleared to a colour, with no pass begun on them since
     clears: Vec<(wgpu::TextureView, wgpu::Color)>,
+    /// the uploads since the last submit
+    writes: Vec<StagedWrite>,
+    /// the memory of written ones
+    spare: Vec<Vec<u8>>,
+}
+
+impl Recording {
+    fn stage(&mut self, buffer: &wgpu::Buffer, offset: u64, bytes: &[u8]) {
+        let behind = |w: &StagedWrite| w.buffer == *buffer && w.offset + w.bytes.len() as u64 <= offset;
+        match self.writes.iter_mut().rev().find(|w| behind(w)) {
+            Some(write) => {
+                write.bytes.resize((offset - write.offset) as usize, 0);
+                write.bytes.extend_from_slice(bytes);
+            }
+            None => {
+                let mut memory = self.spare.pop().unwrap_or_default();
+                memory.extend_from_slice(bytes);
+                self.writes.push(StagedWrite { buffer: buffer.clone(), offset, bytes: memory });
+            }
+        }
+    }
+
+    fn write_staged(&mut self, queue: &wgpu::Queue) {
+        for StagedWrite { buffer, offset, mut bytes } in self.writes.drain(..) {
+            queue.write_buffer(&buffer, offset, &bytes);
+            bytes.clear();
+            self.spare.push(bytes);
+        }
+    }
 }
 
 /// The frame's commands.
@@ -132,6 +263,13 @@ impl FrameCommands {
         self.count(1, 0);
     }
 
+    /// Writes `bytes` at `offset` of `buffer` before the next submit. A queue write takes a buffer of its own for its
+    /// bytes, so the writes of a submit that follow one another in a buffer ([`super::upload::UploadBuffer`]'s) are
+    /// made as one; the gaps between them are zeroed.
+    pub(crate) fn write(&self, buffer: &wgpu::Buffer, offset: u64, bytes: &[u8]) {
+        self.recording.borrow_mut().stage(buffer, offset, bytes);
+    }
+
     /// Ends the open pass and submits what was recorded; None when nothing was.
     pub(crate) fn submit(&self, queue: &wgpu::Queue) -> Option<wgpu::SubmissionIndex> {
         let mut recording = self.recording.borrow_mut();
@@ -141,6 +279,7 @@ impl FrameCommands {
         if own.is_none() && recording.before.is_empty() {
             return None;
         }
+        recording.write_staged(queue);
         let submission = queue.submit(recording.before.drain(..).chain(own));
         self.submits.set(self.submits.get() + 1);
         self.count(0, 1);
@@ -155,7 +294,7 @@ fn encoder(device: &wgpu::Device) -> wgpu::CommandEncoder {
 impl FrameTargets<'_> {
     /// Records `draw` into the world's pass: the frame's colour and its depth (when it has one: a pipeline's
     /// depth state must say the same). The viewport and the scissor are the whole target; `draw` sets everything else.
-    pub fn draw(&self, draw: impl FnOnce(&mut wgpu::RenderPass<'static>)) {
+    pub fn draw(&self, draw: impl FnOnce(&mut FramePass)) {
         self.record(Attachments::World, |open| {
             open.depth_is_far = false;
             draw(&mut open.pass);
@@ -163,7 +302,7 @@ impl FrameTargets<'_> {
     }
 
     /// Records `draw` into a pass over the frame's colour alone: what goes over the finished frame.
-    pub fn draw_over(&self, draw: impl FnOnce(&mut wgpu::RenderPass<'static>)) {
+    pub fn draw_over(&self, draw: impl FnOnce(&mut FramePass)) {
         self.record(Attachments::Color, |open| draw(&mut open.pass));
     }
 
@@ -178,7 +317,7 @@ impl FrameTargets<'_> {
             let open = recording.open.as_mut().expect("begun");
             let (width, height) = self.physical;
             open.pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
-            open.pass.set_scissor_rect(0, 0, width, height);
+            open.pass.set_scissor_rect([0, 0, width, height]);
             draw(open);
         }
         if commands.immediate {
@@ -216,7 +355,12 @@ impl FrameTargets<'_> {
                 occlusion_query_set: None,
             })
             .forget_lifetime();
-        recording.open = Some(OpenPass { attachments, color: self.color.clone(), pass, depth_is_far: !keep_depth });
+        recording.open = Some(OpenPass {
+            attachments,
+            color: self.color.clone(),
+            pass: FramePass::new(pass),
+            depth_is_far: !keep_depth,
+        });
         self.commands.count(1, 0);
     }
 

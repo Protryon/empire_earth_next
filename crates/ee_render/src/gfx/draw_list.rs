@@ -372,6 +372,20 @@ impl std::fmt::Debug for Held<'_> {
     }
 }
 
+/// What a replayed list leaves for the next: its reads (the scene's state in them is then out of date) and the memory
+/// of its items.
+#[derive(Debug)]
+pub(crate) struct ListMemory {
+    pub(crate) reads: Option<SceneReads>,
+    items: Vec<DrawItem>,
+}
+
+impl ListMemory {
+    pub(crate) fn new(reads: SceneReads) -> ListMemory {
+        ListMemory { reads: Some(reads), items: Vec::new() }
+    }
+}
+
 impl DrawList<'static> {
     /// A list answering from `reads`.
     pub fn new(resources: Resources, reads: SceneReads) -> DrawList<'static> {
@@ -391,10 +405,17 @@ impl<'s> DrawList<'s> {
         DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
+    /// [`DrawList::held`] in memory an earlier list left.
+    pub(crate) fn held_again(resources: Resources, memory: ListMemory, system: &'s mut System) -> DrawList<'s> {
+        DrawList { items: memory.items, ..DrawList::held(resources, memory.reads, system) }
+    }
+
     /// Consume the same borrow used for the list's reads and builds.
-    pub(crate) fn replay_held(mut self, table: &EeGfxRaster) {
+    pub(crate) fn replay_held(mut self, table: &EeGfxRaster) -> ListMemory {
         let Some(Held(system)) = self.held.take() else { unreachable!("held list") };
-        self.replay(table, system.into_inner());
+        self.replay_items(table, system.into_inner());
+        self.items.clear();
+        ListMemory { reads: self.reads, items: self.items }
     }
 }
 
@@ -543,8 +564,21 @@ impl DrawList<'_> {
     /// scene's draw state, the models' and textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
     /// the raster table's. Nothing here locks the system.
     pub fn replay(self, table: &EeGfxRaster, system: &mut System) {
-        for item in self.items {
-            replay_item(table, system, item);
+        self.replay_items(table, system);
+    }
+
+    fn replay_items(&self, table: &EeGfxRaster, system: &mut System) {
+        let mut items = self.items.iter().peekable();
+        let lighting = self.reads.as_ref().map(|reads| &reads.lighting);
+        while let Some(item) = items.next() {
+            if replay_on_system(table, system, lighting, item) {
+                continue;
+            }
+            // The tables take a lock and apply the queued reference counts: opened once for a run of items.
+            live(system, |r| {
+                replay_on_tables(r, item);
+                while items.next_if(|item| replay_on_tables(r, item)).is_some() {}
+            });
         }
     }
 
@@ -961,77 +995,112 @@ fn live<R>(system: &mut System, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R
     f(&mut system.renderer().raster_tables())
 }
 
-/// One item handed to the renderer's recorders, in the held system.
-fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
+/// An item that needs the whole held system (a set-up of the lights, a model's draw, the batches, the 2D) handed to
+/// it; false for the tables' ([`replay_on_tables`]). `lighting`: the lighting set-ups' inputs as the list's draw read
+/// them, taken now when it read none.
+fn replay_on_system(
+    table: &EeGfxRaster,
+    system: &mut System,
+    lighting: Option<&EeGfxLightingInputs>,
+    item: &DrawItem,
+) -> bool {
     match item {
-        DrawItem::AlphaRef(v) => live(system, |r| r.scene.alpha_ref = v),
-        DrawItem::Fog(v) => live(system, |r| r.scene.fog_on = v),
-        DrawItem::Ambient(c) => live(system, |r| r.scene.set_ambient_color([c.red, c.green, c.blue])),
-        DrawItem::ZBuffer(v) => live(system, |r| r.scene.z_buffer = v),
-        DrawItem::ZCompare(v) => live(system, |r| r.scene.z_compare = v),
-        DrawItem::Blending(source, destination) => live(system, |r| r.scene.blending = (source, destination)),
-        DrawItem::Shading(v) => live(system, |r| r.scene.shading = v),
-        DrawItem::AlphaTesting(v) => live(system, |r| r.scene.alpha_testing = v),
-        DrawItem::Culling(v) => live(system, |r| r.scene.culling = v),
-        DrawItem::Lighting(kind) => (table.lighting)(system, kind),
-        DrawItem::FogFactor { fog, .. } => {
-            // the answer was the list's; the scene's fog turned off as the call does
-            if fog {
-                live(system, |r| r.scene.fog_on = false);
-            }
-        }
-        DrawItem::DepthRange { near, far } => (table.depth_range)(system, near, far),
-        DrawItem::Model(m, op) => match op {
-            ModelOp::Opacity(v) => live(system, |r| r.opacity(m, v)),
-            ModelOp::Transform(t) => live(system, |r| r.transform(m, &t)),
-            ModelOp::TransformScaled(t, [sx, sy, sz]) => live(system, |r| r.transform_scaled(m, &t, sx, sy, sz)),
-            ModelOp::PreTransform(t) => live(system, |r| r.pre_transform(m, &t)),
-            ModelOp::Scale(v) => live(system, |r| r.scale(m, v)),
-            ModelOp::Texture(t) => live(system, |r| r.material_texture(m, t)),
-            ModelOp::OwnTexture(t) => live(system, |r| r.own_texture(m, t)),
-            ModelOp::Color(c) => live(system, |r| r.color(m, c)),
-            ModelOp::MaterialOpacity(v) => live(system, |r| r.material_opacity(m, v)),
-            ModelOp::Frame(f) => live(system, |r| r.frame(m, f)),
-            ModelOp::Tween { next, fraction } => live(system, |r| r.tween(m, next, fraction)),
-            ModelOp::ScrollU(d) => live(system, |r| r.scroll_u(m, d)),
-            ModelOp::RestoreU => live(system, |r| r.restore_u(m)),
-            ModelOp::ScrollV(d) => live(system, |r| r.scroll_v(m, d)),
-            ModelOp::RestoreV => live(system, |r| r.restore_v(m)),
-            ModelOp::ShiftV(d) => live(system, |r| r.shift_v(m, d)),
-            ModelOp::Stretch { length, width, scroll } => live(system, |r| r.stretch(m, length, width, scroll)),
-            ModelOp::Unstretch => live(system, |r| r.unstretch(m)),
-            ModelOp::FrameTextures(t) => live(system, |r| r.frame_textures(m, t)),
-            ModelOp::Draw { opacity } => {
-                (table.model_draw)(system, m, opacity);
+        DrawItem::Lighting(kind) => match lighting {
+            Some(inputs) => (table.lighting)(system, *kind, inputs),
+            None => {
+                let inputs = (table.lighting_inputs)(system.renderer());
+                (table.lighting)(system, *kind, &inputs);
             }
         },
-        DrawItem::TextureFrame(t, f) => live(system, |r| r.texture_frame(t, f)),
-        DrawItem::TextureWrap(t) => live(system, |r| r.texture_wrap(t)),
-        // answered by the list, done when recorded: nothing left to hand on
-        DrawItem::ScreenPoint(_) | DrawItem::SubModelOffset { .. } | DrawItem::Built(_) => {}
+        DrawItem::DepthRange { near, far } => (table.depth_range)(system, *near, *far),
+        DrawItem::Model(m, ModelOp::Draw { opacity }) => {
+            (table.model_draw)(system, *m, *opacity);
+        }
         DrawItem::ScreenLine { from, to, opacity } => {
             (table.screen_line)(system, from.0, from.1, to.0, to.1, opacity.0, opacity.1);
         }
-        DrawItem::Text { x, y, text, color } => (table.draw_text)(system, x, y, visible_text(text.as_bytes()), color),
-        DrawItem::StoreMesh { model, vertices, triangles } => {
-            live(system, |r| r.store_mesh(model, &vertices, &triangles))
+        DrawItem::Text { x, y, text, color } => {
+            (table.draw_text)(system, *x, *y, visible_text(text.as_bytes()), *color);
         }
-        DrawItem::FogType(v) => live(system, |r| r.scene.fog.kind = v),
-        DrawItem::FogColor(c) => live(system, |r| r.scene.set_fog_color([c.red, c.green, c.blue])),
-        DrawItem::FogRange(start, end) => live(system, |r| r.scene.set_fog_range(start, end)),
-        DrawItem::AmbientIntensity(v) => live(system, |r| r.scene.set_ambient_intensity(v)),
-        DrawItem::GroupColor { object, color, part } => live(system, |r| r.group_color(object, color, part)),
-        DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(system, slot, rect, colors),
-        DrawItem::BarDraw(slot) => (table.bar_draw)(system, slot),
-        DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(system, &lines, start_u, end_u),
+        DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(system, *slot, *rect, *colors),
+        DrawItem::BarDraw(slot) => (table.bar_draw)(system, *slot),
+        DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(system, lines, *start_u, *end_u),
         DrawItem::Label { text, x, y, color, font, view, strip, bottom } => {
-            let text = visible_text(&text);
-            (table.label)(system, &EeGfxLabel { text, x, y, color, font, view: &view, strip: &strip, bottom })
+            let text = visible_text(text);
+            let label = EeGfxLabel { text, x: *x, y: *y, color: *color, font: *font, view, strip, bottom: *bottom };
+            (table.label)(system, &label);
         }
-        DrawItem::Sprite(s) => BatchRecorder::new(table, system).sprite(&s),
-        DrawItem::GroundQuad(q) => BatchRecorder::new(table, system).ground_quad(&q),
-        DrawItem::GroundStrip(s) => BatchRecorder::new(table, system).ground_strip(&s),
+        DrawItem::Sprite(s) => BatchRecorder::new(table, system).sprite(s),
+        DrawItem::GroundQuad(q) => BatchRecorder::new(table, system).ground_quad(q),
+        DrawItem::GroundStrip(s) => BatchRecorder::new(table, system).ground_strip(s),
+        _ => return false,
     }
+    true
+}
+
+/// An item that changes the renderer's tables alone made there; false for the system's ([`replay_on_system`]).
+fn replay_on_tables(r: &mut RasterTables<'_>, item: &DrawItem) -> bool {
+    match *item {
+        DrawItem::AlphaRef(v) => r.scene.alpha_ref = v,
+        DrawItem::Fog(v) => r.scene.fog_on = v,
+        DrawItem::Ambient(c) => r.scene.set_ambient_color([c.red, c.green, c.blue]),
+        DrawItem::ZBuffer(v) => r.scene.z_buffer = v,
+        DrawItem::ZCompare(v) => r.scene.z_compare = v,
+        DrawItem::Blending(source, destination) => r.scene.blending = (source, destination),
+        DrawItem::Shading(v) => r.scene.shading = v,
+        DrawItem::AlphaTesting(v) => r.scene.alpha_testing = v,
+        DrawItem::Culling(v) => r.scene.culling = v,
+        DrawItem::FogFactor { fog, .. } => {
+            // the answer was the list's; the scene's fog turned off as the call does
+            if fog {
+                r.scene.fog_on = false;
+            }
+        }
+        DrawItem::Model(m, ref op) => match *op {
+            ModelOp::Opacity(v) => r.opacity(m, v),
+            ModelOp::Transform(ref t) => r.transform(m, t),
+            ModelOp::TransformScaled(ref t, [sx, sy, sz]) => r.transform_scaled(m, t, sx, sy, sz),
+            ModelOp::PreTransform(ref t) => r.pre_transform(m, t),
+            ModelOp::Scale(v) => r.scale(m, v),
+            ModelOp::Texture(t) => r.material_texture(m, t),
+            ModelOp::OwnTexture(t) => r.own_texture(m, t),
+            ModelOp::Color(c) => r.color(m, c),
+            ModelOp::MaterialOpacity(v) => r.material_opacity(m, v),
+            ModelOp::Frame(f) => r.frame(m, f),
+            ModelOp::Tween { next, fraction } => r.tween(m, next, fraction),
+            ModelOp::ScrollU(d) => r.scroll_u(m, d),
+            ModelOp::RestoreU => r.restore_u(m),
+            ModelOp::ScrollV(d) => r.scroll_v(m, d),
+            ModelOp::RestoreV => r.restore_v(m),
+            ModelOp::ShiftV(d) => r.shift_v(m, d),
+            ModelOp::Stretch { length, width, scroll } => r.stretch(m, length, width, scroll),
+            ModelOp::Unstretch => r.unstretch(m),
+            ModelOp::FrameTextures(t) => r.frame_textures(m, t),
+            ModelOp::Draw { .. } => return false,
+        },
+        DrawItem::TextureFrame(t, f) => r.texture_frame(t, f),
+        DrawItem::TextureWrap(t) => r.texture_wrap(t),
+        // answered by the list, done when recorded: nothing left to hand on
+        DrawItem::ScreenPoint(_) | DrawItem::SubModelOffset { .. } | DrawItem::Built(_) => {}
+        DrawItem::StoreMesh { model, ref vertices, ref triangles } => r.store_mesh(model, vertices, triangles),
+        DrawItem::FogType(v) => r.scene.fog.kind = v,
+        DrawItem::FogColor(c) => r.scene.set_fog_color([c.red, c.green, c.blue]),
+        DrawItem::FogRange(start, end) => r.scene.set_fog_range(start, end),
+        DrawItem::AmbientIntensity(v) => r.scene.set_ambient_intensity(v),
+        DrawItem::GroupColor { ref object, color, part } => r.group_color(object, color, part),
+        DrawItem::Lighting(_)
+        | DrawItem::DepthRange { .. }
+        | DrawItem::ScreenLine { .. }
+        | DrawItem::Text { .. }
+        | DrawItem::BarSet { .. }
+        | DrawItem::BarDraw(_)
+        | DrawItem::ScreenLines { .. }
+        | DrawItem::Label { .. }
+        | DrawItem::Sprite(_)
+        | DrawItem::GroundQuad(_)
+        | DrawItem::GroundStrip(_) => return false,
+    }
+    true
 }
 
 #[cfg(test)]

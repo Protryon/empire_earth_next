@@ -135,7 +135,7 @@ fn game() -> EeGfxEffectWorld {
         screen,
         // a raster table of answers never called (the tests draw nothing)
         raster: Box::leak(Box::new(EeGfxRaster {
-            lighting: |_, _| never(),
+            lighting: |_, _, _| never(),
             model_draw: |_, _, _| never(),
             depth_range: |_, _, _| never(),
             frame_view: |_| never(),
@@ -477,7 +477,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         o.head.graphic_object = None;
     });
     let snapshot = &queue.groups[0].1[0];
-    for pin in [&snapshot.graphic_object, &snapshot.unit_model, &snapshot.parts[0].1] {
+    for pin in [&snapshot.media.graphic_object, &snapshot.media.unit_model, &snapshot.media.parts[0].1] {
         assert_eq!(pin.as_ref().unwrap().texture(0), AnimatedTextureId::from_raw(0x7100));
     }
     effects(graphics).queues.lock()[4] = queue;
@@ -1100,8 +1100,8 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
 
     let snap = Arc::clone(&effects(graphics).queues.lock()[4].groups[0].1[0]);
     assert_eq!(snap.record.position, Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
-    assert_eq!(snap.parts.len(), 1);
-    assert_eq!(snap.parts[0].0.draw_frame, 2);
+    assert_eq!(snap.media.parts.len(), 1);
+    assert_eq!(snap.media.parts[0].0.draw_frame, 2);
 
     // SAFETY: releases the queued reference and the owner's last reference
     effects(graphics).clear_queues(None, sim_world);

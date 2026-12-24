@@ -338,3 +338,32 @@ fn password_fields_never_draw_pending_composition_in_plain_text() {
     assert!(session.text_focused());
     assert!(!has_preedit(&buffer));
 }
+
+#[test]
+fn a_frame_stands_until_input_the_pointer_or_a_reset_changes_it() {
+    let (mut buffer, mut session) = (BackBuffer::new(), Session::default());
+    let at = Point::new(1.0, 1.0); // (where `frame_layers` has the pointer)
+    assert!(!session.stands(at), "nothing was drawn");
+    frame(&mut buffer, &mut session, Backdrop::Keep, green_corner);
+    assert!(!session.stands(at), "the pointer's arrival was input");
+    let settle = |buffer: &mut BackBuffer, session: &mut Session| {
+        frame(buffer, session, Backdrop::Keep, green_corner);
+        assert!(session.stands(at));
+    };
+    settle(&mut buffer, &mut session);
+    assert!(!session.stands(Point::new(2.0, 1.0)), "the pointer moved");
+    session.push(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)));
+    assert!(!session.stands(at), "input waits");
+    frame(&mut buffer, &mut session, Backdrop::Keep, green_corner);
+    assert!(!session.stands(at), "the frame took input");
+    settle(&mut buffer, &mut session);
+    frame_layers(&mut buffer, &mut session, Backdrop::Keep, &[(1, green_corner as View<()>), (2, green_corner)]);
+    frame_layers(&mut buffer, &mut session, Backdrop::Keep, &[(1, green_corner as View<()>), (2, green_corner)]);
+    assert!(!session.stands(at), "the renderer holds only the top layer's drawing");
+    settle(&mut buffer, &mut session);
+    session.reset_layer(1);
+    assert!(!session.stands(at), "the screen opened again");
+    settle(&mut buffer, &mut session);
+    session.reset();
+    assert!(!session.stands(at));
+}

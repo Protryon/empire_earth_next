@@ -96,6 +96,9 @@ pub struct Session<K = u32> {
     text_focused: bool,
     composing: Option<K>,
     focusable_bounds: Vec<iced_core::Rectangle>,
+    /// The last frame was one layer that got no input, sent nothing and asked for no redraw: made again from the same
+    /// screen at the same pointer, it would come out the same.
+    settled: bool,
 }
 
 impl<K> Default for Session<K> {
@@ -108,6 +111,7 @@ impl<K> Default for Session<K> {
             text_focused: false,
             composing: None,
             focusable_bounds: Vec::new(),
+            settled: false,
         }
     }
 }
@@ -144,6 +148,13 @@ impl<K: Copy + PartialEq> Session<K> {
             self.composing = None;
         }
         self.caches.retain(|(k, _)| *k != key);
+        self.settled = false;
+    }
+
+    /// Whether the last frame's drawing stands for this one too, if the screen itself has not changed: it had settled,
+    /// and neither input nor the pointer's place is new since.
+    pub fn stands(&self, pointer: Point) -> bool {
+        self.settled && self.events.is_empty() && self.last_cursor == Some(pointer)
     }
 
     /// Forgets everything (every layer's widget state, the queued events, the last frame's findings).
@@ -155,6 +166,7 @@ impl<K: Copy + PartialEq> Session<K> {
         self.probed.clear();
         self.text_focused = false;
         self.focusable_bounds.clear();
+        self.settled = false;
     }
 
     /// One frame on `renderer`: each layer (laid out at `logical`), bottom first, is built from its cache and drawn
@@ -188,6 +200,7 @@ impl<K: Copy + PartialEq> Session<K> {
             }
         }
         let top = layers.len().checked_sub(1);
+        self.settled = layers.len() == 1 && events.is_empty() && self.composing.is_none();
         let mut caches = Vec::with_capacity(layers.len());
         let mut messages = Vec::new();
         self.probed.clear();
@@ -221,6 +234,11 @@ impl<K: Copy + PartialEq> Session<K> {
                 let cursor = mouse::Cursor::Available(self.last_cursor.unwrap_or(pointer));
                 let redraw = Event::Window(iced_core::window::Event::RedrawRequested(iced_core::time::Instant::now()));
                 let (state, _) = ui.update(&[redraw], cursor, renderer, clipboard, &mut messages);
+                self.settled &= messages.is_empty()
+                    && matches!(
+                        state,
+                        user_interface::State::Updated { redraw_request: iced_core::window::RedrawRequest::Wait, .. }
+                    );
                 let mut probe = Probe::default();
                 ui.operate(renderer, &mut probe);
                 self.probed = probe.found;
@@ -247,10 +265,21 @@ impl<K: Copy + PartialEq> Session<K> {
     }
 }
 
+/// What a frame was drawn from, but for the pointer and the input (the [`Session`] knows them).
+#[derive(Clone, Copy, PartialEq)]
+struct Shown {
+    revision: u64,
+    physical: (u32, u32),
+    logical: (u32, u32),
+    backdrop: Backdrop,
+}
+
 /// The screens' runtime on the game's GPU. `M` is their message.
 pub struct Overlay<M, K = u32> {
     gpu: Option<Gpu>,
     session: Session<K>,
+    /// what the renderer still holds the drawing of (`None`: of a frame that named no revision)
+    shown: Option<Shown>,
     /// pictures to upload before the next frame draws ([`Overlay::preload`]), by layer
     preload: Vec<(K, iced_core::image::Handle)>,
     /// the uploaded pictures, held while their layer is up (kept with their handle so a recreated GPU re-uploads them)
@@ -265,6 +294,7 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
         Overlay {
             gpu: None,
             session: Session::default(),
+            shown: None,
             preload: Vec::new(),
             held: Vec::new(),
             default_font,
@@ -343,11 +373,18 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
     /// One frame: the layers (made by `layers` for the target's logical size, bottom first) are drawn into the target,
     /// the bottom one over `backdrop`; the top one gets the queued events, at `pointer` (the game's pointer in its
     /// pixels; copy and paste through `clipboard`). Returns the top layer's messages.
+    ///
+    /// `revision` is the caller's word for the state of its only layer: a number that is another one whenever `layers`
+    /// would make another element (`None`: it changes by itself, or there are more layers). While it, the target's
+    /// sizes, the backdrop and the pointer stay as they were and no input came, `layers` is not asked: the renderer
+    /// draws what it holds of the last frame once more. A layer that opens again ([`Overlay::reset_layer`]) is always
+    /// made anew, so a screen may count its revisions from zero.
     pub fn frame<'a>(
         &mut self,
         target: &Target<'_>,
         pointer: Point,
         backdrop: Backdrop,
+        revision: Option<u64>,
         clipboard: &mut dyn iced_core::Clipboard,
         layers: impl FnOnce(Size) -> Vec<Layer<'a, M, Renderer, K>>,
     ) -> Vec<M> {
@@ -363,6 +400,7 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
             let renderer = Renderer::new(engine, self.default_font, iced_core::Pixels(self.default_text_size));
             self.gpu = Some(Gpu { device: target.device.clone(), format: target.format, renderer });
             self.session.caches.clear();
+            self.shown = None;
             // Allocations from the previous renderer are invalid on the new one: re-queue their handles so the
             // first frame on the new renderer uploads them synchronously before drawing.
             for (key, handle, _) in std::mem::take(&mut self.held) {
@@ -373,6 +411,17 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
             }
         }
         let gpu = self.gpu.as_mut().expect("made above");
+        let viewport = iced_graphics::Viewport::with_physical_size(
+            Size::new(target.physical.0, target.physical.1),
+            target.scale(),
+        );
+        let shown =
+            revision.map(|revision| Shown { revision, physical: target.physical, logical: target.logical, backdrop });
+        if shown.is_some() && shown == self.shown && self.preload.is_empty() && self.session.stands(pointer) {
+            gpu.renderer.present(backdrop.clear_color(), target.format, target.view, &viewport);
+            return Vec::new();
+        }
+        self.shown = shown;
         for (key, handle) in std::mem::take(&mut self.preload) {
             // a picture that does not load draws nothing, as it would have
             if let Ok(allocation) = gpu.renderer.load_image(&handle) {
@@ -380,11 +429,8 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
             }
         }
         let logical = Size::new(target.logical.0 as f32, target.logical.1 as f32);
-        let scale = target.scale();
         let layers = layers(logical);
         self.held.retain(|(k, _, _)| layers.iter().any(|l| l.key == *k));
-        let viewport =
-            iced_graphics::Viewport::with_physical_size(Size::new(target.physical.0, target.physical.1), scale);
         self.session.run(&mut gpu.renderer, logical, pointer, layers, clipboard, |renderer, index| {
             // the bottom layer over the backdrop, each later one over what is drawn
             let clear = if index == 0 { backdrop.clear_color() } else { None };

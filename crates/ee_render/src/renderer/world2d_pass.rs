@@ -443,7 +443,7 @@ impl World2dPass {
                 pass.set_bind_group(0, &bg, &[]);
                 pass.set_vertex_buffer(0, vb.slice(..));
                 for [sx, sy, sw, sh] in clips {
-                    pass.set_scissor_rect(sx, sy, sw, sh);
+                    pass.set_scissor_rect([sx, sy, sw, sh]);
                     pass.draw(0..6, 0..1);
                     calls += 1;
                 }

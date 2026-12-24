@@ -259,8 +259,7 @@ impl ClearPass {
                 }
             };
             pass.set_viewport(0.0, 0.0, width as f32, height as f32, z, z);
-            let [x, y, width, height] = texels;
-            pass.set_scissor_rect(x, y, width, height);
+            pass.set_scissor_rect(texels);
             pass.draw(0..3, 0..1);
         });
     }
