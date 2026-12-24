@@ -196,7 +196,8 @@ mod tests {
         use crate::editor::editor_actions::{PaintRef, SePaintKind};
         use crate::gamecpp::game_actions_cpp_host::GameAction;
         let message = || {
-            let message = crate::lle::nemsg::make_fixed(0x39, &[]);
+            let message =
+                crate::lle::nemsg::make_fixed(ee_sim::message_ids::EngineMessageKind::ClientRequestPause, &[]);
             (message.watch(), PendingSave::Message(message))
         };
         let action = || {

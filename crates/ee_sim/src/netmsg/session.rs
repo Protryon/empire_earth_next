@@ -8,6 +8,11 @@
 
 use crate::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
 use crate::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
+use crate::message_ids::{
+    EngineMessageKind, GameMessageKind as Kind, MessageKind,
+    MessageKind::{Engine, Game},
+};
+use crate::netmsg::batch::selects;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 
 /// Session synchronization points. Pausing ping is paired with restarting it.
@@ -93,35 +98,6 @@ const CONNECTION_GAME_IN_PROGRESS_AS_SENT: i64 = 0x2751;
 
 const FORM_MAIN_GAME: i64 = 11;
 const FORM_LOBBY: i64 = 26;
-
-// the message types read here
-const NE_CONNECTION_REQUEST: u8 = 0x22;
-const NE_CONNECTION_RESPONSE: u8 = 0x23;
-const NE_DISCONNECTION: u8 = 0x24;
-const NE_COMMUNICATIONS_TICK: u8 = 0x26;
-const NE_CONNECTION_CHECK: u8 = 0x29;
-const NE_CONNECTION_CHECK_RESPONSE: u8 = 0x2a;
-const NE_REMOVE_PLAYER: u8 = 0x2b;
-const NE_START_GAME: u8 = 0x2d;
-const NE_RECONNECTION_REQUEST: u8 = 0x37;
-const NE_RECONNECTION_RESPONSE: u8 = 0x38;
-const NE_REQUEST_PAUSE: u8 = 0x39;
-const MSG_FULL_PLAYER_INFORMATION: u8 = 0x5b;
-const MSG_GAME_OPTIONS: u8 = 0x60;
-const MSG_TOGGLE_DAY_NIGHT: u8 = 0x62;
-const MSG_SNAP_TO_DAYLIGHT: u8 = 0x63;
-const MSG_LOAD_OR_SAVE: u8 = 0x64;
-const MSG_PLAYER_SLOT_INFO: u8 = 0x6a;
-const MSG_MIGRATION_SLOT_INFO: u8 = 0x7c;
-const MSG_GAME_RESTARTING: u8 = 0x91;
-const MSG_LOAD_MAIN_SCREEN_RESPONSE: u8 = 0x98;
-const MSG_LOAD_OR_SAVE_RESPONSE: u8 = 0x9a;
-const MSG_START_LOADING_RESPONSE: u8 = 0x5e;
-const MSG_LAG_STATUS: u8 = 0xa8;
-const MSG_PLAYER_INFORMATION: u8 = 0xaa;
-
-/// The selection messages: they take a new selection id and run at once (`PrepareLocalInput`, `HandleUserInput`).
-const SELECTION_TYPES: [u8; 11] = [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x76, 0x82, 0x84, 0x96];
 
 use crate::records::{EeClientFields, EeServerFields};
 pub fn server_record() -> EeServerFields {
@@ -210,7 +186,7 @@ pub trait SessHost {
     fn respond(&mut self, reply: ConnectionReply);
     fn local_response(&mut self, error: i64, slot: NetSlot, seat: Option<LobbySeat>);
     fn send_options(&mut self, to: NetSlot, sim_world: &crate::World);
-    fn new_record(&mut self, message_type: u8, values: &[i64]) -> Self::Msg;
+    fn new_record(&mut self, kind: Kind, values: &[i64]) -> Self::Msg;
     fn ping_stat(&mut self, seat: LobbySeat, quality: f32, sim_world: &crate::World);
     fn slot_info(&mut self, player: PlayerId, send_to: Option<NetSlot>);
     fn physics_tick(&mut self, values: [u32; 5]) -> Self::Msg;
@@ -218,7 +194,7 @@ pub trait SessHost {
 
     // Network messages and selection ordering
 
-    fn message_type(&mut self, m: &Self::Msg) -> u8;
+    fn message_type(&mut self, m: &Self::Msg) -> MessageKind;
     fn origin(&mut self, m: &Self::Msg) -> Option<NetSlot>;
     /// The one machine that runs it, or none: all do.
     fn destination(&mut self, m: &Self::Msg) -> Option<NetSlot>;
@@ -345,9 +321,8 @@ impl<'a, H: SessHost + ?Sized> Session<'a, H> {
         }
     }
     fn record(&mut self, m: &H::Msg) -> Record {
-        let message_type = self.h.message_type(m);
-        let bytes = self.h.record_bytes(m);
-        Record { message_type, bytes }
+        let Game(kind) = self.h.message_type(m) else { unreachable!("only a message of the game has a record") };
+        Record { kind, bytes: self.h.record_bytes(m) }
     }
     fn multiplayer(&mut self, sim_world: &crate::World) -> bool {
         self.h.multiplayer_game(sim_world)
@@ -374,16 +349,17 @@ impl<'a, H: SessHost + ?Sized> Session<'a, H> {
 
 /// A game message's record (`EEMRecord::mRecord`) read by member (1 = the first after the selection id).
 struct Record {
-    message_type: u8,
+    kind: Kind,
     bytes: [u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES],
 }
 
 impl Record {
     fn raw(&self, index: u32) -> u64 {
-        let f = crate::netmsg::records::record_member(self.message_type, index);
         let mut v = [0u8; 8];
-        let n = (f.size as usize).min(8);
-        v[..n].copy_from_slice(&self.bytes[f.offset as usize..f.offset as usize + n]);
+        if let Some(field) = crate::netmsg::records::record_member(self.kind, index) {
+            let n = field.size.min(8);
+            v[..n].copy_from_slice(&self.bytes[field.offset..field.offset + n]);
+        }
         u64::from_le_bytes(v)
     }
     fn i32(&self, index: u32) -> i32 {
@@ -667,8 +643,8 @@ pub fn boot<H: SessHost + ?Sized>(
         }
         if s.game_state() == 1 || s.game_state() == 2 {
             let m = match s.h.server(|t| t.load_state) {
-                2 => Some(s.h.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot.raw().into(), 0xff])),
-                1 => Some(s.h.new_record(MSG_START_LOADING_RESPONSE, &[slot.raw().into(), 0xff, 0])),
+                2 => Some(s.h.new_record(Kind::LoadMainScreenResponse, &[slot.raw().into(), 0xff])),
+                1 => Some(s.h.new_record(Kind::StartLoadingResponse, &[slot.raw().into(), 0xff, 0])),
                 _ => None,
             };
             if let Some(m) = m {
@@ -788,7 +764,7 @@ pub fn take_waiting_seat(player: &mut crate::world::Player, slot: NetSlot) -> bo
 /// disconnections (the player removed), reconnections; load/save and lag messages execute.
 pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     match s.h.message_type(m) {
-        NE_CONNECTION_CHECK_RESPONSE => {
+        Engine(EngineMessageKind::PlayerConnectionCheckResponse) => {
             let origin = s.h.origin(m);
             if let Some(seat) = LobbySeat::all().find(|&seat| origin.is_some() && s.send_to(seat) == origin) {
                 let start = s.h.value(m, 0) as u32;
@@ -797,17 +773,17 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 s.h.ping_stat(seat, quality, sim_world);
             }
         }
-        NE_COMMUNICATIONS_TICK => communications_tick(s, m, sim_world),
-        NE_CONNECTION_REQUEST => {
+        Engine(EngineMessageKind::CommunicationsTick) => communications_tick(s, m, sim_world),
+        Engine(EngineMessageKind::ClientConnectionRequest) => {
             s.h.take_request(m, sim_world);
         }
-        NE_DISCONNECTION => {
+        Engine(EngineMessageKind::ClientDisconnectionNotification) => {
             let exiting = s.h.value(m, 0) != 0;
             if let Some(origin) = s.h.origin(m) {
                 s.h.post_remove(origin, exiting, sim_world);
             }
         }
-        NE_RECONNECTION_REQUEST => {
+        Engine(EngineMessageKind::ClientReconnectionRequest) => {
             let player = PlayerId::from_index(s.h.value(m, 1));
             if let Some(origin) = s.h.origin(m) {
                 if !player.is_some_and(|player| s.h.reconnect(player, origin, sim_world)) {
@@ -815,7 +791,7 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 }
             }
         }
-        MSG_LOAD_OR_SAVE | MSG_LAG_STATUS => {
+        Game(Kind::LoadOrSaveGame | Kind::LagStatus) => {
             s.h.execute(m, sim_world);
         }
         _ => {}
@@ -824,101 +800,105 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
 
 /// The messages that the machine of a player who joined sends. The host alone sends the others, or nobody does: the
 /// development tools have no button any more. An order of a new type must be named here.
-pub fn players_send(message_type: u8) -> bool {
-    use super::bodies::t;
-    match message_type {
+pub fn players_send(message_type: MessageKind) -> bool {
+    let kind = match message_type {
+        Game(kind) => kind,
+        // (a pause is the engine's own request)
+        Engine(kind) => return kind == EngineMessageKind::ClientRequestPause,
+    };
+    match kind {
         // the selection and the saved groups
-        t::SELECT_UNIT
-        | t::ADD_UNIT_TO_SELECTED_GROUP
-        | t::REMOVE_UNIT_FROM_SELECTED_GROUP
-        | t::UNSELECT_ALL_UNITS
-        | t::SELECT_UNITS
-        | t::ADD_UNITS_TO_SELECTED_GROUP
-        | t::ADD_AND_REMOVE_UNITS_FROM_SELECTED_GROUP
-        | t::SELECT_PATROL_GROUP
-        | t::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP
-        | t::SAVED_GROUP_ADD_SELECTION
-        | t::SAVED_GROUP_CREATE
-        | t::SAVED_GROUP_SELECT
-        | t::SAVED_GROUP_CLEAR
-        | t::SELECT_THESE_UNITS => true,
+        Kind::SelectUnit
+        | Kind::AddUnitToSelectedGroup
+        | Kind::RemoveUnitFromSelectedGroup
+        | Kind::UnselectAllUnits
+        | Kind::SelectUnits
+        | Kind::AddUnitsToSelectedGroup
+        | Kind::AddAndRemoveUnitsFromSelectedGroup
+        | Kind::SelectPatrolGroup
+        | Kind::AlwaysAddUnitToSelectedGroup
+        | Kind::SavedGroupAddSelection
+        | Kind::SavedGroupCreate
+        | Kind::SavedGroupSelect
+        | Kind::SavedGroupClear
+        | Kind::SelectTheseUnits => true,
         // orders
-        t::ATTACK_UNIT
-        | t::PATH_TO
-        | t::GATHER_RESOURCE
-        | t::BUILD_UNIT
-        | t::REPAIR_UNIT
-        | t::BUILD_WALL
-        | t::KILL_UNIT
-        | t::DROPOFF_RESOURCE
-        | t::SET_RALLY_GOAL
-        | t::LOAD_TRANSPORT
-        | t::UNLOAD_TRANSPORT
-        | t::PATROL
-        | t::CAST_CALAMITY
-        | t::CHANGE_FORMATION
-        | t::EXPLORE
-        | t::LOAD_GARRISON
-        | t::SET_AIRPORT_COMMAND
-        | t::REPLANT_FARMS
-        | t::BUILD_GATE
-        | t::CLEAR_AIRPORT_COMMANDS
-        | t::ENTER_SHIFT_MODE
-        | t::EXIT_SHIFT_MODE
-        | t::STOP_ACTIVE_GROUP
-        | t::LOCK_UNLOCK
-        | t::INCREMENT_RALLY_TIMER
-        | t::SMART_FARMERS
-        | t::RETURN_TO_BASE
-        | t::HEAL_UNIT
-        | t::IMMEDIATE_CARGO_UNLOAD
-        | t::SET_UNIT_BEHAVIOR
-        | t::ATTACK_GROUND
-        | t::SCRAMBLE_AIRCRAFT
-        | t::DISBAND
-        | t::SELF_DESTRUCT
-        | t::PACK_UNPACK
-        | t::GO_FANATIC
-        | t::JIT_MANUFACTURING
-        | t::MOD_COMMAND => true,
+        Kind::AttackUnit
+        | Kind::PathTo
+        | Kind::GatherResource
+        | Kind::BuildUnit
+        | Kind::RepairUnit
+        | Kind::BuildWall
+        | Kind::KillUnit
+        | Kind::DropoffResource
+        | Kind::SetRallyGoal
+        | Kind::LoadTransport
+        | Kind::UnloadTransport
+        | Kind::Patrol
+        | Kind::CastCalamity
+        | Kind::ChangeFormation
+        | Kind::Explore
+        | Kind::LoadGarrison
+        | Kind::SetAirportCommand
+        | Kind::ReplantFarms
+        | Kind::BuildGate
+        | Kind::ClearAirportCommands
+        | Kind::EnterShiftMode
+        | Kind::ExitShiftMode
+        | Kind::StopActiveGroup
+        | Kind::LockUnlock
+        | Kind::IncrementRallyTimer
+        | Kind::SmartFarmers
+        | Kind::ReturnToBase
+        | Kind::HealUnit
+        | Kind::ImmediateCargoUnload
+        | Kind::SetUnitBehavior
+        | Kind::AttackGround
+        | Kind::ScrambleAircraft
+        | Kind::Disband
+        | Kind::SelfDestruct
+        | Kind::PackUnpack
+        | Kind::GoFanatic
+        | Kind::JitManufacturing
+        | Kind::ModCommand => true,
         // the player's own economy, civilization and diplomacy (a tribute's amounts leave the store when they are
         // chosen in the form, and come back when it closes)
-        t::RESEARCH_TECHNOLOGY
-        | t::REMOVE_TECHNOLOGY
-        | t::IMPROVE_UNIT
-        | t::REMOVE_IMPROVEMENT
-        | t::EXCHANGE_RESOURCES
-        | t::CIV_UPGRADES_REQUESTED
-        | t::PAY_TRIBUTE
-        | t::ADD_REMOVE_RESOURCES
-        | t::SET_DIPLOMATIC_STANCE => true,
+        Kind::ResearchTechnology
+        | Kind::RemoveTechnology
+        | Kind::ImproveUnit
+        | Kind::RemoveImprovement
+        | Kind::ExchangeResources
+        | Kind::CivUpgradesRequested
+        | Kind::PayTribute
+        | Kind::AddRemoveResources
+        | Kind::SetDiplomaticStance => true,
         // chat, and cheat codes with what one of them sends
-        t::IN_GAME_CHAT
-        | t::SELECT_PLAYER_CHAT_TYPE
-        | t::SELECT_CUSTOM_PLAYER_FOR_CHAT
-        | t::SEND_FLARE
-        | t::CHEAT_CODE
-        | t::MAKE_WORLD_VISIBLE => true,
-        // the game's course: loading, pause, speed, a cinematic skipped, the answers to the host, the end
-        NE_REQUEST_PAUSE
-        | t::START_LOADING_RESPONSE
-        | t::LOAD_PERCENT
-        | t::LOAD_MAIN_SCREEN_RESPONSE
-        | MSG_LOAD_OR_SAVE_RESPONSE
-        | t::GAME_SPEED
-        | t::END_CINEMATIC
-        | t::REPORT_STATISTICS
-        | t::RESIGN => true,
+        Kind::InGameChat
+        | Kind::SelectPlayerChatType
+        | Kind::SelectCustomPlayerForChat
+        | Kind::SendFlare
+        | Kind::CheatCode
+        | Kind::MakeWorldVisible => true,
+        // the game's course: loading, speed, a cinematic skipped, the answers to the host, the end
+        Kind::StartLoadingResponse
+        | Kind::LoadPercent
+        | Kind::LoadMainScreenResponse
+        | Kind::LoadOrSaveGameResponse
+        | Kind::GameSpeed
+        | Kind::EndCinematic
+        | Kind::ReportStatistics
+        | Kind::Resign => true,
         _ => false,
     }
 }
 
 /// Who runs a client's message, whatever the message says: the host alone for a request or an answer to it, every
 /// machine (none) for all others. One that ran on a single machine would part its game from the others.
-pub fn client_destination(message_type: u8) -> Option<NetSlot> {
-    use super::bodies::t;
+pub fn client_destination(message_type: MessageKind) -> Option<NetSlot> {
     match message_type {
-        t::CIV_UPGRADES_REQUESTED | t::LOAD_MAIN_SCREEN_RESPONSE | MSG_LOAD_OR_SAVE_RESPONSE => Some(NetSlot::Host),
+        Game(Kind::CivUpgradesRequested | Kind::LoadMainScreenResponse | Kind::LoadOrSaveGameResponse) => {
+            Some(NetSlot::Host)
+        }
         _ => None,
     }
 }
@@ -938,15 +918,15 @@ pub fn filter_input<H: SessHost + ?Sized>(
         return false;
     }
     match message_type {
-        MSG_LOAD_OR_SAVE_RESPONSE => {
+        Game(Kind::LoadOrSaveGameResponse) => {
             s.h.log_response(m);
             false
         }
-        NE_REQUEST_PAUSE => {
+        Engine(EngineMessageKind::ClientRequestPause) => {
             s.h.post_pause();
             false
         }
-        NE_CONNECTION_RESPONSE => {
+        Engine(EngineMessageKind::ClientConnectionRequestResponse) => {
             if s.h.destination(m) != Some(NetSlot::Host) {
                 return true;
             }
@@ -966,7 +946,7 @@ pub fn filter_input<H: SessHost + ?Sized>(
                 false
             }
         }
-        NE_CONNECTION_REQUEST => run_edit(&mut |sim_world| {
+        Engine(EngineMessageKind::ClientConnectionRequest) => run_edit(&mut |sim_world| {
             s.h.take_request(m, sim_world);
             false
         }),
@@ -988,7 +968,7 @@ pub fn prepare_input<H: SessHost + ?Sized>(
     run_edit: impl FnOnce(&mut dyn FnMut(&mut crate::World)),
 ) {
     let message_type = s.h.message_type(m);
-    if SELECTION_TYPES.contains(&message_type) {
+    if matches!(message_type, Game(kind) if selects(kind)) {
         if !s.migrating() {
             run_edit(&mut |sim_world| {
                 let id = s.fast_id(true);
@@ -1082,7 +1062,7 @@ fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &m
 fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     let message_type = s.h.message_type(m);
     match message_type {
-        MSG_FULL_PLAYER_INFORMATION => {
+        Game(Kind::FullPlayerInformation) => {
             let origin = s.h.origin(m);
             if s.server {
                 if origin != Some(NetSlot::Host) {
@@ -1127,24 +1107,24 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                 s.h.slot_update(seat, &s.player.fields, sim_world);
             }
         }
-        NE_START_GAME => start_game(s, m, sim_world),
-        NE_CONNECTION_CHECK if !s.server => {
+        Engine(EngineMessageKind::StartGame) => start_game(s, m, sim_world),
+        Engine(EngineMessageKind::PlayerConnectionCheck) if !s.server => {
             let start = s.h.value(m, 0);
             s.h.check_response(start as u32);
         }
-        NE_CONNECTION_RESPONSE => {
+        Engine(EngineMessageKind::ClientConnectionRequestResponse) => {
             if i64::from(s.h.value(m, 0) as i32) == CONNECTION_PLAYER_JOINED {
                 s.h.lobby_form();
             }
         }
-        MSG_PLAYER_INFORMATION | MSG_GAME_OPTIONS => {
+        Game(Kind::PlayerInformation | Kind::GameOptions) => {
             let origin = s.h.origin(m);
             let mine = if s.server { Some(NetSlot::Host) } else { s.h.my_send_to_slot() };
             if origin != mine {
                 s.h.execute(m, sim_world);
             }
         }
-        MSG_PLAYER_SLOT_INFO => slot_info(s, m, sim_world),
+        Game(Kind::PlayerSlotInfo) => slot_info(s, m, sim_world),
         _ => {
             s.h.execute(m, sim_world);
         }
@@ -1162,7 +1142,7 @@ pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>, sim_wo
         if let Some(p) = player.filter(|&p| s.h.has_human(p, sim_world)) {
             let id = s.h.player_id(p, sim_world);
             let slot = NetSlot::to_wire(s.h.player_slot(p, sim_world));
-            let m = s.h.new_record(MSG_MIGRATION_SLOT_INFO, &[i64::from(id), i64::from(slot)]);
+            let m = s.h.new_record(Kind::MigrationSlotInfo, &[i64::from(id), i64::from(slot)]);
             s.h.local_input(m, None);
         }
     }
@@ -1170,7 +1150,7 @@ pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>, sim_wo
     s.h.set_mp_session(humans != 1);
     s.h.chat_text(IDS_NEW_HOST_ESTABLISHED);
     s.h.host_migrated();
-    let m = s.h.new_record(MSG_GAME_RESTARTING, &[]);
+    let m = s.h.new_record(Kind::GameRestarting, &[]);
     s.h.local_input(m, None);
     s.h.start_game();
 }
@@ -1196,12 +1176,12 @@ pub fn report_laggers<H: SessHost + ?Sized>(h: &mut H, slots: &[NetSlot], flag: 
             }
             if mask != s.h.server(|t| t.lag_mask) || flag {
                 s.h.server(|t| t.lag_mask = mask);
-                let m = s.h.new_record(MSG_LAG_STATUS, &[mask as i64, flag as i64]);
+                let m = s.h.new_record(Kind::LagStatus, &[mask as i64, flag as i64]);
                 s.h.send_all(m);
             }
         }
     } else if s.game_state() == 0 || s.game_state() == 1 {
-        let m = s.h.new_record(MSG_LAG_STATUS, &[slots.len() as i64, flag as i64]);
+        let m = s.h.new_record(Kind::LagStatus, &[slots.len() as i64, flag as i64]);
         s.h.send_all(m);
     }
 }
@@ -1338,16 +1318,16 @@ pub fn refusal(error: i64, joining: bool) -> Option<(i64, Leave)> {
 /// ticks; load/save and lag messages execute at once.
 pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     match s.h.message_type(m) {
-        NE_RECONNECTION_RESPONSE => {
+        Engine(EngineMessageKind::ClientReconnectionRequestResponse) => {
             let tick = s.h.value(m, 2);
             s.h.set_cts_in_physics(tick as u32);
             s.h.set_ct(tick as u32);
             s.h.cts_in_physics(); // the original reads it and drops it
             s.h.current_ct();
         }
-        NE_COMMUNICATIONS_TICK => communications_tick(s, m, sim_world),
+        Engine(EngineMessageKind::CommunicationsTick) => communications_tick(s, m, sim_world),
         // the host's word to the player it removed, who gets no further tick; the others' removals come in one
-        NE_REMOVE_PLAYER => {
+        Engine(EngineMessageKind::RemovePlayer) => {
             let [player, oos, exiting] = [0, 1, 2].map(|i| s.h.value(m, i) as u8);
             if let Some(leaver @ Leaver::Player(player)) = Leaver::from_wire(player) {
                 if u32::from(player.raw()) == s.h.player_number() {
@@ -1355,7 +1335,7 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 }
             }
         }
-        NE_CONNECTION_RESPONSE => {
+        Engine(EngineMessageKind::ClientConnectionRequestResponse) => {
             let error = i64::from(s.h.value(m, 0) as i32);
             if error == CONNECTION_ACCEPTED {
                 let ui_slot = s.h.value(m, 1) & 0xff;
@@ -1380,10 +1360,10 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 s.h.leave(text, how, m, sim_world);
             }
         }
-        MSG_LOAD_OR_SAVE | MSG_LAG_STATUS => {
+        Game(Kind::LoadOrSaveGame | Kind::LagStatus) => {
             s.h.execute(m, sim_world);
         }
-        MSG_TOGGLE_DAY_NIGHT | MSG_SNAP_TO_DAYLIGHT => {
+        Game(Kind::ToggleDayNight | Kind::SnapToDaylight) => {
             s.h.execute(m, sim_world);
         }
         _ => {}
@@ -1457,7 +1437,7 @@ mod tests {
 
     struct Script {
         events: Vec<Event>,
-        records: Vec<(u8, Vec<i64>)>,
+        records: Vec<(Kind, Vec<i64>)>,
         responses: Vec<ConnectionReply>,
         sent_players: Vec<(LobbyPlayer, Option<NetSlot>)>,
         registered: Option<NetSlot>,
@@ -1472,7 +1452,7 @@ mod tests {
         inputs: Vec<u64>,
         destination: Option<NetSlot>,
         origin: Option<NetSlot>,
-        message_type: u8,
+        message_type: MessageKind,
         /// The message is an order of the game, not one of the engine's.
         is_game: bool,
         player_number: u32,
@@ -1616,8 +1596,8 @@ mod tests {
         }
         fn local_response(&mut self, _: i64, _: NetSlot, _: Option<LobbySeat>) {}
         fn send_options(&mut self, _: NetSlot, _: &crate::World) {}
-        fn new_record(&mut self, message_type: u8, values: &[i64]) -> u64 {
-            self.records.push((message_type, values.to_vec()));
+        fn new_record(&mut self, kind: Kind, values: &[i64]) -> u64 {
+            self.records.push((kind, values.to_vec()));
             self.new_message
         }
         fn ping_stat(&mut self, _: LobbySeat, _: f32, _: &crate::World) {}
@@ -1628,7 +1608,7 @@ mod tests {
         }
         fn check_response(&mut self, _: u32) {}
 
-        fn message_type(&mut self, _: &u64) -> u8 {
+        fn message_type(&mut self, _: &u64) -> MessageKind {
             self.message_type
         }
         fn origin(&mut self, _: &u64) -> Option<NetSlot> {
@@ -1783,7 +1763,7 @@ mod tests {
             inputs: Vec::new(),
             origin: Some(net(0)),
             destination: Some(net(0)),
-            message_type: 0,
+            message_type: Engine(EngineMessageKind::AddPlayerResponse),
             is_game: false,
             player_number: 0,
             shown: Vec::new(),
@@ -1814,11 +1794,11 @@ mod tests {
         let mut lobby = script();
         report_laggers(&mut lobby, &[net(4), net(7)], false, sim_world);
         report_laggers(&mut lobby, &[], true, sim_world);
-        assert_eq!(lobby.records, [(MSG_LAG_STATUS, vec![2, 0]), (MSG_LAG_STATUS, vec![0, 1])]);
+        assert_eq!(lobby.records, [(Kind::LagStatus, vec![2, 0]), (Kind::LagStatus, vec![0, 1])]);
         let mut game = script();
         game.playing = true;
         report_laggers(&mut game, &[net(4), net(7), net(4)], false, sim_world);
-        assert_eq!(game.records, [(MSG_LAG_STATUS, vec![0x48, 0])]);
+        assert_eq!(game.records, [(Kind::LagStatus, vec![0x48, 0])]);
     }
 
     #[test]
@@ -1866,7 +1846,7 @@ mod tests {
     #[test]
     fn a_player_out_of_sync_is_told_and_waits_for_the_host_no_longer() {
         let mut h = script();
-        (h.multiplayer, h.player_number, h.message_type) = (true, 3, NE_REMOVE_PLAYER);
+        (h.multiplayer, h.player_number, h.message_type) = (true, 3, Engine(EngineMessageKind::RemovePlayer));
         h.values = [2, 1, 0, 1, 0];
         client_message(&mut Session::new(&mut h, false), &9, &mut crate::World::new());
         assert!(h.shown.is_empty() && !h.client.was_booted, "another player's removal comes in a tick");
@@ -2049,7 +2029,7 @@ mod tests {
     #[test]
     fn ordinary_input_passes_without_a_second_world_borrow() {
         let mut h = script();
-        h.message_type = super::super::bodies::t::PATH_TO;
+        h.message_type = Game(Kind::PathTo);
         assert!(filter_input(&mut Session::new(&mut h, true), &77, |_| panic!("unexpected world edit")));
     }
 
@@ -2071,7 +2051,8 @@ mod tests {
             [(1, 0, false), (4, 0, false), (2, 0, true), (2, 1, false), (3, 1, true), (0, 2, false), (99, 2, false)]
         {
             let mut h = script();
-            (h.message_type, h.origin, h.values[1]) = (NE_RECONNECTION_REQUEST, Some(net(slot)), index);
+            (h.message_type, h.origin, h.values[1]) =
+                (Engine(EngineMessageKind::ClientReconnectionRequest), Some(net(slot)), index);
             system_message(&mut Session::new(&mut h, true), &77, &mut world);
             assert_eq!(h.unregistered, (!taken).then_some(net(slot)), "player {index}, connection {slot}");
         }
@@ -2081,7 +2062,7 @@ mod tests {
 
     #[test]
     fn only_the_host_sets_the_game_s_options() {
-        for message_type in [MSG_GAME_OPTIONS, 0xa9] {
+        for message_type in [Game(Kind::GameOptions), Game(Kind::FullGameOptions)] {
             for (origin, passed) in [(NetSlot::Host, true), (net(0), false), (net(1), false)] {
                 let mut h = script();
                 (h.message_type, h.origin) = (message_type, Some(origin));
@@ -2096,14 +2077,15 @@ mod tests {
     fn only_the_host_removes_players() {
         for origin in [net(0), net(1)] {
             let mut h = script();
-            (h.message_type, h.origin, h.destination) = (NE_CONNECTION_RESPONSE, Some(origin), Some(NetSlot::Host));
+            (h.message_type, h.origin, h.destination) =
+                (Engine(EngineMessageKind::ClientConnectionRequestResponse), Some(origin), Some(NetSlot::Host));
             h.values[0] = CONNECTION_REMOVED_BY_HOST as usize;
             assert!(!filter_input(&mut Session::new(&mut h, true), &77, |_| panic!("unexpected world edit")));
             assert_eq!(h.events, [Event::Refuse(77)]);
         }
         for (origin, passed) in [(NetSlot::Host, true), (net(0), false), (net(1), false)] {
             let mut h = script();
-            (h.message_type, h.origin) = (0x2b, Some(origin));
+            (h.message_type, h.origin) = (Engine(EngineMessageKind::RemovePlayer), Some(origin));
             let edit = |_: &mut dyn FnMut(&mut crate::World) -> bool| panic!("unexpected world edit");
             assert_eq!(filter_input(&mut Session::new(&mut h, true), &77, edit), passed);
             assert_eq!(h.events.is_empty(), passed);
@@ -2113,7 +2095,7 @@ mod tests {
     #[test]
     fn only_the_host_asks_for_a_save() {
         let mut h = script();
-        h.message_type = MSG_LOAD_OR_SAVE;
+        h.message_type = Game(Kind::LoadOrSaveGame);
         assert!(!filter_input(&mut Session::new(&mut h, true), &77, |_| panic!("unexpected world edit")));
         assert_eq!(h.events, [Event::Refuse(77)]);
     }
@@ -2123,14 +2105,14 @@ mod tests {
     #[test]
     fn a_client_s_message_is_taken_only_if_players_send_its_type() {
         let mut taken = Vec::new();
-        for message_type in 0..=u8::MAX {
+        for message_type in (0..=u8::MAX).filter_map(MessageKind::from_byte) {
             let mut h = script();
             (h.message_type, h.origin) = (message_type, Some(net(3)));
             let passed = filter_input(&mut Session::new(&mut h, true), &77, |_| panic!("unexpected world edit"));
             let refused = h.events == [Event::Refuse(77)];
-            assert!(!(passed && !h.events.is_empty()), "{message_type:#x}: {:?}", h.events);
+            assert!(!(passed && !h.events.is_empty()), "{message_type:?}: {:?}", h.events);
             if !refused {
-                taken.push(message_type);
+                taken.push(message_type.byte());
             }
         }
         #[rustfmt::skip]
@@ -2147,7 +2129,16 @@ mod tests {
         ];
         assert_eq!(taken, sent);
         // the host's own of the same types are not asked
-        for message_type in [MSG_LOAD_OR_SAVE, NE_COMMUNICATIONS_TICK, NE_START_GAME, 0x5d, 0x6a, 0x70, 0x97, 0xaf] {
+        for message_type in [
+            Game(Kind::LoadOrSaveGame),
+            Engine(EngineMessageKind::CommunicationsTick),
+            Engine(EngineMessageKind::StartGame),
+            Game(Kind::StartLoading),
+            Game(Kind::PlayerSlotInfo),
+            Game(Kind::AttackPlayers),
+            Game(Kind::LoadMainScreen),
+            Game(Kind::ComputerAi),
+        ] {
             let mut h = script();
             (h.message_type, h.origin) = (message_type, Some(NetSlot::Host));
             assert!(filter_input(&mut Session::new(&mut h, true), &77, |_| panic!("unexpected world edit")));
@@ -2156,10 +2147,12 @@ mod tests {
 
     #[test]
     fn every_machine_runs_a_client_s_order() {
-        let host_only: Vec<u8> =
-            (0..=u8::MAX).filter(|&kind| client_destination(kind) == Some(NetSlot::Host)).collect();
-        assert_eq!(host_only, [0x7e, MSG_LOAD_MAIN_SCREEN_RESPONSE, MSG_LOAD_OR_SAVE_RESPONSE]);
-        assert!((0..=u8::MAX).all(|kind| host_only.contains(&kind) || client_destination(kind).is_none()));
+        let host_only =
+            [Kind::CivUpgradesRequested, Kind::LoadMainScreenResponse, Kind::LoadOrSaveGameResponse].map(Game);
+        for kind in (0..=u8::MAX).filter_map(MessageKind::from_byte) {
+            let runs = host_only.contains(&kind).then_some(NetSlot::Host);
+            assert_eq!(client_destination(kind), runs, "{kind:?}");
+        }
     }
 
     /// The server's send thread delivers a tick to the host under the tick lock and needs the World for it. The physics
@@ -2201,7 +2194,7 @@ mod tests {
     #[test]
     fn the_host_removed_becomes_a_client_and_stops() {
         let mut h = script();
-        (h.message_type, h.origin) = (NE_CONNECTION_RESPONSE, Some(NetSlot::Host));
+        (h.message_type, h.origin) = (Engine(EngineMessageKind::ClientConnectionRequestResponse), Some(NetSlot::Host));
         h.destination = Some(NetSlot::Host);
         h.values[0] = CONNECTION_REMOVED_BY_HOST as usize;
         assert!(!filter_input(&mut Session::new(&mut h, true), &77, |_| panic!("unexpected world edit")));
@@ -2216,7 +2209,7 @@ mod tests {
             (CONNECTION_VERSION_MISMATCH, IDS_TO_JOIN_THIS_GAME_YOU, Leave::Versions),
         ] {
             let mut h = script();
-            h.message_type = NE_CONNECTION_RESPONSE;
+            h.message_type = Engine(EngineMessageKind::ClientConnectionRequestResponse);
             h.values[0] = error as usize;
             h.client.ui_slot_number = 0xff;
             client_message(&mut Session::new(&mut h, false), &9, sim_world);
@@ -2228,7 +2221,7 @@ mod tests {
     fn a_selection_takes_a_new_id() {
         let sim_world = &mut crate::World::new();
         let mut h = script();
-        h.message_type = 0x4e;
+        h.message_type = Game(Kind::SelectUnits);
         h.client.fast_selection_id = 0xff;
         h.server.fast_selection_id = 7;
         local_input(&mut Session::new(&mut h, false), &mut 5, sim_world);
@@ -2244,14 +2237,14 @@ mod tests {
     fn an_order_is_stamped_while_a_tick_has_the_world() {
         for server in [false, true] {
             let mut h = script();
-            (h.message_type, h.is_game) = (super::super::bodies::t::PATH_TO, true);
+            (h.message_type, h.is_game) = (Game(Kind::PathTo), true);
             (h.client.fast_selection_id, h.server.fast_selection_id) = (4, 7);
             prepare_input(&mut Session::new(&mut h, server), &mut 5, |_| panic!("an order asked for the World"));
             assert_eq!(h.events, [Event::FastId(5, if server { 7 } else { 4 })]);
             assert_eq!((h.client.fast_selection_id, h.server.fast_selection_id), (4, 7));
         }
         let mut h = script();
-        h.message_type = 0x4e;
+        h.message_type = Game(Kind::SelectUnits);
         let mut asked = false;
         prepare_input(&mut Session::new(&mut h, true), &mut 5, |_| asked = true);
         assert!(asked && h.events.is_empty(), "a selection changes nothing before it has the World");

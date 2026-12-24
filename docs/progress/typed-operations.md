@@ -752,3 +752,19 @@ December 24, on `rust-sim-object-kind`.
 
 - `the_object_kinds_keep_their_numbers_and_their_bases` pins the numbers: the dumps and the state checks write them.
 - The debug check for a byte that is no class, and its test, are gone, since the type cannot hold one.
+
+## Thirtieth round: the types of the messages
+
+December 24, on `rust-sim-message-kinds`.
+
+| Was | Now |
+| --- | --- |
+| The type of a message as a `u8`, with four sets of constants (`EEMessageID::kMessage*`, `bodies::t`, `ee_net::msgid`, `MSG_*`/`TYPE_*`/`MESSAGE_*` in single files) and bare numbers in tests | `GameMessageKind` (`ee_sim::message_ids`), `EngineMessageKind` (`ee_base::engine_message`, which `ee_net` shares), and `MessageKind` for either |
+| Class ids (`EE_NETMSG_*`), and tables from a type to its class, its record, its flags, its label and its answer, each with `u32::MAX` for "no such type" | `records::info(kind)` and `engine::info(kind)`: one entry for each type, always there |
+| A member of a record that is not there: kind 0 | `None` from `record_member` and `engine::field` |
+| The sweep's items and the kinds of a member as numbers | `SweepItem`, `FieldKind` |
+
+- A byte becomes a type at four places, and each treats an unknown one as before. `nemsg::received_kind` drops the message; inside a tick it ends the walk and keeps the inputs before it. The fuzz targets step over it. The offline tape (`RestoredBatch`) refuses the batch, one step earlier than before: it failed when the message ran. No program writes such a tape, because the recorder takes messages that were built.
+- `EndCinematic` is a type that no machine takes from the network (`is_received`).
+- `ee_net` does not know the game's types. Where it looked for one, it asks its host (`msg_goes_while_migrating`) or takes a condition (`pending_local_inputs`).
+- The game log, the captures, the tapes and the checksum of the decisions keep the numbers. `every_message_has_the_bytes_it_had` compares the bytes of one message of every type with those of the build before the messages were values.

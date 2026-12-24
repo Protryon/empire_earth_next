@@ -30,7 +30,7 @@ const NO_SEAT: u8 = 0xff;
 pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> NetMessage {
     let build = super::session_objs::current_build_identity();
     crate::lle::netrecord::new_filled(
-        ee_net::msgid::MSG_CLIENT_CONNECTION_REQUEST,
+        ee_sim::message_ids::EngineMessageKind::ClientConnectionRequest,
         &[i64::from(behind_firewall), i64::from(build.checksum)],
         &[&build.version, name],
     )
@@ -46,7 +46,7 @@ pub(crate) fn new_connection_response(
 ) -> NetMessage {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
-        ee_net::msgid::MSG_CLIENT_CONNECTION_REQUEST_RESPONSE,
+        ee_sim::message_ids::EngineMessageKind::ClientConnectionRequestResponse,
         &[
             i64::from(error as u32),
             i64::from(seat.map_or(NO_SEAT, LobbySeat::raw)),
@@ -57,7 +57,7 @@ pub(crate) fn new_connection_response(
     )
 }
 
-/// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
+/// `new EEMRecord(PlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
 pub(crate) fn new_slot_info(
     server: super::session_objs::SessionId,
     player: PlayerId,
@@ -74,7 +74,7 @@ pub(crate) fn new_slot_info(
         V::integer(i64::from(firewalled)),
         V::string(address),
     ];
-    new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
+    new_record(ee_sim::message_ids::GameMessageKind::PlayerSlotInfo, &values)
 }
 
 /// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.

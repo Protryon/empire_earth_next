@@ -5,7 +5,7 @@ use ee_base::math::types::GeRectangle;
 use ee_data::known;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
@@ -29,7 +29,7 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Scr
     fn zoom(&mut self) -> f32 {
         0.5
     }
-    fn select(&mut self, rect: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize {
+    fn select(&mut self, rect: GeRectangle, class: Option<ClassId>, kind: GameMessageKind) -> usize {
         let edges = [rect.left, rect.top, rect.right, rect.bottom];
         self.call(SELECT_UNITS, 0, &[kind as i64, class.map_or(0, |class| class.raw().into())], &edges).0 as usize
     }
@@ -150,9 +150,9 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
     const ENEMY: i64 = 22;
     const BUILDING: i64 = 33;
     for (explored, viewer, expected) in [
-        (true, VIEWER, EEMessageID::kMessageAttackUnit),
-        (true, ENEMY, EEMessageID::kMessagePathTo),
-        (false, VIEWER, EEMessageID::kMessagePathTo),
+        (true, VIEWER, GameMessageKind::AttackUnit),
+        (true, ENEMY, GameMessageKind::PathTo),
+        (false, VIEWER, GameMessageKind::PathTo),
     ] {
         let mut fields = EeScreensGaFields::zeroed(ActionKind::MouseClick);
         let mut host = script(|op, _, args, _| match (op, args[0]) {
@@ -176,7 +176,7 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
         Ga::new(&mut fields, &mut host).click_execute(click, &mut ee_sim::World::new());
         let record = host.log.iter().find(|l| l.starts_with("record ")).unwrap();
         assert!(record.starts_with(&format!("record {:#x} ", expected as u32)), "{record}");
-        if expected == EEMessageID::kMessageAttackUnit {
+        if expected == GameMessageKind::AttackUnit {
             assert!(record.contains("[123 "), "{record}");
         }
     }
@@ -387,7 +387,7 @@ impl Numbered for EditorScript {
     fn zoom(&mut self) -> f32 {
         unreachable!("editor script does not query zoom")
     }
-    fn select(&mut self, _: GeRectangle, _: Option<ClassId>, _: EEMessageID) -> usize {
+    fn select(&mut self, _: GeRectangle, _: Option<ClassId>, _: GameMessageKind) -> usize {
         unreachable!("editor uses its own selection messages")
     }
     fn pointed(&mut self) -> &mut Pointed {

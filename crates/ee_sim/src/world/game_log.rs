@@ -4,6 +4,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::message_ids::MessageKind;
 use crate::unit_ids::EEUnitCategory;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -183,10 +184,10 @@ impl GameLog {
 
     /// The connection `slot` sent a message that the host does not take, or an order for what another player has. A game
     /// has one line for each type: a player who sends many of them must not fill the file.
-    pub fn refused(&self, slot: u8, message_type: u8) {
-        if self.is_open() && !self.refused[usize::from(message_type)].swap(true, Ordering::SeqCst) {
+    pub fn refused(&self, slot: u8, kind: MessageKind) {
+        if self.is_open() && !self.refused[usize::from(kind.byte())].swap(true, Ordering::SeqCst) {
             let time = self.time.load(Ordering::SeqCst);
-            self.write(format!("EE-GAME {time} p0 refused type={message_type:#04x} slot={slot}\n"));
+            self.write(format!("EE-GAME {time} p0 refused type={:#04x} slot={slot}\n", kind.byte()));
         }
     }
 
@@ -353,18 +354,21 @@ mod tests {
 
     #[test]
     fn a_game_has_one_line_for_each_refused_type() {
+        use crate::message_ids::{EngineMessageKind, GameMessageKind};
+        let load = GameMessageKind::LoadOrSaveGame.into();
+        let add = EngineMessageKind::AddPlayer.into();
         let log = GameLog::default();
         let records = log.connect().unwrap();
-        log.refused(1, 0x64);
+        log.refused(1, load);
         log.start();
         log.set_time(4500);
         for slot in [1, 1, 2] {
-            log.refused(slot, 0x64);
-            log.refused(slot, 0x05);
+            log.refused(slot, load);
+            log.refused(slot, add);
         }
-        let game = "EE-GAME 4500 p0 refused type=0x64 slot=1\nEE-GAME 4500 p0 refused type=0x05 slot=1\n";
+        let game = "EE-GAME 4500 p0 refused type=0x64 slot=1\nEE-GAME 4500 p0 refused type=0x20 slot=1\n";
         log.start();
-        log.refused(2, 0x64);
+        log.refused(2, load);
         log.close();
         assert_eq!(received(&records), format!("{game}EE-GAME 4500 p0 refused type=0x64 slot=2\n|"));
     }

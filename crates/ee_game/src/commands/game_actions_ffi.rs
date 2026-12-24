@@ -13,7 +13,7 @@ use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
 };
 use ee_sim::ids::{ClassId, FamilyId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::GameMessageKind;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
 use ee_sim::world::game_hooks::SharedWorld;
@@ -132,25 +132,18 @@ fn with_technology<R>(
 }
 
 impl SelectHost for CommandContext<'_> {
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage {
-        crate::gamecpp::mrecord::action_record(kind as u32, values)
+    fn record(&mut self, kind: GameMessageKind, values: &[ActionValue]) -> NetMessage {
+        crate::gamecpp::mrecord::action_record(kind, values)
     }
     fn select_units(
         &mut self,
         action: &mut EeScreensGaFields,
         rectangle: GeRectangle,
         class: Option<ee_sim::ids::ClassId>,
-        kind: EEMessageID,
+        kind: GameMessageKind,
         world: &mut World,
     ) -> Option<NetMessage> {
-        Some(crate::gamecpp::msg_objs::msg_select_units(
-            action,
-            self.action_owner(),
-            rectangle,
-            class,
-            kind as u8,
-            world,
-        ))
+        Some(crate::gamecpp::msg_objs::msg_select_units(action, self.action_owner(), rectangle, class, kind, world))
     }
     fn post(&mut self, mut action: GameAction) {
         if let Some(given) = &mut self.given {
@@ -806,7 +799,7 @@ impl SessionHost for CommandContext<'_> {
         }
         let turns = i64::from(session.cts_processed());
         let player = i64::from(world.world_record.current_player);
-        let kind = ee_net::msgid::MSG_CLIENT_RECONNECTION_REQUEST;
+        let kind = ee_sim::message_ids::EngineMessageKind::ClientReconnectionRequest;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, None).ok();
     }

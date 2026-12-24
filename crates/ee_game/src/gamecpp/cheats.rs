@@ -75,7 +75,7 @@ pub(super) fn apply(
             CheatOutput::List => owner.cheats.expect().list(&mut Host(Some(recording), Some(owner))),
             CheatOutput::MakeVisible { slot } => {
                 let mut message =
-                    super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
+                    super::mrecord::new_record(ee_sim::message_ids::GameMessageKind::MakeWorldVisible, &[]);
                 crate::lle::nemsg::set_originating_slot(&mut message, slot);
                 super::net::global().local_input(message, None).ok();
             }

@@ -1042,7 +1042,7 @@ mod tests {
         use super::super::mrecord::{new_record, string, EeGamecppMrValue as V};
         let numbers = [0, 1, 3, 6, 0, 0].map(V::integer);
         let values = [&numbers[..], &[V::string(name)]].concat();
-        let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+        let message = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
         string(&message).to_vec()
     }
 

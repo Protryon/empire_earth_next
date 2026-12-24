@@ -29,8 +29,9 @@ use ee_net::net::comms::Comms;
 use ee_net::net::server::GameState;
 use ee_net::net::server::ServerArgs;
 use ee_net::net::server_handle::{NetworkGame, ServerAdapter};
+use ee_sim::message_ids::{EngineMessageKind, GameMessageKind, MessageKind};
 
-/// `kConnectionRemovedByHost` (ee_net msgid.rs).
+/// `kConnectionRemovedByHost`.
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
 
 /// What a server knows of its clients' slots (were EEServer's `mSendToSlots` and `behind_firewall`, `std::map`s).
@@ -123,7 +124,7 @@ pub(crate) enum FarmTransport {
 
 fn replant_message(unit_id: ee_sim::ids::SavedUnitId) -> NetMessage {
     super::mrecord::new_record(
-        ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
+        GameMessageKind::ReplantFarms,
         &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id.raw()))],
     )
 }
@@ -178,9 +179,9 @@ impl FarmRoute {
     pub(super) fn pending_replants(&self) -> Vec<u32> {
         let Some(FarmTransport::Server(weak)) = self.capture() else { return Vec::new() };
         let Some(server) = weak.upgrade() else { return Vec::new() };
-        let kind = ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8;
+        let replants = |message: &NetMessage| nemsg::message_type(message) == GameMessageKind::ReplantFarms.into();
         let mut ids: Vec<_> =
-            server.pending_local_inputs(kind).iter().map(|order| super::mrecord::word(order, 1)).collect();
+            server.pending_local_inputs(replants).iter().map(|order| super::mrecord::word(order, 1)).collect();
         // All ones is the player's manual selection, not an automatic
         // order tied to a saved granary.
         ids.retain(|&id| id != u32::MAX);
@@ -649,7 +650,7 @@ pub(crate) fn refuse_slot(server: SessionId, seat: LobbySeat) {
 /// A human player's connection quality sent to everyone.
 pub(super) fn send_ping_stat(server: SessionId, seat: LobbySeat, ping: f32, sim_world: &ee_sim::World) {
     if sim_world.lobby_options.seat(seat).fields.kind().is_person() {
-        // kMessageUpdatePingStat {the seat, the ping (a float)} to the server's local input
+        // UpdatePingStat {the seat, the ping (a float)} to the server's local input
         let values = [
             super::mrecord::EeGamecppMrValue::integer(seat.raw().into()),
             super::mrecord::EeGamecppMrValue {
@@ -658,8 +659,7 @@ pub(super) fn send_ping_stat(server: SessionId, seat: LobbySeat, ping: f32, sim_
                 ..super::mrecord::EeGamecppMrValue::integer(0)
             },
         ];
-        let message =
-            super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
+        let message = super::mrecord::new_record(GameMessageKind::UpdatePingStat, &values);
         handles(server).local_input(message, None).ok();
     }
 }
@@ -751,9 +751,21 @@ fn server_field(message: &NetMessage, index: u32) -> u32 {
     }
 }
 
+/// The engine's type of a message, `None` for the game's own.
+fn engine_type(m: &NetMessage) -> Option<EngineMessageKind> {
+    match nemsg::message_type(m) {
+        MessageKind::Engine(kind) => Some(kind),
+        MessageKind::Game(_) => None,
+    }
+}
+
 impl ee_net::net::server_handle::ServerServices<NetMessage> for GameServer {
-    fn msg_type(&self, m: &NetMessage) -> u8 {
-        nemsg::message_type(m)
+    fn msg_goes_while_migrating(&self, m: &NetMessage) -> bool {
+        use GameMessageKind::{GameRestarting, MigrationSlotInfo};
+        matches!(nemsg::message_type(m), MessageKind::Game(MigrationSlotInfo | GameRestarting))
+    }
+    fn msg_type(&self, m: &NetMessage) -> Option<EngineMessageKind> {
+        engine_type(m)
     }
     fn msg_set_sender(&self, m: &mut NetMessage, slot: Option<NetSlot>) {
         nemsg::set_originating_slot(m, slot);
@@ -786,7 +798,7 @@ impl ee_net::net::server_handle::ServerServices<NetMessage> for GameServer {
     fn msg_is_response(&self, sent: &NetMessage, resp: &NetMessage) -> bool {
         nemsg::is_response(sent, resp)
     }
-    fn new_response(&self, kind: u8, sent: &NetMessage) -> NetMessage {
+    fn new_response(&self, kind: EngineMessageKind, sent: &NetMessage) -> NetMessage {
         nemsg::new_response(self.0, kind, sent)
     }
     fn boot_player(&self, slot: NetSlot, was_booted: bool, game_is_exiting: bool) {
@@ -822,7 +834,7 @@ impl ee_net::net::server_handle::ServerServices<NetMessage> for GameServer {
             // The host joins through the local input filter: the tick lock first (see `edit`). The answer that it
             // has joined is sent inside that edit, waits for its end (`before_local_delivery`) and is filtered here
             // by the same thread, still with the tick lock: the same order.
-            let passed = if nemsg::message_type(m) == ee_net::msgid::MSG_CLIENT_CONNECTION_REQUEST {
+            let passed = if engine_type(m) == Some(EngineMessageKind::ClientConnectionRequest) {
                 let server = handles(self.0).server;
                 server.and_then(|s| s.with_communications_tick(|| self.edit(edit))).flatten()
             } else {
@@ -892,8 +904,8 @@ pub(crate) fn client_notice(session: SessionId, notice: ClientNotice, sim_world:
 }
 
 impl ee_net::net::client_handle::ClientServices<NetMessage> for GameClient {
-    fn msg_type(&self, m: &NetMessage) -> u8 {
-        nemsg::message_type(m)
+    fn msg_type(&self, m: &NetMessage) -> Option<EngineMessageKind> {
+        engine_type(m)
     }
     fn msg_flag(&self, m: &NetMessage, flag: ee_net::net::client::MsgFlag) -> bool {
         use ee_net::net::client::MsgFlag as F;
@@ -1029,8 +1041,9 @@ mod tests {
                     });
                 }
             });
-            let answer = ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8;
-            let sent = queue.pending_local_inputs(answer).len();
+            let answers =
+                |message: &NetMessage| nemsg::message_type(message) == GameMessageKind::LoadMainScreenResponse.into();
+            let sent = queue.pending_local_inputs(answers).len();
             let dropped = with_server_tail(id, |tail| tail.num_dropped_loaders);
             assert_eq!((sent, dropped), (round, round as u8), "round {round}");
         }
@@ -1192,7 +1205,7 @@ mod tests {
     #[test]
     fn server_reads_pending_granary_ids_from_the_game_record() {
         use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
-        let kind = ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8;
+        let kind = GameMessageKind::ReplantFarms;
         let m = new_record(kind, &[EeGamecppMrValue::integer(0x8000_0002)]);
         assert_eq!(server_field(&m, 1), 0x8000_0002);
     }
@@ -1302,7 +1315,7 @@ mod tests {
         let world = WorldScope::write_guard();
         std::thread::spawn(move || {
             let _ready = ready_on_this_thread();
-            let m = nemsg::make_fixed(ee_net::msgid::MSG_CLIENT_DISCONNECTION_NOTIFICATION, &[0]);
+            let m = nemsg::make_fixed(EngineMessageKind::ClientDisconnectionNotification, &[0]);
             said.send(false).unwrap();
             client.handle_message(&m);
             let entered = client.1.command_until(&client.2, |_| ()).is_some();
