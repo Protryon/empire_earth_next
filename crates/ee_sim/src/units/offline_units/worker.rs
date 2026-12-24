@@ -889,6 +889,8 @@ fn optional_worker_lists_follow_ship_data_and_reject_malformed_counts() {
     assert_eq!(bytes[flags], 0xa3);
     assert_eq!(decode(&bytes).unwrap(), worker);
     assert!(decode(&bytes[..bytes.len() - 1]).is_err());
-    bytes[flags] |= 4;
-    assert!(decode(&bytes).is_err());
+    // No bit is free, so the reader has no unknown flag to refuse. Whoever frees one makes it refuse that one.
+    assert_eq!(SHIP_MOTION | BOUNDED_TILES | IGNORED_TARGETS | TURRETS | WEAPON_TAG | FIRING_HIGH | 3, 0xff);
+    bytes[flags] |= FIRING_HIGH;
+    assert_eq!(decode(&bytes).unwrap(), Worker { firing_high: true, ..worker });
 }

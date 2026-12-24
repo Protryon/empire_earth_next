@@ -95,3 +95,8 @@ from whoever opened it, down to the function that reads or writes a field:
 The entry (`gamecpp/entry.rs`) owns it as a `Shutdown` and runs it, last registered first. With the `update_saved_games`
 command the list never runs, as before: its closures are dropped at the end, where the process-wide list kept them until the
 process was gone.
+
+## Open
+
+- `ee-sim --campaign` with `--games N` never gets past the first game: the exit goes to the campaign's list, and the driver
+  waits for the single player menu.
