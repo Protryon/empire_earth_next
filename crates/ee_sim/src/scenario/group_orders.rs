@@ -664,14 +664,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
         let owner = self.scene.owner();
         let mut phase = PatrolPhase::Begin { require_on_map };
         while let Some((route, point, next)) = self.scene.edit(|edit| edit.patrol(state, phase, [x, y]), sim_world) {
-            crate::units::patrol_group::game_add_point(
-                owner,
-                route,
-                point[0],
-                point[1],
-                u32::from(player.raw()),
-                sim_world,
-            );
+            crate::units::patrol_group::game_add_point(owner, route, point[0], point[1], player, sim_world);
             phase = next;
         }
         self.plan_group(GroupTask::Patrol, sim_world);
