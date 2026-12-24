@@ -6,6 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::ids::ClassId;
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;

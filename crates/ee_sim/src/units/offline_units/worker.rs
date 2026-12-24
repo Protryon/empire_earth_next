@@ -829,16 +829,16 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     use EEUnitActionID::kActionGetNextPatrolPoint;
     let worker = Worker { command: Some((kActionGetNextPatrolPoint, 1)), ..Default::default() };
     assert!(worker.validate().is_ok());
-    assert!(worker.accepts_class(31, EEUnitCategory::kUnitCategoryLand));
-    assert!(!worker.accepts_class(31, EEUnitCategory::kUnitCategoryLandTransport));
+    assert!(worker.accepts_class(ClassId::new(31), EEUnitCategory::kUnitCategoryLand));
+    assert!(!worker.accepts_class(ClassId::new(31), EEUnitCategory::kUnitCategoryLandTransport));
     assert!(!worker.accepts_class(known::unit::PATHPOINT, EEUnitCategory::kUnitCategoryLand));
     assert!(!worker.accepts_goal(None));
     assert!(!worker.accepts_goal(Some(EEUnitGoalKind::kGoalExplore)));
     assert!(worker.accepts_goal(Some(EEUnitGoalKind::kGoalPatrol)));
-    assert!(!worker.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));
+    assert!(!worker.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryNaval));
     let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker };
-    assert!(ship.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));
-    assert!(!ship.accepts_class(123, EEUnitCategory::kUnitCategoryLand));
+    assert!(ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryNaval));
+    assert!(!ship.accepts_class(ClassId::new(123), EEUnitCategory::kUnitCategoryLand));
     assert!(!ship.accepts_goal(None));
 }
 

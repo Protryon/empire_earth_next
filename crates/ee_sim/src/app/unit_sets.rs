@@ -496,14 +496,14 @@ mod tests {
         let mut world = crate::World::new();
         load_db_record_in(&mut world, &record(1, &[], &[12], 0, 0));
         world.unit_classes_mut().assign_slots(19);
-        assert!(contains_in(&world, 0, 12));
+        assert!(contains_in(&world, 0, ClassId::new(12)));
         world.clear_unit_classes();
         assert_eq!(count_in(&world), 1);
         assert_eq!(count_in(&crate::World::new()), 0);
         let id = crate::ids::ClassId::new(12);
         let handle = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
         clear_in(&mut world);
-        assert!(!contains_in(&world, 0, 12));
+        assert!(!contains_in(&world, 0, ClassId::new(12)));
         assert_eq!(world.class(id).unwrap().as_handle(), handle);
     }
 
@@ -517,11 +517,11 @@ mod tests {
         DamageTables::build(&rows, 0.01, 0.5, 2.0).apply_in(&mut world);
         let records = [record(1, &[], &[], 1, 0), record(2, &[], &[12], 0, 0)];
         ReplaceSets(&records).apply_in(&mut world);
-        assert!(contains_in(&world, 0, 12));
+        assert!(contains_in(&world, 0, ClassId::new(12)));
         assert_eq!(world.unit_classes().damage_factor(1, 0), 1.0);
-        assert!(!contains_in(&world, 0, 14));
+        assert!(!contains_in(&world, 0, ClassId::new(14)));
         DamageTables::default().apply_in(&mut world);
-        assert!(contains_in(&world, 0, 12));
+        assert!(contains_in(&world, 0, ClassId::new(12)));
         let old = ReplaceSets(&[]).apply_in(&mut world);
         assert_eq!(old.sets.len(), 2);
         assert!(old.links.is_empty());
@@ -542,21 +542,21 @@ mod tests {
         let sets = [0, -1, 1, 99, 2, 3, 0, 0, 0, 0];
         let mut factors = [9.0; 10];
         factors[4] = -0.0;
-        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors).to_bits(), (-0.0f32).to_bits());
+        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(12), &sets, &factors).to_bits(), (-0.0f32).to_bits());
         factors[4] = 1.75;
-        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors), 1.75);
-        assert_eq!(variant_factor(world.unit_classes(), 13, &sets, &factors), 0.0);
-        assert_eq!(variant_factor(world.unit_classes(), 14, &sets, &factors), 9.0);
+        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(12), &sets, &factors), 1.75);
+        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(13), &sets, &factors), 0.0);
+        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(14), &sets, &factors), 9.0);
 
         use crate::units::player_civ;
-        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        assert_eq!(player_civ::variant_factor(&world, ClassId::new(12)), 0.0);
         let mut data = ee_data::tables::SimulationData::default();
         data.variants.push(Default::default());
         data.variants.push(ee_data::tables::EeDataGameVariantFields { sets, factors, ..Default::default() });
         world.install_data(data.into());
-        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        assert_eq!(player_civ::variant_factor(&world, ClassId::new(12)), 0.0);
         world.set_game_variant(1);
-        assert_eq!(player_civ::variant_factor(&world, 12), 1.75);
+        assert_eq!(player_civ::variant_factor(&world, ClassId::new(12)), 1.75);
     }
 
     #[test]
@@ -567,7 +567,7 @@ mod tests {
             assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (None, None));
             let s = set_handle_in(w, 0);
             assert_eq!(s, Some(UnitSetHandle::fixture(1)), "an id, not an address");
-            assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, None, 12));
+            assert!(contains_handle_in(w, s, ClassId::new(12)) && !contains_handle_in(w, s, ClassId::new(13)) && !contains_handle_in(w, None, ClassId::new(12)));
             assert_eq!(unit_types_in(w, 0), [12, 14]);
             assert!(unit_types_in(w, 1).is_empty());
             s
@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [12]);
         assert_eq!(unit_types_in(&w, 1).len(), 0);
         assert_eq!(unit_types_in(&w, 7).len(), 0);
-        assert!(!contains_in(&w, 1, 12), "an unused slot holds nothing");
+        assert!(!contains_in(&w, 1, ClassId::new(12)), "an unused slot holds nothing");
         assert_eq!(unit_sets_record_size(), 184);
         replace_records(&[]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 0);

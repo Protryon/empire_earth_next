@@ -39,7 +39,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
         object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
         complex: StoredComplex::Itself,
         goal_kind: None,
-        unit_type: Some(0x10),
+        unit_type: Some(ClassId::new(0x10)),
         category: Some(EEUnitCategory::kUnitCategoryAirplane),
         ..Default::default()
     }

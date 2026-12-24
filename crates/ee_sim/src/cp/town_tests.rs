@@ -111,7 +111,7 @@ fn fields() -> EeTownFields {
 #[test]
 fn a_town_checks_the_owner_before_accepting_its_first_unit() {
     let mut w = World::default();
-    w.building(A, 1, 2, 10, 0x24, false);
+    w.building(A, 1, 2, 10, ClassId::new(0x24), false);
     let mut f = EeTownFields::default();
     assert!(!Town::new(&mut w, &mut f).can_take(A));
     f = fields();
@@ -121,9 +121,9 @@ fn a_town_checks_the_owner_before_accepting_its_first_unit() {
 #[test]
 fn buildings_count_and_walls_count_a_tenth() {
     let mut w = World::default();
-    w.building(A, 10, 10, 50, 0x24, false);
-    w.building(B, 11, 10, 25, 0x30, true);
-    w.building(C, 40, 40, 10, 0x30, false);
+    w.building(A, 10, 10, 50, ClassId::new(0x24), false);
+    w.building(B, 11, 10, 25, ClassId::new(0x30), true);
+    w.building(C, 40, 40, 10, ClassId::new(0x30), false);
     let mut f = fields();
     let mut t = Town::new(&mut w, &mut f);
     t.reset();
@@ -141,7 +141,7 @@ fn buildings_count_and_walls_count_a_tenth() {
 #[test]
 fn a_removal_counts_down_to_zero_at_least() {
     let mut w = World::default();
-    w.building(A, 10, 10, 50, 0x42, false);
+    w.building(A, 10, 10, 50, ClassId::new(0x42), false);
     let mut f = fields();
     let mut t = Town::new(&mut w, &mut f);
     t.reset();

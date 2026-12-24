@@ -590,7 +590,7 @@ mod tests {
             qa.inspect_target_for(
                 &owner_a,
                 |t| {
-                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 7);
+                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, ClassId::new(7));
                     assert!(UnitMembership { unit: Some(unit_a), index: 0 }.resolve(t.world));
                 },
                 sim_world,
@@ -600,7 +600,7 @@ mod tests {
             qb.inspect_target_for(
                 &owner_b,
                 |t| {
-                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 9);
+                    assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, ClassId::new(9));
                     assert!(!UnitMembership { unit: Some(unit_b), index: 0 }.resolve(t.world));
                     assert!(!UnitMembership { unit: Some(unit_a), index: 0 }.resolve(t.world));
                 },

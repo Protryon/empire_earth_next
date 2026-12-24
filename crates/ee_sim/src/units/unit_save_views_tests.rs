@@ -1,4 +1,5 @@
 //! The save's view answers over real [`Unit`]s in a local [`crate::World`], against a recording host.
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::units::unit_save::stream::{Field::*, Tape};
 

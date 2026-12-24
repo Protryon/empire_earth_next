@@ -216,9 +216,9 @@ fn a_gate_line_is_level_on_flat_tiles_or_ramps_within_0_6() {
 fn a_gate_opens_for_friends_and_against_enemies_near_it() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::default();
-    let gate = m.add(5.0, 5.0, 1, 0x200, 0.5);
-    let door = m.add(6.0, 5.0, 1, 0x200, 0.5);
-    let post = m.add(7.0, 5.0, 1, 0x200, 0.5);
+    let gate = m.add(5.0, 5.0, 1, ClassId::new(0x200), 0.5);
+    let door = m.add(6.0, 5.0, 1, ClassId::new(0x200), 0.5);
+    let post = m.add(7.0, 5.0, 1, ClassId::new(0x200), 0.5);
     m.u(gate).next = Some(door);
     m.u(door).next = Some(post);
     // the pieces themselves are near, but they do not move
@@ -226,7 +226,7 @@ fn a_gate_opens_for_friends_and_against_enemies_near_it() {
         m.u(piece).max_velocity = 0.0;
     }
     // a friendly soldier 1.2 from the post (range (0.25 + 1)^2 = 1.5625)
-    let soldier = m.add(8.2, 5.0, 1, 0x10, 0.5);
+    let soldier = m.add(8.2, 5.0, 1, ClassId::new(0x10), 0.5);
     assert!(passer_near(&mut m, Some(gate), sim_world));
     assert!(!enemies_near(&mut m, Some(gate), sim_world));
     // standing still it does not pass; an enemy of the set does, for both tests

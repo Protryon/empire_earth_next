@@ -549,7 +549,7 @@ mod tests {
         let mut store = crate::scenario::store::ScenarioStore::new();
         let manager = store.new_manager();
         let change = AttributeChange { mode: 2, ..change(ClassAttribute::Attack, true, -15) };
-        queue_change(&mut store, manager, 3, 0x2e7, change);
+        queue_change(&mut store, manager, 3, ClassId::new(0x2e7), change);
         let pending = store.manager(manager).unwrap().lists.list(Pending);
         assert_eq!(pending.len(), 1);
         let e = &store.element(pending[0]).unwrap().as_effect().unwrap().fields;
@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(capture_args(change, 3, Some(ClassId::new(0x2e7))), [27, 1, 3, 0x2e7, -15, 2, 0]);
         assert_eq!(capture_args(change, -1, None), [27, 1, -1, -1, -15, 2, 0]);
         store.manager_mut(manager).unwrap().fields.b234 = true;
-        queue_change(&mut store, manager, 3, 7, change);
+        queue_change(&mut store, manager, 3, ClassId::new(7), change);
         assert_eq!(store.manager(manager).unwrap().lists.list(Pending).len(), 1);
         store.remove_manager(manager);
     }

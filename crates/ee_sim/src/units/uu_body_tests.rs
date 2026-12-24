@@ -367,10 +367,10 @@ impl UbHost for Mock {
         units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) -> bool {
-        if unit_type == 0 {
+        if unit_type == ClassId::new(0) {
             return false;
         }
-        units.push(UnitHandle::fixture(unit_type as usize));
+        units.push(UnitHandle::fixture(unit_type.index()));
         true
     }
     fn replace_research(
@@ -817,7 +817,7 @@ fn health_world() -> (crate::World, crate::ids::StatsHandle) {
 #[test]
 fn the_hit_point_upgrade_changes_the_maximum_even_without_a_player() {
     let (mut world, upgrade) = health_world();
-    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, None).is_none());
+    assert!(HealthUpgrade::begin(&mut world, upgrade, ClassId::new(3), 0.5, None).is_none());
     assert_eq!(world.upgrade(upgrade).unwrap().fields.max_hit_points, 250);
 }
 
@@ -876,7 +876,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     lists.pending.extend([a, b, c, d, head]);
     player.lists = Some(lists);
     let player = world.register_unplaced_player(player);
-    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, Some(player)).is_none());
+    assert!(HealthUpgrade::begin(&mut world, upgrade, ClassId::new(3), 0.5, Some(player)).is_none());
     let hp = |id| world.units().get(id).unwrap().unit.hit_points;
     // Head is intentionally also pending. Round each visit independently.
     assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
@@ -884,7 +884,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     // A notification on the preceding pending entry resumes at index three.
     // Re-resolve the tail after the notification, without walking live links again.
     let post = HealthUpgrade {
-        walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: Some(head), pending: Some(3) },
+        walk: HealthWalk { player, unit_type: ClassId::new(3), ratio: 2., previous: Some(head), pending: Some(3) },
         ui: crate::world::ui_posts::IconRefresh::new(),
     };
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -939,8 +939,8 @@ fn the_class_graphic_follows_the_tile_size() {
         known::unit::FOUNDATION_AIRPORT,
     ] {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.links.model = GraphicObjectHandle::from_raw(index as usize);
-        let slot = index as usize;
+        stats.links.model = GraphicObjectHandle::from_raw(index.index());
+        let slot = index.index();
         if p.objects.upgrades.len() <= slot {
             p.objects.upgrades.resize(slot + 1, None);
         }
@@ -956,7 +956,7 @@ fn the_class_graphic_follows_the_tile_size() {
         (5, known::unit::FOUNDATION_6X6),
     ] {
         class.fields.tile_size = size;
-        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade as usize));
+        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade.index()));
     }
     class.fields.unit_type = known::unit::B_AIRPORT;
     assert_eq!(

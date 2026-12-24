@@ -172,7 +172,7 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 #[test]
 fn preview_counts_the_plots_the_granary_can_plant() {
     let plot =
-        FarmPlot { kind: 42, class: None, center: [10, 20], size: 2, owner: 1, technology: Some(TechnologyId::new(0)) };
+        FarmPlot { kind: ClassId::new(42), class: None, center: [10, 20], size: 2, owner: 1, technology: Some(TechnologyId::new(0)) };
     let all = |_, _| true;
     let mut tested = Vec::new();
     assert_eq!(
@@ -212,7 +212,7 @@ fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
 #[test]
 fn size_five_replant_preserves_the_double_offset_and_original_piece_indices() {
     let plot =
-        FarmPlot { kind: 42, class: None, center: [10, 20], size: 5, owner: 0, technology: Some(TechnologyId::new(0)) };
+        FarmPlot { kind: ClassId::new(42), class: None, center: [10, 20], size: 5, owner: 0, technology: Some(TechnologyId::new(0)) };
     assert_eq!(
         plot.positions().collect::<Vec<_>>(),
         [
@@ -833,12 +833,12 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
     plot.rts.tile_x = -3;
     plot.rts.tile_y = 7;
     let (_, unit) = world.units_mut().insert(plot, true);
-    let p = FarmPlot::read(&world, (Some(unit), None), 42).unwrap();
+    let p = FarmPlot::read(&world, (Some(unit), None), ClassId::new(42)).unwrap();
     assert_eq!(
         (p.kind, p.class, p.center, p.size, p.owner, p.technology),
         (42, Some(handle), [-3, 7], 5, 0, Some(TechnologyId::new(98)))
     );
-    assert!(FarmPlot::read(&world, (Some(unit), None), 43).is_none());
+    assert!(FarmPlot::read(&world, (Some(unit), None), ClassId::new(43)).is_none());
 }
 
 #[test]

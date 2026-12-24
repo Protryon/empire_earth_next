@@ -1,5 +1,6 @@
 //! The computer player's own bodies over the placement tests' fake world.
 
+use crate::ids::ClassId;
 use super::events::*;
 use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};

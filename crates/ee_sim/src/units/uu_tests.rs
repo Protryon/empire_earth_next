@@ -2,6 +2,7 @@
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+use crate::ids::ClassId;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
@@ -564,20 +565,20 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
     assert_eq!(out, vec![c, b, a]);
     let mut out = Vec::new();
     assert_eq!(
-        units_of_type_on_tiles(&mut m, &[[2, 2], [3, 2]], Some(Some(PlayerHandle::fixture(1))), 5, &mut out, sim_world),
+        units_of_type_on_tiles(&mut m, &[[2, 2], [3, 2]], Some(Some(PlayerHandle::fixture(1))), ClassId::new(5), &mut out, sim_world),
         2
     );
     assert_eq!(out, vec![a, a]);
-    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), Some(b));
-    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, Some(Some(PlayerHandle::fixture(2))), sim_world), None);
+    assert_eq!(tile_unit_of_type(&mut m, [2, 2], ClassId::new(6), None, sim_world), Some(b));
+    assert_eq!(tile_unit_of_type(&mut m, [2, 2], ClassId::new(6), Some(Some(PlayerHandle::fixture(2))), sim_world), None);
     m.units[1].unit.hit_points = 0;
-    assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), None);
+    assert_eq!(tile_unit_of_type(&mut m, [2, 2], ClassId::new(6), None, sim_world), None);
     let mut out = Vec::new();
     let roster = (0..m.units.len())
         .filter(|&i| m.units[i].player == 2)
         .map(|i| UnitHandle::fixture((i + 1) * 0x100))
         .collect::<Vec<_>>();
-    assert_eq!(player_units_of_type_in(&mut m, roster.into_iter(), 5, &mut out), 1);
+    assert_eq!(player_units_of_type_in(&mut m, roster.into_iter(), ClassId::new(5), &mut out), 1);
     assert_eq!(out, vec![c]);
 }
 
@@ -639,15 +640,15 @@ fn a_wall_line_extends_along_the_players_walls() {
         m.add(x, 5, 9, 1, |c| c.is_wall = true);
     }
     let mut out = Vec::new();
-    extend_wall(&mut m, [4, 5], [5, 5], Some(PlayerHandle::fixture(1)), 9, &mut out, sim_world);
+    extend_wall(&mut m, [4, 5], [5, 5], Some(PlayerHandle::fixture(1)), ClassId::new(9), &mut out, sim_world);
     assert_eq!(out, vec![[8, 5], [7, 5], [6, 5]]);
     let mut out = Vec::new();
-    assert_eq!(extend_wall_line(&mut m, &[[3, 5], [5, 5]], Some(PlayerHandle::fixture(1)), 9, &mut out, sim_world), 0);
+    assert_eq!(extend_wall_line(&mut m, &[[3, 5], [5, 5]], Some(PlayerHandle::fixture(1)), ClassId::new(9), &mut out, sim_world), 0);
     // nothing before (3, 5); after (5, 5) the line's steps of two: (7, 5), then (9, 5) holds no wall
     assert_eq!(out, vec![[3, 5], [5, 5], [7, 5]]);
     // a single tile beside one wall: extended to it
     let mut out = Vec::new();
-    extend_wall_line(&mut m, &[[9, 5]], Some(PlayerHandle::fixture(1)), 9, &mut out, sim_world);
+    extend_wall_line(&mut m, &[[9, 5]], Some(PlayerHandle::fixture(1)), ClassId::new(9), &mut out, sim_world);
     assert_eq!(out, vec![[6, 5], [7, 5], [8, 5], [9, 5]]);
     assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [2, 2]), vec![[2, 2]]);
     assert_eq!(wall_line(&mut m, &Default::default(), [2, 2], [5, 2]), vec![[2, 2], [3, 2], [4, 2], [5, 2]]);
@@ -686,39 +687,39 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     let friend = m.add(3, 3, 41, 1, |_| {});
     let foe = m.add(3, 3, 42, 2, |_| {});
     // a friendly unit with no speed blocks; with speed it makes way
-    assert_eq!(tile_unit_standing(&mut m, Some(friend), Some(PlayerHandle::fixture(1)), 40, false, sim_world), 2);
+    assert_eq!(tile_unit_standing(&mut m, Some(friend), Some(PlayerHandle::fixture(1)), ClassId::new(40), false, sim_world), 2);
     m.units[1].cx.current_physics_action = 1;
-    assert_eq!(tile_unit_standing(&mut m, Some(foe), Some(PlayerHandle::fixture(1)), 40, false, sim_world), 1);
+    assert_eq!(tile_unit_standing(&mut m, Some(foe), Some(PlayerHandle::fixture(1)), ClassId::new(40), false, sim_world), 1);
     m.units[2].cx.current_physics_action = 1;
-    assert_eq!(tile_unit_standing(&mut m, Some(foe), Some(PlayerHandle::fixture(1)), 40, false, sim_world), 2);
-    assert_eq!(tile_unit_standing(&mut m, Some(foe), None, 40, false, sim_world), 2);
+    assert_eq!(tile_unit_standing(&mut m, Some(foe), Some(PlayerHandle::fixture(1)), ClassId::new(40), false, sim_world), 2);
+    assert_eq!(tile_unit_standing(&mut m, Some(foe), None, ClassId::new(40), false, sim_world), 2);
     m.units[2].class.is_decoration = true;
-    assert_eq!(tile_unit_standing(&mut m, Some(foe), Some(PlayerHandle::fixture(1)), 40, false, sim_world), 0);
+    assert_eq!(tile_unit_standing(&mut m, Some(foe), Some(PlayerHandle::fixture(1)), ClassId::new(40), false, sim_world), 0);
     let mut out = Vec::new();
     let t = m.map_tile(MAP, 3, 3, sim_world);
     let before = m.reads;
-    assert!(tile_units_standing(&mut m, Some(PlayerHandle::fixture(1)), 40, t, false, 2, &mut out, sim_world));
+    assert!(tile_units_standing(&mut m, Some(PlayerHandle::fixture(1)), ClassId::new(40), t, false, 2, &mut out, sim_world));
     assert_eq!(m.reads - before, 1, "all occupants share one standing check");
     assert_eq!(out, vec![friend]);
-    assert!(!tile_units_standing(&mut m, Some(PlayerHandle::fixture(1)), 40, None, false, 2, &mut out, sim_world));
+    assert!(!tile_units_standing(&mut m, Some(PlayerHandle::fixture(1)), ClassId::new(40), None, false, 2, &mut out, sim_world));
     assert!(out.is_empty());
     let terrain = m.tile_terrain(t.unwrap());
     assert!(!is_tile_unblocked(
         &mut m,
         Some(PlayerHandle::fixture(1)),
-        40,
+        ClassId::new(40),
         TileOccupancy { terrain, units: vec![None, Some(friend), Some(foe)] }
     ));
     assert!(!is_tile_unblocked(
         &mut m,
         Some(PlayerHandle::fixture(1)),
-        40,
+        ClassId::new(40),
         TileOccupancy { terrain: TerrainType::SPACE, units: Vec::new() }
     ));
     assert!(is_tile_unblocked(
         &mut m,
         Some(PlayerHandle::fixture(1)),
-        40,
+        ClassId::new(40),
         TileOccupancy { terrain, units: vec![None, Some(foe)] }
     ));
     let _ = placed;
@@ -756,13 +757,13 @@ fn placement_uses_a_supplied_class_without_replacing_the_actor() {
     let unit = map.add(1, 1, 70, 1, |_| {});
     let replacement = map.add(2, 1, 91, 1, |_| {});
     let selected = PlacementActor::read(&mut map, Some(unit), class_of(replacement));
-    assert_eq!(selected.class.unit_type(), 91);
-    assert_eq!(selected.unit.unwrap().class().unit_type(), 70);
+    assert_eq!(selected.class.unit_type(), ClassId::new(91));
+    assert_eq!(selected.unit.unwrap().class().unit_type(), ClassId::new(70));
     let fallback = PlacementActor::read(&mut map, Some(unit), None);
-    assert_eq!(fallback.class.unit_type(), 70);
+    assert_eq!(fallback.class.unit_type(), ClassId::new(70));
     let editor = PlacementActor::read(&mut map, None, class_of(replacement));
     assert!(editor.unit.is_none());
-    assert_eq!(editor.class.unit_type(), 91);
+    assert_eq!(editor.class.unit_type(), ClassId::new(91));
 }
 
 #[test]
@@ -783,7 +784,7 @@ fn the_placement_turns_and_grounds_the_place_found() {
         target: None,
     };
     let search = PlacementSearch::read(&mut m, request, sim_world);
-    assert_eq!(search.class.unit_type(), 60);
+    assert_eq!(search.class.unit_type(), ClassId::new(60));
     assert!(find_placement(&mut m, search, &mut t, sim_world));
     assert_eq!(t.m[2][3], 2.0);
     // south: the yaw pi
@@ -911,7 +912,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         &mut m,
         Some(PlayerHandle::fixture(1)),
         None,
-        90,
+        ClassId::new(90),
         3,
         3,
         false,
@@ -925,7 +926,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         &mut m,
         Some(PlayerHandle::fixture(1)),
         None,
-        90,
+        ClassId::new(90),
         9,
         3,
         false,
@@ -937,7 +938,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         &mut m,
         Some(PlayerHandle::fixture(1)),
         None,
-        90,
+        ClassId::new(90),
         0,
         3,
         false,
@@ -951,7 +952,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         &mut m,
         Some(PlayerHandle::fixture(1)),
         None,
-        90,
+        ClassId::new(90),
         4,
         4,
         false,
@@ -964,7 +965,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         &mut m,
         Some(PlayerHandle::fixture(1)),
         None,
-        90,
+        ClassId::new(90),
         5,
         5,
         false,
@@ -974,12 +975,12 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
     ));
     assert_eq!(flag, Some(true));
     let before = m.scans;
-    assert!(m.search_terrain(|r| block_takes(r, Some(PlayerHandle::fixture(1)), 90, [1, 1], [3, 2], false, sim_world)));
+    assert!(m.search_terrain(|r| block_takes(r, Some(PlayerHandle::fixture(1)), ClassId::new(90), [1, 1], [3, 2], false, sim_world)));
     assert_eq!(m.scans, before + 1);
     assert!(!m.search_terrain(|r| block_takes(
         r,
         Some(PlayerHandle::fixture(1)),
-        90,
+        ClassId::new(90),
         [3, 3],
         [2, 2],
         false,
@@ -991,7 +992,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         &mut m,
         Some(PlayerHandle::fixture(1)),
         None,
-        90,
+        ClassId::new(90),
         3,
         3,
         false,
@@ -1004,7 +1005,7 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
         &mut m,
         Some(PlayerHandle::fixture(1)),
         None,
-        90,
+        ClassId::new(90),
         3,
         3,
         true,
@@ -1056,7 +1057,7 @@ fn a_launch_from_a_free_dock_faces_its_first_yaw() {
     });
     let mut t = GeTransformation::IDENTITY;
     let site = crate::units::uu_place::DockSite::read(&mut m, class_of(ship), Some(dock));
-    assert_eq!(site.class.unit_type(), 95);
+    assert_eq!(site.class.unit_type(), ClassId::new(95));
     assert_eq!(site.actor.obj(), Some(dock));
     let launch = dock_ship_placement(&mut m, [0.0; 3], site, false, true, &mut t);
     assert!(launch.found);
@@ -1215,14 +1216,14 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     let mut placed = UnitClass::new();
     placed.fields.overlap_unit_set = 2;
     world.unit_classes_mut().insert(ClassId::new(4), placed);
-    assert!(!inspect_unit(&world, Some(obj), Some(Overlap::Class(4))).1);
+    assert!(!inspect_unit(&world, Some(obj), Some(Overlap::Class(ClassId::new(4)))).1);
     for _ in 0..2 {
         crate::app::unit_sets::load_record_in(&mut world, &[0; 184]);
     }
     let mut row = [0; 184];
     row[0x68] = 2;
     crate::app::unit_sets::load_record_in(&mut world, &row);
-    assert!(inspect_unit(&world, Some(obj), Some(Overlap::Class(4))).1);
+    assert!(inspect_unit(&world, Some(obj), Some(Overlap::Class(ClassId::new(4)))).1);
     assert!(inspect_unit(&world, Some(obj), Some(Overlap::Set(2))).1);
     assert!(!inspect_unit(&world, Some(obj), Some(Overlap::Set(-1))).1);
     let bookkeeping = unit_info(&world, Some(obj));

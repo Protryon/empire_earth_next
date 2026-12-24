@@ -470,7 +470,7 @@ mod tests {
             tile_x: 3,
             tile_y: 4,
             category: Some(EEUnitCategory::kUnitCategoryLand),
-            unit_type: 42,
+            unit_type: Some(ClassId::new(42)),
             domains: Domains::LAND,
             can_attack_ground: true,
             formation_slot: 8,

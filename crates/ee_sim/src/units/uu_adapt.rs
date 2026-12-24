@@ -354,7 +354,7 @@ mod tests {
             &mut m,
             Some(PlayerHandle::fixture(1)),
             Some(UnitHandle::fixture(2)),
-            3,
+            ClassId::new(3),
             [4, 5],
             true,
             6,
@@ -366,7 +366,7 @@ mod tests {
             &mut m,
             Some(PlayerHandle::fixture(1)),
             Some(UnitHandle::fixture(2)),
-            3,
+            ClassId::new(3),
             [4, 5],
             true,
             6,
@@ -374,8 +374,8 @@ mod tests {
         ));
         assert!(!flag);
         let mut m = Mock::default();
-        assert!(!can_place(&mut m, true, Some(PlayerHandle::fixture(1)), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
-        assert!(can_place(&mut m, false, Some(PlayerHandle::fixture(1)), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
+        assert!(!can_place(&mut m, true, Some(PlayerHandle::fixture(1)), ClassId::new(3), [0.5, 1.5, 0.0], [4, 5], false, 0));
+        assert!(can_place(&mut m, false, Some(PlayerHandle::fixture(1)), ClassId::new(3), [0.5, 1.5, 0.0], [4, 5], false, 0));
         assert_eq!(m.log, ["editor 1 3 [0.5, 1.5, 0.0] 4 5", "place 1 0 3 4 5 false 0"]);
     }
 }

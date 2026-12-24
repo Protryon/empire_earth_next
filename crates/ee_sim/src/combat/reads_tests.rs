@@ -345,7 +345,7 @@ fn some_shots_hit_only_their_target() {
         w.units.get_mut(&SHOT).unwrap().unit_type = ty;
         assert_eq!(impact_unit(&mut w, SHOT, sim_world), None);
     }
-    w.units.get_mut(&SHOT).unwrap().unit_type = 0;
+    w.units.get_mut(&SHOT).unwrap().unit_type = ClassId::new(0);
     w.region = None;
     assert_eq!(impact_unit(&mut w, SHOT, sim_world), None);
 }
@@ -712,7 +712,7 @@ fn plain_reads_come_from_the_unit_store() {
         domains: Domains::LAND | Domains::SEA,
         container: 1,
         land_building: 1,
-        unit_type: Some(0x2dc),
+        unit_type: Some(ClassId::new(0x2dc)),
         category: Some(EEUnitCategory::kUnitCategoryGate),
         command: crate::unit_ids::EEUnitActionID::kActionClosed,
         built: 1,

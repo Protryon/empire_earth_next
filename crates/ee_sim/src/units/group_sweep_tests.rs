@@ -57,11 +57,11 @@ fn an_empty_player_runs_three_selections_from_the_centre() {
 #[test]
 fn the_first_unit_on_the_map_gives_the_first_point() {
     let p = PlayerFacts {
-        own: vec![unit(0x101, 7, (2, 3)), unit(0x102, known::unit::PATHPOINT, (5, 5))],
+        own: vec![unit(0x101, ClassId::new(7), (2, 3)), unit(0x102, known::unit::PATHPOINT, (5, 5))],
         next_first: Some(0x201),
         ..PlayerFacts::default()
     };
-    let w = WorldFacts { resource: Some((0x9, Some(0x10))), map_size: 20 };
+    let w = WorldFacts { resource: Some((0x9, Some(ClassId::new(0x10)))), map_size: 20 };
     let cases = collect(&p, &w, |x, y| x < 4 && y < 4);
     // the selections: own, reversed, none, the path point first
     let sels: Vec<u32> = cases.iter().map(|(c, _)| c.selection).collect();

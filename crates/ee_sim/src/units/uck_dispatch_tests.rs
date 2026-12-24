@@ -5,13 +5,13 @@ use ee_data::known;
 #[test]
 fn projection_preserves_ship_height_and_uses_the_seabed_only_when_needed() {
     let mut p = [1., 2., -3.];
-    project_ground(EEUnitCategory::kUnitCategoryNaval, 0, 0., &mut p, |_, _| unreachable!());
+    project_ground(EEUnitCategory::kUnitCategoryNaval, ClassId::new(0), 0., &mut p, |_, _| unreachable!());
     assert_eq!(p[2], 0.);
-    project_ground(EEUnitCategory::kUnitCategorySpaceBuilding, 0, 9., &mut p, |_, _| unreachable!());
+    project_ground(EEUnitCategory::kUnitCategorySpaceBuilding, ClassId::new(0), 9., &mut p, |_, _| unreachable!());
     assert_eq!(p[2], 9.);
-    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, 0, 0., &mut p, |_, _| 10.);
+    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, ClassId::new(0), 0., &mut p, |_, _| 10.);
     assert_eq!(p[2], 10.);
-    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, 0, 0., &mut p, |_, _| 8.);
+    project_ground(EEUnitCategory::kUnitCategorySubmergedNaval, ClassId::new(0), 0., &mut p, |_, _| 8.);
     assert_eq!(p[2], 10.);
 }
 

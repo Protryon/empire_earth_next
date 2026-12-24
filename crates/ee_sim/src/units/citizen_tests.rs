@@ -164,9 +164,9 @@ fn wood_site_is_the_first_ring_tile_on_the_continent_that_takes_the_building() {
     let mut m = Mock::default();
     m.put(1, 10, 10, |_| {});
     // rings 2..: (12, 10) is refused, (8, 10) refused, radius 3: (13, 10) taken
-    assert_eq!(find_wood_site(&mut m, handle(1), 0x2b), Some([13.0, 10.0]));
+    assert_eq!(find_wood_site(&mut m, handle(1), ClassId::new(0x2b)), Some([13.0, 10.0]));
     m.put(2, -20, 10, |_| {});
-    assert_eq!(find_wood_site(&mut m, handle(2), 0x2b), None);
+    assert_eq!(find_wood_site(&mut m, handle(2), ClassId::new(0x2b)), None);
 }
 
 #[test]

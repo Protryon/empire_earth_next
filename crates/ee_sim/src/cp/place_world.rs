@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [near, last]);
         objects::with_area_in(&mut w, last, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
         let mut units = Vec::new();
-        assert_eq!(open_choke_tiles_in(&w, &player, last, 4, &mut units), [[4, 6]]);
+        assert_eq!(open_choke_tiles_in(&w, &player, last, ClassId::new(4), &mut units), [[4, 6]]);
         let class = crate::ids::ClassId::new(4);
         let mut tower = crate::world::UnitClass::new();
         tower.fields.unit_type = ClassId::new(4);
@@ -534,7 +534,7 @@ mod tests {
         building.unit.hit_points = 2;
         building.unit.unit_class = Some(class);
         units.push(w.units_mut().insert(building, false).1);
-        assert!(open_choke_tiles_in(&w, &player, last, 4, &mut units).is_empty());
+        assert!(open_choke_tiles_in(&w, &player, last, ClassId::new(4), &mut units).is_empty());
     }
     #[test]
     fn installed_tower_blocks_a_choke_only_while_alive_and_in_range() {
@@ -567,7 +567,7 @@ mod tests {
             tiles.set.create(&[TilePoint { x: 2, y: 2 }]);
         })
         .unwrap();
-        let open = |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), 4, &mut Vec::new());
+        let open = |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), ClassId::new(4), &mut Vec::new());
         w.set_standalone_rate(2, 1.);
         assert_eq!(open(&w), [[2, 2]]);
         w.units_mut().get_mut(key).unwrap().rts.tile_x = 2;

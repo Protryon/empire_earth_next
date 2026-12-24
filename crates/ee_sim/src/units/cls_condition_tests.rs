@@ -540,7 +540,7 @@ const STATE_GOAL: GoalId = GoalId::fixture(STATE_OBJ as u32);
 
 fn with(category: EEUnitCategory) -> Mock {
     let mut m = Mock::default();
-    m.class(CLASS.raw_u64(), category, 1);
+    m.class(CLASS.raw_u64(), category, ClassId::new(1));
     m.unit(UNIT, CLASS);
     m
 }
@@ -722,7 +722,7 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
 fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
-    let enemy_class = m.class(0x2000, category(ClassKinds::LAND, ClassKinds::NONE), 2);
+    let enemy_class = m.class(0x2000, category(ClassKinds::LAND, ClassKinds::NONE), ClassId::new(2));
     let attacker = m.unit(0x200, enemy_class);
     m.units.get_mut(&attacker).unwrap().class.family = 1;
     m.units.get_mut(&UNIT).unwrap().class.ammo_type = 4;
@@ -783,7 +783,7 @@ fn a_defenseless_building_target_leaves_the_unit_idle() {
         1,
         "no goal"
     );
-    let bclass = m.class(0x3000, category(ClassKinds::BUILDING, ClassKinds::NONE), 3);
+    let bclass = m.class(0x3000, category(ClassKinds::BUILDING, ClassKinds::NONE), ClassId::new(3));
     let target = m.unit(0x300, bclass);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.goals.insert(

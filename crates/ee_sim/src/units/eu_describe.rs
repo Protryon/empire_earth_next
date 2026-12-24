@@ -93,7 +93,7 @@ mod tests {
             tile: (4, -1),
             resource_type: ResourceType::GOLD,
             resource_amount: 7,
-            unit_type: 42,
+            unit_type: ClassId::new(42),
             hit_points: 3,
             max_hit_points: 8,
             class_name: "Rock".into(),

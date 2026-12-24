@@ -327,7 +327,7 @@ fn clear_ambient_only_a_deletable_ambient() {
 #[test]
 fn editor_transport_checks_in_order() {
     let mut m = Mock::default();
-    assert!(!editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), 3));
+    assert!(!editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), ClassId::new(3)));
     assert_eq!(m.which(), vec![UnitUnderMouse]);
     let mut m = Mock::default();
     m.world_any.insert(UnitUnderMouse, 4);
@@ -338,7 +338,7 @@ fn editor_transport_checks_in_order() {
     m.world_any.insert(CargoRoom, 5);
     m.world_any.insert(TypeWeight, 5);
     m.world_any.insert(TypeCanEnter, 1);
-    assert!(editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), 3));
+    assert!(editor_transport_takes(&mut m, Some(PlayerHandle::fixture(9)), ClassId::new(3)));
     assert_eq!(m.reads, 0, "all checks use the supplied records");
     assert_eq!(m.log[1], ('w', WorldUnit, 0, 4));
     assert_eq!(m.log.last().unwrap(), &('w', TypeCanEnter, 41, 3));

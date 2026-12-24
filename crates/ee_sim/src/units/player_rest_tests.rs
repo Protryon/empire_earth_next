@@ -366,18 +366,18 @@ fn a_game_result_is_announced_once_for_another_player() {
 
 #[test]
 fn a_dead_unit_counts_by_its_class() {
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryResource, 0, 5, 1.0), 0, "a resource");
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryLandCitizen, 0x11, 5, 1.0), 0, "an animal first");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryResource, 0, ClassId::new(5), 1.0), 0, "a resource");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryLandCitizen, 0x11, ClassId::new(5), 1.0), 0, "an animal first");
     assert_eq!(
-        dead_unit_statistic(EEUnitCategory::kUnitCategoryNavalCitizen, 8, 5, 0.0),
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryNavalCitizen, 8, ClassId::new(5), 0.0),
         14,
         "a citizen before a hero"
     );
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 8, 5, 0.0), 15);
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 5, 2.5), 13);
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 5, 0.0), 0, "a building does not move");
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, 2, 5, 9.0), 0, "a missile");
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 0xdf, 9.0), 0, "a path point");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 8, ClassId::new(5), 0.0), 15);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, ClassId::new(5), 2.5), 13);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, ClassId::new(5), 0.0), 0, "a building does not move");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, 2, ClassId::new(5), 9.0), 0, "a missile");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, ClassId::new(0xdf), 9.0), 0, "a path point");
 }
 
 #[test]

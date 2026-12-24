@@ -1126,7 +1126,7 @@ mod tests {
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
         };
-        assert_eq!(kind, 17);
+        assert_eq!(kind, ClassId::new(17));
         assert_eq!(search.object, object);
         assert_eq!(search.fields.area, 0);
         state.place = Ge2DPoint { x: 3., y: 3. };
@@ -1255,7 +1255,7 @@ mod tests {
             assert_eq!(search.fields.attribute_max, 42);
             assert!(search.area.is_none());
             let creation = CreationView::new(world);
-            let class = creation.class(&search, 0, None);
+            let class = creation.class(&search, ClassId::new(0), None);
             assert_ne!(class, None);
             assert!(!creation.is_wall(PlayerHandle::fixture(1), class));
             assert!(matches!(

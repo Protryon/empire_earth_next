@@ -85,7 +85,7 @@ impl GhostHost for Mock {
         if self.flood_on_check {
             self.flood_on_check = false;
             self.terrain.insert([x.into(), y.into()], TerrainType::DEEP_WATER);
-            self.records[0].0.kind = 99;
+            self.records[0].0.kind = ClassId::new(99);
         }
         !self.blocked.contains(&[x, y])
     }

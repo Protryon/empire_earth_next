@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn the_apply_halves_of_a_player_outside_the_table() {
         let world = crate::World::new();
-        let before = UpgradeRecord::begin(&world, 0x10002, 20, &[2, 3]);
+        let before = UpgradeRecord::begin(&world, 0x10002, 20, &[ClassId::new(2), 3]);
         let bytes = before.finish(&world, None, true);
         assert_eq!(bytes, [2, 0, 1, 0, 20, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
     }

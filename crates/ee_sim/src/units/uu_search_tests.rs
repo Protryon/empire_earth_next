@@ -652,7 +652,7 @@ fn region_checks_share_one_borrow_and_revalidate_after_sorting() {
     area.left = 3;
     assert!(s.region_target(Some(UnitHandle::fixture(5)), Some(&area), sim_world).is_none());
     assert_eq!(s.h.candidate_reads, 1);
-    assert_eq!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).unwrap().unit_type, 5);
+    assert_eq!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).unwrap().unit_type, ClassId::new(5));
     s.h.candidate.hp = 0;
     assert!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).is_none());
     assert_eq!((s.h.reads, s.h.candidate_reads), (4, 3));

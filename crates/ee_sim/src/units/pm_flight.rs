@@ -9,6 +9,7 @@
 // the C++'s negated tests (NaN goes their way)
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::ids::ClassId;
 use crate::combat::captured::CaptureBytes;
 use crate::combat::flight::{
     missile_accelerate, missile_home, projectile_launch, projectile_step, EeCombatFlightIn, EeCombatFlightOut,

@@ -2177,7 +2177,7 @@ mod tests {
         FilterUnit {
             on_map: true,
             domains: Domains::SEA,
-            unit_type: 0x6c,
+            unit_type: ClassId::new(0x6c),
             category: Some(EEUnitCategory::kUnitCategoryResource),
             player_id: 2,
             hit_points: 5,
@@ -2188,13 +2188,13 @@ mod tests {
     fn the_filter_takes_living_sea_units_of_its_kind() {
         let b = boat();
         assert!(herd_filter(true, false, 0, &b, || unreachable!(), || unreachable!()));
-        assert!(herd_filter(true, false, 0, &FilterUnit { unit_type: 0xd3, ..b }, || 0, || 0));
-        assert!(!herd_filter(true, false, 0, &FilterUnit { unit_type: 0x6e, ..b }, || 0, || 0));
+        assert!(herd_filter(true, false, 0, &FilterUnit { unit_type: ClassId::new(0xd3), ..b }, || 0, || 0));
+        assert!(!herd_filter(true, false, 0, &FilterUnit { unit_type: ClassId::new(0x6e), ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { domains: Domains::AIR, ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { on_map: false, ..b }, || 0, || 0));
         assert!(!herd_filter(true, false, 0, &FilterUnit { hit_points: 0, ..b }, || 0, || 0));
         // not huntable: any non-gaia ship but submarines and sea animals
-        assert!(herd_filter(false, false, 0, &FilterUnit { unit_type: 9, ..b }, || 0, || 0));
+        assert!(herd_filter(false, false, 0, &FilterUnit { unit_type: ClassId::new(9), ..b }, || 0, || 0));
         assert!(!herd_filter(false, false, 0, &FilterUnit { player_id: 0, ..b }, || 0, || 0));
         assert!(!herd_filter(
             false,

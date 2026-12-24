@@ -562,7 +562,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let read = |check| Caster { unit: 22, technology: TechnologyId::new(0), check }.read(&world, Some(owner));
     assert_eq!(
         read(CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(5)))),
-        Some(Eligibility { kind: 3, contains: true, power: Some((11, 12)) })
+        Some(Eligibility { kind: Some(ClassId::new(3)), contains: true, power: Some((11, 12)) })
     );
     assert!(read(CastCheck::All).unwrap().allowed());
     assert!(read(CastCheck::Split(Some(crate::ids::CalamityClassHandle::fixture(5)))).is_none());
@@ -602,7 +602,7 @@ mod tests {
             tile_x: (id & 0xff) as i64,
             tile_y: 7,
             goal_kind: None,
-            unit_type: 3,
+            unit_type: Some(ClassId::new(3)),
             ..Default::default()
         }
     }
@@ -694,7 +694,7 @@ mod tests {
         host.units.get_mut(&b).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalBuildRepair);
         host.fills.insert(0, vec![a, b]);
         host.citizens = vec![a, b];
-        host.tech_classes.insert(5, 0x25);
+        host.tech_classes.insert(5, ClassId::new(0x25));
         host.produce = true;
         host.place = true;
         host.building = 0x0100_0050;
@@ -888,7 +888,7 @@ mod tests {
         host.calamity = Some((0x77, Some(EECalamityEnum::kCalamityEarthquake), false));
         // a cannot cast there; b can and pays
         host.cast_at.insert(b, 0);
-        host.contains = vec![known::unit::B_CAPITOL.into()];
+        host.contains = vec![known::unit::B_CAPITOL.raw().into()];
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
@@ -902,7 +902,7 @@ mod tests {
                 Call::NewGroup(r(0x9000), r(G)),
                 Call::CanCast(a, 5, 6, none),
                 Call::CanCast(b, 5, 6, none),
-                Call::Contains(known::unit::B_CAPITOL.into()),
+                Call::Contains(known::unit::B_CAPITOL.raw().into()),
                 Call::Power(b),
                 Call::Cost,
                 Call::GoalNew(12, 1),

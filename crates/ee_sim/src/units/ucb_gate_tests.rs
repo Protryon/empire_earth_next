@@ -209,13 +209,13 @@ fn a_gate_fits_on_five_built_walls_on_level_tiles() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { units: handles(&[1, 2, 3, 4, 5]), level: true, ..Default::default() };
     let mut out = Vec::new();
-    assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out, sim_world));
+    assert!(wall_gate_fit(&mut h, [3, 4], 2, ClassId::new(0x30), &mut out, sim_world));
     assert_eq!(h.gate, Some(([3, 4], 2)));
     assert_eq!(h.filter, Some(0x30));
     assert_eq!(out, h.units);
     out.clear();
     h.units.pop();
-    assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out, sim_world));
+    assert!(!wall_gate_fit(&mut h, [3, 4], 2, ClassId::new(0x30), &mut out, sim_world));
     assert!(out.is_empty());
     assert_eq!(h.level_checks, 1);
 }
@@ -225,7 +225,7 @@ fn uneven_tiles_preserve_five_candidates_for_the_capture() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { units: handles(&[1, 2, 3, 4, 5]), ..Default::default() };
     let mut out = Vec::new();
-    assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out, sim_world));
+    assert!(!wall_gate_fit(&mut h, [3, 4], 2, ClassId::new(0x30), &mut out, sim_world));
     assert_eq!(out, h.units);
 }
 
@@ -235,7 +235,7 @@ fn a_dead_wall_stops_the_check() {
     let mut h = Mock { dead: Some(2), ..Default::default() };
     h.units = handles(&[1, 2, 3, 4, 5]);
     let mut out = Vec::new();
-    assert!(!wall_gate_fit(&mut h, [0, 0], 1, 1, &mut out, sim_world));
+    assert!(!wall_gate_fit(&mut h, [0, 0], 1, ClassId::new(1), &mut out, sim_world));
     assert!(out.is_empty());
     assert_eq!(h.checked, [1, 2]);
 }
@@ -349,7 +349,7 @@ fn the_middle_wall_of_the_one_fitting_direction_is_highlighted() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { player_lists: [handles(&[50]), handles(&[40])].into(), ..Default::default() };
     h.sides[1] = Some(handles(&[50, 51, 52, 53]));
-    highlight_gate_walls(&mut h, Some(PlayerHandle::fixture(9)), 0x30, sim_world);
+    highlight_gate_walls(&mut h, Some(PlayerHandle::fixture(9)), ClassId::new(0x30), sim_world);
     assert_eq!(h.colors, [(50, None), (51, Some(2))]);
     assert_eq!(h.fits[1], ([0, 0], 2, 0x30));
 }
@@ -455,12 +455,12 @@ fn fitting_appends_to_the_callers_walls_and_skips_level_checks_for_a_dead_piece(
     let sim_world = &mut crate::World::new();
     let mut h = Mock { units: handles(&[2, 3, 4, 5]), level: true, ..Default::default() };
     let mut walls = handles(&[1]);
-    assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut walls, sim_world));
+    assert!(wall_gate_fit(&mut h, [3, 4], 2, ClassId::new(0x30), &mut walls, sim_world));
     assert_eq!(walls, handles(&[1, 2, 3, 4, 5]));
     h.dead = Some(3);
     h.checked.clear();
     walls.truncate(1);
-    assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut walls, sim_world));
+    assert!(!wall_gate_fit(&mut h, [3, 4], 2, ClassId::new(0x30), &mut walls, sim_world));
     assert!(walls.is_empty());
     assert_eq!(h.checked, [1, 2, 3]);
     assert_eq!(h.level_checks, 1);

@@ -1,5 +1,6 @@
 //! The active unit lists' tests over lists of their own.
 
+use crate::ids::ClassId;
 use std::cell::RefCell;
 
 use super::active::{ActiveLists, Lists, StepList};

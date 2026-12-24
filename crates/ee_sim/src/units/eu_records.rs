@@ -239,8 +239,8 @@ mod eu_world_tests {
         world_b.units_mut().register_saved_id(SavedUnitId::new(7), id_b);
 
         // ClassRef::resolve, ClassProfile::in_world, and ClassSummary::in_world isolate slots and handles per world.
-        assert_eq!(ClassRef::Slot(slot).resolve(&world_a).unwrap().fields.unit_type, 101);
-        assert_eq!(ClassRef::Slot(slot).resolve(&world_b).unwrap().fields.unit_type, 202);
+        assert_eq!(ClassRef::Slot(slot).resolve(&world_a).unwrap().fields.unit_type, ClassId::new(101));
+        assert_eq!(ClassRef::Slot(slot).resolve(&world_b).unwrap().fields.unit_type, ClassId::new(202));
         assert!(ClassRef::Handle(Some(cls_handle_a)).resolve(&world_b).is_none());
         assert!(ClassRef::Handle(Some(cls_handle_b)).resolve(&world_a).is_none());
         assert_eq!(ClassProfile::in_world(&world_a, slot).unwrap().projectile, Some(proj_a));

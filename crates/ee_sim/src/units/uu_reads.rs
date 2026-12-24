@@ -2,6 +2,7 @@
 //! world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
 //! `ee_sim::world`'s views.
 
+use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};

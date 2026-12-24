@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn drop_sites_require_a_land_building_and_a_resource_except_for_zeus() {
         assert!(class(known::unit::X_MECH_ZEUS_PROTOTYPE, kUnitCategoryAmbient).is_drop_site());
-        let mut c = class(5, kUnitCategoryBuilding);
+        let mut c = class(ClassId::new(5), kUnitCategoryBuilding);
         for resource in 0..=7 {
             c.resource_type = ResourceType::new(resource);
             assert_eq!(c.is_drop_site(), (1..=6).contains(&resource));
@@ -91,7 +91,7 @@ mod tests {
         assert!(!c.is_drop_site());
         c.category = kUnitCategoryBuilding;
         for excluded in [known::unit::B_FARM, known::unit::B_DOCK, known::unit::B_NAVY_YARD] {
-            c.unit_type = excluded as u32;
+            c.unit_type = excluded.raw() as u32;
             assert!(!c.is_drop_site());
         }
     }
@@ -99,11 +99,11 @@ mod tests {
     #[test]
     fn the_kind_tests() {
         assert!(class(known::unit::CAV06_KNIGHT_CRUSADER, kUnitCategoryAmbient).is_crusader());
-        assert!(!class(0x2ea, kUnitCategoryAmbient).is_crusader());
-        assert!(class(0, kUnitCategoryFortress).is_transport());
-        assert!(!class(0, kUnitCategoryBuilding).is_transport());
-        assert!(class(0, kUnitCategoryBuildingPriest).is_priest());
-        let mut base = class(0, kUnitCategoryNavalBuilding);
+        assert!(!class(ClassId::new(0x2ea), kUnitCategoryAmbient).is_crusader());
+        assert!(class(ClassId::new(0), kUnitCategoryFortress).is_transport());
+        assert!(!class(ClassId::new(0), kUnitCategoryBuilding).is_transport());
+        assert!(class(ClassId::new(0), kUnitCategoryBuildingPriest).is_priest());
+        let mut base = class(ClassId::new(0), kUnitCategoryNavalBuilding);
         assert!(!base.is_air_base());
         base.air_traffic_type = 2;
         assert!(base.is_air_base());

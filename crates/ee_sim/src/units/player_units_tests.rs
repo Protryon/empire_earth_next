@@ -306,7 +306,7 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     capitol.technology = Some(TechnologyId::new(500));
     capitol.land_building = true;
     capitol.built = true;
-    let mut king = complex(2, unit(0x40));
+    let mut king = complex(2, unit(ClassId::new(0x40)));
     king.vital = true;
     king.population = 2;
     w.units = vec![capitol, king];
@@ -391,7 +391,7 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         ..Default::default()
     };
-    let mut hero = complex(1, unit(0x50));
+    let mut hero = complex(1, unit(ClassId::new(0x50)));
     hero.ai_kind = AiKind::HERO;
     let mut gate = complex(2, unit(known::unit::B_TELEPORTER));
     gate.category = Some(EEUnitCategory::kUnitCategoryGate);
@@ -457,11 +457,11 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         ..Default::default()
     };
-    let mut tree = unit(0x60);
+    let mut tree = unit(ClassId::new(0x60));
     tree.tree = true;
     tree.blocks_tile = true;
     tree.population = 0;
-    let mut wall = complex(2, unit(0x61));
+    let mut wall = complex(2, unit(ClassId::new(0x61)));
     wall.wall = true;
     wall.on_tile = true;
     wall.land_building = true;
@@ -490,7 +490,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
         nodes: vec![(900, EETechKind::kTechKindWonder as i32, 0)],
         ..Default::default()
     };
-    let mut wonder = complex(1, unit(0x70));
+    let mut wonder = complex(1, unit(ClassId::new(0x70)));
     wonder.technology = Some(TechnologyId::new(900));
     wonder.land_building = true;
     wonder.vital = true;
@@ -504,14 +504,14 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
 #[test]
 fn population_and_hero_totals_include_only_the_requested_categories() {
     let mut w = World::default();
-    let mut garrisoned = complex(2, unit(0x30));
+    let mut garrisoned = complex(2, unit(ClassId::new(0x30)));
     garrisoned.container = Some(h(99));
     garrisoned.vital = true;
     garrisoned.land_building = true;
     garrisoned.built = true;
-    let mut dead = complex(3, unit(0x31));
+    let mut dead = complex(3, unit(ClassId::new(0x31)));
     dead.hit_points = 0;
-    w.units = vec![complex(1, unit(known::unit::B_TELEPORTER)), garrisoned, dead, unit(0x32)];
+    w.units = vec![complex(1, unit(known::unit::B_TELEPORTER)), garrisoned, dead, unit(ClassId::new(0x32))];
     w.order = vec![1, 2, 3, 4];
     let mut r = Records::new();
     let mut totals = Population::default();
@@ -538,7 +538,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { players: 4, me: 1, ..Default::default() };
-    let mut sight = complex(1, unit(0x80));
+    let mut sight = complex(1, unit(ClassId::new(0x80)));
     sight.wonder_bonus = 5;
     let sight2 = complex(2, sight);
     w.units = vec![sight, sight2];
@@ -567,7 +567,7 @@ fn wonder_powers_set_their_members() {
     let sim_world = &mut crate::World::new();
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { upgrades: vec![5, -1, 6, 7], set: vec![5, 7], ..Default::default() };
-    let mut u = complex(1, unit(0x81));
+    let mut u = complex(1, unit(ClassId::new(0x81)));
     w.units = vec![u];
     let mut r = Records::new();
     for bonus in 1..=6 {
@@ -656,12 +656,12 @@ fn an_improvement_rescales_the_units_of_its_type() {
     let sim_world = &mut crate::World::new();
     let mut w =
         World { upgrade: Some([0, 0, 40, 100]), changed: Some([0, 0, 50, 120]), values: (0, 30), ..Default::default() };
-    let mut a = complex(1, unit(0x90));
+    let mut a = complex(1, unit(ClassId::new(0x90)));
     a.hit_points = 50;
     a.built = true;
-    let mut unbuilt = complex(2, unit(0x90));
+    let mut unbuilt = complex(2, unit(ClassId::new(0x90)));
     unbuilt.hit_points = 50;
-    let other = complex(3, unit(0x91));
+    let other = complex(3, unit(ClassId::new(0x91)));
     w.units = vec![a, unbuilt, other];
     w.order = vec![1, 2, 3];
     let mut r = Records::new();
@@ -713,11 +713,11 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     for ty in [known::unit::B_CAPITOL, known::unit::B_TOWN_CENTER, known::unit::CITIZEN, known::unit::FEMALE_CITIZEN] {
         let mut class = crate::world::UnitClass::new();
         class.fields.unit_type = ty;
-        world.unit_classes_mut().insert(crate::ids::ClassId::new(ty as u16), class);
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(ty.raw() as u16), class);
     }
     let [center, capitol] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL].map(|ty| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.unit_class = Some(crate::ids::ClassId::new(ty as u16));
+        unit.unit.unit_class = Some(crate::ids::ClassId::new(ty.raw() as u16));
         let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         (id, handle)
@@ -752,7 +752,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
             panic!("missing order")
         };
         assert_eq!(order.producer, Some(producer));
-        assert_eq!(order.product_class, world.unit_classes().handle_at(made as usize));
+        assert_eq!(order.product_class, world.unit_classes().handle_at(made.index()));
         phase = if producer == capitol.1 { FreeUnitPower::Search(cursor) } else { FreeUnitPower::Created };
     }
     let Some(Break(FreeUnitAction::Announce(sounds))) = phase.advance(&mut world, player) else {
@@ -773,7 +773,7 @@ fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
     let mut w = crate::World::new();
     let [first, second, replacement] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL, known::unit::B_CAPITOL]
         .map(|ty| {
-            let id = crate::ids::ClassId::new(ty as u16);
+            let id = crate::ids::ClassId::new(ty.raw() as u16);
             if w.class(id).is_none() {
                 let mut class = crate::world::unit_class::UnitClass::new();
                 class.fields.unit_type = ty;

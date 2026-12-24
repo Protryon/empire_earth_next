@@ -94,7 +94,7 @@ impl Mock {
             class_max_velocity: 1.0,
             attack: 3.0,
             category: EEUnitCategory::kUnitCategoryResource,
-            unit_type: 0x10,
+            unit_type: ClassId::new(0x10),
             formation_slot: 99,
             ..Default::default()
         };

@@ -1,3 +1,4 @@
+use crate::ids::ClassId;
 use super::fixture::Event;
 use super::*;
 use crate::unit_ids::EEUnitActionID;
@@ -59,7 +60,7 @@ fn a_projectile_without_an_arc_still_moves_after_resetting_flight_state() {
 fn a_bomb_drops_pitched_down_by_its_tilt() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    let launcher = crate::units::player_upgrades::Launcher { speed: Some(4.), pitch: -0.25, unit_type: 0 };
+    let launcher = crate::units::player_upgrades::Launcher { speed: Some(4.), pitch: -0.25, unit_type: ClassId::new(0) };
     let launch = Launch::Bomb(LaunchSnapshot { transform: GeTransformation::IDENTITY, launcher });
     assert!(launch.apply(&mut h, Some(crate::ids::UnitHandle::fixture(2)), sim_world));
     let pitch = h.orientation(Some(crate::ids::UnitHandle::fixture(2))).pitch;

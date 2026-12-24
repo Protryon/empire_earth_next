@@ -228,7 +228,7 @@ mod tests {
         let mut h = MockHost::default();
         h.units.insert(A, unit(A, BARRACKS));
         h.units.insert(B, unit(B, BARRACKS));
-        h.units.insert(C, unit(C, 0x31));
+        h.units.insert(C, unit(C, ClassId::new(0x31)));
         h.groups.insert(S, vec![A, B, C]);
         h.research_nodes.insert(77, ResearchNode { kind, ..Default::default() });
         h

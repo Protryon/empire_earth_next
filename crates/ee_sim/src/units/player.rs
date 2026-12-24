@@ -228,7 +228,7 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn class(&mut self, t: ClassId) -> Option<Class> {
-        self.live().read(super::player_upgrades::ClassAt(ClassId::from_record(t as i32)?))
+        self.live().read(super::player_upgrades::ClassAt(ClassId::from_record(t.raw() as i32)?))
     }
     #[cfg(test)]
     fn upgrade_values(&mut self, t: ClassId) -> Option<[i32; 4]> {

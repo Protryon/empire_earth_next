@@ -118,10 +118,10 @@ mod tests {
 
     #[test]
     fn attack_frame_sets() {
-        assert_eq!(attack_frame_set(true, 0x2dc, true, true), 0xb);
-        assert_eq!(attack_frame_set(true, 0x33c, false, false), 0xb);
-        assert_eq!(attack_frame_set(true, 5, true, true), 8);
-        assert_eq!(attack_frame_set(false, 0x2da, true, false), 0);
-        assert_eq!(attack_frame_set(false, 0x2da, false, true), 0);
+        assert_eq!(attack_frame_set(true, ClassId::new(0x2dc), true, true), 0xb);
+        assert_eq!(attack_frame_set(true, ClassId::new(0x33c), false, false), 0xb);
+        assert_eq!(attack_frame_set(true, ClassId::new(5), true, true), 8);
+        assert_eq!(attack_frame_set(false, ClassId::new(0x2da), true, false), 0);
+        assert_eq!(attack_frame_set(false, ClassId::new(0x2da), false, true), 0);
     }
 }

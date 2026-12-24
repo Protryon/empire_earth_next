@@ -20,7 +20,7 @@ fn center(h: &mut Fake, units: &[UnitHandle], main: Option<UnitHandle>, active: 
 #[test]
 fn get_center_of_one_unit_and_of_many() {
     let mut h = Fake::default();
-    let mine = h.add(0x60, [10, 10], false);
+    let mine = h.add(ClassId::new(0x60), [10, 10], false);
     let c = center(&mut h, &[mine], None, true);
     let mut out: Tile = [-5, -5];
     get_center(&mut h, c, &mut out);
@@ -32,8 +32,8 @@ fn get_center_of_one_unit_and_of_many() {
     get_center(&mut h, empty, &mut out);
     assert_eq!(out, [-5, -5]);
     // two units: the free tile nearest the middle of their box
-    let a = h.add(0x60, [20, 20], false);
-    let b = h.add(0x60, [24, 20], false);
+    let a = h.add(ClassId::new(0x60), [20, 20], false);
+    let b = h.add(ClassId::new(0x60), [24, 20], false);
     let c = center(&mut h, &[a, b], None, true);
     let mut out: Tile = [0, 0];
     get_center(&mut h, c, &mut out);
@@ -57,27 +57,27 @@ fn area_effects_and_radius() {
     let mut h = Fake::default();
     h.effects.insert((3, 6, 6));
     // a 2 x 2 footprint at (5, 5) covers (6, 6)
-    assert!(is_in_area_effect(&mut h, [5, 5], 0x27, 3));
-    assert!(!is_in_area_effect(&mut h, [6, 7], 0x27, 3));
-    assert!(!is_in_area_effect(&mut h, [5, 5], 0x27, 0));
+    assert!(is_in_area_effect(&mut h, [5, 5], ClassId::new(0x27), 3));
+    assert!(!is_in_area_effect(&mut h, [6, 7], ClassId::new(0x27), 3));
+    assert!(!is_in_area_effect(&mut h, [5, 5], ClassId::new(0x27), 0));
     // the smallest template radius (lrintf of 3.6)
-    assert_eq!(min_effect_radius(&mut h, 0x27), 4);
+    assert_eq!(min_effect_radius(&mut h, ClassId::new(0x27)), 4);
 }
 
 #[test]
 fn drop_site_adoption_and_resource_units() {
     let mut h = Fake::default();
-    let gold = h.add(0x61, [10, 10], false);
+    let gold = h.add(ClassId::new(0x61), [10, 10], false);
     h.record(gold).resource_type = ResourceType::GOLD;
     let c = center(&mut h, &[gold], None, true);
-    let camp = h.add(0x30, [12, 12], true);
+    let camp = h.add(ClassId::new(0x30), [12, 12], true);
     h.record(camp).player = Some(PlayerHandle::fixture(0x77));
     h.record(camp).drop_site = 1;
     assert!(adopt_drop_site(&mut h, c, camp));
     // not a granary, not someone else's
     h.record(camp).unit_type = known::unit::B_GRANARY;
     assert!(!adopt_drop_site(&mut h, c, camp));
-    h.record(camp).unit_type = 0x30;
+    h.record(camp).unit_type = ClassId::new(0x30);
     h.record(camp).player = Some(PlayerHandle::fixture(0x78));
     assert!(!adopt_drop_site(&mut h, c, camp));
     assert_eq!(find_resource_unit(&mut h, c, ResourceType::GOLD), Some(gold));
@@ -89,7 +89,7 @@ fn drop_site_adoption_and_resource_units() {
 #[test]
 fn morale_fill() {
     let mut h = Fake::default();
-    let tc = h.add(0x23, [10, 10], true);
+    let tc = h.add(ClassId::new(0x23), [10, 10], true);
     let c = center(&mut h, &[], Some(tc), true);
     // no effect: full
     assert_eq!(super::resource_center::morale_fill(&mut h, c), 1.0);
@@ -101,7 +101,7 @@ fn morale_fill() {
 #[test]
 fn settlement_site_in_the_rings() {
     let mut h = Fake::default();
-    let tree = h.add(0x62, [15, 15], false);
+    let tree = h.add(ClassId::new(0x62), [15, 15], false);
     let c = center(&mut h, &[tree], None, true);
     let mut out: Tile = [0, 0];
     assert!(find_build_site(&mut h, c, known::unit::B_SETTLEMENT, &mut out));
@@ -113,10 +113,10 @@ fn settlement_site_in_the_rings() {
 #[test]
 fn save_then_load() {
     let mut h = Fake::default();
-    let a = h.add(0x61, [1, 1], false);
-    let b = h.add(0x61, [2, 2], false);
+    let a = h.add(ClassId::new(0x61), [1, 1], false);
+    let b = h.add(ClassId::new(0x61), [2, 2], false);
     h.record(b).valid = 0;
-    let tc = h.add(0x23, [3, 3], true);
+    let tc = h.add(ClassId::new(0x23), [3, 3], true);
     let c = center(&mut h, &[a, b], Some(tc), true);
     let mut bytes = Bytes::default();
     let record = save_record(&mut h, c);

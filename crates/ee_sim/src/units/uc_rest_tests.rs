@@ -704,8 +704,8 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
     assert_eq!(
         ScenarioUnitCatalog::snapshot(table).favorites(),
         [
-            ScenarioUnitType { unit_type: 17, domains: Domains::SEA },
-            ScenarioUnitType { unit_type: 99, domains: Domains::from_bits(0x81) },
+            ScenarioUnitType { unit_type: ClassId::new(17), domains: Domains::SEA },
+            ScenarioUnitType { unit_type: ClassId::new(99), domains: Domains::from_bits(0x81) },
         ]
     );
 }

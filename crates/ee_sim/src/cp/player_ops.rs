@@ -1190,9 +1190,9 @@ mod tests {
 
     #[test]
     fn the_hero_walk_and_the_pay_kinds() {
-        assert!(hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, 2));
-        assert!(!hero_walk_counts(true, 0, EEUnitCategory::kUnitCategoryResource, 2));
-        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryMissile, 2));
+        assert!(hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, ClassId::new(2)));
+        assert!(!hero_walk_counts(true, 0, EEUnitCategory::kUnitCategoryResource, ClassId::new(2)));
+        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryMissile, ClassId::new(2)));
         assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, known::unit::PATHPOINT));
         assert_eq!(pay_kind(true, None), 4);
         assert_eq!(pay_kind(false, None), 3);
@@ -1206,20 +1206,20 @@ mod tests {
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
         let old = (0, 282);
-        assert!(stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || {
+        assert!(stranded(old, 3, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || {
             asked = true;
             false
         }));
         assert!(asked);
-        assert!(!stranded(old, -10000, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::SEA, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(TerrainType::ROCK), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, -10000, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::SEA, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::ROCK), ClassId::new(1), Domains::NONE, false, || unreachable!()));
     }
 
     /// A volcano that broke out on a cliff was killed by the load of its game.
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
-        assert!(!stranded((0, 283), 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded((0, 283), 3, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || unreachable!()));
     }
 
     #[test]

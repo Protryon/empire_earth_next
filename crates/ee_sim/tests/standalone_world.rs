@@ -307,8 +307,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
 
-    assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), 111);
-    assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), 222);
+    assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), ClassId::new(111));
+    assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), ClassId::new(222));
     assert!(first.inspect(|w| ClassRef::Handle(Some(cls_b)).resolve(w).is_none()));
     assert!(second.inspect(|w| ClassRef::Handle(Some(cls_a)).resolve(w).is_none()));
 

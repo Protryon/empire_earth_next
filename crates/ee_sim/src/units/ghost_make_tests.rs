@@ -93,15 +93,15 @@ fn a_preview_whose_class_is_missing_makes_no_ghost() {
     let player = Some(PlayerHandle::fixture(9));
     let mut h = Mock::default();
     // The mock knows no class 0.
-    create(&mut h, 0, player, 0.5, false, sim_world);
+    create(&mut h, ClassId::new(0), player, 0.5, false, sim_world);
     assert_eq!((h.count(), h.edits, h.changed), (0, 0, false));
     create_gate(&mut h, 0.25, None, player, sim_world);
     assert_eq!((h.count(), h.edits, h.turns.len()), (0, 0, 0));
     build_wall_ghosts(&mut h, &[[4, 5], [5, 5]], &[1, 2], TechnologyId::new(0), player, 0., sim_world);
     assert_eq!((h.count(), h.edits, h.corners.len()), (0, 0, 0));
     // The ghosts of the preview before are gone all the same.
-    create(&mut h, 7, player, 0.5, false, sim_world);
+    create(&mut h, ClassId::new(7), player, 0.5, false, sim_world);
     assert_eq!(h.count(), 1);
-    create(&mut h, 0, player, 0.5, false, sim_world);
+    create(&mut h, ClassId::new(0), player, 0.5, false, sim_world);
     assert_eq!(h.count(), 0);
 }

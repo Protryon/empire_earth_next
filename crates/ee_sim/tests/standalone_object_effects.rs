@@ -2366,7 +2366,7 @@ fn camera_tracks_a_saved_unit_from_the_terrain_center_then_runs_a_key_path() {
             })
         ]
     );
-    s.owner.update(|world| world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.unit_type = 0x167);
+    s.owner.update(|world| world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.unit_type = ClassId::new(0x167));
     send(&mut s, path).unwrap();
     assert_eq!(
         s.owner.update(World::take_outputs).unwrap(),

@@ -386,7 +386,7 @@ fn epoch_classes() {
         [anti_air_class(era(8)), anti_air_class(era(9)), anti_air_class(era(12)), anti_air_class(era(14))],
         [0, 0x91, 0x93, 0x300]
     );
-    assert_eq!(anti_air_class(era(15)), 0);
+    assert_eq!(anti_air_class(era(15)), ClassId::new(0));
     assert_eq!(
         [
             fishing_boat_class(era(0)),
@@ -519,7 +519,7 @@ fn town_center_and_units_near() {
     place.unit_added(h.unit(citizen), Some(TerrainType::LAND));
     assert_eq!(place.town, [8, 9]);
     // a second class does not move it; a seen class is not asked again
-    let other = h.add(0x50, [20, 20], true);
+    let other = h.add(ClassId::new(0x50), [20, 20], true);
     place.unit_added(h.unit(other), Some(TerrainType::LAND));
     assert_eq!(place.town, [8, 9]);
     assert_eq!(place.rust.types_seen.len(), 3);
@@ -581,7 +581,7 @@ fn next_place_search_rings() {
 fn next_place_adjacent_prefers_the_touching_tile() {
     let mut h = Fake { town: [5, 5], ..Default::default() };
     let s = EeCpPlacement::default();
-    let mine = h.add(0x60, [20, 20], false);
+    let mine = h.add(ClassId::new(0x60), [20, 20], false);
     let info = h.unit(mine);
     let request = SiteRequest {
         class: known::unit::B_SETTLEMENT,
@@ -656,18 +656,18 @@ fn airport_end_and_wonder_rings() {
     h.town = [20, 20];
     let mut out = [0, 0];
     // the wonder's site: ring 1 round the town; every ring listed after the find
-    assert!(find_wonder_site(&mut h, 0x200, 2, &mut out));
+    assert!(find_wonder_site(&mut h, ClassId::new(0x200), 2, &mut out));
     assert_eq!(out, [20, 22]);
     let mut out = [0, 0];
     h.town = [CP_NO_TILE, CP_NO_TILE];
-    assert!(!find_wonder_site(&mut h, 0x200, 2, &mut out));
+    assert!(!find_wonder_site(&mut h, ClassId::new(0x200), 2, &mut out));
 }
 
 #[test]
 fn placement_snapshots_survive_arrival_restore_and_reset() {
     use std::sync::Arc;
     let mut current = Arc::new(EeCpPlacementObj::new(PlayerHandle::fixture(42)));
-    let unit = EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: 12, tile: [8, 9], ..Default::default() };
+    let unit = EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: ClassId::new(12), tile: [8, 9], ..Default::default() };
     Arc::make_mut(&mut current).unit_added(unit, Some(WATER));
     Arc::make_mut(&mut current).unit_added(unit, Some(TerrainType::LAND));
     assert_eq!(current.town, [CP_NO_TILE; 2]);

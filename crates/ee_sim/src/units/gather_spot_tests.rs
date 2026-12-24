@@ -192,7 +192,7 @@ fn accessibility_by_the_gatherers_category() {
 #[test]
 fn the_flags_of_a_land_unit_a_ship_and_an_aircraft() {
     let mut asked = Vec::new();
-    let land = TerrainClass { domains: Domains::LAND, water_kind: 0, can_cross_forest: false, unit_type: 5 };
+    let land = TerrainClass { domains: Domains::LAND, water_kind: 0, can_cross_forest: false, unit_type: ClassId::new(5) };
     let f = terrain_flags(
         land,
         Some(UnitHandle::fixture(1)),
@@ -209,13 +209,13 @@ fn the_flags_of_a_land_unit_a_ship_and_an_aircraft() {
         [0xa, 0, 9, 1, 1, 0xc],
         "the original's order, the water test twice"
     );
-    let ship = TerrainClass { domains: Domains::SEA, water_kind: 1, can_cross_forest: true, unit_type: 5 };
+    let ship = TerrainClass { domains: Domains::SEA, water_kind: 1, can_cross_forest: true, unit_type: ClassId::new(5) };
     let f = terrain_flags(
         ship,
         None,
         0,
         &mut |t| [TerrainType::DEEP_WATER, TerrainType::SHALLOW_WATER].contains(&t),
-        &mut |ty| ty == 5,
+        &mut |ty| ty == ClassId::new(5),
     );
     assert!(f[TILE_WATER] && f[TILE_SHALLOWS] && !f[TILE_SHORE] && !f[TILE_SHALLOWS_SHORE] && f[TILE_NEAR_SHORE]);
     assert!(f[TILE_SHALLOWS_NEAR_SHORE] && f[TILE_FOREST] && f[TILE_GATE]);

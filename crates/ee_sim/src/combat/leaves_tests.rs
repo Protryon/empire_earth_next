@@ -328,14 +328,14 @@ fn class(category: EEUnitCategory, unit_type: ClassId) -> EeCombatTargetableIn {
 
 #[test]
 fn targetable_excludes_shots_storms_and_markers() {
-    assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, 0x10)));
+    assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, ClassId::new(0x10))));
     for category in [
         EEUnitCategory::kUnitCategoryProjectile,
         EEUnitCategory::kUnitCategoryBomb,
         EEUnitCategory::kUnitCategoryMissile,
         EEUnitCategory::kUnitCategoryTorpedo,
     ] {
-        assert!(!targetable(&class(category, 0x10)));
+        assert!(!targetable(&class(category, ClassId::new(0x10))));
     }
     for t in [0xb6, 0x104, 0x148, 0x16e, 0x1dc, 0x1dd, 0x294] {
         assert!(!targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
@@ -344,7 +344,7 @@ fn targetable_excludes_shots_storms_and_markers() {
         assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
     }
     // an attacker without anti-air ammunition: the shot categories still out
-    let mut i = class(EEUnitCategory::kUnitCategoryProjectile, 0x10);
+    let mut i = class(EEUnitCategory::kUnitCategoryProjectile, ClassId::new(0x10));
     i.attacker = 1;
     i.ammo_type = 3;
     assert!(!targetable(&i));
@@ -374,9 +374,9 @@ fn can_target_class_keeps_balloons_for_buildings_and_computers() {
     assert!(can_target_class(&i));
     i.land_building = 0;
     assert!(!can_target_class(&i));
-    i.unit_type = 0x10;
+    i.unit_type = ClassId::new(0x10);
     assert!(can_target_class(&i));
-    assert!(!can_target_class(&class(EEUnitCategory::kUnitCategoryProjectile, 0x10)));
+    assert!(!can_target_class(&class(EEUnitCategory::kUnitCategoryProjectile, ClassId::new(0x10))));
 }
 
 #[test]

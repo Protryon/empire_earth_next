@@ -445,8 +445,8 @@ mod tests {
 
         assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
         assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
-        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.unit_type, 17);
-        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.unit_type, 42);
+        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.unit_type, ClassId::new(17));
+        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.unit_type, ClassId::new(42));
         assert!(ClassRef::Handle(Some(handle_a)).resolve(&second).is_none());
         assert!(ClassRef::Handle(Some(handle_b)).resolve(&first).is_none());
     }

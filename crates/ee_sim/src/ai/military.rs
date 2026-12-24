@@ -63,16 +63,16 @@ mod tests {
 
     #[test]
     fn classes() {
-        assert!(military_class(EEUnitCategory::kUnitCategoryLand, 0x10, 2.0, false));
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, 0x10, 0.0, false)); // does not move
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, 0x10, -1.0, false));
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLandCitizen, 0x20, 2.0, false)); // a citizen
-        assert!(!military_class(EEUnitCategory::kUnitCategoryNavalCitizen, 0x21, 2.0, false)); // a fishing boat
-        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, 0x10, 2.0, true)); // a projectile class
+        assert!(military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), 2.0, false));
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), 0.0, false)); // does not move
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), -1.0, false));
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(0x20), 2.0, false)); // a citizen
+        assert!(!military_class(EEUnitCategory::kUnitCategoryNavalCitizen, ClassId::new(0x21), 2.0, false)); // a fishing boat
+        assert!(!military_class(EEUnitCategory::kUnitCategoryLand, ClassId::new(0x10), 2.0, true)); // a projectile class
         assert!(!military_class(EEUnitCategory::kUnitCategorySubmergedNaval, known::unit::S10_NAVAL_MINE, 2.0, false)); // the naval mine
-        assert!(military_class(EEUnitCategory::kUnitCategorySubmergedNaval, 0x181, 2.0, false));
-        assert!(!military_class(EEUnitCategory::kUnitCategoryBuilding, 0x23, 2.0, false)); // a building
-        assert!(!military_class(EEUnitCategory::kUnitCategoryGate, 0x30, 2.0, false));
+        assert!(military_class(EEUnitCategory::kUnitCategorySubmergedNaval, ClassId::new(0x181), 2.0, false));
+        assert!(!military_class(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(0x23), 2.0, false)); // a building
+        assert!(!military_class(EEUnitCategory::kUnitCategoryGate, ClassId::new(0x30), 2.0, false));
         // a gate
     }
 }

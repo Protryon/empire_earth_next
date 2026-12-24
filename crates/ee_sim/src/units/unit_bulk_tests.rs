@@ -149,7 +149,7 @@ fn the_dumps_lines_are_the_originals_printf_formats() {
     let rts = EeUnitsRtsUnitFields { unit_id: 0x1a2b, ..Default::default() };
     let unit = EeUnitsUnitFields { hit_points: 250, ..Default::default() };
     let cx = EeUnitsComplexUnitFields { times_updated: 99, velocity: 1.0 / 3.0, planet_id: 5, ..Default::default() };
-    let class = EeUnitsUnitClassFields { unit_type: 17, shoots_high: true, ..Default::default() };
+    let class = EeUnitsUnitClassFields { unit_type: ClassId::new(17), shoots_high: true, ..Default::default() };
     let stats = EeUnitsUnitClassUpgradeFields::default();
     let head = dump(0, &rts, &unit, &cx, &class, &stats, &dump_in());
     assert_eq!(

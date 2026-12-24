@@ -113,7 +113,7 @@ impl Mock {
         if damage.resets_timers(complex) {
             self.events.push(Timers);
         }
-        if damage.explodes(if self.icbm { known::unit::CP_ICBM } else { 0 }) {
+        if damage.explodes(if self.icbm { known::unit::CP_ICBM } else { ClassId::new(0) }) {
             self.events.push(Explosion);
         }
         if self.local && self.loss.category != Some(EEUnitCategory::kUnitCategoryResource) {

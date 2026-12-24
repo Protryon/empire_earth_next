@@ -2324,7 +2324,7 @@ pub(crate) mod tests {
             unit_class: Some(CLASS),
             player: Some(P),
             first: Some(B),
-            unit_type: 11,
+            unit_type: ClassId::new(11),
             tile_size: 2,
             category: EEUnitCategory::kUnitCategoryAirplane,
             table_technology: Some(TechnologyId::new(500)),

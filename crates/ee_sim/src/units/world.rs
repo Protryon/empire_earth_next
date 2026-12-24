@@ -297,8 +297,8 @@ mod tests {
     fn help_build_takes_the_first_fit_in_list_order() {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
-        unit(&mut w, U, P, 1, 10);
-        let t = unit(&mut w, UnitHandle::fixture(0x2000), P, 2, 10);
+        unit(&mut w, U, P, ClassId::new(1), 10);
+        let t = unit(&mut w, UnitHandle::fixture(0x2000), P, ClassId::new(2), 10);
         (t.tile_x, t.tile_y) = (7, 9);
         // built; another player's; not paid for; no land building; dead; the fit; a second fit
         for (i, (built, player, paid, land, hp)) in [
@@ -313,7 +313,7 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            let r = unit(&mut w, UnitHandle::fixture(0x3000 + i), player, 3, hp);
+            let r = unit(&mut w, UnitHandle::fixture(0x3000 + i), player, ClassId::new(3), hp);
             (r.built, r.paid_for, r.land_building) = (built, paid, land);
             w.radius_units.push(UnitHandle::from_u64(0x3000 + i as u64).unwrap());
         }
@@ -330,8 +330,8 @@ mod tests {
         );
         // nothing fits: no goal
         let mut w2 = World::default();
-        unit(&mut w2, U, P, 1, 10);
-        unit(&mut w2, UnitHandle::fixture(0x2000), P, 2, 10);
+        unit(&mut w2, U, P, ClassId::new(1), 10);
+        unit(&mut w2, UnitHandle::fixture(0x2000), P, ClassId::new(2), 10);
         help_build_nearby(&mut w2, U, UnitHandle::fixture(0x2000), sim_world);
         assert_eq!(w2.log.len(), 1);
     }
@@ -340,14 +340,14 @@ mod tests {
     fn build_farms_walks_from_the_end() {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
-        let u = unit(&mut w, U, P, 1, 10);
+        let u = unit(&mut w, U, P, ClassId::new(1), 10);
         (u.tile_x, u.tile_y, u.line_of_sight) = (3, 4, 6.5);
         unit(&mut w, UnitHandle::fixture(0x10), P, known::unit::B_SETTLEMENT, 5);
         unit(&mut w, UnitHandle::fixture(0x11), P, known::unit::B_TOWN_CENTER, 5);
         unit(&mut w, UnitHandle::fixture(0x12), P, known::unit::B_SETTLEMENT, 5).built = true;
         unit(&mut w, UnitHandle::fixture(0x13), Q, known::unit::B_SETTLEMENT, 5);
         unit(&mut w, UnitHandle::fixture(0x14), P, known::unit::B_SETTLEMENT, 0);
-        unit(&mut w, UnitHandle::fixture(0x15), P, 7, 5);
+        unit(&mut w, UnitHandle::fixture(0x15), P, ClassId::new(7), 5);
         w.radius_units = vec![
             UnitHandle::fixture(0x10),
             UnitHandle::fixture(0x11),
@@ -378,52 +378,52 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let b = UnitHandle::fixture(0x2000);
         let mut w = World::default();
-        unit(&mut w, b, P, 5, 10);
+        unit(&mut w, b, P, ClassId::new(5), 10);
         w.footprint = vec![(1, 1), (1, 2), (2, 1)];
         // free tiles: not taken, clear
-        assert!(!site_taken(&mut w, Some(b), Some(P), 5));
-        assert!(footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(!site_taken(&mut w, Some(b), Some(P), ClassId::new(5)));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
         // the building alone on a tile; a movable unit on another
         w.blocking.insert((1, 1), vec![b]);
         w.movable.insert((1, 2), vec![UnitHandle::fixture(0x30)]);
-        assert!(!site_taken(&mut w, Some(b), Some(P), 5));
+        assert!(!site_taken(&mut w, Some(b), Some(P), ClassId::new(5)));
         w.log.clear();
-        assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(!footprint_clear(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
         assert_eq!(w.log, vec!["blocking 1,1", "movable 1,1", "blocking 1,2", "movable 1,2"]);
         // farms always pass
-        assert!(footprint_clear(&mut w, Some(b), Some(P), 0x2a, sim_world));
-        assert!(footprint_clear(&mut w, Some(b), Some(P), 0x33a, sim_world));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), ClassId::new(0x2a), sim_world));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), ClassId::new(0x33a), sim_world));
         // another unit blocking: taken, not clear; a runway under type 0x42 counts as free
         w.movable.clear();
         w.blocking.insert((2, 1), vec![UnitHandle::fixture(0x40)]);
-        assert!(site_taken(&mut w, Some(b), Some(P), 5));
-        assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(site_taken(&mut w, Some(b), Some(P), ClassId::new(5)));
+        assert!(!footprint_clear(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
         unit(&mut w, UnitHandle::fixture(0x40), P, known::unit::B_AIRPORT_RUNWAY, 10);
-        assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
-        assert!(footprint_clear(&mut w, Some(b), Some(P), 0x42, sim_world));
+        assert!(!footprint_clear(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), ClassId::new(0x42), sim_world));
         // a gate's own parts do not block it
         let g = w.unit(b);
         (g.category, g.first) = (EEUnitCategory::kUnitCategoryGate, Some(UnitHandle::fixture(0x50)));
         w.unit(UnitHandle::fixture(0x50)).next = Some(UnitHandle::fixture(0x40));
-        assert!(footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
 
         // site free: the building, the player's runway under 0x42 and the gate's parts excepted
         let mut w = World::default();
-        unit(&mut w, b, P, 5, 10);
+        unit(&mut w, b, P, ClassId::new(5), 10);
         unit(&mut w, UnitHandle::fixture(0x40), P, known::unit::B_AIRPORT_RUNWAY, 10);
-        unit(&mut w, UnitHandle::fixture(0x41), P, 3, 10);
+        unit(&mut w, UnitHandle::fixture(0x41), P, ClassId::new(3), 10);
         w.footprint_units = vec![b, UnitHandle::fixture(0x40), UnitHandle::fixture(0x41)];
         w.standing.insert(UnitHandle::fixture(0x40), 2);
-        assert!(!site_free(&mut w, Some(b), Some(P), 5, sim_world));
-        assert!(site_free(&mut w, Some(b), Some(P), 0x42, sim_world));
-        assert!(!site_free(&mut w, Some(b), Some(Q), 0x42, sim_world));
+        assert!(!site_free(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
+        assert!(site_free(&mut w, Some(b), Some(P), ClassId::new(0x42), sim_world));
+        assert!(!site_free(&mut w, Some(b), Some(Q), ClassId::new(0x42), sim_world));
         // a foundation above 1 hit point is in the way even when it stands aside
         w.footprint_units = vec![UnitHandle::fixture(0x41)];
-        assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(site_free(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
         w.unit(UnitHandle::fixture(0x41)).foundation = true;
-        assert!(!site_free(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(!site_free(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
         w.unit(UnitHandle::fixture(0x41)).hit_points = 1;
-        assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(site_free(&mut w, Some(b), Some(P), ClassId::new(5), sim_world));
     }
 }
 

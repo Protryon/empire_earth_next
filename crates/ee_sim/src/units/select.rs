@@ -60,7 +60,7 @@ mod tests {
             tile_x: 1,
             tile_y: 2,
             category: Some(EEUnitCategory::kUnitCategoryAirplane),
-            unit_type: 40,
+            unit_type: Some(ClassId::new(40)),
             domains: Domains::LAND,
             land_building: false,
             ..Default::default()

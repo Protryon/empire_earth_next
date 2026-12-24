@@ -935,7 +935,7 @@ impl UcHost for Mock {
         self.changed_actions.push(UnitHandle::opt_u64(unit))
     }
     fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
-        self.creation.unit_type as u32
+        self.creation.unit_type.raw() as u32
     }
     fn paratrooper_bomber(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
         false

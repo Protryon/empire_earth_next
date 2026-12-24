@@ -1300,7 +1300,7 @@ fn boarding_content(w: &mut World, garrison: bool) {
     worker.weight = 1;
     let mut c = UnitClass::new();
     c.fields.is_complex = 1;
-    c.fields.unit_type = if garrison { 0x29 } else { 0x2a0 };
+    c.fields.unit_type = if garrison { ClassId::new(0x29) } else { ClassId::new(0x2a0) };
     c.fields.category =
         if garrison { EEUnitCategory::kUnitCategoryBuilding } else { EEUnitCategory::kUnitCategoryFortress };
     c.fields.tile_size = 3;

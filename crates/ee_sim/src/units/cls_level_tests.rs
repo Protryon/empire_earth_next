@@ -21,7 +21,7 @@ fn installed(unit_type: ClassId, size: i32) -> (World, Option<UnitClassHandle>, 
     let mesh = world.install_map(map);
     let mut class = UnitClass::new();
     class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
-    class.fields.unit_type = unit_type as u32;
+    class.fields.unit_type = unit_type.raw() as u32;
     class.fields.tile_size = size;
     let class = world.unit_classes_mut().insert(ClassId::new(1), class);
     world.shared.camera.set_following(true);
@@ -39,7 +39,7 @@ fn fixture(unit_type: ClassId, size: i32) -> (Box<FakeWorld>, World, Option<Unit
 #[test]
 fn standalone_construction_levels_gate_terrain_only_after_startup() {
     use crate::units::cls_building::tiles_level;
-    let (mut world, class, _) = installed(0x40, 2);
+    let (mut world, class, _) = installed(ClassId::new(0x40), 2);
     world.map_mut().unwrap().terrain.set_z(16, 16, 0.25);
     let mut z = 9.;
     level_ground(&mut world, class, None, 16, 16, &mut z);
@@ -60,7 +60,7 @@ fn standalone_construction_levels_gate_terrain_only_after_startup() {
 
 #[test]
 fn standalone_runway_uses_origin_height_and_heading() {
-    let (mut world, _, _) = installed(0x42, 1);
+    let (mut world, _, _) = installed(ClassId::new(0x42), 1);
     world.set_standalone_rate(2, 1.);
     world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
     level_runway(&mut world, [16, 17], 1, 1);
@@ -78,7 +78,7 @@ fn a_granary_takes_the_average_and_a_large_building_the_lowest_corner() {
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
     assert_eq!(z, 6. / 4. + 0.01);
     assert!(world.shared.camera.following());
-    let (_header, mut world, class, mesh) = fixture(0x40, 2);
+    let (_header, mut world, class, mesh) = fixture(ClassId::new(0x40), 2);
     let map = world.map_mut().unwrap();
     map.terrain.set_z(17, 17, 0.25);
     map.terrain.set_z(18, 18, -1.);
@@ -96,7 +96,7 @@ fn a_granary_takes_the_average_and_a_large_building_the_lowest_corner() {
 
 #[test]
 fn small_buildings_and_space_heights() {
-    let (_header, mut world, class, mesh) = fixture(0x40, 1);
+    let (_header, mut world, class, mesh) = fixture(ClassId::new(0x40), 1);
     world.map_mut().unwrap().terrain.set_z(16, 16, 0.5);
     let mut z = 9.;
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
@@ -113,7 +113,7 @@ fn small_buildings_and_space_heights() {
 
 #[test]
 fn inactive_editor_mesh_does_not_change_tiles_on_either_map() {
-    let (_header, mut world, class, mesh) = fixture(0x40, 2);
+    let (_header, mut world, class, mesh) = fixture(ClassId::new(0x40), 2);
     world.map_mut().unwrap().terrain.set_z(17, 17, 0.25);
     world.install_map(Box::new(Map::new(1.)));
     let mut z = 0.;
@@ -125,7 +125,7 @@ fn inactive_editor_mesh_does_not_change_tiles_on_either_map() {
 
 #[test]
 fn a_runway_on_an_inactive_published_map_levels_its_terrain_to_zero_and_no_tile() {
-    let (_header, mut world, _, mesh) = fixture(0x42, 1);
+    let (_header, mut world, _, mesh) = fixture(ClassId::new(0x42), 1);
     world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
     world.install_map(Box::new(Map::new(1.)));
     level_runway(&mut world, [16, 17], 1, 1);
@@ -140,7 +140,7 @@ fn a_runway_on_an_inactive_published_map_levels_its_terrain_to_zero_and_no_tile(
 
 #[test]
 fn a_runway_on_a_slope_takes_the_height_of_its_first_tile_along_its_whole_length() {
-    let (_header, mut world, _, _) = fixture(0x42, 1);
+    let (_header, mut world, _, _) = fixture(ClassId::new(0x42), 1);
     for y in 14..19 {
         for x in 14..19 {
             let map = world.map_mut().unwrap();
@@ -198,7 +198,7 @@ impl RunwayHost for Construction<'_> {
 #[test]
 fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
     let sim_world = &mut crate::World::new();
-    let (_header, mut world, class, _) = fixture(0x42, 2);
+    let (_header, mut world, class, _) = fixture(ClassId::new(0x42), 2);
     let mut airport = UnitClass::new();
     airport.fields.tile_size = 1;
     world.unit_classes_mut().insert(ClassId::new(2), airport);
@@ -256,7 +256,7 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
 /// A unit in the hand lies off the map, so its preview levels the tile it is asked for.
 #[test]
 fn a_preview_levels_the_asked_tile_by_the_class_of_the_complex_unit() {
-    let (_header, mut world, _, mesh) = fixture(0x40, 2);
+    let (_header, mut world, _, mesh) = fixture(ClassId::new(0x40), 2);
     let mut unit = Box::new(crate::world::Unit::new(true));
     (unit.rts.tile_x, unit.rts.tile_y) = (-10000, -10000);
     unit.unit.unit_class = Some(ClassId::new(1));

@@ -114,11 +114,11 @@ fn legacy_foundations_exclude_farms_and_built_units() {
     let mut unit = crate::world::Unit::new(true);
     unit.unit.hit_points = 1;
     unit.complex.is_built = false;
-    assert!(old_foundation(&mut unit, true, 0));
+    assert!(old_foundation(&mut unit, true, ClassId::new(0)));
     assert!(!old_foundation(&mut unit, true, known::unit::B_FARM));
-    assert!(!old_foundation(&mut unit, false, 0));
+    assert!(!old_foundation(&mut unit, false, ClassId::new(0)));
     unit.complex.is_built = true;
-    assert!(!old_foundation(&mut unit, true, 0));
+    assert!(!old_foundation(&mut unit, true, ClassId::new(0)));
 }
 
 #[test]
@@ -147,8 +147,8 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
         (LocalOwner(Mutex::new(WorldAccess::new(w))), uid, uhandle, did)
     };
 
-    let (owner_a, uid_a, uhandle_a, did_a) = make_owner(43, 101, 25);
-    let (owner_b, uid_b, uhandle_b, did_b) = make_owner(77, 202, 5);
+    let (owner_a, uid_a, uhandle_a, did_a) = make_owner(ClassId::new(43), 101, 25);
+    let (owner_b, uid_b, uhandle_b, did_b) = make_owner(ClassId::new(77), 202, 5);
     assert_eq!(uid_a, uid_b);
     assert_eq!(did_a, did_b);
     let dop_raw = did_a;

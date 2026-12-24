@@ -980,7 +980,7 @@ mod swap_tests {
             let class = crate::ids::ClassId::new(id);
             let mut record = UnitClass::new();
             record.fields.is_inactive = matches!(id, 2 | 3);
-            record.fields.unit_type = if id == 4 { 0xdf } else { 1 };
+            record.fields.unit_type = if id == 4 { ClassId::new(0xdf) } else { ClassId::new(1) };
             world.unit_classes_mut().insert(class, record);
             let mut unit = Box::new(Unit::new(true));
             unit.rts.unit_id = id as u32;

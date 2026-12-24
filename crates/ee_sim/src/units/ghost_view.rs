@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(p.model, Some(GraphicObjectHandle::fixture(47)));
         assert_eq!(p.player_id, Some(12));
         assert_eq!(p.player, Some(handle));
-        assert_eq!(p.class.kind, 1);
+        assert_eq!(p.class.kind, ClassId::new(1));
         world.remove_upgrade(stats).unwrap();
         assert!(Placement::read(&world, id).unwrap().model.is_none());
     }

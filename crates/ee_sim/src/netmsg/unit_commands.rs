@@ -1,5 +1,6 @@
 //! Unit commands are executed synchronously between selection reads. Creation,
 //! placement, effects and death may re-enter simulation, so each sees fresh state.
+use crate::ids::ClassId;
 #[cfg(not(test))]
 use super::Replacement;
 #[cfg(not(test))]
@@ -190,9 +191,9 @@ mod tests {
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             (key, handle)
         };
-        let (_, selected) = insert(crate::ids::ClassId::new(1), 71);
-        let (other, head) = insert(crate::ids::ClassId::new(2), 72);
-        let (same, _) = insert(crate::ids::ClassId::new(3), 71);
+        let (_, selected) = insert(crate::ids::ClassId::new(1), ClassId::new(71));
+        let (other, head) = insert(crate::ids::ClassId::new(2), ClassId::new(72));
+        let (same, _) = insert(crate::ids::ClassId::new(3), ClassId::new(71));
         world.units_mut().get_mut(other).unwrap().rts.next = Some(same);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.first_unit = Some(head);

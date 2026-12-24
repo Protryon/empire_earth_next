@@ -240,7 +240,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(first.next, Some(soldier));
         assert_eq!(first.complex, None);
         let second = crate::scenario::event::EventUnit::read(w, soldier);
-        assert_eq!(second.view.unit_type, 0x2e7);
+        assert_eq!(second.view.unit_type, ClassId::new(0x2e7));
         assert_eq!(second.complex, Some(soldier));
     });
     let w = WorldView::fixture(&f.world);
@@ -324,8 +324,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
             )
         })
     };
-    assert_eq!(class(u32::MAX), 0);
-    assert_eq!(class(SOLDIER as u32 + 128), 0);
+    assert_eq!(class(u32::MAX), ClassId::new(0));
+    assert_eq!(class(SOLDIER as u32 + 128), ClassId::new(0));
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),
@@ -377,7 +377,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     });
     assert_eq!(read_world(|world| line_of_sight(world, None::<crate::ids::UnitHandle>)), 0.0);
     assert_eq!(read_world(|world| unit_tile(world, soldier)), (1, 1));
-    assert_eq!(class(SOLDIER as u32), 0x2e7);
+    assert_eq!(class(SOLDIER as u32), ClassId::new(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
         assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));

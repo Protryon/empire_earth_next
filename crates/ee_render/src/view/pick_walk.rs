@@ -604,11 +604,11 @@ mod tests {
         assert_eq!(h.pushed, [4]);
         h.pushed.clear();
         // a citizen type: both passes (male, then female: none here), units then buildings
-        pick_units(&mut h, &a, &entries, Some(&p), None, Some(0x20), sim_world);
+        pick_units(&mut h, &a, &entries, Some(&p), None, Some(ClassId::new(0x20)), sim_world);
         assert_eq!(h.pushed, [4, 1]);
         h.pushed.clear();
         // the lasso: no life test, either citizen type
-        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), Some(0x1e0), sim_world);
+        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), Some(ClassId::new(0x1e0)), sim_world);
         assert_eq!(h.pushed, [4, 2, 1]);
         h.pushed.clear();
         pick_units_in_rectangle(&mut h, &a, &entries, None, None, sim_world);

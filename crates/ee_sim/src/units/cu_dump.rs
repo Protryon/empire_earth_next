@@ -1,6 +1,7 @@
 //! Complex-unit diagnostics. Snapshot the fixed fields together and release the
 //! world before each goal callback. Callbacks can change the live queue.
 
+use crate::ids::ClassId;
 use crate::ids::{AreaEffectHandle, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]

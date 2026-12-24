@@ -822,7 +822,7 @@ mod tests {
         assert_eq!((garrison.garrison_count, garrison.garrison_population), (0, 0));
         assert!(View(&w).paid(Some(b)));
         use super::super::uu_body::ClassSummary;
-        let profile = ClassSummary::read(ClassSummary::slot(4).unwrap().resolve(&w).unwrap());
+        let profile = ClassSummary::read(ClassSummary::slot(ClassId::new(4)).unwrap().resolve(&w).unwrap());
         assert_eq!(
             profile.handle,
             Some(w.class(unit_in(&w, a).unwrap().unit.unit_class.unwrap()).unwrap().as_handle())

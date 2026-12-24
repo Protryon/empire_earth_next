@@ -1,6 +1,7 @@
 //! Logic bomb gameplay. The target is a part, and its current complex unit
 //! receives the disable flag, halt or gate action.
 
+use crate::ids::ClassId;
 use super::calamity_orders::RetiringEffect;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;

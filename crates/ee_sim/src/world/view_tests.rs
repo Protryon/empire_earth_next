@@ -1,5 +1,6 @@
 //! World views over borrowed world records and owned player, class and unit fixtures.
 
+use crate::ids::ClassId;
 use super::check::{digest, EeWorldViewDigest};
 use super::unit::Unit;
 use super::unit_class::UnitClass;

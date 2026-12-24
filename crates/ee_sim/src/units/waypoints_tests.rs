@@ -1,3 +1,4 @@
+use crate::ids::ClassId;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::UnitHandle;

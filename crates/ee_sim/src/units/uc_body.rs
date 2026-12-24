@@ -1240,7 +1240,7 @@ pub trait UcHost {
         unit_type: ClassId,
         _sim_world: &mut crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
-        let profile = super::rec::ClassRef::at(unit_type as usize)
+        let profile = super::rec::ClassRef::at(unit_type.index())
             .and_then(super::uc_create::ClassProfile::read)
             .unwrap_or_default();
         (profile.handle, profile)

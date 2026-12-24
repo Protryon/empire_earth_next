@@ -931,8 +931,8 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 
-    let before = UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
-    let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: 7 };
+    let before = UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: ClassId::new(7) };
+    let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: ClassId::new(7) };
     let mut refresh =
         UpgradeRefresh { members: UpgradeBatch::prepare(&world, player, before, after), ..Default::default() };
     let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player) else {

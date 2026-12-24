@@ -178,7 +178,7 @@ fn training_ground(world: &mut World) {
     world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields.tile_size = 2;
     let mut class = UnitClass::new();
     let f = &mut class.fields;
-    f.unit_type = 31;
+    f.unit_type = ClassId::new(31);
     f.category = EEUnitCategory::kUnitCategoryLand;
     f.tile_size = 1;
     f.is_complex = 1;

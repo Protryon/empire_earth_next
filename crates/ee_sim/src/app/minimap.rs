@@ -143,11 +143,11 @@ mod resource_tests {
 
     #[test]
     fn the_resources_that_hide_the_units() {
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0x37, ResourceType::NONE));
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::IRON));
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::STONE));
-        assert!(!hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::FOOD));
-        assert!(!hides_units(EEUnitCategory::kUnitCategoryBuilding, 0x37, ResourceType::IRON));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0x37), ResourceType::NONE));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0), ResourceType::IRON));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0), ResourceType::STONE));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0), ResourceType::FOOD));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(0x37), ResourceType::IRON));
     }
 }
 

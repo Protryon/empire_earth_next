@@ -210,7 +210,7 @@ fn the_dry_answers_never_ask_the_game() {
     let sim_world = &mut crate::World::new();
     let mut h = dry(&[]);
     assert!(h.can_produce(player(), TechnologyId::new(12)));
-    assert_eq!(h.make_building(player(), 3, [4, 5], sim_world), DRY_BUILDING);
+    assert_eq!(h.make_building(player(), ClassId::new(3), [4, 5], sim_world), DRY_BUILDING);
     let mut farms = Vec::new();
     h.free_farms(EE_UNIT_ID_NONE, &mut farms, sim_world);
     assert_eq!(farms, DRY_FARMS.to_vec());

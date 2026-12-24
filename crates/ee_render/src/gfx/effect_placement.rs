@@ -6,6 +6,7 @@
 //! Simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random numbers
 //! are drawn in the original's order and count; the same f32 operations in order.
 
+use ee_data::known;
 use crate::gfx::effect_obj::{with_record, EffectId};
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_sim::ids::ClassId;

@@ -3089,7 +3089,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         assert_eq!(pulse.advance(&mut world).unwrap().on, on);
     }
     assert!(pulse.advance(&mut world).is_none());
-    assert!(PulseTargets::Placed { player: 1, kind: 0, radius: 2. }.collect(&world).advance(&mut world).is_none());
+    assert!(PulseTargets::Placed { player: 1, kind: ClassId::new(0), radius: 2. }.collect(&world).advance(&mut world).is_none());
 }
 
 #[test]

@@ -114,7 +114,7 @@ fn towers_buildings_and_transports() {
         f.kind_flags,
         UnitKinds::MILITARY | UnitKinds::CAN_ENTER_SEA_TRANSPORTS | UnitKinds::CAN_ENTER_SPACE_TRANSPORTS
     );
-    r.unit_type = (known::unit::AMB_STARFISH3) as i32;
+    r.unit_type = (known::unit::AMB_STARFISH3).raw() as i32;
     let f = fill(&r, &input());
     assert!(!f.is_tower);
     assert_eq!(f.domains, Domains::NONE);

@@ -7,6 +7,7 @@
 //! dropped; a bucket's unit count carried into the next bucket when its read fails (the loop ends there); the pending
 //! units added whatever the units' reads returned; the observer flag read only after a clean unit loop.
 
+use crate::ids::ClassId;
 use super::dop_records::RecordUpdate;
 use super::dop_repair::{BeginRepair, PendingRepair};
 use super::player::PlayerQuery;

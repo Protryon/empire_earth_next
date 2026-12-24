@@ -2440,7 +2440,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         row.fields.transport_capacity = 8;
         row.fields.load_range = 2.25;
         row.fields.unload_range = 3.5;
-        row.fields.unit_type = if garrison { 0x29 } else { 52 };
+        row.fields.unit_type = if garrison { ClassId::new(0x29) } else { ClassId::new(52) };
         if !garrison {
             row.fields.category = EEUnitCategory::kUnitCategoryLandTransport;
             row.fields.is_land_building_class = false;
@@ -3259,14 +3259,14 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             (Some(epoch), Some(research))
         });
         let wood = || store.inspect(|world| world.player(slot).unwrap().saved.resource_caps[3]);
-        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player, epoch, ClassId::new(32), 1., sim_world));
         let after_epoch = if live { 40 } else { 50 };
         assert_eq!(wood(), after_epoch);
-        store.update(|sim_world| pay(store.as_ref(), player, research, 32, 0.5, sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player, research, ClassId::new(32), 0.5, sim_world));
         assert_eq!(wood(), after_epoch - 5);
         // A staged human with computer data still attached pays the ordinary price.
         store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Human);
-        store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));
+        store.update(|sim_world| pay(store.as_ref(), player, epoch, ClassId::new(32), 1., sim_world));
         assert_eq!(wood(), after_epoch - 15);
         store.update(|world| world.player_mut(slot).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer);
         retire(&store, player);

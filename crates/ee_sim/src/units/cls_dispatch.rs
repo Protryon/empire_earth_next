@@ -69,14 +69,14 @@ mod tests {
     use super::*;
     #[test]
     fn path_points_are_group_selectable_and_volcanoes_cannot_be_picked() {
-        assert!(!pickable(EEUnitCategory::kUnitCategoryAmbient, 0xdf, false));
-        assert!(selectable(EEUnitCategory::kUnitCategoryAmbient, 0xdf, false));
-        assert!(!selectable(EEUnitCategory::kUnitCategoryAmbient, 0xde, false));
+        assert!(!pickable(EEUnitCategory::kUnitCategoryAmbient, ClassId::new(0xdf), false));
+        assert!(selectable(EEUnitCategory::kUnitCategoryAmbient, ClassId::new(0xdf), false));
+        assert!(!selectable(EEUnitCategory::kUnitCategoryAmbient, ClassId::new(0xde), false));
         for query in [pickable, selectable] {
-            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, 0x16e, false));
-            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, 1, true));
-            assert!(query(EEUnitCategory::kUnitCategoryBuilding, 1, false));
-            assert!(query(EEUnitCategory::kUnitCategoryLand, 1, true));
+            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(0x16e), false));
+            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(1), true));
+            assert!(query(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(1), false));
+            assert!(query(EEUnitCategory::kUnitCategoryLand, ClassId::new(1), true));
         }
     }
     #[test]

@@ -1,3 +1,4 @@
+use crate::ids::ClassId;
 use super::*;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_kind::EeUnitsPlayerKindTag;

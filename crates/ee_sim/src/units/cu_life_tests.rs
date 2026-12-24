@@ -1,3 +1,4 @@
+use crate::ids::ClassId;
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;

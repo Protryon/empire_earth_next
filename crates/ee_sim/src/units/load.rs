@@ -1851,7 +1851,7 @@ mod tests {
                 garrison_capacity: 5,
                 transport_capacity: 10,
                 garrison_technology: TechnologyId::new(77),
-                unit_type: 0x29,
+                unit_type: ClassId::new(0x29),
                 tile_size: 3,
                 load_range: 2.5,
                 ..Default::default()

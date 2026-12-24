@@ -1,5 +1,6 @@
 //! goal_reads.rs' tests: a worker's queued builds as line segments, and a selection that changes between two reads.
 
+use ee_sim::ids::ClassId;
 use super::*;
 
 fn set_position(t: &mut GeTransformation, x: f32, y: f32, z: f32) {

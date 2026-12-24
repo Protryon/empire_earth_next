@@ -1,5 +1,6 @@
 //! order_log.rs: the lines from records and worlds made up here.
 
+use crate::ids::ClassId;
 use super::*;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
