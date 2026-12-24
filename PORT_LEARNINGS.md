@@ -49060,3 +49060,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   (`ee_sim::netmsg::bodies`, `named.rs`).
 - **An order's sender is not always the one who wants it.** Before a check reads the sender, list every place that sends
   the message, the simulation's outputs as well as the interface (`Output::ProposeReplant` is the only one that does).
+
+## A deleted constant left its `#[cfg(test)]` on the next item (2026-12-24)
+
+- **Seen:** a script removed copied constants. In eight files the attribute above one of them stayed and moved to the
+  next constant or function. Where it was `#[cfg(test)]`, the build failed; `#[cfg(not(test))]` on a test module would
+  have removed the tests without a word.
+- **Fix:** put the attributes back by hand. A search of `git diff -U3` for an attribute followed by a removed line finds
+  them.
+- **When a script deletes or inserts an item,** treat the attributes and the doc comment above it as part of it, and
+  compare the number of tests before and after.
