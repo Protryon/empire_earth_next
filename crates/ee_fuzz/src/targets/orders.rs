@@ -200,6 +200,11 @@ pub fn run_host_messages(data: &[u8]) {
     drop(run(data, sent, |slot| if slot % 4 == 3 { NetSlot::Host.raw() } else { slot % 4 }));
 }
 
+/// The small world after the orders of a seed for [`run_messages`] or [`run_host_messages`].
+pub fn after_orders(data: &[u8]) -> WorldStore {
+    run(data, |_| true, |slot| slot)
+}
+
 /// The messages that `pass`, one after the other, in the small world. A second goes by after each.
 fn run(data: &[u8], pass: fn(u8) -> bool, sender: fn(u8) -> u8) -> WorldStore {
     let store = small_world();

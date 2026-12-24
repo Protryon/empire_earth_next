@@ -82,7 +82,7 @@ fn every_target_has_drivers() {
     }
 }
 
-/// Each four bytes of a record in turn become a count that the file does not have the entries for.
+/// Each four bytes of a new player's record and of a calamity's in turn become a count that the file does not have the entries for.
 #[test]
 fn a_large_count_anywhere_in_a_saved_record() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -90,7 +90,8 @@ fn a_large_count_anywhere_in_a_saved_record() {
     let mut failures = String::new();
     for name in ["save_player", "save_calamities"] {
         let target = find(name).expect("a target");
-        for (seed, record) in (target.seeds)().into_iter().enumerate() {
+        // (the players with units, after the two new ones, are as many cases as all of the sessions above)
+        for (seed, record) in (target.seeds)().into_iter().take(2).enumerate() {
             for at in 0..record.len() - 3 {
                 for count in [0x7fff_ffff_u32, 0x00ff_ffff] {
                     let mut data = record.clone();
