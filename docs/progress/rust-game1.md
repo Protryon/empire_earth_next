@@ -9,8 +9,8 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 24 | 40 | 32 | 48 |
-| `gamecpp` | 11 | 3 | 7 | 4 |
+| All of ee_game | 21 | 40 | 32 | 48 |
+| `gamecpp` | 9 | 3 | 7 | 4 |
 | The first seven directories below | 3 | 8 | 10 | 25 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
@@ -91,6 +91,7 @@ graphics thread's requests".)
 | frame, then the World | the renderer. It only tries for both (`try_lock_frame`), so the UI may take them the other way round (every `FrameGuard` inside a command) |
 | gate, then server queue or save queue | `physics.rs` `drain_input`, `init`, `serve_load_save_requests`. `filter_input` and `client_message` take the queue inside the World too |
 | tick lock, then the World | the server's connect and disconnect paths. Nothing takes them the other way since hang 3 was fixed |
+| the World, then the mods' handlers (`mods/presentation.rs`, `mods/running.rs`), then the small locks (the panels, the audio counts, `WAITING`) | the UI and the graphics thread, while a script runs. `shown_forms` asks the handlers without the World and takes nothing else. The simulation leaves its events in a list and never waits for these handlers |
 | record locks (`global_objects.rs`), last | a second use on one thread panics instead of hanging |
 
 ## What is left, and the way out of each
@@ -116,8 +117,10 @@ deadlock, only cost time.
 | `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | a field of the session: there is one effect manager a game |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
 | (gone) `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | done: the signals are `WorldCell::music`, set once; the thread is a value of the shutdown that ends it |
-| `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. Published with the frame's camera |
+| `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. The camera has the same value (`GameCamera::projection`), so it can go when its readers in `ui_host` and `editor` (about 20) are given the camera |
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
+| (gone) `LAYERED`, `WANTED`, `READ` | `gamecpp/texture_layers.rs`, `mods/textures.rs` | G; the threads that read and make the mods' textures | done: fields of the graphics worker (`FillState`); see "The mods' textures" |
+| `WAITING` | `mods/editor.rs` | UI; a mod's handler on any thread | stays: held for one line, with nothing under it |
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
 | (gone) `SENDER` | `rts/graphics.rs` | all post to G | done: see "The graphics thread's requests" |
 | `GATE` | `sim_world.rs` | all | stays until nobody but P reads the World |
@@ -245,6 +248,18 @@ with no lock: `SENDER`, the marks, the worker's id and the events for its start 
 - **What cannot be done yet** (the scene's release and a screenshot, while another thread has the World) goes behind the
   others, as before, with its answer.
 - The World's lock over a whole frame, a mode set by a message that nothing sent, is gone.
+
+## The mods' textures
+
+What the mods draw units with was in two statics behind locks: the layered textures, and the pictures read for `retexture`.
+The first was held while the graphics thread worked out a player's coats, and while it took the lock of the texture
+library to remove old textures; the second over the settings' lock and the start of a thread. The threads that make the
+textures took the same locks to hand them in.
+
+Only the graphics thread asks for these textures, so it owns them (`mods::textures::ModTextures`, beside the ambient sounds
+in `render_object::FillState`). The threads send what they made through a channel, and the graphics thread takes it in at the
+start of the next frame. The thread of the layers ends with the graphics thread, not with the program, and the texture
+library is let go there too.
 
 ## The statics of this lane
 
