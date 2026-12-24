@@ -1,0 +1,14 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -465,4 +465,5 @@
+         else
+             if near(g.cx,g.cy,h.x,h.y,2) then return "hold" end
++            g.was_fighting = false
+             return "advance", h.x, h.y
+         end
+@@ -501,4 +502,5 @@
+     g.aims,g.line,g.shelter,g.way_t = {},nil,nil,0
+     g.task,g.x,g.y = "retreat",x,y
++    g.was_fighting = false
+     return "advance",x,y
+ end
