@@ -124,7 +124,7 @@ impl<A> Actions<A> {
         let mut prepared = prepared.map(Pending::Action);
         loop {
             let ready = prepared.is_some();
-            let Some(pending) = prepared.take().or_else(|| self.pop()) else { return None };
+            let pending = prepared.take().or_else(|| self.pop())?;
             let mut action = match pending {
                 Pending::Action(action) if !ready && h.needs_preparation(&action) => {
                     return Some(action);
