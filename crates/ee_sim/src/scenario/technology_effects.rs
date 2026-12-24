@@ -106,7 +106,7 @@ impl ComputerEdit {
                 *class = class.and_then(|id| edit.favorite(*slot, id as i32));
             }
         }
-        if let Some(cp) = edit.player(player.into()).and_then(|p| p.computer.as_deref_mut()) {
+        if let Some(cp) = edit.player(player).and_then(|p| p.computer.as_deref_mut()) {
             self.apply(&mut cp.fields);
         }
     }
