@@ -797,6 +797,24 @@ A calamity's number is its row in the table of calamities. `CalamityId` names it
 
 The game's own data has none of these. Row 0 of the table, "Undefined", still answers as a class, but no technology and no scenario names it: 0 is "none" there.
 
+### The scenario's players
+
+A player in a scenario's conditions and effects is a `PlayerId`. The numbers that stay are the ones a scenario file holds (`condition.player`, the owner of an object, the fields in `fields.rs`), the numbers written to a capture, and the player's index of an event.
+
+- The file's choice of a player is `PlayerSelector`. A seat in it is `Seat(Option<PlayerId>)`: a choice that names no seat is `None`.
+- `choose_player` returns `(Option<PlayerId>, Vec<PlayerId>)`. `None` is no player or a group; it was -1. A capture still gets -1.
+- `ScenarioRead`'s twelve questions about a player, the effect hosts, the orders to a group, the filters over objects (selected, visible, owners), the areas' towns, and the names in a scenario's text take a `PlayerId`.
+- The local player is `current_player() -> Option<PlayerId>`.
+
+`git grep -hE "\b(player|player_index|player_id|slot|owner|other)s?: &?\[?(Option<|Vec<|&\[)?(i32|u32|usize|i64)\b" -- crates/ee_sim/src/scenario | wc -l` went from 146 to 30. What is left are the fields above, counts of players, and slots that are not players.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A condition or effect whose choice of a player is below 0 | The player "choice - 6" was asked. It did not exist, so its attributes read as 0, and "attribute equals 0" was true | No player is asked, and the condition is false, as it was for a seat that the game does not have |
+| An effect on a unit class with a player number past the 17 seats | Ran without a player | Does nothing |
+
+The editor writes no such number.
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
