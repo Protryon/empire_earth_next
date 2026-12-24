@@ -13,13 +13,16 @@
 //! `ee_render::gfx::effect_sweep`). It prints "TEST UI effect <row> site <site> handle <h>", handle 0 when none was
 //! made.
 //!
-//! "<seq> unit <form> <object> <x> <y>" gives the local player a finished unit of dbobjects.csv's row `object` on that
-//! tile, for the effects that need one (a weapon, a farm, a gate): "TEST UI unit <object> id <id>", id 0 when none was
-//! made.
+//! "<seq> unit <form> <object> <x> <y> [<player> [<percent>]]" gives the local player (or the one of that number, 0: the
+//! local one) a finished unit of dbobjects.csv's row `object` on that tile, for the effects that need one (a weapon, a
+//! farm, a gate), or a building of which that much is built: "TEST UI unit <object> id <id>", id 0 when none was made.
+//!
+//! "<seq> remove <form> <x> <y>" takes the local player's unit nearest that point out of the game, so that what only
+//! it saw is remembered.
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_render::gfx::sim_effects::args_of;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PlayerId, UnitHandle};
 use ee_sim::world::effects::{EffectPlace, EffectRequest};
 use ee_sim::world::graphic_effects::GraphicKind;
 use ee_sim::world::{World, WorldView};
@@ -27,6 +30,7 @@ use ee_sim::world::{World, WorldView};
 use super::cast::nearest;
 use super::{host, text};
 use crate::gamecpp::fx_world;
+use crate::sim_driver::unit_sweep;
 
 /// The tiles on each side of a weather's middle.
 const WEATHER_REACH: i32 = 4;
@@ -85,17 +89,34 @@ pub(super) fn run_unit(line: &[u8], owner: &crate::sim_world::WorldCell, sim_wor
     if on_ground(x as f32 / 100.0, y as f32 / 100.0, sim_world).is_none() {
         return "unit-off-map";
     }
-    let player = WorldView::from_world(sim_world).and_then(|view| view.current_player_key());
+    let player = match s.long().unwrap_or(0) {
+        0 => WorldView::from_world(sim_world).and_then(|view| view.current_player_key()),
+        number => usize::try_from(number).ok().and_then(PlayerId::from_index).and_then(|id| sim_world.player_key(id)),
+    };
+    let percent = s.long().unwrap_or(100) as i32;
     let class = sim_world.unit_classes().handle_at(row);
     let (Some(player), Some(class)) = (player, class) else { return "unit-unknown" };
     let tile = (x as i64 / 100, y as i64 / 100);
-    let id = crate::sim_driver::unit_sweep::create_finished(owner, class, player, tile, sim_world);
+    let id = if percent < 100 {
+        unit_sweep::create_partly_built(owner, class, player, tile, percent, sim_world)
+    } else {
+        unit_sweep::create_finished(owner, class, player, tile, sim_world)
+    };
     host::stderr(&format!("TEST UI unit {object} id {id}\n"));
     if id != 0 {
         "unit-made"
     } else {
         "unit-refused"
     }
+}
+
+pub(super) fn remove_unit(x: u64, y: u64, owner: &crate::sim_world::WorldCell, sim_world: &mut World) -> &'static str {
+    let tile = (x as i64 / 100, y as i64 / 100);
+    let Some(view) = WorldView::from_world(sim_world) else { return "rejected" };
+    let unit = nearest(owner, &view, true, tile.0, tile.1, sim_world).and_then(|(_, unit)| UnitHandle::from_u64(unit));
+    let (Some(player), Some(unit)) = (view.current_player_key(), unit) else { return "unit-unknown" };
+    ee_sim::units::player_units::kill_unit(owner, player, unit, true, sim_world);
+    "unit-removed"
 }
 
 /// The map's ground at x, y; none off the map.

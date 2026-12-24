@@ -14,7 +14,9 @@ order:
                                         `effect`; its sites are PLACED ..); a fifth number is the kind to make instead
                                         of the row's own, for the kinds that no row has
   dict(units=[(OBJECT, DX, DY)..])      finished units of dbobjects.csv's rows for the player, on the tiles DX, DY from
-                                        the session's home (fixture `unit`)
+                                        the session's home (fixture `unit`); a fourth number is the player they are
+                                        for (0: the local one), a fifth how much of a building is built, in percent
+  dict(remove=[(DX, DY)..])             the player's units nearest those tiles taken out of the game
 Every capture is taken with the simulation halted and the graphics thread's clock frozen (fixture `freeze`), with
 the pointer held at PARK: the same build and seed give the same frame from run to run, and two renderers can be
 compared pixel for pixel.
@@ -261,6 +263,22 @@ SETS = {
             dict(shot='placing-nearest', at=(0, 0), zoom=5, pointer=(0.55, 0.45)),
             dict(shot='placing-near', at=(0, 0), zoom=NEAR, pointer=(0.55, 0.45)),
             dict(shot='placing-far', at=(0, 0), zoom=FAR, pointer=(0.55, 0.45)),
+        ]),
+    ],
+    # buildings of the other player that are only remembered, once the citizens that saw them are gone: a house, one that
+    # is half built, and an anti-aircraft gun, beside a gun that is still seen and has turned to the player's balloon
+    'remembered': [
+        dict(name='remembered', lobby={183: 'Atomic Age - WW1'}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(units=[(32, 24, 2), (32, 24, 8), (37, 22, 0, 2), (37, 25, 5, 2, 50), (145, 22, 6, 2)]),
+            dict(halt=80),
+            dict(shot='seen', at=(23, 4), zoom=MID),
+            dict(remove=[(24, 2), (24, 8)]),
+            dict(halt=100),
+            dict(units=[(145, 12, 4, 2), (90, 9, 4)]),
+            dict(halt=160),
+            dict(shot='remembered-near', at=(23, 4), zoom=NEAR),
+            dict(shot='remembered-mid', at=(18, 4), zoom=MID),
         ]),
     ],
     # a first look: where things are (the home, the zooms) for a new seed or map type

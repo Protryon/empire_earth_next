@@ -649,6 +649,8 @@ fn execute(
         result = super::effect::run(line, worker, sim_world);
     } else if op == "unit" && on_form {
         result = super::effect::run_unit(line, worker, sim_world);
+    } else if op == "remove" && five && on_form {
+        result = super::effect::remove_unit(b, c, worker, sim_world);
     } else if op == "order" && on_form {
         hold_release();
         result = super::orders::start(seq, b, worker, sim_world);

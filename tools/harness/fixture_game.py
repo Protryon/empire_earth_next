@@ -2437,9 +2437,13 @@ def scenes(g, a, summary):
             command(f'cast {form} {enum} {step.get("offset", 4)}', ('cast-started',))
             time.sleep(1.0)
         elif 'units' in step:
-            for row, dx, dy in step['units']:
+            for row, dx, dy, *owner in step['units']:
                 x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
-                command(f'unit {form} {row} {x} {y}', ('unit-made',))
+                command(' '.join(map(str, ('unit', form, row, x, y, *owner))), ('unit-made',))
+        elif 'remove' in step:
+            for dx, dy in step['remove']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                command(f'remove {form} {x} {y}', ('unit-removed',))
         elif 'effects' in step:
             for row, site, dx, dy, *kind in step['effects']:
                 x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
