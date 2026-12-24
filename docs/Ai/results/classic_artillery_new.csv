@@ -1,0 +1,12 @@
+seed,seat,policy,offset,unit,weapon,first_ms,first_at,range,first_party_ms,first_hit_ms,last_hit_ms,lost_ms,killer,last_ms,last_at,last_task,last_type,first_party,first_size,samples,idle,moving,attacking,raid,push,attack,wall_aim,tower_aim,other_building_aim,troop_aim,hits,wall_kills,tower_kills,other_building_kills,troop_kills,foundations
+1777,1,fundgun,0,16779410,gun_siege04_catapult,6365762,"46,54",700,6390386,6630071,7394213,,,7940672,"72,33",defend,gun_siege04_catapult,raid,35,324,53,174,97,210,0,0,0,0,25,68,30,0,0,2,1,0
+1777,1,fundgun,0,16781962,gun_siege06_trebuchet,7945802,"72,33",800,8080208,8157842,8669474,8667308,2:inf05_barbarian:s,8665028,"50,62",attack,gun_siege06_trebuchet,attack,12,149,27,6,116,0,0,122,55,1,0,59,45,1,0,0,4,0
+1777,1,fundgun,0,16783009,gun_siege06_trebuchet,8725562,"46,54",800,8825084,8738216,8988161,,,8995400,"46,59",raid,gun_siege06_trebuchet,raid,17,56,1,5,50,22,0,0,0,0,10,34,17,0,0,0,3,0
+1780,1,fundgun,0,16781555,gun_siege04_catapult,5150978,"78,41",700,5170472,5268113,5490470,5492693,2:inf04_short_sword:s,5490584,"53,53",retreat,gun_siege04_catapult,push,48,71,4,13,54,0,66,0,52,0,0,2,29,1,0,0,0,0
+1780,1,fundgun,0,16788234,gun_siege04_catapult,5840450,"78,41",700,5985116,6086234,7387601,,,7560026,"82,48",defend,gun_siege04_catapult,raid,38,353,87,90,176,38,184,0,90,6,47,33,63,1,1,3,0,0
+1780,1,fundgun,0,16803782,gun_siege06_trebuchet,7565156,"82,48",800,7655444,7761293,7855742,7895414,2:inf04_short_sword:s,7890398,"50,55",push,gun_siege06_trebuchet,push,48,67,19,16,32,0,49,0,29,0,0,3,10,1,0,0,0,0
+1780,1,fundgun,0,16808048,gun_siege06_trebuchet,7965296,"78,41",800,,,,,,8405450,"78,41",-,gun_siege06_trebuchet,,,91,91,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+1782,2,fundgun,0,33556528,gun_siege04_catapult,5331041,"49,38",700,,5372651,5375843,5376014,1:inf04_short_sword:s,5375159,"56,42",defend,gun_siege04_catapult,,,10,0,0,10,0,0,0,0,0,0,10,10,0,0,0,1,0
+1784,1,fundgun,0,16779457,gun_siege04_catapult,5105834,"58,57",700,5205356,5543309,5543879,5552030,2:cav04_bronze_spear_cavalry:s,5550092,"46,37",retreat,gun_siege04_catapult,raid,26,92,1,86,5,52,0,0,0,0,2,3,11,0,0,0,0,0
+1784,1,fundgun,0,16781579,gun_siege04_catapult,5930738,"58,57",700,6005636,5973716,6159593,,,6630470,"52,59",raid,gun_siege04_catapult,raid,38,144,26,82,36,60,0,0,0,0,1,34,3,0,0,0,1,0
+1784,1,fundgun,0,16785881,gun_siege06_trebuchet,6635600,"52,56",800,6635600,6793718,7930013,8002061,2:inf05_barbarian:s,8000180,"53,35",retreat,gun_siege06_trebuchet,raid,32,281,29,83,169,45,155,0,31,6,88,39,52,2,0,3,0,0

@@ -1,0 +1,152 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -898,6 +898,119 @@
+ end
+
+ -- one group's step
++-- Keep the escort with its guns. Take the towers first, then
++-- make one passage on the line to the objective.
++local siege_types = require("lib.tactics").SIEGE
++
++local function bombard(g, recs, cx, cy, now)
++    if g.sea or g.x < 0 or (g.task ~= "attack" and g.task ~= "push" and g.task ~= "raid")
++        or now < (g.recover_fire or 0) then return end
++    local guns, sx, sy, range = {}, 0, 0, 10000
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] and siege_types[u.type] then
++            guns[#guns+1] = u
++            sx, sy = sx + u.x, sy + u.y
++            range = math.min(range, u.range or 0)
++        end
++    end
++    if #guns == 0 or range < 300 then return end
++    sx, sy = sx // #guns, sy // #guns
++    local escorts = 0
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] and not siege_types[u.type] then
++            if (u.attack or 0) > 0 and near(u.x, u.y, sx, sy, 6) then escorts = escorts + 1 end
++        end
++    end
++    if escorts < 3 then return end
++    local seen = ai.seen{enemy = true, near = {cx, cy, M.ENGAGE}}
++    local tower, td, wall, wd, blocked
++    local line = g.line
++    if line and (line.gx ~= g.x or line.gy ~= g.y) then
++        g.line, line = nil, nil
++    end
++    local dx, dy = g.x - sx, g.y - sy
++    local len = dx*dx + dy*dy
++    for _, id in ipairs(seen) do
++        local t = ai.unit(id)
++        if t and t.armed and (t.category ~= "building" or (g.target ~= 0 and t.player ~= g.target)) then return end
++        if t and t.category == "building" and (g.target == 0 or t.player == g.target) then
++            local wx, wy = t.x - sx, t.y - sy
++            local dd = wx*wx + wy*wy
++            if t.armed and (t.range or 0) + 50 >= range then return end
++            if t.armed then
++                if line and id == line.id then dd = -1 end
++                if not td or dd < td then tower, td = t, dd end
++            elseif is_wall(t.type) then
++                if line and t.x == line.x and t.y == line.y then blocked = true end
++                local dot, cross = wx*dx + wy*dy, wx*dy - wy*dx
++                if line and id == line.id then
++                    wall, wd = t, -1
++                elseif dot > 0 and dot <= len and cross*cross <= 9*len then
++                    local rank = (t.type:find("^b_gate_") and 10000 or 0) + cross*cross*10//len + dd
++                    if not wd or rank < wd then wall, wd = t, rank end
++                end
++            end
++        end
++    end
++    if line and line.wall and not blocked and not ai.unit(line.id) then
++        local tile = ai.tile(line.x, line.y)
++        if tile and tile.visible then
++            print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d", g.id, g.task, line.id, line.x, line.y))
++            g.through_t, g.line, line = now + 65000, nil, nil
++            g.way_t = 0
++        end
++    end
++    if not tower and now < (g.through_t or 0) then
++        if near(cx, cy, g.x, g.y, M.ARRIVE) then return end
++        g.aims = {}
++        set_state(g, "moving")
++        move(g, cx, cy, g.x, g.y, true)
++        return true
++    end
++    local target = tower or wall
++    if not target or not ai.can_hurt(guns[1].type, target.type) then return end
++    local fresh = not line or line.id ~= target.id
++    if fresh then
++        line = {id = target.id, x = target.x, y = target.y, gx = g.x, gy = g.y,
++            wall = not tower, hp = target.hp, last = now}
++        g.line, g.aims = line, {}
++        print(string.format("classic_lua fort.volley group=%d task=%s target=%d type=%s at=%d,%d guns=%d"
++            .. " escorts=%d range=%d reply=%d gun=%d origin=%d,%d goal=%d,%d hp=%d",
++            g.id, g.task, target.id, target.type, target.x, target.y, #guns, escorts, range, target.range or 0,
++            guns[1].id, sx, sy, g.x, g.y, target.hp))
++    elseif target.hp < line.hp then
++        line.hp, line.last = target.hp, now
++    elseif now - line.last > 25000 then
++        g.line, g.recover_fire = nil, now + 30000
++        return
++    end
++    local fire = {}
++    for _, u in ipairs(guns) do
++        if u.action ~= "attack" or u.target ~= target.id then fire[#fire+1] = u.id end
++    end
++    if #fire > 0 and ai.attack(fire, target.id) ~= "ok" then
++        g.line, g.recover_fire = nil, now + 10000
++        return
++    end
++    -- Stay just behind the gun line. Infantry may auto-acquire a
++    -- building again as soon as their first withdrawal ends.
++    local dist = math.max(math.sqrt(d2(sx, sy, target.x, target.y)), 1)
++    local back = math.max(1, (target.range or 0)/100 + 4 - dist)
++    local hx = math.floor(sx + (sx-target.x)*back/dist + 0.5)
++    local hy = math.floor(sy + (sy-target.y)*back/dist + 0.5)
++    local pull = {}
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] and not siege_types[u.type] and (fresh or u.action == "attack"
++                or not near(u.x, u.y, hx, hy, 4) or (tower and near(u.x, u.y, tower.x, tower.y,
++                (tower.range or 0)//100 + 1))) and not (u.action == "move" and u.tx and near(u.tx, u.ty, hx, hy, 2)) then
++            pull[#pull+1] = u.id
++        end
++    end
++    if #pull > 0 then ai.move(pull, hx, hy, {forced = true}) end
++    set_state(g, "fighting")
++    return true
++end
++
+ local function group_step(g, view, mem, full_post)
+     local recs, cx, cy, str, sx, sy = members(g)
+     if #g.units == 0 then
+@@ -939,6 +1052,7 @@
+         move(g, cx, cy, g.x, g.y, true)
+         return
+     end
++    if full_post and bombard(g, recs, cx, cy, view.time) then return end
+     -- a raid that meets more than it can fight goes home
+     if g.task == "raid" and home_x >= 0 then
+         local foes = ai.seen{enemy = true, armed = true, near = {cx, cy, 10}}
+@@ -968,6 +1082,11 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
++    if view.time < (g.through_t or 0) then
++        for i = #cands, 1, -1 do
++            if cands[i].kind == "wall" then table.remove(cands, i) end
++        end
++    end
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
+         set_state(g, "fighting")
+@@ -1072,7 +1191,8 @@
+             for _, id in ipairs(ids) do
+                 local u = ai.unit(id)
+                 if u ~= nil and u.category ~= "boat" and u.category ~= "ship" and u.category ~= "resource"
+-                        and u.category ~= "animal" and u.category ~= "ambient" then
++                        and u.category ~= "animal" and u.category ~= "ambient"
++                        and not (view.time < (g.through_t or 0) and is_wall(u.type)) then
+                     nx, ny = u.x, u.y
+                     break
+                 end
