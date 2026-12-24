@@ -29,7 +29,7 @@ impl super::player::PlayerQuery for BuildingTechnology {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
         let node = tech.tree_get(player.objects.technologies?, self.0)?;
-        let class = ClassId::from_record(tech.node_data(node)?.fields.unit_class)?;
+        let class = tech.node_data(node)?.fields.unit_class?;
         Some((class, player.saved.num_capitols))
     }
 }
@@ -183,7 +183,7 @@ impl super::player::PlayerQuery for Caster {
                 .and_then(|p| p.objects.technologies)
                 .and_then(|tree| tech.tree_get(tree, self.technology))
                 .and_then(|node| tech.node_data(node))
-                .is_some_and(|data| kind.is_some_and(|kind| data.contains_class(kind.raw().into())))
+                .is_some_and(|data| kind.is_some_and(|kind| data.contains_class(kind)))
         };
         let price = |class: Option<crate::ids::CalamityClassHandle>| {
             let power = saved.map_or(0, |u| u.complex.power);
@@ -528,8 +528,8 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let data = tech.new_data();
     let row = tech.data_mut(data).unwrap();
     row.fields.id = TechnologyId::new(0);
-    row.fields.unit_class = known::unit::B_CAPITOL.raw().into();
-    row.classes.classes.push(3);
+    row.fields.unit_class = Some(known::unit::B_CAPITOL);
+    row.classes.classes.push(ClassId::new(3));
     tech.fields_mut(epoch).data = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
 

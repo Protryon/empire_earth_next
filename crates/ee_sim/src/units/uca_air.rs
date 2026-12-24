@@ -1,6 +1,6 @@
 //! Aircraft and spaceship paths, landings, weapons and carrier loading.
 //! Flight operations use a typed host so no world borrow spans a goal or animation callback.
-use crate::ids::{AtcId, GoalId, PlayerId, UnitClassHandle, UnitHandle};
+use crate::ids::{AtcId, ClassId, GoalId, PlayerId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::cls_air::runway_direction;
@@ -13,7 +13,7 @@ use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector}
 use ee_base::math::um::{floor, sqrt, um_arccos, um_arctan2, um_cos};
 
 /// the carrier's default aircraft class (no fighter tech)
-const CARRIER_DEFAULT_CLASS: usize = 0x1f;
+const CARRIER_DEFAULT_CLASS: ClassId = ClassId::new(0x1f);
 /// `1.5707964f`
 const HALF_PI: f32 = 1.570_796_4;
 
@@ -800,7 +800,7 @@ impl CarrierLoad {
         let player =
             player.or_else(|| target.owner().and_then(crate::world::Player::player_id)).unwrap_or(PlayerId::GAIA);
         let kind = crate::units::tech_cases::carrier_fighter(target.world, player).unwrap_or(CARRIER_DEFAULT_CLASS);
-        let class = target.world.unit_classes().handle_at(kind);
+        let class = target.world.unit_classes().handle_at(kind.index());
         let cargo = target.unit().map_or(0, |u| u.complex.cargo.len() as i32);
         let capacity =
             target.unit().and_then(|u| world.class(u.unit.unit_class?)).map_or(0, |c| c.fields.transport_capacity);

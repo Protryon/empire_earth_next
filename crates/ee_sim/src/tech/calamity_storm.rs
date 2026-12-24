@@ -35,7 +35,7 @@ fn spawn(
     at.z = height;
     let created = uck_dispatch::game::create_centered(
         step.owner,
-        step.class.unit_class,
+        step.class.unit_class?,
         at,
         step.fields.player_number as i32,
         sim_world,

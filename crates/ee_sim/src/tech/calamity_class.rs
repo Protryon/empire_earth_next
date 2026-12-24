@@ -24,8 +24,7 @@
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::TerrainType;
-use crate::ids::CalamityClassHandle;
-use crate::ids::CalamityId;
+use crate::ids::{CalamityClassHandle, CalamityId, ClassId};
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
@@ -75,7 +74,7 @@ pub struct EeCalamityData {
     /// +0xac (0)
     pub unused5: i32,
     /// +0xb0 (drop object: the unit class to drop)
-    pub unit_class_index: i32,
+    pub unit_class_index: Option<ClassId>,
     /// +0xb4 (area effects: +0x44)
     pub int_param1: i32,
     /// +0xb8 (area effects: +0x3c)
@@ -143,7 +142,7 @@ impl EeCalamityData {
             unused3: i32::from_le_bytes(word(offset_of!(Self, unused3))),
             unused4: i32::from_le_bytes(word(offset_of!(Self, unused4))),
             unused5: i32::from_le_bytes(word(offset_of!(Self, unused5))),
-            unit_class_index: i32::from_le_bytes(word(offset_of!(Self, unit_class_index))),
+            unit_class_index: ClassId::from_record(i32::from_le_bytes(word(offset_of!(Self, unit_class_index)))),
             int_param1: i32::from_le_bytes(word(offset_of!(Self, int_param1))),
             int_param2: i32::from_le_bytes(word(offset_of!(Self, int_param2))),
             int_param3: i32::from_le_bytes(word(offset_of!(Self, int_param3))),
@@ -202,7 +201,7 @@ impl Default for EeCalamityData {
             unused3: 0,
             unused4: 0,
             unused5: 0,
-            unit_class_index: 0,
+            unit_class_index: Some(ClassId::default()),
             int_param1: 0,
             int_param2: 0,
             int_param3: 0,
@@ -260,7 +259,7 @@ pub struct ClassSnapshot {
     pub functor: Option<ContagionFunctor>,
     /// The class whose contagions these are, when it has some.
     pub functor_handle: Option<CalamityClassHandle>,
-    pub unit_class: i32,
+    pub unit_class: Option<ClassId>,
     pub radii: [f32; 2],
     pub radius: f32,
     pub damage: i32,
@@ -377,7 +376,7 @@ fn simulation_snapshot_uses_record_kind_not_manager_index() {
         cost: 75,
         range: 12,
         unit_set: 7,
-        unit_class_index: 25,
+        unit_class_index: Some(ClassId::new(25)),
         minimum_radius: 2.5,
         maximum_radius: 6.5,
         is_cast_by_all_selected: true,
@@ -388,7 +387,7 @@ fn simulation_snapshot_uses_record_kind_not_manager_index() {
         (class.handle, class.kind, class.cost, class.range),
         (CalamityClassHandle::from_u64(123), Some(Calamity::kCalamityVolcano), 75, 12)
     );
-    assert_eq!((class.unit_set, class.unit_class, class.radii), (7, 25, [2.5, 6.5]));
+    assert_eq!((class.unit_set, class.unit_class, class.radii), (7, Some(ClassId::new(25)), [2.5, 6.5]));
     assert!(class.cast_by_all);
 }
 
@@ -420,7 +419,7 @@ pub struct EeCalamityClassFields {
     pub crack_count: i32,
     pub area: i32,
     /// The hurricane's, the volcano's, the meteor storm's and the drop object's unit class.
-    pub unit_class_index: i32,
+    pub unit_class_index: Option<ClassId>,
     /// The time warp's and the teleport's `EEFindPlacement` range.
     pub placement_range: i32,
     pub depart_time: i32,
@@ -503,7 +502,7 @@ impl Default for EeCalamityClassFields {
             shake: 0,
             crack_count: 0,
             area: 0,
-            unit_class_index: 0,
+            unit_class_index: Some(ClassId::default()),
             placement_range: 0,
             depart_time: 0,
             away_time: 0,
@@ -678,7 +677,7 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
                 out.life_time = duration(1) as u32 as f32;
             }
         }
-        Some(Calamity::kCalamityDropObject) => out.unit_class_index = data.unit_class_index as i32,
+        Some(Calamity::kCalamityDropObject) => out.unit_class_index = data.unit_class_index,
         Some(Calamity::kCalamityEarthquake) => {
             out.radius = media.size[0];
             out.minimum_factor = data.float_param1;
@@ -709,7 +708,7 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.area = data.int_param6 as i32;
             out.tick_time = data.int_param2 as i32;
             out.radius = data.float_param1;
-            out.unit_class_index = data.unit_class_index as i32;
+            out.unit_class_index = data.unit_class_index;
             out.over_water = data.bool_param1;
         }
         Some(Calamity::kCalamityLeprosy) => {
@@ -727,7 +726,7 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
         }
         Some(Calamity::kCalamityMeteorStorm) => {
             out.life_time = data.life_time as f32;
-            out.unit_class_index = data.unit_class_index as i32;
+            out.unit_class_index = data.unit_class_index;
             out.radius = data.float_param1;
             out.minimum_interval = data.int_param2 as f32;
             out.maximum_interval = data.int_param3 as f32;
@@ -761,7 +760,7 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.volcano_delay = media.time1[0];
             out.life_time = duration(1).wrapping_add(out.volcano_delay) as f32;
             out.l48 = data.int_param6 as i32;
-            out.unit_class_index = data.unit_class_index as i32;
+            out.unit_class_index = data.unit_class_index;
             out.l3c = data.int_param2 as i32;
             out.l40 = data.int_param3 as i32;
             out.minimum_radius = data.int_param4 as f32;
@@ -846,8 +845,8 @@ pub fn target_kind(class_enum: Calamity) -> TargetKind {
 pub enum ClassAsset {
     Effect(GraphicEffectId),
     Sound(crate::ids::SoundObjectHandle),
-    Unit(i32),
-    Buttons(i32),
+    Unit(Option<ClassId>),
+    Buttons(Option<ClassId>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -930,10 +929,13 @@ fn preload_preserves_class_order_and_skips_absent_media() {
         kind: Some(Calamity::kCalamityHurricane),
         effects: [11, 22, 33, 0].map(GraphicEffectId::from_handle),
         sounds: [55, 66].map(crate::ids::SoundObjectHandle::from_raw),
-        unit_class: 77,
+        unit_class: Some(ClassId::new(77)),
         ..Default::default()
     };
-    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(22), effect(33), sound(55), Unit(77), Buttons(77)]);
+    assert_eq!(
+        row.assets().collect::<Vec<_>>(),
+        [effect(22), effect(33), sound(55), Unit(row.unit_class), Buttons(row.unit_class)]
+    );
     row.kind = Some(Calamity::kCalamityTimeWarp);
     row.effects[1] = None;
     assert_eq!(row.assets().collect::<Vec<_>>(), [effect(11), effect(33), sound(55), sound(66)]);
@@ -1018,12 +1020,12 @@ pub fn targets_by_functor(class_enum: Calamity) -> bool {
 
 /// The location class's own fields of its `IsValidLocation` question (`EeCalamityCast`): the radius in tiles, the
 /// hurricane's water flag and map area, the meteor storm's space terrain (`space_terrain`, the C++'s
-/// `TerrainType::SPACE`); and the unit class it places (the hurricane's and the volcano's, else 0).
+/// `TerrainType::SPACE`); and the unit class it places (the hurricane's and the volcano's).
 pub fn cast_fields(
     fields: &EeCalamityClassFields,
     cast: &mut crate::tech::calamity_cast::EeCalamityCast,
     space_terrain: TerrainType,
-) -> i32 {
+) -> Option<ClassId> {
     match fields.class_enum {
         Some(
             Calamity::kCalamityAreaEffect
@@ -1032,7 +1034,7 @@ pub fn cast_fields(
             | Calamity::kCalamityLeprosy,
         ) => {
             cast.radius = fields.radius_tiles as u32;
-            0
+            None
         }
         Some(Calamity::kCalamityHurricane) => {
             cast.over_water = fields.over_water;
@@ -1041,10 +1043,10 @@ pub fn cast_fields(
         }
         Some(Calamity::kCalamityMeteorStorm) => {
             cast.space_terrain = space_terrain;
-            0
+            None
         }
         Some(Calamity::kCalamityVolcano) => fields.unit_class_index,
-        _ => 0,
+        _ => None,
     }
 }
 

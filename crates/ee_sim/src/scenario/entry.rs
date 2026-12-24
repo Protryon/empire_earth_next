@@ -317,7 +317,11 @@ pub mod game {
     }
 
     /// `EESMObject::PickUnitType`.
-    pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32, sim_world: &mut crate::World) -> i32 {
+    pub(crate) fn pick_object_type(
+        scene: v::ScenarioContext<'_>,
+        index: u32,
+        sim_world: &mut crate::World,
+    ) -> Option<ClassId> {
         let pick = scene.records(|records| records.class_pick(&records.current_lists(), index, sim_world), sim_world);
         scene.choose_class(pick, sim_world)
     }

@@ -186,7 +186,7 @@ impl EventRoster for Fake {
         ButtonHandle::from_raw(self.button)
     }
     fn attribute_classes(&self, _: PlayerHandle, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
-        if e.unit_class != -1 {
+        if e.unit_class.is_some() {
             vec![Some(CLASS)]
         } else {
             self.class_sets.get(&(e.unit_set as u32)).cloned().unwrap_or_default()
@@ -354,7 +354,7 @@ impl EventEdits for Fake {
 }
 
 fn effect(kind: i32, attribute: i32) -> EeScenarioEvEffect {
-    EeScenarioEvEffect { kind, attribute, unit_class: 3, unit_set: -1, ..Default::default() }
+    EeScenarioEvEffect { kind, attribute, unit_class: Some(ClassId::new(3)), unit_set: -1, ..Default::default() }
 }
 
 #[test]
@@ -370,7 +370,7 @@ fn the_effect_record_is_the_dbeffects_row() {
     raw[84..88].copy_from_slice(&(-7i32).to_le_bytes());
     let decoded = EeScenarioEvEffect::from_le_bytes(&raw);
     assert_eq!(decoded.value, 1.5);
-    assert_eq!(decoded.unit_class, 42);
+    assert_eq!(decoded.unit_class, Some(ClassId::new(42)));
     assert_eq!(decoded.kind, 2);
     assert_eq!(decoded.run_on_load, 1);
     assert_eq!(decoded.unused4, 0x1234);
@@ -594,7 +594,11 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     player.objects.upgrades = vec![Some(upgrade), Some(upgrade)];
     world.set_player(slot, player);
     let actor = EventActor::from_tree(&world, tree, None);
-    let change = EeScenarioEvEffect { unit_class: 0, new_unit_class: 1, ..effect(19, 0) };
+    let change = EeScenarioEvEffect {
+        unit_class: Some(ClassId::new(0)),
+        new_unit_class: Some(ClassId::new(1)),
+        ..effect(19, 0)
+    };
     let plan = |w: &mut crate::World, published| {
         EventMutation::new(w).conversion(&change, &actor, published, TechnologyId::new(0))
     };
@@ -942,7 +946,7 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
 fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
-    h.effects = vec![EeScenarioEvEffect { new_unit_class: 5, ..effect(19, 0) }];
+    h.effects = vec![EeScenarioEvEffect { new_unit_class: Some(ClassId::new(5)), ..effect(19, 0) }];
     h.events = vec![vec![0]];
     h.enabled = true;
     h.replacement = 0x99;
@@ -966,7 +970,7 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
 fn conversion_restores_the_last_replacement_before_the_next_read_and_at_the_end() {
     let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
-    h.effects = vec![EeScenarioEvEffect { new_unit_class: 5, ..effect(19, 0) }];
+    h.effects = vec![EeScenarioEvEffect { new_unit_class: Some(ClassId::new(5)), ..effect(19, 0) }];
     h.events = vec![vec![0]];
     h.enabled = true;
     h.capture = true;
@@ -1073,7 +1077,7 @@ fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
 fn attribute_uses_the_set_snapshot_in_order_and_skips_empty_sets() {
     let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
-    h.effects = vec![EeScenarioEvEffect { offset: 3.0, unit_class: -1, unit_set: 4, ..effect(2, 1) }];
+    h.effects = vec![EeScenarioEvEffect { offset: 3.0, unit_class: None, unit_set: 4, ..effect(2, 1) }];
     h.events = vec![vec![0]];
     assert_eq!(trigger(&mut h, 0, 1, TechnologyId::new(0), Some(PLAYER), None, sim_world), 0);
     assert!(h.visited_classes.is_empty());
@@ -1157,7 +1161,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     player.objects.upgrades = vec![None, None, Some(upgrade)];
     world.set_player(slot, player);
     let handle = world.player_key(slot).unwrap();
-    let effect = EeScenarioEvEffect { unit_class: 0, kind: 6, ..Default::default() };
+    let effect = EeScenarioEvEffect { unit_class: Some(ClassId::new(0)), kind: 6, ..Default::default() };
     let target = || MediaTarget { effect: &effect, id: TechnologyId::new(1000) };
     assert!(target().read(&world, Some(handle)).is_none());
     let tree = world.tech_mut().new_tree();
@@ -1201,7 +1205,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     let mut player = Box::new(Player::new());
     player.objects.upgrades = vec![Some(stats)];
     let player = world.register_unplaced_player(player);
-    let effect = EeScenarioEvEffect { unit_class: 0, offset: 3., ..effect(2, 1) };
+    let effect = EeScenarioEvEffect { unit_class: Some(ClassId::new(0)), offset: 3., ..effect(2, 1) };
     assert_eq!(world.attribute_classes(PlayerHandle::fixture(1), &effect), [Some(handle)]);
     let mut record = Record::for_recording(tag(b"EVAT"), Default::default());
     let mut result = 0;
@@ -1233,7 +1237,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     let store = world.tech_mut();
     let node = store.new_node(false);
     let data = store.new_data();
-    store.data_mut(data).unwrap().fields.unit_class = 1;
+    store.data_mut(data).unwrap().fields.unit_class = Some(ClassId::new(1));
     let fields = store.fields_mut(node);
     fields.data = Some(data);
     fields.button = Some(ButtonHandle::fixture(10));

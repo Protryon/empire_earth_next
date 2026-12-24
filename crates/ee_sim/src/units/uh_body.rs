@@ -50,12 +50,9 @@ impl ResearchProperties {
     fn from_node(world: &crate::World, node: crate::ids::TechNodeId) -> Self {
         // A registered node still counts as found before its data is attached.
         let Some(data) = world.tech().node_data(node) else { return Self::default() };
-        let class = data.fields.unit_class;
-        let hero = class > 0
-            && world
-                .unit_classes()
-                .at(class as usize)
-                .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO);
+        let hero = super::tech_cases::node_class(world, Some(node))
+            .and_then(|class| world.class(class))
+            .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
         let bundeswehr =
             world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisites[0].raw() == p.technology);

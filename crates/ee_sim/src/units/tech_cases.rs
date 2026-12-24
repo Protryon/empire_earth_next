@@ -7,7 +7,6 @@
 use super::cu_records::Trace;
 use super::cu_records::{Query, RecordQuery};
 use crate::ids::CalamityId;
-#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, PlayerId, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};
@@ -20,8 +19,9 @@ use crate::units::rec;
 use crate::world::game_hooks::GameWorld;
 use ee_data::known;
 
-pub(super) fn node_class(world: &crate::World, node: Option<TechNodeId>) -> i32 {
-    node.and_then(|id| world.tech().node_data(id)).map_or(0, |d| d.fields.unit_class)
+pub(super) fn node_class(world: &crate::World, node: Option<TechNodeId>) -> Option<ClassId> {
+    // the number 0 names no unit type
+    world.tech().node_data(node?)?.fields.unit_class.filter(|&class| class != ClassId::default())
 }
 
 pub(crate) fn technology_available(
@@ -160,10 +160,10 @@ impl CompletionPlan {
     }
 }
 
-/// Negative indices request the gate fallback. An empty or out-of-range
-/// positive slot is instead a successful lookup of a null class.
-fn class_slot(world: &crate::World, index: i32) -> Option<Option<UnitClassHandle>> {
-    Some(world.unit_classes().handle_at(usize::try_from(index).ok()?))
+/// No unit type requests the gate fallback. A unit type without a class is
+/// instead a successful lookup of a null class.
+fn class_slot(world: &crate::World, class: Option<ClassId>) -> Option<Option<UnitClassHandle>> {
+    Some(world.unit_classes().handle_at(class?.index()))
 }
 
 struct TechnologyClass(TechnologyId);
@@ -179,12 +179,14 @@ impl PlayerQuery for TechnologyClass {
     type Output = Product;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
-        let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.unit_class);
+        // without the data the class is looked up and missing, as with a number that has no row
+        let made =
+            node.and_then(|n| world.tech().node_data(n)).map_or(Some(ClassId::default()), |d| d.fields.unit_class);
         Product {
             #[cfg(not(test))]
             player,
             node,
-            class: class_slot(world, index),
+            class: class_slot(world, made),
         }
     }
 }
@@ -238,18 +240,18 @@ impl RecordQuery for ProductionFront {
 pub(super) struct ProductStats(pub TechNodeId);
 
 impl RecordQuery for ProductStats {
-    type Value = Option<(i32, Option<UnitClassHandle>, f32)>;
+    type Value = Option<(Option<ClassId>, Option<UnitClassHandle>, f32)>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let fields = &world.tech().node_data(self.0)?.fields;
         if !fields.makes_unit {
             return None;
         }
         let kind = fields.unit_class;
-        let class = usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index));
+        let class = class_slot(world, kind).flatten();
         let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let scale = target
             .owner()
-            .and_then(|p| p.objects.upgrades.get(kind as usize))
+            .and_then(|p| p.objects.upgrades.get(kind?.index()))
             .and_then(|&handle| world.upgrade(handle))
             .map_or(0.0, |u| u.fields.build_time_scale);
         Some((kind, class, scale))
@@ -259,9 +261,9 @@ impl RecordQuery for ProductStats {
         if read(Trace::NodeMakesUnit, TechNodeId::tag(self.0), 0) == 0 {
             return None;
         }
-        let kind = read(Trace::NodeUnitClass, TechNodeId::tag(self.0), 0) as i32;
+        let kind = ClassId::from_record(read(Trace::NodeUnitClass, TechNodeId::tag(self.0), 0) as i32);
         let class = UnitClassHandle::from_u64(Query::LookupClass(kind).recorded(peer, &mut read) as u64);
-        let scale = f32::from_bits(read(Trace::BuildTimeScale, 0, i64::from(kind)) as u32);
+        let scale = f32::from_bits(read(Trace::BuildTimeScale, 0, i64::from(ClassId::to_record(kind))) as u32);
         Some((kind, class, scale))
     }
 }
@@ -430,19 +432,15 @@ pub(super) struct ResearchOffer(pub TechnologyId);
 pub(super) struct Offer {
     pub node: Option<TechNodeId>,
     pub player: Option<PlayerHandle>,
-    pub kind: i32,
+    /// What would make it.
+    pub kind: Option<ClassId>,
 }
 
 impl RecordQuery for ResearchOffer {
     type Value = Offer;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Offer {
         let (player, kind) = rec::unit_and_class_in(world, unit)
-            .map(|(u, class)| {
-                (
-                    u.rts.player.and_then(|id| world.player_key(id)),
-                    class.map_or(0, |c| i32::from(c.fields.unit_type.raw())),
-                )
-            })
+            .map(|(u, class)| (u.rts.player.and_then(|id| world.player_key(id)), class.map(|c| c.fields.unit_type)))
             .unwrap_or_default();
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
         Offer { node, player, kind }
@@ -452,7 +450,7 @@ impl RecordQuery for ResearchOffer {
         Offer {
             node: TechNodeId::tagged(read(Trace::ResearchNode, 0, i64::from(self.0.raw())) as u64),
             player: None,
-            kind: 0,
+            kind: None,
         }
     }
 }
@@ -461,7 +459,7 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: UnitHandle) ->
     let Some(owner) = ResearchOwner::read(world, handle) else { return false };
     let Some(node) = owner.technology(world, known::tech::CITIZEN) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
-    world.tech().node_data(node).is_some_and(|data| data.contains_class(i32::from(class.fields.unit_type.raw())))
+    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.unit_type))
 }
 
 #[cfg(not(test))]
@@ -512,14 +510,14 @@ const UCA_FIGHTERS: [TechnologyId; 3] =
     [known::tech::INF15_WATCHMAN, known::tech::INF14_GUARDIAN, known::tech::INF13_SENTINEL];
 
 /// Select a carrier fighter only if the player's technology is both available and allowed.
-pub(super) fn carrier_fighter(world: &crate::World, player: PlayerId) -> Option<usize> {
+pub(super) fn carrier_fighter(world: &crate::World, player: PlayerId) -> Option<ClassId> {
     let player = Roster::Slot(player).resolve_key(world);
     let tree = crate::tech::nodes::active_tree(world, player)?;
     let tech = world.tech();
     UCA_FIGHTERS.into_iter().find_map(|technology| {
         let node = tech.tree_get(tree, technology)?;
         (world.tech_available(node) && tech.fields(node).is_allowed)
-            .then(|| tech.node_data(node).map_or(0, |d| d.fields.unit_class as usize))
+            .then(|| tech.node_data(node).and_then(|d| d.fields.unit_class).unwrap_or_default())
     })
 }
 
@@ -566,7 +564,7 @@ pub(crate) fn garrison_upgrade(
     world: &crate::World,
     unit: UnitHandle,
     technology: TechnologyId,
-) -> Option<(i32, bool)> {
+) -> Option<(Option<ClassId>, bool)> {
     let owner = ResearchOwner::read(world, unit)?;
     let node = owner.technology(world, technology)?;
     let effect = world.tech().research_step(node, Some(0), None).1.and_then(|step| step.effect);
@@ -693,12 +691,12 @@ mod slot_tests {
         store.fields_mut(node).data = Some(data);
         let fields = &mut store.data_mut(data).unwrap().fields;
         fields.makes_unit = true;
-        fields.unit_class = 2;
+        fields.unit_class = Some(ClassId::new(2));
         fields.build_time = 8;
         let product = ProductStats(node);
-        assert_eq!(product.resolve(&world, Some(handle)), Some((2, Some(class), 1.5)));
+        assert_eq!(product.resolve(&world, Some(handle)), Some((Some(ClassId::new(2)), Some(class), 1.5)));
         world.upgrade_mut(stats).unwrap().fields.build_time_scale = 2.0;
-        assert_eq!(product.resolve(&world, Some(handle)), Some((2, Some(class), 2.0)));
+        assert_eq!(product.resolve(&world, Some(handle)), Some((Some(ClassId::new(2)), Some(class), 2.0)));
         let duration = ProductionTime { node, flags: 1, scale: 1.5 };
         assert_eq!(duration.resolve(&world, Some(handle)), 2);
         world.tech_mut().data_mut(data).unwrap().fields.makes_unit = false;
@@ -788,7 +786,7 @@ mod slot_tests {
         building.unit.unit_class = Some(class_id);
         let (_, building) = world.units_mut().insert(building, false);
         let offer = ResearchOffer(TechnologyId::new(18)).resolve(&world, Some(unit));
-        assert_eq!((offer.node, offer.player, offer.kind), (Some(node), world.player_key(pid), 11));
+        assert_eq!((offer.node, offer.player, offer.kind), (Some(node), world.player_key(pid), Some(ClassId::new(11))));
         for completion in [Completion::Explicit(TechnologyId::new(18)), Completion::Queued] {
             let plan = completion.plan(&world, unit).unwrap();
             let pending = plan.research.unwrap();
@@ -816,7 +814,7 @@ mod slot_tests {
             let node = tech.prepare_node(epoch);
             let data = &mut tech.node_data_mut(node).unwrap().fields;
             data.id = id;
-            data.unit_class = id.raw();
+            data.unit_class = Some(ClassId::new(id.raw() as u16));
             let f = tech.fields_mut(node);
             f.is_available = true;
             f.is_allowed = true;
@@ -834,7 +832,10 @@ mod slot_tests {
         crate::world::game_hooks::GameSession::publish(&mut world, records);
         assert_eq!(carrier_fighter(&world, PlayerId::new(1).unwrap()), None);
         for (i, node) in nodes.into_iter().enumerate() {
-            assert_eq!(carrier_fighter(&world, PlayerId::new(3).unwrap()), Some(UCA_FIGHTERS[i].raw() as usize));
+            assert_eq!(
+                carrier_fighter(&world, PlayerId::new(3).unwrap()),
+                Some(ClassId::new(UCA_FIGHTERS[i].raw() as u16))
+            );
             if i == 0 {
                 world.tech_mut().fields_mut(node).is_allowed = false;
             } else {
@@ -848,9 +849,9 @@ mod slot_tests {
     fn missing_slots_do_not_trigger_the_negative_gate_fallback() {
         let mut w = crate::World::new();
         let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
-        assert_eq!(class_slot(&w, -1), None);
-        assert_eq!(class_slot(&w, 1), Some(None));
-        assert_eq!(class_slot(&w, i32::MAX), Some(None));
-        assert_eq!(class_slot(&w, 2), Some(Some(class)));
+        assert_eq!(class_slot(&w, None), None);
+        assert_eq!(class_slot(&w, Some(ClassId::new(1))), Some(None));
+        assert_eq!(class_slot(&w, Some(ClassId::new(u16::MAX))), Some(None));
+        assert_eq!(class_slot(&w, Some(ClassId::new(2))), Some(Some(class)));
     }
 }

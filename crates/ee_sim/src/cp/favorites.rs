@@ -65,10 +65,9 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
         }
         let node = w.technology_of(Some(player), class).and_then(|id| tech.tree_get(tree, id));
         let Some(node) = node else { continue };
-        let first = tech.node_data(node).map_or(0, |data| data.unit_class(0));
-        let builder = usize::try_from(first)
-            .ok()
-            .and_then(|index| w.unit_classes().at(index))
+        let first = tech.node_data(node).map_or(Some(ClassId::default()), |data| data.unit_class(0));
+        let builder = first
+            .and_then(|first| w.class(first))
             .and_then(|b| tech.tree_get(tree, w.technology_of(Some(player), b)?))
             .map(|id| tech.is_obsolete(id) || tech.fields(id).scen_editor_obsoleted);
         let eligible = ops::is_favorite(&facts, domain, |set| {
@@ -91,10 +90,9 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
                 ops::plce::COUNT_OWN,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
-            let count =
-                ClassId::from_record(first).map_or(0, |first| super::placement::count_living(placements, first));
+            let count = first.map_or(0, |first| super::placement::count_living(placements, first));
             if let Some(mut note) = scope {
-                note.word(first as u32);
+                note.word(ClassId::to_record(first) as u32);
                 note.word(count as u32);
                 note.finish_placement(w);
             }

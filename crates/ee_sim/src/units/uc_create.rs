@@ -628,7 +628,7 @@ impl FarmPlot {
         super::player_kind::can_produce_in(
             world,
             player,
-            (self.technology, known::unit::CITIZEN.raw().into(), 1),
+            (self.technology, Some(known::unit::CITIZEN), 1),
             false,
             3,
             None,

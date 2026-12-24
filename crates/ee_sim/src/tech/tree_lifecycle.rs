@@ -214,7 +214,7 @@ pub fn delete_tree(world: &mut crate::World, tree: TechTreeId) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::TechnologyId;
+    use crate::ids::{ClassId, TechnologyId};
 
     #[test]
     fn deleting_a_tree_retires_its_nodes_and_epochs() {
@@ -297,7 +297,7 @@ mod tests {
         let id = s.new_node(false);
         let data = s.new_data();
         s.data_mut(data).unwrap().fields.id = TechnologyId::new(1000);
-        s.data_mut(data).unwrap().classes.costs.push((17, [3; 7]));
+        s.data_mut(data).unwrap().classes.costs.push((ClassId::new(17), [3; 7]));
         s.fields_mut(id).data = Some(data);
         s.fields_mut(id).is_researched = true;
         s.lists_mut(original).unwrap().nodes.insert(TechnologyId::new(1000), id);
@@ -338,10 +338,10 @@ mod tests {
     fn a_node_s_own_data_goes_with_it_and_leaves_the_shared_costs() {
         let mut s = TechStore::default();
         let shared = s.new_data();
-        s.data_mut(shared).unwrap().classes.costs.push((17, [3; 7]));
+        s.data_mut(shared).unwrap().classes.costs.push((ClassId::new(17), [3; 7]));
         let node = s.new_node(false);
         s.fields_mut(node).data = Some(shared);
-        s.own_data(node).fields.unit_class = 5;
+        s.own_data(node).fields.unit_class = Some(ClassId::new(5));
         let own = s.fields(node).data.unwrap();
         assert_ne!(own, shared);
         s.own_data(node).fields.name_id = 6;
@@ -349,6 +349,6 @@ mod tests {
         s.retire_node(node);
         assert!(s.data(own).is_none());
         let shared = s.data(shared).unwrap();
-        assert_eq!((shared.fields.unit_class, shared.classes.costs.len()), (0, 1));
+        assert_eq!((shared.fields.unit_class, shared.classes.costs.len()), (None, 1));
     }
 }

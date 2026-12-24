@@ -569,8 +569,8 @@ pub(crate) fn avoids_enemies_in(world: &crate::World, player: &crate::world::Pla
 /// Inputs to a player affordability check.
 pub struct AffordQuery {
     pub node: Option<TechNodeId>,
-    /// A node's `unit_class`: -1 or 0 without one.
-    pub unit_type: i32,
+    /// What would make it.
+    pub unit_type: Option<ClassId>,
     pub count: i32,
 }
 
@@ -591,15 +591,18 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
 pub(crate) fn can_produce_in(
     world: &mut crate::World,
     player: PlayerHandle,
-    (tech, class, count): (Option<TechnologyId>, i32, i32),
+    (tech, class, count): (Option<TechnologyId>, Option<ClassId>, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
 ) -> bool {
+    use crate::tech::pricing::producer_number;
     let buyer = world.player_by_handle(player).expect("computer player");
     let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::CAN_PRODUCE);
     if let Some(s) = &mut scope {
-        for argument in [TechnologyId::to_record(tech), class, count, i32::from(check_cost), wonder_mode] {
+        for argument in
+            [TechnologyId::to_record(tech), producer_number(class), count, i32::from(check_cost), wonder_mode]
+        {
             s.word(argument as u32);
         }
     }
@@ -1062,7 +1065,7 @@ pub(crate) fn pay_in(
     world: &mut crate::World,
     player: PlayerHandle,
     tech: Option<TechNodeId>,
-    unit_type: i32,
+    unit_type: Option<ClassId>,
     fraction: f32,
 ) {
     let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
@@ -1086,9 +1089,9 @@ pub(crate) fn pay_in(
     let Some((payment, epoch)) = trace else { return };
     let facts = tech
         .and_then(|id| world.tech().node_data(id))
-        .map(|data| data.fields.unit_class)
-        .filter(|&made| made > 0)
-        .and_then(|made| world.unit_classes().at(made as usize))
+        .and_then(|data| data.fields.unit_class)
+        .filter(|&made| made != ClassId::default())
+        .and_then(|made| world.class(made))
         .map(|class| {
             let f = &class.fields;
             let military = f.is_attack_unit || f.is_defense_unit;
@@ -2063,7 +2066,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
             .technologies
             .and_then(|tree| w.tech().tree_get(tree, tech))
             .and_then(|id| w.tech().node_data(id))
-            .is_some_and(|d| ClassId::from_record(d.fields.unit_class).is_some_and(hero))
+            .is_some_and(|d| d.fields.unit_class.is_some_and(hero))
     };
     // The total is additive. Count each matching class once per live unit
     // while walking the list, and query only the buildings' actual queues.

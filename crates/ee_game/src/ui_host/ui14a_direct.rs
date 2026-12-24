@@ -263,7 +263,7 @@ pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> Optio
 }
 /// The class of a unit type in the table.
 fn class_at(unit_type: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    r::with_class_at_in(sim_world, unit_type.index(), |class| class.handle())
+    r::with_class_at_in(sim_world, unit_type, |class| class.handle())
 }
 pub(crate) fn up_class_exists(unit_type: ClassId, sim_world: &ee_sim::World) -> bool {
     class_at(unit_type, sim_world).is_some()
@@ -813,7 +813,7 @@ fn can_produce(
     ee_sim::units::player_kind::can_produce(
         owner,
         player,
-        (Some(technology), class.raw().into(), count),
+        (Some(technology), Some(class), count),
         true,
         3,
         reason,
@@ -900,7 +900,7 @@ pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: TechnologyId, sim
 }
 /// `node->Contains(unit)`.
 pub(crate) fn sbt_node_contains(node: TechNodeId, unit: ClassId, sim_world: &ee_sim::World) -> bool {
-    sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit.raw().into())
+    sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit)
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(
@@ -915,7 +915,7 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead, sim_world: &ee_sim
     let node = rec.o.node.expect("the form's tech node");
     let wall_type = tt::unit_class(node, 0, sim_world);
     if let Some(gate) = crate::hud::main_form_fields::gate(form(rec)) {
-        gate.set(|g| g.wall_type = ClassId::from_record(wall_type));
+        gate.set(|g| g.wall_type = wall_type);
     }
 }
 pub(crate) fn sh_tree_depends(
@@ -966,8 +966,7 @@ pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::Wo
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button::Research, sim_world: &ee_sim::World) {
     let node = current_node(rec, r.technology, sim_world).expect("live technology node");
-    rec.text
-        .with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type.raw().into(), 1.0, text, sim_world))
+    rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, Some(r.unit_type), 1.0, text, sim_world))
 }
 pub(crate) fn improvement_cost(
     node: ee_sim::ids::TechNodeId,
@@ -976,7 +975,7 @@ pub(crate) fn improvement_cost(
     out: &mut ByteText,
     sim_world: &ee_sim::World,
 ) {
-    let class = class_read(unit, |class| class.unit_type, sim_world).raw().into();
+    let class = Some(class_read(unit, |class| class.unit_type, sim_world));
     crate::tech_tree::host::write_tech_cost(node, class, factor, out, sim_world)
 }
 

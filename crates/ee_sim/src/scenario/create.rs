@@ -778,10 +778,8 @@ pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
                 continue;
             }
             let Some(unit_type) = h.pick_object_class(object, sim_world) else { continue };
-            if h.read(ScenarioRead::ClassExists(unit_type as i32), sim_world) != 0 {
-                if let Some(unit_type) = ClassId::from_record(unit_type as i32) {
-                    h.create_unit(player, unit_type, sim_world);
-                }
+            if h.read(ScenarioRead::ClassExists(unit_type.raw().into()), sim_world) != 0 {
+                h.create_unit(player, unit_type, sim_world);
             }
         }
     }

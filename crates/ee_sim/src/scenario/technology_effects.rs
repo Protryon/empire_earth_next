@@ -211,11 +211,11 @@ pub(super) fn installed_technology(world: &crate::World, effect: &super::fields:
             return false;
         }
         let class = data.fields.unit_class;
-        let record =
-            u16::try_from(class).ok().filter(|&id| id != 0).and_then(|id| world.class(crate::ids::ClassId::new(id)));
         if data.fields.makes_unit {
-            return record.is_some()
-                && player.objects.upgrades.get(class as usize).and_then(|&h| world.upgrade(h)).is_some();
+            return class.filter(|&id| id != crate::ids::ClassId::default()).is_some_and(|id| {
+                world.class(id).is_some()
+                    && player.objects.upgrades.get(id.index()).and_then(|&h| world.upgrade(h)).is_some()
+            });
         }
         true
     })
@@ -240,10 +240,8 @@ pub(super) fn advance_technology(
             let node = world.tech().tree_get(id, technology)?;
             let data = &world.tech().node_data(node).expect("live node data").fields;
             if data.makes_unit {
-                if let Some(class) =
-                    usize::try_from(data.unit_class).ok().and_then(|i| world.unit_classes().handle_at(i))
-                {
-                    return Some(TechnologyAction::ReplaceQueued(Some(class)));
+                if let Some(class) = data.unit_class.and_then(|class| world.class(class)) {
+                    return Some(TechnologyAction::ReplaceQueued(Some(class.as_handle())));
                 }
             }
             return Some(TechnologyAction::Obsolete(BoundTree::resolve(world, id)?, technology));
@@ -460,7 +458,7 @@ mod tests {
             f.id = TechnologyId::new(0);
             f.kind = EETechKind::kTechKindWonder as i32;
             f.makes_unit = true;
-            f.unit_class = 1;
+            f.unit_class = Some(crate::ids::ClassId::new(1));
             let f = s.fields_mut(node);
             f.tree = Some(tree);
             f.data = Some(data);
