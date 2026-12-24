@@ -12,6 +12,7 @@ panel = confirm.panel
 RULES = {
     "coverkind": ("shade", "lib/groups.lua", "attack.cover"),
     "frontbuild": ("home", "civ.lua", "repair.defer"),
+    "approach": ("home", "civ.lua", "repair.defer"),
     "frontstore": ("home", "civ.lua", "repair.defer"),
 }
 COVER = re.compile(r"id=(\d+) class=(\w+) at=-?\d+,-?\d+ target=(\d+)")
@@ -39,7 +40,7 @@ def receipts(lines, seat, change, kinds):
             if not match or match[1] == match[5]:
                 raise ValueError(f"invalid repair crew: {details}")
             worker, site, kind, built, walking = match.groups()
-            if int(built) and (change == "frontbuild" or kind in {
+            if int(built) and (change in ("frontbuild", "approach") or kind in {
                     "b_dock", "b_granary", "b_town_center", "b_capitol", "b_settlement"}):
                 raise ValueError(f"unexpected deferral at a completed building: {details}")
             yield dict(time=int(time), unit=int(worker), site=int(site), kind=kind,

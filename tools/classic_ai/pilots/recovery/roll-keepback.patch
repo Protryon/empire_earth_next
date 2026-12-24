@@ -1,0 +1,29 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4251,9 +4251,23 @@
+     -- the claim already matches our entire army.
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
+-    local ids = {}
+-    for k = 1, n do
+-        ids[k] = pool.units[k]
++    local ids, first, excluded = {}, nil, 0
++    local check = view.era >= ERA.copper and not memory.t.deathmatch
++    for _, id in ipairs(pool.units) do
++        if #ids == n then break end
++        local u = check and ai.unit(id) or nil
++        if u and (u.type == "inf02_sampson" or u.type == "siege04_ram"
++            or u.type == "siege06_heavy_ram" or u.type == "x_ram_me") then
++            first, excluded = first or id, excluded + 1
++        else
++            ids[#ids + 1] = id
++        end
++    end
++    if first then
++        print(string.format("classic_lua raid.siege kept=%d first=%d want=%d sent=%d pool=%d",
++            excluded, first, n, #ids, #pool.units))
++        if #ids < 7 then return end
++        n = #ids
+     end
+     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
+                      home_y = view.town_y})

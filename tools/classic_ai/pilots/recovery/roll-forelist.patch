@@ -1,0 +1,38 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -170,6 +170,11 @@
+     R.touch(id)
+ end
+ M.used = used
++
++-- Order receipts are immediate. The idle query can lag behind them.
++function M.builder_orders()
++    return R.memo("builder_orders", function() return {} end)
++end
+
+ function M.available_citizens_now()
+     local out = {}
+@@ -951,12 +956,13 @@
+     if w ~= nil then
+         used(w.id)
+         if fid ~= nil then
+-            ai.repair({w.id}, fid)
++            if ai.repair({w.id}, fid) == "ok" then M.builder_orders()[w.id] = fid end
+         else
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
+             if code ~= "ok" then
+                 return false
+             end
++            M.builder_orders()[w.id] = id
+         end
+         return true
+     end
+@@ -983,7 +989,7 @@
+             local w = M.find_builder(memory, b.x, b.y, b.type)
+             if w ~= nil then
+                 used(w.id)
+-                ai.repair({w.id}, id)
++                if ai.repair({w.id}, id) == "ok" then M.builder_orders()[w.id] = id end
+                 building[id] = true
+             end
+         end

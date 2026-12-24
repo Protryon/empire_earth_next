@@ -1,0 +1,31 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4255,6 +4255,28 @@
+     for k = 1, n do
+         ids[k] = pool.units[k]
+     end
++    if view.era >= ERA.copper and not memory.t.deathmatch and view.town_x >= 0 then
++        -- A soldier on the way to its next melee target can be moving
++        -- between two hits. Check for contact before releasing the pool.
++        local pos = ai.get(ids, {"x", "y"})
++        local sx, sy, count = 0, 0, 0
++        for k = 1, #ids do
++            if pos.x[k] and pos.y[k] and pos.x[k] >= 0 and pos.y[k] >= 0 then
++                sx, sy, count = sx + pos.x[k], sy + pos.y[k], count + 1
++            end
++        end
++        if count > 0 then
++            local cx, cy = sx // count, sy // count
++            if d2(cx, cy, view.town_x, view.town_y) <= 24^2 then
++                local foes = ai.seen{enemy=true, category="soldier", armed=true, near={cx, cy, 6}, limit=1}
++                if #foes > 0 then
++                    print(string.format("classic_lua raid.contact want=%d pool=%d x=%d y=%d target=%d",
++                        n, #pool.units, cx, cy, foes[1]))
++                    return
++                end
++            end
++        end
++    end
+     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
+                      home_y = view.town_y})
+     G.add(a, g, ids)

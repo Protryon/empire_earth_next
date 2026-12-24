@@ -1,0 +1,32 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4255,6 +4255,29 @@
+     for k = 1, n do
+         ids[k] = pool.units[k]
+     end
++    if view.era >= ERA.copper and not memory.t.deathmatch then
++        local members = ai.get(ids, {"x", "y", "id", "action", "target", "type"})
++        local mx, my, count = 0, 0, 0
++        for k, id in ipairs(ids) do
++            local px, py = members.x[k], members.y[k]
++            if px and py and px >= 0 and py >= 0 then
++                mx, my, count = mx + px, my + py, count + 1
++                print(string.format("classic_lua raid.read slot=%d id=%d actual=%d x=%d y=%d class=%s order=%s to=%d",
++                    k, id, members.id[k], px, py, members.type[k], members.action[k] or "-", members.target[k] or -1))
++            end
++        end
++        if count > 0 then
++            mx, my = mx // count, my // count
++            local foes = ai.seen{enemy = true, armed = true, near = {mx, my, 24}}
++            local where = ai.get(foes, {"x", "y", "type", "category"})
++            print(string.format("classic_lua raid.check n=%d x=%d y=%d home=%d,%d threat=%d army=%d foes=%d",
++                count, mx, my, view.town_x, view.town_y, view.threat_strength, view.army_strength, #foes))
++            for k, id in ipairs(foes) do
++                print(string.format("classic_lua raid.close id=%d x=%d y=%d class=%s cat=%s",
++                    id, where.x[k], where.y[k], where.type[k], where.category[k]))
++            end
++        end
++    end
+     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
+                      home_y = view.town_y})
+     G.add(a, g, ids)
