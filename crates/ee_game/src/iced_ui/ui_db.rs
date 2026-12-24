@@ -18,7 +18,7 @@ use super::toolkit_text::{ControlFont, Face, FontScale};
 /// as `Data/db/dbuicontrols.csv`).
 pub const DB_DIR: &str = "Data/db";
 
-/// One font record (`dbuifonts`: `string_id` the face, `mSize`, `mBold`, `mStyle10` the drop shadow).
+/// One font record (`dbuifonts`: `mStringID` the face, `mSize`, `mBold`, `mStyle10` the drop shadow).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DbUiFontSpec {
     pub face: Face,
