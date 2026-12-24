@@ -340,16 +340,17 @@ fn a_scroll_goes_on_with_its_own_speed() {
         }
         0
     });
-    let mut scroll = || {
+    let scroll = || {
         let mut r = EeScreensGaFields::zeroed(ActionKind::Scroll);
         r.accelerate = true;
         r
     };
-    let (mut game, mut editor) = (scroll(), scroll());
-    for r in [&mut game, &mut game, &mut editor] {
+    let mut scrolls = [scroll(), scroll()];
+    for which in [0, 0, 1] {
+        let r = &mut scrolls[which];
         assert!(Ga::new(r, &mut h).scroll_update([100.0, 50.0]));
         let mut posted = EeScreensGaFields::zeroed(ActionKind::Scroll);
-        posted.state = r.state.clone();
+        *posted = GaState::clone(r);
         Ga::new(&mut posted, &mut h).run(sim_world);
     }
     let [ViewCommand::Scroll { dx: first, .. }, ViewCommand::Scroll { dx: second, .. }, ViewCommand::Scroll { dx: other, .. }] =

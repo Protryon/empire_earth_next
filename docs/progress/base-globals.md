@@ -133,7 +133,7 @@ with it. Before, the texts of all tables stayed in memory for the whole run.
 each could only count a level of nesting.
 
 What the mods' handlers ask of the scenario editor (`WAITING` in `mods/editor.rs`) belongs to the editor it is asked of.
-Its form has the list (`mods::editor::Requests`), and the other threads get it with the view of the editor.
+Its form has the list (`editor_mods.rs` `Requests`), and the other threads get it with the view of the editor.
 
 ## Atomics and values made once
 

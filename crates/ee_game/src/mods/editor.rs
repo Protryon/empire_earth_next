@@ -12,7 +12,6 @@ use ee_data::mod_events::{EditorAction, ScriptValue, ViewEvent};
 use ee_mods::editor::{ControlName, ControlValue, Editor, EditorRequest, EditorUnit, UnitPlace};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::World;
-use parking_lot::Mutex;
 
 use super::presentation::{self, ask_yes, show};
 use super::running::is_edited;
@@ -20,54 +19,12 @@ use crate::commands::game_actions::{ActionKind, GaState};
 use crate::editor::editor_actions::SePaintKind;
 use crate::editor::editor_form_ffi as form;
 use crate::editor::editor_map::MapMode;
-use crate::editor::editor_mods::{ControlChange, ModPanel};
+use crate::editor::editor_mods::{ControlChange, ModPanel, Requests};
 use crate::editor::editor_open;
 use crate::editor::editor_unit::ListLine;
 use crate::editor::editor_whole::SewKind;
 use crate::input::camera::{CameraEvent, ScrollDirection};
 use crate::ui_runtime::world_form::FormKey;
-
-/// What the handlers asked of one editor, and the mod that holds its new map back. The editor has it, and hands it to the
-/// other threads with its view, since handlers run there too. The lock is held only for one entry, and nothing is
-/// called under it.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Requests(Arc<Mutex<Waiting>>);
-
-#[derive(Debug, Default)]
-struct Waiting {
-    asked: Vec<EditorRequest>,
-    held_by: Option<usize>,
-}
-
-/// The same editor's.
-impl PartialEq for Requests {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl Requests {
-    /// Whether the editor will do it: only the mod that holds the new map back may have it made.
-    fn add(&self, request: EditorRequest) -> bool {
-        let mut waiting = self.0.lock();
-        if let EditorRequest::CreateMap { of } = request {
-            if waiting.held_by != Some(of) {
-                return false;
-            }
-            waiting.held_by = None;
-        }
-        waiting.asked.push(request);
-        true
-    }
-
-    fn take(&self) -> Vec<EditorRequest> {
-        std::mem::take(&mut self.0.lock().asked)
-    }
-
-    fn hold_map(&self, by: Option<usize>) {
-        self.0.lock().held_by = by;
-    }
-}
 
 /// The open editor with its world, as a handler has it.
 struct OpenEditor<'a>(&'a World);
@@ -330,22 +287,4 @@ fn scroll(x: i32, y: i32, world: &mut World) {
 fn place(places: Vec<UnitPlace>, world: &mut World) {
     let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::PlaceUnitsAt { places }, world);
     crate::gamecpp::editor_actions_host::post(&action);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_mod_that_holds_the_map_has_it_made_and_only_once() {
-        let (first, second) = (Requests::default(), Requests::default());
-        let make = |of| EditorRequest::CreateMap { of };
-        first.hold_map(Some(3));
-        assert!(!first.add(make(2)) && !second.add(make(3)));
-        assert!(first.add(EditorRequest::Refill) && first.add(make(3)) && !first.add(make(3)));
-        // the next editor begins without them
-        assert_eq!(second.take(), []);
-        assert_eq!(first.take(), [EditorRequest::Refill, make(3)]);
-        assert_eq!(first.take(), []);
-    }
 }

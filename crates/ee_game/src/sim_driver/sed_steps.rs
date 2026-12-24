@@ -44,7 +44,7 @@ use crate::input::placement_ffi;
 /// The editor's long-lived actions (the tabs keep one of each and post it again). They travel with the script: each step
 /// takes them to the UI thread, and its answer brings them back.
 #[derive(Debug, Default)]
-pub(super) struct Kept {
+pub(crate) struct Kept {
     rotate: Option<SewActionRef>,
     moving: Option<SewActionRef>,
     place: Option<SewActionRef>,

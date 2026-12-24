@@ -361,7 +361,7 @@ pub struct EditorForm {
     load_thread: RefCell<Option<Loader>>,
     pub(crate) model: SharedEditorModel,
     /// What the mods' handlers asked of this editor.
-    pub(crate) requests: crate::mods::editor::Requests,
+    pub(crate) requests: crate::editor::editor_mods::Requests,
     #[cfg(not(test))]
     pub(super) tabs: crate::editor::editor_groups_ffi::Tabs,
     #[cfg(not(test))]

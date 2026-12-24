@@ -6,8 +6,7 @@ use std::rc::Rc;
 
 use super::editor_form::{registry::EditorRegistry, EditorForm};
 use super::editor_groups::EditorPage;
-use super::editor_mods::EditorValues;
-use crate::mods::editor::Requests;
+use super::editor_mods::{EditorValues, Requests};
 use crate::ui_runtime::world_form::FormKey;
 
 thread_local! {

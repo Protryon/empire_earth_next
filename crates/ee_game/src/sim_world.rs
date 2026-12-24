@@ -225,7 +225,7 @@ impl std::ops::Deref for Locked {
 pub(crate) type TickHook = dyn Fn(&WorldCell, &mut World) + Send + Sync;
 
 /// TEST ONLY: runs before (0) and after (1) each input of a tick ([`WorldCell::set_message_hook`]).
-pub(crate) type MessageHook = fn(&WorldCell, &ee_sim::netmsg::NetMessage, i32, &mut World);
+pub(crate) type MessageHook = fn(&WorldCell, &crate::lle::nemsg::NetMessage, i32, &mut World);
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {

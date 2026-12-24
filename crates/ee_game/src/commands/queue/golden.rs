@@ -201,7 +201,7 @@ fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
     });
     let mut h = Record::default();
     actions.clear(&mut h, sim_world);
-    assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    assert_eq!(result.try_recv().unwrap_err(), mpsc::TryRecvError::Disconnected);
     assert!(h.0.is_empty());
 }
 
