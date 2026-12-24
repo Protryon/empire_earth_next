@@ -1,7 +1,8 @@
 -- Exercise the actual research manager with a low gold balance and a hard epoch reserve.
 package.path = "data/ai/?.lua;" .. package.path
 local paid, allowed, data = {}, true, {}
-local named = arg[2] == "named"
+local queued = arg[2] == "queued"
+local named = arg[2] == "named" or queued
 local jobs = true
 local names = {[4091]="metal_working_tech", [4092]="hardened_chisel_tech",
                [6050]="amalgamation_tech", [6093]="shaft_mining_tech"}
@@ -42,7 +43,9 @@ local function fixture(gold, iron, age)
     local rs = M.state(m)
     rs.enabled,rs.started,rs.epoch,rs.next_time=false,true,age,9000000
     rs.candidates = age == 5 and {6050,6093} or {4091,4092}
-    return {time=100000,epoch=age,era=age,stock={gold=0,iron=0,stone=0,food=300,wood=200}},m,rs
+    local stock = {gold=0,iron=0,stone=0,food=300,wood=200}
+    if queued then ai.stock = function() return stock end end
+    return {time=100000,epoch=age,era=age,stock=stock},m,rs
 end
 
 if arg[2] == "payment" or arg[2] == "joint-payment" then
@@ -186,5 +189,68 @@ if named then
     a.era=3
     M.update(a,b)
     assert(c.ids[5][1]==5091)
+end
+if queued then
+    -- Keep the ordinary shuffle intact on a new epoch. The pending request
+    -- must neither double the queued cost nor lose its live payment guard.
+    data[4091].name = "metal_working_tech"
+    ai.techs = function() return {data[4091],data[4092]} end
+    local charges = 0
+    package.loaded["classic_lua.resource"].add_costs = function() charges = charges + 1 end
+    local v, m, state = fixture(8,0,3)
+    local live = {food=299,wood=200}
+    ai.stock = function() return live end
+    M.update(v,m)
+    assert(charges == 1 and state.mining_request[4091])
+    v.time, v.epoch, v.era = 402000, 4, 4
+    M.update(v,m)
+    assert(#state.candidates == 2 and state.candidates[1] == 4091 and state.candidates[2] == 4092)
+    assert(#state.ids[4] == 1 and state.ids[4][1] == 4091 and charges == 1)
+    M.research(v,m,4091)
+    assert(#state.ids[4] == 1 and charges == 1)
+    live.food = 300
+    ai.research = function() return "denied" end
+    v.time = 403000
+    M.update(v,m)
+    assert(state.mining_request[4091] and #state.ids[4] == 1)
+    ai.research = function(uid,id) assert(uid == 11 and id == 4091) return "ok" end
+    v.time = 404000
+    M.update(v,m)
+    assert(not state.mining_request[4091] and #state.ids[4] == 0 and charges == 1)
+
+    -- Queue an ordinary order first. A failed dispatch must not convert
+    -- it to a special request or prevent the other eligible upgrade.
+    v,m,state = fixture(12,8,3)
+    M.research(v,m,4091)
+    ai.research = function() return "denied" end
+    M.update(v,m)
+    assert(not state.mining_request[4091] and state.mining_request[4092])
+    assert(#state.ids[4] == 2 and state.ids[4][1] == 4091 and state.ids[4][2] == 4092)
+    assert(charges == 3)
+
+    local upgrades = {
+        gold={"metal_working_tech","amalgamation_tech","steam_engine_tech",
+              "hydraulic_mining_tech","atom_manipulation_tech"},
+        iron={"hardened_chisel_tech","shaft_mining_tech","mining_explosives_tech",
+              "oxygen_furnace_tech","core_mining_tech"}
+    }
+    local id = 12000
+    for _,resource in ipairs({"gold","iron"}) do
+        for _,name in ipairs(upgrades[resource]) do
+            id = id + 1
+            tech(id,5)
+            data[id].name = name
+            for _,metal in ipairs({"gold","iron"}) do
+                v,m,state = fixture(metal=="gold" and 8 or 7,metal=="iron" and 8 or 7,5)
+                state.candidates = {id}
+                M.update(v,m)
+                if metal == resource then
+                    assert(#state.ids[6] == 1 and state.ids[6][1] == id, name)
+                else
+                    assert(#state.ids[6] == 0, name)
+                end
+            end
+        end
+    end
 end
 print("Mining selection and payment checks passed")

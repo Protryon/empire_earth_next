@@ -1,0 +1,42 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -888,4 +888,14 @@
+                 break
+             end
++            if r == "wood" and u.action == "gather" and u.target and not u.waiting
++                and view.era >= ERA.copper and not memory.t.deathmatch then
++                local trip = rm.cutting and rm.cutting[id]
++                if trip and trip.repeated and trip.tree == u.target and view.time - trip.time < 120000 then
++                    print(string.format("classic_lua return.tree worker=%d tree=%d since=%d have=%d want=%d",
++                        id, trip.tree, view.time - trip.time, #rm.lists[r], rm.wanted[r]))
++                    break
++                end
++                u.previous_tree = u.target
++            end
+             -- Keep this only on the current scan's worker record.
+             -- A miner can move to wood in either assignment pass.
+@@ -907,5 +917,10 @@
+
+ local function log_wood_order(rm, u, tree, pass)
++    if u.previous_tree == tree.id then
++        -- The accepted order just put the cutter back on the same tree.
++        rm.cutting[u.id].repeated = true
++    end
+     local old = u.released
++    if not old then return end
+     print(string.format("classic_lua crew.%s worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
+         pass, u.id, old.kind, u.target, tree.id, old.crew, rm.wanted[old.kind], old.wood, rm.wanted.wood, old.tail))
+@@ -935,5 +950,5 @@
+                 or R.find_resource_target(view, memory, r, u, false)
+             if res ~= nil then
+-                if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
++                if R.send_to_gather(memory, u.id, res) and (u.released or u.previous_tree) and res.kind == "wood" then
+                     log_wood_order(rm, u, res, "fallback")
+                 end
+@@ -1156,5 +1171,5 @@
+                             if R.tower_risk(memory, idle[1], target) then break end
+                             local u = take()
+-                            if R.send_to_gather(memory, u.id, target) and u.released then
++                            if R.send_to_gather(memory, u.id, target) and (u.released or u.previous_tree) then
+                                 log_wood_order(rm, u, target, "demand")
+                             end
