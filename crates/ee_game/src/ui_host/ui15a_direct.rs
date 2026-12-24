@@ -16,7 +16,7 @@ use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle};
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
@@ -966,8 +966,8 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
     }
 }
 
-pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64, sim_world: &ee_sim::World) {
-    crate::iced_ui::hud_model::record_player_color(control as u32, crate::gamecpp::pcolor(player as usize, sim_world));
+pub(crate) fn mf_label_player_color(_: &FormCallHead, control: u32, player: PlayerHandle, sim_world: &ee_sim::World) {
+    crate::iced_ui::hud_model::record_player_color(control, crate::gamecpp::pcolor(player, sim_world));
 }
 
 /// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
@@ -1002,9 +1002,9 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
     out
 }
 
-pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64, sim_world: &ee_sim::World) {
-    let name = crate::gamecpp::player_name(player as usize, sim_world);
-    let text = format_str_ulong(str_direct::wonder_format(), &name, time as u32);
+pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: PlayerHandle, seconds: u32, sim_world: &ee_sim::World) {
+    let name = crate::gamecpp::player_name(player, sim_world);
+    let text = format_str_ulong(str_direct::wonder_format(), &name, seconds);
     call.text.assign_bytes(&text);
 }
 
@@ -1014,10 +1014,10 @@ pub(crate) fn mf_text_time(call: &mut FormCallHead) {
     call.text.assign_bytes(time.as_bytes());
 }
 
-pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64, sim_world: &ee_sim::World) {
-    let player = r::player_in(sim_world, player as usize);
+pub(crate) fn mf_lag_color(_: &FormCallHead, control: u32, player: PlayerId, sim_world: &ee_sim::World) {
+    let player = r::player_in(sim_world, player.index());
     let rgb = player.map_or([1.0; 3], |player| crate::gamecpp::pcolor(player, sim_world));
-    crate::iced_ui::hud_model::record_player_color(control as u32, rgb);
+    crate::iced_ui::hud_model::record_player_color(control, rgb);
 }
 
 pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {

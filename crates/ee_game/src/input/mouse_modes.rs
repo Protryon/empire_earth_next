@@ -306,7 +306,8 @@ pub struct EeScreensBuildWallFields {
 /// cbindgen:field-names=[mUnitClass, mTileX, mTileY, mTechnology, mWallType, mDirection, mPlayer, mEditor]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensBuildGateFields {
-    pub unit_class: usize,
+    /// None until the gate to build is chosen.
+    pub unit_class: Option<ee_sim::ids::UnitClassHandle>,
     pub tile_x: i32,
     pub tile_y: i32,
     /// None until one is started.
@@ -374,7 +375,7 @@ impl EeScreensBuildGateFields {
     /// `EEUIBuildGate()`: no class, no tile (-99), facing 2, no technology.
     pub const fn new(editor: bool) -> Self {
         Self {
-            unit_class: 0,
+            unit_class: None,
             tile_x: -99,
             tile_y: -99,
             technology: None,

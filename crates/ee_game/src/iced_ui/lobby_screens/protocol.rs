@@ -324,6 +324,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             server_news: news.unwrap_or_default(),
             username: state.account.as_ref().map(|a| a.name.clone()).or(state.remembered.clone()).unwrap_or_default(),
             is_logged_in: state.account.is_some(),
+            in_staging: state.staging.is_some(),
             tou_text: info.and_then(|i| i.terms_of_use.clone()).unwrap_or_default(),
             account_rules: wi::AccountRules::Lobby,
             rooms,
@@ -355,13 +356,15 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     }
 
     /// The Internet screen's action: sent to the service, or handled here. The navigation that stays the lobby's
-    /// (back to the main menu, the LAN and Direct Connect tabs, the options) is returned for the caller.
+    /// (back to the main menu, the LAN and Direct Connect tabs, the options, the game's room) is returned for the
+    /// caller.
     pub fn internet_action(&mut self, action: wi::Action) -> Option<wi::Action> {
         use wi::Action as A;
         match action {
-            A::BackToMainMenu | A::SelectRootTab(wi::RootTab::Lan | wi::RootTab::DirectConnect) | A::OpenOptions => {
-                return Some(action)
-            }
+            A::BackToMainMenu
+            | A::SelectRootTab(wi::RootTab::Lan | wi::RootTab::DirectConnect)
+            | A::OpenOptions
+            | A::ReturnToGame => return Some(action),
             A::SelectRootTab(wi::RootTab::Internet) => {
                 if self.state().account.is_none() {
                     self.view = wi::LobbySubView::Login;
@@ -453,8 +456,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 }
             }
             A::Friend(InternetFriendAction::Refresh) => {}
-            // the service has no server presets, game details, staging tab or chat commands of WON's
-            A::Preset(_) | A::Inspect(..) | A::ReturnToGame | A::ChatCommand(_) => {}
+            // the service has no server presets, game details or chat commands of WON's
+            A::Preset(_) | A::Inspect(..) | A::ChatCommand(_) => {}
         }
         None
     }
@@ -466,6 +469,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     }
 
     fn join_game(&mut self, number: u32) {
+        if self.in_staging() {
+            return;
+        }
         let Some(id) = self.games.id(number).cloned() else { return };
         let Some(game) = self.state().games.iter().find(|g| g.id == id) else { return };
         // the build, data and mods must match the host's: the server would refuse, so say why before asking
@@ -911,7 +917,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 None => Some(LobbyAction::Launch),
             },
             A::LeaveGame => Some(LobbyAction::LeaveGame),
-            // the original's citizens and observe options, join requests, browser tabs and chat commands are WON's
+            // the original's citizens and observe options, join requests and chat commands are WON's; the page's tabs
+            // are the shell's
             A::SetSlotCitizens { .. }
             | A::SetObserving { .. }
             | A::ChatCommand { .. }

@@ -449,6 +449,32 @@ fn staging_maps_slots_teams_colours_ready_and_settings() {
 }
 
 #[test]
+fn the_lobby_stays_usable_behind_a_game_and_leads_back_to_it() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let mut l = lobby(b);
+    let mut s = screen(&mut l);
+    assert!(s.snapshot().in_staging);
+    // the room's chat goes on, no second game starts
+    drive(&mut l, &mut s, vec![wi::Message::ChatInputChanged("hello".into()), wi::Message::SendChat]);
+    assert_eq!(l.backend().sent, [LobbyAction::SendChat("hello".into())]);
+    drive(&mut l, &mut s, vec![wi::Message::HostGame, wi::Message::JoinSelectedGame]);
+    let game = l.state().staging.as_ref().unwrap().game.clone();
+    l.backend_mut().state.games = vec![game];
+    let id = l.internet_snapshot(wi::Texts::default()).games[0].id;
+    assert_eq!(l.internet_action(wi::Action::JoinGame { game_id: id, game_name: String::new() }), None);
+    assert!(l.dialog().is_none());
+    assert_eq!(l.backend().sent.len(), 1);
+    // the Game tab is the shell's to open
+    let back: Vec<_> = s.update(wi::Message::ReturnToGame).into_iter().filter_map(|a| l.internet_action(a)).collect();
+    assert_eq!(back, [wi::Action::ReturnToGame]);
+    assert!(l.in_staging());
+    l.backend_mut().state.staging = None;
+    s.refresh_snapshot(l.internet_snapshot(wi::Texts::default()));
+    assert!(s.update(wi::Message::ReturnToGame).is_empty());
+}
+
+#[test]
 fn staging_actions_through_the_screen() {
     let mut b = signed_in();
     staging(&mut b, &user("Max"));

@@ -555,7 +555,7 @@ visit: it started the game he had left, or deleted the session of that moment wh
 after he had left carried the next session, a single player's too.
 
 `relay_host::install` is split for it: `open` on the launch's thread, `OpenRelay::install` on the user interface thread
-when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays it.
+when the launch goes on. `lan_game.py --leave-launch back|dissolve|tab|close` plays it.
 
 ### The constants that are left
 
@@ -631,3 +631,28 @@ December 24, on `rust-units-consts-2`.
 
 - The kinds of goals (`EE_GOAL_KIND_*`) and their table had no reader left and are gone. So is a second copy of the research queries, which only its own test used.
 - `Domains::from_bits` is only for recordings and for the record queries, which answer every field as an `i64` (`Query::Class(ClassField::Domains)`). `the_domains_keep_their_numbers` pins the four bits.
+
+## The tabs of a game room
+
+In the original, a game entered adds a Game tab and selects it. The other tabs stay usable, and a game left goes back to
+the tab it was entered from (`RootScreen::EnterGameTab`). The port had this (5165bf569d) and lost it when the lobby's pages
+moved to the lobby protocol (aa68617710): the tabs were drawn, and a click did nothing.
+
+- The shell keeps the room as a tab of its own (`Room` in `lobby/shell.rs`), for the LAN and the Internet page.
+- The Internet room had six tabs. Four of them (Quick Play, News, Options, Help) led to pages of WON's that are gone
+  (1bfee3a32f). It has the two of the Internet page now, Lobby and Game.
+- Logging out from the lobby behind a game gives up a launch still being made, as leaving the game does.
+- A second game cannot be hosted or joined from another tab.
+- A game that ends while another tab is open leaves that tab open, as in the original.
+
+## The players and the gate of the main form
+
+The winner of a wonder countdown and the colour of its label are a `PlayerHandle`, the lagging player is a `PlayerId`, and
+the gate placement holds its class as `Option<UnitClassHandle>`. All were numbers, with 0 for none.
+
+## The menus' events have no numbers left
+
+`MenuEvent::Numbered` stood for the main game form's events and for "none". The first are `MenuEvent::Game` now. Nothing in
+the game posted the second. A number becomes an event in one place, `MenuEvent::from_number`, for the `screenevent` command of
+the live tests; the numbers it takes are the same. The recorded cases keep `Numbered` in the test build for the numbers that
+no screen has.

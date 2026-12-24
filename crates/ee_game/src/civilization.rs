@@ -115,7 +115,7 @@ pub fn ee_gamecpp_civ_apply_deferred(
 
 /// Ordered HUD rows. Team eligibility and countdown arithmetic are shared
 /// with the simulation's result phase.
-pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
+pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(PlayerHandle, u32)> {
     let needed = sim_world.world_record.mNumberOfWondersToWin;
     if needed == 0 {
         return Vec::new();
@@ -127,7 +127,7 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
             .into_iter()
             .filter_map(|(_, slot, seconds)| {
                 let player = crate::gamecpp::records::player_in(sim_world, slot as usize)?;
-                Some((player.raw() as i64, seconds))
+                Some((player, seconds))
             })
             .collect()
     }
