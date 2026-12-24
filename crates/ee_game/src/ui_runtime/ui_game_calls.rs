@@ -237,7 +237,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
     fn header_loads(&mut self, file: &mut DataFile, world: &mut World) -> bool {
         let mut header = self.c.header_new(world);
-        self.c.header_set_versions(&header);
+        self.c.header_set_versions(&mut header);
         self.c.header_load(&mut header, file, world) == 0
     }
     fn file_is_scenario(&mut self, file: &DataFile) -> bool {

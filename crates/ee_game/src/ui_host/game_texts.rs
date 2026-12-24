@@ -161,7 +161,7 @@ pub(crate) fn load_intro<C: Cpp + ?Sized>(
 ) -> bool {
     let mut header = c.header_new(sim_world);
     let Ok(mut file) = c.open_save_game_file(Text::of(name), Text::of(directory)) else { return false };
-    c.header_set_versions(&header);
+    c.header_set_versions(&mut header);
     if c.header_load(&mut header, &mut file, sim_world) != 0 {
         return false;
     }

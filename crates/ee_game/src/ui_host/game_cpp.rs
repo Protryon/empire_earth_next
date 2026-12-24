@@ -1012,7 +1012,7 @@ shims! {
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     @sim_world: &ee_sim::World; fn header_new() -> SaveHeader = fs_direct::header_new;
     @sim_world: &ee_sim::World; fn header_load(header: &mut SaveHeader, file: &mut DataFile) -> i32 = es_direct::header_load;
-    fn header_set_versions(header: &SaveHeader) = crate::gamecpp::server::set_header_versions;
+    fn header_set_versions(header: &mut SaveHeader) = crate::gamecpp::server::set_header_versions;
     @sim_world: &mut ee_sim::World; fn campaign_update_checksum() = es_direct::campaign_update_checksum;
     fn intro_media_from_header(header: &SaveHeader) = ui15a_direct::intro_media_from_header;
     fn intro_prefix_media() = crate::menu::scenario_intro::live::prefix_media;

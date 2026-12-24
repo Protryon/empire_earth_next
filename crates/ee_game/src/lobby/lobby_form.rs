@@ -480,7 +480,7 @@ impl LobbyForm {
 
     /// The number of players in the chosen save; 0 without one.
     pub(crate) fn saved_players(&self) -> u32 {
-        self.save.as_ref().map_or(0, |header| header.read(|f| f.num_players))
+        self.save.as_ref().map_or(0, |header| header.fields.num_players)
     }
 }
 
@@ -2230,7 +2230,7 @@ mod tests {
         for (kept, players) in [(false, 5), (true, 3)] {
             let mut header = Header::new(world);
             header.options_mut().fields.unit_limit = 100 + players;
-            header.edit(|f| f.num_players = players);
+            header.fields.num_players = players;
             assert_eq!(lobby.keep_save(header).is_some(), kept);
             assert_eq!((lobby.has_save(), lobby.saved_players()), (true, players));
             let saved = lobby.options(LobbySource::Header, &world.lobby_options);

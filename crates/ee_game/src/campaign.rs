@@ -904,7 +904,7 @@ fn list_scenario_media(
             crate::gamecpp::persist_parts::load_header_file(&mut header, GameFile::of_temp(&mut spec), sim_world);
         if loaded.is_ok() {
             // Copy just the sound and map names, releasing the header before looking up files.
-            let names = header.media(|src| [src[4].bytes().to_vec(), src[6].bytes().to_vec()]);
+            let names = [4, 6].map(|k: usize| header.media[k].bytes().to_vec());
             let prefix = prefixed.then(|| text(O::ScenarioPrefix, sim_world));
             match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes(), sim_world)) {
                 Ok(media) => {

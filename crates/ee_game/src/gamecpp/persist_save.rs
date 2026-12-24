@@ -75,34 +75,30 @@ fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[S
     let names: Vec<Vec<u8>> =
         (1..players).map(|i| super::player_name(super::records::player_in(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
-    header.edit(|f| {
-        f.name.assign_bytes(name);
-        f.description.assign_bytes(b"No game description provided.");
-        f.major_version = major() as u32;
-        f.minor_version = minor() as u32;
-        f.player_names.assign_bytes(&player_names_text(&names));
-        f.date.assign_bytes(&date);
-        f.rows = sim_world.tech().rows().clone();
-        f.chunk_types.clear();
-        f.chunk_types.extend(list.iter().map(SaveChunk::tag));
-    });
+    let f = &mut header.fields;
+    f.name.assign_bytes(name);
+    f.description.assign_bytes(b"No game description provided.");
+    f.major_version = major() as u32;
+    f.minor_version = minor() as u32;
+    f.player_names.assign_bytes(&player_names_text(&names));
+    f.date.assign_bytes(&date);
+    f.rows = sim_world.tech().rows().clone();
+    f.chunk_types.clear();
+    f.chunk_types.extend(list.iter().map(SaveChunk::tag));
     #[cfg(not(test))]
     if let Some(mid) = sim_world.world_record.scenario_manager {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
         ({
             let world = sim_world;
             if let Some(mgr) = world.scenario().manager(mid) {
-                header.media(|to| {
-                    for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                        dst.assign_bytes(src.bytes());
-                    }
-                });
+                for (dst, src) in header.media.iter_mut().zip(mgr.media_strings.as_array().iter()) {
+                    dst.assign_bytes(src.bytes());
+                }
             }
         });
     }
     super::options::assign(header.options_mut(), &sim_world.game_options, sim_world.tech().epoch_count());
-    let max_players = sim_world.world_record.max_players as u32;
-    header.edit(|f| f.num_players = max_players);
+    header.fields.num_players = sim_world.world_record.max_players as u32;
 }
 
 /// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
@@ -210,7 +206,7 @@ pub(crate) fn write_save(
     let mut header = super::persist_parts::Header::new(sim_world);
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
     fill_header(name, &mut header, &list.0, list.1);
-    header.edit(|f| f.checksum = time);
+    header.fields.checksum = time;
     let written = super::persist_parts::save_header(&header, file).and_then(|()| write_chunks(&list.0, file, list.1));
     drop(list);
     sim_world.mods.after_save(kept);
@@ -568,7 +564,7 @@ fn tell_other_content(ids: &[String]) -> Vec<u8> {
 
 /// The mods the file was made with that do not run now.
 fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
-    header.read(|f| f.rows.missing_mods(sim_world.tech().rows()))
+    header.fields.rows.missing_mods(sim_world.tech().rows())
 }
 
 /// Why a file that [`validate`] found whole did not load: the mods it misses, one of which may have brought a computer
@@ -605,7 +601,7 @@ pub(crate) fn validate(file: &mut GameFile, sim_world: &ee_sim::World) -> Result
 
 /// The rows a file names that the loaded tables lack or have at another number: its numbers would mean other things.
 fn misplaced_rows(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
-    header.read(|f| f.rows.misplaced(sim_world.tech().rows()).into_iter().map(str::to_string).collect())
+    header.fields.rows.misplaced(sim_world.tech().rows()).into_iter().map(str::to_string).collect()
 }
 
 /// The first ids and how many more there are.
@@ -629,7 +625,7 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
     if read.and_then(|()| super::persist_parts::load_save_header(&mut header, &mut memory, sim_world)).is_err() {
         return Err(SaveError::Corrupt);
     }
-    let (hmaj, hmin) = header.read(|f| (f.major_version, f.minor_version));
+    let (hmaj, hmin) = header.version();
     if hmaj > major() as u32 || hmin > minor() as u32 {
         return Err(SaveError::Incompatible);
     }
@@ -638,8 +634,8 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
         let mods = missing_mods(&header, sim_world);
         return Err(SaveError::OtherContent(if mods.is_empty() { misplaced } else { mods }));
     }
-    let tags = header.tags();
-    validate_tags(&tags)?;
+    let tags = &header.fields.chunk_types;
+    validate_tags(tags)?;
     let input = memory.file();
     for _ in tags {
         let mut chunk = Chunk::new();
@@ -719,13 +715,13 @@ fn load_game(
         && misplaced_rows(&header, sim_world).is_empty()
     {
         // SAFETY: the header's versions
-        let (hmaj, hmin) = header.read(|f| (f.major_version, f.minor_version));
+        let (hmaj, hmin) = header.version();
         sim_world.staged_game.fields.major_version = hmaj as i32;
         sim_world.staged_game.fields.minor_version = hmin;
         let epochs = sim_world.tech().epoch_count();
         super::options::assign(&mut sim_world.staged_game.options, header.options(), epochs);
-        let tags = header.tags();
-        result = restore_persistents(owner, &tags, memory.file(), source, sim_world).ok();
+        let tags = &header.fields.chunk_types;
+        result = restore_persistents(owner, tags, memory.file(), source, sim_world).ok();
     }
     if result.is_none() {
         super::utilities::report_load_failure(c"Load game file is corrupt.", false, None, sim_world);
@@ -940,7 +936,7 @@ pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> fs::Res
     let _ = memory.load(found);
     let read = super::persist_parts::load_save_header(&mut header, &mut memory, sim_world);
     // (even after a header that was not read to its end)
-    for tag in header.tags() {
+    for &tag in &header.fields.chunk_types {
         let mut chunk = Chunk::new();
         if tag == EEPersistentTag::kPersistentScenario as i32 {
             chunk.load_from_file(memory.file())?;
@@ -1123,11 +1119,9 @@ mod tests {
         let mut world = ee_sim::World::new();
         world.tech_mut().set_rows(rows("dbobjects\n 32 citizen\n 900 bear\n"));
         let round_trip = |minor| {
-            let header = Header::new(&world);
-            header.edit(|f| {
-                (f.major_version, f.minor_version) = (0, minor);
-                f.rows = world.tech().rows().clone();
-            });
+            let mut header = Header::new(&world);
+            (header.fields.major_version, header.fields.minor_version) = (0, minor);
+            header.fields.rows = world.tech().rows().clone();
             let mut memory = super::super::persistent::MemFile::new(1000, 1);
             assert_eq!(save_header(&header, memory.file()), Ok(()));
             memory.with_state(|file| file.set_position(0, 0)).unwrap();
@@ -1136,7 +1130,7 @@ mod tests {
             loaded
         };
         let loaded = round_trip(minor() as u32);
-        loaded.read(|f| assert_eq!(f.rows, *world.tech().rows()));
+        assert_eq!(loaded.fields.rows, *world.tech().rows());
         assert!(misplaced_rows(&loaded, &world).is_empty());
         // (an older file holds no ids: it loads as it did)
         let old = round_trip(293);

@@ -250,7 +250,7 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
 
 /// The header's media strings, for the introduction.
 pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
-    let media = header.media(|media| media.each_ref().map(|s| s.bytes().to_vec()));
+    let media = header.media.each_ref().map(|s| s.bytes().to_vec());
     crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
 }
 
@@ -341,7 +341,7 @@ pub(crate) fn ll_problems(
     lines: &mut Vec<Vec<u8>>,
     sim_world: &ee_sim::World,
 ) {
-    let (options, players) = (header.options(), header.read(|f| f.num_players));
+    let (options, players) = (header.options(), header.fields.num_players);
     let mut current = persist_save::Roster::read(&sim_world.lobby_options);
     if let Some(load_type) = load_type {
         current.set_load_type(load_type);
