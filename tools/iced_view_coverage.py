@@ -45,7 +45,7 @@ DEFAULT_DBUIFORMS = ROOT / 'data' / 'db' / 'dbuiforms.csv'
 
 # (key prefix, source file under crates/ee_game/src/iced_ui, enum name): every variant is a view of its screen
 CODE_VIEW_ENUMS = (
-    ('screen', 'mod.rs', 'ScreenId'),
+    ('screen', 'screen_ids.rs', 'ScreenId'),
     ('editor_tab', 'scenario_editor.rs', 'EditorTab'),
     ('subscreen', 'editor_subscreens.rs', 'Subscreen'),
     ('players_page', '../editor/editor_players.rs', 'PlayerPage'),

@@ -1594,6 +1594,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let iced_dir = manifest_dir.join("src/iced_ui");
     const NON_SCREEN_FILES: &[&str] = &[
         "mod.rs",
+        "screen_ids.rs",
+        "navigation.rs",
+        "models.rs",
+        "pump.rs",
+        "routing.rs",
+        "fixture_hooks.rs",
         "runtime.rs",
         "mailbox.rs",
         "nav.rs",
@@ -2055,6 +2061,12 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
     let iced_dir = manifest_dir.join("src/iced_ui");
     const NON_SCREEN_FILES: &[&str] = &[
         "mod.rs",
+        "screen_ids.rs",
+        "navigation.rs",
+        "models.rs",
+        "pump.rs",
+        "routing.rs",
+        "fixture_hooks.rs",
         "runtime.rs",
         "mailbox.rs",
         "nav.rs",
