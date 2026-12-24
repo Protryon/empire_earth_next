@@ -566,6 +566,131 @@ fn last_release_pauses_before_deactivation_and_list_publication() {
     assert_eq!(active_ffi::active_list_in(&w, StepList::Update), [5]);
 }
 
+/// What a load leaves for the first tick is right for a game: nothing happens in between. The scenario editor has no
+/// ticks. There the load must end at once, or the first tick of the scenario's test takes back what the author did since.
+#[test]
+fn an_authors_changes_outlive_the_first_tick_only_when_the_load_has_ended() {
+    use crate::ids::{PlayerId, TechnologyId};
+    use crate::world::game_hooks::{LoadQueue, TestOwner};
+
+    #[derive(Debug, PartialEq)]
+    struct State {
+        stepped: Vec<u32>,
+        terrain: Vec<(u32, i32)>,
+        technology_allowed: bool,
+        rules: (i32, i32, bool),
+        clock: u32,
+        seed: u32,
+    }
+    let seat = PlayerId::new(0).unwrap();
+    let after_the_first_tick = |load_ends_in_the_editor: bool| {
+        let mut w = loaded(&[2, 5]);
+        let map = map_with(&mut w, &[], &[1; 4]);
+        let store = w.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let node = store.prepare_node(epoch);
+        store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
+        store.index_database_node(epoch, 0, node);
+        w.player_mut(seat).unwrap().objects.technologies = Some(tree);
+
+        // The file's work for the first tick.
+        w.fixups.restore_world(Pending::UnitOrder(vec![2, 5], [vec![2], vec![], vec![]]));
+        w.fixups.restore_terrain(vec![3; 4]);
+        w.fixups.restore_technologies(vec![vec![1000]]);
+        let rules = PlayerRules { population_bonus: 5, gatherer_limit: 6, instant_build: true, ..Default::default() };
+        w.fixups.restore_world(Pending::PlayerRules(vec![rules]));
+        w.fixups.restore_tick(41, 7);
+        let owner = TestOwner(std::sync::Mutex::new(w));
+        let first_tick = || assert!(LoadQueue::records_for(&owner).next().is_none());
+        if load_ends_in_the_editor {
+            first_tick();
+        }
+
+        // The author places a unit, paints the map, allows a technology and changes the player's rules; the test starts
+        // its own clock.
+        let mut w = owner.0.lock().unwrap();
+        active_ffi::active_set_list_in(&mut w, StepList::Update, &[2, 5]);
+        for id in [2, 5] {
+            let key = w.unit_id_of_handle(restored_unit(&w, id)).unwrap();
+            active_ffi::set_active_in(&mut w, id, true);
+            w.units_mut().set_holders(key, 3);
+        }
+        restore_terrain(&mut w, map, &[8; 4]);
+        w.tech_mut().fields_mut(node).is_allowed = true;
+        let fields = &mut w.player_mut(seat).unwrap().fields;
+        (fields.share_bonus, fields.mining_limit, fields.instant_build) = (50, 60, false);
+        w.restore_physics_tick(0, 70);
+        drop(w);
+        first_tick();
+
+        let w = owner.0.lock().unwrap();
+        let fields = &w.player(seat).unwrap().fields;
+        State {
+            stepped: active_ffi::active_list_in(&w, StepList::Update),
+            terrain: terrain_runs(&w, map).1,
+            technology_allowed: w.tech().fields(node).is_allowed,
+            rules: (fields.share_bonus, fields.mining_limit, fields.instant_build),
+            clock: w.saved_physics().current_tick,
+            seed: w.gameplay_seed(),
+        }
+    };
+    let author = State {
+        stepped: vec![2, 5],
+        terrain: vec![(4, 8)],
+        technology_allowed: true,
+        rules: (50, 60, false),
+        clock: 0,
+        seed: 70,
+    };
+    let file = State {
+        stepped: vec![2],
+        terrain: vec![(4, 3)],
+        technology_allowed: false,
+        rules: (5, 6, true),
+        clock: 41,
+        seed: 7,
+    };
+    assert_eq!([true, false].map(after_the_first_tick), [author, file]);
+}
+
+/// The editor's test of a scenario could begin with the step lists of an older load: units placed since then were in
+/// no list, never moved, and were saved like that.
+#[test]
+fn placed_units_that_are_in_no_saved_list_move_again() {
+    let order = |lists| Pending::UnitOrder(vec![2, 5, 12, 9], lists);
+    let world = || {
+        let mut w = loaded(&[2, 5, 12, 9]);
+        let class = crate::ids::ClassId::new(1);
+        w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+        for id in [2, 5, 12, 9] {
+            let key = w.unit_id_of_handle(restored_unit(&w, id)).unwrap();
+            let unit = w.units_mut().get_mut(key).unwrap();
+            unit.unit.complex_unit = Some(key);
+            unit.unit.unit_class = Some(class);
+            unit.unit.hit_points = if id == 12 { 0 } else { 10 };
+        }
+        w
+    };
+    let lists = |w: &crate::World| StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(w, list));
+
+    let mut w = world();
+    let placed: Vec<_> = chain_ids(&w).into_iter().filter(|&id| id != 12).collect();
+    let warnings = order([vec![], vec![], vec![]]).apply(&mut w).unwrap().warnings;
+    assert!(warnings.contains("3 placed units were in no saved list"), "{warnings}");
+    let [stepped, ..] = lists(&w);
+    assert_eq!(stepped.iter().copied().collect::<std::collections::BTreeSet<_>>(), placed.into_iter().collect());
+    assert_eq!(w.active_lists.active, [2, 5, 9].into_iter().collect());
+    let key = w.unit_id_of_handle(restored_unit(&w, 2)).unwrap();
+    assert_eq!(w.units().holders(key), Some(3));
+
+    // Whatever is stepped or queued stays as it was saved, and a dying unit is let be.
+    let mut w = world();
+    let saved = [vec![9], vec![5], vec![2]];
+    assert!(order(saved.clone()).apply(&mut w).is_none());
+    assert_eq!(lists(&w), saved);
+}
+
 #[test]
 fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_long_lists() {
     let mut w = loaded(&[2, 0x82, 5]);

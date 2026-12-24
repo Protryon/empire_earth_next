@@ -426,6 +426,7 @@ fn reload_into_game(
         }
         sim_world.world_record.loading_saved_game = false;
         crate::mods::running::announce_beginning(true, sim_world);
+        crate::physics::finish_editor_load(owner, sim_world);
     });
     Ok(())
 }
