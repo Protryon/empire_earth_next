@@ -51,20 +51,13 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
     }
 }
 
-/// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
-/// world's read lock when asked) and whether it matches `expected`, its differences logged in verbose mode.
-pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorChecksum>, sim_world: &ee_sim::World) {
+/// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum and whether it matches `expected`, its differences logged in verbose mode.
+pub fn report_load_failure(message: &CStr, expected: Option<&ErrorChecksum>, sim_world: &ee_sim::World) {
     let mut text = message.to_bytes().to_vec();
     if let Some(expected) = expected {
         let verbose = expected.verbose;
         let mut state = ErrorChecksum::new(verbose);
-        if lock {
-            super::world_read_lock(true);
-        }
         world_checksum(&mut state, sim_world);
-        if lock {
-            super::world_read_lock(false);
-        }
         let total = state.total();
         text.extend_from_slice(format!(" Game state checksum: {total} ").as_bytes());
         let (ok, errors) = expected.compare(&state);

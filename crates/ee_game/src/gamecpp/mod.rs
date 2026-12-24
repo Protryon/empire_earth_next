@@ -491,42 +491,6 @@ pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System,
     }
 }
 
-/// Acquires or releases [`crate::sim_world::WorldCell`] for reading.
-pub(crate) fn world_read_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    if lock {
-        crate::sim_world::read_lock();
-    } else {
-        crate::sim_world::read_unlock();
-    }
-}
-
-/// Acquires or releases [`crate::sim_world::WorldCell`] for writing.
-pub(crate) fn world_write_lock(lock: bool) {
-    if !crate::sim_world::is_lock_ready() {
-        return;
-    }
-    // Paired legacy calls can run inside a command that already owns the
-    // writer. Only the outer owner may release it. A read guard alone still
-    // cannot be upgraded to a writer.
-    thread_local! {
-        static NESTED_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-    if lock {
-        if crate::sim_world::held_depths().1 != 0 {
-            NESTED_WRITES.with(|depth| depth.set(depth.get() + 1));
-        } else {
-            crate::sim_world::write_lock();
-        }
-    } else if NESTED_WRITES.with(|depth| depth.get() != 0) {
-        NESTED_WRITES.with(|depth| depth.set(depth.get() - 1));
-    } else {
-        crate::sim_world::write_unlock();
-    }
-}
-
 /// RAII shared read guard on [`crate::sim_world::WorldCell`]: acquires a read lock only when the
 /// lock is active and the calling thread does not already hold a read or write guard on `World`.
 pub(crate) struct WorldReadGuard {

@@ -140,11 +140,8 @@ impl EditorFormHost for Host {
         if let Some(owner) = owner_or_ui() {
             crate::gamecpp::world::sight_all(owner, false, sim_world);
         }
-        {
-            let _guard = crate::gamecpp::WorldReadGuard::acquire();
-            if let Some(owner) = owner_or_ui() {
-                ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
-            }
+        if let Some(owner) = owner_or_ui() {
+            ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
         }
         if let Some(owner) = editor_owner(None) {
             let mut turn = GeTransformation::IDENTITY;

@@ -30,7 +30,7 @@ enum Pending<A> {
     Minimap(MinimapAction),
 }
 
-/// The queue owns each posted command. A whole batch runs in the UI's critical section, with no queue lock held during
+/// The queue owns each posted command. A whole batch runs in one edit of the World, with no queue lock held during
 /// callbacks.
 pub trait ActionHost {
     /// A game action: a value the poster gave away.
@@ -40,7 +40,6 @@ pub trait ActionHost {
     fn run(&mut self, action: &mut Self::Action, session: &SharedWorld, sim_world: &mut ee_sim::World);
     /// The action's end, after its run or instead of it.
     fn finish(&mut self, action: Self::Action, sim_world: &mut ee_sim::World);
-    fn with_batch(&mut self, run: impl FnOnce(&mut Self));
     /// The action has a part that takes the World itself ([`Self::prepare`]).
     fn needs_preparation(&mut self, _: &Self::Action) -> bool {
         false
@@ -122,36 +121,31 @@ impl<A> Actions<A> {
         prepared: Option<A>,
         sim_world: &mut ee_sim::World,
     ) -> Option<A> {
-        let mut waiting = None;
-        h.with_batch(|h| {
-            let mut prepared = prepared.map(Pending::Action);
-            loop {
-                let ready = prepared.is_some();
-                let Some(pending) = prepared.take().or_else(|| self.pop()) else { break };
-                let mut action = match pending {
-                    Pending::Action(action) if !ready && h.needs_preparation(&action) => {
-                        waiting = Some(action);
-                        break;
-                    }
-                    Pending::Action(action) => action,
-                    Pending::Sim(action) => {
-                        action.run(owner, session, sim_world);
-                        continue;
-                    }
-                    Pending::Lobby(action) => {
-                        h.lobby(action, sim_world);
-                        continue;
-                    }
-                    Pending::Minimap(action) => {
-                        h.minimap(action, session, sim_world);
-                        continue;
-                    }
-                };
-                h.run(&mut action, session, sim_world);
-                h.finish(action, sim_world);
-            }
-        });
-        waiting
+        let mut prepared = prepared.map(Pending::Action);
+        loop {
+            let ready = prepared.is_some();
+            let Some(pending) = prepared.take().or_else(|| self.pop()) else { return None };
+            let mut action = match pending {
+                Pending::Action(action) if !ready && h.needs_preparation(&action) => {
+                    return Some(action);
+                }
+                Pending::Action(action) => action,
+                Pending::Sim(action) => {
+                    action.run(owner, session, sim_world);
+                    continue;
+                }
+                Pending::Lobby(action) => {
+                    h.lobby(action, sim_world);
+                    continue;
+                }
+                Pending::Minimap(action) => {
+                    h.minimap(action, session, sim_world);
+                    continue;
+                }
+            };
+            h.run(&mut action, session, sim_world);
+            h.finish(action, sim_world);
+        }
     }
 
     /// `ClearQueue`: every queued action finished without a run, first to last.

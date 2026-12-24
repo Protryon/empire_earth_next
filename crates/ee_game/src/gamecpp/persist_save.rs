@@ -473,7 +473,7 @@ fn save_to_file(
     }
     let report: &std::ffi::CStr =
         if saved.is_ok() { c"Game saved.  " } else { c"Error saving game.  Please report this bug." };
-    super::utilities::report_load_failure(report, false, None, sim_world);
+    super::utilities::report_load_failure(report, None, sim_world);
     saved
 }
 
@@ -760,7 +760,7 @@ fn load_game(
         result = restore_persistents(owner, &tags, memory.file(), source, sim_world).ok();
     }
     if result.is_none() {
-        super::utilities::report_load_failure(c"Load game file is corrupt.", false, None, sim_world);
+        super::utilities::report_load_failure(c"Load game file is corrupt.", None, sim_world);
         super::state::clear(owner, sim_world);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
