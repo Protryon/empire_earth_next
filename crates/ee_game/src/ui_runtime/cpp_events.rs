@@ -2,6 +2,7 @@
 
 use crate::hud::main_game::MainGameEvent;
 use crate::hud::main_group_calls;
+use crate::iced_ui::hud::Control;
 use crate::input::camera::CameraEvent;
 use crate::input::hot_keys::Shortcut;
 use crate::input::hotkeyobj::HotKey;
@@ -17,7 +18,7 @@ pub(crate) enum ScreenEvent {
     Shortcut(Shortcut),
     /// The hot key of the command button `button` pressed or released.
     Command {
-        button: usize,
+        button: Control,
         pressed: bool,
     },
     /// The game's timer ran out.
@@ -84,7 +85,7 @@ mod tests {
 
     #[test]
     fn a_posted_screen_event_keeps_its_arguments() {
-        let command = ScreenEvent::Command { button: 10, pressed: true };
+        let command = ScreenEvent::Command { button: Control::Action(2), pressed: true };
         let posted = UiEvent::new(command);
         assert_eq!(posted.handler::<ScreenEvent>(), Some(&command));
         assert!(posted.handler::<crate::editor::editor_events::EditorEvent>().is_none());
@@ -98,12 +99,13 @@ mod tests {
         assert_eq!(ScreenEvent::TimerExpired.run(&mut f, FormKey::from_word(9), sim_world), 3);
         assert_eq!(ScreenEvent::EndCinematic.run(&mut f, FormKey::from_word(9), sim_world), 0);
         assert_eq!(f.calls(), "ev_timer_expired()\nev_end_cinematic()");
-        // a hot key: pressed (the saved groups' state reset), released; no button: nothing
+        // a hot key: pressed (the saved groups' state reset), released
         let mut f = Fake::default();
-        ScreenEvent::Command { button: 7, pressed: true }.run(&mut f, FormKey::from_word(9), sim_world);
+        ScreenEvent::Command { button: Control::Action(2), pressed: true }.run(
+            &mut f,
+            FormKey::from_word(9),
+            sim_world,
+        );
         assert_eq!(f.calls(), "mg_saved_groups_reset()");
-        let mut f = Fake::default();
-        ScreenEvent::Command { button: 0, pressed: true }.run(&mut f, FormKey::from_word(9), sim_world);
-        assert_eq!(f.calls(), "");
     }
 }

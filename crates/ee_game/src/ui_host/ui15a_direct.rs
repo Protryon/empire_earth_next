@@ -51,6 +51,7 @@ fn viewport_center(camera: &ee_render::camera::GameCamera) -> Ge2DPoint {
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
+use crate::iced_ui::hud::Control;
 use crate::iced_ui::with_editor_campaign;
 use crate::ui_host::obj_direct::game_camera;
 
@@ -974,7 +975,12 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
     }
 }
 
-pub(crate) fn mf_label_player_color(_: &FormCallHead, control: u32, player: PlayerHandle, sim_world: &ee_sim::World) {
+pub(crate) fn mf_label_player_color(
+    _: &FormCallHead,
+    control: Control,
+    player: PlayerHandle,
+    sim_world: &ee_sim::World,
+) {
     crate::iced_ui::hud_model::record_player_color(control, crate::gamecpp::pcolor(player, sim_world));
 }
 
@@ -1022,7 +1028,7 @@ pub(crate) fn mf_text_time(call: &mut FormCallHead) {
     call.text.assign_bytes(time.as_bytes());
 }
 
-pub(crate) fn mf_lag_color(_: &FormCallHead, control: u32, player: PlayerId, sim_world: &ee_sim::World) {
+pub(crate) fn mf_lag_color(_: &FormCallHead, control: Control, player: PlayerId, sim_world: &ee_sim::World) {
     let player = r::player_in(sim_world, player.index());
     let rgb = player.map_or([1.0; 3], |player| crate::gamecpp::pcolor(player, sim_world));
     crate::iced_ui::hud_model::record_player_color(control, rgb);
@@ -1267,7 +1273,7 @@ pub(crate) fn mg_unit_behavior_is(unit: UnitHandle, behavior: i64, sim_world: &e
     .unwrap_or(false)
 }
 
-pub(crate) fn mg_timer_text(control: u32, text: EeScreensShimText) {
+pub(crate) fn mg_timer_text(control: Control, text: EeScreensShimText) {
     crate::iced_ui::hud_model::record_label(control, shim_bytes(text));
 }
 

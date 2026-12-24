@@ -3,7 +3,8 @@
 use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::hud::main_game::*;
 use crate::hud::{hud_direct, hud_sends};
-use crate::iced_ui::{hud, hud_model};
+use crate::iced_ui::hud::Control;
+use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::MouseMode;
 use crate::menu::menus_ffi::Form;
 use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, sgvw};
@@ -73,7 +74,7 @@ impl MainGameHost for Form {
         hud_direct::lock_cursor(self.0, false);
     }
     fn show_cancel(&mut self, shown: bool) {
-        hud_model::record_visible(hud::CTL_CANCEL_UI_MODE, shown);
+        hud_model::record_visible(Control::CancelMode, shown);
     }
     fn refresh_group(&mut self) {
         crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.refresh_group = true);
@@ -90,7 +91,7 @@ impl MainGameHost for Form {
     fn close_behaviors(&mut self) {
         hud_model::close_menu(UnitMenu::Behaviors);
     }
-    fn copy_button_look(&mut self, slot: u32, source: u32) {
+    fn copy_button_look(&mut self, slot: Control, source: Control) {
         hud_model::copy_command_sprites(slot, source);
     }
     fn switch_screen(&mut self, screen: crate::iced_ui::ScreenId) {

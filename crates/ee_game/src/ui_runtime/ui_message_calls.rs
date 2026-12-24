@@ -200,9 +200,10 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn pause_information(&mut self, paused: bool, world: &mut World) {
         self.update_hud(HudUpdate::PauseInformation(paused), world);
     }
-    fn refresh_saved_group(&mut self, control: u32, world: &mut World) {
+    fn refresh_saved_group(&mut self, group: i64, world: &mut World) {
+        let Ok(group) = u32::try_from(group.wrapping_sub(1)) else { return };
         let record = iced_ui::hud_model::record_saved_group;
-        crate::menu::shells_saved::refresh(self.0.c, control, false, record, world);
+        crate::menu::shells_saved::refresh(self.0.c, group, false, record, world);
     }
 
     fn show_information(&mut self, key: usize, dialog: &QueuedDialog, world: &mut World) {

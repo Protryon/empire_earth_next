@@ -200,8 +200,8 @@ impl<R: RecordHost> MessageHost for R {
     fn pause_information(&mut self, paused: bool, _: &mut World) {
         self.ask(Op::Information, &[paused.into()]);
     }
-    fn refresh_saved_group(&mut self, control: u32, _: &mut World) {
-        self.ask(Op::SavedGroup, &[control.into()]);
+    fn refresh_saved_group(&mut self, group: i64, _: &mut World) {
+        self.ask(Op::SavedGroup, &[(group.wrapping_add(0xd3) as u32).into()]);
     }
     fn show_information(&mut self, key: usize, _: &QueuedDialog, _: &mut World) {
         self.ask(Op::ShowInformation, &[key as i64]);

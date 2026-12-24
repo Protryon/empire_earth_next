@@ -672,7 +672,7 @@ fn audit_every_screen(
         controls: vec![
             hud::LiveControl {
                 player_color: None,
-                index: 0,
+                control: hud::Control::from_number(0),
                 rect_frac: [0.02, 0.01, 0.12, 0.04],
                 text: "Food: 500".into(),
                 disabled: false,
@@ -689,7 +689,7 @@ fn audit_every_screen(
             },
             hud::LiveControl {
                 player_color: None,
-                index: 1,
+                control: hud::Control::from_number(1),
                 rect_frac: [0.15, 0.01, 0.25, 0.04],
                 text: "Wood: 350".into(),
                 disabled: false,
@@ -706,7 +706,7 @@ fn audit_every_screen(
             },
             hud::LiveControl {
                 player_color: None,
-                index: 3,
+                control: hud::Control::from_number(3),
                 rect_frac: [0.28, 0.01, 0.38, 0.04],
                 text: "Gold: 200".into(),
                 disabled: false,
@@ -723,7 +723,7 @@ fn audit_every_screen(
             },
             hud::LiveControl {
                 player_color: None,
-                index: 4,
+                control: hud::Control::from_number(4),
                 rect_frac: [0.41, 0.01, 0.51, 0.04],
                 text: "Pop: 12/25".into(),
                 disabled: false,

@@ -982,7 +982,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn label_text(&mut self, _control: hud::Control) -> String {
             String::new()
         }
         fn is_visible(&mut self, _control: &hud::ControlDef) -> bool {
@@ -991,17 +991,17 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn control_rect(&mut self, _control: &hud::ControlDef) -> Option<[f32; 4]> {
             None
         }
-        fn status_bar(&mut self, _control: u32) -> Option<(i32, i32)> {
+        fn status_bar(&mut self, _control: hud::Control) -> Option<(i32, i32)> {
             None
         }
-        fn control_help_id(&mut self, control: u32) -> u32 {
+        fn control_help_id(&mut self, control: hud::Control) -> u32 {
             match control {
-                hud::CTL_DIPLOMACY => string_ids::IDS_ALLIANCES_TRIBUTES,
-                hud::CTL_CHAT => string_ids::IDS_CHAT_ENTER_KEY,
-                hud::CTL_OPTIONS => string_ids::IDS_GAME_OPTIONS_F10,
-                hud::CTL_CIV_BUILDER => string_ids::IDS_CIVILIZATION_SELECTIONS,
-                hud::CTL_BRIEFING => string_ids::IDS_INGAME_BRIEFING,
-                hud::CTL_PREV_MESSAGES => string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
+                hud::Control::Diplomacy => string_ids::IDS_ALLIANCES_TRIBUTES,
+                hud::Control::Chat => string_ids::IDS_CHAT_ENTER_KEY,
+                hud::Control::Options => string_ids::IDS_GAME_OPTIONS_F10,
+                hud::Control::CivBuilder => string_ids::IDS_CIVILIZATION_SELECTIONS,
+                hud::Control::Briefing => string_ids::IDS_INGAME_BRIEFING,
+                hud::Control::PreviousMessages => string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
                 _ => 0,
             }
         }
@@ -2439,7 +2439,7 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
         }
     }
 
-    // 3. HUD TiledSprite (BG_RESOURCE_BAR and BG_UNIT_INFO_TRANSLUCENT) at 2560x1440 (logical 2048x1152, 1.25x).
+    // 3. HUD TiledSprite (the resource bar and the unit panel) at 2560x1440 (logical 2048x1152, 1.25x).
     let tile_tex = ee_iced::Rgba {
         width: 88,
         height: 70,

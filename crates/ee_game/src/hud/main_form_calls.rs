@@ -8,7 +8,7 @@ use crate::hud::main_form::*;
 use crate::hud::main_form_fields::EeScreensMainFormFields;
 use crate::hud::main_game::MainGameEvent;
 use crate::hud::resource::Resource;
-use crate::iced_ui::hud::{CTL_CONTROL_GROUP_FIRST, CTL_TITLE};
+use crate::iced_ui::hud::{Background, Control};
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
@@ -98,29 +98,29 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn hold_epoch_title(&mut self, world: &mut World) {
         self.c.mf_text_epoch_title(self.rec, world);
     }
-    fn label_number(&mut self, label: HudControl) -> i32 {
-        hud_model::resource_count(label.id())
+    fn label_number(&mut self, label: Control) -> i32 {
+        hud_model::resource_count(label)
     }
-    fn set_label_number(&mut self, label: HudControl, value: i32) {
-        hud_model::record_label(label.id(), value.to_string().as_bytes());
+    fn set_label_number(&mut self, label: Control, value: i32) {
+        hud_model::record_label(label, value.to_string().as_bytes());
     }
-    fn label_differs(&mut self, label: HudControl) -> bool {
-        hud_model::label_changed(label.id(), self.rec.text.bytes())
+    fn label_differs(&mut self, label: Control) -> bool {
+        hud_model::label_changed(label, self.rec.text.bytes())
     }
-    fn show_text(&mut self, label: HudControl) {
-        hud_model::record_label(label.id(), self.rec.text.bytes());
+    fn show_text(&mut self, label: Control) {
+        hud_model::record_label(label, self.rec.text.bytes());
     }
     fn show_title(&mut self) {
-        hud_model::record_label(CTL_TITLE, self.rec.text.bytes());
+        hud_model::record_label(Control::Title, self.rec.text.bytes());
     }
-    fn color_label(&mut self, label: HudControl, player: PlayerHandle, world: &mut World) {
-        self.c.mf_label_player_color(self.rec, label.id(), player, world);
+    fn color_label(&mut self, label: Control, player: PlayerHandle, world: &mut World) {
+        self.c.mf_label_player_color(self.rec, label, player, world);
     }
-    fn color_lag_icon(&mut self, icon: HudControl, player: PlayerId, world: &mut World) {
-        self.c.mf_lag_color(self.rec, icon.id(), player, world);
+    fn color_lag_icon(&mut self, icon: Control, player: PlayerId, world: &mut World) {
+        self.c.mf_lag_color(self.rec, icon, player, world);
     }
-    fn set_shown(&mut self, control: HudControl, shown: bool) {
-        hud_model::record_visible(control.id(), shown);
+    fn set_shown(&mut self, control: Control, shown: bool) {
+        hud_model::record_visible(control, shown);
     }
 
     // ---- the local player and the selection
@@ -422,14 +422,14 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the dialog message
 
     fn has_message_text(&mut self) -> bool {
-        self.form().is_some() && hud_model::has_control(HudControl::DialogMessage.id())
+        self.form().is_some() && hud_model::has_control(Control::DialogMessage)
     }
     fn show_message_text(&mut self) {
         self.c.mf_info_set_text(self.rec);
-        hud_model::record_visible(HudControl::DialogMessage.id(), true);
+        hud_model::record_visible(Control::DialogMessage, true);
     }
     fn has_message_portrait(&mut self) -> bool {
-        self.form().is_some() && hud_model::has_control(HudControl::DialogPortrait.id())
+        self.form().is_some() && hud_model::has_control(Control::DialogPortrait)
     }
     fn message_has_button(&mut self, world: &mut World) -> bool {
         self.c.mf_info_has_button(self.rec, world)
@@ -525,17 +525,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn enable_entity_group(&mut self, group: ControlGroup, enabled: bool) {
         hud_model::record_group(group, enabled);
     }
-    fn show_background(&mut self, id: u32, shown: bool) {
-        hud_model::record_background(id, shown);
+    fn show_background(&mut self, background: Background, shown: bool) {
+        hud_model::record_background(background, shown);
     }
     fn refresh_saved_group(&mut self, group: u32, world: &mut World) {
-        crate::menu::shells_saved::refresh(
-            self.c,
-            CTL_CONTROL_GROUP_FIRST + group,
-            false,
-            hud_model::record_saved_group,
-            world,
-        );
+        crate::menu::shells_saved::refresh(self.c, group, false, hud_model::record_saved_group, world);
     }
     fn update_icon_bar(&mut self, world: &mut World) {
         self.c.hud_icon_bar_update(world);

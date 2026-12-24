@@ -6,6 +6,7 @@ use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::hud::main_form_fields::PanelKey;
 use crate::hud::resource::Resource;
+use crate::iced_ui::hud::Control;
 use crate::iced_ui::ScreenId;
 use crate::menu::campaign_model::Directory;
 use crate::menu::debug_sound::Slider;
@@ -175,6 +176,8 @@ impl ShimArg for Directory {}
 impl ShimArg for Slider {}
 #[cfg(test)]
 impl ShimArg for ScreenId {}
+#[cfg(test)]
+impl ShimArg for Control {}
 #[cfg(test)]
 impl ShimArg for ee_sim::game_ids::EESoundID {}
 #[cfg(test)]
@@ -1403,8 +1406,8 @@ shims! {
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_remove_hot_keys(group: PanelKey) = ui15a_direct::mg_remove_hot_keys;
-    fn mg_hide(control: u32) = tk_direct::mg_hide;
-    fn mg_show(control: u32) = tk_direct::mg_show;
+    fn mg_hide(control: Control) = tk_direct::mg_hide;
+    fn mg_show(control: Control) = tk_direct::mg_show;
     fn mg_cancel_hidden() -> bool = tk_direct::mg_cancel_hidden;
     fn mg_mode(group: PanelKey) -> PanelMode = ui15a_direct::mg_mode;
     @sim_world: &ee_sim::World; fn mg_unit_complex(unit: UnitHandle) -> Option<UnitHandle> = uit_direct::mg_unit_complex;
@@ -1452,7 +1455,7 @@ shims! {
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
     fn mg_object_hot_key(index: u32) -> Option<HotKey> = ui14a_direct::mg_object_hot_key;
     @sim_world: &ee_sim::World; fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
-    fn mg_timer_text(control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
+    fn mg_timer_text(control: Control, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
     @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> Option<UnitHandle> = uit_world::mg_world_unit;
     @sim_world: &ee_sim::World; fn mg_formation_type() -> i64 = es_direct::mg_formation_type;
     fn mg_verify(line: i64) = ui15a_direct::mg_verify;
@@ -1676,13 +1679,13 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_preview_placement_mouse(rec:&FormCallHead) = ui15a_direct::mf_preview_placement_mouse;
     @sim_world: &ee_sim::World; fn mf_population() -> i64 = ui14a_direct::mf_population;
     @sim_world: &mut ee_sim::World; fn mf_population_limit(rec:&FormCallHead) -> i64 = ui15a_direct::mf_population_limit;
-    @sim_world: &ee_sim::World; fn mf_label_player_color(rec: &FormCallHead, control: u32, player: PlayerHandle) = ui15a_direct::mf_label_player_color;
+    @sim_world: &ee_sim::World; fn mf_label_player_color(rec: &FormCallHead, control: Control, player: PlayerHandle) = ui15a_direct::mf_label_player_color;
     @sim_world: &ee_sim::World; fn mf_wonder_print(rec: &mut FormCallHead, player: PlayerHandle, seconds: u32) = ui15a_direct::mf_wonder_print;
     fn mf_text_time(rec: &mut FormCallHead) = ui15a_direct::mf_text_time;
     fn mf_comms_paused() -> bool = ui14a_direct::mf_comms_paused;
     @sim_world: &mut ee_sim::World; fn mf_pause_text(rec: &FormCallHead, value: i64) = ui14a_direct::mf_pause_text;
     @sim_world: &ee_sim::World; fn mf_lag_status() -> i64 = uit_world::mf_lag_status;
-    @sim_world: &ee_sim::World; fn mf_lag_color(rec: &FormCallHead, control: u32, player: PlayerId) = ui15a_direct::mf_lag_color;
+    @sim_world: &ee_sim::World; fn mf_lag_color(rec: &FormCallHead, control: Control, player: PlayerId) = ui15a_direct::mf_lag_color;
     @sim_world: &ee_sim::World; fn mf_has_instructions() -> bool = ui15a_direct::mf_has_instructions;
     @sim_world: &mut ee_sim::World; fn mf_update_cursor(rec: &FormCallHead) = ui14a_direct::mf_update_cursor;
     fn mf_info_duration(rec: &FormCallHead) -> i64 = uit_direct::mf_info_duration;
@@ -1748,8 +1751,8 @@ shims! {
     fn sh_screen_line(x: f32, y: f32) -> Ge3DLine = ui15a_direct::sh_screen_line;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
     fn sci_main_form() -> Option<FormKey> = scr_direct::sci_main_form;
-    fn hud_blink(index: u32, enabled: bool) = hud_model::record_blink;
-    fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
+    fn hud_blink(control: Control, enabled: bool) = hud_model::record_blink;
+    fn hud_visible(control: Control, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
     @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> Option<ClassId> = ui14a_direct::up_unit_type;

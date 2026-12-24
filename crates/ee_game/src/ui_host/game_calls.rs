@@ -532,13 +532,13 @@ pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
 
 /// The main game's briefing button blinking or not, the large briefing alert shown while it blinks.
 pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
-    use crate::iced_ui::hud::{CTL_BRIEFING, CTL_LARGE_SCEN_BRIEFING_ALERT};
+    use crate::iced_ui::hud::Control;
     let form = c.sci_main_form();
     c.sci_set_info_blinking(form, blinking);
     if form.is_some() {
-        c.hud_blink(CTL_BRIEFING, blinking);
-        c.hud_visible(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
-        c.hud_blink(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
+        c.hud_blink(Control::Briefing, blinking);
+        c.hud_visible(Control::BriefingAlert, blinking);
+        c.hud_blink(Control::BriefingAlert, blinking);
     }
 }
 

@@ -101,7 +101,7 @@ impl Dialog {
 }
 
 use crate::iced_ui::{
-    hud::CTL_DIALOG_MESSAGE,
+    hud::Control,
     mailbox::mailbox,
     toolkit_text::{ControlFont, FontCache, FontScale},
 };
@@ -109,7 +109,7 @@ use ee_base::plat_core::time::milliseconds64 as now_ms;
 
 fn control() -> Option<(crate::iced_ui::hud::ControlDef, [f32; 4])> {
     // The main form checks presence first, loading the same layout used by iced.
-    let def = mailbox(|m| m.hud_db.as_ref()?.controls.iter().find(|c| c.index == CTL_DIALOG_MESSAGE).cloned())?;
+    let def = mailbox(|m| m.hud_db.as_ref()?.controls.iter().find(|c| c.control == Control::DialogMessage).cloned())?;
     let size = super::form_size();
     let rect = def.layout_pixels(size);
     Some((def, rect))
@@ -120,12 +120,12 @@ pub(crate) fn rect() -> [f32; 4] {
 }
 
 pub(crate) fn shown() -> bool {
-    mailbox(|m| m.hud.shown.get(&CTL_DIALOG_MESSAGE).copied().unwrap_or(false))
+    mailbox(|m| m.hud.shown.get(&Control::DialogMessage).copied().unwrap_or(false))
 }
 
 pub(crate) fn start(duration: u32, end_delay: u32) {
     let Some((def, [left, top, right, bottom])) = control() else { return };
-    let text = mailbox(|m| m.hud.label(CTL_DIALOG_MESSAGE).unwrap_or_default().to_owned());
+    let text = mailbox(|m| m.hud.label(Control::DialogMessage).unwrap_or_default().to_owned());
     let border = def.border_width;
     let height = bottom - top;
     let width = right - left;

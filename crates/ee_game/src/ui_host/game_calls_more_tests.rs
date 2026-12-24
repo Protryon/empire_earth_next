@@ -147,8 +147,8 @@ fn the_briefing_blinks_with_its_alert() {
         assert_eq!(
             f.calls(),
             format!(
-                "sci_main_form()\nsci_set_info_blinking(Some(FormKey(96)), {blinking})\nhud_blink(109, {blinking})\n\
-                 hud_visible(235, {blinking})\nhud_blink(235, {blinking})"
+                "sci_main_form()\nsci_set_info_blinking(Some(FormKey(96)), {blinking})\nhud_blink(Briefing, {blinking})\n\
+                 hud_visible(BriefingAlert, {blinking})\nhud_blink(BriefingAlert, {blinking})"
             )
         );
     }

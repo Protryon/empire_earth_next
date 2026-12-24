@@ -526,4 +526,7 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - The game summary no longer carries the original's form beside the new screen. Its recording is compared with the
   screen itself (`iced_ui/post_game_recording_tests.rs`); the head of `golden_post_game.txt` says which lines were left
   out and why.
-- Left: `iced_ui/hud/ids.rs` (the controls and backgrounds of the game's main form) and `app/camera.rs`.
+- The game's main form has one `Control` and one `Background` (`iced_ui/hud/controls.rs`): the panels, the HUD's model
+  and the screen all take them. A mod's button is `Control::Mod(index)`. The number of a control the tables have and no
+  code uses is kept in `Control::Unused`.
+- Left: `app/camera.rs`.

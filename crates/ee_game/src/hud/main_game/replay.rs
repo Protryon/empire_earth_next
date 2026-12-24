@@ -87,7 +87,7 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         clear_gate_ghosts(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, 0, 0, |_| ();
         reset_pointer(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_POINTER, 0, 0, |_| ();
         unlock_cursor() = EE_SCREENS_GAME_MG_CURSOR_LOCK, 0, 0, |_| ();
-        show_cancel(shown: bool) = EE_SCREENS_OP_SHOW, crate::iced_ui::hud::CTL_CANCEL_UI_MODE, shown as u32, |_| ();
+        show_cancel(shown: bool) = EE_SCREENS_OP_SHOW, crate::iced_ui::hud::Control::CancelMode.number(), shown as u32, |_| ();
         refresh_group() = EE_SCREENS_GAME_MG_REFRESH_GROUP, 0, 0, |_| ();
         set_main_panel(panel: MainPanel) = EE_SCREENS_GAME_MG_CURRENT_GROUP, panel as u32, 0, |_| ();
         set_entity_group(group: ControlGroup, _world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_ENTITY_GROUP, group as u32, 0, |_| ();
@@ -96,7 +96,8 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         selected_command(index: u32, _world: &mut ee_sim::World) -> u32 =
             EE_SCREENS_GAME_MG_SELECTED_COMMAND, index, 0, |r| r;
         close_behaviors() = EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS, 0, 0, |_| ();
-        copy_button_look(slot: u32, source: u32) = EE_SCREENS_GAME_MG_COPY_BITMAPS, slot, source, |_| ();
+        copy_button_look(slot: crate::iced_ui::hud::Control, source: crate::iced_ui::hud::Control) =
+            EE_SCREENS_GAME_MG_COPY_BITMAPS, slot.number(), source.number(), |_| ();
         switch_screen(screen: crate::iced_ui::ScreenId) = EE_SCREENS_OP_SWITCH, screen.number(), 0, |_| ();
         dialog_shown(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_DIALOG_SHOWN, 0, 0, |r| r != 0;
         show_dialog(_world: &mut ee_sim::World) -> i32 = EE_SCREENS_GAME_MG_SHOW_DIALOG, 0, 0, |r| r as i32;

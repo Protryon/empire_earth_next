@@ -4,7 +4,7 @@
 use crate::hud::command_panel::Command;
 use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel};
 use crate::hud::main_group::Behavior;
-use crate::iced_ui::hud;
+use crate::iced_ui::hud::Control;
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 use ee_base::string_ids;
@@ -258,7 +258,7 @@ pub trait MainGameHost {
     fn selected_command(&mut self, index: u32, world: &mut ee_sim::World) -> u32;
     fn close_behaviors(&mut self);
     /// Gives the command button at `slot` the look of the menu button `source`.
-    fn copy_button_look(&mut self, slot: u32, source: u32);
+    fn copy_button_look(&mut self, slot: Control, source: Control);
 
     fn switch_screen(&mut self, screen: ScreenId);
     /// Whether the scenario's message is shown, or a cinematic runs.
@@ -338,7 +338,7 @@ fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: Behavior, sim_wo
     let Some(i) = commands.iter().position(|&c| Command::from_button(c) == Command::Behaviors) else {
         return;
     };
-    h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, behavior.button());
+    h.copy_button_look(Control::Action(i as u32), behavior.button());
 }
 
 /// `EEUIEFormationChange`: the formation set and posted, the menu closed, the chosen formation's bitmaps on the
@@ -348,7 +348,7 @@ fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32, sim_wor
     let commands = selected_commands(h, sim_world);
     h.set_formation(formation as i32, sim_world);
     if let Some(i) = commands.iter().position(|&c| Command::from_button(c) == Command::Formations) {
-        h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, hud::CTL_FORMATION_FIRST + formation);
+        h.copy_button_look(Control::Action(i as u32), Control::Formation(formation));
     }
 }
 
@@ -548,7 +548,7 @@ mod tests {
         dispatch(&mut selection, MainGameEvent::Formation(7), &mut ee_sim::World::new());
         let mut expected: Vec<_> = (0..9).map(|i| (EE_SCREENS_GAME_MG_SELECTED_COMMAND, i, 0)).collect();
         expected.push((EE_SCREENS_GAME_MG_SET_FORMATION, 7, 0));
-        expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, hud::CTL_ACTION_FIRST + 2, hud::CTL_FORMATION_FIRST + 7));
+        expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, Control::Action(2).number(), Control::Formation(7).number()));
         assert_eq!(selection.0, expected);
         assert_eq!(selected_command_record(2, FORMATIONS), "C selected_command 2 -> 30");
     }
