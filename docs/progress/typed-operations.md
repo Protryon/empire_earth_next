@@ -465,3 +465,25 @@ git grep -hP '^\s*(pub(\([a-z: ]+\))? )?const \w+: *[ui](8|16|32|64|size) = ' <c
 ```
 
 It counts 300 before (`6fde770b08`) and 47 after.
+
+## Sixteenth round: the lobby's options and slots
+
+December 23, on `rust-lobby-consts`.
+
+| Was | Now |
+| --- | --- |
+| An option of the lobby as a number from 0 to 18, in three tables (the messages, the form, the saved game) | `ee_sim::app::options_fields::LobbyOption`, whose `set` is the one place that writes an option |
+| The value of a slot that a message or a redraw names, 0 to 6, and 8 for the whole row | `SlotField`, and `Option<SlotField>` for a redraw |
+| What a slot holds, 0 to 4 | `PlayerKind`. The options keep the saved number: `EeAppOptionsPlayerFields::kind` reads it, and `Unknown` stands for the ones past the list |
+| The rows of the setup: their type menus, the lines of a menu, the label's text, and pairs of 0 and 1 for a control and its label | `TypeMenu`, whose lines each name their kind, `SlotText`, `RowControl`, `Shown` |
+| How an option shows, what the game is made from, the messages of the start check | `OptionRow`, `GameSource`, `StartProblem` |
+| The loading screen's own copy of the kinds | `PlayerKind` |
+| A rule by a table's number and an index | `LobbyRule` |
+| Where a slot or the options are read, 0 to 3; the lock on the options, 0 to 3 | `LobbySource`; `OptionsLock` with a call to take it and one to let it go |
+| A file to check as a text of its name and folder, and the answer 0 to 3 | `LobbyHost::check_file` and `LoadOutcome` |
+| The lobby's 36 events, and the event on a control or on the load screen, 0 for none | `LobbyEvent` in `MenuEvent::Lobby`, and an `Option` of it. The boot question's two answers are a call |
+
+- The numbers of `LobbyOption`, `SlotField` and `PlayerKind` are sent or saved. Tests pin them.
+- `mLoadType` is still a number in the options and in `gamecpp`.
+- The menus' events are given to the game by number (the live tests, the simulation driver), but only tests ask an event for its number now.
+- Numbers that stay: the setup's control ids, which are keys of `dbuicontrols`, of the recording and of the live tests' commands; the string ids; and the recorded calls' numbers, which only tests have.

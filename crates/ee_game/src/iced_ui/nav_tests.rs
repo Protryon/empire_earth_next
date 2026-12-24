@@ -497,11 +497,11 @@ fn an_openers_triggers_and_open_event_are_kept() {
     nav.push(ScreenId::InGameLoad, &[]);
     assert_eq!(nav.model_mut().unwrap().trigger(1, Trigger::ButtonUp), None, "a new push, a new model");
     // its open event stays across pushes, as the form kept it, until its setter clears it
-    nav.set_open_event(ScreenId::InGameLoad, 0x1a0b);
-    assert_eq!(nav.open_event(ScreenId::InGameLoad), Some(0x1a0b));
+    nav.set_open_event(ScreenId::InGameLoad, Some(LobbyEvent::OpenLoadScenario));
+    assert_eq!(nav.open_event(ScreenId::InGameLoad), Some(LobbyEvent::OpenLoadScenario));
     nav.pop(&[]);
-    assert_eq!(nav.open_event(ScreenId::InGameLoad), Some(0x1a0b));
-    nav.set_open_event(ScreenId::InGameLoad, 0);
+    assert_eq!(nav.open_event(ScreenId::InGameLoad), Some(LobbyEvent::OpenLoadScenario));
+    nav.set_open_event(ScreenId::InGameLoad, None);
     assert_eq!(nav.open_event(ScreenId::InGameLoad), None);
     assert_eq!(Nav::default().last_screen(), None);
 }

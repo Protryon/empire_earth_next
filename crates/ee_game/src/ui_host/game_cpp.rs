@@ -20,6 +20,7 @@ use crate::input::mouse_modes::MouseMode;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
+use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use ee_sim::tech::calamity_class::TargetKind;
 
@@ -203,7 +204,7 @@ use crate::civilization::civ_whole::CivQuestion;
 use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
-use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer};
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer, LobbyRule};
 use ee_audio::sound::conductorobj::ConductorId;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 
@@ -292,7 +293,7 @@ pub(crate) enum IntroFlag {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PlayerInformation {
-    pub field: u32,
+    pub field: SlotField,
     pub slot: u32,
     pub value: i32,
 }
@@ -305,6 +306,9 @@ plain_args!(
     MouseMode,
     EditorKey,
     PlayerInformation,
+    LobbyOption,
+    LobbyRule,
+    PlayerKind,
     &HudMessage,
     [i32; 2],
     std::num::NonZeroI32,
@@ -1239,7 +1243,7 @@ shims! {
     @sim_world: &ee_sim::World; fn lobby_set_variant(value: u32) = uit_lobby::lobby_set_variant;
     fn um_player_name(id: u32, out: EeScreensShimOut) = ui15a_direct::um_player_name;
     @sim_world: &ee_sim::World; fn lobby_player_reset(slot: u32) = ui15a_direct::lobby_player_reset;
-    @sim_world: &ee_sim::World; fn lobby_player_set_type(slot: u32, value: u32) = uit_lobby::lobby_player_set_type;
+    @sim_world: &ee_sim::World; fn lobby_player_set_type(slot: u32, kind: PlayerKind) = uit_lobby::lobby_player_set_type;
     @sim_world: &ee_sim::World; fn lobby_player_set_slot(slot: u32, value: u32) = uit_lobby::lobby_player_set_slot;
     @sim_world: &ee_sim::World; fn lobby_player_set_color(slot: u32, value: u32) = uit_lobby::lobby_player_set_color;
     @sim_world: &ee_sim::World; fn lobby_player_set_citizens(slot: u32, value: u32) = uit_lobby::lobby_player_set_citizens;
@@ -1487,7 +1491,7 @@ shims! {
     fn read_player(slot: usize) -> LobbyPlayer = scr_rec::read_player;
     fn write_player(slot: usize, player: &LobbyPlayer) = scr_rec::write_player;
     fn read_options(options: usize) -> EeScreensLobbyOptionsRecord = scr_rec::read_options;
-    @sim_world: &ee_sim::World; fn lobby_set_option(option: u32, value: i64) = crate::lobby::lobby_form_ffi::ee_screens_lobby_set_option;
+    @sim_world: &ee_sim::World; fn lobby_set_option(option: LobbyOption, value: i64) = crate::lobby::lobby_form_ffi::set_option;
     @sim_world: &ee_sim::World; fn send_full_options() = es_direct::send_full_options;
     @sim_world: &ee_sim::World; fn world_lobby_single() = scr_rec::world_lobby_single;
     @sim_world: &ee_sim::World; fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
@@ -1530,7 +1534,7 @@ shims! {
     fn sc_dsu_has_sound() -> bool = es_direct::sc_dsu_has_sound;
     fn sc_dsu_volume(volume: f32) = ui15a_direct::sc_dsu_volume;
     fn sc_send_player_information(info: PlayerInformation) = es_direct::sc_send_player_information;
-    fn sc_send_game_option(option: i32, value: i32) = es_direct::sc_send_game_option;
+    fn sc_send_game_option(option: LobbyOption, value: i32) = es_direct::sc_send_game_option;
     fn sc_send_start_loading(flag: u8, time: i32) = es_direct::sc_send_start_loading;
     fn sc_game_state_multiplayer(multiplayer: bool) = scr_rec::sc_game_state_multiplayer;
     // EEScreens.cpp's texts (texts_calls.rs)
@@ -1600,7 +1604,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     @sim_world: &ee_sim::World; fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
-    fn rc_le_rule(which: u32, arg: u32) -> u32 = lobby_form::le_rule;
+    fn rc_le_rule(rule: LobbyRule) -> u32 = lobby_form::le_rule;
     fn rc_go_request_pause() = es_direct::rc_go_request_pause;
     @sim_world: &mut ee_sim::World; fn rc_go_exit() = cpp_direct::rc_go_exit;
     // EEUIFMainGame.cpp's host whole (main_form_calls.rs)

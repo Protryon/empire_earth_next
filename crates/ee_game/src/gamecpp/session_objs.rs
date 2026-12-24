@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Mutex, MutexGuard};
 
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
 use ee_sim::world::game_hooks::SharedWorld;
 use parking_lot::ReentrantMutex;
@@ -622,7 +623,7 @@ pub(super) fn take_connection_request(server: SessionId, request: P) {
     let incoming = &mut frame.incoming;
     incoming.name = crate::lle::netrecord::string(request, 2);
     incoming.fields.mTeam = 0;
-    incoming.fields.mType = 1;
+    incoming.fields.set_kind(PlayerKind::Human);
     incoming.fields.mStartingCitizens = citizens_default();
     incoming.fields.mPing = 0.0;
     incoming.fields.mIsReady = false;
@@ -674,7 +675,7 @@ pub(crate) fn send_full_player_information(server: SessionId, options: P) {
     let name = wstr::bytes(sd::player_name_of(options));
     let info = super::mrecord::new_full_player(&player, &name);
     handles(server).local_input(info, SS_SLOT_NONE as u8).ok();
-    super::msg_direct::ui_lobby_update_player(i64::from(player.mSlot), 8);
+    super::msg_direct::ui_lobby_update_player(player.mSlot as i32, None);
 }
 
 /// `EENewFullPlayer(player, player.mName)`: a lobby slot player's message.
@@ -698,8 +699,8 @@ pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &
     let lock = &owner.lobby_lock;
     lock.read_lock();
     // SAFETY: the options' slot's plain members, read under the lock
-    let kind = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, player as u32)).mType;
-    if kind == 1 || kind == 2 {
+    let kind = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, player as u32)).kind();
+    if kind.is_person() {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
         let values = [
             super::mrecord::EeGamecppMrValue::integer(player as u8 as i64),
