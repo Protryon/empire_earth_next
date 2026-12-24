@@ -350,7 +350,7 @@ mod tests {
         unit.rts.mPlayer = PlayerId::new(slot);
         unit.rts.mUnitID = id;
         unit.unit.mHitPoints = 1;
-        world.units_mut().insert_unit(unit, false)
+        world.units_mut().insert(unit, false)
     }
 
     #[test]

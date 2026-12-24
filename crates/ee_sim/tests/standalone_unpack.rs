@@ -29,7 +29,7 @@ fn editor_override_still_checks_neighbors_and_does_not_leak_into_normal_placemen
     unit.rts.mTileX = 1;
     unit.rts.mTileY = 1;
     let (_, unit) = world.units_mut().insert(unit, false);
-    let request = Replacement { unit: ee_sim::ids::UnitHandle::from_u64(unit), class: Some(class), player: 0 };
+    let request = Replacement { unit: Some(unit), class: Some(class), player: 0 };
     assert!(!PlacementMap::Published.can_unpack(&world, None, &request, true));
     assert!(PlacementMap::Active.can_unpack(&world, None, &request, true));
     world.shared.camera.set_free(true);

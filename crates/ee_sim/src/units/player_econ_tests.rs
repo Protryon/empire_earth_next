@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{TechNodeId, UnitHandle};
+use crate::ids::TechNodeId;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
 
@@ -184,16 +184,8 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
     with_ref(&refs, |p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        assert!((Economy { p, e: &mut e }).can_repair(
-            (UnitHandle::from_u64(damaged), UnitHandle::from_u64(other).unwrap()),
-            100,
-            sim_world
-        ));
-        assert!(!(Economy { p, e: &mut e }).can_repair(
-            (UnitHandle::from_u64(damaged), UnitHandle::from_u64(other).unwrap()),
-            200,
-            sim_world
-        ));
+        assert!((Economy { p, e: &mut e }).can_repair((Some(damaged), other), 100, sim_world));
+        assert!(!(Economy { p, e: &mut e }).can_repair((Some(damaged), other), 200, sim_world));
         assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
         assert_eq!(&e.records[1][..6], &[18, 3, 6, 9, 200, 0]);
     });

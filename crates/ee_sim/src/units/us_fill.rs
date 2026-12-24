@@ -88,7 +88,7 @@ mod tests {
     use crate::world::player::Player;
 
     fn new_unit(w: &mut crate::World, complex: bool) -> (crate::ids::UnitId, UnitHandle) {
-        let (id, unit) = w.units_mut().insert_unit(Box::new(Unit::new(complex)), false);
+        let (id, unit) = w.units_mut().insert(Box::new(Unit::new(complex)), false);
         (id, unit)
     }
 
@@ -100,7 +100,7 @@ mod tests {
             owner.rts.mPlayerID = 1;
             let handle = world.register_unplaced_player(owner);
             publish_player(&mut world, handle);
-            let (unit, object) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (unit, object) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(unit).unwrap().rts.mUnitID = id;
             insert(&mut world, object, Some((1, Some(handle))));
             handle

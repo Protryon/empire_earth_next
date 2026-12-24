@@ -576,9 +576,9 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
         carrier.complex.mCargo.push(None);
         let (_, unit) = world.units_mut().insert(carrier, false);
         let mut h = Fleet { world, loaded: vec![] };
-        let plan = CarrierLoad::read(&h.world, UnitHandle::from_u64(unit), player);
+        let plan = CarrierLoad::read(&h.world, Some(unit), player);
         assert_eq!((plan.capacity, plan.cargo), (5, 1));
-        carrier_aircraft(&mut h, UnitHandle::from_u64(unit), plan, sim_world);
+        carrier_aircraft(&mut h, Some(unit), plan, sim_world);
         assert_eq!(h.loaded, [90, 91]);
     }
 }
@@ -660,10 +660,10 @@ fn the_opacity_chain_stops_at_a_part_already_set() {
     units.get_mut(head).unwrap().complex.mOpacity = 1.;
     units.get_mut(middle).unwrap().complex.mOpacity = 0.5;
     units.get_mut(tail).unwrap().complex.mOpacity = 1.;
-    set_opacity(&mut units, UnitHandle::from_u64(handle), 0.5);
+    set_opacity(&mut units, Some(handle), 0.5);
     assert_eq!(units.get(head).unwrap().complex.mOpacity, 0.5);
     assert_eq!(units.get(tail).unwrap().complex.mOpacity, 1.);
-    set_opacity(&mut units, UnitHandle::from_u64(handle), 0.);
+    set_opacity(&mut units, Some(handle), 0.);
     for id in [head, middle, tail] {
         assert_eq!(units.get(id).unwrap().complex.mOpacity, 0.);
     }
@@ -710,7 +710,7 @@ fn returning_from_a_callback_reads_the_retained_order_or_the_new_one() {
     let mut plane = Box::new(Unit::new(true));
     plane.complex.mGoalState = Some(attack);
     let (id, unit) = world.units_mut().insert(plane, true);
-    let initial = FlightOrder::read(&world, (None, UnitHandle::from_u64(unit)), None);
+    let initial = FlightOrder::read(&world, (None, Some(unit)), None);
     assert_eq!(
         (initial.goal, initial.kind, initial.target),
         (Some(attack), K::kGoalAttackUnit as u8, UnitHandle::from_raw(17))
@@ -721,9 +721,9 @@ fn returning_from_a_callback_reads_the_retained_order_or_the_new_one() {
     old.b1c = false;
     let GoalKind::AttackUnit(order) = &mut old.state else { panic!() };
     order.target = UnitHandle::from_raw(21);
-    let retained = FlightOrder::read(&world, (None, UnitHandle::from_u64(unit)), Some(Some(attack)));
+    let retained = FlightOrder::read(&world, (None, Some(unit)), Some(Some(attack)));
     assert_eq!((retained.target, retained.flag), (UnitHandle::from_raw(21), false));
-    assert_eq!(FlightOrder::read(&world, (None, UnitHandle::from_u64(unit)), None).goal, Some(next));
+    assert_eq!(FlightOrder::read(&world, (None, Some(unit)), None).goal, Some(next));
 }
 
 #[test]
@@ -761,10 +761,7 @@ fn the_home_runway_and_target_follow_live_unit_links() {
         (Airfield::read(world, u, c), FlightTarget::read(world, u, c))
     };
     let (field, track) = read(&world);
-    assert_eq!(
-        (field.control, field.facing, field.home, field.traffic_type),
-        (Some(control), 5, UnitHandle::from_u64(home), 2)
-    );
+    assert_eq!((field.control, field.facing, field.home, field.traffic_type), (Some(control), 5, Some(home), 2));
     assert_eq!(track.point[0], -3.5);
     assert!(track.moving());
     world.units_mut().remove(base_id);
@@ -794,28 +791,25 @@ fn launch_and_route_refresh_aircraft_and_target_after_a_callback() {
     let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: UnitHandle::from_u64(target),
+            target: Some(target),
             ..Default::default()
         });
     let mut actor = Box::new(Unit::new(true));
     actor.complex.mGoalState = Some(goal);
     actor.physical_model.location.m[0][3] = 4.;
     let (key, unit) = world.units_mut().insert(actor, true);
-    let launch = BombLaunch::read(&world, Some(class), UnitHandle::from_u64(unit));
+    let launch = BombLaunch::read(&world, Some(class), Some(unit));
     assert!(launch.attack);
     assert_eq!(
         (launch.gravity, launch.speed, launch.scale, launch.transform.m[0][3], launch.offset),
         (2.5, 0., 0., 4., [0., 0., 0.5])
     );
-    let order = FlightOrder::read(&world, (Some(class), UnitHandle::from_u64(unit)), None);
+    let order = FlightOrder::read(&world, (Some(class), Some(unit)), None);
     assert_eq!((order.origin[0], order.target_tile, order.cruise), (4., [-8, 5], 6.));
     world.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
     world.units_mut().get_mut(id).unwrap().rts.mTileX = 15;
-    assert!(!BombLaunch::read(&world, Some(class), UnitHandle::from_u64(unit)).attack);
-    assert_eq!(
-        FlightOrder::read(&world, (Some(class), UnitHandle::from_u64(unit)), Some(Some(goal))).target_tile,
-        [15, 5]
-    );
+    assert!(!BombLaunch::read(&world, Some(class), Some(unit)).attack);
+    assert_eq!(FlightOrder::read(&world, (Some(class), Some(unit)), Some(Some(goal))).target_tile, [15, 5]);
 }
 
 #[test]
@@ -866,7 +860,7 @@ fn patrol_order_reads_the_live_point_with_the_goal() {
     marker.rts.mTileX = -8;
     marker.rts.mTileY = 6;
     let (id, point) = world.units_mut().insert(marker, false);
-    crate::units::patrol::install_in(&mut world, goal, None, UnitHandle::from_u64(point));
+    crate::units::patrol::install_in(&mut world, goal, None, Some(point));
     let first = FlightOrder::read(&world, (None, None), Some(Some(goal)));
     assert_eq!(first.target_tile, [-8, 6]);
     world.units_mut().get_mut(id).unwrap().rts.mTileX = 3;

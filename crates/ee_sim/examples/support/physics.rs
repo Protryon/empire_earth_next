@@ -221,8 +221,8 @@ pub(super) struct Driver {
     processed: u32,
     reservations: u32,
     player: PlayerHandle,
-    passengers: Option<[u64; 2]>,
-    ambient: [u64; 2],
+    passengers: Option<[UnitHandle; 2]>,
+    ambient: [UnitHandle; 2],
     technology: TechNodeId,
     /// By passenger.
     effects: EffectStore<usize>,
@@ -399,7 +399,7 @@ impl Driver {
                 {
                     return Err("wrong restored ambient unit");
                 }
-                Ok(unit.as_handle())
+                unit.key().ok_or("an ambient unit without a handle")
             };
             [resolve(AMBIENT[0])?, resolve(AMBIENT[1])?]
         } else {
@@ -424,11 +424,7 @@ impl Driver {
                 actor.rts.mTileNode = Some(key);
                 // Real tile-chain membership makes both actors contribute to the
                 // normal network checksum once registered in the player roster.
-                ee_sim::units::placement::link_in(
-                    &mut world,
-                    UnitHandle::from_u64(handle).unwrap(),
-                    ee_sim::world::unit::Before::Head,
-                );
+                ee_sim::units::placement::link_in(&mut world, handle, ee_sim::world::unit::Before::Head);
                 handle
             })
         };
@@ -457,11 +453,7 @@ impl Driver {
         if fresh {
             let refs = player::refs_of(&store, Some(player)).unwrap();
             for unit in ambient {
-                player::with_ref(&refs, |p| {
-                    store.update(|sim_world| {
-                        p.add_unit(&store, ee_sim::ids::UnitHandle::from_u64(unit).unwrap(), true, sim_world)
-                    })
-                });
+                player::with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, unit, true, sim_world)));
             }
         }
         Ok(Self {
@@ -648,7 +640,6 @@ impl Driver {
                 // A scripted ignition targets the first passenger. The second
                 // passenger is exposed to the same spread test as a live helper.
                 let passengers = self.passengers.expect("physics fire fixture");
-                let passengers = passengers.map(|unit| UnitHandle::from_u64(unit).expect("a passenger"));
                 let fire = ContagionFunctor {
                     fields: EeContagionFunctorFields {
                         mKind: FunctorKind::Fire,
@@ -726,10 +717,7 @@ impl Driver {
                 Output::Effect { request, reserved: Some(handle) } => {
                     assert_eq!(request.graphic_effect, shared.graphic_effects.id(0));
                     let EffectPlace::Unit { unit, .. } = request.place else { panic!("unexpected effect placement") };
-                    Event::Ignite(
-                        self.passengers.iter().flatten().position(|&h| UnitHandle::from_u64(h) == unit).unwrap(),
-                        handle,
-                    )
+                    Event::Ignite(self.passengers.iter().flatten().position(|&h| Some(h) == unit).unwrap(), handle)
                 }
                 Output::FinishFire(handle) => Event::Finish(handle),
                 Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::SeatOut(id)) => Event::SeatOut(id),

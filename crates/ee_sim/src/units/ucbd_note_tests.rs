@@ -177,9 +177,9 @@ fn note_words_read_the_live_path_then_observe_removal() {
     unit.waypoints = Some(path);
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut n = on(19);
-    n.u(&world, UnitHandle::from_u64(handle)).s(&world, UnitHandle::from_u64(handle));
+    n.u(&world, Some(handle)).s(&world, Some(handle));
     world.units_mut().remove(id).unwrap();
-    n.u(&world, UnitHandle::from_u64(handle)).u(&world, None);
+    n.u(&world, Some(handle)).u(&world, None);
     assert_eq!(
         n.words(),
         [19, 17, 1, bits(2.0), bits(3.0), bits(4.0), bits(5.0), bits(1.0), 0, 0, 0, u32::MAX, 0, (-2i32) as u32]

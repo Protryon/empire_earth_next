@@ -1,7 +1,6 @@
 //! The cinematics and the round's dialog statements as streams over a recording round.
 
 use super::*;
-use crate::ids::UnitHandle;
 use crate::scenario::fields::EeScenarioTriggerFields;
 use crate::scenario::{lists::ScenarioElementKind, store::ScenarioManager};
 struct Fixture {
@@ -273,16 +272,12 @@ fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
     let world = &mut fixture.world;
     let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut player = Box::new(crate::world::Player::new());
-    player.lists.get_or_insert_with(Default::default).wonders.push(crate::ids::UnitHandle::from_u64(handle).unwrap());
+    player.lists.get_or_insert_with(Default::default).wonders.push(handle);
     let scene = published_player(world, &mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let (other, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut unpublished = Box::new(crate::world::Player::new());
-    unpublished
-        .lists
-        .get_or_insert_with(Default::default)
-        .wonders
-        .push(crate::ids::UnitHandle::from_u64(second).unwrap());
+    unpublished.lists.get_or_insert_with(Default::default).wonders.push(second);
     world.set_player(crate::ids::PlayerId::new(16).unwrap(), unpublished);
     let m = world.scenario_mut().manager_mut(fixture.id).unwrap();
     m.fields.mCinematicStartTime = 50.;
@@ -313,7 +308,7 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     let links = &world.player(slot).unwrap().objects;
     let (active, selected) = (links.mActiveGroup, links.mSelectedGroup);
     let (old, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-    world.groups_mut().get_mut(selected).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
+    world.groups_mut().get_mut(selected).unwrap().units.push(handle);
     let mut pending = None;
     assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_some());
     assert!(pending.is_some());
@@ -324,12 +319,12 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     // the already selected pair, reading the source after that callback.
     world.units_mut().remove(old);
     let (added, member) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-    world.groups_mut().get_mut(active).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
+    world.groups_mut().get_mut(active).unwrap().units.push(member);
     let _previous = world.set_player(slot, Box::new(Player::new()));
     world.initialize_player_groups(slot);
     assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_none());
     assert!(pending.is_none());
-    assert_eq!(world.groups().get(selected).unwrap().units, UnitHandle::known([member]));
+    assert_eq!(world.groups().get(selected).unwrap().units, [member]);
     assert_eq!(world.units().holders(added), Some(2));
     let next = world.player(slot).unwrap().objects.mSelectedGroup;
     assert!(world.groups().get(next).unwrap().units.is_empty());

@@ -1861,19 +1861,19 @@ mod tests {
     fn removing_a_contact_reports_only_the_first_release() {
         let mut world = World::new();
         let (_, source) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (_, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        Change::Field(Field::AddContact(peer)).apply(&mut world, UnitHandle::from_u64(source));
+        let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        Change::Field(Field::AddContact(peer)).apply(&mut world, Some(source));
         let remove = || Change::Field(Field::RemoveContact(peer));
         assert!(!remove().apply(&mut world, None));
-        assert!(remove().apply(&mut world, UnitHandle::from_u64(source)));
-        assert!(!remove().apply(&mut world, UnitHandle::from_u64(source)));
+        assert!(remove().apply(&mut world, Some(source)));
+        assert!(!remove().apply(&mut world, Some(source)));
     }
 
     #[test]
     fn a_contact_that_names_no_unit_changes_nothing() {
         let mut world = World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        let (peer_id, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (peer_id, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         crate::units::cu_cargo::add_contact_in(&mut world, Some(unit), Some(peer));
         let state = |world: &World| {
             let holders = [id, peer_id].map(|id| world.units().holders(id));
@@ -1905,10 +1905,10 @@ mod tests {
         assert_eq!(Query::PassengerIndex(-2).get(&world, carrier), -1);
         let saved = i64::from(u32::MAX - 1);
         assert_eq!(Query::PassengerIndex(saved).get(&world, carrier), 1);
-        assert_eq!(LinkedUnit::Passenger(saved).get(&world, carrier), UnitHandle::from_u64(plane));
-        assert!(!Change::ReleaseExiting(UnitHandle::from_u64(other)).apply(&mut world, UnitHandle::from_u64(carrier)));
+        assert_eq!(LinkedUnit::Passenger(saved).get(&world, carrier), Some(plane));
+        assert!(!Change::ReleaseExiting(Some(other)).apply(&mut world, Some(carrier)));
         assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -2);
-        assert!(Change::ReleaseExiting(UnitHandle::from_u64(plane)).apply(&mut world, UnitHandle::from_u64(carrier)));
+        assert!(Change::ReleaseExiting(Some(plane)).apply(&mut world, Some(carrier)));
         assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -1);
     }
 
@@ -1926,15 +1926,15 @@ mod tests {
         transport.complex.mCargoRoom = 1;
         transport.complex.mCargo = vec![Some(pid), None, Some(pid)];
         let (id, holder) = w.units_mut().insert(transport, true);
-        let unload = |index| Change::UnloadCargo { cargo: UnitHandle::from_u64(peer), index };
+        let unload = |index| Change::UnloadCargo { cargo: Some(peer), index };
         w.units_mut().set_holders(pid, 2);
-        assert!(unload(2).apply(&mut w, UnitHandle::from_u64(holder)));
+        assert!(unload(2).apply(&mut w, Some(holder)));
         let cx = &w.units().get(id).unwrap().complex;
         assert_eq!(cx.mCargo, [Some(pid), None]);
         assert_eq!(cx.mCargoRoom, 3);
         w.units_mut().set_holders(pid, 1);
         w.units_mut().get_mut(id).unwrap().complex.mCargoRoom = i32::MAX;
-        assert!(!unload(0).apply(&mut w, UnitHandle::from_u64(holder)));
+        assert!(!unload(0).apply(&mut w, Some(holder)));
         let cx = &w.units().get(id).unwrap().complex;
         assert_eq!(cx.mCargo, [None]);
         assert_eq!(cx.mCargoRoom, i32::MIN + 1);
@@ -1955,12 +1955,10 @@ mod tests {
         let old = crate::ids::TilePos::new(4, 5);
         u.rts.mTile = Some(old);
         let (id, handle) = w.units_mut().insert(u, true);
-        assert!(Change::MoveCoordinates((9, 8)).apply(&mut w, UnitHandle::from_u64(handle)));
+        assert!(Change::MoveCoordinates((9, 8)).apply(&mut w, Some(handle)));
         let u = w.units().get(id).unwrap();
         assert_eq!((u.rts.mTileX, u.rts.mTileY, u.rts.mTile), (9, 8, Some(old)));
-        assert!(
-            !Change::MoveCoordinates((crate::units::eu_body::OFF_MAP, 0)).apply(&mut w, UnitHandle::from_u64(handle))
-        );
+        assert!(!Change::MoveCoordinates((crate::units::eu_body::OFF_MAP, 0)).apply(&mut w, Some(handle)));
     }
 
     #[test]
@@ -1970,7 +1968,7 @@ mod tests {
         let mut p = Box::new(Player::new());
         let (cid, member) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let group = w.groups_mut().alloc(Default::default());
-        w.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
+        w.groups_mut().get_mut(group).unwrap().units.push(member);
         p.objects.mSelectedGroup = Some(group);
         w.set_player(pid, p);
         let mut source = Box::new(Unit::new(true));
@@ -1980,7 +1978,7 @@ mod tests {
         assert_eq!(Query::Selected.get(&w, handle), 1);
         w.groups_mut().remove(group);
         let replacement = w.groups_mut().alloc(Default::default());
-        w.groups_mut().get_mut(replacement).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
+        w.groups_mut().get_mut(replacement).unwrap().units.push(member);
         assert_eq!(Query::Selected.get(&w, handle), 0);
     }
 
@@ -1991,8 +1989,8 @@ mod tests {
         let (pid, peer) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         w.units_mut().get_mut(id).unwrap().complex.mGrowth = 3.;
         w.units_mut().get_mut(pid).unwrap().complex.mGrowth = 2.;
-        for target in [holder, 0, peer] {
-            Change::Link(Link::HoldByGrowth, UnitHandle::from_u64(target)).apply(&mut w, UnitHandle::from_u64(holder));
+        for target in [Some(holder), None, Some(peer)] {
+            Change::Link(Link::HoldByGrowth, target).apply(&mut w, Some(holder));
         }
         assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [None, Some(pid), Some(id)]);
     }
@@ -2015,13 +2013,13 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mUnitClass = Some(id);
         let (uid, source) = world.units_mut().insert(unit, true);
-        Change::InitializeClass(Some(selected)).apply(&mut world, UnitHandle::from_u64(source));
+        Change::InitializeClass(Some(selected)).apply(&mut world, Some(source));
         let unit = world.units().get(uid).unwrap();
         assert_eq!(unit.physical_model.scale, 2.0);
         assert!(unit.complex.mIsCitizen);
         assert!(!unit.complex.mIsDeletable);
         assert_eq!((unit.complex.mCargoRoom, unit.complex.mCollisionRadius), (6, 2.25));
-        Change::InitializeClass(None).apply(&mut world, UnitHandle::from_u64(source));
+        Change::InitializeClass(None).apply(&mut world, Some(source));
         let unit = world.units().get(uid).unwrap();
         assert_eq!(unit.physical_model.scale, 1.5);
         assert!(unit.complex.mIsDeletable);
@@ -2072,17 +2070,17 @@ mod tests {
         };
         let (a, pa, _) = add(1);
         let (b, pb, second) = add(2);
-        assert_eq!(Query::Stance(UnitHandle::from_u64(b)).get(&world, a), 7);
+        assert_eq!(Query::Stance(Some(b)).get(&world, a), 7);
         assert_eq!(Query::StanceToward(PlayerHandle::from_u64(pb)).get(&world, a), 7);
         assert!(!crate::units::uai_cond::OwnerState::read(&world, world.units().get_by_handle(a)).flags.human);
         assert_eq!(Query::EnemyState(PlayerHandle::from_u64(pa)).get(&world, b), 7);
-        assert_eq!(Query::Hostile(UnitHandle::from_u64(b)).get(&world, a), 1);
-        assert_eq!(Query::Hostile(UnitHandle::from_u64(a)).get(&world, b), 0);
-        assert_eq!(Query::Hostile(UnitHandle::from_u64(b)).get(&world, b), 0);
+        assert_eq!(Query::Hostile(Some(b)).get(&world, a), 1);
+        assert_eq!(Query::Hostile(Some(a)).get(&world, b), 0);
+        assert_eq!(Query::Hostile(Some(b)).get(&world, b), 0);
         assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, b), 1);
         assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 0);
         world.take_player(second);
-        assert_eq!(Query::Stance(UnitHandle::from_u64(b)).get(&world, a), 0);
+        assert_eq!(Query::Stance(Some(b)).get(&world, a), 0);
         assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 1);
         assert_eq!(Query::Friend(PlayerHandle::from_u64(pa)).get(&world, 0), 1);
     }
@@ -2097,12 +2095,12 @@ mod tests {
         let mut record = Box::new(Unit::new(false));
         record.unit.mComplexUnit = Some(id);
         let (_, unit) = world.units_mut().insert(record, false);
-        assert_eq!(FloatField::ComplexScale.resolve(&world, UnitHandle::from_u64(unit)).to_bits(), (-0.0f32).to_bits());
+        assert_eq!(FloatField::ComplexScale.resolve(&world, Some(unit)).to_bits(), (-0.0f32).to_bits());
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), i64::from((-22.5f32).to_bits()));
         world.units_mut().remove(id);
-        assert_eq!(FloatField::ComplexScale.resolve(&world, UnitHandle::from_u64(unit)), 0.0);
+        assert_eq!(FloatField::ComplexScale.resolve(&world, Some(unit)), 0.0);
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), 0);
-        assert_eq!(Query::BuildQueueIndex(UnitHandle::from_u64(unit)).get(&world, 0), -1);
+        assert_eq!(Query::BuildQueueIndex(Some(unit)).get(&world, 0), -1);
         assert_eq!(SlotPlayer(u16::MAX).resolve(&world, None), None);
     }
 
@@ -2136,20 +2134,20 @@ mod tests {
         record.unit.mStats = Some(stats);
         record.complex.mVelocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
-        assert_eq!(FloatField::Range.resolve(&world, UnitHandle::from_u64(unit)), 9.25);
-        assert_eq!(FloatField::LineOfSight.resolve(&world, UnitHandle::from_u64(unit)), 13.);
-        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, UnitHandle::from_u64(unit)), 0.25);
-        assert_eq!(FloatField::ConversionResistance.resolve(&world, UnitHandle::from_u64(unit)), 1.);
-        Change::Stop.apply(&mut world, UnitHandle::from_u64(unit));
+        assert_eq!(FloatField::Range.resolve(&world, Some(unit)), 9.25);
+        assert_eq!(FloatField::LineOfSight.resolve(&world, Some(unit)), 13.);
+        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, Some(unit)), 0.25);
+        assert_eq!(FloatField::ConversionResistance.resolve(&world, Some(unit)), 1.);
+        Change::Stop.apply(&mut world, Some(unit));
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mVelocity, cx.mF21C), (0.0, 3.5));
         world.remove_upgrade(stats);
-        Change::Stop.apply(&mut world, UnitHandle::from_u64(unit));
+        Change::Stop.apply(&mut world, Some(unit));
         assert_eq!(world.units().get(id).unwrap().complex.mF21C, 0.0);
-        assert_eq!(FloatField::Range.resolve(&world, UnitHandle::from_u64(unit)), 0.0);
-        assert_eq!(FloatField::LineOfSight.resolve(&world, UnitHandle::from_u64(unit)), 0.);
-        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, UnitHandle::from_u64(unit)), 0.);
-        assert_eq!(FloatField::ConversionResistance.resolve(&world, UnitHandle::from_u64(unit)), 0.);
+        assert_eq!(FloatField::Range.resolve(&world, Some(unit)), 0.0);
+        assert_eq!(FloatField::LineOfSight.resolve(&world, Some(unit)), 0.);
+        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, Some(unit)), 0.);
+        assert_eq!(FloatField::ConversionResistance.resolve(&world, Some(unit)), 0.);
     }
 
     #[test]
@@ -2157,13 +2155,13 @@ mod tests {
         let mut world = World::new();
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let (other_id, other) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        assert_eq!(Query::SamePlayer(UnitHandle::from_u64(other)).get(&world, unit), 1);
-        Change::Link(Link::PreviousPart, UnitHandle::from_u64(unit)).apply(&mut world, UnitHandle::from_u64(unit));
-        Change::PreviousNext(true).apply(&mut world, UnitHandle::from_u64(unit));
-        assert_eq!(LinkedUnit::PreviousNext.get(&world, unit), UnitHandle::from_u64(unit));
-        Change::Link(Link::PreviousPart, UnitHandle::from_u64(other)).apply(&mut world, UnitHandle::from_u64(unit));
-        Change::PreviousNext(true).apply(&mut world, UnitHandle::from_u64(unit));
-        assert_eq!(LinkedUnit::NextPart.get(&world, other), UnitHandle::from_u64(unit));
+        assert_eq!(Query::SamePlayer(Some(other)).get(&world, unit), 1);
+        Change::Link(Link::PreviousPart, Some(unit)).apply(&mut world, Some(unit));
+        Change::PreviousNext(true).apply(&mut world, Some(unit));
+        assert_eq!(LinkedUnit::PreviousNext.get(&world, unit), Some(unit));
+        Change::Link(Link::PreviousPart, Some(other)).apply(&mut world, Some(unit));
+        Change::PreviousNext(true).apply(&mut world, Some(unit));
+        assert_eq!(LinkedUnit::NextPart.get(&world, other), Some(unit));
         world.units_mut().remove(other_id);
         assert_eq!(LinkedUnit::PreviousPart.get(&world, unit), None);
         assert_eq!(LinkedUnit::PreviousNext.get(&world, unit), None);
@@ -2173,13 +2171,12 @@ mod tests {
     fn queues_keep_signed_technology_and_normalize_flags() {
         let mut world = World::new();
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        Change::Field(Field::AppendProduction(production_entry(22, 0))).apply(&mut world, UnitHandle::from_u64(unit));
-        Change::Field(Field::PrependProduction(production_entry(-77, -1)))
-            .apply(&mut world, UnitHandle::from_u64(unit));
+        Change::Field(Field::AppendProduction(production_entry(22, 0))).apply(&mut world, Some(unit));
+        Change::Field(Field::PrependProduction(production_entry(-77, -1))).apply(&mut world, Some(unit));
         assert_eq!(Query::Technology(0).get(&world, unit), -77);
         assert_eq!(Query::FrontFlag.get(&world, unit), 1);
         assert_eq!(Query::BackTech.get(&world, unit), 22);
-        Change::Field(Field::QueueTechnology(1, 33)).apply(&mut world, UnitHandle::from_u64(unit));
+        Change::Field(Field::QueueTechnology(1, 33)).apply(&mut world, Some(unit));
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
     }
@@ -2212,7 +2209,7 @@ mod tests {
         assert!(FinalRelease::from_step(UnitStep::retained(&mut world, key)).is_none());
         assert_eq!(world.units().get(key).unwrap().complex.mNumOrbitals, 1);
         let last = FinalRelease::from_step(UnitStep::retained(&mut world, key)).unwrap();
-        assert_eq!(last.unit, UnitHandle::from_u64(handle));
+        assert_eq!(last.unit, Some(handle));
         assert!(matches!(last.release, Release::Complex(model) if model.key==key));
         assert_eq!(world.units().get(key).unwrap().complex.mNumOrbitals, 0);
         assert_eq!(world.units().holders(key), Some(1));
@@ -2226,8 +2223,8 @@ mod tests {
         let mut step = UnitStep::new(&mut world, handle, false);
         assert_eq!(step.retain(), Some(id));
         assert_eq!(
-            step.release(|u, item| (u.holders(id), item.as_handle())),
-            Some(Release::Retained((Some(1), handle)))
+            step.release(|u, item| (u.holders(id), item.key())),
+            Some(Release::Retained((Some(1), Some(handle))))
         );
         assert_eq!(
             UnitStep::new(&mut world, handle, false).release(|_, _| panic!("final")),

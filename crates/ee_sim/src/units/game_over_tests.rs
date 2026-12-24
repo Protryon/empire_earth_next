@@ -164,7 +164,7 @@ fn a_wonder_win_precedes_individual_defeats() {
     wonder.complex.mCloaked = 12_000;
     let (_, handle) = world.units_mut().insert(wonder, false);
     let winner = seat(&mut world, 2);
-    winner.lists.get_or_insert_with(Default::default).wonders.push(crate::ids::UnitHandle::from_u64(handle).unwrap());
+    winner.lists.get_or_insert_with(Default::default).wonders.push(handle);
     winner.saved.mEndOfGameCount = 0;
     assert_eq!(wonder_countdowns(&world, 1, 41_999), [(1, 2, 1)]);
     let mut check = VictoryCheck::new(VictoryInput { wonders: 1, ..input() });
@@ -189,7 +189,7 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     unit.complex.mIsBuilt = false;
     let (id, handle) = world.units_mut().insert(unit, true);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    seat(&mut world, 1).objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
+    seat(&mut world, 1).objects.mFirstUnit = Some(handle);
     let recover = |w: &World| can_recover(w, player(w, 1).unwrap());
     assert!(!recover(&world));
     world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;

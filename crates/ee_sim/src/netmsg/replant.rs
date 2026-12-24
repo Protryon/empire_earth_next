@@ -174,7 +174,7 @@ mod tests {
         unit.rts.mPlayer = Some(player);
         unit.unit.mUnitClass = Some(class);
         unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id as usize & 0x7f];
         bucket.first = Some(handle);

@@ -689,15 +689,15 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
     };
     let (_, u) = add(source);
     let (key, enemy) = add(target);
-    assert!(can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
+    assert!(can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
     world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = true;
-    assert!(!can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
+    assert!(!can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
     world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = false;
     world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 3;
-    assert!(!can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
+    assert!(!can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
     world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 4;
     world.units_mut().remove(key);
-    assert!(!can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
+    assert!(!can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
 }
 
 #[test]
@@ -1032,7 +1032,7 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
         goals: vec![Some(current), Some(active)],
         ..Default::default()
     }));
-    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let (id, handle) = world.units_mut().insert(unit, false);
     let automatic = |world: &crate::World| crate::units::waypoints::auto_waypoint_queued(world, Some(handle));
     let elapsed = |world: &crate::World| {
         TriggerState::read(world, world.units().get_by_handle(handle), Focus::GoalClock(active)).elapsed
@@ -1104,7 +1104,7 @@ fn the_attack_goal_flags() {
     t.rts.mPlayer = Some(other);
     t.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     t.complex.mIsDisabled = true;
-    let (tid, target) = world.units_mut().insert_unit(t, true);
+    let (tid, target) = world.units_mut().insert(t, true);
     world.units_mut().get_mut(tid).unwrap().unit.mComplexUnit = Some(tid);
     let mut s = Box::new(crate::world::Unit::new(true));
     s.rts.mPlayer = Some(pid);
@@ -1141,7 +1141,7 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     world.units_mut().get_mut(key).unwrap().complex.mPower = -17;
     assert!(ActiveGoal::read(&world, world.units().get_by_handle(handle), 0).is_none());
     let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit);
-    assert_eq!(idle.last_attacker, UnitHandle::from_u64(attacker));
+    assert_eq!(idle.last_attacker, Some(attacker));
     assert_eq!(idle.power, -17);
     let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
     world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
@@ -1186,15 +1186,9 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     assert!(!TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
     source.complex.mCitizenBuildQueue.push(Some(id));
     assert!(TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
-    assert_eq!(
-        TriggerState::read(&world, Some(&source), Focus::Response(Some(UnitHandle::from_u64(handle)))).distance_squared,
-        25.
-    );
+    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Response(Some(Some(handle)))).distance_squared, 25.);
     world.units_mut().remove(id);
-    assert_eq!(
-        TriggerState::read(&world, Some(&source), Focus::Response(Some(UnitHandle::from_u64(handle)))).distance_squared,
-        0.
-    );
+    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Response(Some(Some(handle)))).distance_squared, 0.);
 }
 
 #[test]
