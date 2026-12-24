@@ -273,6 +273,8 @@ or `&mut World` parameter.
 - `mServerMessageQueueLock`: gone. It framed a tick and its inputs on the physics thread's queue, over a small lock for the
   queue itself, and the physics thread kept it for the whole drain, ticks included. The queue holds `TickBatch` now, a tick
   with its inputs, so half a batch cannot be there, not even after a clear from the loader, which has no World in hand.
+- `mSaveGameLock`: gone. The physics thread kept it while a save ran, and its presence said whether the worker was ready. Now
+  `SaveRequests` says so itself, behind the lock that was there for its queue.
 
 ## The statics of this lane
 
