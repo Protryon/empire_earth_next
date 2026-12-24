@@ -1280,7 +1280,7 @@ pub(super) fn nearest_construction_site(world: &crate::World, p: PlayerHandle, u
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
 pub(crate) fn citizen_passability_in(world: &crate::World, p: PlayerHandle) -> i32 {
     use super::player::PlayerQuery;
-    let stats = super::player_upgrades::SlotAt(known::unit::CITIZEN).read(world, Some(p)).upgrade;
+    let stats = super::player_upgrades::SlotAt(known::unit::CITIZEN.index()).read(world, Some(p)).upgrade;
     world.upgrade(stats).map_or(0, |s| passability(s.fields.terrain_mask))
 }
 

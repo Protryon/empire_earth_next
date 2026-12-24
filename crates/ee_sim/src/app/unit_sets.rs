@@ -167,7 +167,7 @@ pub type UnitSets = Vec<Option<Box<EeUnitSet>>>;
 /// type set its listed types; an included set adds its own, an excluded set's are never in it; a set with nothing
 /// (no families, types or included set) holds every type. `family` is the unit type's class's family (None: no
 /// class, as the C++'s NULL class).
-pub fn contains(sets: &UnitSets, index: usize, unit_type: ClassId, family: &dyn Fn(u32) -> Option<u32>) -> bool {
+pub fn contains(sets: &UnitSets, index: usize, unit_type: ClassId, family: &dyn Fn(ClassId) -> Option<u32>) -> bool {
     let Some(Some(s)) = sets.get(index) else { return false };
     let mut allowed;
     if s.families.is_empty() && s.types.is_empty() && s.included == 0 {
@@ -176,7 +176,7 @@ pub fn contains(sets: &UnitSets, index: usize, unit_type: ClassId, family: &dyn 
         allowed = false;
         if let Some(f) = family(unit_type) {
             let in_family = s.families.contains(&f);
-            let listed = s.types.contains(&unit_type);
+            let listed = s.types.contains(&unit_type.raw().into());
             allowed = if s.has_families { in_family && !listed } else { listed };
         }
         if !allowed && s.included != 0 && contains(sets, s.included, unit_type, family) {
@@ -209,14 +209,14 @@ pub struct UnitSetTable {
 
 /// The family of unit type `t`'s class (`gUnitClassTable[t]->mFamily`).
 #[cfg(not(test))]
-fn family_of_in(classes: &UnitClassTable, t: u32) -> Option<u32> {
-    u16::try_from(t).ok().and_then(|i| classes.get(crate::ids::ClassId::new(i))).map(|c| c.fields.family)
+fn family_of_in(classes: &UnitClassTable, t: ClassId) -> Option<u32> {
+    classes.get(t).map(|c| c.fields.family)
 }
 
 #[cfg(test)]
-fn family_of_in(_classes: &UnitClassTable, t: u32) -> Option<u32> {
+fn family_of_in(_classes: &UnitClassTable, t: ClassId) -> Option<u32> {
     // the tests' classes: unit type t of family t / 10
-    Some(t / 10)
+    Some(u32::from(t.raw()) / 10)
 }
 
 /// `EEUnitClassCount()` (`gUnitClassTable.size()`).
@@ -379,10 +379,14 @@ pub fn is_empty_in(w: &crate::World, index: usize) -> bool {
     set_in(w, index).is_none_or(EeUnitSet::is_empty)
 }
 
+/// Every class number of this world after `after`, in ascending order.
+fn types_after(w: &crate::World, after: u32) -> impl Iterator<Item = ClassId> {
+    (after + 1..class_count_in(w)).map_while(|u| u16::try_from(u).ok()).map(ClassId::new)
+}
+
 /// Next member in ascending order, excluding unit type zero.
 pub fn next_type_in(w: &crate::World, index: usize, after: u32) -> u32 {
-    let count = class_count_in(w);
-    (after + 1..count).find(|&u| contains_in(w, index, u)).unwrap_or(0)
+    types_after(w, after).find(|&u| contains_in(w, index, u)).unwrap_or_default().raw().into()
 }
 
 /// Collects all unit types held by set `index` in `w` in ascending order (empty when no set is at `index`).
@@ -390,8 +394,7 @@ pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<ClassId> {
     if set_in(w, index).is_none() {
         return Vec::new();
     }
-    let count = class_count_in(w);
-    (1..count).filter_map(|u| ClassId::from_record(u as i32)).filter(|&u| contains_in(w, index, u)).collect()
+    types_after(w, 0).filter(|&u| contains_in(w, index, u)).collect()
 }
 
 #[cfg(test)]

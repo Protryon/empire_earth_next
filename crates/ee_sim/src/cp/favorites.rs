@@ -91,7 +91,8 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
                 ops::plce::COUNT_OWN,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
-            let count = super::placement::count_living(placements, first);
+            let count = ClassId::from_record(first)
+                .map_or(0, |first| super::placement::count_living(placements, first));
             if let Some(mut note) = scope {
                 note.word(first as u32);
                 note.word(count as u32);
@@ -102,7 +103,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
             }
         }
         if eligible {
-            lines.add(f.ai_kind, f.unit_type);
+            lines.add(f.ai_kind, f.unit_type.raw().into());
         }
     }
     lines
@@ -111,6 +112,11 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
 pub(super) struct Favorites {
     restore: bool,
     index: usize,
+}
+
+/// Whether the class a saved record names is in this world's tables.
+fn installed(world: &crate::World, unit_type: u32) -> bool {
+    ClassId::from_record(unit_type as i32).is_some_and(|class| world.class(class).is_some())
 }
 
 impl Favorites {
@@ -135,7 +141,7 @@ impl Favorites {
                 Space => (fields.favorite_space_type, known::unit::SP15_CAPITAL_SHIP),
             };
             if selected.is_none() {
-                if self.restore && super::place_world::SiteClass(current as i32).select_in(world).is_some() {
+                if self.restore && installed(world, current) {
                     self.index += 1;
                     continue;
                 }
@@ -147,12 +153,10 @@ impl Favorites {
             let choice = selected.take();
             FavoriteChoice { player, domain, selected: choice }.apply_in(world);
             // The original history records the choice before load fallback.
-            if self.restore
-                && super::place_world::SiteClass(choice.unwrap_or(current) as i32).select_in(world).is_none()
-            {
+            if self.restore && !installed(world, choice.unwrap_or(current)) {
                 let p = world.player_by_handle_mut(player).expect("registered player");
                 let fields = &mut p.computer_mut().expect("computer player").fields;
-                super::events::apply_favorite(fields, domain, Some(default));
+                super::events::apply_favorite(fields, domain, Some(default.raw().into()));
             }
             self.index += 1;
         }

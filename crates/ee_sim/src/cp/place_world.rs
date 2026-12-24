@@ -239,7 +239,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
     if let Some(c) = u.class_in(w) {
         let fields = &c.unit_class().fields;
         i.has_class = 1;
-        i.unit_type = fields.unit_type.raw() as i32;
+        i.unit_type = fields.unit_type;
         i.tile_size = fields.tile_size;
         i.category = fields.category;
         i.family = fields.family as i32;
@@ -310,13 +310,13 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
     }
 }
 
-pub(super) struct SiteClass(pub i32);
+pub(super) struct SiteClass(pub ClassId);
 
 impl super::Selection for SiteClass {
     type Matched<'w> = &'w crate::world::UnitClass;
 
     fn select_in(self, world: &crate::World) -> Option<&crate::world::UnitClass> {
-        world.unit_classes().get(crate::ids::ClassId::new(u16::try_from(self.0).ok()?))
+        world.class(self.0)
     }
 }
 
@@ -406,8 +406,8 @@ mod game {
     use super::*;
 
     impl<'w> Terrain<'w> {
-        pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
-            let class = super::SiteClass(index).select_in(self.world);
+        pub fn walkable(self, unit_type: ClassId) -> impl Fn([i32; 2]) -> bool + 'w {
+            let class = super::SiteClass(unit_type).select_in(self.world);
             move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t.index()])
         }
     }
@@ -736,7 +736,7 @@ mod tests {
     fn dock_search_needs_both_the_class_and_installed_gaia() {
         use crate::cp::{Owner, Selection};
         let mut w = crate::World::new();
-        let key = || (SiteClass(36), Owner::Slot(0));
+        let key = || (SiteClass(ClassId::new(36)), Owner::Slot(0));
         assert!(key().select_in(&w).is_none());
         let mut dock = crate::world::UnitClass::new();
         dock.fields.tile_size = 4;

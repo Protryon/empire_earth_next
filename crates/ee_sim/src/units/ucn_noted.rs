@@ -2,6 +2,7 @@
 //! The dispatch class may differ from the unit's current class. Keep both in
 //! one request and resolve world records only during the relevant phase.
 
+use crate::ids::ClassId;
 use super::{
     cls_host::{ClsGame, TransportView},
     cls_transport::{self as tr, Cls},
@@ -1003,7 +1004,7 @@ pub(super) fn wall_gate_fit(
     owner: &dyn GameWorld,
     tile: [i32; 2],
     direction: i32,
-    unit_type: u32,
+    unit_type: ClassId,
     units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
@@ -1017,7 +1018,7 @@ pub(super) fn wall_gate_fit(
 /// Probe in wall-manager order, emitting one DoesWallGateFit note per
 /// direction up to and including the first fit.
 #[cfg(not(test))]
-pub(crate) fn first_gate_side(world: &crate::World, tile: [i32; 2], unit_type: u32) -> i64 {
+pub(crate) fn first_gate_side(world: &crate::World, tile: [i32; 2], unit_type: ClassId) -> i64 {
     let mut reader = super::uu_cases::View(world);
     let mut units = Vec::new();
     for side in 1..=4 {
@@ -1033,13 +1034,13 @@ pub(super) fn wall_gate_fit_in(
     reader: &mut super::uu_cases::View<'_>,
     tile: [i32; 2],
     direction: i32,
-    unit_type: u32,
+    unit_type: ClassId,
     units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
     let mut n = note(reader.0, CaptureTag::DoesWallGateFit);
-    n.t(tile).i(i64::from(direction)).i(i64::from(unit_type));
-    let fits = super::ucb_gate::wall_gate_fit(reader, tile, direction, unit_type as i32, units, sim_world);
+    n.t(tile).i(i64::from(direction)).i(unit_type.raw().into());
+    let fits = super::ucb_gate::wall_gate_fit(reader, tile, direction, unit_type, units, sim_world);
     n.i(i64::from(fits));
     if n.is_on() {
         n.ul(reader.0, units);

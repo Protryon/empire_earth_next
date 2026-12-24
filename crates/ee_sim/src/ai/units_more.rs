@@ -542,7 +542,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             continue;
         };
         let did = d.id.raw();
-        let price_type = class.as_ref().map_or(known::unit::CITIZEN, |name| name.id);
+        let price_type = class.as_ref().map_or(known::unit::CITIZEN, |name| name.id).raw().into();
         let class = class.map(|name| name.resolve(l, s));
         let kept = into && push_kept(l, n + 1, did, class.as_ref());
         all_kept &= kept;
@@ -1222,7 +1222,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
     let plan = s.scan(|world, st| {
         use crate::units::kinds::{class_kinds_of, ClassKinds};
-        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
+        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate).raw().into());
         let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category()).is(ClassKinds::GATE))?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech?)).is_some();

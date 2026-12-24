@@ -102,7 +102,8 @@ impl CostSource {
             // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
             input.in_cost_set = usize::try_from(variant.cost_set)
                 .ok()
-                .is_some_and(|set| crate::app::unit_sets::contains_in(world, set, product as u32));
+                .zip(ClassId::from_record(product))
+                .is_some_and(|(set, product)| crate::app::unit_sets::contains_in(world, set, product));
             if input.in_cost_set {
                 input.cost_set_factor = variant.cost_set_factor;
             }

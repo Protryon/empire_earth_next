@@ -274,7 +274,7 @@ impl<'a> CreationView<'a> {
                     .and_then(|u| u.class_in(world))
                     .map(|k| k.handle())
             }
-            None => usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)),
+            None => world.class(unit_type).map(crate::world::UnitClass::as_handle),
         }
     }
 
@@ -328,7 +328,7 @@ struct AreaPlacement {
     object: crate::ids::ScenarioElementId,
     area: u32,
     saved: AreaFilter,
-    search_kind: Option<u32>,
+    search_kind: Option<ClassId>,
 }
 
 /// The off-map area skips the location search. Otherwise read the unit class

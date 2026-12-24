@@ -51,7 +51,7 @@ pub struct EeCpPlacement {
     /// `mSiteTilesCollected`
     pub site_tiles_collected: bool,
     /// `UnitAdded`'s classes (not saved)
-    pub types_seen: BTreeSet<i32>,
+    pub types_seen: BTreeSet<ClassId>,
 }
 
 // ---- the epoch's classes (the original civilization manager's)

@@ -480,7 +480,7 @@ impl IconFrame {
             let kind = world.class(complex.unit.unit_class?)?.fields.unit_type;
             let group = world.player(complex.rts.player?)?.objects.active_group;
             let group = world.groups().get(group)?;
-            let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
+            let has = |ty| group.type_counts.contains_key(&ty);
             Some(
                 has(kind)
                     || (matches!(kind, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL)
@@ -1009,7 +1009,7 @@ mod tests {
         unit.complex.is_built = true;
         let (id, _) = world.units_mut().insert(unit, false);
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
-        world.groups_mut().get_mut(group).unwrap().type_counts.insert(0x29, 1);
+        world.groups_mut().get_mut(group).unwrap().type_counts.insert(ClassId::new(0x29), 1);
         assert_eq!(IconFrame::project(&world, id), IconFrame::Visible);
         world.groups_mut().get_mut(group).unwrap().type_counts.clear();
         crate::app::ghosts::push_in(&mut world, GhostId::from_parts(1, 1));

@@ -1,5 +1,6 @@
 //! Complex doppelganger models and the pre-0.201 foundation fix.
 
+use crate::ids::ClassId;
 use crate::ids::GraphicObjectHandle;
 use crate::ids::{DoppelgangerId, PlayerHandle, UnitHandle};
 use crate::units::dm_dop::SavedImage;
@@ -151,7 +152,7 @@ impl ModelRepair {
     }
 }
 
-pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
+pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: ClassId) -> bool {
     unit.complex.is_foundation =
         land && kind != known::unit::B_FARM && !unit.complex.is_built && unit.unit.hit_points == 1;
     unit.complex.is_foundation

@@ -310,8 +310,8 @@ impl BuildingRequest {
             Self::Preview(worker) => Some(worker),
         }
     }
-    pub(super) fn blocked(class: i32, capitols: i32) -> bool {
-        ClassId::from_record(class) == Some(known::unit::B_CAPITOL) && capitols != 0
+    pub(super) fn blocked(class: ClassId, capitols: i32) -> bool {
+        class == known::unit::B_CAPITOL && capitols != 0
     }
 }
 
@@ -582,7 +582,7 @@ pub trait Host {
         technology: TechnologyId,
         builder: BuildingRequest,
         sim_world: &mut crate::World,
-    ) -> Option<(u32, i32, i32)>;
+    ) -> Option<(u32, ClassId, i32)>;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
     fn can_place_on_tile(
         &mut self,
@@ -684,7 +684,7 @@ pub trait Host {
     fn next_rally_member(
         &mut self,
         units: &mut std::vec::IntoIter<u32>,
-        building_type: i64,
+        building_type: Option<ClassId>,
         sim_world: &crate::World,
     ) -> Option<(u32, bool)>;
     /// `unit->ClearGoalQueue(queue)`
@@ -1180,7 +1180,7 @@ pub mod game {
             self.route_leader(
                 member,
                 |unit, order| {
-                    if order.world.command_unit(unit, None).unit_type == known::unit::PATHPOINT {
+                    if order.world.command_unit(unit, None).unit_type == Some(known::unit::PATHPOINT) {
                         let route = order.world.command_member(unit).and_then(|u| u.patrol_group_id());
                         PatrolTarget::Insert(PatrolInsert {
                             unit,
@@ -1328,7 +1328,7 @@ pub mod game {
             technology: TechnologyId,
             builder: BuildingRequest,
             sim_world: &mut crate::World,
-        ) -> Option<(u32, i32, i32)> {
+        ) -> Option<(u32, ClassId, i32)> {
             use std::ops::ControlFlow::{Break, Continue};
             let player = player?;
             sim_world.prepare_update(|world| {
@@ -1567,7 +1567,7 @@ pub mod game {
         fn next_rally_member(
             &mut self,
             units: &mut std::vec::IntoIter<u32>,
-            building_type: i64,
+            building_type: Option<ClassId>,
             sim_world: &crate::World,
         ) -> Option<(u32, bool)> {
             if units.len() == 0 {
@@ -1817,7 +1817,7 @@ pub mod game {
                 epoch: node.epoch,
             })
         }
-        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+        fn research_candidate(&mut self, unit: u32, building_type: Option<ClassId>) -> crate::units::research::Candidate {
             let world = *self;
             world
                 .command_member(unit)
@@ -1830,7 +1830,10 @@ pub mod game {
                         building_type,
                         || {
                             u.class_in(world).is_some_and(|c| {
-                                crate::units::cls_answers::shares_research(&c.unit_class().fields, building_type)
+                                crate::units::cls_answers::shares_research(
+                                    &c.unit_class().fields,
+                                    building_type.unwrap_or_default(),
+                                )
                             })
                         },
                         // The fallback object record deliberately is not built.
@@ -2005,7 +2008,7 @@ pub(crate) mod tests {
         MaxHitPoints(u32),
         GarrisonCapacity(u32),
         TileNode(u32),
-        SharesRally(u32, i64),
+        SharesRally(u32, Option<ClassId>),
         NumQueues(u32),
         ClearQueue(u32, i64),
         ClearAllQueues(u32),
@@ -2071,7 +2074,7 @@ pub(crate) mod tests {
         pub specs: bool,
         pub made: usize,
         /// the technologies' unit classes; the capitols; CanProduce's and EECanPlaceOnTile's answers; the new building
-        pub tech_classes: BTreeMap<i32, i32>,
+        pub tech_classes: BTreeMap<i32, ClassId>,
         pub capitols: i32,
         pub produce: bool,
         pub place: bool,
@@ -2508,7 +2511,7 @@ pub(crate) mod tests {
             technology: TechnologyId,
             builder: BuildingRequest,
             _sim_world: &mut crate::World,
-        ) -> Option<(u32, i32, i32)> {
+        ) -> Option<(u32, ClassId, i32)> {
             let first = builder.first(|group| self.groups.get(&(group.simulated()))?.first().copied())?;
             self.calls.push(Call::TechClass(technology.raw()));
             let class = self.tech_classes.get(&technology.raw()).copied()?;
@@ -2755,7 +2758,7 @@ pub(crate) mod tests {
         fn next_rally_member(
             &mut self,
             units: &mut std::vec::IntoIter<u32>,
-            building_type: i64,
+            building_type: Option<ClassId>,
             sim_world: &crate::World,
         ) -> Option<(u32, bool)> {
             units.find_map(|unit| {
@@ -2944,7 +2947,7 @@ pub(crate) mod tests {
                 .get(&technology.raw())
                 .map(|node| crate::units::research::ResearchNode { scenario: self.scenario, ..*node })
         }
-        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+        fn research_candidate(&mut self, unit: u32, building_type: Option<ClassId>) -> crate::units::research::Candidate {
             let sim_world = &mut crate::World::new();
             let complex = self.unit_complex_id(unit, sim_world);
             let selected = crate::units::rally::selected(self, unit, sim_world);

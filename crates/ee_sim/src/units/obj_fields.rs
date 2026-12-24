@@ -258,7 +258,7 @@ pub(super) struct GhostView<'w> {
 impl GhostView<'_> {
     pub(super) fn snapshot(self) -> GhostSnapshot {
         let class = self.class.unwrap_or_default();
-        let upgrade = super::player_upgrades::at(self.world, self.ghost.fields.player, class.kind as u32 as usize);
+        let upgrade = super::player_upgrades::at(self.world, self.ghost.fields.player, class.kind.index());
         GhostSnapshot { upgrade, fields: self.ghost.fields, transformation: self.ghost.transformation, class }
     }
 }

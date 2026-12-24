@@ -168,7 +168,7 @@ impl<T: TickData> Tick<'_, T> {
         (self.host.command() != EEUnitActionID::kActionIdle).then(|| self.host.flight_time())
     }
 
-    fn building_type_and_standing(&self) -> (u32, bool) {
+    fn building_type_and_standing(&self) -> (ClassId, bool) {
         let kind = self.host.unit_type();
         let standing =
             (self.host.family() == FAMILY_WALLS || kind == known::unit::B_HOUSE) && self.host.hit_points() > 0;

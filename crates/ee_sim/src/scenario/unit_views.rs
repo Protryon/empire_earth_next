@@ -161,6 +161,8 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         let slot = usize::try_from(index).ok()?;
         world.unit_classes().at(slot).map(|row| field(&row.fields))
     };
+    let in_set =
+        |unit_type: i32, set| ClassId::from_record(unit_type).is_some_and(|class| contains_in(world, set, class));
     match op {
         ScenarioRead::ClassCount => Some(world.unit_classes().len() as i64),
         ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
@@ -170,9 +172,9 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.epoch)),
         ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.family)),
         ScenarioRead::ClassAiKind(a) => class(a, |k| k.ai_kind.number().into()),
-        ScenarioRead::ClassType(a) => class(a, |k| k.unit_type),
+        ScenarioRead::ClassType(a) => class(a, |k| k.unit_type.raw().into()),
         ScenarioRead::CategoryInSet(category, set) => {
-            Some(i64::from(contains_in(world, set as u32 as usize, category as u32)))
+            Some(i64::from(in_set(category, set as u32 as usize)))
         }
         ScenarioRead::UnitSetCount => Some(count_in(world) as i64),
         ScenarioRead::UnitSetHas(set, category) => {
@@ -180,7 +182,7 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
             Some(if set_handle_in(world, index).is_none() {
                 -1
             } else {
-                i64::from(contains_in(world, index, category as u32))
+                i64::from(in_set(category, index))
             })
         }
         _ => None,

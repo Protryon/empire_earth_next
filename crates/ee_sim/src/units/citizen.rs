@@ -65,7 +65,7 @@ pub trait CitizenRecords {
     /// Resource and storage in goal order.
     fn gather_units(&mut self, goal: Option<GoalId>) -> (Option<UnitHandle>, Option<UnitHandle>);
     fn active_resource(&mut self, goal: Option<GoalId>) -> Option<UnitHandle>;
-    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32>;
+    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<ClassId>;
     fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: ResourceType) -> bool;
     fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
     fn distance_to(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
@@ -407,7 +407,7 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t.raw() as i32, x.category as u32)
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t, x.category as u32)
             && t != known::unit::PATHPOINT
             && x.category != EEUnitCategory::kUnitCategoryAmbient
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)

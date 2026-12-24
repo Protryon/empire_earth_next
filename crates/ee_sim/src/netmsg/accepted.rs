@@ -199,11 +199,7 @@ impl Sender {
             return;
         }
         let unit_type = view.unit_type(clicked);
-        let Some(order) = ClassId::from_record(unit_type as i32)
-            .map(|unit_type| crate::units::player::ImprovementOrder { unit_type, kind })
-        else {
-            return;
-        };
+        let order = crate::units::player::ImprovementOrder { unit_type, kind };
         for i in 0..view.group_count(self.group) {
             let mut view = View(world);
             let member = view.group_unit(self.group, i);

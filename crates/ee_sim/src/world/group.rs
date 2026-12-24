@@ -59,7 +59,7 @@ pub struct Group {
     /// The saved ids of the members of a loaded group, until its pointers are repaired.
     pub saved_units: Vec<u32>,
     /// Per-unit-type member counts.
-    pub type_counts: BTreeMap<i64, i64>,
+    pub type_counts: BTreeMap<ClassId, i64>,
     /// Pending group path requests keyed by path id.
     pub requests: BTreeMap<i64, PathRequest>,
     /// Reserved per-unit destinations keyed by unit id.

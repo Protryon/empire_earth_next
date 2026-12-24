@@ -930,7 +930,7 @@ pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: 
     let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
     if u.rts.tile_node.is_none()
         || u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
-            [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&(c.fields.unit_type.raw() as i32))
+            [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&c.fields.unit_type)
         })
     {
         return;

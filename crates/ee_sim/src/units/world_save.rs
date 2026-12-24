@@ -829,7 +829,9 @@ fn read_ghosts(
         let mut g = EeUnitsWorldGhost::default();
         result = h.read_ulong(&mut g.id);
         if result == OK {
-            result = h.read_ulong(&mut g.unit_type);
+            let mut unit_type = 0;
+            result = h.read_ulong(&mut unit_type);
+            g.unit_type = ClassId::from_record(unit_type as i32).unwrap_or_default();
         }
         if result == OK {
             result = h.read_ulong(&mut g.player);
@@ -1191,7 +1193,7 @@ fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H, sim_world: &crate::World) {
         let is_complex = i < complex;
         let g = h.ghost_fields(unit, is_complex, sim_world);
         h.write_ulong(g.id);
-        h.write_ulong(g.unit_type);
+        h.write_ulong(g.unit_type.raw().into());
         h.write_ulong(g.player);
         h.write_long(g.hit_points);
         h.write_long(g.tile_x);

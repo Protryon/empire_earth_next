@@ -3,6 +3,7 @@
 //! Resolve stats when queried because upgrades modify their values in place.
 //! Float fields retain their exact bit patterns.
 
+use crate::ids::ClassId;
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
@@ -44,7 +45,7 @@ pub struct EeCombatStoredUnit {
     pub tile_y: i32,
     pub hit_points: i32,
     /// No class is distinct from a class with a full-width type ID.
-    pub unit_type: Option<u32>,
+    pub unit_type: Option<ClassId>,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub category: Option<EEUnitCategory>,
     /// `mCommand ? mCommand->mType : 0`
@@ -73,7 +74,7 @@ impl EeCombatStoredUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
         self.unit_type
             .zip(self.category)
-            .is_some_and(|(unit_type, category)| role.is_of(self.set_roles, unit_type as i32, category as u32))
+            .is_some_and(|(unit_type, category)| role.is_of(self.set_roles, unit_type, category as u32))
     }
 }
 

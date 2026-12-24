@@ -320,7 +320,7 @@ impl Search {
             return host.trace(unit, CandidateOutcome::Rejected, 0, sim_world);
         }
         let row = self.row(i);
-        let preferred = t.unit_type == row[5];
+        let preferred = i32::from(t.unit_type.raw()) == row[5];
         let (threshold, mut score) = (row[9], 0);
         if !preferred {
             let attacks_unit = host.attacks_unit(unit, sim_world);
@@ -550,7 +550,7 @@ impl Search {
             return false;
         }
         let t = host.target(unit, sim_world);
-        if t.unit_type == row[5] {
+        if i32::from(t.unit_type.raw()) == row[5] {
             host.trace(unit, CandidateOutcome::Preferred, 0, sim_world);
             self.best = unit;
             self.done = true;

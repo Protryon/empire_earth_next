@@ -8,6 +8,7 @@
 //! technology, the animal id) passed in [`EeUnitsUnitClassFillIn`] and the patrol action found in the class's
 //! Rust script (script.rs).
 
+use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
@@ -94,7 +95,7 @@ macro_rules! fill_fields_body {
             is_complex: $input.is_complex,
             category: EEUnitCategory::from_id($i32!(category) as u32)
                 .expect("only a row of a category becomes a class"),
-            unit_type: $i32!(unit_type) as u32,
+            unit_type: ClassId::from_record($i32!(unit_type)).unwrap_or_default(),
             resource_type: ResourceType::new($i32!(resource_type)),
             family: $i32!(family) as u32,
             l208: raw_i32($b4!(unused_unit_group)),

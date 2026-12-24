@@ -361,7 +361,7 @@ pub fn update_land_continents(world: &mut crate::World) {
         };
         if class.fields.domains.has(Domains::AIR)
             || matches!(
-                class.fields.unit_type.raw().into(),
+                class.fields.unit_type,
                 known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION
             )
         {

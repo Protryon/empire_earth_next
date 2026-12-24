@@ -234,7 +234,7 @@ fn read_upgrade(
     OK
 }
 
-pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
+pub(super) fn class_fits(details: Option<(ClassId, i32)>, complex: bool) -> bool {
     details.is_some_and(|(ty, flag)| {
         if complex {
             ty == known::unit::PATHPOINT || flag == 1
@@ -896,7 +896,7 @@ fn save_unit_header(
     major: u32,
     minor: u32,
 ) -> Result<bool, i32> {
-    let result = h.write_ulong(unit.unit_type);
+    let result = h.write_ulong(unit.unit_type.raw().into());
     if result != OK {
         return Err(result);
     }

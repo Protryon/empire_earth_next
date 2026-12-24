@@ -174,7 +174,7 @@ pub fn project_ground(
             p[2] = 0.;
         }
     } else if k.is(ClassKinds::BUILDING) {
-        if [known::unit::B_DOCK, known::unit::B_NAVY_YARD].contains(&(unit_type.raw() as i32)) {
+        if [known::unit::B_DOCK, known::unit::B_NAVY_YARD].contains(&unit_type) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;

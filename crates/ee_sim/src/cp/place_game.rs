@@ -349,7 +349,7 @@ impl PlaceHost for Game<'_> {
             })
             .unwrap_or(false)
     }
-    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
+    fn border_open(&mut self, builder: ClassId, tiles: &[Tile], site: bool) -> bool {
         pw::Grid
             .read_in(self.world, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder)))
             .unwrap_or_default()
@@ -684,7 +684,7 @@ impl SiteSearch {
         let placement = player.computer()?.objects.placement.clone()?;
         let grid = pw::Terrain::from_world(world);
         grid.map?;
-        let class = grid.classes.get(crate::ids::ClassId::new(request.class.try_into().ok()?))?;
+        let class = grid.classes.get(request.class)?;
         let manager = search_terrain(world)?;
         let town = placement.town_tile();
         let region = |[x, y]: Tile| manager.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);

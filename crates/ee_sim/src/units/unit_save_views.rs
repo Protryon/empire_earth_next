@@ -85,7 +85,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
     let id = match key {
         SavedId::Frame => u.model_frame() as u32,
         SavedId::LauncherClass => {
-            u.launcher_class_id().and_then(|id| world.class(id)).map(|c| c.fields.unit_type).unwrap_or_default()
+            u.launcher_class_id().and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type.raw().into())
         }
         SavedId::PatrolGroup => match u.patrol_group_id() {
             None => NONE,

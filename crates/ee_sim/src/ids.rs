@@ -14,7 +14,6 @@
 //! Ids are `Copy`, `Clone`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, `Hash`, `Debug`, and never convert to or from raw
 //! pointers.
 
-use crate::ids::ClassId;
 pub use ee_base::net_slot::NetSlot;
 pub use ee_data::ids::{CalamityId, ClassId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};

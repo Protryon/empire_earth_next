@@ -190,7 +190,7 @@ impl ProducerPlans {
         world: &crate::World,
         player: PlayerView<'_>,
         ids: &[u32; 5],
-    ) -> Option<(usize, i64, UnitClassHandle, (i64, i64))> {
+    ) -> Option<(usize, ClassId, UnitClassHandle, (i64, i64))> {
         self.anchor = self.anchor.or_else(|| anchor(world, player));
         let unit = world.units().get_by_handle(self.anchor)?;
         while let Some(&ty) = PRODUCER_TYPES.get(self.next) {

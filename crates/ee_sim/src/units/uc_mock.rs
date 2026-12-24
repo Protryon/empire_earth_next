@@ -311,7 +311,7 @@ impl Mock {
         self.creation.complex = complex;
         self
     }
-    pub fn unit_type(mut self, unit_type: i64) -> Self {
+    pub fn unit_type(mut self, unit_type: ClassId) -> Self {
         self.creation.unit_type = unit_type;
         self
     }
@@ -845,7 +845,7 @@ impl UcHost for Mock {
     }
     fn class_by_type(
         &mut self,
-        unit_type: u32,
+        unit_type: ClassId,
         _sim_world: &mut crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
         self.class_queries.push(unit_type);
@@ -1086,7 +1086,7 @@ impl crate::units::uc_create::FarmHost for Mock {
     fn block_takes(
         &mut self,
         _player: Option<PlayerHandle>,
-        _unit_type: i32,
+        _unit_type: ClassId,
         _at: [i32; 2],
         _size: i32,
         _sim_world: &crate::World,

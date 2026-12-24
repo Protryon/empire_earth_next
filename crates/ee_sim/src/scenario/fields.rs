@@ -84,7 +84,7 @@ pub struct EeScenarioEffectFields {
     pub text_object: u32,
     pub attribute: u32,
     pub attribute_amount: u32,
-    pub attribute_unit_type: ClassId,
+    pub attribute_unit_type: u32,
     pub attribute_unit: u32,
     pub object: u32,
     pub stance: u32,
@@ -197,7 +197,7 @@ pub struct EeScenarioAreaSave {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScenarioMessageFields {
     pub scroll_speed: i32,
-    pub unit_type: ClassId,
+    pub unit_type: u32,
     pub duration: u32,
     pub unit_id: u32,
     pub is_cinematic: bool,
@@ -208,7 +208,7 @@ impl Default for EeScenarioMessageFields {
     fn default() -> Self {
         EeScenarioMessageFields {
             scroll_speed: -1,
-            unit_type: ClassId::default(),
+            unit_type: 0,
             duration: 0,
             unit_id: 0,
             is_cinematic: false,

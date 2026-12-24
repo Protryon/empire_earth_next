@@ -132,7 +132,7 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     }
     let mut hash = Fnv::default();
     hash.u16(class.raw());
-    hash.u32(row.unit_type);
+    hash.u32(row.unit_type.raw().into());
     hash.u32(row.category as u32);
     hash.f32(row.inner_collision_sphere);
     hash.i32(unit.rts.tile_x);

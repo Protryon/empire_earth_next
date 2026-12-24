@@ -462,6 +462,11 @@ pub enum FloatField {
     ConversionResistance,
 }
 
+/// The type in the answer of [`ClassField::UnitType`], which is a negative number without a class.
+pub(super) fn unit_type_in(answer: i64) -> Option<crate::ids::ClassId> {
+    crate::ids::ClassId::from_record(i32::try_from(answer).ok()?)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct AffectingGraphic(pub i64);
 

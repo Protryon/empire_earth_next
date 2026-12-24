@@ -18,7 +18,7 @@ struct Launch {
 #[derive(Clone, Debug, PartialEq)]
 struct Definition {
     launcher: ClassId,
-    kind: u32,
+    kind: ClassId,
     category: EEUnitCategory,
     delay: i32,
     gravity: f32,
@@ -141,7 +141,7 @@ impl Launches {
             let d = &launch.definition;
             f.write_u32(id.raw())?;
             f.write_u16(d.launcher.raw())?;
-            f.write_u32(d.kind)?;
+            f.write_u32(d.kind.raw().into())?;
             f.write_u32(d.category as u32)?;
             f.write_i32(d.delay)?;
             f.write_f32(d.gravity)?;
@@ -168,7 +168,7 @@ impl Launches {
             }
             let definition = Definition {
                 launcher: ClassId::new(f.read_u16()?),
-                kind: f.read_u32()?,
+                kind: ClassId::from_record(f.read_i32()?).ok_or(Failed)?,
                 category: EEUnitCategory::from_id(f.read_u32()?).ok_or(Failed)?,
                 delay: f.read_i32()?,
                 gravity: f.read_f32()?,

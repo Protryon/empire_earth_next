@@ -77,7 +77,7 @@ pub struct EffectUnit {
     pub has_goal: bool,
     pub tree: bool,
     pub container: Option<u32>,
-    pub container_type: i32,
+    pub container_type: ClassId,
     pub air: bool,
     pub land_building: bool,
     pub transport: bool,
@@ -671,7 +671,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
         mode: e.attribute_mode as i32,
     };
     let of_classes = UnitAttribute::is_of_classes(e.attribute);
-    let object = if e.attribute_unit == NONE && e.attribute_unit_type == ClassId::new(0) {
+    let object = if e.attribute_unit == NONE && e.attribute_unit_type == 0 {
         let purpose = if of_classes { ObjectUse::Class } else { ObjectUse::Units };
         h.prepare_object(e.object, purpose, sim_world)
     } else {
@@ -704,7 +704,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                     if u.hit_points <= 0 {
                         continue;
                     }
-                    let target = (u32::try_from(u.unit_type).ok(), u.player);
+                    let target = (Some(u.unit_type), u.player);
                     if !targets.contains(&target) {
                         targets.push(target);
                     }
@@ -718,7 +718,8 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
             if of_classes {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
                 let p = e.attribute_player;
-                let class = (p >= 0 && e.attribute_unit_type != ClassId::new(0)).then_some(e.attribute_unit_type);
+                let class =
+                    ClassId::from_record(e.attribute_unit_type as i32).filter(|&c| p >= 0 && c != ClassId::default());
                 modify_unit_attribute(h, p, class, change, sim_world);
             } else {
                 let id = (e.attribute_unit != NONE).then_some(e.attribute_unit);

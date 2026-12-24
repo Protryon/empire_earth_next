@@ -63,8 +63,8 @@ impl<T: super::host::Host> ClassEffects for T {
 /// Resolve the same upgrade slot as ClassTarget before committing to a
 /// selection. A stand-in from a partial restore cannot supply base values.
 #[cfg(not(test))]
-pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Player, ty: u32, attribute: u32) -> bool {
-    let Some(&handle) = player.objects.upgrades.get(ty as usize) else { return false };
+pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Player, ty: ClassId, attribute: u32) -> bool {
+    let Some(&handle) = player.objects.upgrades.get(ty.index()) else { return false };
     let Some(upgrade) = world.upgrade(handle) else { return false };
     let (Some(base), projectile) = upgrade.linked_classes(world.unit_classes()) else { return false };
     let Some(UnitAttribute::Bonus(attribute)) = UnitAttribute::from_number(attribute) else { return true };
@@ -159,7 +159,7 @@ fn queue_change(
     let e = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
     e.attribute_unit = u32::MAX;
     e.set_action(EffectAction::Object(ObjectAction::UnitAttribute));
-    e.attribute_unit_type = unit_type;
+    e.attribute_unit_type = unit_type.raw().into();
     e.attribute_player = player;
     e.object = 0;
     e.attribute = c.attribute;
@@ -257,7 +257,7 @@ impl ClassTarget {
         });
         if changes(change, ClassAttribute::AnimalAiActive) {
             let (ty, active) = updated.unwrap_or_default();
-            let animal = world.data.find_animal_id(ty as i32)?;
+            let animal = world.data.find_animal_id(ty.raw().into())?;
             let player = world.player_by_handle(self.player)?;
             let herds = crate::units::player_lists::matching_herds(world, player, animal as u32);
             set_herd_activity(world, &herds, active);
@@ -332,7 +332,7 @@ impl Phase {
             world.upgrade(target.upgrade).and_then(|u| world.class(u.class_id()?)).map(|c| c.fields.unit_type);
         if queue {
             if let Some(mid) = manager {
-                queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or(ClassId::new(0)), change);
+                queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or_default(), change);
             }
         }
         if let Some(record) = record {

@@ -3,7 +3,8 @@
 //! Point order is significant for both traversal and closest-point ties.
 use super::{PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
 use crate::ids::{PatrolGroupId, TownHandle};
-use crate::units::{known::unit::PATHPOINT, patrol_group::GroupFields};
+use crate::units::patrol_group::GroupFields;
+use ee_data::known::unit::PATHPOINT;
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};

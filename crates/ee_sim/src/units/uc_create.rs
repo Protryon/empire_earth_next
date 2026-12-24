@@ -677,7 +677,7 @@ impl FarmPlot {
         };
         let Some(class) = world.unit_classes().by_handle(plot.class) else { return false };
         let Some(map) = super::rec::MapSource::Order.select(world) else { return false };
-        matches!(plot.kind, 42 | 0x33a)
+        matches!(plot.kind, known::unit::B_FARM | known::unit::B_ROBOTIC_FARM)
             && (1..=5).contains(&plot.size)
             && map.terrain.is_valid_tile(plot.center[0] as u32, plot.center[1] as u32)
             && owner.objects.technologies.and_then(|tree| world.tech().tree_get(tree, plot.technology?)).is_some()
@@ -788,7 +788,7 @@ fn plant_grid<H: FarmHost + ?Sized>(
 ) {
     let mut planted = 0;
     for (index, at) in plot.positions() {
-        if !h.block_takes(player, plot.kind as i32, at, plot.size, sim_world) {
+        if !h.block_takes(player, plot.kind, at, plot.size, sim_world) {
             continue;
         }
         let wall = h.spawn_on_tile(plot.class, None, at, plot.owner as i32, sim_world);

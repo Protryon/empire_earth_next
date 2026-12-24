@@ -320,7 +320,7 @@ pub(super) fn installed_creation(
     }
     let Some(class) = world.unit_classes().at(f.class as usize) else { return false };
     let c = &class.fields;
-    if c.unit_type != f.class {
+    if u32::from(c.unit_type.raw()) != f.class {
         return false;
     }
     if c.category == Category::kUnitCategoryResource {
@@ -453,10 +453,7 @@ fn installed_building(
     class: &crate::world::UnitClass,
     area: &super::elements::EESMArea,
 ) -> bool {
-    use crate::unit_ids::{
-        EEUnitFamily::{kUnitFamilyBuilding, kUnitFamilyTowers},
-        EEUnitTypeID::*,
-    };
+    use crate::unit_ids::EEUnitFamily::{kUnitFamilyBuilding, kUnitFamilyTowers};
     let c = &class.fields;
     if !crate::astar::cm_unit::supports_blocking_buildings(world) {
         return false;
@@ -474,8 +471,7 @@ fn installed_building(
         known::unit::B_STABLE,
         known::unit::B_CYBER_FACTORY,
     ]
-    .iter()
-    .any(|kind| *kind.raw() as u32 == c.unit_type);
+    .contains(&c.unit_type);
     let size = if ordinary {
         2
     } else if wonder {
@@ -790,7 +786,9 @@ pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
             }
             let Some(unit_type) = h.pick_object_class(object, sim_world) else { continue };
             if h.read(ScenarioRead::ClassExists(unit_type as i32), sim_world) != 0 {
-                h.create_unit(player, unit_type as i32, sim_world);
+                if let Some(unit_type) = ClassId::from_record(unit_type as i32) {
+                    h.create_unit(player, unit_type, sim_world);
+                }
             }
         }
     }

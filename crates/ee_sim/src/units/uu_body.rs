@@ -1207,7 +1207,7 @@ fn replace<H: ConstructionHost + ?Sized>(
     let (input, kind, request) = h.read_site(
         |r| {
             let input = r.utility_input(unit);
-            let kind = if class.is_none() { -2 } else { r.class_summary(class).kind };
+            let kind = if class.is_none() { -2 } else { i64::from(r.class_summary(class).kind.raw()) };
             (input, kind, Creation::copy(r, &request))
         },
         sim_world,
@@ -2397,7 +2397,7 @@ pub mod game {
         ) -> bool {
             crate::units::uu_ffi::units_of_player(
                 self.owner,
-                unit_type.raw() as i32,
+                unit_type,
                 crate::units::uu_ffi::PlayerSource::Handle(player),
                 units,
                 sim_world,

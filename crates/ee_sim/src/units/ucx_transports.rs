@@ -56,7 +56,7 @@ impl UnloadPlan {
         let Some(class) = class else { return Self::Unsupported };
         let fields = &class.unit_class().fields;
         let kinds = class_kinds_of(fields.category);
-        let kind = fields.unit_type.raw().into();
+        let kind = fields.unit_type;
         if kinds.is(ClassKinds::FORTRESS) && kind == known::unit::B_TELEPORTER {
             let motion = unit.complex_fields();
             return if motion.power < i32::from(FORTRESS_UNLOAD_COST) {

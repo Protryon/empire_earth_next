@@ -44,7 +44,7 @@ pub struct Build {
     pub(super) class: Option<UnitClassHandle>,
     pub(super) node: Option<TechNodeId>,
     pub(super) technology: Option<TechnologyId>,
-    pub(super) target_type: i32,
+    pub(super) target_type: ClassId,
     pub(super) scale: i32,
     pub(super) first_tick_amount: i32,
     pub(super) worker_counted: bool,
@@ -67,7 +67,7 @@ impl Build {
             class: None,
             node: None,
             technology: None,
-            target_type: 0,
+            target_type: ClassId::default(),
             scale: 0,
             first_tick_amount: 0,
             worker_counted: false,
@@ -326,7 +326,7 @@ pub trait BuildHost: GoalHost {
     /// the unbuilt building finished by the worker's player (research, built, the space wall's energy wall, the
     /// AI's gates, the local sound, the panel), `target_type` the goal's building's class type
     #[cfg(test)]
-    fn complete_building(&mut self, worker: UnitHandle, outer: UnitHandle, target_type: i32);
+    fn complete_building(&mut self, worker: UnitHandle, outer: UnitHandle, target_type: ClassId);
     /// the unit's `PlayEffect`, `SetProductionTime`, `SetWorkTimer`, `FaceTarget`
     fn play_effect(&mut self, unit: UnitHandle, effect: Option<TechnologyId>, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -839,7 +839,7 @@ impl Construction for crate::World {
     fn pay(&mut self, player: Option<PlayerHandle>, node: Option<TechNodeId>, fraction: f32) {
         #[cfg(not(test))]
         if let Some(player) = player {
-            crate::cp::player_game::pay_in(self, player, node, ClassId::new(0x20), fraction);
+            crate::cp::player_game::pay_in(self, player, node, known::unit::CITIZEN.raw().into(), fraction);
         }
         #[cfg(test)]
         let _ = (player, node, fraction);
@@ -1603,7 +1603,7 @@ impl BuildIdentity {
         for v in [
             target,
             TechnologyId::to_record(b.technology),
-            b.target_type,
+            b.target_type.raw().into(),
             b.scale,
             b.first_tick_amount,
             class_type,
@@ -1630,7 +1630,7 @@ impl BuildIdentity {
         host.append(&format!("{g} Target Class {class_type}\n"));
         host.append(&format!("{g} Target Tech Tree Node ID {node}\n"));
         host.append(&format!("{g} Target Tech Tree ID {}\n", TechnologyId::to_record(b.technology)));
-        host.append(&format!("{g} Target Type {}\n", b.target_type));
+        host.append(&format!("{g} Target Type {}\n", b.target_type.raw()));
         host.append(&format!("{g} Target Scale {}\n", b.scale));
         host.append(&format!("{g} Amount added to First Tick {}\n", b.first_tick_amount));
         host.append(&format!("{g} Construction Worker Count Incremented Flag Value {}\n", i32::from(b.worker_counted)));
@@ -1659,7 +1659,7 @@ pub fn debug_line(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::Wor
         "build at {},{}, obj {} ({}):",
         um_floor(b.location[0]),
         um_floor(b.location[1]),
-        b.target_type,
+        b.target_type.raw(),
         flag(b.worker_counted)
     ));
 }
@@ -2463,7 +2463,7 @@ pub(crate) mod tests {
         assert_eq!(b.location, [10.5, 20.5, 0.0]);
         assert_eq!(b.center, [11.5, 21.5, 0.0]);
         assert_eq!(
-            (b.technology, b.target_type, b.scale, b.node, b.repair),
+            (b.technology, b.target_type.raw(), b.scale, b.node, b.repair),
             (Some(TechnologyId::new(500)), 11, 2, Some(NODE), false)
         );
         assert_eq!(w.refs[&B], 1);

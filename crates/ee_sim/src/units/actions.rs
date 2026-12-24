@@ -231,7 +231,7 @@ impl<'w> ActionInput<'w> {
         self.live().is_some_and(|(u, _)| u.complex_fields().herd.is_some())
     }
     fn read_unit_type(&self) -> ClassId {
-        self.live().map_or(ClassId::new(0), |(_, c)| c.unit_type().raw() as u32)
+        self.live().map(|(_, c)| c.unit_type()).unwrap_or_default()
     }
 }
 

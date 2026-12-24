@@ -220,7 +220,7 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn wonder_factors(&mut self, unit_type: ClassId) -> (f32, f32) {
-        self.live().read(WonderFactors(unit_type as u32))
+        self.live().read(WonderFactors(unit_type))
     }
     #[cfg(test)]
     fn upgrade_hit_points(&mut self, index: usize, value: f32) {
@@ -235,7 +235,7 @@ pub trait PlayerHost {
         self.live().read(super::player_upgrades::UpgradeStats(t))
     }
     #[cfg(test)]
-    fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
+    fn upgrade_type(&mut self, slot: usize) -> Option<Option<ClassId>> {
         self.live().read(super::player_upgrades::UpgradeAt(slot))
     }
     #[cfg(test)]
@@ -981,7 +981,7 @@ impl PlayerQuery for PlayerSounds {
     }
 }
 
-pub(super) struct WonderFactors(pub u32);
+pub(super) struct WonderFactors(pub ClassId);
 impl PlayerQuery for WonderFactors {
     type Output = (f32, f32);
     fn read(self, world: &crate::World, _: Option<PlayerHandle>) -> Self::Output {
@@ -1475,7 +1475,7 @@ impl PlayerQuery for NodeAvailable {
     }
 }
 
-pub(super) struct CitizenContains(pub(super) i32);
+pub(super) struct CitizenContains(pub(super) ClassId);
 impl PlayerQuery for CitizenContains {
     type Output = bool;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> bool {
@@ -1483,9 +1483,9 @@ impl PlayerQuery for CitizenContains {
         // Standalone resource owners can have no technology tree. There
         // are then no citizen producers whose capitol permissions change.
         if super::rec::standalone_orders(w) {
-            return node.and_then(|id| w.tech().node_data(id)).is_some_and(|data| data.contains_class(self.0));
+            return node.and_then(|id| w.tech().node_data(id)).is_some_and(|data| data.contains_class(self.0.raw().into()));
         }
-        w.tech().node_data(node.expect("the citizen")).expect("the citizen's data").contains_class(self.0)
+        w.tech().node_data(node.expect("the citizen")).expect("the citizen's data").contains_class(self.0.raw().into())
     }
 }
 

@@ -11,7 +11,7 @@ pub fn at(world: &crate::World, player: Option<PlayerHandle>, i: usize) -> Optio
 pub(super) struct ClassSlot {
     pub count: usize,
     pub handle: Option<UnitClassHandle>,
-    pub details: Option<(u32, i32)>,
+    pub details: Option<(ClassId, i32)>,
     pub(super) upgrade: Option<StatsHandle>,
 }
 
@@ -90,7 +90,7 @@ impl NextUpgrade {
 
 pub fn next_upgrade(world: &crate::World, player: Option<PlayerHandle>, start: usize) -> Option<HealthUpgrade> {
     let (index, upgrade, class) = NextUpgrade(start).find(world, player)?;
-    let unit_type = class.map_or(0, |id| u32::from(id.raw()));
+    let unit_type = class.unwrap_or_default();
     let factor = super::player_civ::variant_factor(world, unit_type);
     Some(HealthUpgrade { index, upgrade, unit_type, factor })
 }
@@ -118,7 +118,7 @@ impl PlayerQuery for ClassAt {
 /// End of upgrades and an empty slot are distinct during a wonder scan.
 pub(crate) struct UpgradeAt(pub usize);
 impl PlayerQuery for UpgradeAt {
-    type Output = Option<Option<u32>>;
+    type Output = Option<Option<ClassId>>;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let up = *w.player_by_handle(p)?.objects.upgrades.get(self.0)?;
         Some(w.upgrade(up).and_then(|u| w.class(u.class_id()?)).map(|c| c.fields.unit_type))

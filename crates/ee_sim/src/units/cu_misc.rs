@@ -1165,7 +1165,7 @@ impl FireRelease {
             || read(ClassField::IsWall) != 0
         {
             Self::Fire
-        } else if read(ClassField::UnsignedType) == known::unit::B_MARKET_CP {
+        } else if super::cu_records::unit_type_in(read(ClassField::UnsignedType)) == Some(known::unit::B_MARKET_CP) {
             Self::Cloak
         } else {
             Self::None

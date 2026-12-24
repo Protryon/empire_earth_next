@@ -4,6 +4,7 @@
 //! (the splash). A moving space unit samples its reaction after damage delivery.
 
 #[cfg(not(test))]
+use crate::ids::ClassId;
 use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
@@ -515,7 +516,7 @@ impl HitPlan {
 #[cfg(not(test))]
 fn immunity(
     world: &crate::World,
-    kind: Option<u32>,
+    kind: Option<ClassId>,
     victim: Option<UnitHandle>,
 ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
     if kind != Some(known::unit::VOLCANO_PROJECTILE) {

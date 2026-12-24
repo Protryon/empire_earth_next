@@ -727,7 +727,7 @@ impl Selection for Birth {
         let fields = w.data.animal_fields(self.animal)?;
         let u = w.units().get_by_handle(self.parent)?;
         Some(BirthPlan {
-            class: w.unit_classes().handle_at(fields.unit_type.index()),
+            class: w.unit_classes().handle_at(fields.unit_type as usize),
             tile: [u.rts.tile_x, u.rts.tile_y],
             player: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
             growth: fields.newborn_growth,

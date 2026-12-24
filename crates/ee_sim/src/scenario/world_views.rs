@@ -687,7 +687,7 @@ pub(super) fn effect_unit_in(
         tree: class.is_some_and(|k| k.tree()),
         // Plain units historically answered 0 for a missing complex record.
         container: if complex.is_none() { Some(0) } else { container.map(|c| c.id()) },
-        container_type: container.and_then(|c| c.class_in(world)).map_or(0, |k| k.unit_type().raw() as i32),
+        container_type: container.and_then(|c| c.class_in(world)).map(|k| k.unit_type()).unwrap_or_default(),
         air: class.is_some_and(|k| k.domains().has(Domains::AIR)),
         land_building: class.is_some_and(|k| k.land_building()),
         transport: class.is_some_and(|k| k.unit_class().fields.is_transport()),
@@ -1597,7 +1597,13 @@ impl ScenarioRecords<'_> {
             }
             #[cfg(not(test))]
             BlockTakes(class, x, y, span) => {
-                i64::from(crate::units::uu_ffi::block_takes_at(self.world, None, class, [x, y], [span; 2]))
+                i64::from(crate::units::uu_ffi::block_takes_at(
+                    self.world,
+                    None,
+                    ClassId::from_record(class).unwrap_or_default(),
+                    [x, y],
+                    [span; 2],
+                ))
             }
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
@@ -1854,7 +1860,7 @@ impl ScenarioRecords<'_> {
         ClassPick::Fixed(-1)
     }
 
-    fn first_unit_type(&self, object: &super::elements::EESMObject) -> ClassId {
+    fn first_unit_type(&self, object: &super::elements::EESMObject) -> i32 {
         let Some(id) = super::read_compose::first_unit_id(Some(object)) else { return -1 };
         let handle = if self.offline.is_some() {
             self.saved(id).handle
@@ -1866,7 +1872,7 @@ impl ScenarioRecords<'_> {
         }
         UnitView::from_world_handle(self.world, handle)
             .and_then(|unit| unit.class_in(self.world))
-            .map(|class| class.unit_type()).unwrap_or_default()
+            .map_or(0, |class| class.unit_type().raw().into())
     }
 }
 
@@ -1884,7 +1890,7 @@ impl ScenarioRecords<'_> {
         let retained = if self.offline.is_some() { Some(saved) } else { self.retained_unit(id) };
         Some(super::create::Source {
             player: retained.as_ref().and_then(|unit| unit.player_in(self.world)).map_or(0, |p| p.id() as i32),
-            class: retained.and_then(|unit| unit.class_in(self.world)).map_or(0, |c| c.unit_type().raw() as i32),
+            class: retained.and_then(|unit| unit.class_in(self.world)).map(|c| c.unit_type()).unwrap_or_default(),
             alive: saved.hit_points() as i32 > 0,
         })
     }

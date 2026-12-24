@@ -459,7 +459,7 @@ pub enum NavalAction {
 impl NavalAction {
     pub(super) fn immediate(
         resource: UnitHandle,
-        kind: i32,
+        kind: ClassId,
         computer: bool,
         fish_search: impl FnOnce() -> (ResourceType, i32),
     ) -> Option<Self> {

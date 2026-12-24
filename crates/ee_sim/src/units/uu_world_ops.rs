@@ -32,8 +32,8 @@ pub trait Records {
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool;
     fn unit_under_mouse(&mut self) -> Option<SavedUnitId>;
     fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle>;
-    fn type_weight(&mut self, kind: i32) -> i32;
-    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool;
+    fn type_weight(&mut self, kind: ClassId) -> i32;
+    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool;
     fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32;
     fn complex_hp(&mut self, unit: Option<UnitHandle>) -> f32;
     fn complex_max_hp(&mut self, unit: Option<UnitHandle>) -> f32;

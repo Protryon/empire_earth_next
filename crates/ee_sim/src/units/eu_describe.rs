@@ -38,7 +38,7 @@ pub fn describe_text(f: &DescribeFields) -> String {
         rts_text(f.id, f.tile.0, f.tile.1, false),
         f.resource_type.raw(),
         f.resource_amount,
-        f.unit_type,
+        f.unit_type.raw(),
         f.hit_points
     )
 }
@@ -52,7 +52,7 @@ pub fn describe_long_text(f: &DescribeFields) -> String {
     }
     s.push_str(&rts_text(f.id, f.tile.0, f.tile.1, true));
     if !f.complex {
-        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type, f.class_name));
+        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type.raw(), f.class_name));
     }
     if f.has_resource {
         s.push_str(&format!("Resource Type/Amount:{} / {}\n", f.resource_type.raw(), f.resource_amount));

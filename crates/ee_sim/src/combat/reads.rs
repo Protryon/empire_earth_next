@@ -175,7 +175,7 @@ impl ImpactWalk for crate::World {
             complex: complex_in(self, object, r.complex),
             player: r.player,
             category: r.category,
-            unit_type: r.unit_type.unwrap_or(u32::MAX),
+            unit_type: r.unit_type.unwrap_or_default(),
             wall: r.wall,
             projectile: r.projectile,
             paratrooper_bomber: r.paratrooper_bomber != 0,

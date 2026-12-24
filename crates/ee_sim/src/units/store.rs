@@ -70,7 +70,8 @@ pub struct EeUnitRecord {
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
         let category = self.category.map_or(u32::MAX, |c| c as u32);
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type, category)
+        // without a class only the category can tell
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type.unwrap_or_default(), category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
@@ -83,7 +84,7 @@ impl EeUnitRecord {
             valid: unit.rts.is_valid,
             tile_x: unit.rts.tile_x.into(),
             tile_y: unit.rts.tile_y.into(),
-            unit_type: -1,
+            unit_type: None,
             goal_kind: None,
             ..Self::default()
         };

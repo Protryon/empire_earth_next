@@ -27,7 +27,7 @@ pub struct GraphicsNeeded<'w> {
     world: &'w World,
     seen: BTreeSet<usize>,
     /// A class looks different to each player, by the player's upgrades.
-    classes: BTreeSet<(PlayerId, i32)>,
+    classes: BTreeSet<(PlayerId, ClassId)>,
     rows: Vec<Arc<GraphicRow>>,
 }
 
@@ -50,7 +50,7 @@ impl<'w> GraphicsNeeded<'w> {
         for (_, unit) in world.units().iter() {
             let Some(owner) = unit.rts.player else { continue };
             let Some(class) = unit.unit.unit_class.and_then(|class| world.class(class)) else { continue };
-            self.class(owner, class.fields.unit_type.raw() as i32);
+            self.class(owner, class.fields.unit_type);
             self.object(super::uu_body::linked_graphic(world, unit, Some(class)));
         }
         for (id, player) in world.players() {
@@ -106,7 +106,7 @@ impl<'w> GraphicsNeeded<'w> {
         let world = self.world;
         let Some(data) = world.tech().node_data(node).map(|data| data.fields) else { return };
         if data.makes_unit {
-            self.class(owner, data.unit_class);
+            self.named_class(owner, data.unit_class);
         }
         if data.kind() == Some(EETechKind::kTechKindCalamity) {
             self.calamity(owner, data.calamity);
@@ -124,7 +124,7 @@ impl<'w> GraphicsNeeded<'w> {
                         self.row(row.clone());
                     }
                 }
-                Some(Effect::kTechEffectConvertUnits) => self.class(owner, effect.new_unit_class),
+                Some(Effect::kTechEffectConvertUnits) => self.named_class(owner, effect.new_unit_class),
                 _ => {}
             }
         }
@@ -135,9 +135,16 @@ impl<'w> GraphicsNeeded<'w> {
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => self.effect(Some(effect)),
-                ClassAsset::Unit(class) => self.class(owner, class),
+                ClassAsset::Unit(class) => self.named_class(owner, class),
                 ClassAsset::Sound(_) | ClassAsset::Buttons(_) => {}
             }
+        }
+    }
+
+    /// The unit type that a table's number names, if it names one.
+    fn named_class(&mut self, owner: PlayerId, unit_type: i32) {
+        if let Some(class) = ClassId::from_record(unit_type) {
+            self.class(owner, class);
         }
     }
 
@@ -148,8 +155,7 @@ impl<'w> GraphicsNeeded<'w> {
             return;
         }
         let world = self.world;
-        let class = u16::try_from(unit_type).ok().and_then(|id| world.class(ClassId::new(id)));
-        let Some(class) = class else { return };
+        let Some(class) = world.class(unit_type) else { return };
         self.object(super::uu_body::foundation_graphic(world, Some(owner), Some(class)));
         match world.player(owner).and_then(|player| upgrade(world, player, unit_type)) {
             Some(upgrade) => {
@@ -169,7 +175,7 @@ impl<'w> GraphicsNeeded<'w> {
         // Projectile, scaffolding, death, death spawn and remains. A packed class is a unit type of its own.
         for related in [0, 1, 2, 3, 5].into_iter().filter_map(|index| class.links.related_class(index)) {
             if let Some(related) = world.class(related) {
-                self.class(owner, related.fields.unit_type.raw() as i32);
+                self.class(owner, related.fields.unit_type);
             }
         }
         if unit_type == B_AIRPORT {

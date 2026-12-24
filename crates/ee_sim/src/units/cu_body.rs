@@ -407,7 +407,7 @@ impl DeathCount {
             Self::Unit { special } | Self::Cargo { special, .. } => special,
             Self::Garrison { .. } => return None,
         };
-        if read(Query::Class(ClassField::UnitType)) == known::unit::PATHPOINT || special {
+        if super::cu_records::unit_type_in(read(Query::Class(ClassField::UnitType))) == Some(known::unit::PATHPOINT) || special {
             return None;
         }
         let category = EEUnitCategory::from_id(read(Query::Class(ClassField::Category)) as u32);
@@ -820,7 +820,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn affecting_graphic(
         &mut self,
         unit: Option<UnitHandle>,
-        kind: ClassId,
+        kind: i64,
         sim_world: &mut crate::World,
     ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         self.read_record(unit, crate::units::cu_records::AffectingGraphic(kind), sim_world)
@@ -1216,7 +1216,7 @@ impl Insurance {
 
     fn coverage(power: &crate::tech::civ::EeTechCivPower, mut query: impl FnMut(Query) -> i64) -> Option<f32> {
         (query(Query::InUnitSet(power.unit_set as u32)) != 0
-            && (query(Query::Class(ClassField::UnitType)) != known::unit::B_FARM || query(Query::Built) != 0))
+            && (super::cu_records::unit_type_in(query(Query::Class(ClassField::UnitType))) != Some(known::unit::B_FARM) || query(Query::Built) != 0))
             .then_some(power.amount)
     }
 }
@@ -2290,8 +2290,8 @@ impl Completion {
                 }
                 PartPhase::Completed => {
                     self.phase = PartPhase::Pay;
-                    let kind = Query::Class(ClassField::UnitType).get(step.world, self.part);
-                    if matches!(kind, known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY) {
+                    let kind = super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(step.world, self.part));
+                    if matches!(kind, Some(known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY)) {
                         step.world.request_replant(step.id);
                         return PartAction::Publish;
                     }

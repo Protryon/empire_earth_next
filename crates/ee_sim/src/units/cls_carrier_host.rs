@@ -237,7 +237,8 @@ fn flight_in(world: &crate::World, UnitQueries { class, unit }: UnitQueries) -> 
     let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
     let unit_type = super::rec::unit_and_class_in(world, unit)
         .and_then(|(_, class)| class)
-        .map_or(0, |c| c.fields.unit_type.raw().into());
+        .map(|c| c.fields.unit_type)
+        .unwrap_or_default();
     cr::FlightCommand { cruise, command: super::cls_air::flight_command(world, unit), unit_type }
 }
 

@@ -429,7 +429,7 @@ pub(super) fn accepts_delivery(
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
     crate::combat::leaves::EeCombatTargetableIn {
         category: class.category(),
-        unit_type: class.unit_type().raw() as u32,
+        unit_type: class.unit_type(),
         can_be_attacked: i32::from(!class.unit_class().fields.is_flare),
         ..Default::default()
     }

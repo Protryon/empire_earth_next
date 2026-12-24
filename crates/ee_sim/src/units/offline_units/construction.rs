@@ -42,7 +42,7 @@ impl Construction {
     fn site(&self, w: &World, owner: SavedUnitId, id: ClassId) -> Result<Site, &'static str> {
         let player = w.player(owner.player().ok_or("invalid builder")?).ok_or("missing builder seat")?.handle();
         let class = w.class(id).ok_or("missing building class")?;
-        if self.target_type != class.fields.unit_type.raw() as i32
+        if self.target_type != i32::from(class.fields.unit_type.raw())
             || self.scale != class.fields.tile_size
             || self.technology != building_technology_in(w, Some(player), class)
         {
@@ -67,7 +67,7 @@ impl Construction {
             target,
             location: g.location,
             center: g.center,
-            target_type: g.target_type,
+            target_type: g.target_type.raw().into(),
             scale: g.scale,
             technology: g.technology,
             build_time: 0,
@@ -120,7 +120,7 @@ impl Construction {
             class: Some(site.class),
             node: Some(site.node),
             technology: self.technology,
-            target_type: self.target_type,
+            target_type: ClassId::from_record(self.target_type).unwrap_or_default(),
             scale: self.scale,
             first_tick_amount: self.first_tick_amount,
             worker_counted: self.counted,

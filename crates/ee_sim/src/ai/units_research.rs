@@ -6,7 +6,7 @@ use ee_data::known;
 /// narrowed kind and attribute to 16 bits, but compared the full class id.
 pub(super) fn gathering_improvement(kind: i32, class: i32, attribute: i32) -> bool {
     kind as u16 == 2
-        && [known::unit::CITIZEN, known::unit::FEMALE_CITIZEN].contains(&class)
+        && matches!(ClassId::from_record(class), Some(known::unit::CITIZEN | known::unit::FEMALE_CITIZEN))
         && matches!(attribute as u16, 0x1a..=0x1d | 0x1f..=0x21)
 }
 

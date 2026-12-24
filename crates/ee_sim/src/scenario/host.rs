@@ -158,7 +158,7 @@ pub trait Host {
     }
     /// A read of two arguments.
     fn set_player_attribute(&mut self, _player: i32, _change: SetAttribute, _sim_world: &mut crate::World) {}
-    fn create_unit(&mut self, _player: i32, _unit_type: i32, _sim_world: &mut crate::World) {}
+    fn create_unit(&mut self, _player: i32, _unit_type: ClassId, _sim_world: &mut crate::World) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery, _sim_world: &mut crate::World) -> Vec<(i32, i32)> {
         Vec::new()

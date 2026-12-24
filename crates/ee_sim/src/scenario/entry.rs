@@ -337,7 +337,7 @@ pub mod game {
     fn attempt_placement(
         scene: v::ScenarioContext<'_>,
         search: placement::Search,
-        unit_type: u32,
+        unit_type: ClassId,
         location: &mut [f32; 2],
         random: bool,
         sim_world: &mut crate::World,

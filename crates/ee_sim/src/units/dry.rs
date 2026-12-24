@@ -867,7 +867,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         technology: TechnologyId,
         builder: super::host::BuildingRequest,
         sim_world: &mut crate::World,
-    ) -> Option<(u32, i32, i32)> {
+    ) -> Option<(u32, ClassId, i32)> {
         use super::host::BuildingRequest;
         let unit = builder.first(|group| self.groups[tag(group)].first().copied())?;
         let choice = self.game.building_technology(player, technology, BuildingRequest::Preview(unit), sim_world);
@@ -877,7 +877,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             pid,
             technology.raw() as u32,
             u32::from(choice.is_some()),
-            choice.map_or(-1, |(_, class, _)| class) as u32,
+            choice.map_or(u32::MAX, |(_, class, _)| class.raw().into()),
         ]);
         if let Some((_, known::unit::B_CAPITOL, n)) = choice {
             self.log(&[CAPITOLS, pid, n as u32]);
@@ -995,7 +995,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             CONTAINS,
             self.game.pid(self.inputs, player),
             technology.raw() as u32,
-            result.kind as u32,
+            result.kind.map_or(u32::MAX, |kind| kind.raw().into()),
             u32::from(result.contains),
         ]);
         if let Some((p, c)) = result.power {
@@ -1091,7 +1091,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn next_rally_member(
         &mut self,
         units: &mut std::vec::IntoIter<u32>,
-        building_type: i64,
+        building_type: Option<ClassId>,
         sim_world: &crate::World,
     ) -> Option<(u32, bool)> {
         self.game.next_rally_member(units, building_type, sim_world)

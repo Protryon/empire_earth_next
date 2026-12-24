@@ -224,9 +224,9 @@ impl TileUnit {
 /// `EEAIGetResourceKind`: the wood kind of a tree type (1 maples, spruces and cacti; 3 the palms and late trees; 2
 /// others).
 pub(crate) fn resource_kind(unit_type: ClassId) -> i32 {
-    match unit_type {
-        ClassId::new(0xee) | ClassId::new(0xef) | ClassId::new(0x151)..=ClassId::new(0x158) => 1,
-        ClassId::new(0x159) | ClassId::new(0x15a) | ClassId::new(0x15e)..=ClassId::new(0x161) => 3,
+    match unit_type.raw() {
+        0xee | 0xef | 0x151..=0x158 => 1,
+        0x159 | 0x15a | 0x15e..=0x161 => 3,
         _ => 2,
     }
 }

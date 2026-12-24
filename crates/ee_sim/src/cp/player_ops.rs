@@ -455,7 +455,7 @@ pub(super) struct BaseTile {
 
 /// Bases eligible for SendToNearestBase, in the roster order used for
 /// both the capture and the tie-breaking input to MSVC sort.
-pub(super) fn base_tiles(world: &crate::World, slot: usize, base: i32) -> Vec<BaseTile> {
+pub(super) fn base_tiles(world: &crate::World, slot: usize, base: ClassId) -> Vec<BaseTile> {
     // Use an installed player only in standalone simulation. In the game,
     // loading can stage a replacement before publishing it in the roster.
     let Some(owner) = crate::ai::MatchRoster::current(world).and_then(|roster| roster.player(slot)) else {
@@ -463,7 +463,7 @@ pub(super) fn base_tiles(world: &crate::World, slot: usize, base: i32) -> Vec<Ba
     };
     owner
         .units_in(world)
-        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type().raw() as u32 == base as u32))
+        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == base))
         .map(|u| BaseTile { handle: u.key(), id: u.id(), tile: (u.rts_fields().tile_x, u.rts_fields().tile_y) })
         .collect()
 }
@@ -498,7 +498,7 @@ pub(super) fn next_idle_passenger(
         let u = crate::world::UnitView::from_world_id(world, id)?;
         let complex = u.complex_key_in(world)?;
         let ty = u.class_in(world)?.unit_type();
-        (matches!(ty, ClassId::new(0x20) | ClassId::new(0x1e0)) && passengers.contains(&complex)).then_some(complex)
+        (matches!(ty, known::unit::CITIZEN | known::unit::FEMALE_CITIZEN) && passengers.contains(&complex)).then_some(complex)
     })
 }
 

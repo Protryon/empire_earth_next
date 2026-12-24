@@ -159,7 +159,7 @@ impl Damage {
         matches!(self, Self::Survived(_)) && complex
     }
 
-    fn explodes(self, kind: u32) -> bool {
+    fn explodes(self, kind: ClassId) -> bool {
         matches!(self, Self::Killed(0)) && kind == known::unit::CP_ICBM
     }
 }

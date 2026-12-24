@@ -36,7 +36,7 @@ pub fn terrain_flags(
     unit: Option<UnitHandle>,
     terrain_mask: u64,
     can: &mut dyn FnMut(TerrainType) -> bool,
-    gates: &mut dyn FnMut(u32) -> bool,
+    gates: &mut dyn FnMut(ClassId) -> bool,
 ) -> [bool; 17] {
     let mut f = [false; 17];
     if !c.domains.has(Domains::AIR) {

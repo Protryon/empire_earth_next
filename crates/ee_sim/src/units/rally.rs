@@ -147,7 +147,7 @@ pub fn set_airport_command(
     }
     if !selection.is_missing() {
         for &unit in &ids {
-            if unit_type(host, unit, sim_world) != known::unit::B_AIRPORT {
+            if unit_type(host, unit, sim_world) != Some(known::unit::B_AIRPORT) {
                 continue;
             }
             let Some(g) = goal.as_ref() else { continue };
@@ -268,12 +268,12 @@ fn rally_goal(
         }
         return location(sim_world, host, rally);
     }
-    let goal = if target.unit_type == known::unit::B_FARM
+    let goal = if target.unit_type == Some(known::unit::B_FARM)
         || (target.land_building && target.hit_points < i64::from(host.unit_max_hit_points(target.id, sim_world)))
     {
         let spec = EeGoalSpec::Build { target: target.id, b1c: true };
         host.goal_new(&spec, sim_world)
-    } else if target.unit_type == known::unit::PATHPOINT {
+    } else if target.unit_type == Some(known::unit::PATHPOINT) {
         let complex = host.unit_complex_id(target.id, sim_world);
         let route = host.unit_patrol_group(complex, sim_world);
         let spec = EeGoalSpec::PatrolRoute { route, target: complex, b1c: true };
@@ -355,7 +355,7 @@ pub fn set_rally_goal(
         let first = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
         let mut members = ids.into_iter();
         while let Some((unit, airplane)) = host.next_rally_member(&mut members, building_type, sim_world) {
-            if building_type == known::unit::B_AIRPORT {
+            if building_type == Some(known::unit::B_AIRPORT) {
                 if !queued {
                     host.unit_clear_all_goal_queues(unit, sim_world);
                 }
@@ -364,7 +364,7 @@ pub fn set_rally_goal(
                         clone_into(host, unit, rally.goal.as_ref(), q, sim_world);
                     }
                 }
-            } else if building_type == known::unit::B_NAVY_YARD {
+            } else if building_type == Some(known::unit::B_NAVY_YARD) {
                 if !queued {
                     host.unit_clear_all_goal_queues(unit, sim_world);
                 }
@@ -410,8 +410,8 @@ pub fn set_rally_goal(
 
 /// Ordinary rally points need queue 1. A single-queue ship has no rally
 /// queue. Airports, navy yards and aircraft use their own queue rules.
-pub(super) fn needs_rally_queue(building_type: i64, airplane: bool) -> bool {
-    !matches!(building_type, known::unit::B_AIRPORT | known::unit::B_NAVY_YARD) && !airplane
+pub(super) fn needs_rally_queue(building_type: Option<ClassId>, airplane: bool) -> bool {
+    !matches!(building_type, Some(known::unit::B_AIRPORT | known::unit::B_NAVY_YARD)) && !airplane
 }
 
 /// `unit->QueueGoal(goal->Clone(), queue)` (a listed goal that was never made is not queued)

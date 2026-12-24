@@ -36,7 +36,7 @@ impl Candidate {
     pub(super) fn check(
         complex: u32,
         selected: Option<super::store::EeUnitRecord>,
-        building_type: i64,
+        building_type: Option<ClassId>,
         shares: impl FnOnce() -> bool,
         built: impl FnOnce() -> bool,
     ) -> Self {
@@ -50,10 +50,10 @@ impl Candidate {
 
 /// The live implementation borrows a World. Fixtures use their own records.
 pub(super) trait ResearchRead {
-    fn building(&mut self, id: u32) -> Option<i64>;
+    fn building(&mut self, id: u32) -> Option<ClassId>;
     fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>);
     fn research_node(&mut self, player: Option<PlayerHandle>, technology: TechnologyId) -> Option<ResearchNode>;
-    fn research_candidate(&mut self, unit: u32, building_type: i64) -> Candidate;
+    fn research_candidate(&mut self, unit: u32, building_type: Option<ClassId>) -> Candidate;
     fn unit_research_state(&mut self, unit: u32) -> (usize, Option<TechnologyId>, bool);
     fn alive(&mut self, unit: u32) -> bool;
 }

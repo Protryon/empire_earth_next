@@ -14,7 +14,7 @@ impl Class {
     ) -> Self {
         Self {
             handle: Some(handle),
-            kind: f.unit_type.raw() as i64,
+            kind: f.unit_type,
             category: f.category,
             size: f.tile_size as i64,
             fixed: f.max_angular_velocity == 0.,
@@ -41,7 +41,7 @@ impl Placement {
         let f = &o.fields;
         let player = f.player;
         let owner = w.player_by_handle(player);
-        let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
+        let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind.index()).copied());
         Self {
             class: class.unwrap_or_default(),
             tile: [f.tile_x, f.tile_y],

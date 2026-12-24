@@ -28,7 +28,7 @@ pub(super) fn land_building(class: &ClassView<'_>) -> bool {
 pub(super) fn can_place(
     owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
-    ty: i32,
+    ty: ClassId,
     x: i32,
     y: i32,
     sim_world: &crate::World,

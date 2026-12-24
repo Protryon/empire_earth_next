@@ -548,7 +548,7 @@ impl GameHost for PassHost<'_> {
 
 /// A wall already selected its class alongside the occupancy query.
 enum PlacementClass {
-    Slot(u32),
+    Slot(ClassId),
     Wall(ClassProfile),
 }
 
@@ -608,7 +608,7 @@ fn create_unit(
     _sim_world: &mut crate::World,
 ) -> views::Placement {
     let key = match class {
-        PlacementClass::Slot(slot) => u64::from(slot),
+        PlacementClass::Slot(slot) => slot.raw().into(),
         PlacementClass::Wall(profile) => crate::ids::UnitClassHandle::opt_u64(profile.handle),
     };
     unreachable!("unit placement for class {key} requires the live simulation")

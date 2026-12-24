@@ -569,7 +569,8 @@ pub(crate) fn avoids_enemies_in(world: &crate::World, player: &crate::world::Pla
 /// Inputs to a player affordability check.
 pub struct AffordQuery {
     pub node: Option<TechNodeId>,
-    pub unit_type: ClassId,
+    /// A node's `unit_class`: -1 or 0 without one.
+    pub unit_type: i32,
     pub count: i32,
 }
 
@@ -1061,7 +1062,7 @@ pub(crate) fn pay_in(
     world: &mut crate::World,
     player: PlayerHandle,
     tech: Option<TechNodeId>,
-    unit_type: ClassId,
+    unit_type: i32,
     fraction: f32,
 ) {
     let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
@@ -2054,11 +2055,8 @@ pub(super) fn player_count(world: &crate::World) -> u32 {
 
 pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
     let hero = |class: ClassId| {
-        class > ClassId::new(0)
-            && u16::try_from(class)
-                .ok()
-                .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
+        class != ClassId::default()
+            && w.class(class).is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
     };
     let makes_hero = |tech: TechnologyId| {
         owner
@@ -2066,7 +2064,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
             .technologies
             .and_then(|tree| w.tech().tree_get(tree, tech))
             .and_then(|id| w.tech().node_data(id))
-            .is_some_and(|d| hero(i64::from(d.fields.unit_class)))
+            .is_some_and(|d| ClassId::from_record(d.fields.unit_class).is_some_and(hero))
     };
     // The total is additive. Count each matching class once per live unit
     // while walking the list, and query only the buildings' actual queues.
@@ -2078,8 +2076,8 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
                     unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
                     c.category(),
-                    c.unit_type().raw() as u32,
-                ) && hero(c.unit_type().raw() as i64)
+                    c.unit_type(),
+                ) && hero(c.unit_type())
             })
         {
             count = count.wrapping_add(1);

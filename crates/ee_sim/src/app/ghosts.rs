@@ -89,10 +89,10 @@ impl Window<'_> {
     pub(crate) fn blocking_inputs(
         &self,
         [x, y]: [i32; 2],
-    ) -> Option<(Option<crate::ids::PlayerHandle>, Option<crate::ids::TileHandle>, i32)> {
+    ) -> Option<(Option<crate::ids::PlayerHandle>, Option<crate::ids::TileHandle>, ClassId)> {
         let p = self.placement().filter(|p| p.class.handle.is_some())?;
         let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())?.key());
-        Some((p.player, tile, p.class.kind as i32))
+        Some((p.player, tile, p.class.kind))
     }
     #[cfg(not(test))]
     pub(crate) fn volcano_blocked(&self, [x, y]: [i32; 2]) -> bool {

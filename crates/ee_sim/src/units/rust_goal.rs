@@ -1730,7 +1730,7 @@ pub(super) fn load_class_in(world: &crate::World, u: &crate::world::UnitView) ->
         transport_capacity: f.transport_capacity as i32,
         weight: f.weight as i32,
         garrison_technology: f.garrison_technology,
-        unit_type: c.unit_type().raw() as i64,
+        unit_type: c.unit_type(),
         can_garrison: f.can_garrison,
         tile_size: c.tile_size() as i32,
         load_range: f.load_range,
@@ -2052,7 +2052,7 @@ impl BuildHost for OpHost<'_> {
         self.owner.update(|world| change.update(world, Some(unit)));
     }
     #[cfg(test)]
-    fn complete_building(&mut self, _worker: UnitHandle, _outer: UnitHandle, _target_type: i32) {}
+    fn complete_building(&mut self, _worker: UnitHandle, _outer: UnitHandle, _target_type: ClassId) {}
     fn play_effect(&mut self, unit: UnitHandle, effect: Option<TechnologyId>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {

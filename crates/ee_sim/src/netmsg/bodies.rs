@@ -922,7 +922,7 @@ pub(super) struct SelectedOrders {
 enum SelectionOrder {
     Kill,
     Pack { pack: bool, id: i64, map: PlacementMap },
-    Research { kind: u32, change: Research },
+    Research { kind: ClassId, change: Research },
     Single,
 }
 
@@ -1811,7 +1811,7 @@ pub trait Simulation {
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle>;
     fn in_set(&mut self, unit: Option<UnitHandle>, set: usize) -> bool;
     fn land_building(&mut self, unit: Option<UnitHandle>) -> bool;
-    fn living_type(&mut self, id: u32) -> Option<u32> {
+    fn living_type(&mut self, id: u32) -> Option<ClassId> {
         let unit = self.unit_by_id(id);
         (unit.is_some() && self.hp(unit) > 0).then(|| self.unit_type(unit))
     }

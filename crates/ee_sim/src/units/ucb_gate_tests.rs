@@ -49,7 +49,7 @@ impl GateSite for Mock {
     fn on_tiles(
         &mut self,
         tiles: &[[i32; 2]],
-        kind: Option<i32>,
+        kind: Option<ClassId>,
         units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) {
@@ -61,8 +61,8 @@ impl GateSite for Mock {
         self.level_checks += 1;
         self.level
     }
-    fn wall_type(&mut self, _: Option<UnitHandle>) -> Option<u32> {
-        Some(0x30)
+    fn wall_type(&mut self, _: Option<UnitHandle>) -> Option<ClassId> {
+        Some(ClassId::new(0x30))
     }
     fn all_built_alive(&mut self, units: &[UnitHandle]) -> bool {
         units.iter().map(|u| u.raw_u64()).all(|u| {

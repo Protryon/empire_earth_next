@@ -441,7 +441,7 @@ impl StandingUnits {
 pub(super) fn standing_units(
     reader: &mut super::uu_cases::View<'_>,
     (player, tile): (Option<PlayerHandle>, super::rec::TileSource),
-    (unit_type, standing): (i32, i32),
+    (unit_type, standing): (ClassId, i32),
     ignore_owner: bool,
     _sim_world: &crate::World,
 ) -> StandingUnits {

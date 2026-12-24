@@ -249,6 +249,11 @@ impl EventMedia {
     }
 }
 
+/// The class an effect's row names, the default one without a class.
+fn class_of(unit_type: i32) -> ClassId {
+    ClassId::from_record(unit_type).unwrap_or_default()
+}
+
 /// A repeatable technology's event can select the source class from the supplied
 /// unit instead of the event row. Membership must use that same source.
 pub struct ConversionSource {
@@ -258,7 +263,7 @@ pub struct ConversionSource {
 }
 
 impl crate::units::player::PlayerQuery for ConversionSource {
-    type Output = Option<(u32, bool)>;
+    type Output = Option<(ClassId, bool)>;
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.technology).read(world, player)?;
         if world.tech().node_data(node).expect("live node data").fields.kind() != Some(EETechKind::kTechKindRepeatable)
@@ -281,11 +286,11 @@ pub struct ClassTarget {
 /// The queue still moves when the destination class is absent in an older save.
 pub(super) fn prepare_conversion(
     world: &mut crate::World,
-    (player, from): (Option<PlayerHandle>, u32),
-    to: u32,
+    (player, from): (Option<PlayerHandle>, ClassId),
+    to: ClassId,
     mode: effects::EeTechConversion,
 ) -> Option<UnitClassHandle> {
-    let class = world.unit_classes().at(to as usize);
+    let class = world.class(to);
     let target = class.map(|class| (class.as_handle(), world.technology_of(world.player_by_handle(player), class)));
     if mode.delay_new_class {
         if let Some((_, tech)) = target {
@@ -297,8 +302,7 @@ pub(super) fn prepare_conversion(
         }
     }
     if mode.move_queued {
-        let classes = ClassId::from_record(from as i32).zip(ClassId::from_record(to as i32));
-        if let Some((player, (from, to))) = world.player_by_handle_mut(player).zip(classes) {
+        if let Some(player) = world.player_by_handle_mut(player) {
             player.fields.queued.move_improvements(from, to);
         }
     }
@@ -323,7 +327,7 @@ pub(super) fn change_max_hp(
 /// pending writes here so each callback completes before sampling the next unit.
 pub struct ConversionWalk {
     /// The player and the class converted from, the class converted to, and how.
-    pub(super) start: Option<((Option<PlayerHandle>, u32), u32, effects::EeTechConversion)>,
+    pub(super) start: Option<((Option<PlayerHandle>, ClassId), ClassId, effects::EeTechConversion)>,
     pub(super) class: Option<UnitClassHandle>,
     pub(super) restore: Option<UnitHandle>,
     pub(super) units: std::vec::IntoIter<UnitHandle>,
@@ -674,7 +678,7 @@ pub enum WalkRecord {
     Sight { effect: i32, unit_type: ClassId, enabled: bool },
     Rescale { effect: i32, unit_type: ClassId, flight: bool, pending: bool, old: u32, new: i32 },
     Area { effect: i32, unit_type: ClassId },
-    Conversion { effect: i32, from: u32, flags: i32, to: u32 },
+    Conversion { effect: i32, from: ClassId, flags: i32, to: ClassId },
 }
 impl WalkRecord {
     fn fields(self) -> [i32; 5] {
@@ -823,7 +827,7 @@ struct EventKey {
 
 struct ConversionPlan {
     player: Option<PlayerHandle>,
-    from: u32,
+    from: ClassId,
     in_set: bool,
     conversion: effects::EeTechConversion,
     queued: Option<(Option<UnitClassHandle>, Option<TechnologyId>)>,
@@ -852,12 +856,12 @@ impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
         let records = self.0;
         let p = records.conversion_owner(actor.player_index, actor.player, published)?;
         let unit = actor.unit;
-        let to = e.new_unit_class as u32;
+        let to = class_of(e.new_unit_class);
 
         let source = p.filter(|_| unit.is_some()).and_then(|p| {
             records.conversion_source(p, ConversionSource { technology: id, unit, set: e.unit_set as u32 })
         });
-        let (from, in_set) = source.unwrap_or((e.unit_class as u32, false));
+        let (from, in_set) = source.unwrap_or((class_of(e.unit_class), false));
         let conversion = effects::conversion(unit.is_some(), in_set, true, id);
         // Without a player there are no levels to copy, but the units still convert.
         let queued = (!conversion.single).then(|| {
@@ -959,7 +963,7 @@ pub trait EventEdits {
     /// Changes the button of a technology. Answers the class it makes, as the player has it.
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia>;
     fn set_tree_media(&mut self, player: PlayerHandle, media: i32);
-    fn conversion_source(&self, player: PlayerHandle, source: ConversionSource) -> Option<(u32, bool)>;
+    fn conversion_source(&self, player: PlayerHandle, source: ConversionSource) -> Option<(ClassId, bool)>;
     fn player_number(&self, player: PlayerHandle) -> u32;
     fn class_data(
         &mut self,
@@ -1014,7 +1018,7 @@ impl EventEdits for crate::World {
             .expect("live tech tree");
         self.tech_mut().tree_fields_mut(tree).media_id = media;
     }
-    fn conversion_source(&self, player: PlayerHandle, source: ConversionSource) -> Option<(u32, bool)> {
+    fn conversion_source(&self, player: PlayerHandle, source: ConversionSource) -> Option<(ClassId, bool)> {
         source.read(self, Some(player))
     }
     fn player_number(&self, player: PlayerHandle) -> u32 {
@@ -1337,7 +1341,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     ) -> i32 {
         let EventActor { player_index: index, unit, .. } = *actor;
         let published = self.h.published_player(index, sim_world);
-        let to = e.new_unit_class as u32;
+        let to = class_of(e.new_unit_class);
         let mut result = 0;
         // Source resolution and level copying form one edit. The queued
         // replacement may re-enter the event engine, so dispatch it afterwards.
@@ -1350,7 +1354,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             if let Some(player) = p {
                 self.h.replace_queued(player, from_class, technology, sim_world);
             }
-            self.h.units_of_type(from as i32, index, sim_world)
+            self.h.units_of_type(from, index, sim_world)
         } else {
             unit.into_iter().collect()
         };

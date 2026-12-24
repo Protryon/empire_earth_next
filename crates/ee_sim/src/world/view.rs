@@ -1147,7 +1147,7 @@ impl<'t> GroupView<'t> {
         self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or_default()
     }
     pub fn unit_type_count(&self, unit_type: ClassId) -> i32 {
-        self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&i64::from(unit_type)).copied()).unwrap_or(0)
+        self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&unit_type).copied()).unwrap_or(0)
             as i32
     }
     /// `GetNumUnits()`

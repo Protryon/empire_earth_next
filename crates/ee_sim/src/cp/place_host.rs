@@ -430,7 +430,7 @@ pub trait PlaceHost {
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: UnitHandle, ids: &[u32], area: f32) -> bool;
     /// No placement callbacks can intervene during this footprint scan.
-    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
+    fn border_open(&mut self, builder: ClassId, tiles: &[Tile], site: bool) -> bool;
 
     // ---- the map
     /// Resolve all members and candidate tiles under the same map borrow.

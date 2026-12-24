@@ -14,7 +14,7 @@ use crate::world::game_hooks::GameWorld;
 
 #[derive(Clone, Copy)]
 struct Power {
-    kind: ClassId,
+    kind: i32,
     set: i32,
     add: bool,
 }
@@ -91,7 +91,7 @@ struct Change {
 }
 
 impl Change {
-    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> Option<(Power, i32)> {
+    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> Option<(Power, ClassId)> {
         if !self.loading {
             let time = if self.add {
                 crate::world::WorldView::from_world(world)
@@ -333,7 +333,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 let mut i = 0;
                 while let Some(kind) = self.h.upgrade_type(i) {
                     if let Some(ty) = kind.filter(|t| self.h.set_contains(power.set, *t)) {
-                        let (factor, bonus) = self.h.wonder_factors(ty.into());
+                        let (factor, bonus) = self.h.wonder_factors(ty);
                         let value = (factor + 1.) * bonus;
                         self.h.upgrade_hit_points(i, if power.add { value } else { -value });
                     }
@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn loaded_wonder_preserves_timer_and_counted_statistics_until_removal() {
         let mut world = crate::World::new();
-        let id = crate::ids::ClassId::new(3);
+        let id = crate::ids::3;
         let mut class = crate::world::unit_class::UnitClass::new();
         class.fields.unit_type = 77;
         class.fields.wonder_bonus = 1;

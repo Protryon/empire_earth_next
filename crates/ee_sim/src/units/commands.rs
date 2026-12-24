@@ -11,11 +11,8 @@ use crate::units::group::{unit_type, world_complex_unit, world_unit};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use ee_data::known;
 
-fn is_granary(unit_type: i32) -> bool {
-    matches!(
-        ClassId::from_record(unit_type),
-        Some(known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED)
-    )
+fn is_granary(unit_type: ClassId) -> bool {
+    matches!(unit_type, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED)
 }
 
 /// A unit's tile from the store ((0, 0) for a unit in no list: the bodies read only units of groups just filled).
@@ -26,13 +23,14 @@ fn tile(host: &mut impl Host, id: u32, sim_world: &crate::World) -> (i64, i64) {
 /// The class and the player's capitol count must describe the same technology tree.
 pub(super) struct BuildingTechnology(pub TechnologyId);
 impl super::player::PlayerQuery for BuildingTechnology {
-    type Output = Option<(i32, i32)>;
+    type Output = Option<(ClassId, i32)>;
 
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
         let node = tech.tree_get(player.objects.technologies?, self.0)?;
-        Some((tech.node_data(node).map_or(-1, |d| d.fields.unit_class), player.saved.num_capitols))
+        let class = ClassId::from_record(tech.node_data(node)?.fields.unit_class)?;
+        Some((class, player.saved.num_capitols))
     }
 }
 

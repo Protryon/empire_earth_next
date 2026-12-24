@@ -202,7 +202,7 @@ impl PlayerHost for World {
     fn upgrade_values(&mut self, _: ClassId) -> Option<[i32; 4]> {
         self.upgrade
     }
-    fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
+    fn upgrade_type(&mut self, slot: usize) -> Option<Option<ClassId>> {
         self.upgrades.get(slot).map(|&v| u32::try_from(v).ok())
     }
     fn unit_node(&mut self, u: UnitHandle) -> Option<TechNodeId> {
@@ -221,7 +221,7 @@ impl PlayerHost for World {
     fn share_bonus(&mut self, remove: bool) {
         self.log.push(format!("share {remove}"));
     }
-    fn wonder_factors(&mut self, _: i64) -> (f32, f32) {
+    fn wonder_factors(&mut self, _: ClassId) -> (f32, f32) {
         (0.5, 100.)
     }
     fn upgrade_hit_points(&mut self, i: usize, value: f32) {

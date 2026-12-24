@@ -78,7 +78,7 @@ pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::tow
         influence: class.unit_class().fields.influence as i32,
         wonder: kind == Some(EETechKind::kTechKindWonder),
         wall: class.wall(),
-        unit_type: class.unit_type().raw() as i32,
+        unit_type: class.unit_type(),
         area_x,
         area_y,
         player: u.player_in(w).map(|p| p.key()),

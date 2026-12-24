@@ -139,10 +139,10 @@ impl Records for Mock {
     fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle> {
         UnitHandle::from_u64(self.record(WorldUnit, 0, id.raw() as i32))
     }
-    fn type_weight(&mut self, kind: i32) -> i32 {
+    fn type_weight(&mut self, kind: ClassId) -> i32 {
         self.record(TypeWeight, 0, kind) as i32
     }
-    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool {
+    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool {
         self.record(TypeCanEnter, UnitHandle::opt_u64(unit), kind) != 0
     }
     fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32 {

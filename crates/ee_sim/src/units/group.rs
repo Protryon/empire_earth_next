@@ -166,11 +166,11 @@ impl crate::World {
     }
 
     /// Whether a unit that takes the building's rally point is an airplane; `None`: it takes none.
-    pub(super) fn rally_member(&self, id: u32, building_type: i64) -> Option<bool> {
+    pub(super) fn rally_member(&self, id: u32, building_type: Option<ClassId>) -> Option<bool> {
         let selected = self.command_unit(id, None);
         if selected.unit_type != building_type {
             let class = self.command_member(id)?.class_in(self)?;
-            if !crate::units::cls_answers::shares_rally_point(&class.unit_class().fields, building_type as u64) {
+            if !crate::units::cls_answers::shares_rally_point(&class.unit_class().fields, building_type?) {
                 return None;
             }
         }
@@ -285,7 +285,7 @@ pub fn patrol(
     }) else {
         return;
     };
-    if unit_type(host, first, sim_world) == known::unit::PATHPOINT {
+    if unit_type(host, first, sim_world) == Some(known::unit::PATHPOINT) {
         host.patrol_add_unit_tile(first, target, player, sim_world);
         return;
     }

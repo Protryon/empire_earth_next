@@ -55,7 +55,7 @@ impl Flight {
             command: Some(record.command),
             location: record.location.map(f32::from_bits),
             goal: record.goal_kind,
-            unit_type: record.unit_type.map_or(-1, |id| id as i32),
+            unit_type: record.unit_type.unwrap_or_default(),
             health: record.hit_points,
             flight_time: record.flight_time,
             cloak: record.cloak_timer as i32,

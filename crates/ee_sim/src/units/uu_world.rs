@@ -989,7 +989,7 @@ impl WallClass {
         if self.handle.is_none() {
             -2
         } else {
-            self.unit_type
+            self.unit_type.raw().into()
         }
     }
 }
@@ -1658,7 +1658,7 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         && last.is_some()
         && h.record(last).class().unit_type() == known::unit::B_FARM
         && {
-            let t = UuView(c).class().unit_type().raw() as i32;
+            let t = UuView(c).class().unit_type();
             t == known::unit::B_GRANARY_IMPROVED || t == known::unit::B_GRANARY
         }
         && h.distance_squared_to_unit(container, last) <= 20.0

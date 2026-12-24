@@ -1099,7 +1099,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
                 let special = class.projectile
                     && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().is_special_attack)
                         .unwrap_or_default();
-                let unit_type = record.unit_type.unwrap_or(u32::MAX);
+                let unit_type = record.unit_type.unwrap_or_default();
                 let turret =
                     class.projectile && unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
                         let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));

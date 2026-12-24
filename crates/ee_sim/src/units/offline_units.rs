@@ -145,7 +145,7 @@ const WITH_EXTENSION: u8 = 32;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
     id: ClassId,
-    kind: u32,
+    kind: ClassId,
     category: EEUnitCategory,
     max_hp: Option<i32>,
 }
@@ -1013,7 +1013,7 @@ impl Row {
         )?;
         if let Some(class) = &b.class {
             file.write_u16(class.id.raw())?;
-            file.write_u32(class.kind)?;
+            file.write_u32(class.kind.raw().into())?;
             file.write_u32(class.category as u32)?;
             if let Some(max) = class.max_hp {
                 file.write_i32(max)?;
@@ -1039,7 +1039,7 @@ impl Row {
         let class = if bits & 64 != 0 {
             Some(Class {
                 id: ClassId::new(file.read_u16()?),
-                kind: file.read_u32()?,
+                kind: ClassId::from_record(file.read_i32()?).ok_or(ee_base::fs::Error::Failed)?,
                 category: EEUnitCategory::from_id(file.read_u32()?).ok_or(ee_base::fs::Error::Failed)?,
                 max_hp: if bits & 128 != 0 { Some(file.read_i32()?) } else { None },
             })

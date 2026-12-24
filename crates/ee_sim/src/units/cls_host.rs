@@ -192,7 +192,7 @@ impl tr::TransportMap for TransportView<'_> {
         super::uu_ffi::standing_units(
             &mut super::uu_cases::View(self.world),
             (player, rec::TileSource::Handle(Some(tile))),
-            (unit_type.raw() as i32, 2),
+            (unit_type, 2),
             false,
             sim_world,
         )

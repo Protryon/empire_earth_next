@@ -297,16 +297,11 @@ impl Records for View<'_> {
     fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle> {
         world_unit_in(self.0, id.raw())
     }
-    fn type_weight(&mut self, kind: i32) -> i32 {
-        let classes = self.0.unit_classes();
-        usize::try_from(kind)
-            .ok()
-            .and_then(|i| classes.handle_at(i))
-            .and_then(|h| classes.by_handle(h))
-            .map_or(0, |c| c.fields.weight as i32)
+    fn type_weight(&mut self, kind: ClassId) -> i32 {
+        self.0.class(kind).map_or(0, |c| c.fields.weight as i32)
     }
-    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool {
-        let first = u16::try_from(kind).ok().and_then(|i| self.0.class(crate::ids::ClassId::new(i)));
+    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool {
+        let first = self.0.class(kind);
         match (first, self.class(unit)) {
             (Some(first), Some(second)) => crate::units::cls_answers::can_enter(&first.fields, &second.fields),
             _ => false,

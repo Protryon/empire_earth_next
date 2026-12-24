@@ -22,7 +22,7 @@ const WITH_MODELS: &[u8; 5] = b"EEUP\x02";
 const MAX_CLASSES: usize = u16::MAX as usize + 1;
 
 type Seats = Vec<(PlayerId, Vec<u32>)>;
-type Definition = Option<(ClassId, u32)>;
+type Definition = Option<(ClassId, ClassId)>;
 
 fn tables(world: &World) -> Result<(Seats, Vec<StatsHandle>), &'static str> {
     let mut indices = BTreeMap::new();

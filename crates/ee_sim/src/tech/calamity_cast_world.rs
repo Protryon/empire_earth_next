@@ -110,7 +110,7 @@ impl<'a> Cast<'a> {
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.sees_all),
-            radio_man: unit.is_some_and(|u| unit_type(w, u).raw() as i32 == known::unit::INF10_RADIO_MAN),
+            radio_man: unit.is_some_and(|u| unit_type(w, u) == known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.hit_points),
             power: unit
                 .and_then(|u| u.unit.complex_unit)
@@ -206,7 +206,7 @@ impl CastQueries for Cast<'_> {
                 out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
                     u.unit.hit_points > 0
                         && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM]
-                            .contains(&(unit_type(self.world, u).raw() as i32))
+                            .contains(&unit_type(self.world, u))
                 });
             }
             Op::TileSize => out.value = self.tile_size,
@@ -220,7 +220,7 @@ impl CastQueries for Cast<'_> {
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
                     (self.player, tile),
-                    self.class.unit_class,
+                    ClassId::from_record(self.class.unit_class).unwrap_or_default(),
                 );
             }
             Op::CasterIsRadioMan => out.ok = self.radio_man,

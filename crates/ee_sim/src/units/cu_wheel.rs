@@ -59,7 +59,7 @@ pub fn wheel_angle(w: &EeUnitsWheelIn) -> f32 {
 }
 
 /// `kUnitTypeX04RomanLegionnaire`, `kUnitTypeSp15CapitalShip`, `kUnitTypeCapitalShipYamato`
-const SPECIAL_ATTACK_TYPES: [u32; 3] =
+const SPECIAL_ATTACK_TYPES: [ClassId; 3] =
     [known::unit::X04_ROMAN_LEGIONNAIRE, known::unit::SP15_CAPITAL_SHIP, known::unit::X_CAPITAL_SHIP_YAMATO];
 
 /// `EEGetAttackFrameSet(unit)`: 0xb for the special attack of Roman Legionnaires and capital ships, 8 when it fires

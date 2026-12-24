@@ -410,7 +410,7 @@ pub fn find_placement<H: Host>(
         }
         // a dock or navy yard touches dry land; the yard's test does not depend on the corner (nor writes the location)
         use ee_data::known::unit::{B_DOCK, B_NAVY_YARD};
-        if (found && unit_type == B_DOCK.raw() as u32) || unit_type == B_NAVY_YARD.raw() as u32 {
+        if (found && unit_type == B_DOCK) || unit_type == B_NAVY_YARD {
             found = false;
             'dry: for tx in x.wrapping_sub(1)..=x.wrapping_add(size) {
                 for ty in y.wrapping_sub(1)..=y.wrapping_add(size) {

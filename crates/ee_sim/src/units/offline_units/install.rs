@@ -247,7 +247,7 @@ impl Row {
             return Err("unit class mismatch");
         }
         let Some(max_hp) = class.max_hp else { return Ok(None) };
-        let &handle = seat.objects.upgrades.get(class.kind as usize).ok_or("missing upgrade slot")?;
+        let &handle = seat.objects.upgrades.get(class.kind.index()).ok_or("missing upgrade slot")?;
         let stats = world.upgrade(handle).ok_or("missing unit upgrade")?;
         if stats.links.unit_class != Some(class.id) || stats.fields.max_hit_points != max_hp {
             return Err("unit upgrade mismatch");

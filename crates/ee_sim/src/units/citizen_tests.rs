@@ -118,7 +118,7 @@ impl CitizenRecords for Mock {
         let (_, resource, active) = self.goals[&g];
         UnitHandle::from_u64(resource).filter(|_| active)
     }
-    fn wall_type(&mut self, g: Option<GoalId>) -> Option<u32> {
+    fn wall_type(&mut self, g: Option<GoalId>) -> Option<ClassId> {
         self.walls.get(&g).copied()
     }
     fn can_take(&mut self, storage: Option<UnitHandle>, kind: ResourceType) -> bool {

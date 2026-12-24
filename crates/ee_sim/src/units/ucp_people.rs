@@ -1222,7 +1222,7 @@ pub mod game {
                     i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.conversion_resistance);
                     i.target_hit_points = u.hit_points() as i32;
                     if let Some(c) = &tc {
-                        let ty = c.unit_type().raw() as i64;
+                        let ty = c.unit_type();
                         i.target_town_center = i32::from(ty == known::unit::B_TOWN_CENTER);
                         i.target_settlement = i32::from(ty == known::unit::B_SETTLEMENT);
                         i.attackable = i32::from(!c.unit_class().fields.is_flare);

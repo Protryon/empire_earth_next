@@ -853,7 +853,7 @@ impl AreaEffects {
             target: Coverage {
                 relation: relation_in(w, player, other),
                 scale: owner_scale(w, e.unit),
-                in_set: crate::app::unit_sets::contains_in(w, t.unit_set as u32 as usize, kind as u32),
+                in_set: crate::app::unit_sets::contains_in(w, t.unit_set as u32 as usize, kind),
                 built,
                 repairable,
                 position: if t.radius > 0.0 && u.is_complex() { u.location_in(w) } else { [0.; 3] },

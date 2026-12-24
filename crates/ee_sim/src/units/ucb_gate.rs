@@ -106,12 +106,12 @@ pub(super) trait GateSite {
     fn on_tiles(
         &mut self,
         tiles: &[[i32; 2]],
-        kind: Option<i32>,
+        kind: Option<ClassId>,
         units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     );
     fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
-    fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<u32>;
+    fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<ClassId>;
     fn all_built_alive(&mut self, units: &[UnitHandle]) -> bool;
 }
 
@@ -597,7 +597,7 @@ pub mod game {
         fn on_tiles(
             &mut self,
             tiles: &[[i32; 2]],
-            kind: Option<i32>,
+            kind: Option<ClassId>,
             units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) {
@@ -610,9 +610,9 @@ pub mod game {
         fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
             ucn_noted::tiles_level_in(self.0, tiles)
         }
-        fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<u32> {
+        fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<ClassId> {
             let class = crate::world::UnitView::from_world_handle(self.0, unit)?.class_in(self.0)?;
-            class.wall().then(|| class.unit_type().raw() as u32)
+            class.wall().then(|| class.unit_type())
         }
         fn all_built_alive(&mut self, units: &[UnitHandle]) -> bool {
             units.iter().all(|&unit| {

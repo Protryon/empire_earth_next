@@ -1,5 +1,6 @@
 //! Timed actions for a session with installed player slots and an explicit
 //! manager. Reject unsupported data before selecting a player or drawing RNG.
+use crate::ids::ClassId;
 use super::{daylight_hour, requested_attribute, trigger_changes};
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
@@ -184,14 +185,12 @@ fn installed_classes(
     };
     PlayerChoice::installed_players(world, (fields.owner as i32).into()).all(|player| {
         classes.iter().all(|&ty| {
+            let Some(ty) = ClassId::from_record(ty) else { return false };
             if rename {
-                let Some(class) = u16::try_from(ty).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)))
-                else {
-                    return false;
-                };
+                let Some(class) = world.class(ty) else { return false };
                 player.objects.upgrades.get(class.fields.unit_type.index()).is_some_and(|&h| world.upgrade(h).is_some())
             } else {
-                installed_upgrade(world, player, ty as u32, e.attribute)
+                installed_upgrade(world, player, ty, e.attribute)
             }
         })
     })
@@ -259,15 +258,15 @@ fn check_object(
         ObjectAction::UnitAttribute | ObjectAction::ClassAttribute
             if matches!(changed, Some(UnitAttribute::Bonus(_))) || e.attribute == super::NONE =>
         {
-            if e.attribute_unit_type != ClassId::new(0) || e.attribute_unit != super::NONE {
+            if e.attribute_unit_type != 0 || e.attribute_unit != super::NONE {
                 let player = usize::try_from(e.attribute_player)
                     .ok()
                     .and_then(PlayerId::from_index)
                     .and_then(|id| world.player(id));
-                return if e.attribute_unit_type != ClassId::new(0)
-                    && player.is_some_and(|p| {
-                        crate::scenario::class_effects::installed_upgrade(world, p, e.attribute_unit_type, e.attribute)
-                    }) {
+                let class = ClassId::from_record(e.attribute_unit_type as i32).filter(|&c| c != ClassId::default());
+                return if class.zip(player).is_some_and(|(class, p)| {
+                        crate::scenario::class_effects::installed_upgrade(world, p, class, e.attribute)
+                }) {
                     Ok(())
                 } else {
                     Err(unsupported)
@@ -296,7 +295,7 @@ fn check_object(
             if e.attribute_unit != super::NONE {
                 return Ok(());
             }
-            if e.attribute_unit_type != ClassId::new(0) {
+            if e.attribute_unit_type != 0 {
                 return Err(unsupported);
             }
         }

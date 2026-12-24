@@ -1186,7 +1186,7 @@ pub fn unit_type_count(world: &World, g: GroupId, unit_type: ClassId) -> i64 {
 }
 
 /// The type counts in their order (the active groups' save, tests).
-pub fn type_counts(world: &World, g: GroupId) -> Vec<(i64, i64)> {
+pub fn type_counts(world: &World, g: GroupId) -> Vec<(ClassId, i64)> {
     world.groups().get(g).map(|gr| gr.type_counts.iter().map(|(&k, &v)| (k, v)).collect()).unwrap_or_default()
 }
 
@@ -1335,7 +1335,7 @@ pub(super) fn clear_saved_button(
 pub struct RemoveMember {
     pub(super) group: GroupId,
     pub(super) unit: UnitHandle,
-    pub(super) slot: Option<(usize, i64)>,
+    pub(super) slot: Option<(usize, ClassId)>,
     pub(super) active: bool,
 }
 
@@ -1923,7 +1923,7 @@ impl PlayerMutation for GroupSetup<'_> {
                 let source = FormationSource::Saved { kind: s.formation_kind as i32, fields: s.formation };
                 formations::replace_group_in(world, group, source);
                 let gr = world.groups_mut().get_mut(group).unwrap();
-                gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
+                gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k, v.into())).collect();
                 gr.kind_flags = s.kind_flags;
                 gr.fields.action = s.action;
                 for &(id, p) in &s.destinations {
@@ -3650,7 +3650,7 @@ pub struct SavedGroup {
     pub units: Vec<(i32, bool)>,
     pub formation_kind: u32,
     pub formation: FormationState,
-    pub type_counts: Vec<(i32, i32)>,
+    pub type_counts: Vec<(ClassId, i32)>,
     pub kind_flags: UnitKinds,
     pub action: EEUnitActionID,
     pub destinations: Vec<(u32, [f32; 3])>,
@@ -3710,7 +3710,7 @@ struct ActiveSave {
     units: Vec<(i32, bool)>,
     formation_kind: u32,
     formation: Option<FormationState>,
-    counts: Vec<(i64, i64)>,
+    counts: Vec<(ClassId, i64)>,
     kind_flags: UnitKinds,
     fields: EeUnitsActiveGroupFields,
     u48: Vec<[f32; 3]>,

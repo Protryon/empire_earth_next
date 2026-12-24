@@ -3482,7 +3482,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let explicit = (!named || g.me.tech_tree_id().is_none()).then(|| class_arg(l, s, 2));
     let tiles = (3..=6).all(|i| is_int(l, i)).then(|| [(int_at(l, 3), int_at(l, 4)), (int_at(l, 5), int_at(l, 6))]);
     let plan = s.read(|world, _| {
-        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Wall));
+        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Wall).raw().into());
         let class = class_at(world, unit_type).filter(|c| c.wall())?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let tiles = tiles?;
@@ -3494,7 +3494,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             .map(|node| {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
                 let query =
-                    crate::cp::player_game::AffordQuery { node: Some(node), unit_type: known::unit::CITIZEN, count: 1 };
+                    crate::cp::player_game::AffordQuery { node: Some(node), unit_type: known::unit::CITIZEN.raw().into(), count: 1 };
                 crate::cp::player_game::free_epoch(world, player, query.node)
                     || crate::units::player_econ::game::affordable(world, Some(g.me_handle.0), query)
             });

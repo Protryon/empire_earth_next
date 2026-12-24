@@ -324,7 +324,7 @@ impl SeaDepth {
     pub(super) fn new(depth: f32, unit_type: ClassId, count: usize) -> Self {
         Self {
             depth,
-            dolphin: i64::from(unit_type) == known::unit::RES_DOLPHIN,
+            dolphin: unit_type == known::unit::RES_DOLPHIN,
             remaining: count,
             phase: DepthPhase::Ground,
         }

@@ -125,7 +125,7 @@ pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     let r = u.can_place_unit_on_tile(
         player,
         unit,
-        unit_type.raw() as i32,
+        unit_type,
         tile[0] as i32,
         tile[1] as i32,
         skip,
@@ -152,7 +152,7 @@ pub fn can_place<U: PlacementQueries + ?Sized>(
     ignore: i32,
 ) -> bool {
     if free_camera {
-        return u.editor_can_place(player, unit_type.raw() as i32, at, tile[0] as i32, tile[1] as i32);
+        return u.editor_can_place(player, unit_type, at, tile[0] as i32, tile[1] as i32);
     }
     let mut flag = false;
     can_place_on_tile(u, player, None, unit_type, tile, skip, ignore, &mut flag)
@@ -261,7 +261,7 @@ pub(super) fn blocked_in(world: &crate::World, start: [i32; 2], to: [i32; 2]) ->
 pub fn can_place_at(
     world: &crate::World,
     free_camera: bool,
-    target: (Option<PlayerHandle>, i32),
+    target: (Option<PlayerHandle>, ClassId),
     at: [f32; 3],
     tile: [i32; 2],
     skip_player_checks: bool,
