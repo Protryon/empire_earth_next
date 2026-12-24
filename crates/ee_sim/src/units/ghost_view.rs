@@ -59,6 +59,7 @@ impl Placement {
 mod live {
     use super::*;
     use crate::app::ghosts;
+    use crate::game_ids::TerrainType;
     use crate::units::{
         host_fwd,
         obj_fields::{self, GhostObj},
