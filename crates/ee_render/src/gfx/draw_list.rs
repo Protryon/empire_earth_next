@@ -27,13 +27,13 @@ use crate::gfx::raster::{
 #[cfg(test)]
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
-use crate::renderer::built_models::{EffectPlane, ModelCounts};
+use crate::renderer::built_models::{BuiltModelId, EffectPlane, ModelCounts};
+use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::models::ModelState;
 use crate::renderer::posed_models::{Pose, PosedModel};
 use crate::renderer::scene_state::{FogAttributes, SceneState, ShadingSource};
 use crate::renderer::system::System;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
-use crate::renderer::world2d::BarSlot;
 use crate::renderer::Renderer;
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
@@ -237,6 +237,15 @@ pub struct GroundStrip {
     pub alpha_ref: f32,
 }
 
+/// One draw of a model built in Rust: its texture, whole pose and state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedModel {
+    pub model: BuiltModelId,
+    pub texture: EeGfxTexture,
+    pub pose: ModelDrawState,
+    pub state: ModelState,
+}
+
 /// One item of a draw list: a model's operation or draw, a texture's, a batch's sprite, quad or strip,
 /// a screen-space line or text.
 #[derive(Clone, Debug, PartialEq)]
@@ -263,14 +272,13 @@ pub enum DrawItem {
     },
     /// a loaded model drawn in its own pose, detail and state
     Posed(Box<PosedModel>),
-    /// a bar rhombus set (its rectangle and corner colours, each kept when none)
-    BarSet {
-        slot: BarSlot,
-        rect: Option<GeRectangle>,
-        colors: Option<[EeGfxColor; 4]>,
+    /// a model built in Rust drawn in its own texture, pose and state
+    Placed(Box<PlacedModel>),
+    /// a bar's rhombus with its corner colours
+    Bar {
+        rect: GeRectangle,
+        colors: [EeGfxColor; 4],
     },
-    /// a bar rhombus drawn
-    BarDraw(BarSlot),
     /// screen lines in the line texture from u `start_u` to `end_u`, one batch
     ScreenLines {
         lines: Vec<EeGfxScreenLine>,
@@ -287,12 +295,6 @@ pub enum DrawItem {
         view: GeRectangle,
         strip: GeRectangle,
         bottom: f32,
-    },
-    /// a built model's mesh stored (its vertices and triangles as set: `EEEffectMesh::Store`)
-    StoreMesh {
-        model: EeGfxModel,
-        vertices: Vec<EeGfxMeshVertex>,
-        triangles: Vec<EeGfxMeshTriangle>,
     },
     /// a model built or a texture loaded at once (done when recorded; replayed to the log only)
     Built(BuildOp),
@@ -682,12 +684,9 @@ impl DrawList<'_> {
         self.state().set_fog_range(start, end);
         self.note(|| format!("fog range {start} {end}"));
     }
-    pub fn bar_set(&mut self, slot: BarSlot, rect: Option<&GeRectangle>, colors: Option<&[EeGfxColor; 4]>) {
-        self.push(DrawItem::BarSet { slot, rect: rect.copied(), colors: colors.copied() });
-    }
-    /// The bar rhombus drawn.
-    pub fn bar_draw(&mut self, slot: BarSlot) {
-        self.push(DrawItem::BarDraw(slot));
+    /// A bar's rhombus in `rect` with these corner colours.
+    pub fn bar(&mut self, rect: GeRectangle, colors: [EeGfxColor; 4]) {
+        self.push(DrawItem::Bar { rect, colors });
     }
     /// Screen lines as one batch.
     pub fn screen_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
@@ -817,11 +816,6 @@ impl DrawList<'_> {
     pub fn model_stretch(&mut self, model: EeGfxModel, length: f32, width: f32, scroll: f32) {
         self.model(model, ModelOp::Stretch { length, width, scroll });
     }
-    /// A built mesh refilled between its draws (the units' area rings): stored when replayed, in order with the
-    /// draws, so each draw shows the mesh stored before it.
-    pub fn refill_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
-        self.push(DrawItem::StoreMesh { model, vertices: vertices.to_vec(), triangles: triangles.to_vec() });
-    }
     pub fn model_unstretch(&mut self, model: EeGfxModel) {
         self.model(model, ModelOp::Unstretch);
     }
@@ -845,6 +839,23 @@ impl DrawList<'_> {
             made.drawn(detail, state.model_state())
         });
         self.push(DrawItem::Posed(Box::new(draw)));
+    }
+
+    /// The built `model` (none: nothing) drawn at `place`, `scale` times its size, `opacity` solid, with `texture`, in
+    /// the states as they are now.
+    pub fn placed(
+        &mut self,
+        model: Option<BuiltModelId>,
+        texture: EeGfxTexture,
+        place: &GeTransformation,
+        scale: f32,
+        opacity: f32,
+    ) {
+        let Some(model) = model else { return };
+        let mut pose = ModelDrawState { scale, opacity, ..ModelDrawState::default() };
+        pose.set_post(&[], place.m);
+        let state = self.scene().model_state();
+        self.push(DrawItem::Placed(Box::new(PlacedModel { model, texture, pose, state })));
     }
 
     // ---- the textures
@@ -983,12 +994,12 @@ fn replay_item(system: &mut System, item: DrawItem) {
             system.draw_effect_line(from.into(), to.into(), opacity, alpha_test);
         }
         DrawItem::Text { x, y, text, color } => system.record_scene_text(visible_text(text.as_bytes()), (x, y), color),
-        DrawItem::StoreMesh { model, vertices, triangles } => {
-            live(system, |r| r.store_mesh(model, &vertices, &triangles))
-        }
         DrawItem::Posed(draw) => system.draw_posed(*draw),
-        DrawItem::BarSet { slot, rect, colors } => system.set_bar(slot, rect, colors),
-        DrawItem::BarDraw(slot) => system.record_bar(slot),
+        DrawItem::Placed(draw) => {
+            let PlacedModel { model, texture, pose, state } = *draw;
+            system.draw_model_with_state(EeGfxModel::Built(model), pose, texture, 1.0, state)
+        }
+        DrawItem::Bar { rect, colors } => system.record_bar(&rect, colors),
         DrawItem::ScreenLines { lines, start_u, end_u } => system.draw_placement_lines(&lines, start_u, end_u),
         DrawItem::Label { text, x, y, color, font, view, strip, bottom } => {
             let text = visible_text(&text);
@@ -1017,9 +1028,6 @@ impl DrawList<'_> {
                     if let BuildOp::Create { model, .. } = op {
                         x.made.push(*model);
                     }
-                }
-                DrawItem::StoreMesh { model, vertices, triangles } => {
-                    x.tables.borrow_mut().tables().store_mesh(*model, vertices, triangles)
                 }
                 _ => {}
             }
@@ -1068,22 +1076,13 @@ impl DrawItem {
             DrawItem::Text { x, y, text, color: k } => {
                 format!("text {x} {y} {text} color {} {} {}", k.red, k.green, k.blue)
             }
-            DrawItem::StoreMesh { model, vertices, triangles } => {
-                format!("store {} {} {}", log_id(*model), vertices.len(), triangles.len())
-            }
             DrawItem::Built(op) => op.to_string(),
             DrawItem::Posed(draw) => format!("posed {} {}", draw.model.index(), draw.detail),
-            DrawItem::BarSet { slot, rect, colors } => {
-                let which = slot.index();
-                if let Some(r) = rect {
-                    out.push(format!("bar {which} rect {} {} {} {}", r.left, r.top, r.right, r.bottom));
-                }
-                if let Some(c) = colors {
-                    out.push(format!("bar {which} colors {} {} {}", c[0].green, c[1].green, c[2].green));
-                }
-                return;
+            DrawItem::Placed(draw) => format!("placed {} {}", log_id(EeGfxModel::Built(draw.model)), draw.pose.scale),
+            DrawItem::Bar { rect: r, colors: c } => {
+                let green = c.map(|c| c.green);
+                format!("bar {} {} {} {} greens {green:?}", r.left, r.top, r.right, r.bottom)
             }
-            DrawItem::BarDraw(slot) => format!("bar {} draw", slot.index()),
             DrawItem::ScreenLines { lines, start_u, end_u } => format!("lines {} {start_u} {end_u}", lines.len()),
             DrawItem::Label { text, x, y, color, font, bottom, .. } => {
                 format!("label {} {x} {y} {} {} {bottom}", String::from_utf8_lossy(text), color.red, font.height())

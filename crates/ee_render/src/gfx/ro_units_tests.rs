@@ -1,5 +1,5 @@
 use super::*;
-use crate::gfx::draw_list::DrawItem;
+use crate::gfx::draw_list::{DrawItem, PlacedModel};
 use crate::gfx::raster::LogRaster;
 use crate::renderer::posed_models::PosedModel;
 
@@ -118,13 +118,14 @@ fn the_media_are_loaded_and_released() {
         0
     });
     let made = x.made_names();
-    assert_eq!(made, ["area effect", "unit selection", "unit selection", "unit selection"]);
+    assert_eq!(made[..7], ["area effect"; 7]);
+    assert_eq!(made[7..], ["unit selection"; 3]);
     let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
     assert_eq!(textures[0], "texture textures\\DottedLine 16 false false 0 Wrap Modulate Modulate");
     assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true true -1 Wrap Modulate Modulate");
     assert_eq!(textures.len(), 6);
-    assert_eq!(x.model(kept(&x, RING_MODEL)).triangles.len(), 10);
-    assert_eq!(x.model(kept(&x, SELECTION0 + 2)).opacities, vec![1.0; 20]);
+    assert_eq!(x.model(area_ring(&x, 1)).triangles.len(), 10);
+    assert_eq!(x.model(selection_ring_model(&x, 2)).opacities, vec![1.0; 20]);
     {
         let media = &x.tables.borrow().media;
         assert!(!command_texture_in(media, 1).is_none() && !media.units_textures[LINE_TEXTURE].is_none());
@@ -133,12 +134,14 @@ fn the_media_are_loaded_and_released() {
         release_media(d);
         0
     });
-    assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
+    assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 10);
     assert!(command_texture_in(&x.tables.borrow().media, 0).is_none());
 }
 
 #[test]
 fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
+    let mut x = LogRaster::default();
+    x.drawn(false, |d| load_media(d, 0));
     let mut air = unit();
     air.air = true;
     let mut big = unit();
@@ -146,45 +149,48 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
     let mut f = Frame::new(vec![air, big]);
     let s = f.scene();
     let l = s.lists();
-    let mut x = LogRaster::default();
-    x.drawn(true, |d| {
-        draw_selection_rings(d, &l);
-        0
-    });
-    assert_eq!(x.calls.iter().filter(|c| c.starts_with("scale")).cloned().collect::<Vec<_>>(), ["scale 1"]);
-    let mut x = LogRaster::default();
-    x.drawn(true, |d| {
-        draw_selection(d, &l, false);
-        0
-    });
+    let small = placed(&x, |d| draw_selection_rings(d, &l));
+    assert_eq!(
+        small.iter().map(|d| (built(d), d.pose.scale)).collect::<Vec<_>>(),
+        [(selection_ring_model(&x, 0), 1.0)]
+    );
+    let by_size = placed(&x, |d| draw_selection(d, &l, false));
     // size 2 picks the third ring, grown by 0.3
-    let scales: Vec<_> = x.calls.iter().filter(|c| c.starts_with("scale")).cloned().collect();
-    assert!(scales.len() == 1 && scales[0].starts_with("scale 2.6"), "{scales:?}");
+    let [ring] = &by_size[..] else { panic!("{by_size:?}") };
+    assert_eq!(built(ring), selection_ring_model(&x, 2));
+    assert!((2.59..2.7).contains(&ring.pose.scale), "{}", ring.pose.scale);
+    assert_eq!(ring.pose.world_transform, Some(unit().transformation.m));
+    assert_eq!(ring.texture, x.tables.borrow().media.units_textures[SELECTION_TEXTURE]);
 }
 
 #[test]
-fn the_area_effect_ring_colours_one_segment_per_strength_point() {
+fn the_area_effect_ring_is_the_one_of_the_unit_s_strength() {
     let mut x = LogRaster::default();
-    x.drawn(false, |d| {
-        load_media(d, 0);
-        0
-    });
-    let mut u = unit();
-    u.area_effect_strength = 3;
-    let mut f = Frame::new(vec![u, unit()]);
+    x.drawn(false, |d| load_media(d, 0));
+    let with = |strength| EeGfxRenderUnit { area_effect_strength: strength, ..unit() };
+    let mut f = Frame::new(vec![with(3), with(0), with(7), with(200)]);
     let s = f.scene();
     let l = s.lists();
-    x.calls.clear();
-    x.drawn(true, |d| {
-        draw_rings(d, &l, 0.0);
-        0
+    let rings = placed(&x, |d| draw_rings(d, &l, 0.0));
+    assert_eq!(rings.iter().map(built).collect::<Vec<_>>(), [3, 7, 7].map(|strength| area_ring(&x, strength)));
+    assert!(rings.iter().all(|d| d.texture == x.tables.borrow().media.units_textures[AREA_TEXTURE]));
+    x.drawn(false, release_media);
+    assert!(placed(&x, |d| draw_rings(d, &l, 0.0)).is_empty(), "no ring without its media");
+}
+
+/// The built models that `f` draws, over `x`'s media.
+fn placed(x: &LogRaster, f: impl FnOnce(&mut DrawList)) -> Vec<PlacedModel> {
+    let mut list = x.list(true);
+    f(&mut list);
+    let draws = list.items().iter().filter_map(|item| match item {
+        DrawItem::Placed(draw) => Some((**draw).clone()),
+        _ => None,
     });
-    assert!(x.calls.contains(&format!("store {} 21 0", crate::gfx::raster::log_id(kept(&x, RING_MODEL)))));
-    assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
-    x.drawn(false, |d| {
-        release_media(d);
-        0
-    });
+    draws.collect()
+}
+
+fn built(draw: &PlacedModel) -> EeGfxModel {
+    EeGfxModel::Built(draw.model)
 }
 
 /// The posed draws of a list that `f` records over a scene with an alpha test.
@@ -369,7 +375,33 @@ fn a_placement_outlines_land_buildings_in_batches() {
     assert!(x.calls.is_empty());
 }
 
-/// The model `x`'s media keep in slot `i`.
-fn kept(x: &LogRaster, i: usize) -> EeGfxModel {
-    crate::gfx::ro_media::model(x.tables.borrow().media.units_models[i])
+/// The area ring of `strength` in `x`'s media.
+fn area_ring(x: &LogRaster, strength: usize) -> EeGfxModel {
+    crate::gfx::ro_media::model(x.tables.borrow().media.area_rings[strength - 1])
+}
+
+/// The selection ring of `size` in `x`'s media.
+fn selection_ring_model(x: &LogRaster, size: usize) -> EeGfxModel {
+    crate::gfx::ro_media::model(x.tables.borrow().media.selection_rings[size])
+}
+
+#[test]
+fn a_bar_is_its_part_and_the_rest_each_in_its_own_colours() {
+    let bars = |health: f32| -> Vec<[EeGfxColor; 4]> {
+        let units = [EeGfxRenderUnit { health, ..unit() }];
+        let mut f = Frame::new(units.to_vec());
+        let s = f.scene();
+        let mut list = LogRaster::default().list(true);
+        draw_unit_bars(&mut list, &s, &bar_sizes(1024, 768), &units[0]);
+        let colors = list.items().iter().filter_map(|item| match item {
+            DrawItem::Bar { colors, .. } => Some(*colors),
+            _ => None,
+        });
+        colors.collect()
+    };
+    let (part, rest) = (|color| bar_colors(color, 1), |color| bar_colors(color, 0));
+    assert_eq!(bars(1.0), [part(HEALTH_COLOR), rest(HEALTH_COLOR)]);
+    assert_eq!(bars(0.5), [rest(HEALTH_COLOR), part(HEALTH_COLOR), rest(HEALTH_BACK_COLOR), part(HEALTH_BACK_COLOR)]);
+    assert_eq!(bars(0.0), [part(HEALTH_BACK_COLOR), rest(HEALTH_BACK_COLOR)]);
+    assert!(bars(-1.0).is_empty(), "no health, no bar");
 }

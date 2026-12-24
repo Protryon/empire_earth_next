@@ -142,8 +142,6 @@ pub struct Renderer {
     effects: effect_pass::EffectPass,
     /// the in-world 2D pass (R3.7: bars, placement lines, selection box, floating labels)
     world2d: world2d_pass::World2dPass,
-    /// the two unit/object bar rhombus slots (0 = fill, 1 = back) kept across flushes
-    bar_slots: [(frame::Rect, [frame::Rgba; 4]); 2],
     /// the persistent minimap GPU texture (R3.8)
     minimap: minimap::MinimapGpu,
     /// the pointer sprite pass (R3.9: drawn last, over the iced overlay)
@@ -533,31 +531,6 @@ impl Renderer {
     /// `MinimapSource::GpuTexture`).
     pub fn minimap(&self) -> &minimap::MinimapGpu {
         &self.minimap
-    }
-
-    /// Updates one of the two in-world bar rhombus slots (`BarSlot::Fill` or `BarSlot::Back`), preserving whichever
-    /// field is `None`.
-    pub fn set_bar_slot(
-        &mut self,
-        slot: world2d::BarSlot,
-        rect: Option<frame::Rect>,
-        colors: Option<[frame::Rgba; 4]>,
-    ) {
-        let entry = &mut self.bar_slots[slot.index()];
-        if let Some(r) = rect {
-            entry.0 = r;
-        }
-        if let Some(c) = colors {
-            entry.1 = c;
-        }
-    }
-
-    /// Pushes `slot` (`BarSlot::Fill` or `BarSlot::Back`) into the current frame's `world2d` draw list.
-    pub fn push_bar_slot(&mut self, slot: world2d::BarSlot) {
-        let (rect, colors) = self.bar_slots[slot.index()];
-        if let Some(frame) = self.frame.as_mut() {
-            frame.world2d.push_bar_rhombus(rect, colors);
-        }
     }
 
     /// Starts or stops recording scene draws into `target` (ignored when no frame is open).

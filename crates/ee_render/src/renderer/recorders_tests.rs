@@ -165,10 +165,7 @@ fn quads_are_recorded_in_the_effects_block_only() {
 #[test]
 fn bars_lines_labels_and_the_selection_box_are_the_2d_over_the_world() {
     in_a_frame(|g| {
-        g.set_bar(BarSlot::Fill, Some(VIEW), Some([RED; 4]));
-        g.set_bar(BarSlot::Fill, None, None);
-        assert!(frame(g).world2d.is_empty(), "set, not drawn");
-        g.record_bar(BarSlot::Fill);
+        g.record_bar(&VIEW, [RED; 4]);
         let red = Rgba::new(1.0, 0.0, 0.0, 1.0);
         let w = &frame(g).world2d;
         assert_eq!(w.viewport, Some([10, 20, 100, 50]));
@@ -246,7 +243,7 @@ fn without_a_frame_nothing_is_recorded() {
             EeGfxTexture::NONE,
             ModelState::default(),
         );
-        g.record_bar(BarSlot::Back);
+        g.record_bar(&VIEW, [RED; 4]);
         g.draw_placement_lines(&[], 0.0, 1.0);
         g.draw_effect_line([0.0; 2], [1.0; 2], (1.0, 1.0), None);
         g.record_label(b"goal", (0.0, 0.0), RED, LabelFont::Tahoma10, &[]);

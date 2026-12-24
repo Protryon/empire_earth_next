@@ -182,7 +182,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
         };
         units.push(EeGfxUnitShadow {
             transformation: u.transformation,
-            model: ee_render::gfx::raster::EeGfxModel::loaded(object.shadow_model()),
+            model: object.shadow_model(),
             texture: ee_render::gfx::raster::EeGfxTexture::loaded(object.shadow_texture()),
             category: u.category as i32,
             shadow_scale: u.shadow_scale,
@@ -202,7 +202,7 @@ pub fn ground_shadows_render_scene(
     owner: &crate::sim_world::WorldCell,
     s: &Snapshot,
     graphics: &ee_sim::geom::graphic_store::GraphicTable,
-    quad: ee_render::gfx::raster::EeGfxModel,
+    quad: Option<ee_render::renderer::built_models::BuiltModelId>,
 ) {
     let mut shadows = Vec::new();
     let mut units = Vec::new();

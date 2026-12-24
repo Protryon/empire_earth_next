@@ -23,7 +23,7 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
-use crate::gfx::ro_media::{self, RoMedia};
+use crate::gfx::ro_media::{self, RoMedia, AREA_RING_SEGMENTS};
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
@@ -33,7 +33,6 @@ use crate::renderer::models::AddressMode;
 use crate::renderer::system::System;
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::TextureStage;
-use crate::renderer::world2d::BarSlot;
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
     EeGfxColor { red, green, blue }
@@ -210,18 +209,9 @@ const COMMAND2: usize = 2;
 const LINE_TEXTURE: usize = 3;
 const SELECTION_TEXTURE: usize = 4;
 const AREA_TEXTURE: usize = 5;
-const RING_MODEL: usize = 0;
-const SELECTION0: usize = 1;
 fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
     x.media(|m| m.units_textures[i] = t);
 }
-fn get(x: &DrawList, i: usize) -> EeGfxModel {
-    x.media(|m| ro_media::model(m.units_models[i]))
-}
-fn set(x: &DrawList, i: usize, model: EeGfxModel) {
-    x.media(|m| m.units_models[i] = ro_media::keep(model));
-}
-
 /// One of the command confirmation textures (0 unit, 1 path, 2 click; `sTexture4E0`..`sTexture4E8`) in `media`.
 pub(crate) fn command_texture_in(media: &RoMedia, i: u32) -> EeGfxTexture {
     media.units_textures[COMMAND0 + (i as usize).min(2)]
@@ -251,24 +241,27 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
     set_texture(x, SELECTION_TEXTURE, selection);
     set_texture(x, AREA_TEXTURE, area);
-    let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a }, "area effect", 1);
     let r = area_effect_ring();
-    let vertices: Vec<_> = (0..0x1a)
-        .map(|i| EeGfxMeshVertex {
-            point: r.points[i],
-            coord: r.coords[i],
-            color: RING_HIGHLIGHT_COLOR,
-            opacity: 1.0,
-            ..vertex(EE_GFX_MESH_POINT | EE_GFX_MESH_COORD | EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY)
-        })
-        .collect();
     let triangles: Vec<_> = r.indices.chunks(3).map(|t| EeGfxMeshTriangle { set: 1, v: [t[0], t[1], t[2]] }).collect();
-    x.store_mesh(ring, &vertices, &triangles);
-    x.material_ranges(ring, 0xa, 0x1a);
-    x.model_texture(ring, area);
-    x.model_normals(ring);
-    x.model_bounds(ring);
-    set(x, RING_MODEL, ring);
+    for strength in 1..=AREA_RING_SEGMENTS {
+        let colored = 3 * ring_segments(strength as u32).ring as usize;
+        let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a }, "area effect", 1);
+        let vertices: Vec<_> = (0..0x1a)
+            .map(|i| EeGfxMeshVertex {
+                point: r.points[i],
+                coord: r.coords[i],
+                // three vertices a segment
+                color: if i < colored { RING_COLOR } else { RING_HIGHLIGHT_COLOR },
+                opacity: 1.0,
+                ..vertex(EE_GFX_MESH_POINT | EE_GFX_MESH_COORD | EE_GFX_MESH_COLOR | EE_GFX_MESH_OPACITY)
+            })
+            .collect();
+        x.store_mesh(ring, &vertices, &triangles);
+        x.material_ranges(ring, 0xa, 0x1a);
+        x.model_normals(ring);
+        x.model_bounds(ring);
+        x.media(|m| m.area_rings[strength - 1] = ro_media::keep(ring));
+    }
     let segments = selection_segments(detail);
     let colors = [SELECTION_LIGHT, SELECTION_MIDDLE, SELECTION_DARK];
     for k in 0..3 {
@@ -288,10 +281,9 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
             s.indices[..n * 3].chunks(3).map(|t| EeGfxMeshTriangle { set: 1, v: [t[0], t[1], t[2]] }).collect();
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, segments * 2, segments * 2);
-        x.model_texture(model, selection);
         x.model_normals(model);
         x.model_bounds(model);
-        set(x, SELECTION0 + k, model);
+        x.media(|m| m.selection_rings[k as usize] = ro_media::keep(model));
     }
 }
 
@@ -300,12 +292,12 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
 pub fn release_media(x: &mut DrawList) {
     let models = x.media(|m| {
         m.units_textures = Default::default();
-        std::mem::take(&mut m.units_models)
+        let area = std::mem::take(&mut m.area_rings);
+        let selection = std::mem::take(&mut m.selection_rings);
+        area.into_iter().chain(selection).flatten().collect::<Vec<_>>()
     });
-    for m in models.into_iter().map(ro_media::model) {
-        if !m.is_null() {
-            x.model_dereference(m);
-        }
+    for id in models {
+        x.model_dereference(EeGfxModel::Built(id));
     }
 }
 
@@ -352,11 +344,10 @@ fn turned(yaw: f32, pitch: f32) -> GeTransformation {
     t
 }
 
-/// A selection ring model drawn at `t` scaled by `scale`.
-fn draw_ring(x: &mut DrawList, model: EeGfxModel, t: &GeTransformation, scale: f32) {
-    x.model_transform(model, t);
-    x.model_scale(model, scale);
-    x.model_draw(model, 1.0);
+/// The selection ring of `size` (0 the small one) drawn at `t`, `scale` times its size.
+fn draw_ring(x: &mut DrawList, size: usize, t: &GeTransformation, scale: f32) {
+    let (ring, texture) = x.media(|m| (m.selection_rings[size], m.units_textures[SELECTION_TEXTURE]));
+    x.placed(ring, texture, t, scale, 1.0);
 }
 
 /// `DrawSelectionRings` (0x514526): the small ring under each selected aircraft.
@@ -371,7 +362,7 @@ fn draw_selection_rings(x: &mut DrawList, l: &Lists) {
         if !(u.selection_size > 0.0) || !u.air {
             continue;
         }
-        draw_ring(x, get(x, SELECTION0), &u.transformation, u.selection_size);
+        draw_ring(x, 0, &u.transformation, u.selection_size);
     }
 }
 
@@ -382,7 +373,7 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
     x.set_culling(CullMode::None);
     x.lighting(EeGfxLighting::White);
     let mut t = turned(camera_yaw, 0.0);
-    let ring = get(x, RING_MODEL);
+    let texture = x.media(|m| m.units_textures[AREA_TEXTURE]);
     for &i in l.units0 {
         let u = &l.units[i as usize];
         if u.area_effect_strength > 0 && u.selection_size > 0.0 {
@@ -390,12 +381,9 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
-            let s = ring_segments(u.area_effect_strength);
-            let colored = |color| EeGfxMeshVertex { color, ..vertex(EE_GFX_MESH_COLOR) };
-            let mut vertices = vec![colored(RING_COLOR); s.ring as usize * 3];
-            vertices.extend(std::iter::repeat_n(colored(RING_HIGHLIGHT_COLOR), s.highlight as usize * 3));
-            x.refill_mesh(ring, &vertices, &[]);
-            draw_ring(x, ring, &t, u.selection_size);
+            // a strength past the ring's segments colours them all
+            let ring = (u.area_effect_strength as usize).min(AREA_RING_SEGMENTS) - 1;
+            x.placed(x.media(|m| m.area_rings[ring]), texture, &t, u.selection_size, 1.0);
         }
     }
 }
@@ -413,7 +401,7 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
             continue;
         }
         let r = selection_ring(u.selection_size);
-        draw_ring(x, get(x, SELECTION0 + r.model as usize), &u.transformation, r.scale);
+        draw_ring(x, r.model as usize, &u.transformation, r.scale);
     }
     if !spheres {
         return;
@@ -426,7 +414,7 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
         if !(u.inner_collision_sphere > 0.0) {
             continue;
         }
-        draw_ring(x, get(x, SELECTION0), &u.transformation, u.inner_collision_sphere);
+        draw_ring(x, 0, &u.transformation, u.inner_collision_sphere);
     }
 }
 
@@ -442,7 +430,7 @@ fn draw_object_selection(x: &mut DrawList, l: &Lists) {
         t.m[1][3] = o.location.y;
         t.m[2][3] = o.location.z;
         if o.selection_size > 0.0 {
-            draw_ring(x, get(x, SELECTION0), &t, o.selection_size);
+            draw_ring(x, 0, &t, o.selection_size);
         }
     }
 }
@@ -639,30 +627,22 @@ fn draw_bar(
     let world = unit_bar_point(&u.transformation, u.bar, u.scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
     let r: EeGfxBarRects = unit_bar(bar_origin(screen, row, sizes), fraction, sizes);
-    let (fill_c, fill_b) = (bar_colors(color, 1), bar_colors(color, 0));
-    let (rest_c, rest_b) = (bar_colors(back, 1), bar_colors(back, 0));
+    // the bar's own part at its left, the rest of its length behind it: each with the border colour at its inner corner
+    let (part, rest) = (|color| bar_colors(color, 1), |color| bar_colors(color, 0));
     match r.kind {
         0 => {
-            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), Some(&fill_c));
-            x.bar_draw(BarSlot::Fill);
-            x.bar_set(BarSlot::Back, Some(&r.rects[1]), Some(&fill_b));
-            x.bar_draw(BarSlot::Back);
+            x.bar(r.rects[0], part(color));
+            x.bar(r.rects[1], rest(color));
         }
         1 => {
-            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), Some(&fill_c));
-            x.bar_set(BarSlot::Back, Some(&r.rects[1]), Some(&fill_b));
-            x.bar_draw(BarSlot::Back);
-            x.bar_draw(BarSlot::Fill);
-            x.bar_set(BarSlot::Fill, Some(&r.rects[2]), Some(&rest_c));
-            x.bar_set(BarSlot::Back, Some(&r.rects[3]), Some(&rest_b));
-            x.bar_draw(BarSlot::Back);
-            x.bar_draw(BarSlot::Fill);
+            x.bar(r.rects[1], rest(color));
+            x.bar(r.rects[0], part(color));
+            x.bar(r.rects[3], rest(back));
+            x.bar(r.rects[2], part(back));
         }
         _ => {
-            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), Some(&rest_c));
-            x.bar_draw(BarSlot::Fill);
-            x.bar_set(BarSlot::Back, Some(&r.rects[1]), Some(&rest_b));
-            x.bar_draw(BarSlot::Back);
+            x.bar(r.rects[0], part(back));
+            x.bar(r.rects[1], rest(back));
         }
     }
 }
@@ -674,7 +654,6 @@ fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, 
         row = 1;
         draw_bar(x, s, sizes, u, HEALTH_COLOR, HEALTH_BACK_COLOR, u.health, 0);
     }
-    // SAFETY: the record's arrays hold their counts for the frame
     for &f in u.health_bars {
         draw_bar(x, s, sizes, u, BAR_COLOR, BAR_BACK_COLOR, f, row);
         row += 1;
@@ -685,26 +664,17 @@ fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, 
 fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, o: &EeGfxRenderObject) {
     let (source, destination) = x.get_blending();
     x.set_blending(BlendFactor::One, BlendFactor::Zero);
-    x.bar_set(BarSlot::Fill, None, Some(&[BAR_COLOR; 4]));
-    x.bar_set(BarSlot::Back, None, Some(&[BAR_BACK_COLOR; 4]));
     let world = object_bar_point(o.location, o.bar, o.model_scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
     let r = object_bar(screen, o.health, sizes);
+    let (health, lost) = ([BAR_COLOR; 4], [BAR_BACK_COLOR; 4]);
     match r.kind {
-        0 => {
-            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), None);
-            x.bar_draw(BarSlot::Fill);
-        }
+        0 => x.bar(r.rects[0], health),
         1 => {
-            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), None);
-            x.bar_draw(BarSlot::Fill);
-            x.bar_set(BarSlot::Back, Some(&r.rects[1]), None);
-            x.bar_draw(BarSlot::Back);
+            x.bar(r.rects[0], health);
+            x.bar(r.rects[1], lost);
         }
-        _ => {
-            x.bar_set(BarSlot::Back, Some(&r.rects[0]), None);
-            x.bar_draw(BarSlot::Back);
-        }
+        _ => x.bar(r.rects[0], lost),
     }
     x.set_blending(source, destination);
 }

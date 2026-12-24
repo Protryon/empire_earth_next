@@ -17,7 +17,7 @@ use super::sky::viewport_pixels;
 use super::system::System;
 use super::terrain::{scene_matrices, TerrainSampler};
 use super::textures::{TextureLoad, TextureStage};
-use super::world2d::{BarSlot, World2dAlign, World2dLabel};
+use super::world2d::{World2dAlign, World2dLabel};
 use super::{Pass, RecordTarget, Renderer};
 use crate::gestate::CompareFunction;
 use crate::gfx::effects::EeGfxColor;
@@ -200,8 +200,8 @@ impl System {
         self.draw_recorded_models();
     }
 
-    /// A model built in Rust drawn now by itself in `state`, with the pose `draw` and, when it has one, `texture`, not with the
-    /// model's own transform, frame and materials.
+    /// A model built in Rust drawn in `state` (recorded into the block in progress, else drawn now by itself), with the
+    /// pose `draw` and, when it has one, `texture`, not with the model's own transform, frame and materials.
     pub fn draw_model_with_state(
         &mut self,
         model: EeGfxModel,
@@ -215,12 +215,8 @@ impl System {
             draw.materials
                 .push(MaterialDrawOverride { texture: Some(texture.material()), ..MaterialDrawOverride::default() });
         }
-        self.models_view();
-        let r = self.renderer();
-        let camera = r.model_view();
-        r.built_models_mut().set_draw_state(id, draw);
-        r.record_built_for(RecordTarget::Models, id, &camera, detail, state);
-        self.draw_recorded_models();
+        self.renderer().built_models_mut().set_draw_state(id, draw);
+        self.draw_model(model, detail, state);
     }
 
     /// The camera, viewport and sampling of the models drawn outside a block.
@@ -283,15 +279,12 @@ impl System {
 
     // ---- the 2D over the world
 
-    /// The rectangle (none: as it was) and corner colours (none: as they were) of the bars drawn from `slot`.
-    pub fn set_bar(&mut self, slot: BarSlot, area: Option<GeRectangle>, colors: Option<[EeGfxColor; 4]>) {
-        self.renderer().set_bar_slot(slot, area.as_ref().map(rect), colors.map(|c| c.map(rgba)));
-    }
-
-    /// The bar of `slot` as it is set now.
-    pub fn record_bar(&mut self, slot: BarSlot) {
+    /// A bar's rhombus drawn now in `area`, with these colours at its corners.
+    pub fn record_bar(&mut self, area: &GeRectangle, colors: [EeGfxColor; 4]) {
         self.world2d_view();
-        self.renderer().push_bar_slot(slot);
+        if let Some(frame) = self.renderer().frame_mut() {
+            frame.world2d.push_bar_rhombus(rect(area), colors.map(rgba));
+        }
     }
 
     /// The building placement's dotted lines, drawn now, from the texture coordinate `start_u` to `end_u`.

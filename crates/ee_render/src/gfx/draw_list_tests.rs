@@ -192,16 +192,16 @@ fn a_frame_s_textures_are_loaded_into_the_held_library() {
 
 #[test]
 fn frame_media_is_read_from_the_held_renderer() {
-    use crate::gfx::{ro_terrain, shadows};
+    use crate::gfx::{ro_media, ro_terrain, shadows};
 
     held(|system| {
         let (cloud, star) = ro_terrain::sky_textures(system);
         assert!(cloud.is_none() && star.is_none());
         let quad = system.drawn(false, shadows::create_shadow_model);
         assert!(matches!(quad, EeGfxModel::Built(_)));
-        assert_eq!(shadows::shadow_model(system), quad);
+        assert_eq!(ro_media::model(shadows::shadow_model(system)), quad);
         system.drawn(false, shadows::release_shadow_model);
-        assert_eq!(shadows::shadow_model(system), EeGfxModel::NULL);
+        assert_eq!(shadows::shadow_model(system), None);
     });
 }
 
@@ -213,22 +213,20 @@ fn a_lock_inside_a_held_system_fails_the_test() {
 }
 
 #[test]
-fn the_list_keeps_bar_updates_line_batches_and_texts_for_the_replay() {
+fn the_list_keeps_bars_line_batches_and_texts_for_the_replay() {
     let mut list = DrawList::unread(Resources::Live);
     let color = EeGfxColor::default();
-    list.bar_set(BarSlot::Back, None, Some(&[color; 4]));
-    list.bar_draw(BarSlot::Fill);
+    list.bar(GeRectangle { top: 5.0, ..GeRectangle::default() }, [color; 4]);
     list.screen_lines(&[EeGfxScreenLine::default(); 2], 0.25, 0.75);
     list.draw_text(0.0, 0.0, "goal\0tail", color);
     let view = GeRectangle::default();
     let strip = GeRectangle { top: 20.0, ..view };
     list.label(b"unit\0tail", 0.0, 0.0, color, LabelFont::Tahoma10, &view, &strip, 0.0);
     let items = list.items();
-    assert!(matches!(items[0], DrawItem::BarSet { slot: BarSlot::Back, rect: None, colors: Some(_) }));
-    assert!(matches!(items[1], DrawItem::BarDraw(BarSlot::Fill)));
-    assert!(matches!(&items[2], DrawItem::ScreenLines { lines, start_u, end_u }
+    assert!(matches!(&items[0], DrawItem::Bar { rect, colors } if rect.top == 5.0 && *colors == [color; 4]));
+    assert!(matches!(&items[1], DrawItem::ScreenLines { lines, start_u, end_u }
         if lines.len() == 2 && (*start_u, *end_u) == (0.25, 0.75)));
-    assert!(matches!(&items[3], DrawItem::Text { text, .. } if text == "goal\0tail"));
-    assert!(matches!(&items[4], DrawItem::Label { text, view, strip, .. }
+    assert!(matches!(&items[2], DrawItem::Text { text, .. } if text == "goal\0tail"));
+    assert!(matches!(&items[3], DrawItem::Label { text, view, strip, .. }
         if text == b"unit\0tail" && (view.top, strip.top) == (0.0, 20.0)));
 }

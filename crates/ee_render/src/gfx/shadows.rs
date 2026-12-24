@@ -14,12 +14,13 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
+use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::ro_media;
-use crate::renderer::built_models::ModelCounts;
+use crate::renderer::built_models::{BuiltModelId, ModelCounts};
+use ee_sim::geom::model_handle::ModelHandle;
 
 /// `kShadowHeight`: the shadows' lift over the ground (.rdata 0x4413e4).
 const SHADOW_HEIGHT: f32 = 0.01;
@@ -46,8 +47,8 @@ pub struct EeGfxShadow {
 pub struct EeGfxUnitShadow {
     /// `mTransformation`
     pub transformation: GeTransformation,
-    /// `mSource->mShadowModel` (null: the shared quad)
-    pub model: EeGfxModel,
+    /// `mSource->mShadowModel` (none: the shared quad)
+    pub model: Option<ModelHandle>,
     /// `mSource->mShadowTexture`
     pub texture: EeGfxTexture,
     /// `mCategory`
@@ -92,8 +93,6 @@ pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
     }
     let triangles = [EeGfxMeshTriangle { set: 1, v: [0, 3, 1] }, EeGfxMeshTriangle { set: 1, v: [0, 2, 3] }];
     x.store_mesh(model, &vertices, &triangles);
-    x.model_color(model, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
-    x.model_material_opacity(model, 1.0);
     x.material_ranges(model, 2, 4);
     x.model_normals(model);
     x.model_bounds(model);
@@ -114,7 +113,7 @@ pub fn release_shadow_model(x: &mut DrawList) {
 /// `cx` is what the draws are made in (the game's held graphics system), handed to `drawn` and the effects' draw.
 pub fn render_scene<C>(
     cx: &mut C,
-    quad: EeGfxModel,
+    quad: Option<BuiltModelId>,
     shadows: &[EeGfxShadow],
     units: &[EeGfxUnitShadow],
     s: &EeGfxShadowScene<'_, C>,
@@ -140,18 +139,14 @@ pub fn render_scene<C>(
 }
 
 /// `DrawShadows` (0x5121c8): each shadow with a positive scale as the quad just above its location.
-pub fn draw_shadows(x: &mut DrawList, quad: EeGfxModel, shadows: &[EeGfxShadow]) {
+pub fn draw_shadows(x: &mut DrawList, quad: Option<BuiltModelId>, shadows: &[EeGfxShadow]) {
     let mut t = GeTransformation::IDENTITY;
     for s in shadows {
         if s.scale > 0.0 {
             t.m[0][3] = s.location.x;
             t.m[1][3] = s.location.y;
             t.m[2][3] = s.location.z + SHADOW_HEIGHT;
-            x.model_transform(quad, &t);
-            x.model_scale(quad, s.scale);
-            x.model_texture(quad, s.texture);
-            x.model_opacity(quad, s.opacity);
-            x.model_draw(quad, 1.0);
+            x.placed(quad, s.texture, &t, s.scale, s.opacity);
         }
     }
 }
@@ -160,7 +155,7 @@ pub fn draw_shadows(x: &mut DrawList, quad: EeGfxModel, shadows: &[EeGfxShadow])
 /// heading and shrunk by its height (none from 10 up); not for submerged units or units over space (`over_space`).
 pub fn draw_unit_shadows(
     x: &mut DrawList,
-    quad: EeGfxModel,
+    quad: Option<BuiltModelId>,
     units: &[EeGfxUnitShadow],
     mut over_space: impl FnMut(&Ge3DPoint) -> bool,
 ) {
@@ -174,12 +169,10 @@ pub fn draw_unit_shadows(
         if over_space(&Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] }) {
             continue;
         }
-        let model = if u.model.is_null() { quad } else { u.model };
         t.set_orientation(RotationOrder::Ypr, um::um_arctan2(m[1][0], m[0][0]), 0.0, 0.0);
         t.m[0][3] = m[0][3];
         t.m[1][3] = m[1][3];
         t.m[2][3] = SHADOW_HEIGHT + u.ground_z;
-        x.model_transform(model, &t);
         let mut fade = 1.0 - (m[2][3] - u.ground_z) * SHADOW_FADE;
         // `min(1.0f, theFade)` (the macro: `1 < fade ? 1 : fade`)
         if 1.0 < fade {
@@ -187,11 +180,17 @@ pub fn draw_unit_shadows(
         }
         // a unit 10 or more units above the ground casts no shadow (a negative scale would mirror it)
         if fade > 0.0 {
-            let scale = u.scale / u.class_scale * u.shadow_scale;
-            x.model_scale(model, scale * fade);
-            x.model_opacity(model, u.opacity);
-            x.model_texture(model, u.texture);
-            x.model_draw(model, 1.0);
+            let scale = u.scale / u.class_scale * u.shadow_scale * fade;
+            let Some(model) = u.model else {
+                x.placed(quad, u.texture, &t, scale, u.opacity);
+                continue;
+            };
+            let state = x.scene().clone();
+            x.posed(model, 1.0, &state, |pose, _| {
+                pose.place(&t, scale);
+                pose.draw.set_opacity(&[], u.opacity);
+                pose.draw.set_material_texture(&[], 0, u.texture.material());
+            });
         }
     }
 }
@@ -204,14 +203,15 @@ fn over_space<C>(s: &EeGfxShadowScene<'_, C>, p: &Ge3DPoint) -> bool {
     (s.tile_water)(um::floor_unsigned(p.x), um::floor_unsigned(p.y)).is_none_or(|water| water == 0x80)
 }
 
-/// The renderer's shared quad (0x529098: null before `create_shadow_model`).
-pub fn shadow_model(g: &mut crate::renderer::system::System) -> EeGfxModel {
-    ro_media::model(g.renderer().raster_tables().media.shadow_model)
+/// The renderer's shared quad (0x529098: none before `create_shadow_model`).
+pub fn shadow_model(g: &mut crate::renderer::system::System) -> Option<BuiltModelId> {
+    g.renderer().raster_tables().media.shadow_model
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::draw_list::{DrawItem, PlacedModel};
     use crate::gfx::raster::LogRaster;
 
     fn unit(z: f32, ground: f32) -> EeGfxUnitShadow {
@@ -221,7 +221,7 @@ mod tests {
         t.m[2][3] = z;
         EeGfxUnitShadow {
             transformation: t,
-            model: EeGfxModel::NULL,
+            model: None,
             texture: EeGfxTexture::NONE,
             category: 1,
             shadow_scale: 0.5,
@@ -249,44 +249,60 @@ mod tests {
         assert_eq!(x.calls.last().unwrap(), "dereference 1");
     }
 
+    /// The quads that `f` draws with the shadows' media made.
+    fn quads(f: impl FnOnce(&mut DrawList, Option<BuiltModelId>)) -> Vec<PlacedModel> {
+        let mut x = LogRaster::default();
+        let quad = ro_media::keep(x.drawn(false, create_shadow_model));
+        let mut list = x.list(true);
+        f(&mut list, quad);
+        let draws = list.items().iter().map(|item| match item {
+            DrawItem::Placed(draw) if Some(draw.model) == quad => (**draw).clone(),
+            other => panic!("{other:?}"),
+        });
+        draws.collect()
+    }
+
     #[test]
     fn a_unit_shadow_shrinks_with_height_and_vanishes_at_ten() {
-        let mut x = LogRaster::default();
-        x.drawn(true, |l| {
-            draw_unit_shadows(l, EeGfxModel::NULL, &[unit(5.0, 0.0), unit(12.0, 2.0), unit(1.0, 3.0)], |_| false);
-            0
-        });
-        // 0.5 * 0.5 at height 5; at 10 nothing but the transform; below the ground the fade is 1
-        let scales: Vec<_> = x.calls.iter().filter(|c| c.starts_with("scale")).cloned().collect();
-        assert_eq!(scales, vec!["scale 0.125", "scale 0.25"]);
-        assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 2);
+        let units = [unit(5.0, 0.0), unit(12.0, 2.0), unit(1.0, 3.0)];
+        let drawn = quads(|l, quad| draw_unit_shadows(l, quad, &units, |_| false));
+        // 0.5 * 0.5 at height 5; at 10 nothing; below the ground the fade is 1
+        assert_eq!(
+            drawn.iter().map(|d| (d.pose.scale, d.pose.opacity)).collect::<Vec<_>>(),
+            [(0.125, 0.75), (0.25, 0.75)]
+        );
+    }
+
+    #[test]
+    fn a_unit_s_own_shadow_model_is_posed_with_its_texture() {
+        let (model, texture) = (Some(ModelHandle::new(0x20, std::num::NonZeroU32::MIN)), EeGfxTexture::for_test(0x30));
+        let x = LogRaster::default();
+        let mut list = x.list(true);
+        draw_unit_shadows(&mut list, None, &[EeGfxUnitShadow { model, texture, ..unit(5.0, 0.0) }], |_| false);
+        let [DrawItem::Posed(draw)] = list.items() else { panic!("{:?}", list.items()) };
+        assert_eq!((Some(draw.model), draw.pose.scale, draw.pose.opacity), (model, 0.125, 0.75));
+        assert_eq!(draw.pose.materials[0].texture, Some(texture.material()));
     }
 
     #[test]
     fn submerged_units_and_units_over_space_cast_none() {
-        let mut x = LogRaster::default();
-        let mut sub = unit(0.0, 0.0);
-        sub.category = CATEGORY_SUBMERGED_NAVAL;
-        x.drawn(true, |l| {
-            draw_unit_shadows(l, EeGfxModel::NULL, &[sub, unit(0.0, 0.0)], |_| true);
-            0
-        });
-        assert!(x.calls.is_empty());
+        let sub = EeGfxUnitShadow { category: CATEGORY_SUBMERGED_NAVAL, ..unit(0.0, 0.0) };
+        assert!(quads(|l, quad| draw_unit_shadows(l, quad, &[sub], |_| false)).is_empty());
+        assert!(quads(|l, quad| draw_unit_shadows(l, quad, &[unit(0.0, 0.0)], |_| true)).is_empty());
     }
 
     #[test]
     fn only_shadows_with_a_scale_are_drawn() {
-        let mut x = LogRaster::default();
         let s = |scale| EeGfxShadow {
-            texture: EeGfxTexture::NONE,
+            texture: EeGfxTexture::for_test(0x30),
             location: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             scale,
             opacity: 0.5,
         };
-        x.drawn(true, |l| {
-            draw_shadows(l, EeGfxModel::NULL, &[s(0.0), s(2.0)]);
-            0
-        });
-        assert_eq!(x.calls, vec!["transform 1 2 3.01", "scale 2", "texture", "opacity 0.5", "draw 1"]);
+        let drawn = quads(|l, quad| draw_shadows(l, quad, &[s(0.0), s(2.0)]));
+        let [d] = &drawn[..] else { panic!("{drawn:?}") };
+        let t = d.pose.world_transform.expect("a place");
+        assert_eq!((t[0][3], t[1][3], t[2][3]), (1.0, 2.0, 3.0 + SHADOW_HEIGHT));
+        assert_eq!((d.texture, d.pose.scale, d.pose.opacity), (s(2.0).texture, 2.0, 0.5));
     }
 }
