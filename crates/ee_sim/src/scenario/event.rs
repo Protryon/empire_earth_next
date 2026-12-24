@@ -66,7 +66,7 @@ pub struct EeScenarioEvEffect {
     pub button: i32,
     /// +0x38 an EEAEManager index (kind 2)
     pub area_effect: i32,
-    pub terrain_type: TerrainType,
+    pub terrain_type: i32,
     pub unused2: i32,
     /// +0x44 (RunEffect 0x1ca7cf: while loading (gLoadingSavedGame) only effects with 1 run)
     pub run_on_load: c_uchar,
@@ -108,7 +108,7 @@ impl EeScenarioEvEffect {
             sound_id: i32_at(48),
             button: i32_at(52),
             area_effect: i32_at(56),
-            terrain_type: TerrainType::new(i32_at(60)),
+            terrain_type: i32_at(60),
             unused2: i32_at(64),
             run_on_load: b[68],
             unused3: b[69],
@@ -1619,15 +1619,16 @@ fn apply_class(
             }
         }
         Terrain => {
-            if effects::terrain_type_valid(e.terrain_type) {
+            let terrain = TerrainType::new(e.terrain_type);
+            if effects::terrain_type_valid(terrain) {
                 if let Some(u) = records.fields(upgrade) {
-                    u.terrain_mask = effects::terrain_mask(u.terrain_mask, e.terrain_type, e.value != 0.);
+                    u.terrain_mask = effects::terrain_mask(u.terrain_mask, terrain, e.value != 0.);
                 }
                 // The set may alias the direct target. Its stricter comparison runs last.
                 for unit_type in records.unit_types_in_set(e.unit_set as u32) {
                     let slot = records.class_upgrade(ClassTarget { player, unit_type });
                     if let Some(u) = records.fields(slot) {
-                        u.terrain_mask = effects::terrain_mask(u.terrain_mask, e.terrain_type, e.value == 1.);
+                        u.terrain_mask = effects::terrain_mask(u.terrain_mask, terrain, e.value == 1.);
                     }
                 }
             }
