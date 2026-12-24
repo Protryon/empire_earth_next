@@ -21,7 +21,8 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::floor;
 use ee_base::string_ids;
 use ee_sim::World;
-use std::sync::{Arc, Mutex};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// A mouse button this frame. A complete tap between two frames sets both edges.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -319,17 +320,17 @@ pub struct EeScreensBuildGateFields {
 }
 
 /// A tool may remain in use while a nested UI callback closes its tab.
-/// Read a snapshot before calling a host. Only local edits take the lock.
+/// Read a snapshot before calling a host. Only the UI thread has one.
 #[derive(Clone, Debug)]
-pub struct Placement<T>(Arc<Mutex<T>>);
+pub struct Placement<T: Copy>(Rc<Cell<T>>);
 
 impl<T: Copy> Placement<T> {
     pub(crate) fn new(value: T) -> Self {
-        Self(Arc::new(Mutex::new(value)))
+        Self(Rc::new(Cell::new(value)))
     }
 
     pub(crate) fn snapshot(&self) -> T {
-        *self.0.lock().unwrap()
+        self.0.get()
     }
 
     pub(crate) fn get<R>(&self, read: impl FnOnce(&T) -> R) -> R {
@@ -337,12 +338,14 @@ impl<T: Copy> Placement<T> {
     }
 
     pub(crate) fn set(&self, edit: impl FnOnce(&mut T)) {
-        edit(&mut self.0.lock().unwrap());
+        let mut value = self.0.get();
+        edit(&mut value);
+        self.0.set(value);
     }
 
     /// Whether both are the same tool.
     pub(crate) fn is(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
