@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+The [standalone granary check](CLASSIC_FIELD_REPLAY.md)
+matched eight maps on both sides of the host fix. All 14
+players with granaries had staffed fields. Both checkpoint
+resumes matched the full game.
+
 [Buying a substitute defender](CLASSIC_SUBSTITUTES.md)
 changed only two of 32 games on the next eight maps.
 Both towns lost fewer citizens but more buildings.
