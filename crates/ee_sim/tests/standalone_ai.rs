@@ -144,10 +144,12 @@ fn session_offline(
                         -- classic_lua/army.lua keeps every place 0..15 with a price, shuffles them and orders from
                         -- that list: place 13, which has no improvement, must stay in it and be refused for its price.
                         local unused = ai.improve_cost(1, 13)
+                        local _, unpaid = ai.improve(ids[1], 13)
+                        local _, gone = ai.improve(77, 13)
                         if ai.improve_cost(1, 16) == nil and numeric and upgrade
                             and unused and unused.level == 1 and unused.max == 3
                             and unused.wood == 2 * upgrade.wood
-                            and ai.improve(ids[1], 13) == "cannot_afford" and ai.improve(77, 13) == "bad_argument"
+                            and unpaid == "cannot_afford" and gone == "bad_argument"
                             and numeric.level == upgrade.level and numeric.wood == upgrade.wood
                             and epoch.required_sol == 4 and tech.available and tech.affordable
                             and tech.cost.wood == class.cost.wood and upgrade.wood == tech.data_cost.wood

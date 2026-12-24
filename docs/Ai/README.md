@@ -21,6 +21,8 @@ to its own [result tables](results/).
 * [Follow the same attack from its orders to its last surviving gun](CLASSIC_SIEGE_ORDERS.md).
 * [Test Classic's default siege orders against standard and upgraded towers](CLASSIC_SIEGE_LIVE.md).
 * [Decide when an idle siege factory has an army to support](CLASSIC_SIEGE_PURCHASE.md).
+* [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
+* [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
 * [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).
@@ -66,6 +68,7 @@ to its own [result tables](results/).
 * [Compare mining on four draws per development map](CLASSIC_MINING_FULL.md).
 * [Check earlier mining from both seats on fresh maps](CLASSIC_MINING_BOTH_SEATS.md).
 * [Verify the mining default, actual payments and the cost of attacks under towers](CLASSIC_MINING_LIVE.md).
+* [Extend all mining games to 300 minutes and compare early signs of victory](CLASSIC_LATE_WINNERS.md).
 * [Combine Hand Axe and mining and trace the extra citizen deaths](CLASSIC_JOINT_RESEARCH.md).
 * [Check the added value of Hand Axe on eight fresh maps](CLASSIC_JOINT_REPEAT.md).
 * [Check Rome on the third playtest map](CLASSIC_MINING_HIGH.md).
