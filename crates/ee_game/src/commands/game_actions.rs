@@ -1525,8 +1525,6 @@ impl<H: SessionHost> Ga<'_, H> {
     /// `Virtual4`: after the server dropped, the first human who can host (not behind a firewall, unless no other
     /// human can) becomes the server; the current player restarts as the server or reconnects to the new one.
     fn migrate(&mut self, world: &mut World) {
-        const SERVER: u8 = NESlot::kSlotServer as u8;
-        const NONE: u8 = NESlot::kSlotNone as u8;
         let mut old_host = Vec::new();
         let mut new_host = NewHost::default();
         self.h.begin_migration();
@@ -1535,7 +1533,7 @@ impl<H: SessionHost> Ga<'_, H> {
             let mut k = 1;
             while !human_available && k < self.h.player_count(world) {
                 let p = self.h.migration_player(k, world);
-                human_available = p.human && !p.behind_firewall && p.slot != SERVER && p.slot != NONE;
+                human_available = p.human && !p.behind_firewall && p.slot == MigrationSlot::Client;
                 k += 1;
             }
             if !self.h.loading_saved_game(world) {
@@ -1555,7 +1553,7 @@ impl<H: SessionHost> Ga<'_, H> {
                     continue;
                 }
                 let hosts = !found && (!p.behind_firewall || !human_available);
-                if p.slot == SERVER {
+                if p.slot == MigrationSlot::Server {
                     self.h.set_player_slot(k, NESlot::kSlotNone, world);
                     old_host = self.h.player_name(k, world);
                 } else if p.current {
@@ -1565,7 +1563,7 @@ impl<H: SessionHost> Ga<'_, H> {
                         self.h.set_player_slot(k, NESlot::kSlotServer, world);
                     }
                     count += 1;
-                } else if p.slot != NONE {
+                } else if p.slot == MigrationSlot::Client {
                     if hosts {
                         is_host = false;
                         found = true;

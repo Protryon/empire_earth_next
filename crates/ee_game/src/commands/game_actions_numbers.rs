@@ -597,7 +597,12 @@ impl<T: Numbered> SessionHost for T {
     }
     fn migration_player(&mut self, index: usize, _: &World) -> MigrationPlayer {
         let (_, i, _) = self.call(NET, 0, &[32, index as i64], &[]);
-        MigrationPlayer { slot: i[0] as u8, behind_firewall: i[1] != 0, human: i[2] != 0, current: i[3] != 0 }
+        MigrationPlayer {
+            slot: MigrationSlot::of(i[0] as u8),
+            behind_firewall: i[1] != 0,
+            human: i[2] != 0,
+            current: i[3] != 0,
+        }
     }
     fn loading_saved_game(&mut self, _: &World) -> bool {
         self.net(&[33]) != 0

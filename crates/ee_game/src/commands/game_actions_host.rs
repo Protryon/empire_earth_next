@@ -288,11 +288,31 @@ pub struct NewHost {
     pub name: Vec<u8>,
 }
 
+/// Who has a player's slot of the network session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MigrationSlot {
+    /// The host that is gone.
+    Server,
+    #[default]
+    Client,
+    /// Not connected.
+    Free,
+}
+
+impl MigrationSlot {
+    pub(super) fn of(slot: u8) -> Self {
+        match slot {
+            slot if slot == NESlot::kSlotServer as u8 => Self::Server,
+            slot if slot == NESlot::kSlotNone as u8 => Self::Free,
+            _ => Self::Client,
+        }
+    }
+}
+
 /// A player as the host migration sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MigrationPlayer {
-    /// `NESlot`'s values, or a client's slot.
-    pub slot: u8,
+    pub slot: MigrationSlot,
     pub behind_firewall: bool,
     pub human: bool,
     pub current: bool,
@@ -392,7 +412,7 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
     let p = player.player();
     MigrationPlayer {
-        slot: p.rts.mSlot,
+        slot: MigrationSlot::of(p.rts.mSlot),
         behind_firewall: p.fields.mBehindFirewall,
         human: p.objects.mHumanPlayer.is_some(),
         current,
@@ -491,7 +511,8 @@ mod tests {
         p.fields.mBehindFirewall = true;
         World::new().name_player(&mut p);
         let view = PlayerView::from_player(&p);
-        let expected = MigrationPlayer { slot: 0xfe, behind_firewall: true, human: false, current: true };
+        let expected =
+            MigrationPlayer { slot: MigrationSlot::Server, behind_firewall: true, human: false, current: true };
         assert_eq!(migration_player(Some(view), Some(view.handle())), expected);
     }
 
