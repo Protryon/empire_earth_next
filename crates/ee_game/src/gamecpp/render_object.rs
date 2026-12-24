@@ -2,9 +2,8 @@
 //! (FillRenderLists: the visible tiles' units, map objects and remembered ones, the ghost units, the music and the
 //! ambient sounds), the scene's clocks, fade, letterbox, camera and time-of-day lights (Fn10C036), the terrain pass's
 //! set-up (Fn10E8D1), the effects' rows, the lighting set-ups' rasterizer calls, the scene's start and release, the
-//! render objects' posts, and the fill host's answers that were more than one C++ statement.
-//! Each C++ call or member is a case of EERenderObject.cpp's `EECore9OpA`; the C++ functions
-//! forward here. The arithmetic is ee_gfx's (scene.rs, capture.rs, fill.rs, lighting.rs), called as the C++ called it.
+//! render objects' posts, and the fill host's longer answers. The arithmetic is ee_render's (gfx/scene.rs, capture.rs,
+//! fill.rs, lighting.rs).
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
@@ -77,7 +76,7 @@ fn music_follows_battle() -> bool {
     super::global_objects::with_settings(|p| p.music_enabled)
 }
 
-/// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
+/// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation`.
 const RO_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const RO_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const RO_TYPE_ORBITAL_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;

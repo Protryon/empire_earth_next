@@ -1,8 +1,7 @@
 //! The civilization builder's events whole: the original `EECBUIEvents.cpp` (the builder form's and its load, save
 //! and name dialogs' 18 control events) and the builder form's open and close events (`EEUIECBShowOrHideButtons`,
 //! `EEUIECBCleanUp`, out of `EECBCivilizationFiles.cpp`), over a host ([`CivBuilderHost`]) whose calls are each one of
-//! the builder's helpers (`civ_whole.rs`' `CivBuilder*`). The one state of the original unit, whether the next accepted
-//! name change is the first one, is a [`CivBuilder`] record here.
+//! the builder's helpers (`civ_whole.rs`' `CivBuilder*`).
 
 use crate::civilization::civ_builder_model::{BuilderForm, FileDialog, UpgradeList};
 use crate::civilization::civ_whole::NameField;

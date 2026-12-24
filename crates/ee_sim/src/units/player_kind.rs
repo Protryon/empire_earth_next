@@ -2,8 +2,7 @@
 //! EEComputerPlayer overrode 25 of EEPlayer's virtuals; the kind is now a tag in the player's first record
 //! ([`EeUnitsPlayerKind`], where the vtable pointer was, so no other record moved) and each overridden call is a match
 //! on it here: a computer player's body (ee_sim cp player_game.rs, which calls the player's own body below directly),
-//! else the player's own (EEPlayer's: Rust over the player's records, or nothing where the original's was empty).
-//! The C++ callers call these exports directly.
+//! else the player's own (over the player's records, or nothing where the original's was empty).
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 #![cfg_attr(test, allow(dead_code, unused_variables, unused_imports))] // the bodies are the game's (not(test))

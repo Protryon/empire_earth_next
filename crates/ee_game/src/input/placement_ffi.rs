@@ -1,7 +1,6 @@
 //! The wall and gate placements' start and end (`EEUIBuildWall::Initialize` 0x256456, `Terminate` 0x2564a2;
 //! `EEUIBuildGate::ClearGhostUnits` 0x2561c9, `Initialize` 0x2561ff, `Terminate` 0x256245) over their records
-//! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `state` / `unit_class` on) and the
-//! world's one-statement shims (EEUIBuildWall.cpp, EEUIBuildGate.cpp).
+//! (`EeScreensBuildWallFields`, `EeScreensBuildGateFields`: the members from `state` / `unit_class` on) and the world.
 
 use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::hud::hud_ctl::EeScreensPoint;

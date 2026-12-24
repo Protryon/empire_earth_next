@@ -1,8 +1,8 @@
 //! The complex unit's whole-record operations (R5b.4, the thirty-first round): `EEComplexUnit::ResetEEComplexUnit`'s
 //! defaults (0x5fac37), `CopyFrom`'s copies and scaled fractions (0x5f713d) and `OutOfSynchDump`'s lines (0x5f908d),
-//! over the Rust record the class derives from ([`EeUnitsComplexUnitFields`]). The members that are not in the
-//! record (pointers, containers, the physical model, the colour) stay the C++'s, which calls these at the point of
-//! the original statements they replace; no call between them reads or writes the record.
+//! over the record [`EeUnitsComplexUnitFields`]. The members that are not in the record (pointers, containers, the
+//! physical model, the colour) are the caller's, which calls these at the point of the original statements they
+//! replace; no call between them reads or writes the record.
 
 use std::fmt::Write as _;
 
@@ -21,7 +21,7 @@ const EE_TECH_NONE: i32 = 100_000;
 /// computed it: the class's for a unit with a class, the stats' for one with a class and a player).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsComplexResetIn {
-    /// `f220`: a random heading (`gPhysics->mRandom.Generate() * 6.2831855f`, drawn by the C++) or 6.2831855f
+    /// `f220`: a random heading (`gPhysics->mRandom.Generate() * 6.2831855f`, drawn by the caller) or 6.2831855f
     pub heading: f32,
     /// `GetStats()->mReloadTime`, or 0
     pub reload_time: i32,

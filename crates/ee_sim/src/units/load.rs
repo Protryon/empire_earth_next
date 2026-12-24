@@ -1,13 +1,12 @@
 //! The load goals whole in Rust (RUST_PLAN R5b.4, the eighteenth round): `EEUGLoadContainer` and its two classes,
-//! `EEUGLoadTransport` (`kGoalLoadTransport`: units boarding a transport) and `EEUGLoadGarrison`
-//! (`kGoalLoadGarrison`: units garrisoning a building, which may then upgrade). Their state (the container, the
-//! units to load, the ids between `Load` and `RepairPointers`, the destination, the two rendezvous tiles, the
-//! squared loading distance; the garrison's upgrade, cost and valid flag) and every body (the constructors' tile
-//! and distance work, `GetDestination`, `Step`, the triggers, `LoadUnit`, `ReplaceUnit`, `Abandon`, the copies, the
-//! checksum, the texts, `Save`, `Load`, `RepairPointers`) by the goal's object. The C++ classes are gone: a load
-//! goal is an `EEUGRust` of either kind (ee/EEUGRust.h) over the Rust goals' host (rust_goal.rs); the transport
-//! classes' tile searches and tests, the garrison and cargo calls, the deposit, the upgrade's replacement, the tech
-//! tree's upgrade lookup and the sounds stay C++ host operations.
+//! `EEUGLoadTransport` (`kGoalLoadTransport`: units boarding a transport) and `EEUGLoadGarrison` (`kGoalLoadGarrison`:
+//! units garrisoning a building, which may then upgrade). Their state (the container, the units to load, the ids
+//! between `Load` and `RepairPointers`, the destination, the two rendezvous tiles, the squared loading distance; the
+//! garrison's upgrade, cost and valid flag) and every body (the constructors' tile and distance work, `GetDestination`,
+//! `Step`, the triggers, `LoadUnit`, `ReplaceUnit`, `Abandon`, the copies, the checksum, the texts, `Save`, `Load`,
+//! `RepairPointers`) by the goal's object. A load goal is a goal of either kind over the goals' host (rust_goal.rs);
+//! the transport classes' tile searches and tests, the garrison and cargo calls, the deposit, the upgrade's
+//! replacement, the tech tree's upgrade lookup and the sounds are host operations.
 //!
 //! Determinism (RUST_PLAN 2.1): the distances are the original's `f32` expressions (`DistanceSquaredTo`: y
 //! difference first, then `dx * dx + dy * dy`; `DistanceSquaredToTile`: x part first, the tile converted to `float`);

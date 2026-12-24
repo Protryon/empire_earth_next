@@ -1,7 +1,7 @@
 //! `GETerrainMesh`'s queries against golden values from the real C++ (`golden_terrain.txt`): a scratch driver ran the
 //! original query functions over diamond meshes built as `CreateFlatMesh` builds them, with heights and normals drawn
 //! from an LCG seeded 7 (the same `Section` format and digest as `golden.rs`). This test builds the same meshes from
-//! the same stream and calls the C ABI.
+//! the same stream and calls the entry points.
 
 // the C++'s `unsigned long` and `long` arithmetic, kept as written (its casts included)
 #![allow(clippy::unnecessary_cast)]

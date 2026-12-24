@@ -1,6 +1,6 @@
-//! The simulation capture's formation records (`ee/EESimCapture.h`, written by the C++ `Place` wrappers with
-//! `EE_SIM_CAPTURE`): a call's inputs and the slots it produced. `replay` recomputes the slots here; the gate
-//! (`tools/sim_capture.py replay`) runs it over captures recorded from the C++ before it was deleted.
+//! The simulation capture's formation records (written with `EE_SIM_CAPTURE`): a call's inputs and the slots it
+//! produced. `replay` recomputes the slots here; the gate (`tools/sim_capture.py replay`) runs it over captures
+//! recorded from the C++ before it was deleted.
 
 use crate::formations::{
     circle_place, line_offsets, line_place, preset, wedge_geometry, wedge_place, EeFormationCircle, EeFormationFrame,

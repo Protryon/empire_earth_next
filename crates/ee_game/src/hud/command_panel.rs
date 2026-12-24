@@ -4,8 +4,8 @@
 //! (`GetHelpString`), and the targeting modes its commands start (`Command`); and the panel's layout
 //! (`EEUIFMGMainGroup::ShowCommands`: which command, trade, civ power and research buttons show, and where).
 //!
-//! The C++ keeps the buttons, the selected group, the tech nodes, the strings and every call into the simulation;
-//! it hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
+//! The buttons, the selected group, the tech nodes, the strings and every call into the simulation are the caller's; it
+//! hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
 use crate::hud::status_button::{Trade, TRADES};
 use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RESEARCH_FIRST};

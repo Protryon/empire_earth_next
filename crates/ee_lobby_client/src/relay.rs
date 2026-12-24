@@ -12,7 +12,7 @@
 //! is the socket closing, and [`RelaySender::disconnect`] closes one from the host's side.
 //!
 //! TLS is rustls with ring and the webpki roots, plus `lobby.ca_file`'s certificates with
-//! [`RelayOptions::for_settings`] (as [`crate::LobbyClient`] trusts them), or the caller's [`rustls::ClientConfig`]; a
+//! [`RelayOptions::for_settings`] (as [`LobbyClient`](crate::client::LobbyClient) trusts them), or the caller's [`rustls::ClientConfig`]; a
 //! plain `ws://` URL is accepted only for a loopback host.
 
 mod connect;

@@ -1,8 +1,6 @@
 //! `EEUnitClassUpgrade`'s plain members, a player's upgrade of a unit class (`stats` of every unit of that class and
-//! player), as a Rust record the C++ class derives from (R5b.4, the twenty-eighth round: `class EEUnitClassUpgrade :
-//! public EeUnitsUnitClassUpgradeFields`, ee/EEUnit.h). The fields keep their C++ names and types and their order
-//! (+0x84 `area_effect_scale` .. +0x168 `is_initialized` in the original); the two volatile busy flags stay C++
-//! members (a Rust field cannot be volatile). `Init` and the readers are ee_sim::units::stats'.
+//! player), as a record, in the original's order (+0x84 `area_effect_scale` .. +0x168 `is_initialized` in the
+//! original), without the two busy flags. `Init` and the readers are ee_sim::units::stats'.
 
 use crate::ids::{ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle};
 
@@ -60,8 +58,7 @@ pub struct EeUnitsUnitClassUpgradeFields {
     pub is_initialized: bool,
 }
 
-/// `EEUnitClassUpgrade`'s handle and ID members (units round 11; were C++ members of ee/EEUnit.h), its first base
-/// before [`EeUnitsUnitClassUpgradeFields`]: the class it upgrades, then the eight media members `Media()` walks as
+/// `EEUnitClassUpgrade`'s handle and ID members: the class it upgrades, then the eight media members `Media()` walks as
 /// one array from `button` (button, model, creation and death sounds, two acknowledge and two selection sounds).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

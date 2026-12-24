@@ -258,7 +258,7 @@ pub fn tree_research_after(
     }
 }
 
-/// The inputs of `EETechTreeNode::GetCost`. The C++ reads the world's factors only where the C++ read them (the
+/// The inputs of `EETechTreeNode::GetCost`. The caller reads the world's factors only where the C++ read them (the
 /// unit-making fields only for a node that makes a unit).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechCostInput {

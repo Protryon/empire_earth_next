@@ -1746,7 +1746,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::LAG_STATUS => {
             b.h.world_command(WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 }, sim_world)
         }
-        // the bodies the C++ keeps
+        // the bodies that need the game's host
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased, sim_world),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested, sim_world),
         t::LOAD_MAIN_SCREEN => b.body(GameMessage::LoadMainScreen, sim_world),

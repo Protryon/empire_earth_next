@@ -1,10 +1,10 @@
 //! A unit class's improvement levels in Rust (RUST_PLAN R5b.4, the twentieth round): `EEUnitClassImprovement`'s
 //! arithmetic (0x23a5bf..0x23b61a): whether an improvement applies, the class's base value and one level's step, the
-//! integer and float step sums, a level change on the upgrade's stats, the reapplication of the levels, and the
-//! upgrade button's gain. The levels (16 saved words and the points spent) stay the C++ object's members; the class's
-//! fields and the upgrade's stats come and go as plain records ([`EeUnitsImproveClass`], [`EeUnitsImproveStats`]),
-//! made in Rust from the class's and the upgrade's own records (round 28: [`improve_class`], [`improve_stats`]); a
-//! level change writes back only the stat it moved (range with line of sight through [`set_range`], speed through
+//! integer and float step sums, a level change on the upgrade's stats, the reapplication of the levels, and the upgrade
+//! button's gain. The levels (16 saved words and the points spent) are the caller's; the class's fields and the
+//! upgrade's stats come and go as plain records ([`EeUnitsImproveClass`], [`EeUnitsImproveStats`]), made in Rust from
+//! the class's and the upgrade's own records (round 28: [`improve_class`], [`improve_stats`]); a level change writes
+//! back only the stat it moved (range with line of sight through [`set_range`], speed through
 //! `stats::set_max_velocity`), as the C++'s switch did.
 //!
 //! Determinism (RUST_PLAN 2.1): the original's `f32` sums one step at a time, its truncating casts (`(long)` of the

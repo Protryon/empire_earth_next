@@ -1,8 +1,8 @@
-//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon with a countdown label) whole in Rust on
-//! `EEE3DRust` (`EEE3DIcon` and `EEE3DGoal`, deleted): the age and its end, the scale pulsing between the graphic
-//! effect's start size and size, the texture's scroll, the animation frame, the orbitals (`effect_orbit.rs`'s list),
-//! the place at the unit or the point, the queue, pass 6's tweened model, the goal's pass 3 label, Load and Save. The
-//! C++ keeps the graphic object (`EEE3DRust::mGraphicObject`) and answers the world.
+//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon with a countdown label) whole in Rust on `EEE3DRust`
+//! (`EEE3DIcon` and `EEE3DGoal`, deleted): the age and its end, the scale pulsing between the graphic effect's start
+//! size and size, the texture's scroll, the animation frame, the orbitals (`effect_orbit.rs`'s list), the place at the
+//! unit or the point, the queue, pass 6's tweened model, the goal's pass 3 label, Load and Save. The host keeps the
+//! graphic object and answers for the world.
 //!
 //! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
 

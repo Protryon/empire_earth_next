@@ -4,8 +4,8 @@
 //! `UMCos` and `UMArcCos` are lookup tables. Rather than carry 49,154 numbers, the tables are recomputed the way the
 //! C++ tables were generated (`UMTables.h`: the `%f` spelling of an `f32` cosine); `tables_digest` pins them to the C++.
 
-// The engine's helpers and the table trigonometry: one implementation, the one the game's UMath.cpp forwards to
-// (ee_ge::um, which also pins the tables to the C++ digest).
+// The engine's helpers and the table trigonometry: one implementation for the whole game (ee_ge::um, which also pins
+// the tables to the C++ digest).
 pub use ee_base::math::um::{
     floor, floor_unsigned, lrintf, sqrt, sqrt_u32, tables_digest, um_arccos, um_arctan2, um_cos, um_sin, HALF_PI,
     MINUS_HALF_PI, PI, TWO_PI,

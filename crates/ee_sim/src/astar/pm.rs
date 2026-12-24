@@ -1805,7 +1805,7 @@ pub enum Item {
     Bytes(Vec<u8>),
 }
 
-/// A typed writer (the C++ file, or a test's list).
+/// A typed writer (the saved game's file, or a test's list).
 pub trait FileOut {
     fn put(&mut self, item: Item);
 }

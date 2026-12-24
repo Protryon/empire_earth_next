@@ -1,7 +1,7 @@
-//! The effect kinds' classes (`EEEffect`, since R4.4's twenty-fifth round one C++ class for every kind): which kinds
-//! were the original's 2D effects (`EEEffect2D`'s leaves: a shared plane model, parts, a position; `effect_2d.rs`) and
-//! which its 3D ones (`EEEffect3D`'s: a transformation; `effect_rising.rs`), and which a saved game holds (the
-//! manager's Load switch, `EEEffectManager::Load` 0x106978: a load-time effect of the kind).
+//! The effect kinds' classes (`EEEffect`): which kinds were the original's 2D effects (`EEEffect2D`'s leaves: a shared
+//! plane model, parts, a position; `effect_2d.rs`) and which its 3D ones (`EEEffect3D`'s: a transformation;
+//! `effect_rising.rs`), and which a saved game holds (the manager's Load switch, `EEEffectManager::Load` 0x106978: a
+//! load-time effect of the kind).
 
 use ee_sim::world::graphic_effects::GraphicKind;
 

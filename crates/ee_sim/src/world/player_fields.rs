@@ -1,10 +1,8 @@
-//! The player's plain members as Rust records the C++ classes derive from: `RTSPlayer`'s
-//! ([`EeUnitsRtsPlayerFields`], R5b.4 round 29: `class RTSPlayer : public EeUnitsRtsPlayerFields`), `EEPlayer`'s
-//! saved numbers ([`EeUnitsPlayerSaved`]) and its other members ([`EeUnitsPlayerFields`], the player lane's round 1:
-//! `class EEPlayer : public RTSPlayer, public EeUnitsPlayerSaved, public EeUnitsPlayerFields`, ee/EEPlayer.h), with
-//! the two Rust objects the last one points to ([`EeUnitsQueued`], [`EeUnitsPlayerWonders`]). The fields keep their
-//! C++ names, types and order. The loads, saves and bodies over them are ee_sim::units' (rts_player_save.rs,
-//! player_save.rs, player.rs, player_units.rs).
+//! The player's plain members as records: `RTSPlayer`'s ([`EeUnitsRtsPlayerFields`]), `EEPlayer`'s saved numbers
+//! ([`EeUnitsPlayerSaved`]) and its other members ([`EeUnitsPlayerFields`]), with the two Rust objects the last one
+//! points to ([`EeUnitsQueued`], [`EeUnitsPlayerWonders`]). The fields keep their C++ names, types and order. The
+//! loads, saves and bodies over them are ee_sim::units' (rts_player_save.rs, player_save.rs, player.rs,
+//! player_units.rs).
 
 use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;

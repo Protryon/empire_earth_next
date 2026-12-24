@@ -1,8 +1,5 @@
-//! The scenario elements' numbers as records the C++ classes derive from (`class EESMEffect : public
-//! EeScenarioEffectFields`, ee/EESMEffect.h; the condition's and the object's the same): the fields keep their C++
-//! names and types (`unsigned long`, `long`, `float`, `bool`), so every C++ reader is unchanged, and the defaults,
-//! saves and index upkeep are these functions. The strings and id lists stay members of the C++ class (the
-//! [`crate::stream`] reaches them by slot).
+//! The scenario elements' numbers as records, with their defaults, saves and index upkeep. The strings and id lists are
+//! not in them.
 
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -142,7 +139,7 @@ pub struct EeScenarioConditionFields {
     pub uses_player_attribute: bool,
 }
 
-/// `EESMTrigger`'s numbers, in the class's order (its condition and effect entries stay the C++'s).
+/// `EESMTrigger`'s numbers, in the class's order (without its condition and effect entries).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioTriggerFields {
@@ -194,7 +191,7 @@ pub struct EeScenarioAreaSave {
     pub id: u32,
 }
 
-/// `EESMDialogMessage`'s numbers, in the class's order (the text and the sound stay members of the C++ class).
+/// `EESMDialogMessage`'s numbers, in the class's order (without the text and the sound).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScenarioMessageFields {

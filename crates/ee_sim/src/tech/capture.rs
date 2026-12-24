@@ -1,6 +1,6 @@
-//! The simulation capture's tech tree and effect records (`ee/EETechCapture.h`, written with `EE_SIM_CAPTURE`) and
-//! their replay: the decisions this crate makes are recomputed from each record's inputs and compared with what the
-//! game did (`tools/sim_capture.py replay`, over captures recorded from the C++ before it moved here).
+//! The simulation capture's tech tree and effect records (written with `EE_SIM_CAPTURE`) and their replay: the
+//! decisions this crate makes are recomputed from each record's inputs and compared with what the game did
+//! (`tools/sim_capture.py replay`, over captures recorded from the C++ before it moved here).
 //!
 //! Replayed: TNRS (a node's or an epoch's research decision), TNPR (a prerequisite), TSOL (an epoch's counter and
 //! availability), TSWP (every node's availability and obsolescence, the prerequisite closure, the tree's checksum)

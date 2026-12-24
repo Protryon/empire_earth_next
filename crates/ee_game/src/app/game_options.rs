@@ -1,11 +1,11 @@
-//! The game's options (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as Rust records the C++ classes
-//! derive from, and their bodies: the constructors' defaults, the validating copy (`operator=`), the lobby's
-//! defaults (`SetDefaults`) and the saved game's `Load` and `Save`.
+//! The game's options (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as records, and their bodies: the
+//! constructors' defaults, the validating copy (`operator=`), the lobby's defaults (`SetDefaults`) and the saved game's
+//! `Load` and `Save`.
 //!
-//! The C++ classes keep what is not plain data: the player's name, the four option strings, the read/write lock and
+//! What is not plain data is outside the records: the player's name, the four option strings, the read/write lock and
 //! the sixteen slots as an array. The bodies reach them through the host by operation (the strings' loads and saves,
-//! the map type's check), and the file through typed fields (save_io.rs); the rules'
-//! limits arrive as one [`EeAppOptionsLimits`] record the C++ fills from gameoptions.yaml and the tables.
+//! the map type's check), and the file through typed fields (save_io.rs); the rules' limits arrive as one
+//! [`EeAppOptionsLimits`] record filled from gameoptions.yaml and the tables.
 
 use crate::app::save_io::{SaveHost, Text};
 

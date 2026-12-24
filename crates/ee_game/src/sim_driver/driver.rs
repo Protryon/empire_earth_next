@@ -32,8 +32,7 @@ pub const FORM_CAMPAIGN_SELECT: u32 = 33;
 pub const FORM_SCENARIO_INTRO: u32 = 19;
 pub const FORM_EDITORS: u32 = 9;
 
-/// The screen events the driver clicks (EE_SCREENS_*, rust/game/screens.h), passed in by the C++ (the codes are
-/// ee_screens' own).
+/// The screen events the driver clicks (EE_SCREENS_*; the codes are ee_screens' own).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeSimDriverEvents {
     /// the post-game summary's form id

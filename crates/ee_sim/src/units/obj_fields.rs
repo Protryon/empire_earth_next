@@ -1,9 +1,4 @@
-//! The plain members of the placement ghost and the complex doppelganger as Rust records the C++ classes derive from
-//! (units round 10): `class EEGhostUnit : public EeUnitsGhostFields` (ee/EEGhostUnit.h) and `class
-//! EEComplexDoppelganger : public EEDoppelganger, public EeUnitsComplexDopFields` (ee/EEComplexDoppelganger.h). The
-//! fields keep their C++ names, types (`c_long`/`c_ulong` are the C++ `long`/`unsigned long`) and order, so no C++
-//! reader changed; the transformations stay C++ members. The pointers are typed `class X*` in C++ (rust/cbindgen.toml's
-//! renames, as for the unit records: ee_sim world unit_fields.rs).
+//! The plain members of the placement ghost and the complex doppelganger as records.
 
 use crate::ids::{ClassId, DoppelgangerId, GhostId, GraphicObjectHandle, PlayerHandle, TileHandle, UnitHandle};
 

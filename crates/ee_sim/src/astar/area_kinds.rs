@@ -1,19 +1,17 @@
-//! The other area kinds' records: `EEAIPathArea`, `EEAIChokePoint`, `EEAIForest`, `EEAIHill` and
-//! `EEAIRectangleArea`'s own members (the area's are `area`'s), each the C++ class's private base like
-//! `EEAIContinent`'s record (`continent`). The lists are Rust behind opaque handles: a path area's sorted sector
-//! ids (`AddSectorID`: `binary_search`, then `push_back` and `std::sort`), a choke point's area serials
-//! (`AddAreaSerials` appends). The forest's resource kind (`UpdateResourceKind`) and its counts' upkeep when a tile
-//! goes (`RemoveTile`) are here.
+//! The other area kinds' records: `EEAIPathArea`, `EEAIChokePoint`, `EEAIForest`, `EEAIHill` and `EEAIRectangleArea`'s
+//! own members (the area's are `area`'s). The lists: a path area's sorted sector ids (`AddSectorID`: `binary_search`,
+//! then `push_back` and `std::sort`), a choke point's area serials (`AddAreaSerials` appends). The forest's resource
+//! kind (`UpdateResourceKind`) and its counts' upkeep when a tile goes (`RemoveTile`) are here.
 //!
 //! RUST_PLAN 2.1: `long` is `c_long`, the C++'s; the orders are the C++'s.
 
 use crate::astar::area_geom::EeHullRect;
 
-/// A list of ids (opaque to C++).
+/// A list of ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarIdList(pub Vec<u16>);
 
-/// A list of area serials (opaque to C++).
+/// A list of area serials.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarSerialList(pub Vec<u32>);
 

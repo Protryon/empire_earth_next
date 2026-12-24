@@ -1,9 +1,8 @@
 //! Encoding and decoding by a class's layout (`schema::MsgClass`): plain values in, bytes out, and back.
 //!
 //! The decoder reports where each member lies (a `Span`) rather than copying it, so the caller decides where the bytes
-//! go: the C ABI (`ffi`) copies fixed members into the C++ object and hands strings to `UWideString::Import`, which
-//! keeps its own semantics. Decoding goes through a `Source`: a bounds-checked slice here and in the tests, the
-//! received buffer as the C++ trusted it in `ffi` (the original's imports have no length).
+//! go. Decoding goes through a `Source`: a bounds-checked slice here and in the tests, the received buffer as the
+//! original trusted it in `ffi` (the original's imports have no length).
 
 use crate::netmsg::schema::{Kind, MsgClass, HEADER_SIZE};
 
@@ -147,7 +146,7 @@ pub fn encode(class: &MsgClass, header: [u8; HEADER_SIZE], values: &[Value], out
     for (f, v) in class.fields.iter().zip(values) {
         match (f.kind, *v) {
             (Kind::WStr, Value::Str(s)) => {
-                // the C++ stores strlen + 2 in a uint32_t
+                // the original stored strlen + 2 in a uint32_t
                 put(&(s.len() as u32).wrapping_add(2).to_le_bytes());
                 put(s);
                 put(&[0, 0]);

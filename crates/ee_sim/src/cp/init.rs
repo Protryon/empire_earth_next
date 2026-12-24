@@ -1,6 +1,6 @@
 //! `EEComputerPlayer::Init` (0x2f1c8, both constructors) over the record: the difficulty, the default favourite unit
-//! classes, the timers and flags, and every tuning value from the computer player behaviour table
-//! (`gCPBehaviors`, db\dbcpbehavior.dat; [`EeCpBehavior`] is its record). The managers' objects stay the C++'s.
+//! classes, the timers and flags, and every tuning value from the computer player behaviour table (`gCPBehaviors`,
+//! db\dbcpbehavior.dat; [`EeCpBehavior`] is its record).
 //!
 //! The attack frequency's bounds read record 21 (Attack Frequency Boundary), the attack delay's record 19 (Attack
 //! Frequency Boundaries). The record is zeroed first:

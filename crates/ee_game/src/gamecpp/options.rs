@@ -1,7 +1,6 @@
-//! The game options' bodies (game core lane, round 11, lane B; were EEGameOptions.cpp's constructors,
-//! `operator=`, `SetDefaults`, `Load`, `Save` and their host, `GetMapDimensions`, `GetCampaignMapName`,
-//! `CanBuyCivilization` and the limits' reads): ee_game app game_options.rs's decisions over the C++ strings and
-//! slots, each a one-statement case of EEGameLog.cpp's `EECore11OpB`.
+//! The game options' bodies (game core lane, round 11, lane B; were EEGameOptions.cpp's constructors, `operator=`,
+//! `SetDefaults`, `Load`, `Save` and their host, `GetMapDimensions`, `GetCampaignMapName`, `CanBuyCivilization` and the
+//! limits' reads): ee_game app game_options.rs's decisions over the strings and slots.
 //!
 //! `EEGameOptions` keeps its members in place (the UI, the lobby, the network messages and the saves read them):
 //! the plain ones are `EeAppOptionsFields`, its base, each slot's `EeAppOptionsPlayerFields`; the strings and the

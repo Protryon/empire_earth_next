@@ -1,8 +1,7 @@
-//! The game messages' own bodies that called the game's C++ (was EEMessage.cpp: the record types' Execute bodies
-//! the C++ kept, the world's, the units' and the players' actions and the fast selection of the messages' host,
-//! the group command's markers, the saved game's request). Most of their C++ calls are Rust since game core round 24
-//! (msg_direct.rs, wstr.rs); the rest are cases of Empire Earth.cpp's `EEGameStateOp`. The
-//! decisions of the other types are ee_sim netmsg's (bodies.rs), which asks the C++ host for these.
+//! The game messages' own bodies that called the game's C++ (was EEMessage.cpp: the record types' Execute bodies, the
+//! world's, the units' and the players' actions and the fast selection of the messages' host, the group command's
+//! markers, the saved game's request). Their calls into the game are msg_direct.rs' and wstr.rs'. The decisions of the
+//! other types are ee_sim netmsg's (bodies.rs), which asks its host for these.
 //!
 //! Single-player games execute these too (the local server hands the records straight to the physics); the network
 //! halves (the lobby's, the loading's, the migration's) only a LAN game runs.
