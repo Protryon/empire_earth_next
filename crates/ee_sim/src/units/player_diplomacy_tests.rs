@@ -5,6 +5,10 @@ use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
+fn seat_id(number: u32) -> crate::ids::PlayerId {
+    crate::ids::PlayerId::from_index(number as usize).unwrap()
+}
+
 /// Two players: this one (id 1) and the other (address 7, id 2) with its stance toward this one; every call but the
 /// reads is logged.
 struct World {
@@ -367,7 +371,7 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
     r.run(&mut w, |p| {
         let change = p.change_stance(
             owner,
-            [seat(1), seat(2)],
+            [seat_id(1), seat_id(2)],
             PlayerHandle::fixture(7),
             0,
             true,
@@ -377,11 +381,11 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
             },
             sim_world,
         );
-        assert!(matches!(change, Some(TeamChange::Ally(1, 2))));
+        assert!(matches!(change, Some(TeamChange::Ally(a, b)) if [a, b] == [seat_id(1), seat_id(2)]));
         assert!(p
             .change_stance(
                 owner,
-                [seat(1), seat(2)],
+                [seat_id(1), seat_id(2)],
                 PlayerHandle::fixture(7),
                 0,
                 true,
@@ -400,27 +404,27 @@ fn only_mutual_stance_transitions_change_teams() {
     let mut r = Records::new();
     r.run(&mut w, |p| {
         assert!(p
-            .change_stance(owner, [seat(1), seat(2)], PlayerHandle::fixture(7), 0, true, redraw, sim_world)
+            .change_stance(owner, [seat_id(1), seat_id(2)], PlayerHandle::fixture(7), 0, true, redraw, sim_world)
             .is_none());
         assert!(p
-            .change_stance(owner, [seat(1), seat(2)], PlayerHandle::fixture(7), 1, true, redraw, sim_world)
+            .change_stance(owner, [seat_id(1), seat_id(2)], PlayerHandle::fixture(7), 1, true, redraw, sim_world)
             .is_none());
     });
     w.other_stance = 0;
     r.run(&mut w, |p| {
         assert!(matches!(
-            p.change_stance(owner, [seat(1), seat(2)], PlayerHandle::fixture(7), 0, true, redraw, sim_world),
-            Some(TeamChange::Ally(1, 2))
+            p.change_stance(owner, [seat_id(1), seat_id(2)], PlayerHandle::fixture(7), 0, true, redraw, sim_world),
+            Some(TeamChange::Ally(a, b)) if [a, b] == [seat_id(1), seat_id(2)]
         ));
         assert!(p
-            .change_stance(owner, [seat(1), seat(2)], PlayerHandle::fixture(7), 0, true, redraw, sim_world)
+            .change_stance(owner, [seat_id(1), seat_id(2)], PlayerHandle::fixture(7), 0, true, redraw, sim_world)
             .is_none());
         assert!(matches!(
-            p.change_stance(owner, [seat(1), seat(2)], PlayerHandle::fixture(7), 1, true, redraw, sim_world),
-            Some(TeamChange::Break(1, 2))
+            p.change_stance(owner, [seat_id(1), seat_id(2)], PlayerHandle::fixture(7), 1, true, redraw, sim_world),
+            Some(TeamChange::Break(a, b)) if [a, b] == [seat_id(1), seat_id(2)]
         ));
         assert!(p
-            .change_stance(owner, [seat(1), seat(2)], PlayerHandle::fixture(7), 2, true, redraw, sim_world)
+            .change_stance(owner, [seat_id(1), seat_id(2)], PlayerHandle::fixture(7), 2, true, redraw, sim_world)
             .is_none());
     });
 }
@@ -459,18 +463,18 @@ fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_li
     second.saved.enemies[1] = 1;
     w.set_player(crate::ids::PlayerId::from_index(1).unwrap(), first);
     w.set_player(crate::ids::PlayerId::from_index(2).unwrap(), second);
-    let join = || Reconcile { other: b, change: TeamChange::Ally(seat(1), seat(2)) };
+    let join = || Reconcile { other: b, change: TeamChange::Ally(seat_id(1), seat_id(2)) };
     assert!(!join().apply_in(&mut w));
     assert!(all_in(&w).is_empty());
     w.player_by_handle_mut(b).unwrap().saved.enemies[1] = 0;
     assert!(join().apply_in(&mut w));
-    assert_eq!(all_in(&w), &[vec![seat(1), seat(2)]]);
+    assert_eq!(all_in(&w), &[vec![seat_id(1), seat_id(2)]]);
     Departure::Finished { local: false, won: true, scenario: true, time: 93 }.record(
         &mut w,
         a,
         crate::ids::PlayerId::new(1).unwrap(),
     );
-    assert_eq!(all_in(&w), &[vec![seat(2)]]);
+    assert_eq!(all_in(&w), &[vec![seat_id(2)]]);
     let former = w.player_by_handle(a).unwrap();
     assert!(former.rts.sees_all);
     assert_eq!(former.statistics.end_time, 93);
@@ -485,9 +489,9 @@ fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_li
 fn each_phase_stores_its_stance() {
     let mut w = crate::World::new();
     let player = w.register_unplaced_player(Box::new(crate::world::Player::new()));
-    publish_stance(&mut w, player, (seat(2), 1), StancePhase::BeforeSight);
+    publish_stance(&mut w, player, (seat_id(2), 1), StancePhase::BeforeSight);
     assert_eq!(w.player_by_handle(player).unwrap().saved.enemies[2], 1);
-    publish_stance(&mut w, player, (seat(2), 0), StancePhase::Finish { other: PlayerHandle::fixture(7) });
+    publish_stance(&mut w, player, (seat_id(2), 0), StancePhase::Finish { other: PlayerHandle::fixture(7) });
     assert_eq!(w.player_by_handle(player).unwrap().saved.enemies[2], 0);
 }
 
@@ -511,13 +515,13 @@ fn guard_blocks_only_a_local_loss_and_finishing_keeps_the_network_slot() {
     seat.rts.sees_all = false;
     let player = world.name_player(&mut seat);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), seat);
-    crate::app::teams_ffi::append_in(&mut world, vec![vec![seat(1)]]);
+    crate::app::teams_ffi::append_in(&mut world, vec![vec![seat_id(1)]]);
     let finish = |local| Departure::Finished { won: false, scenario: true, local, time: 731 };
     assert!(!finish(true).record(&mut world, player, crate::ids::PlayerId::new(1).unwrap()));
-    assert!(crate::app::teams_ffi::contains_in(&world, 0, seat(1)));
+    assert!(crate::app::teams_ffi::contains_in(&world, 0, seat_id(1)));
     assert!(!world.player_by_handle(player).unwrap().rts.observer_mode);
     assert!(finish(false).record(&mut world, player, crate::ids::PlayerId::new(1).unwrap()));
-    assert!(!crate::app::teams_ffi::contains_in(&world, 0, seat(1)));
+    assert!(!crate::app::teams_ffi::contains_in(&world, 0, seat_id(1)));
     let seat = world.player_by_handle(player).unwrap();
     assert!(seat.rts.observer_mode);
     assert!(!seat.rts.sees_all);

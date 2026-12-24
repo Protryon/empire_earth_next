@@ -39,6 +39,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 #[derive(Default)]
+fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
+    ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
+}
+
 struct Header {
     rts: EeRtsWorldFields,
     fields: EeWorldFields,
@@ -4805,8 +4809,8 @@ fn ai_resignation_removes_only_its_seat_and_announces_once() {
         let (store, player) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         store.update(|world| {
             world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 7;
-            ee_sim::app::teams_ffi::set_team_in(world, 0, &[seat(1)]);
-            ee_sim::app::teams_ffi::set_team_in(world, 1, &[seat(2)]);
+            ee_sim::app::teams_ffi::set_team_in(world, 0, &[seat_id(1)]);
+            ee_sim::app::teams_ffi::set_team_in(world, 1, &[seat_id(2)]);
         });
         let (end, ai) = turn(&store, 1000);
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -4816,7 +4820,7 @@ fn ai_resignation_removes_only_its_seat_and_announces_once() {
             assert_eq!(seat.saved.game_result, 2, "published={published}");
             assert!(seat.rts.observer_mode);
             assert_eq!(seat.rts.slot, 7);
-            assert_eq!(ee_sim::app::teams_ffi::all_in(world), &[vec![seat(2)]]);
+            assert_eq!(ee_sim::app::teams_ffi::all_in(world), &[vec![seat_id(2)]]);
         });
         let outputs = store.update(World::take_outputs).unwrap_or_default();
         assert_eq!(outputs.iter().filter(|o| matches!(o, Output::ResultAnnouncement { won: false, .. })).count(), 1);

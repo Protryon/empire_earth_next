@@ -92,12 +92,16 @@ mod tests {
         (world, seats)
     }
 
+    fn seat_id(number: u32) -> crate::ids::PlayerId {
+        crate::ids::PlayerId::from_index(number as usize).unwrap()
+    }
+
     #[test]
     fn saved_teams_and_world_limits_override_lobby_defaults_without_recounting() {
         let (mut world, seats) = roster();
         let teams = vec![vec![3, 1], vec![], vec![2, 1]];
         install(&mut world, &seats, &teams, 1201, 5).unwrap();
-        assert_eq!(teams_ffi::all_in(&world), &[vec![seat(3), seat(1)], vec![], vec![seat(2), seat(1)]]);
+        assert_eq!(teams_ffi::all_in(&world), &[vec![seat_id(3), seat_id(1)], vec![], vec![seat_id(2), seat_id(1)]]);
         assert_eq!(
             world.population_rules,
             Some(PopulationRules { player_limit: 600, deathmatch: true, lobby_difficulty: 2, wonders_to_win: 5 })
@@ -114,7 +118,7 @@ mod tests {
         let (mut world, seats) = roster();
         world.standalone_options.as_mut().unwrap().is_scenario_game = true;
         install(&mut world, &seats, &[], 800, 0).unwrap();
-        assert_eq!(teams_ffi::all_in(&world), &[vec![seat(1)]]);
+        assert_eq!(teams_ffi::all_in(&world), &[vec![seat_id(1)]]);
         assert!(!world.population_rules.unwrap().deathmatch);
         assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.enemies[1..4], [1; 3]);
         for raw in 1..4 {
@@ -131,6 +135,6 @@ mod tests {
             assert!(world.population_rules.is_none());
         }
         install(&mut world, &seats, &[vec![1, 5]], 800, 0).unwrap();
-        assert_eq!(teams_ffi::all_in(&world), &[vec![seat(1)]]);
+        assert_eq!(teams_ffi::all_in(&world), &[vec![seat_id(1)]]);
     }
 }

@@ -16,6 +16,10 @@ use ee_sim::{
     World,
 };
 
+fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
+    ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
+}
+
 fn roster() -> WorldStore {
     let mut world = World::new();
     for (slot, id, other) in [(7, 1, 2), (5, 2, 1)] {
@@ -25,7 +29,7 @@ fn roster() -> WorldStore {
         p.rts.save_vis_map = false;
         p.saved.enemies[other] = 1;
         world.set_player(PlayerId::from_index(id as usize).unwrap(), p);
-        teams_ffi::set_team_in(&mut world, id as usize - 1, &[seat(id)]);
+        teams_ffi::set_team_in(&mut world, id as usize - 1, &[seat_id(id)]);
     }
     WorldStore::new(world)
 }

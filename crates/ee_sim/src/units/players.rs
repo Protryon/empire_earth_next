@@ -142,8 +142,7 @@ mod tests {
         assert_eq!(w.unit_players.enemy(staged, 1), Some(0));
         assert_eq!(w.unit_players.enemy(staged, 2), Some(1));
         load_stances(&mut w, staged, [9; 17], [false; 17]);
-        set_stance(&mut w, staged, 2, 7);
-        set_stance(&mut w, staged, 17, 99);
+        set_stance(&mut w, staged, PlayerId::new(2).unwrap(), 7);
         assert_eq!(w.unit_players.enemy(staged, 2), Some(7));
         assert_eq!(w.unit_players.enemy(staged, 3), Some(9));
         assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.enemies);

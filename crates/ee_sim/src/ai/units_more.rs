@@ -1482,7 +1482,8 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !ally && stance != b"enemy" {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let (Some(sender), Some(target)) = (g.me.player_id(), PlayerId::from_index(other as usize)) else {
+    let (Some(sender), Some(target)) = (PlayerId::from_index(g.me.id() as usize), PlayerId::from_index(other as usize))
+    else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     let order = DiplomacyOrder { input, sender, other: target, ally };

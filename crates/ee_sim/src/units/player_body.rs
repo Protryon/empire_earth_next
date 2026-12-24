@@ -2954,7 +2954,9 @@ mod borrowed_player_tests {
         pl.objects.upgrades[known::unit::CITIZEN.index()] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(
-            [&[1][..], &[3, 4], &[4]].map(|team| team.iter().map(|&n| PlayerId::new(n).unwrap()).collect()).to_vec(),
+            [&[1][..], &[3, 4], &[4]]
+                .map(|team| team.iter().map(|&n| crate::ids::PlayerId::new(n).unwrap()).collect())
+                .to_vec(),
         );
         assert_eq!(team_index(&world, player), 1);
         assert_eq!(citizen_passability_in(&world, player), 14);
