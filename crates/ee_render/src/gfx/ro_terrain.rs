@@ -169,9 +169,9 @@ fn forget_sky_textures(media: &mut ro_media::RoMedia) {
 /// The frame's facts for the sky and clouds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTerrainFrame {
-    /// `gRenderEnvironment.mTimeOfDay`
+    /// `gRenderEnvironment.time_of_day`
     pub time_of_day: f32,
-    /// the map's `mSize`, `mL195614`
+    /// the map's `size`, `l195614`
     pub size: i32,
     pub width: i32,
     /// the terrain mesh's `GetIsSpaceMap`

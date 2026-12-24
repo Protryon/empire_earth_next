@@ -56,31 +56,31 @@ impl Appearance {
     /// Capture cloak and decay state while the complex unit and its owner are borrowed.
     pub fn read(w: &crate::World, u: crate::world::UnitView<'_>, translucent: bool) -> Self {
         let mut state = Appearance {
-            cloakable: u.complex_fields().mIsCloakable,
-            cloaked: u.complex_fields().mIsCloaked,
-            opacity: u.complex_fields().mOpacity,
+            cloakable: u.complex_fields().is_cloakable,
+            cloaked: u.complex_fields().is_cloaked,
+            opacity: u.complex_fields().opacity,
             ..Default::default()
         };
         if translucent && !(state.cloakable && state.cloaked) {
             return state;
         }
         if i64::from(u.command_type()) == ACTION_UNIT_ROTTING {
-            let time = u.unit_fields().mUnitClass.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.mRottingTime);
+            let time = u.unit_fields().unit_class.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.rotting_time);
             state.rot = Some(if time == 0 {
                 0.0
             } else {
                 u.unit_fields()
-                    .mComplexUnit
+                    .complex_unit
                     .and_then(|id| w.units().get(id))
-                    .map_or(0.0, |cx| cx.complex.mRottingAwayTime as f32 / time as f32)
+                    .map_or(0.0, |cx| cx.complex.rotting_away_time as f32 / time as f32)
             });
         } else if state.cloakable {
             if let Some(viewer) =
                 crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.key())
             {
-                state.enemy = Some(viewer) != crate::units::rec::player_key_in(w, u.rts_fields().mPlayer)
+                state.enemy = Some(viewer) != crate::units::rec::player_key_in(w, u.rts_fields().player)
                     && crate::units::cu_records::Query::StanceToward(Some(viewer)).get(w, u.key()) != 0
-                    && !w.player_id_of_addr(viewer).and_then(|id| w.player(id)).is_some_and(|p| p.rts.mObserverMode);
+                    && !w.player_id_of_addr(viewer).and_then(|id| w.player(id)).is_some_and(|p| p.rts.observer_mode);
             }
         }
 
@@ -334,7 +334,7 @@ pub(crate) fn planet_available(world: &crate::World, origin: [i32; 2]) -> bool {
 
 pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
     let unit = world.units().get(complex)?;
-    let origin = [unit.rts.mTileX, unit.rts.mTileY];
+    let origin = [unit.rts.tile_x, unit.rts.tile_y];
     let planet = match planet_query(world, origin) {
         LandQuery::Fixed(id) => id,
         LandQuery::Region(x, y) => {
@@ -346,7 +346,7 @@ pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitI
             manager.region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, PathRegion::Surface)
         }
     };
-    world.units_mut().get_mut(complex)?.complex.mPlanetID = planet;
+    world.units_mut().get_mut(complex)?.complex.planet_id = planet;
     Some(planet)
 }
 
@@ -357,13 +357,13 @@ pub fn update_land_continents(world: &mut crate::World) {
     while let Some(u) = member.and_then(|id| world.units().get(id)) {
         let units = world.units();
         member = super::us_fill::tile_link(units, u).and_then(|link| units.id_of_handle(link.next));
-        let Some(complex) = u.unit.mComplexUnit else { continue };
-        let Some(class) = units.get(complex).and_then(|cx| cx.unit.mUnitClass).and_then(|id| world.class(id)) else {
+        let Some(complex) = u.unit.complex_unit else { continue };
+        let Some(class) = units.get(complex).and_then(|cx| cx.unit.unit_class).and_then(|id| world.class(id)) else {
             continue;
         };
-        if class.fields.mDomains.has(Domains::AIR)
+        if class.fields.domains.has(Domains::AIR)
             || matches!(
-                i64::from(class.fields.mUnitType),
+                i64::from(class.fields.unit_type),
                 UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
             )
         {
@@ -425,7 +425,7 @@ mod tests {
         let mut world = crate::World::new();
         world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 8;
+        map.rts.size = 8;
         map.terrain.create_flat_mesh(4, 4);
         map.reserve_tiles(2);
         map.reset_grid(64);
@@ -438,8 +438,8 @@ mod tests {
         world.install_map(map);
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(id).unwrap();
-        unit.rts.mTileX = 3;
-        unit.rts.mTileY = 4;
+        unit.rts.tile_x = 3;
+        unit.rts.tile_y = 4;
         assert!(!planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), None);
         let (key, area) = world.areas_mut().alloc(Table::PathAreas);
@@ -462,7 +462,7 @@ mod tests {
         pm::install_standalone(&mut world, grid);
         assert!(planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), Some(17));
-        assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 17);
+        assert_eq!(world.units().get(id).unwrap().complex.planet_id, 17);
         world.areas_mut().sub_mut(sub).unwrap().rec.is_stale = true;
         assert!(!planet_available(&world, [3, 4]));
         world.map_mut().unwrap().tile_mut(2, 3).unwrap().set_terrain_type(TERRAIN_SPACE as i32);
@@ -478,31 +478,31 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(1);
         let mut air = UnitClass::new();
-        air.fields.mDomains = Domains::AIR;
+        air.fields.domains = Domains::AIR;
         world.unit_classes_mut().insert(class, air);
         let mut make = |air: bool| {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
             let u = world.units_mut().get_mut(id).unwrap();
-            u.rts.mTileNode = Some(id);
+            u.rts.tile_node = Some(id);
             u.tile_node = Some(RtsUnitLink::default());
-            u.unit.mComplexUnit = Some(id);
-            u.unit.mUnitClass = air.then_some(class);
+            u.unit.complex_unit = Some(id);
+            u.unit.unit_class = air.then_some(class);
             (id, handle)
         };
         let (walk, _) = make(false);
         let (first, a) = make(true);
         let (second, b) = make(true);
-        world.units_mut().get_mut(first).unwrap().complex.mPlanetID = 4;
-        world.units_mut().get_mut(walk).unwrap().complex.mPlanetID = 8;
+        world.units_mut().get_mut(first).unwrap().complex.planet_id = 4;
+        world.units_mut().get_mut(walk).unwrap().complex.planet_id = 8;
         update_land_continents(&mut world);
-        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
+        assert_eq!(world.units().get(first).unwrap().complex.planet_id, 4);
         world.units_mut().chain_first = Some(walk);
         world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = Some(a);
         world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = Some(b);
         update_land_continents(&mut world);
-        assert_eq!(world.units().get(walk).unwrap().complex.mPlanetID, 8);
-        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);
-        assert_eq!(world.units().get(second).unwrap().complex.mPlanetID, 1);
+        assert_eq!(world.units().get(walk).unwrap().complex.planet_id, 8);
+        assert_eq!(world.units().get(first).unwrap().complex.planet_id, 1);
+        assert_eq!(world.units().get(second).unwrap().complex.planet_id, 1);
     }
 
     #[test]
@@ -510,12 +510,12 @@ mod tests {
         let mut world = crate::World::new();
         let (old, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         assert_eq!(assign_planet(&mut world, old), Some(1));
-        assert_eq!(world.units().get(old).unwrap().complex.mPlanetID, 1);
+        assert_eq!(world.units().get(old).unwrap().complex.planet_id, 1);
         world.units_mut().remove(old);
         let (new, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 9;
+        world.units_mut().get_mut(new).unwrap().complex.planet_id = 9;
         assert_eq!(assign_planet(&mut world, old), None);
-        assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 9);
+        assert_eq!(world.units().get(new).unwrap().complex.planet_id, 9);
     }
 
     #[derive(Default)]
@@ -634,7 +634,7 @@ mod tests {
     fn borrowed_appearance_preserves_the_early_out_for_an_uncloaked_unit() {
         let mut w = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, _) = w.units_mut().insert(unit, true);
         let mut opacity = 0.35;
         let appearance = Appearance::read(&w, crate::world::UnitView::from_world_id(&w, id).unwrap(), true);

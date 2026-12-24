@@ -12,7 +12,7 @@ fn offline_cinematic_rate_survives_a_save_and_restore_at_fractional_speed() {
             let base = restored.saved_physics().restored_tick_rate(speed);
             assert_eq!(base, rate);
             restored.set_physics_rate(base, 1.0);
-            assert_eq!(restored.saved_physics().mTickSeconds, 1.0 / rate as f32);
+            assert_eq!(restored.saved_physics().tick_seconds, 1.0 / rate as f32);
         }
     }
 }

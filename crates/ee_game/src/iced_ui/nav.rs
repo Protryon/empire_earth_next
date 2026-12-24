@@ -645,7 +645,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
 pub(crate) struct GameState {
     /// the game screen is up (`gGameScreenActive`)
     pub(crate) screen_active: bool,
-    /// the scenario editor runs (the manager's `mInScenarioEditor`)
+    /// the scenario editor runs (the manager's `in_scenario_editor`)
     pub(crate) in_editor: bool,
 }
 

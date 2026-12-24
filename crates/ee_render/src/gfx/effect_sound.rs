@@ -28,7 +28,7 @@ fn set_sound(game: &dyn EffectGame, slot: &mut Option<SoundNode>, sound: Option<
     }
 }
 
-/// The effect's own sound slot (`mSound`) replaced.
+/// The effect's own sound slot (`sound`) replaced.
 fn keep_sound(ask: &EeGfxEffectAsk, sound: Option<SoundNode>) {
     let mut slot = ask.head().sound;
     set_sound(ask.effect.game(), &mut slot, sound);

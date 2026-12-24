@@ -51,7 +51,7 @@ impl FarmTerrain for crate::terrain::TerrainField {
     }
 }
 
-/// A field: its tile area (`mArea`), vertex row length (`mRowLength`) and the farm's tile size (as a float).
+/// A field: its tile area (`area`), vertex row length (`mRowLength`) and the farm's tile size (as a float).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxFarmField {
     pub left: f32,
@@ -529,7 +529,7 @@ impl FarmGeometry {
     /// placed on the unit since stays.
     pub fn end(self, unit: Option<UnitHandle>, world: &mut crate::World) {
         let units = world.units_mut();
-        let Some(complex) = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) else { return };
+        let Some(complex) = units.get_by_handle(unit).and_then(|u| u.unit.complex_unit) else { return };
         let Some(built) = units.get_mut(complex).and_then(|u| u.physical_model.built.as_mut()) else { return };
         if built.mesh.as_ref().is_some_and(|held| Arc::ptr_eq(held, &self.mesh)) {
             built.mesh = None;
@@ -632,7 +632,7 @@ mod tests {
         let mut world = crate::World::new();
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let handle = world.units().key_of(id);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let place = |world: &mut crate::World, built| {
             world.units_mut().get_mut(id).unwrap().physical_model.built = Some(built);
         };

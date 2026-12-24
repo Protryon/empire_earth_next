@@ -178,7 +178,7 @@ impl LoadStep {
         target: u32,
     ) -> Self {
         match kind {
-            LoadKind::Garrison => records.garrison_members(state.mGroup, &mut state.lists().load),
+            LoadKind::Garrison => records.garrison_members(state.group, &mut state.lists().load),
             LoadKind::Transport => {
                 let carrier = records.saved(target);
                 if !carrier.effect().is_some_and(|u| u.transport) {
@@ -274,7 +274,7 @@ mod live {
         }
         fn order_heal(&mut self, healer: u32, target: u32, sim_world: &mut crate::World) {
             let goal = goal_calls::heal_in(self.scene.owner(), true, SavedComplex(target), sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
             self.clear_queue(healer, 0, sim_world);
             self.apply_unit_goal(healer, sim_world);
             self.unit_action(healer, kActionTurnToFaceHealee as i32, sim_world);
@@ -320,7 +320,7 @@ mod live {
             };
             let state = self.ctx.run_state_mut().expect("effect run");
             if let Some(key) = reuse {
-                state.mGoal = Some(key);
+                state.goal = Some(key);
                 let units: Vec<_> = state.lists().load.iter().copied().flatten().collect();
                 goal_calls::append_load_order(
                     owner,
@@ -333,19 +333,19 @@ mod live {
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.lists().load = load.into_iter().map(Some).collect();
-            state.mGoal = Some(goal);
+            state.goal = Some(goal);
             LoadPreparation::Created
         }
         fn load_goal_valid(&mut self, sim_world: &crate::World) -> bool {
             crate::units::load::is_valid(
                 self.scene.owner(),
-                self.ctx.run_state_mut().expect("effect run").mGoal,
+                self.ctx.run_state_mut().expect("effect run").goal,
                 sim_world,
             )
         }
         fn assign_load_goal(&mut self, target: u32, sim_world: &mut crate::World) {
             self.clear_goals(target, 0, sim_world);
-            let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+            let goal = self.ctx.run_state_mut().expect("effect run").goal;
             goals::unit_set_goal_in(
                 self.scene.owner(),
                 SavedComplex(target),
@@ -357,7 +357,7 @@ mod live {
         }
         fn assign_load_clone(&mut self, unit: u32, sim_world: &mut crate::World) {
             self.clear_goals(unit, 0, sim_world);
-            let src = self.ctx.run_state_mut().expect("effect run").mGoal;
+            let src = self.ctx.run_state_mut().expect("effect run").goal;
             let goal = goal_obj::clone_goal_in(self.scene.owner(), src, sim_world);
             goals::unit_set_goal_in(
                 self.scene.owner(),
@@ -369,7 +369,7 @@ mod live {
             self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
         }
         fn delete_load_goal(&mut self, sim_world: &mut crate::World) {
-            let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+            let goal = self.ctx.run_state_mut().expect("effect run").goal;
             goal_obj::delete_goal_in(self.scene.owner(), goal, sim_world);
         }
         fn has_rejected_units(&mut self) -> bool {
@@ -432,7 +432,7 @@ mod live {
             sim_world: &mut crate::World,
         ) {
             let goal = location(self.scene.owner(), point, forced, sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
             self.clear_goals(unit, 0, sim_world);
             self.apply_unit_goal(unit, sim_world);
             if !skip_carried || self.effect_unit(unit, sim_world).unwrap_or_default().container.is_none() {
@@ -442,7 +442,7 @@ mod live {
         fn order_unload(&mut self, unit: u32, point: [f32; 2], sim_world: &mut crate::World) {
             let owner = self.scene.owner();
             let goal = goal_calls::unload_in(owner, true, SavedComplex(unit), point.map(|v| v as i32), sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(goal);
             let target = self.effect_unit(unit, sim_world).unwrap_or_default();
             let destination = unload_destination(
                 sim_world,
@@ -461,7 +461,7 @@ mod live {
                 |sim_world| self.clear_goals(unit, 0, sim_world),
                 |sim_world| location(owner, point, true, sim_world),
             );
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(destination);
+            self.ctx.run_state_mut().expect("effect run").unit_goal = Some(destination);
             self.apply_unit_goal(unit, sim_world);
             self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
         }

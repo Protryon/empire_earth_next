@@ -13,9 +13,9 @@ const EVENTS: &str = "dbevents";
 /// dbtechtree's costs, by the names scripts give them.
 const COSTS: [(&str, &str); 5] =
     [("food", "mCost2"), ("wood", "mCost3"), ("stone", "mCost4"), ("gold", "mCost5"), ("iron", "mCost6")];
-/// `mKind` of a technology that is researched.
+/// `kind` of a technology that is researched.
 const RESEARCH: i64 = 7;
-/// `mKind` of an effect: the technology becomes available, becomes obsolete; one class's units become another's.
+/// `kind` of an effect: the technology becomes available, becomes obsolete; one class's units become another's.
 const SET_PREREQUISITE: i64 = 8;
 const MAKE_OBSOLETE: i64 = 9;
 const CONVERT_UNITS: i64 = 19;
@@ -254,7 +254,7 @@ impl Things {
         rows.filter(|&e| effects.number(e, "mKind") == CONVERT_UNITS).collect()
     }
 
-    /// The first upgrade, not hidden, out of a unit type (`mUnitClass`) or into it (`mNewUnitClass`).
+    /// The first upgrade, not hidden, out of a unit type (`unit_class`) or into it (`new_unit_class`).
     fn upgrade(&self, class: i64, field: &str) -> Option<usize> {
         let (tree, effects) = (&self.db.tables[TECH_TREE], &self.db.tables[EFFECTS]);
         let shown = technologies(tree).filter(|&t| tree.number(t, "mObsoletedByDefault") == 0);

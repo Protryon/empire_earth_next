@@ -170,7 +170,7 @@ impl GaState {
             _ => {}
         }
     }
-    /// The C++ constructor's value-initialised record (every member zero, `mKind` set).
+    /// The C++ constructor's value-initialised record (every member zero, `kind` set).
     pub fn zeroed(kind: ActionKind) -> Self {
         Self {
             kind,
@@ -1049,7 +1049,7 @@ impl<H: CalamityHost> Ga<'_, H> {
         }
     }
 
-    /// The point under the screen point `at`: (on a unit, the world point); `mX`, `mY` the tile.
+    /// The point under the screen point `at`: (on a unit, the world point); `x`, `y` the tile.
     fn calamity_point(&mut self, at: [f32; 2], world: &World) -> (bool, [f32; 3]) {
         let pointed = self.h.point_tile(at, true, world);
         [self.r.x, self.r.y] = pointed.at;

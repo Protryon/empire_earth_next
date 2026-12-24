@@ -68,7 +68,7 @@ pub trait CursorHost {
 
     /// The target class's kind flags (the "command").
     fn target_kind(&mut self, world: &World) -> UnitKinds;
-    /// The target is on the map, disabled and not protected (`mTileNode`, `mIsDisabled`, `!IsProtected()`).
+    /// The target is on the map, disabled and not protected (`tile_node`, `is_disabled`, `!IsProtected()`).
     fn target_disabled(&mut self, world: &World) -> bool;
     /// `EEUUGetIsUnitClassTargetable(NULL, target class)`.
     fn target_targetable(&mut self, world: &World) -> bool;
@@ -80,7 +80,7 @@ pub trait CursorHost {
     fn target_type(&mut self, world: &World) -> i32;
     fn target_is_tower(&mut self, world: &World) -> bool;
     fn target_category(&mut self, world: &World) -> Option<EEUnitCategory>;
-    /// The target is on the map and built (`mTileNode`, `mComplexUnit->mIsBuilt`).
+    /// The target is on the map and built (`tile_node`, `mComplexUnit->mIsBuilt`).
     fn target_enterable(&mut self, world: &World) -> bool;
     fn target_is_complex(&mut self, world: &World) -> bool;
     /// The target's aim point (`EEGetAttackRangeKind`'s).

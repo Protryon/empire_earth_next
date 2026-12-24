@@ -98,14 +98,14 @@ impl crate::World {
     /// A scenario's change to the header, visible to its next instruction.
     pub fn project_header(&mut self, change: ScenarioHeader) {
         match change {
-            ScenarioHeader::Cinematic(enabled) => self.world_record.mInCinematic = enabled,
-            ScenarioHeader::SavedSpeed(speed) => self.world_record.mSavedGameSpeed = speed,
-            ScenarioHeader::Speed(speed) => self.rts_record.mGameSpeed = speed,
+            ScenarioHeader::Cinematic(enabled) => self.world_record.in_cinematic = enabled,
+            ScenarioHeader::SavedSpeed(speed) => self.world_record.saved_game_speed = speed,
+            ScenarioHeader::Speed(speed) => self.rts_record.game_speed = speed,
             ScenarioHeader::Daylight(hour) => {
                 let (sun, moon) = crate::scenario::player_effects::daylight(hour);
-                self.world_record.mTimeOfDay = hour;
-                self.world_record.mSunDirection = sun;
-                self.world_record.mMoonDirection = moon;
+                self.world_record.time_of_day = hour;
+                self.world_record.sun_direction = sun;
+                self.world_record.moon_direction = moon;
             }
         }
     }
@@ -205,51 +205,51 @@ mod tests {
     fn a_games_options_come_from_its_own_session_and_its_records_from_its_world() {
         static READERS: HeaderReaders = HeaderReaders {
             game_options: |s| EeAppOptionsFields {
-                mDifficulty: if s.shutting_down() { 1 } else { 3 },
+                difficulty: if s.shutting_down() { 1 } else { 3 },
                 ..Default::default()
             },
-            lobby_options: |_| EeAppOptionsFields { mDifficulty: 7, ..Default::default() },
+            lobby_options: |_| EeAppOptionsFields { difficulty: 7, ..Default::default() },
         };
         let mut owner = World::new();
         let mut other = World::new();
-        owner.rts_record.mNumPlayers = 2;
+        owner.rts_record.num_players = 2;
         owner.publish(PublishedWorld::host(&READERS));
         other.publish(PublishedWorld::host(&READERS));
         assert!(!owner.publication.as_ref().unwrap().same(other.publication.as_ref().unwrap()));
         let header = owner.published().unwrap();
         other.shared.begin_shutdown();
         assert_eq!(header.of(&owner).num_players(), 2);
-        assert_eq!(header.of(&owner).game_options().get().mDifficulty, 3);
-        assert_eq!(header.of(&owner).lobby_options().get().mDifficulty, 7);
+        assert_eq!(header.of(&owner).game_options().get().difficulty, 3);
+        assert_eq!(header.of(&owner).lobby_options().get().difficulty, 7);
         owner.shared.begin_shutdown();
-        assert_eq!(header.of(&owner).game_options().get().mDifficulty, 1);
+        assert_eq!(header.of(&owner).game_options().get().difficulty, 1);
         assert_eq!(other.published().unwrap().of(&other).num_players(), 0);
     }
 
     #[test]
     fn a_header_reads_the_edits_made_since_it_was_taken() {
         let mut rts =
-            EeRtsWorldFields { mNumPlayers: 2, mMap: crate::ids::MapHandle::from_raw(51), ..Default::default() };
-        rts.mPlayers[1] = crate::ids::PlayerHandle::from_raw(41);
+            EeRtsWorldFields { num_players: 2, map: crate::ids::MapHandle::from_raw(51), ..Default::default() };
+        rts.players[1] = crate::ids::PlayerHandle::from_raw(41);
         let manager = crate::ids::ScenarioManagerId::from_parts(61, 1);
-        let fields = EeWorldFields { mScenarioManager: Some(manager), ..Default::default() };
+        let fields = EeWorldFields { scenario_manager: Some(manager), ..Default::default() };
         let mut world = World::new();
         assert!(world.published().is_none());
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
         let header = world.published().unwrap();
         let before = *header.of(&world).rts().get();
         assert_eq!(
-            (before.mPlayers[1], before.mMap),
+            (before.players[1], before.map),
             (crate::ids::PlayerHandle::from_raw(41), crate::ids::MapHandle::from_raw(51))
         );
-        assert_eq!(header.of(&world).fields().get().mScenarioManager, Some(manager));
-        world.rts_record.mNumPlayers = 3;
-        world.world_record.mInCinematic = true;
+        assert_eq!(header.of(&world).fields().get().scenario_manager, Some(manager));
+        world.rts_record.num_players = 3;
+        world.world_record.in_cinematic = true;
         assert_eq!(header.of(&world).num_players(), 3);
         assert!(header.of(&world).in_cinematic());
         let first = world.publication.clone().unwrap();
-        world.set_published_lobby_options(EeAppOptionsFields { mDifficulty: 4, ..Default::default() });
-        assert_eq!(header.of(&world).lobby_options().get().mDifficulty, 4);
+        world.set_published_lobby_options(EeAppOptionsFields { difficulty: 4, ..Default::default() });
+        assert_eq!(header.of(&world).lobby_options().get().difficulty, 4);
         assert!(first.same(world.publication.as_ref().unwrap()));
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
         assert!(!first.same(world.publication.as_ref().unwrap()));
@@ -268,16 +268,16 @@ mod tests {
         world.project_header(ScenarioHeader::Speed(2.0));
         world.project_header(ScenarioHeader::Cinematic(true));
         world.project_header(ScenarioHeader::Daylight(0.75));
-        assert_eq!(world.rts_record.mGameSpeed, 2.0);
+        assert_eq!(world.rts_record.game_speed, 2.0);
         let fields = &world.world_record;
-        assert!(fields.mInCinematic);
-        assert_eq!(fields.mSavedGameSpeed, 1.5);
-        assert_eq!(fields.mTimeOfDay, 0.75);
+        assert!(fields.in_cinematic);
+        assert_eq!(fields.saved_game_speed, 1.5);
+        assert_eq!(fields.time_of_day, 0.75);
         let (sun, moon) = crate::scenario::player_effects::daylight(0.75);
         let xyz = |v: ee_base::math::types::GeVector| [v.x, v.y, v.z];
-        assert_eq!(xyz(fields.mSunDirection), xyz(sun));
-        assert_eq!(xyz(fields.mMoonDirection), xyz(moon));
-        assert!(!other.world_record.mInCinematic);
+        assert_eq!(xyz(fields.sun_direction), xyz(sun));
+        assert_eq!(xyz(fields.moon_direction), xyz(moon));
+        assert!(!other.world_record.in_cinematic);
     }
 
     #[test]
@@ -308,9 +308,9 @@ mod tests {
         assert_ne!(first, active);
         let mut player = Box::new(Player::new());
         let player_id = world.name_player(&mut player);
-        let mut rts = EeRtsWorldFields { mMap: Some(first), mNumPlayers: 2, ..Default::default() };
-        rts.mPlayers[1] = Some(player_id);
-        let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
+        let mut rts = EeRtsWorldFields { map: Some(first), num_players: 2, ..Default::default() };
+        rts.players[1] = Some(player_id);
+        let fields = EeWorldFields { current_player: 1, ..Default::default() };
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         let token = WorldRead::borrowed(&world);

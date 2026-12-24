@@ -17,7 +17,7 @@ use crate::sound::conductor::{ConductorError, Embellishment, ScoreId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Song(pub usize);
 
-/// `mState`.
+/// `state`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     #[default]

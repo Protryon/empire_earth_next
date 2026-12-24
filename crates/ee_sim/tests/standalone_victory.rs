@@ -18,9 +18,9 @@ fn game() -> (World, OfflineVictory) {
     let mut world = World::new();
     for (team, slot) in [1_u8, 5].into_iter().enumerate() {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = u32::from(slot);
-        player.kind.mKind = EeUnitsPlayerKindTag::Human;
-        player.saved.mEndOfGameCount = 1;
+        player.rts.player_id = u32::from(slot);
+        player.kind.kind = EeUnitsPlayerKindTag::Human;
+        player.saved.end_of_game_count = 1;
         world.set_player(PlayerId::new(slot).unwrap(), player);
         teams_ffi::set_team_in(&mut world, team, &[u32::from(slot)]);
     }
@@ -41,9 +41,9 @@ fn scripted_and_last_team_wins_finish_sparse_seats_on_the_installed_clock() {
         let (mut world, rules) = game();
         let before = rules.before(&world);
         assert_eq!(rules.resolve(&mut world, before), 0);
-        assert!(!world.saved_physics().mGameOver);
+        assert!(!world.saved_physics().game_over);
         let before = rules.before(&world);
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42_000, ..world.saved_physics() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 42_000, ..world.saved_physics() });
         let winner = PlayerId::new(5).unwrap();
         let loser = PlayerId::new(1).unwrap();
         if scripted {
@@ -51,19 +51,19 @@ fn scripted_and_last_team_wins_finish_sparse_seats_on_the_installed_clock() {
             assert!(!rules.player_result(&mut world, winner, false));
             assert_eq!(teams_ffi::count_in(&world), 1);
         } else {
-            world.player_mut(loser).unwrap().saved.mEndOfGameCount = 0;
+            world.player_mut(loser).unwrap().saved.end_of_game_count = 0;
         }
         assert_eq!(rules.resolve(&mut world, before), 2);
-        assert_eq!(world.scenario().manager(rules.manager).unwrap().fields.mGameResult, 2);
+        assert_eq!(world.scenario().manager(rules.manager).unwrap().fields.game_result, 2);
         for (id, result) in [(winner, 1), (loser, 2)] {
             let player = world.player(id).unwrap();
-            assert!(player.rts.mObserverMode);
-            assert_eq!(player.rts.mSeesAll, result == 1);
-            assert_eq!(player.saved.mGameResult, result);
-            assert_eq!(player.statistics.mEndTime, 42_000);
+            assert!(player.rts.observer_mode);
+            assert_eq!(player.rts.sees_all, result == 1);
+            assert_eq!(player.saved.game_result, result);
+            assert_eq!(player.statistics.end_time, 42_000);
         }
         assert_eq!(teams_ffi::count_in(&world), 0);
-        assert!(world.saved_physics().mGameOver);
+        assert!(world.saved_physics().game_over);
         assert!(WorldView::from_world(&world).is_none());
     }
 }
@@ -76,8 +76,8 @@ fn local_defeat_guard_prevents_scripted_departure_and_result() {
     assert!(!rules.player_result(&mut world, local, false));
     assert_eq!(world.defeat_guard.hits(), 2);
     let player = world.player(local).unwrap();
-    assert_eq!(player.saved.mGameResult, 0);
-    assert!(!player.rts.mObserverMode);
+    assert_eq!(player.saved.game_result, 0);
+    assert!(!player.rts.observer_mode);
     assert_eq!(teams_ffi::count_in(&world), 2);
 }
 
@@ -86,21 +86,21 @@ fn cinematic_end_exposes_the_scenario_result_and_finishes_active_players() {
     let (mut world, mut rules) = game();
     rules.cinematic = true;
     let before = rules.before(&world);
-    world.scenario_mut().manager_mut(rules.manager).unwrap().fields.mGameResult = 1;
+    world.scenario_mut().manager_mut(rules.manager).unwrap().fields.game_result = 1;
     assert_eq!(rules.resolve(&mut world, before), 0);
-    assert!(!world.saved_physics().mGameOver);
+    assert!(!world.saved_physics().game_over);
     let before = rules.before(&world);
     rules.cinematic = false;
     assert_eq!(rules.resolve(&mut world, before), 1);
-    assert!(world.saved_physics().mGameOver);
-    assert!(world.players().all(|(_, player)| player.saved.mGameResult == 1));
+    assert!(world.saved_physics().game_over);
+    assert!(world.players().all(|(_, player)| player.saved.game_result == 1));
 }
 
 #[test]
 fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() {
     let (mut world, victory) = game();
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.25, ..world.saved_physics() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { tick_seconds: 0.25, ..world.saved_physics() });
     let store = world.scenario_mut();
     let trigger = store.new_element(Triggers);
     let condition = store.new_element(Conditions);
@@ -109,15 +109,15 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
     manager.lists.list_mut(Triggers).push(trigger);
     manager.lists.list_mut(Conditions).push(condition);
     manager.lists.list_mut(Effects).push(effect);
-    manager.fields.mIsMovingCamera = true;
-    let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
-    fields.mType = ConditionKind::GameAttribute.code();
-    fields.mUsesDifficulty = true;
-    fields.mDifficulty = 2;
-    let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
-    fields.mType = 2;
-    fields.mPlayer = 7;
-    fields.mPlayerAction = 0;
+    manager.fields.is_moving_camera = true;
+    let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().fields;
+    fields.kind = ConditionKind::GameAttribute.code();
+    fields.uses_difficulty = true;
+    fields.difficulty = 2;
+    let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
+    fields.kind = 2;
+    fields.player = 7;
+    fields.player_action = 0;
     let mut entries = store.trigger_entries(trigger);
     entries.set_condition(0, false, 0);
     entries.set_effect(0, 1, 0);
@@ -127,16 +127,16 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
             round.difficulty = 2;
         }
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: tick * 250, ..world.saved_physics() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: tick * 250, ..world.saved_physics() })
         });
         assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(if tick == 8 { 2 } else { 0 }));
         store.inspect(|world| {
             let m = world.scenario().manager(victory.manager).unwrap();
-            assert_eq!(m.fields.mTime, (tick * 250) as f32);
-            assert_eq!(m.fields.mTriggerTimer, ((tick % 2) * 250) as f32);
+            assert_eq!(m.fields.time, (tick * 250) as f32);
+            assert_eq!(m.fields.trigger_timer, ((tick % 2) * 250) as f32);
             if (4..8).contains(&tick) {
                 assert_eq!(m.timed.entries.len(), 1);
-                assert_eq!(m.timed.entries[0].mTime, 2000);
+                assert_eq!(m.timed.entries[0].time, 2000);
             } else {
                 assert!(m.timed.entries.is_empty());
             }
@@ -144,10 +144,10 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
     }
     store.inspect(|world| {
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
-        assert_eq!(winner.saved.mGameResult, 1);
-        assert_eq!(winner.statistics.mEndTime, 2000);
-        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().saved.mGameResult, 2);
-        assert!(world.saved_physics().mGameOver);
+        assert_eq!(winner.saved.game_result, 1);
+        assert_eq!(winner.statistics.end_time, 2000);
+        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().saved.game_result, 2);
+        assert!(world.saved_physics().game_over);
         assert!(WorldView::from_world(world).is_none());
     });
 }
@@ -156,15 +156,15 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
 fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
     let (mut world, victory) = game();
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { tick_seconds: 0.5, ..world.saved_physics() });
     let store = world.scenario_mut();
     let daylight = store.new_element(Effects);
     let unsupported = store.new_element(Effects);
-    let fields = &mut store.element_mut(daylight).unwrap().as_effect_mut().unwrap().mFields;
-    fields.mType = 5;
-    fields.mGameAction = 0;
-    fields.mDaylightHour = 12;
-    store.element_mut(unsupported).unwrap().as_effect_mut().unwrap().mFields.mType = 1;
+    let fields = &mut store.element_mut(daylight).unwrap().as_effect_mut().unwrap().fields;
+    fields.kind = 5;
+    fields.game_action = 0;
+    fields.daylight_hour = 12;
+    store.element_mut(unsupported).unwrap().as_effect_mut().unwrap().fields.kind = 1;
     let manager = store.manager_mut(victory.manager).unwrap();
     manager.lists.list_mut(Effects).extend([daylight, unsupported]);
     manager.timed.add(0, 500, false);
@@ -174,8 +174,8 @@ fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
     assert_eq!(round.time_of_day, 0.25);
     store.update(|world| {
         let manager = world.scenario_mut().manager_mut(victory.manager).unwrap();
-        assert!(manager.timed.entries[0].mHasRun);
-        assert!(!manager.timed.entries[1].mHasRun);
+        assert!(manager.timed.entries[0].has_run);
+        assert!(!manager.timed.entries[1].has_run);
         manager.timed.remove_effect(1);
     });
     round.time_of_day = 0.75;
@@ -188,12 +188,12 @@ fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
 fn dialog_completion_advances_the_queue_once_and_respects_pause() {
     let (mut world, victory) = game();
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.125, ..world.saved_physics() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { tick_seconds: 0.125, ..world.saved_physics() });
     world.scenario_mut().manager_mut(victory.manager).unwrap().messages.resize(3);
     let store = WorldStore::new(world);
     assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(0));
     store.update(|world| {
-        let showing = |world: &World| world.scenario().manager(victory.manager).unwrap().fields.mShowingDialog;
+        let showing = |world: &World| world.scenario().manager(victory.manager).unwrap().fields.showing_dialog;
         let first = showing(world).unwrap();
         assert!(round.complete_dialog(world, first, false));
         let second = showing(world).unwrap();
@@ -203,14 +203,14 @@ fn dialog_completion_advances_the_queue_once_and_respects_pause() {
         assert!(round.complete_dialog(world, second, true));
         assert_eq!(showing(world), None);
         let m = world.scenario().manager(victory.manager).unwrap();
-        assert_eq!(m.fields.mTime, 125.);
+        assert_eq!(m.fields.time, 125.);
         assert_eq!(m.messages.items.len(), 1);
     });
     assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(0));
     store.inspect(|world| {
         let m = world.scenario().manager(victory.manager).unwrap();
-        assert_eq!(m.fields.mTime, 250.);
-        assert!(m.fields.mShowingDialog.is_some());
+        assert_eq!(m.fields.time, 250.);
+        assert!(m.fields.showing_dialog.is_some());
         assert!(m.messages.items.is_empty());
     });
 }
@@ -220,31 +220,31 @@ fn cinematic_exit_shifts_timers_once_and_exposes_a_win_after_the_scaled_tick() {
     let (mut world, mut victory) = game();
     victory.cinematic = true;
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 2. };
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.25, ..world.saved_physics() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { tick_seconds: 0.25, ..world.saved_physics() });
     let m = world.scenario_mut().manager_mut(victory.manager).unwrap();
-    m.fields.mTime = 700.;
-    m.fields.mCinematicStartTime = 200.;
-    m.fields.mGameResult = 1;
+    m.fields.time = 700.;
+    m.fields.cinematic_start_time = 200.;
+    m.fields.game_result = 1;
     m.messages.resize(2);
-    m.messages.items[1].mFields.mIsCinematic = true;
+    m.messages.items[1].fields.is_cinematic = true;
     m.timed.add(0, 800, false);
     assert_eq!(round.end_cinematic(&mut world), Ok(true));
     assert_eq!(round.end_cinematic(&mut world), Ok(false));
     let m = world.scenario().manager(victory.manager).unwrap();
-    assert_eq!(m.timed.entries[0].mTime, 4300);
-    assert!(m.fields.mIsEndingCinematic);
+    assert_eq!(m.timed.entries[0].time, 4300);
+    assert!(m.fields.is_ending_cinematic);
     assert_eq!(m.messages.items.len(), 1);
-    assert!(!m.messages.items[0].mFields.mIsCinematic);
+    assert!(!m.messages.items[0].fields.is_cinematic);
     let store = WorldStore::new(world);
     assert_eq!(store.update(|sim_world| round.run(&store, sim_world)), Ok(1));
     assert!(!round.victory.cinematic);
     store.inspect(|world| {
         let m = world.scenario().manager(victory.manager).unwrap();
-        assert!(!m.fields.mIsEndingCinematic);
-        assert_eq!(m.fields.mTime, 825.);
-        assert!(m.fields.mShowingDialog.is_none());
-        assert!(world.saved_physics().mGameOver);
-        assert!(world.players().all(|(_, player)| player.saved.mGameResult == 1));
+        assert!(!m.fields.is_ending_cinematic);
+        assert_eq!(m.fields.time, 825.);
+        assert!(m.fields.showing_dialog.is_none());
+        assert!(world.saved_physics().game_over);
+        assert!(world.players().all(|(_, player)| player.saved.game_result == 1));
     });
 }
 
@@ -259,10 +259,10 @@ fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
     }
     let store = world.scenario_mut();
     let win = store.new_element(Effects);
-    let fields = &mut store.element_mut(win).unwrap().as_effect_mut().unwrap().mFields;
-    fields.mType = 2;
-    fields.mPlayer = 7;
-    fields.mPlayerAction = 0;
+    let fields = &mut store.element_mut(win).unwrap().as_effect_mut().unwrap().fields;
+    fields.kind = 2;
+    fields.player = 7;
+    fields.player_action = 0;
     let manager = store.manager_mut(victory.manager).unwrap();
     manager.lists.list_mut(Effects).push(win);
     manager.timed.add(0, 1000, false);
@@ -271,7 +271,7 @@ fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
     let store = Rc::new(WorldStore::new(world));
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 3, ..world.saved_physics() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { ticks_to_process: 3, ..world.saved_physics() })
     });
     for expected in [0, 2] {
         let input = Inputs { local: victory.local, scenario_game: true, round: Some(&mut round), ..Default::default() };
@@ -281,8 +281,8 @@ fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
     store.inspect(|world| {
         let winner = world.player(victory.local.unwrap()).unwrap();
-        assert_eq!((winner.saved.mGameResult, winner.statistics.mEndTime), (1, 1000));
-        assert_eq!(world.scenario().manager(victory.manager).unwrap().fields.mTime, 1000.);
+        assert_eq!((winner.saved.game_result, winner.statistics.end_time), (1, 1000));
+        assert_eq!(world.scenario().manager(victory.manager).unwrap().fields.time, 1000.);
     });
 }
 
@@ -295,7 +295,7 @@ fn accepted_migration_moves_then_loses_a_sparse_seat_without_a_header() {
         records::{record_member, EE_NETMSG_RECORD_BYTES},
     };
     let (mut world, victory) = game();
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42_000, ..world.saved_physics() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 42_000, ..world.saved_physics() });
     let store = WorldStore::new(world);
     let mut cursor = Cursor::default();
     let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: Some(victory) };
@@ -308,13 +308,13 @@ fn accepted_migration_moves_then_loses_a_sparse_seat_without_a_header() {
         cursor.execute(&store, rules, index as u32, Framing::Raw, &mut message).unwrap();
         store.inspect(|world| {
             let seat = world.player(PlayerId::new(5).unwrap()).unwrap();
-            assert_eq!(seat.rts.mSlot, slot);
-            assert_eq!(seat.rts.mObserverMode, index > 0);
-            assert_eq!(seat.saved.mGameResult, if index == 0 { 0 } else { 2 });
+            assert_eq!(seat.rts.slot, slot);
+            assert_eq!(seat.rts.observer_mode, index > 0);
+            assert_eq!(seat.saved.game_result, if index == 0 { 0 } else { 2 });
             assert_eq!(teams_ffi::count_in(world), if index == 0 { 2 } else { 1 });
             if index > 0 {
-                assert_eq!(seat.statistics.mEndTime, 42_000);
-                assert!(!seat.rts.mSeesAll);
+                assert_eq!(seat.statistics.end_time, 42_000);
+                assert!(!seat.rts.sees_all);
             }
         });
     }

@@ -442,12 +442,12 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut gate = crate::world::UnitClass::new();
-    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+    gate.fields.category = EEUnitCategory::kUnitCategoryGate;
     world.unit_classes_mut().insert(class, gate);
     let [(head, first), (middle, target), (next, _), (tail, _)] = [(); 4].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(class);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(class);
         world.units_mut().insert(u, false)
     });
     let goal = world.goals_mut().alloc(2, false, 0);
@@ -455,10 +455,10 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
         .goals_mut()
         .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));
     let gate = world.units_mut().get_mut(middle).unwrap();
-    gate.unit.mComplexUnit = Some(middle);
-    gate.complex.mPreviousPart = Some(head);
-    gate.complex.mNextPart = Some(next);
-    world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
+    gate.unit.complex_unit = Some(middle);
+    gate.complex.previous_part = Some(head);
+    gate.complex.next_part = Some(next);
+    world.units_mut().get_mut(next).unwrap().complex.next_part = Some(tail);
     assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.combat_records.put_unit(EeCombatStoredUnit {
         object: Some(first),
@@ -468,10 +468,10 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.combat_records.put_unit(EeCombatStoredUnit { object: Some(first), command: 0, ..Default::default() });
     assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
-    world.units_mut().get_mut(next).unwrap().complex.mNextPart = None;
+    world.units_mut().get_mut(next).unwrap().complex.next_part = None;
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
-    world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
-    world.class_mut(class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
+    world.units_mut().get_mut(next).unwrap().complex.next_part = Some(tail);
+    world.class_mut(class).unwrap().fields.category = EEUnitCategory::kUnitCategoryBuilding;
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
     world.goals_mut().remove(goal);
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), Some(first)));
@@ -845,15 +845,15 @@ fn healing_uses_current_class_range_and_three_dimensional_positions() {
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let [(_, healer), (_, target)] = [0., 4.].map(|z| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class);
         unit.physical_model.location.m[0][3] = if z == 0. { 0. } else { 3. };
         unit.physical_model.location.m[2][3] = z;
         world.units_mut().insert(unit, false)
     });
-    world.class_mut(class).unwrap().fields.mHealRange = 5.;
+    world.class_mut(class).unwrap().fields.heal_range = 5.;
     assert!(heal_in_range(&world, Some(healer), Some(target)));
-    world.class_mut(class).unwrap().fields.mHealRange = 3.;
+    world.class_mut(class).unwrap().fields.heal_range = 3.;
     assert!(!heal_in_range(&world, Some(healer), Some(target)));
 }
 
@@ -866,8 +866,8 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let [(head, owner), (middle, part), (tail, shot)] = [1., 2., 3.].map(|x| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(class);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(class);
         u.physical_model.location.m[0][3] = x;
         u.physical_model.scale = 0.5;
         world.units_mut().insert(u, false)
@@ -876,23 +876,23 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
     world
         .goals_mut()
         .set_kind_state(goal, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(part), ..Default::default() }));
-    world.units_mut().get_mut(middle).unwrap().complex.mPreviousPart = Some(head);
+    world.units_mut().get_mut(middle).unwrap().complex.previous_part = Some(head);
     let cx = &mut world.units_mut().get_mut(tail).unwrap().complex;
-    cx.mOwner = Some(head);
-    cx.mPreviousPart = Some(middle);
-    cx.mInitialContactLocation = Ge3DPoint::new(5., 6., 7.);
-    cx.mGoalState = Some(goal);
+    cx.owner = Some(head);
+    cx.previous_part = Some(middle);
+    cx.initial_contact_location = Ge3DPoint::new(5., 6., 7.);
+    cx.goal_state = Some(goal);
     let read = Projectile::read(&world, Some(shot));
     assert_eq!((read.owner, read.target), (Some(owner), Some(part)));
     assert_eq!((read.position.x, read.goal, read.scale), (3., Ge3DPoint::new(5., 6., 7.), 0.5));
     assert_eq!(first_part_in(&world, Some(shot)), Some(owner));
     assert_eq!(impact_in(&mut world, Some(shot)), None);
-    assert!(!world.units().get(head).unwrap().complex.mIsFiringHigh);
-    world.units_mut().get_mut(tail).unwrap().unit.mComplexUnit = Some(tail);
+    assert!(!world.units().get(head).unwrap().complex.is_firing_high);
+    world.units_mut().get_mut(tail).unwrap().unit.complex_unit = Some(tail);
     assert!(crate::combat::leaves::is_attacked_by(&world, Some(part), Some(shot)));
-    world.class_mut(class).unwrap().fields.mIsTower = true;
+    world.class_mut(class).unwrap().fields.is_tower = true;
     assert!(!crate::combat::leaves::is_attacked_by(&world, Some(part), Some(shot)));
-    world.class_mut(class).unwrap().fields.mIsTower = false;
+    world.class_mut(class).unwrap().fields.is_tower = false;
     assert!(!crate::combat::leaves::is_attacked_by(&world, Some(owner), Some(shot)));
     world.units_mut().remove(head);
     world.goals_mut().remove(goal);

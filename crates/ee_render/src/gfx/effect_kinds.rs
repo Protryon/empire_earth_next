@@ -5,7 +5,7 @@
 
 use ee_sim::world::graphic_effects::GraphicKind;
 
-/// An effect's kind (`mKind`, ee/EEEffectKindIDs.h): the class code the database's graphic effect rows carry. Not an
+/// An effect's kind (`kind`, ee/EEEffectKindIDs.h): the class code the database's graphic effect rows carry. Not an
 /// enum: a modded row may name a kind outside the stock ones, which then has no class (neither 2D nor 3D).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EffectKind(pub i32);

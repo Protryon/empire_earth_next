@@ -5,8 +5,8 @@
 //! the model (its creation, material, normals, bounds and texture), the placement and the bounding radius; it hands
 //! Rust the locked pixels and the terrain's questions, and stores the mesh.
 //!
-//! This is the renderer's except for the centre's z: the original leaves `mCenter` at the last vertex's height, and
-//! `mCenter` is saved (`EEE3DVolcano::Save`), so the build returns it. RUST_PLAN 2.1: the C++'s operations in its
+//! This is the renderer's except for the centre's z: the original leaves `center` at the last vertex's height, and
+//! `center` is saved (`EEE3DVolcano::Save`), so the build returns it. RUST_PLAN 2.1: the C++'s operations in its
 //! order.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
@@ -59,7 +59,7 @@ impl Corner {
     }
 }
 
-/// A volcano: its area (`mArea`) and centre (`mCenter`).
+/// A volcano: its area (`area`) and centre (`center`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxVolcanoArea {
     pub left: f32,
@@ -86,7 +86,7 @@ pub struct EeGfxVolcanoBuilt {
     pub dropped: u32,
 }
 
-/// The sizes of a volcano `width` tiles wide (`mArea.GetWidth()`).
+/// The sizes of a volcano `width` tiles wide (`area.GetWidth()`).
 pub fn sizes(width: f32) -> EeGfxVolcanoSizes {
     let tiles = um::floor(width);
     let side = tiles.wrapping_mul(3).wrapping_add(1);
@@ -123,7 +123,7 @@ fn blended(b: f32, image: EeGfxColor, cell: EeGfxColor) -> EeGfxColor {
 }
 
 /// `BuildModel`'s image: the locked `textures\Volcano.png` (`row` pixels a row, 19 rows of 19) into the colours
-/// (white where the image does not reach, `GEColor`'s default) and the cone's heights (`mHeights`, the effect's
+/// (white where the image does not reach, `GEColor`'s default) and the cone's heights (`heights`, the effect's
 /// size times the alpha) of a mesh `side` vertices a side; returns the writes dropped past the arrays.
 pub fn image(
     height_scale: f32,
@@ -157,7 +157,7 @@ pub fn image(
 }
 
 /// `BuildModel`'s mesh over the image's `colors` and `heights` (`image`); `points` and `heights` are the effect's
-/// `mPoints` and `mHeights` (one per vertex).
+/// `mPoints` and `heights` (one per vertex).
 pub fn build(
     a: &EeGfxVolcanoArea,
     colors: &[EeGfxColor],

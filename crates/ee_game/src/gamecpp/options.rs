@@ -134,7 +134,7 @@ pub fn init(epochs: i32, o: P) {
 }
 
 /// `EEGameOptions(const EEGameOptions&)`: its own lock, the defaults, then the assignment (the copy keeps the
-/// defaults' mB407: the assignment leaves it).
+/// defaults' b407: the assignment leaves it).
 pub fn copy_construct(_owner: &dyn ee_sim::world::game_hooks::GameWorld, o: P, other: P, sim_world: &ee_sim::World) {
     let epochs = sim_world.tech().epoch_count();
     construct(epochs, o);
@@ -153,7 +153,7 @@ fn assign_with(o: P, src: P, catalog: &ee_sim::rmap::object::GeneratorCatalog, l
     crate::gamecpp::records::edit_options(o, |target| game_options::assign(target, &source, limits));
     let map_type = src + gobj::OPT_MAP_TYPE;
     let name = wstr::bytes(map_type);
-    if source.mLoadType == 0 && catalog.find_index(&name).is_none() {
+    if source.load_type == 0 && catalog.find_index(&name).is_none() {
         first_generator(o, catalog);
     } else {
         wstr::assign_from(o + gobj::OPT_MAP_TYPE, map_type);
@@ -208,7 +208,7 @@ pub(super) fn set_defaults(
 
 /// `GetMapDimensions`: the map's width and height in tiles for the map size (0 x 0 for an unknown size).
 pub fn map_dimensions_of(o: P) -> (i32, i32) {
-    map_dimensions(crate::gamecpp::records::options(o).mMapSize)
+    map_dimensions(crate::gamecpp::records::options(o).map_size)
 }
 
 pub(crate) fn map_dimensions(size: u32) -> (i32, i32) {
@@ -222,7 +222,7 @@ pub(crate) fn map_dimensions(size: u32) -> (i32, i32) {
 /// map, else "".
 pub fn campaign_map_name(o: P, name: P) -> bool {
     let found = !wstr::bytes(o + gobj::OPT_CAMPAIGN_NAME).is_empty()
-        && crate::gamecpp::records::options(o).mCampaignChecksum > 0
+        && crate::gamecpp::records::options(o).campaign_checksum > 0
         && !wstr::bytes(o + gobj::OPT_MAP_NAME).is_empty();
     if found {
         wstr::assign_from(name, o + gobj::OPT_MAP_NAME);
@@ -234,7 +234,7 @@ pub fn campaign_map_name(o: P, name: P) -> bool {
 
 /// `CanBuyCivilization`: not in the scenario editor and not in a scenario game.
 pub fn can_buy_civilization(o: P) -> bool {
-    !crate::ui_runtime::ui_objects::in_scenario_editor() && !crate::gamecpp::records::options(o).mIsScenarioGame
+    !crate::ui_runtime::ui_objects::in_scenario_editor() && !crate::gamecpp::records::options(o).is_scenario_game
 }
 
 /// A saved game's file under the options: its primitives (`EESavePrimitive`), the slots' names and the strings.
@@ -311,7 +311,7 @@ mod tests {
         });
         let epochs = |owner: &dyn ee_sim::world::game_hooks::GameWorld| {
             let options = constructed_fields(owner.inspect(|world| world.tech().epoch_count()));
-            (options.mEpochStart, options.mEpochEnd)
+            (options.epoch_start, options.epoch_end)
         };
         assert_eq!(epochs(&a), (4, 3));
         assert_eq!(epochs(&b), (15, 14));

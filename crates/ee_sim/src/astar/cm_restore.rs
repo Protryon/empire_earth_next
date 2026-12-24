@@ -37,11 +37,11 @@ fn owned(world: &crate::World) -> Vec<OwnedArea> {
     for (p, v) in players(world) {
         let player = p as i64;
         for &town in v.towns() {
-            let id = world.towns().get(town).map_or(-1, |obj| i64::from(obj.town.mTownID));
+            let id = world.towns().get(town).map_or(-1, |obj| i64::from(obj.town.town_id));
             out.push(OwnedArea { player, kind: 0, area: town.map(AreaRef::Town), id });
         }
         for &herd in v.herds() {
-            let id = world.areas().herd_fields(herd).map_or(0, |herd| i64::from(herd.mID));
+            let id = world.areas().herd_fields(herd).map_or(0, |herd| i64::from(herd.id));
             out.push(OwnedArea { player, kind: 1, area: herd.map(AreaRef::Herd), id });
         }
     }

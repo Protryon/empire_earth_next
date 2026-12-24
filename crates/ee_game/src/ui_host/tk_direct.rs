@@ -189,7 +189,7 @@ pub(crate) fn mg_cancel_hidden() -> bool {
 
 /// The UI owns the posted text through both HUD display and chat logging.
 pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
-    let text = rec.o.message.as_ref().map_or(&[][..], |msg| msg.mText.bytes());
+    let text = rec.o.message.as_ref().map_or(&[][..], |msg| msg.text.bytes());
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, text);
 }
 

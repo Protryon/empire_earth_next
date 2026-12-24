@@ -215,7 +215,7 @@ fn upgrades(p: &PlayerView, world: &ee_sim::World) -> String {
     let keys: Vec<_> = p
         .player()
         .civilization
-        .mPurchasedUpgrades
+        .purchased_upgrades
         .as_slice()
         .iter()
         .map(|&id| {
@@ -271,8 +271,8 @@ fn write_header(
     l.write(&format!(
         "EE-GAME 0 p0 start map={} size={} difficulty={} players={} seed={} local={}\n",
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
-        o.mMapSize,
-        o.mDifficulty,
+        o.map_size,
+        o.difficulty,
         world.num_players() as u32,
         sim_world.ai_game_seed(),
         world.current_player_index()
@@ -301,7 +301,7 @@ fn write_header(
             let settings = p.player().ai_switches(data.clone());
             let rule = settings.rule(id);
             let name = ee_base::ustring::until_nul(&rule.id);
-            (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.mDifficulty))
+            (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.difficulty))
         } else {
             ("-".to_string(), "-".to_string())
         };
@@ -321,7 +321,7 @@ fn write_header(
             engine
         ));
         if i < EE_GAME_LOG_MAX_PLAYERS {
-            l.state.civ[i] = (narrow(&civ), p.player().civilization.mPurchasedUpgrades.as_slice().to_vec());
+            l.state.civ[i] = (narrow(&civ), p.player().civilization.purchased_upgrades.as_slice().to_vec());
         }
     }
 }
@@ -439,7 +439,7 @@ fn sample(
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {
         let Some(p) = world.in_arena(sim_world).player(i) else { continue };
         let civ = civilization(owner, &p, sim_world);
-        let purchases = p.player().civilization.mPurchasedUpgrades.as_slice();
+        let purchases = p.player().civilization.purchased_upgrades.as_slice();
         if civ != l.state.civ[i].0 || purchases != l.state.civ[i].1 {
             // chosen after the start (the civilization screen opens in the game)
             l.write(&format!("EE-GAME {time} p{i} civ name={civ} upgrades={}\n", upgrades(&p, sim_world)));
@@ -466,12 +466,12 @@ fn sample(
                     }
                     if !kind.citizen() && !kind.building() {
                         if let Some(stats) = u.stats() {
-                            let power = u.hit_points() as f32 * stats.upgrade().fields.mAttack;
+                            let power = u.hit_points() as f32 * stats.upgrade().fields.attack;
                             strength = strength.wrapping_add(ee_sim::units::player::trunc_long(power));
                         }
                     }
                 }
-                let tower = u.class().is_some_and(|k| k.unit_class().fields.mIsTower);
+                let tower = u.class().is_some_and(|k| k.unit_class().fields.is_tower);
                 let goal = x.active_goal_id();
                 let goal_kind = x.active_goal().map(|g| g.0);
                 let goal_kind = if goal.is_none() { None } else { goal_kind.or(Some(0xff)) };
@@ -491,9 +491,9 @@ fn sample(
         let value = classes.into_iter().fold(0i32, |total, ((tech, class), n)| {
             total.wrapping_add(n.wrapping_mul(unit_value(p.key(), tech, class, sim_world)))
         });
-        let result = p.player().saved.mGameResult;
-        let s: [i32; 7] = p.player().saved.mResourceCaps;
-        let population: i32 = p.player().saved.mPopulationCount;
+        let result = p.player().saved.game_result;
+        let s: [i32; 7] = p.player().saved.resource_caps;
+        let population: i32 = p.player().saved.population_count;
         let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.log.take(i);
         let g = c.gather;
         l.write(&format!(
@@ -673,8 +673,8 @@ mod tests {
         use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
         let mut first = ee_sim::World::new();
         let mut other = ee_sim::World::new();
-        first.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 123, ..Default::default() });
-        other.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 456, ..Default::default() });
+        first.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 123, ..Default::default() });
+        other.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 456, ..Default::default() });
         let path = std::env::temp_dir().join(format!("ee-chat-{}.log", std::process::id()));
         let file = std::fs::File::create_new(&path).unwrap();
         start(&first.shared.log, file);

@@ -21,13 +21,13 @@ pub struct EeGfxEffectWall {
     /// The free camera rescans neighbors for display only. Never replace the
     /// saved segment heights and mask between simulation scans.
     free_camera: Option<Box<EnergyWall>>,
-    /// `mAlpha`, `mGateAlpha`: the strips' and the gate's (the queue's)
+    /// `alpha`, `mGateAlpha`: the strips' and the gate's (the queue's)
     pub alpha: f32,
     pub gate_alpha: f32,
     /// `mTextureOffset`: the animation frame's (the queue's)
     pub offset_u: f32,
     pub offset_v: f32,
-    /// `mColor`: the owner's (the queue's; `GEColor()`'s white before)
+    /// `color`: the owner's (the queue's; `GEColor()`'s white before)
     pub color: EeGfxColor,
 }
 

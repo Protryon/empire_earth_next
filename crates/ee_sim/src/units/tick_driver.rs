@@ -494,7 +494,7 @@ impl<'a> PlayerUpdate<'a> {
         }
         // Only the capture footer needs the post-callback tick count.
         let result = if self.tick.recording.active() {
-            updates.finish(sim_world.saved_physics().mNumTicksDone, sim_world)
+            updates.finish(sim_world.saved_physics().num_ticks_done, sim_world)
         } else {
             drop(updates);
             Ok(())
@@ -511,7 +511,7 @@ impl<'a> AfterUnits<'a> {
     }
 
     pub fn after_effects(self, sim_world: &crate::World) -> CalamityPhase<'a> {
-        let elapsed = sim_world.saved_physics().mTickTime;
+        let elapsed = sim_world.saved_physics().tick_time;
         let casts = CalamityTick::begin(self.0.calamities, elapsed);
         CalamityPhase { tick: self.0, casts }
     }
@@ -522,7 +522,7 @@ impl<'a> CalamityPhase<'a> {
     /// before sampling the clock for logging and AI.
     pub fn after_calamities(mut self, sim_world: &mut crate::World) -> TickLog<'a> {
         self.casts.advance(self.tick.owner, sim_world);
-        TickLog { time: sim_world.saved_physics().mGameTime as u32, tick: self.tick }
+        TickLog { time: sim_world.saved_physics().game_time as u32, tick: self.tick }
     }
 }
 

@@ -78,16 +78,16 @@ impl Motion<'_> {
     pub(super) fn begin_detour(self, destination: Tile) -> bool {
         if self.tile != destination {
             let cx = &mut *self.cx;
-            let last = [cx.mCollisionTile.mX, cx.mCollisionTile.mY];
-            if cx.mCollisionState != 1 || last != self.tile || cx.mBoundedPathTiles.len() >= 24 {
-                cx.mBoundedPathTiles.clear();
+            let last = [cx.collision_tile.x, cx.collision_tile.y];
+            if cx.collision_state != 1 || last != self.tile || cx.bounded_path_tiles.len() >= 24 {
+                cx.bounded_path_tiles.clear();
             } else {
-                cx.mBoundedPathTiles.retain(|p| {
-                    let t = [p.mX, p.mY];
+                cx.bounded_path_tiles.retain(|p| {
+                    let t = [p.x, p.y];
                     t != self.tile && t != destination
                 });
             }
-            cx.mCollisionTile = bounded_tile(self.tile);
+            cx.collision_tile = bounded_tile(self.tile);
         }
         self.arrive(destination)
     }
@@ -96,24 +96,24 @@ impl Motion<'_> {
         if self.tile != destination {
             return false;
         }
-        self.cx.mHasArrived = true;
-        self.cx.mCollisionResolutionCount = 0.0;
+        self.cx.has_arrived = true;
+        self.cx.collision_resolution_count = 0.0;
         true
     }
 
     pub(super) fn stop_for_collision(self) {
-        self.cx.mCollisionResolutionCount = 0.;
+        self.cx.collision_resolution_count = 0.;
         crate::units::cu_inline::set_velocity(self.cx, self.velocity_floor, 0.);
-        if self.cx.mCurrentPhysicsAction != 6 {
-            self.cx.mCurrentPhysicsAction = 6;
+        if self.cx.current_physics_action != 6 {
+            self.cx.current_physics_action = 6;
         }
     }
 
     fn repeated_collision(self) -> bool {
-        if self.cx.mCollisionState == 2 {
+        if self.cx.collision_state == 2 {
             return true;
         }
-        self.cx.mCollisionState = 2;
+        self.cx.collision_state = 2;
         false
     }
 }
@@ -122,7 +122,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn motion(&mut self) -> Option<Motion<'_>> {
         let velocity_floor = crate::units::cu_inline::velocity_floor(self.world, self.key?);
         let u = self.world.units_mut().get_mut(self.key?)?;
-        Some(Motion { tile: [u.rts.mTileX, u.rts.mTileY], velocity_floor, cx: &mut u.complex })
+        Some(Motion { tile: [u.rts.tile_x, u.rts.tile_y], velocity_floor, cx: &mut u.complex })
     }
 
     /// A failed detour marks the first collision. Only a repeat stops
@@ -157,7 +157,7 @@ impl super::step::UnitStep<'_> {
                 .world
                 .units()
                 .get_by_handle(link.gather_resource())
-                .is_some_and(|u| u.unit.mResourceType == RESOURCE_WOOD);
+                .is_some_and(|u| u.unit.resource_type == RESOURCE_WOOD);
         Ok(Some(if wood { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE }))
     }
 
@@ -217,11 +217,11 @@ impl<'a> Route<'a> {
         Self {
             path: u.and_then(|u| u.waypoints.as_deref()),
             origin,
-            domains: world.unit_classes().by_handle(class).map_or(Domains::NONE, |c| c.fields.mDomains),
+            domains: world.unit_classes().by_handle(class).map_or(Domains::NONE, |c| c.fields.domains),
             unit_domains: u
-                .and_then(|u| u.unit.mUnitClass)
+                .and_then(|u| u.unit.unit_class)
                 .and_then(|id| world.class(id))
-                .map_or(Domains::NONE, |c| c.fields.mDomains),
+                .map_or(Domains::NONE, |c| c.fields.domains),
         }
     }
 
@@ -280,7 +280,7 @@ pub(super) fn retarget_candidate(
         _ => None,
     };
     let target = super::rec::complex_of(world, target);
-    let wall = super::rec::unit_and_class_in(world, target).and_then(|(_, c)| c).is_some_and(|c| c.fields.mIsWall);
+    let wall = super::rec::unit_and_class_in(world, target).and_then(|(_, c)| c).is_some_and(|c| c.fields.is_wall);
     (wall || !world.goals().get(goal).is_some_and(|g| g.b1c)).then_some(target)
 }
 
@@ -342,7 +342,7 @@ impl Escape {
         use super::uu_note::{tile_direction, Note};
         use crate::world::game_hooks::GameplayPair;
         let turn = |world: &mut crate::World, distance, spread: bool| {
-            let tile = |handle| super::rec::unit_in(world, handle).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            let tile = |handle| super::rec::unit_in(world, handle).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
             let direction = tile_direction(world, tile(unit), tile(enemy));
             let note = Note::begin(world, 32);
             note.i(direction.into()).i(i64::from(spread));
@@ -450,7 +450,7 @@ pub trait MoveHost {
         sim_world: &crate::World,
     ) -> [f32; 2];
     fn pursuer_of(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle>;
-    /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
+    /// the unit's `goal_state`, `active_goal`, `blocking_unit`, `last_attacker` (released and cleared by
     /// `clear_last_attacker`)
     fn goal(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<GoalId>;
     #[cfg(test)]
@@ -480,7 +480,7 @@ pub trait MoveHost {
         sim_world: &crate::World,
     ) -> (Option<GoalId>, Option<UnitHandle>);
     fn clear_last_attacker(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
-    /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
+    /// a goal's `kind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
     /// `GetIsAutoWaypoint`, `GetGroupPathState`/`SetGroupPathState`; a gather goal on wood (`EEGatherGoalCast`)
     #[cfg(test)]
@@ -529,7 +529,7 @@ pub trait MoveHost {
     fn find_bounded_path(&mut self, unit: Option<UnitHandle>, to: Tile, sim_world: &mut crate::World)
         -> Vec<Ge3DPoint>;
     /// `StartAction`, the class's `ActionChanged(unit)`, `UpdateWaterState(true)`,
-    /// `gPathManager.CancelPaths(unit, true)`, `mInitialContactLocation = point`
+    /// `gPathManager.CancelPaths(unit, true)`, `initial_contact_location = point`
     fn start_action(&mut self, unit: Option<UnitHandle>, action: i32, sim_world: &mut crate::World);
     fn action_changed(
         &mut self,
@@ -566,14 +566,14 @@ pub enum MotionChange {
 impl MotionChange {
     pub(super) fn apply(self, cx: &mut EeUnitsComplexUnitFields) {
         match self {
-            Self::Collision(value) => cx.mCollisionState = value,
-            Self::ResetCount => cx.mCollisionResolutionCount = 0.,
+            Self::Collision(value) => cx.collision_state = value,
+            Self::ResetCount => cx.collision_resolution_count = 0.,
             Self::Blocked { single, footprint } => {
-                cx.mBoundedPathTiles.extend(single.into_iter().chain(footprint).map(bounded_tile));
-                cx.mCollisionResolutionCount = 0.;
+                cx.bounded_path_tiles.extend(single.into_iter().chain(footprint).map(bounded_tile));
+                cx.collision_resolution_count = 0.;
             }
             Self::Line { line, target } => {
-                cx.mBoundedPathTiles.extend(line.into_iter().filter(|t| *t != target).map(bounded_tile))
+                cx.bounded_path_tiles.extend(line.into_iter().filter(|t| *t != target).map(bounded_tile))
             }
         }
     }
@@ -613,7 +613,7 @@ fn side_count<H: MoveHost + ?Sized>(
 }
 
 fn bounded_tile([x, y]: Tile) -> crate::world::unit_fields::EeUnitsTilePoint {
-    crate::world::unit_fields::EeUnitsTilePoint { mX: x, mY: y }
+    crate::world::unit_fields::EeUnitsTilePoint { x, y }
 }
 
 /// `EEUnitClass::FindPath(unit)` (`class` the `this`).
@@ -718,9 +718,9 @@ pub fn find_path<H: MoveHost + ?Sized>(
         // A second failed ship detour ends the order. Keep the same
         // exclusions and try rejoining just beyond the blocked step.
         #[cfg(not(test))]
-        let retry = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.mCollisionState == 2);
+        let retry = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.collision_state == 2);
         #[cfg(test)]
-        let retry = h.motion(unit, |m| m.cx.mCollisionState == 2, sim_world).unwrap_or(false);
+        let retry = h.motion(unit, |m| m.cx.collision_state == 2, sim_world).unwrap_or(false);
         let near = h.route(
             class,
             unit,
@@ -901,13 +901,13 @@ pub fn next_waypoint<H: MoveHost + ?Sized>(
 /// `EEUnitClass::BaseHasArrived(unit, value)`: whether the unit has reached its current waypoint, given the
 /// distance left.
 pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, radius: f32, value: f32) -> bool {
-    if unit.complex.mCollisionState == 8 {
+    if unit.complex.collision_state == 8 {
         return true;
     }
     let path = unit.waypoints.as_deref();
     let count = path.map_or(0, |list| list.len() as i32);
     let intermediate = count > 1
-        || unit.complex.mGoalState.and_then(|id| world.goals().get(id)).is_some_and(|goal| {
+        || unit.complex.goal_state.and_then(|id| world.goals().get(id)).is_some_and(|goal| {
             let kind = i32::from(goal.kind);
             kind == MV_GOAL_EXPLORE
                 || (kind == MV_GOAL_LOCATION && unit.owned_goal_queue(0).is_some_and(|q| q.goals.len() as i32 > 1))
@@ -920,7 +920,7 @@ pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, 
         y: point.location[1],
         z: 0.0,
     });
-    value <= radius && ([unit.rts.mTileX, unit.rts.mTileY] == floor_tile(location) || value < 0.05)
+    value <= radius && ([unit.rts.tile_x, unit.rts.tile_y] == floor_tile(location) || value < 0.05)
 }
 
 /// Check the installed tile first. Only an off-map point with snapping
@@ -1052,8 +1052,8 @@ fn retry_final_leg(world: &crate::World, handle: Option<UnitHandle>, path: &mut 
     }
     let Some(unit) = world.units().get_by_handle(handle) else { return true };
     let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return true };
-    if !matches!(unit.complex.mCollisionState, 1 | 2)
-        || from != [unit.rts.mTileX, unit.rts.mTileY]
+    if !matches!(unit.complex.collision_state, 1 | 2)
+        || from != [unit.rts.tile_x, unit.rts.tile_y]
         || view.class_in(world).is_none_or(|c| c.domains() != Domains::LAND)
         || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
         || super::location::get_in(world, view.goal_id()).auto_waypoint
@@ -1086,14 +1086,14 @@ impl RouteEdit {
                     return;
                 };
                 let previous = u.waypoints.as_deref().map(|w| w.locations()).unwrap_or_default();
-                let points = detour_points(path, &previous, trim, [u.rts.mTileX, u.rts.mTileY]);
+                let points = detour_points(path, &previous, trim, [u.rts.tile_x, u.rts.tile_y]);
                 step.drop_path();
                 for point in points {
                     step.append_waypoint(point, false);
                 }
                 if let Some(u) = step.world.units_mut().get_by_handle_mut(step.handle) {
-                    u.complex.mHasArrived = false;
-                    u.complex.mCollisionState = 1;
+                    u.complex.has_arrived = false;
+                    u.complex.collision_state = 1;
                 }
             }
             Self::Sidestep { points, attack, goal } => {
@@ -1114,9 +1114,9 @@ impl RouteEdit {
                         let rates = super::pm_flight::rates_in(step.world, unit);
                         let cruise = unit
                             .unit
-                            .mUnitClass
+                            .unit_class
                             .and_then(|id| step.world.class(id))
-                            .map_or(0., |class| class.fields.mCruiseAltitude);
+                            .map_or(0., |class| class.fields.cruise_altitude);
                         PathStride::new(rates.linear.max, rates.angular.max, cruise)
                     },
                     |p| waypoint_height_in(step.world, p, snap),
@@ -1150,17 +1150,17 @@ impl PathOptions {
 }
 
 fn set_first_contact(cx: &mut EeUnitsComplexUnitFields, location: &GeTransformation) -> bool {
-    if cx.mInitialContactHeading != MV_HEADING_UNSET {
+    if cx.initial_contact_heading != MV_HEADING_UNSET {
         return false;
     }
     let position = Ge3DPoint { x: location.x(), y: location.y(), z: 0.0 };
     let direction = location.apply_vector(GeVector::new(0.0, 1.0, 0.0));
     let heading = um_arctan2(-direction.x, direction.y);
-    if cx.mInitialContactLocation != position {
-        cx.mInitialContactLocation = position;
+    if cx.initial_contact_location != position {
+        cx.initial_contact_location = position;
     }
-    if cx.mInitialContactHeading != heading {
-        cx.mInitialContactHeading = heading;
+    if cx.initial_contact_heading != heading {
+        cx.initial_contact_heading = heading;
     }
     true
 }
@@ -1179,7 +1179,7 @@ impl crate::units::step::UnitStep<'_> {
             .world
             .unit_classes()
             .by_handle(class)
-            .is_some_and(|c| c.fields.mDomains.has(Domains::SEA | Domains::SPACE))
+            .is_some_and(|c| c.fields.domains.has(Domains::SEA | Domains::SPACE))
         {
             self.update_water_state(true);
         }
@@ -1187,13 +1187,13 @@ impl crate::units::step::UnitStep<'_> {
         // unit supplies the actual transformation, as in GetLocation.
         let source = crate::world::UnitView::from_world_id(self.world, self.key?)?;
         let complex = source.complex_unit_in(self.world)?;
-        let stats = self.world.upgrade(complex.unit_fields().mStats)?;
-        (stats.fields.mMaxVelocity > 0.).then(|| GeTransformation { m: source.transform_in(self.world) })
+        let stats = self.world.upgrade(complex.unit_fields().stats)?;
+        (stats.fields.max_velocity > 0.).then(|| GeTransformation { m: source.transform_in(self.world) })
     }
     pub(super) fn finish_goal_route(self) {
         if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
-            if u.waypoints.as_ref().is_none_or(|path| path.is_empty()) && u.complex.mCurrentPhysicsAction != 4 {
-                u.complex.mCurrentPhysicsAction = 4;
+            if u.waypoints.as_ref().is_none_or(|path| path.is_empty()) && u.complex.current_physics_action != 4 {
+                u.complex.current_physics_action = 4;
             }
         }
     }
@@ -1207,7 +1207,7 @@ impl crate::units::step::UnitStep<'_> {
     ) -> (PathOrigin, PathOptions) {
         let owner = self.key.and_then(|key| self.world.units_mut().get_mut(key)).and_then(|unit| {
             set_first_contact(&mut unit.complex, location);
-            unit.rts.mPlayer
+            unit.rts.player
         });
         let player = crate::units::rec::player_key_in(self.world, owner);
         let record = self.world.goals_mut().get_mut(goal);
@@ -1225,7 +1225,7 @@ impl crate::units::step::UnitStep<'_> {
         let origin = if self
             .world
             .player_by_handle(player)
-            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Computer)
+            .is_some_and(|p| p.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Computer)
         {
             PathOrigin::CheckAvoidance(player)
         } else {
@@ -1236,7 +1236,7 @@ impl crate::units::step::UnitStep<'_> {
 
     pub(super) fn finish_path_request(&mut self, goal: Option<GoalId>) -> (i32, i32) {
         crate::units::goal_obj::goal_add_path_attempts_in(self.world, goal, 1);
-        self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| (unit.rts.mTileX, unit.rts.mTileY))
+        self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| (unit.rts.tile_x, unit.rts.tile_y))
     }
 }
 

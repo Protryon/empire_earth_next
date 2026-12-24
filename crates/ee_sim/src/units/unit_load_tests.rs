@@ -78,10 +78,10 @@ impl Loader for File {
         })
     }
     fn release_attacker(&mut self, _sim_world: &mut crate::World) {
-        self.update(|u| u.complex.mLastAttacker = None)
+        self.update(|u| u.complex.last_attacker = None)
     }
     fn release_owner(&mut self, _sim_world: &mut crate::World) {
-        self.update(|u| u.complex.mOwner = None)
+        self.update(|u| u.complex.owner = None)
     }
     fn waypoints(&mut self, _: &mut crate::units::waypoints::EeUnitsWaypoints) -> i32 {
         self.sections.push("waypoints");
@@ -212,68 +212,68 @@ impl Writer for File {
 }
 fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFields) {
     let rts = EeUnitsRtsUnitFields {
-        mTileX: 40,
-        mTileY: 41,
-        mUnitID: 0x0300_0102,
-        mIsQueuedForDelete: true,
-        mIsValid: true,
+        tile_x: 40,
+        tile_y: 41,
+        unit_id: 0x0300_0102,
+        is_queued_for_delete: true,
+        is_valid: true,
         ..Default::default()
     };
-    let unit = EeUnitsUnitFields { mResourceType: 2, mHitPoints: 50, mResourceAmount: 300, ..Default::default() };
+    let unit = EeUnitsUnitFields { resource_type: 2, hit_points: 50, resource_amount: 300, ..Default::default() };
     let cx = EeUnitsComplexUnitFields {
-        mConversionEffect: EeUnitsEffectHandle { mValue: 9 },
-        mHealEffect: EeUnitsEffectHandle { mValue: 10 },
-        mFireEffect: EeUnitsEffectHandle { mValue: 11 },
-        mColor: GeColor { red: 0.25, green: 0.5, blue: 0.75 },
-        mU0DC: U2DPointFloat { x: 5., y: -2. },
-        mProjectileStart: Ge3DPoint { x: 7., ..Default::default() },
-        mLastMapPosition: Ge3DPoint { y: 8., ..Default::default() },
-        mAngularVelocity: GeOrientation { roll: -1., ..Default::default() },
-        mOrientation: GeOrientation { pitch: 1., ..Default::default() },
-        mHeight: 1.25,
-        mVelocity: 3.5,
-        mF220: 6.25,
-        mCurrentResearch: 100000,
-        mAnimation: 7,
-        mFacing: 3,
-        mLaunchYaw: 0.5,
-        mExitingUnitID: -1,
-        mReloadTimer: 250,
-        mRottingAwayTime: 9,
-        mHealSearchTimer: 0.75,
-        mAmmunition: 4,
-        mTimesUpdated: 1234,
-        mConversionStartTime: 77,
-        mCollisionState: 0x102,
-        mIsCommandable: true,
-        mIsBuilt: true,
-        mOpacity: 0.5,
-        mIsCloaked: true,
-        mNumAreaEffects: 2,
-        mGarrisonPopulation: 5,
-        mIsPaidFor: true,
-        mGateDirection: 1,
-        mOpenFraction: 0.25,
-        mGrowth: 2.0,
-        mNumAttackers: 3,
-        mPowerRegenTimer: 600,
-        mIsCloakable: true,
-        mInitialContactLocation: ee_base::math::types::Ge3DPoint { x: 1.25, y: -2.5, z: 3.75 },
-        mInitialContactHeading: 1.5,
-        mExperience: 12,
-        mIsFoundation: true,
-        mFormationRank: 2,
-        mWaterState: 1,
-        mCloaked: 15,
-        mCamouflageTimer: 8,
-        mIsSpecialAttack: true,
-        mDisabledReason: 4,
-        mPlanetID: 3,
-        mSight: 1.0,
-        mU32C: 99,
-        mLastHitPoints: 25,
-        mFlightTime: 0,
-        mPower: 50,
+        conversion_effect: EeUnitsEffectHandle { value: 9 },
+        heal_effect: EeUnitsEffectHandle { value: 10 },
+        fire_effect: EeUnitsEffectHandle { value: 11 },
+        color: GeColor { red: 0.25, green: 0.5, blue: 0.75 },
+        u0dc: U2DPointFloat { x: 5., y: -2. },
+        projectile_start: Ge3DPoint { x: 7., ..Default::default() },
+        last_map_position: Ge3DPoint { y: 8., ..Default::default() },
+        angular_velocity: GeOrientation { roll: -1., ..Default::default() },
+        orientation: GeOrientation { pitch: 1., ..Default::default() },
+        height: 1.25,
+        velocity: 3.5,
+        f220: 6.25,
+        current_research: 100000,
+        animation: 7,
+        facing: 3,
+        launch_yaw: 0.5,
+        exiting_unit_id: -1,
+        reload_timer: 250,
+        rotting_away_time: 9,
+        heal_search_timer: 0.75,
+        ammunition: 4,
+        times_updated: 1234,
+        conversion_start_time: 77,
+        collision_state: 0x102,
+        is_commandable: true,
+        is_built: true,
+        opacity: 0.5,
+        is_cloaked: true,
+        num_area_effects: 2,
+        garrison_population: 5,
+        is_paid_for: true,
+        gate_direction: 1,
+        open_fraction: 0.25,
+        growth: 2.0,
+        num_attackers: 3,
+        power_regen_timer: 600,
+        is_cloakable: true,
+        initial_contact_location: ee_base::math::types::Ge3DPoint { x: 1.25, y: -2.5, z: 3.75 },
+        initial_contact_heading: 1.5,
+        experience: 12,
+        is_foundation: true,
+        formation_rank: 2,
+        water_state: 1,
+        cloaked: 15,
+        camouflage_timer: 8,
+        is_special_attack: true,
+        disabled_reason: 4,
+        planet_id: 3,
+        sight: 1.0,
+        u32c: 99,
+        last_hit_points: 25,
+        flight_time: 0,
+        power: 50,
         ..Default::default()
     };
     (rts, unit, cx)
@@ -295,13 +295,13 @@ fn collision_push_deadline_round_trips_only_in_new_saves() {
     for (minor, expected) in [(287, 0), (288, 2_860_500)] {
         let input = EeUnitsUnitSaveIn { minor, ..NOW };
         let (_, _, mut cx) = records();
-        cx.mPushImmuneUntil = 2_860_500;
+        cx.push_immune_until = 2_860_500;
         let mut file = File::default();
         assert_eq!(complex_save_rest(&mut file, &cx, &input), 0);
-        let mut loaded = EeUnitsComplexUnitFields { mPushImmuneUntil: 99, ..Default::default() };
+        let mut loaded = EeUnitsComplexUnitFields { push_immune_until: 99, ..Default::default() };
         let mut world = crate::World::new();
         assert_eq!(complex_load_rest(&mut file, &mut loaded, &input, 0, None, &mut world), 0);
-        assert_eq!(loaded.mPushImmuneUntil, expected);
+        assert_eq!(loaded.push_immune_until, expected);
         assert!(file.data.is_empty());
     }
 }
@@ -311,14 +311,14 @@ fn the_roll_pack_and_shift_marks_round_trip_only_in_new_saves() {
     for (minor, kept) in [(296, false), (297, true)] {
         let input = EeUnitsUnitSaveIn { minor, ..NOW };
         let (_, _, mut cx) = records();
-        (cx.mRoll, cx.mIsPacked, cx.mHasShiftQueuedBuild) = (-0.15, true, true);
+        (cx.roll, cx.is_packed, cx.has_shift_queued_build) = (-0.15, true, true);
         let mut file = File::default();
         assert_eq!(complex_save_rest(&mut file, &cx, &input), 0);
         let mut loaded = EeUnitsComplexUnitFields::default();
         let mut world = crate::World::new();
         assert_eq!(complex_load_rest(&mut file, &mut loaded, &input, 0, None, &mut world), 0);
         let expected = if kept { (-0.15, true, true) } else { (0.0, false, false) };
-        assert_eq!((loaded.mRoll, loaded.mIsPacked, loaded.mHasShiftQueuedBuild), expected);
+        assert_eq!((loaded.roll, loaded.is_packed, loaded.has_shift_queued_build), expected);
         assert!(file.data.is_empty());
     }
 }
@@ -334,7 +334,7 @@ fn a_blocking_unit_is_deferred_until_rosters_are_available() {
         let mut world = crate::World::new();
         assert_eq!(complex_load_rest(&mut file, &mut loaded, &input, 0, None, &mut world), 0);
         let unit = file.loaded.unwrap();
-        assert_eq!(unit.complex.mBlockingUnit, None);
+        assert_eq!(unit.complex.blocking_unit, None);
         let saved = unit.pending_load_refs().unwrap().blocking_unit;
         assert_eq!(saved.map(crate::ids::SavedUnitId::raw), (minor == 291).then_some(0x0200_00ed));
         assert!(file.data.is_empty());
@@ -346,31 +346,31 @@ fn a_load_reads_back_what_the_save_wrote() {
     let sim_world = &mut crate::World::new();
     let mut f = saved(&NOW);
     let (rts, _, cx) = records();
-    let mut r2 = EeUnitsRtsUnitFields { mIsEditorSelected: true, ..Default::default() };
+    let mut r2 = EeUnitsRtsUnitFields { is_editor_selected: true, ..Default::default() };
     let mut u2 = EeUnitsUnitFields::default();
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
     assert_eq!(base, 0);
     assert_eq!(complex_load_rest(&mut f, &mut c2, &NOW, base, None, sim_world), 0);
-    assert_eq!(r2, EeUnitsRtsUnitFields { mIsEditorSelected: false, ..rts });
-    assert_eq!((u2.mResourceType, u2.mResourceAmount), (2, 300));
+    assert_eq!(r2, EeUnitsRtsUnitFields { is_editor_selected: false, ..rts });
+    assert_eq!((u2.resource_type, u2.resource_amount), (2, 300));
     // the fractions' bits wait in the longs for FinishLoad: 50 / 100, 25 / 100, 50 / 100; a zero flight time 0
-    assert_eq!(u2.mHitPoints as u32, 0.5f32.to_bits());
-    assert_eq!(c2.mLastHitPoints as u32, 0.25f32.to_bits());
-    assert_eq!(c2.mPower as u32, 0.5f32.to_bits());
-    assert_eq!(c2.mFlightTime, 0);
+    assert_eq!(u2.hit_points as u32, 0.5f32.to_bits());
+    assert_eq!(c2.last_hit_points as u32, 0.25f32.to_bits());
+    assert_eq!(c2.power as u32, 0.5f32.to_bits());
+    assert_eq!(c2.flight_time, 0);
     // every other saved member is back (the running state's exact counters are the C++ live section's)
     let expect = EeUnitsComplexUnitFields {
-        mLastHitPoints: c2.mLastHitPoints,
-        mPower: c2.mPower,
-        mInitialContactHeading: cx.mInitialContactHeading,
+        last_hit_points: c2.last_hit_points,
+        power: c2.power,
+        initial_contact_heading: cx.initial_contact_heading,
         ..cx
     };
     assert_eq!(c2, expect);
     let u = f.loaded.as_ref().unwrap();
     let pending = u.pending_load_refs().unwrap();
     assert_eq!((pending.patrol_group, pending.last_resource), (502, 515));
-    assert_eq!(crate::ids::HerdHandle::opt_raw(u.complex.mHerd), 512);
+    assert_eq!(crate::ids::HerdHandle::opt_raw(u.complex.herd), 512);
     assert!(f.data.is_empty());
     assert_eq!(f.sections, ["waypoints", "goals", "map"]);
 }
@@ -391,14 +391,14 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     complex_load_rest(&mut f, &mut c2, &NOW, base, None, sim_world);
     // On height failure, the flags tail starts with conversion time.
     assert_eq!(f.log[height_at], "u32");
-    assert_eq!(c2.mVelocity, 0.0);
+    assert_eq!(c2.velocity, 0.0);
     // EEUnit::Load failing: straight to LoadFinalVersions (no section)
     let mut f = File::default();
-    let mut c3 = EeUnitsComplexUnitFields { mIsSpecialAttack: true, mSight: 2.0, ..Default::default() };
+    let mut c3 = EeUnitsComplexUnitFields { is_special_attack: true, sight: 2.0, ..Default::default() };
     let old = EeUnitsUnitSaveIn { major: 0, minor: 0xe0, ..Default::default() };
     assert_eq!(complex_load_rest(&mut f, &mut c3, &old, 7, None, sim_world), 7);
     assert!(f.log.is_empty());
-    assert!(!c3.mIsSpecialAttack && c3.mSight == 0.0 && c3.mPlanetID == 0);
+    assert!(!c3.is_special_attack && c3.sight == 0.0 && c3.planet_id == 0);
 }
 
 #[test]
@@ -410,17 +410,17 @@ fn old_saves_take_their_eras_reads() {
     for _ in 0..400 {
         f.data.push_back((1, 0, 1));
     }
-    let mut c = EeUnitsComplexUnitFields { mOpacity: 0.5, mFormationRank: 9, ..Default::default() };
+    let mut c = EeUnitsComplexUnitFields { opacity: 0.5, formation_rank: 9, ..Default::default() };
     assert_eq!(complex_load_rest(&mut f, &mut c, &old, 0, None, sim_world), 0);
-    assert_eq!(c.mOpacity, 0.5);
-    assert_eq!(c.mFormationRank, 9);
-    assert!(!c.mIsCloaked && !c.mIsFoundation);
+    assert_eq!(c.opacity, 0.5);
+    assert_eq!(c.formation_rank, 9);
+    assert!(!c.is_cloaked && !c.is_foundation);
     assert!(!f.sections.contains(&"map"));
     // the RTS part up to 0.6 reads the same order as later (only its save differs)
     let mut f = saved(&EeUnitsUnitSaveIn { major: 0, minor: 0x118, ..Default::default() });
     let mut r = EeUnitsRtsUnitFields::default();
     assert_eq!(rts_load(&mut f, &mut r), 0);
-    assert_eq!((r.mTileX, r.mTileY, r.mUnitID), (40, 41, 0x0300_0102));
+    assert_eq!((r.tile_x, r.tile_y, r.unit_id), (40, 41, 0x0300_0102));
 }
 
 /// a fraction's bits as a load leaves them in a `long` (its first four bytes)
@@ -431,16 +431,16 @@ fn held(fraction: f32) -> i32 {
 #[test]
 fn finish_load_turns_the_fractions_into_amounts() {
     let mut cx = crate::units::unit_fields::EeUnitsComplexUnitFields {
-        mLastHitPoints: held(0.5),
-        mFlightTime: held(0.0001),
-        mGarrisonCount: held(0.0),
-        mPower: held(0.333_333_34),
+        last_hit_points: held(0.5),
+        flight_time: held(0.0001),
+        garrison_count: held(0.0),
+        power: held(0.333_333_34),
         ..Default::default()
     };
     let input = EeUnitsFinishLoadIn { max_hit_points: 125, flight_time: 1000, garrison_capacity: 10, power: 300 };
     finish_fractions(&mut cx, &input);
     // 62.5 truncated; 0.1 truncated to 0, then 1 (not a zero fraction); 0 stays 0; 100.000_01 truncated
-    assert_eq!((cx.mLastHitPoints, cx.mFlightTime, cx.mGarrisonCount, cx.mPower), (62, 1, 0, 100));
+    assert_eq!((cx.last_hit_points, cx.flight_time, cx.garrison_count, cx.power), (62, 1, 0, 100));
 }
 
 #[test]
@@ -451,32 +451,32 @@ fn base_finish_load_waits_for_valid_class_and_player_stats() {
     let mut world = crate::World::new();
     let class = ClassId::new(4);
     let mut unit = Box::new(Unit::new(true));
-    unit.unit.mUnitClass = Some(class);
-    unit.unit.mHitPoints = held(0.5);
+    unit.unit.unit_class = Some(class);
+    unit.unit.hit_points = held(0.5);
     let (id, handle) = world.units_mut().insert(unit, true);
     let stats = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
-    world.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 125;
-    world.units_mut().get_mut(id).unwrap().unit.mStats = Some(stats);
+    world.upgrade_mut(stats).unwrap().fields.max_hit_points = 125;
+    world.units_mut().get_mut(id).unwrap().unit.stats = Some(stats);
     UnitStep::new(&mut world, handle, false).finish_load();
-    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, held(0.5));
+    assert_eq!(world.units().get(id).unwrap().unit.hit_points, held(0.5));
     world.unit_classes_mut().insert(class, UnitClass::new());
-    world.units_mut().get_mut(id).unwrap().unit.mStats = None;
+    world.units_mut().get_mut(id).unwrap().unit.stats = None;
     UnitStep::new(&mut world, handle, false).finish_load();
-    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, held(0.5));
-    world.units_mut().get_mut(id).unwrap().unit.mStats = Some(stats);
+    assert_eq!(world.units().get(id).unwrap().unit.hit_points, held(0.5));
+    world.units_mut().get_mut(id).unwrap().unit.stats = Some(stats);
     UnitStep::new(&mut world, handle, false).finish_load();
-    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 63);
+    assert_eq!(world.units().get(id).unwrap().unit.hit_points, 63);
 }
 
 #[test]
 fn finish_load_rounds_the_units_hit_points() {
-    let mut u = crate::units::unit_fields::EeUnitsUnitFields { mHitPoints: held(0.5), ..Default::default() };
+    let mut u = crate::units::unit_fields::EeUnitsUnitFields { hit_points: held(0.5), ..Default::default() };
     finish_hit_points(&mut u, 125);
     // 62.500_01 rounds to 63 (the truncating four give 62)
-    assert_eq!(u.mHitPoints, 63);
-    let mut u = crate::units::unit_fields::EeUnitsUnitFields { mHitPoints: held(0.001), ..Default::default() };
+    assert_eq!(u.hit_points, 63);
+    let mut u = crate::units::unit_fields::EeUnitsUnitFields { hit_points: held(0.001), ..Default::default() };
     finish_hit_points(&mut u, 100);
-    assert_eq!(u.mHitPoints, 1);
+    assert_eq!(u.hit_points, 1);
 }
 
 #[test]
@@ -485,9 +485,9 @@ fn rts_load_normalizes_noncanonical_flag_bytes_before_views_read_them() {
     f.data.extend([0, 0, 0, 2, 0, 255].map(|b| (0, 0, b)));
     let mut r = EeUnitsRtsUnitFields::default();
     assert_eq!(rts_load(&mut f, &mut r), 0);
-    assert!(r.mIsQueuedForDelete);
-    assert!(!r.mIsEditorSelected);
-    assert!(r.mIsValid);
+    assert!(r.is_queued_for_delete);
+    assert!(!r.is_editor_selected);
+    assert!(r.is_valid);
 }
 
 /// Supply a hand-edited save to the real loader before passing the flag to
@@ -505,7 +505,7 @@ pub(crate) fn loaded_built_flag(true_byte: u8, sim_world: &mut crate::World) -> 
     let base = unit_load(&mut file, &mut rts, &mut unit);
     assert_eq!(base, 0);
     assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base, None, sim_world), 0);
-    complex.mIsBuilt
+    complex.is_built
 }
 
 #[test]
@@ -566,7 +566,7 @@ fn scenario_scale_and_action_resolution() {
 }
 fn unit_at_depth(depth: u8) -> Box<Unit> {
     let mut unit = Box::new(Unit::new(depth >= 2));
-    unit.rts.mObjectKind.mValue = depth;
+    unit.rts.object_kind.value = depth;
     unit
 }
 
@@ -577,7 +577,7 @@ fn arena_load_preserves_fields_across_complex_callbacks() {
     let mut f = saved(&NOW);
     assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW, sim_world), 0);
     assert_eq!(
-        crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
+        crate::units::rec::with_unit(h, |u| (u.rts.tile_x, u.unit.resource_amount, u.complex.height)),
         Some((40, 300, 1.25))
     );
 }
@@ -620,22 +620,22 @@ fn base_fields_share_one_edit_and_stop_at_each_short_read() {
         stream.fail_at = Some(failure);
         let mut arena = Header { world: crate::World::new(), visits: 0 };
         let mut unit = unit_at_depth(1);
-        unit.rts.mIsEditorSelected = true;
-        unit.unit.mHitPoints = 91;
-        unit.unit.mResourceAmount = 43;
+        unit.rts.is_editor_selected = true;
+        unit.unit.hit_points = 91;
+        unit.unit.resource_amount = 43;
         let (id, handle) = arena.world.units_mut().insert(unit, false);
         let status = load_with(&mut stream, &mut arena, handle, &NOW, sim_world);
         assert_eq!((status, stream.reads, arena.visits), (1, failure, 1));
         assert!(arena.world.fixups.is_empty());
         let unit = arena.world.units().get(id).unwrap();
-        assert_eq!(unit.rts.mIsEditorSelected, failure < 5);
+        assert_eq!(unit.rts.is_editor_selected, failure < 5);
         let hp = match failure {
             1..=7 => 91,
             8 => 0,
             _ => held(0.5),
         };
-        assert_eq!(unit.unit.mHitPoints, hp);
-        assert_eq!(unit.unit.mResourceAmount, if failure <= 9 { 43 } else { 300 });
+        assert_eq!(unit.unit.hit_points, hp);
+        assert_eq!(unit.unit.resource_amount, if failure <= 9 { 43 } else { 300 });
     }
 }
 
@@ -646,13 +646,13 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
         let mut world = crate::World::new();
         let (id, handle) = world.units_mut().insert(unit_at_depth(depth), false);
         let before = world.units().get(id).unwrap();
-        let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
+        let (amount, height) = (before.unit.resource_amount, before.complex.height);
         let mut file = saved(&NOW);
         assert_eq!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
         let after = world.units().get(id).unwrap();
-        assert_eq!(after.rts.mTileX, 40);
-        assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
-        assert_eq!(after.complex.mHeight, if depth == 2 { 1.25 } else { height });
+        assert_eq!(after.rts.tile_x, 40);
+        assert_eq!(after.unit.resource_amount, if depth >= 1 { 300 } else { amount });
+        assert_eq!(after.complex.height, if depth == 2 { 1.25 } else { height });
     }
 }
 
@@ -667,10 +667,10 @@ fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
 
     let mut world = crate::World::new();
     let mut unit = unit_at_depth(2);
-    unit.complex.mInitialContactLocation = Ge3DPoint { x: 9., y: 8., z: 7. };
+    unit.complex.initial_contact_location = Ge3DPoint { x: 9., y: 8., z: 7. };
     let (id, handle) = world.units_mut().insert(unit, false);
     assert_ne!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
-    let location = world.units().get(id).unwrap().complex.mInitialContactLocation;
+    let location = world.units().get(id).unwrap().complex.initial_contact_location;
     assert_eq!(location, Ge3DPoint { x: 1.25, y: 8., z: 7. });
 }
 
@@ -693,7 +693,7 @@ fn live_contacts_are_staged_only_after_the_last_id_is_read() {
         assert!(file.data.is_empty());
         if complete {
             assert!(!world.fixups.is_empty());
-            let id = world.units().get_by_handle(handle).unwrap().rts.mUnitID;
+            let id = world.units().get_by_handle(handle).unwrap().rts.unit_id;
             assert_eq!(world.dop_contacts_loaded, [(handle, id, vec![71, 72])]);
         } else {
             assert!(world.fixups.is_empty());
@@ -706,14 +706,14 @@ fn live_contacts_are_staged_only_after_the_last_id_is_read() {
 fn turret_load_keeps_decoded_angles_and_zeroes_unread_slots() {
     let mut file = File::default();
     file.write_float(-3.25);
-    let mut cx = EeUnitsComplexUnitFields { mTurretAngles: vec![7., 8., 9.], ..Default::default() };
+    let mut cx = EeUnitsComplexUnitFields { turret_angles: vec![7., 8., 9.], ..Default::default() };
     assert_eq!(load_turrets(&mut file, &mut cx, 3), 1);
-    assert_eq!(cx.mNumTurretAngles, 3);
-    assert_eq!(cx.mTurretAngles, [-3.25, 0., 0.]);
+    assert_eq!(cx.num_turret_angles, 3);
+    assert_eq!(cx.turret_angles, [-3.25, 0., 0.]);
     assert_eq!(file.reads, 2);
     assert_eq!(load_turrets(&mut file, &mut cx, 0), 0);
-    assert_eq!(cx.mNumTurretAngles, 0);
-    assert!(cx.mTurretAngles.is_empty());
+    assert_eq!(cx.num_turret_angles, 0);
+    assert!(cx.turret_angles.is_empty());
 }
 
 #[test]
@@ -728,11 +728,11 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
             let crate::units::save_prim::Primitive::ReadU32(value) = field else { unreachable!() };
             if self.first {
                 self.first = false;
-                crate::units::rec::with_unit_mut(self.unit, |u| u.complex.mHealEffect.mValue = 0xabcd_1234).unwrap();
+                crate::units::rec::with_unit_mut(self.unit, |u| u.complex.heal_effect.value = 0xabcd_1234).unwrap();
                 *value = 72;
                 0
             } else {
-                assert_eq!(crate::units::rec::with_unit(self.unit, |u| u.complex.mConversionEffect.mValue), Some(72));
+                assert_eq!(crate::units::rec::with_unit(self.unit, |u| u.complex.conversion_effect.value), Some(72));
                 *value = (*value & 0xffff_0000) | 19;
                 4
             }
@@ -742,7 +742,7 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
     let mut records = crate::units::eu_more::Game;
     let mut cx = ArenaUnit { records: &mut records, handle };
     assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx, sim_world), 4);
-    assert_eq!(crate::units::rec::with_unit(handle, |u| u.complex.mHealEffect.mValue), Some(0xabcd_0013));
+    assert_eq!(crate::units::rec::with_unit(handle, |u| u.complex.heal_effect.value), Some(0xabcd_0013));
 }
 
 #[test]
@@ -765,7 +765,7 @@ fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
     assert_eq!(pose.apply(&mut world, (unit, LoadSource::SavedGame)), None);
     let u = world.units().get_by_handle(unit).unwrap();
     assert_eq!((u.physical_model.scale, u.physical_model.frame), (2., 7));
-    assert_eq!((u.complex.mCollisionTile.mX, u.complex.mCollisionTile.mY), (-2, 3));
+    assert_eq!((u.complex.collision_tile.x, u.complex.collision_tile.y), (-2, 3));
     let links = u.pending_load_refs().unwrap();
     assert_eq!((links.patrol_group, links.previous_part, links.next_part), (42, 42, 555));
 

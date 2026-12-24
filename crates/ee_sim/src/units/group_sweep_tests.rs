@@ -180,17 +180,17 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         let epoch = world.tech_mut().new_node(true);
         let data = world.tech_mut().new_data();
         let store = world.tech_mut();
-        store.fields_mut(epoch).mData = Some(data);
+        store.fields_mut(epoch).data = Some(data);
         let d = &mut store.data_mut(data).unwrap().fields;
-        d.mID = 0;
-        d.mKind = 7;
-        d.mUnitClass = UNIT_TYPE_GRANARY as i32;
+        d.id = 0;
+        d.kind = 7;
+        d.unit_class = UNIT_TYPE_GRANARY as i32;
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
         store.lists_mut(epoch).unwrap().nodes.insert(0, epoch);
         let player = world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap();
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         let sweep = GroupSweep::read(world, WorldView::fixture(&f.world));
-        world.tech_mut().data_mut(data).unwrap().fields.mKind = 4;
+        world.tech_mut().data_mut(data).unwrap().fields.kind = 4;
         sweep
     });
     assert_eq!(sample.inputs.route_words(None), [0, crate::units::host::EE_UNIT_ID_NONE]);

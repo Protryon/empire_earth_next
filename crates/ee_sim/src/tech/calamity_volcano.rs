@@ -78,7 +78,7 @@ impl Clearance {
     // preceding movement callback and keep stationary parts in this edit.
     pub(super) fn advance(&mut self, world: &mut crate::World, at: Ge3DPoint) -> Option<Move> {
         let (site, parts) = self.scan.get_or_insert_with(|| {
-            let size = world.unit_classes().by_handle(self.class).expect("live volcano class").fields.mTileSize;
+            let size = world.unit_classes().by_handle(self.class).expect("live volcano class").fields.tile_size;
             let site = VolcanoSite::new([floor(at.x - 0.5), floor(at.y - 0.5)], size);
             let mut parts = Vec::new();
             site.collect_units(world, &mut parts);
@@ -211,8 +211,8 @@ mod tests {
         let mut world = crate::World::new();
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let record = world.units_mut().get_mut(key).unwrap();
-        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        record.unit.mComplexUnit = Some(key);
+        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.unit.complex_unit = Some(key);
         let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 0x2b, ..Default::default() };
         let smoke = world.shared.graphic_effects.fixture(fields, None);
         let glow = GraphicEffectId::from_handle(97);

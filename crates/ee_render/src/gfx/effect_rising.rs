@@ -138,7 +138,7 @@ impl EeGfxEffect3DOp {
 pub struct EeGfxGraphicFacts {
     pub icon: ee_sim::world::effect_store::IconFrame,
     pub projectile: Option<ee_sim::world::effect_store::tracer::ProjectileFrame>,
-    /// `mSize`
+    /// `size`
     pub size: f32,
     pub param1: f32,
     pub param2: f32,
@@ -158,13 +158,13 @@ pub struct EeGfxGraphicFacts {
     /// the effect has a unit, and its hit points
     pub has_unit: bool,
     pub unit_hit_points: i32,
-    /// `mIntParam1` .. `mIntParam3`
+    /// `int_param1` .. `int_param3`
     pub int_param1: i32,
     pub int_param2: i32,
     pub int_param3: i32,
     /// `(unsigned long)gPhysics->mGameTime`
     pub game_time_bits: u32,
-    /// `mStartSize`
+    /// `start_size`
     pub start_size: f32,
     /// the graphic effect has its linked effect 1
     pub has_linked1: bool,
@@ -187,7 +187,7 @@ pub struct EeGfxGraphicFacts {
     /// `time1`, `time2` (ms)
     pub time1: u32,
     pub time2: i32,
-    /// `mAlpha` (the 2D smoke's opacity and trail spacing)
+    /// `alpha` (the 2D smoke's opacity and trail spacing)
     pub alpha: f32,
     /// `gWorld.GetGameSpeed()` (the snow's fall)
     pub world_speed: f32,
@@ -217,7 +217,7 @@ pub trait Effect3DHost {
     fn model_height(&mut self) -> f32;
     /// `MoveToTransformation`: the effect's region under `at`
     fn move_to(&mut self, r: &mut EffectBase, at: Ge3DPoint);
-    /// `MoveToTransformation(mTransformation)`: the region under the record's translation
+    /// `MoveToTransformation(transformation)`: the region under the record's translation
     fn move_to_transformation(&mut self, r: &mut EffectBase) {
         let at = Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() };
         self.move_to(r, at);

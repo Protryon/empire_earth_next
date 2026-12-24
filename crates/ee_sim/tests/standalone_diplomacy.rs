@@ -20,10 +20,10 @@ fn roster() -> WorldStore {
     let mut world = World::new();
     for (slot, id, other) in [(7, 1, 2), (5, 2, 1)] {
         let mut p = Box::new(Player::new());
-        p.rts.mPlayerID = id;
-        p.rts.mSlot = slot;
-        p.rts.mSaveVisMap = false;
-        p.saved.mEnemies[other] = 1;
+        p.rts.player_id = id;
+        p.rts.slot = slot;
+        p.rts.save_vis_map = false;
+        p.saved.enemies[other] = 1;
         world.set_player(PlayerId::from_index(id as usize).unwrap(), p);
         teams_ffi::set_team_in(&mut world, id as usize - 1, &[id]);
     }
@@ -63,7 +63,7 @@ fn reciprocal_stances_reconcile_after_redraw_and_replay_without_a_renderer() {
                 |world| {
                     redrawn = true;
                     let p = world.player_by_handle(source).unwrap();
-                    assert_eq!(p.saved.mEnemies[input[0] as usize], input[1] as u32);
+                    assert_eq!(p.saved.enemies[input[0] as usize], input[1] as u32);
                     assert_eq!(teams_ffi::count_in(world), before);
                 },
                 sim_world,
@@ -80,7 +80,7 @@ fn reciprocal_stances_reconcile_after_redraw_and_replay_without_a_renderer() {
             )
             .unwrap();
         let snapshot = |world: &World| {
-            let stances = [1, 2].map(|id| world.player(PlayerId::new(id).unwrap()).unwrap().saved.mEnemies);
+            let stances = [1, 2].map(|id| world.player(PlayerId::new(id).unwrap()).unwrap().saved.enemies);
             (stances, teams_ffi::all_in(world).clone())
         };
         assert_eq!(live.inspect(teams_ffi::count_in), after);
@@ -95,12 +95,12 @@ fn queued_orders_resolve_changed_slots_and_ignore_absent_participants() {
     assert!(session.update(|w| order(3, [2, 0]).begin(w)).is_none());
     assert!(session.update(|w| order(7, [-1, 0]).begin(w)).is_none());
     assert!(session.update(|w| order(7, [4, 0]).begin(w)).is_none());
-    session.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 3);
+    session.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 3);
     let pending = session.update(|w| queued.begin(w)).unwrap();
     session.update(|sim_world| pending.finish(&session, |_| {}, sim_world));
     session.inspect(|world| {
         let player = world.player(PlayerId::new(1).unwrap()).unwrap();
-        assert_eq!(player.saved.mEnemies[2], 0);
+        assert_eq!(player.saved.enemies[2], 0);
         assert_eq!(teams_ffi::count_in(world), 2);
     });
 }
@@ -114,7 +114,7 @@ fn team_reconciliation_samples_the_reciprocal_stance_after_redraw() {
             &live,
             |w| {
                 assert_eq!(teams_ffi::count_in(w), 2);
-                w.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mEnemies[1] = 0;
+                w.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.enemies[1] = 0;
             },
             sim_world,
         )

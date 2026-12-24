@@ -1,7 +1,7 @@
 //! The reference scenes' holds (TEST ONLY; docs/progress/renderer-simplification-plan.md R1): what makes a frame
 //! reproducible from run to run, so that two renderers (or two runs of one) can be compared pixel for pixel.
 //!
-//! - `halt <form> 0 <pt>`: the simulation runs no tick past physics tick `pt` (`mNumTicksDone`); 0 lets it run again.
+//! - `halt <form> 0 <pt>`: the simulation runs no tick past physics tick `pt` (`num_ticks_done`); 0 lets it run again.
 //!   The graphics thread keeps drawing the halted world.
 //! - `halt <form> 1 <pt>`: as above, and on the way there every tick is drawn once: the next tick waits for the
 //!   frame, the next frame for the tick. What an effect moves on in each drawn frame (the particles, the nuclear

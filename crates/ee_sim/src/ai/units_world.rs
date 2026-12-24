@@ -87,8 +87,8 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         let Some(table) = map.standalone_influence.as_deref() else { return false };
         (crate::world::MapView::from_map(map), table, table.region_size())
     };
-    let flags: u32 = map.as_map().fields.mMapCharacteristics;
-    let height: i32 = map.as_map().rts.mL195610;
+    let flags: u32 = map.as_map().fields.map_characteristics;
+    let height: i32 = map.as_map().rts.l195610;
     let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
     let r = if small { 1 } else { size };
     let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
@@ -107,8 +107,8 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
     units.under([left, top, right, bottom]).any(|handle| {
         UnitView::from_world_handle(world, handle).is_some_and(|v| {
             let theirs = v.player_in(world).is_none_or(|q| q.key() != g.me_handle.0);
-            let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
-            theirs && active_threat(v.hit_points(), attack, v.complex_fields().mTargetSearchTimer)
+            let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.attack);
+            theirs && active_threat(v.hit_points(), attack, v.complex_fields().target_search_timer)
         })
     })
 }
@@ -118,9 +118,9 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
 pub(super) fn citizen_upgrade(world: &crate::World, event_id: i32) -> bool {
     let table = &world.tech().events;
     let Some(event) = table.event_by_id(event_id) else { return false };
-    event.effects.iter().take(event.mNumEffects as usize).any(|&id| {
+    event.effects.iter().take(event.num_effects as usize).any(|&id| {
         table.effect_by_index(id as u32).is_some_and(|effect| {
-            crate::ai::units_research::gathering_improvement(effect.mKind, effect.mUnitClass, effect.mAttribute)
+            crate::ai::units_research::gathering_improvement(effect.kind, effect.unit_class, effect.attribute)
         })
     })
 }

@@ -42,10 +42,10 @@ pub(crate) fn tick(scope: EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffect
 /// `timing` with the World's viewer, wind and speed. The admitted timing and any projectile deadlines stay as they
 /// are, also when a presentation callback changes the speed or advances another frame.
 pub fn shown(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
-    let wind = world.world_record.mWindDirection;
+    let wind = world.world_record.wind_direction;
     EeGfxEffectTick {
-        viewer: world.world_record.mCurrentPlayer,
-        world_speed: world.rts_record.mGameSpeed,
+        viewer: world.world_record.current_player,
+        world_speed: world.rts_record.game_speed,
         wind: Ge3DPoint { x: wind.x, y: wind.y, z: wind.z },
         ..timing
     }
@@ -128,8 +128,8 @@ pub(crate) fn glow_area(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> EeGfxGlo
         width,
         height,
         rows: window.rows,
-        tile_x: unit.rts.mTileX as i32,
-        tile_y: unit.rts.mTileY as i32,
+        tile_x: unit.rts.tile_x as i32,
+        tile_y: unit.rts.tile_y as i32,
     }
 }
 
@@ -151,9 +151,9 @@ pub(crate) fn wall_gate_posts(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Op
 }
 
 fn gate_posts(unit: &Unit, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
-    let gate = world.units().get(unit.unit.mComplexUnit?)?;
-    let class = world.class(gate.unit.mUnitClass?)?;
-    if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
+    let gate = world.units().get(unit.unit.complex_unit?)?;
+    let class = world.class(gate.unit.unit_class?)?;
+    if class.fields.category != EEUnitCategory::kUnitCategoryGate {
         return None;
     }
     let [left, right] = ee_sim::units::ucn_noted::gate_posts(world, class, gate).map(|post| {
@@ -166,21 +166,21 @@ fn gate_posts(unit: &Unit, world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoin
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::World) -> Option<f32> {
     let units = world.units();
-    let owner_of = |unit: &Unit| unit.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.raw_id());
-    let wall = unit_of(ask, world).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
+    let owner_of = |unit: &Unit| unit.rts.player.and_then(|id| world.player(id)).map(|p| p.raw_id());
+    let wall = unit_of(ask, world).and_then(|u| u.unit.complex_unit).and_then(|id| units.get(id));
     let owner = wall.and_then(owner_of);
     let mut height = None;
     for handle in units_on_tile_in(world, [x, y]) {
         let Some(other) = units.get_by_handle(handle) else { continue };
-        if other.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT
+        if other.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT
             || owner_of(other) != owner
-            || other.unit.mHitPoints <= 0
-            || other.complex.mIsFoundation
+            || other.unit.hit_points <= 0
+            || other.complex.is_foundation
         {
             continue;
         }
-        let Some(class) = other.unit.mUnitClass.and_then(|id| world.class(id)) else { continue };
-        let kind = class.fields.mUnitType;
+        let Some(class) = other.unit.unit_class.and_then(|id| world.class(id)) else { continue };
+        let kind = class.fields.unit_type;
         if kind == TYPE_WALL_SPACE || (kind == TYPE_GATE_SPACE && is_gate_side_part(world, other)) {
             height = Some(other.physical_model.location.z());
         }
@@ -192,10 +192,10 @@ pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::W
 /// with one before it).
 fn is_gate_side_part(world: &ee_sim::World, gate: &Unit) -> bool {
     let part = &gate.complex;
-    part.mPreviousPart.is_some()
+    part.previous_part.is_some()
         && part
-            .mNextPart
-            .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none())
+            .next_part
+            .is_none_or(|next| world.units().get(next).expect("live gate next").complex.next_part.is_none())
 }
 
 // ---- the farm
@@ -203,23 +203,23 @@ fn is_gate_side_part(world: &ee_sim::World, gate: &Unit) -> bool {
 /// The tile of the farm's first drop site (none without one).
 pub(crate) fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i32)> {
     let units = world.units();
-    let farm = units.key_of(unit_of(ask, world)?.unit.mComplexUnit?)?;
+    let farm = units.key_of(unit_of(ask, world)?.unit.complex_unit?)?;
     let sites = farm_drop_sites_in(world, Some(farm));
     let first = units.get_by_handle(*sites.first()?)?;
-    let site = units.get(first.unit.mComplexUnit?)?;
-    Some((site.rts.mTileX, site.rts.mTileY))
+    let site = units.get(first.unit.complex_unit?)?;
+    Some((site.rts.tile_x, site.rts.tile_y))
 }
 
-/// The farm unit's crop variant stored (`mCloaked`).
+/// The farm unit's crop variant stored (`cloaked`).
 pub(crate) fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32, world: &mut ee_sim::World) {
-    let complex = retained_unit(ask, world).and_then(|unit| unit.unit.mComplexUnit).expect("live farm");
-    world.units_mut().get_mut(complex).expect("live complex unit").complex.mCloaked = variant as u32;
+    let complex = retained_unit(ask, world).and_then(|unit| unit.unit.complex_unit).expect("live farm");
+    world.units_mut().get_mut(complex).expect("live complex unit").complex.cloaked = variant as u32;
 }
 
 /// Whether any player remembers the farm on its tile.
 pub(crate) fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> bool {
     let Some(unit) = retained_unit(ask, world) else { return false };
-    let Some(tile) = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)) else { return false };
+    let Some(tile) = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)) else { return false };
     dm_body::has_tile_image(world, tile, unit)
 }
 
@@ -237,7 +237,7 @@ pub(crate) fn farm_opacity(
     world: &ee_sim::World,
 ) -> f32 {
     let appearance = retained_unit(ask, world)
-        .and_then(|unit| UnitView::from_world_id(world, unit.unit.mComplexUnit?))
+        .and_then(|unit| UnitView::from_world_id(world, unit.unit.complex_unit?))
         .map(|complex| Appearance::read(world, complex, false))
         .unwrap_or_default();
     appearance.apply(false, &mut opacity, || token.session.camera.free());
@@ -256,7 +256,7 @@ pub(crate) fn confirm_goal(
     world: &ee_sim::World,
 ) -> EeGfxConfirmGoal {
     let Some(unit) = unit_of(ask, world) else { return EeGfxConfirmGoal::NoUnit };
-    let Some(complex) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else {
+    let Some(complex) = unit.unit.complex_unit.and_then(|id| world.units().get(id)) else {
         return EeGfxConfirmGoal::NoUnit;
     };
     let kind_of = |goal| world.goals().get(goal).map(|g| g.kind);
@@ -278,7 +278,7 @@ pub(crate) fn confirm_goal(
             EeGfxConfirmGoal::Move
         };
     }
-    if kind_of(complex.complex.mActiveGoal) == Some(EEUnitGoalKind::kGoalUnloadTransport as u8) {
+    if kind_of(complex.complex.active_goal) == Some(EEUnitGoalKind::kGoalUnloadTransport as u8) {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other
@@ -306,25 +306,25 @@ pub(crate) fn damaged_tick(
     tick.has_unit = true;
     let units = world.units();
     // a placed part's damage is its carrier's
-    let placed = units.get(unit).expect("live damaged unit").rts.mTileNode.is_some();
+    let placed = units.get(unit).expect("live damaged unit").rts.tile_node.is_some();
     let damaged = units.get(if placed { outer_part(units, unit) } else { unit }).expect("live damaged unit");
-    tick.hit_points = damaged.unit.mHitPoints;
-    let stats = world.upgrade(StatsHandle::opt_u64(damaged.unit.mStats)).expect("live damaged unit");
-    tick.max_hit_points = stats.fields.mMaxHitPoints;
-    let is_foundation = damaged.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && damaged.complex.mIsFoundation;
+    tick.hit_points = damaged.unit.hit_points;
+    let stats = world.upgrade(StatsHandle::opt_u64(damaged.unit.stats)).expect("live damaged unit");
+    tick.max_hit_points = stats.fields.max_hit_points;
+    let is_foundation = damaged.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && damaged.complex.is_foundation;
     let model = if is_foundation {
-        let class = damaged.unit.mUnitClass.and_then(|id| world.class(id));
-        foundation_graphic(world, damaged.rts.mPlayer, class)
+        let class = damaged.unit.unit_class.and_then(|id| world.class(id));
+        foundation_graphic(world, damaged.rts.player, class)
     } else {
-        stats.links.mModel
+        stats.links.model
     };
     let mut animation = 0;
     let mut cloaked_owner = None;
-    if damaged.rts.mTileNode.is_some() {
-        let complex = damaged.unit.mComplexUnit.and_then(|id| units.get(id)).expect("live damaged unit");
-        animation = complex.complex.mAnimation;
-        if complex.complex.mIsCloakable && complex.complex.mIsCloaked {
-            cloaked_owner = Some(complex.rts.mPlayer.and_then(|id| world.player_key(id)));
+    if damaged.rts.tile_node.is_some() {
+        let complex = damaged.unit.complex_unit.and_then(|id| units.get(id)).expect("live damaged unit");
+        animation = complex.complex.animation;
+        if complex.complex.is_cloakable && complex.complex.is_cloaked {
+            cloaked_owner = Some(complex.rts.player.and_then(|id| world.player_key(id)));
         }
     }
     let kind = TagKind(token.graphic(token.graphic(graphic).linked(0)).fields().tag_point_kind);
@@ -337,20 +337,20 @@ pub(crate) fn damaged_tick(
 
 /// Whether the current player counts the player as no enemy.
 fn is_viewers_ally(world: &ee_sim::World, player: Option<PlayerHandle>) -> bool {
-    let slot = usize::try_from(world.world_record.mCurrentPlayer).ok();
-    let viewer = slot.and_then(|i| world.rts_record.mPlayers.get(i)).copied().flatten();
+    let slot = usize::try_from(world.world_record.current_player).ok();
+    let viewer = slot.and_then(|i| world.rts_record.players.get(i)).copied().flatten();
     if viewer == player {
         return true;
     }
     let find = |handle: Option<PlayerHandle>| world.player_by_handle(handle?);
     let Some(other) = find(player) else { return false };
-    find(viewer).is_some_and(|viewer| viewer.saved.mEnemies.get(other.rts.mPlayerID as usize) == Some(&0))
+    find(viewer).is_some_and(|viewer| viewer.saved.enemies.get(other.rts.player_id as usize) == Some(&0))
 }
 
 /// The outermost carrier of the unit: the first part of its complex unit's chain (itself without a complex unit).
 pub(super) fn outer_part(units: &Units, unit: UnitId) -> UnitId {
-    let Some(mut part) = units.get(unit).and_then(|u| u.unit.mComplexUnit) else { return unit };
-    while let Some(previous) = units.get(part).expect("live carrier").complex.mPreviousPart {
+    let Some(mut part) = units.get(unit).and_then(|u| u.unit.complex_unit) else { return unit };
+    while let Some(previous) = units.get(part).expect("live carrier").complex.previous_part {
         part = previous;
     }
     part

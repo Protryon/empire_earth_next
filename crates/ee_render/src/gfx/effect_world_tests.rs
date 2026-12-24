@@ -20,20 +20,20 @@ fn a_wall_reads_both_gate_posts_in_its_issuing_world() {
     let source = {
         let id = ee_sim::ids::ClassId::new(1);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+        class.fields.category = EEUnitCategory::kUnitCategoryGate;
         world.unit_classes_mut().insert(id, class);
         let links = [1, 2, 3, 4, 5].map(|x| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mUnitClass = Some(id);
+            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.unit_class = Some(id);
             set_position(&mut unit.physical_model.location, x as f32, 8., 2.);
             world.units_mut().insert(unit, false)
         });
         for pair in links.windows(2) {
-            world.units_mut().get_mut(pair[0].0).unwrap().complex.mNextPart = Some(pair[1].0);
-            world.units_mut().get_mut(pair[1].0).unwrap().complex.mPreviousPart = Some(pair[0].0);
+            world.units_mut().get_mut(pair[0].0).unwrap().complex.next_part = Some(pair[1].0);
+            world.units_mut().get_mut(pair[1].0).unwrap().complex.previous_part = Some(pair[0].0);
         }
-        world.units_mut().get_mut(links[1].0).unwrap().unit.mComplexUnit = Some(links[0].0);
+        world.units_mut().get_mut(links[1].0).unwrap().unit.complex_unit = Some(links[0].0);
         links[1].0
     };
     assert_eq!(
@@ -47,9 +47,9 @@ fn admitted_effect_time_is_independent_of_later_creation_and_both_display_rates(
     use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
     let mut world = ee_sim::World::new();
     world.install_legacy_physics(EeUnitsPhysicsSaved {
-        mGameTime: -1,
-        mGameClock: 50.25,
-        mTickSeconds: 0.125,
+        game_time: -1,
+        game_clock: 50.25,
+        tick_seconds: 0.125,
         ..Default::default()
     });
     assert_eq!(world.effect_tick().speed, 1.);
@@ -57,17 +57,17 @@ fn admitted_effect_time_is_independent_of_later_creation_and_both_display_rates(
     let admitted = world.effect_tick();
     world.shared.clock.set_timer_seconds(2.);
     world.install_legacy_physics(EeUnitsPhysicsSaved {
-        mGameTime: 201,
-        mGameClock: 201.5,
-        mTickSeconds: 0.25,
+        game_time: 201,
+        game_clock: 201.5,
+        tick_seconds: 0.25,
         ..Default::default()
     });
     let now = world.effect_tick();
     let wind = Ge3DPoint::new(1., 2., 3.);
     let mut show = |timing, viewer, wind: Ge3DPoint, speed| {
-        world.world_record.mCurrentPlayer = viewer;
-        world.world_record.mWindDirection = GeVector { x: wind.x, y: wind.y, z: wind.z };
-        world.rts_record.mGameSpeed = speed;
+        world.world_record.current_player = viewer;
+        world.world_record.wind_direction = GeVector { x: wind.x, y: wind.y, z: wind.z };
+        world.rts_record.game_speed = speed;
         shown(timing, &world)
     };
     let frame = show(admitted, 2, wind, 1.25);

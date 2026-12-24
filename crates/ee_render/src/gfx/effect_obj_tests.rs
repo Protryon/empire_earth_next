@@ -82,7 +82,7 @@ pub(crate) fn world_with_a_map() -> ee_sim::World {
     use ee_sim::world::view::PublishedWorld;
     let mut world = ee_sim::World::new();
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
-    map.rts.mSize = MAP_SIZE as _;
+    map.rts.size = MAP_SIZE as _;
     let side = MAP_SIZE as usize;
     map.reserve_tiles(side * side);
     map.reset_grid(side * side);
@@ -93,10 +93,10 @@ pub(crate) fn world_with_a_map() -> ee_sim::World {
     map.set_effect_regions(regions());
     let map = world.install_map(map);
     let mut player = Box::new(ee_sim::world::Player::new());
-    player.rts.mSeesAll = true;
+    player.rts.sees_all = true;
     let player = world.register_unplaced_player(player);
-    let mut rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), mNumPlayers: 1, ..Default::default() };
-    rts.mPlayers[0] = Some(player);
+    let mut rts = ee_sim::records::EeRtsWorldFields { map: Some(map), num_players: 1, ..Default::default() };
+    rts.players[0] = Some(player);
     let records = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
     GameSession::publish(&mut world, records);
     world
@@ -104,8 +104,8 @@ pub(crate) fn world_with_a_map() -> ee_sim::World {
 
 /// Whether the current player sees the tiles of [`world_with_a_map`].
 fn see_all(world: &mut ee_sim::World, sees: bool) {
-    let player = world.rts_record.mPlayers[0].unwrap();
-    world.player_by_handle_mut(player).unwrap().rts.mSeesAll = sees;
+    let player = world.rts_record.players[0].unwrap();
+    world.player_by_handle_mut(player).unwrap().rts.sees_all = sees;
 }
 
 /// The unit a test's own number stands for.
@@ -414,8 +414,8 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     let (id, handle) = owner.update(|w| {
         let mut unit = Box::new(ee_sim::world::unit::Unit::new(true));
-        unit.unit.mHitPoints = 37;
-        unit.rts.mObjectKind.mValue = 2;
+        unit.unit.hit_points = 37;
+        unit.rts.object_kind.value = 2;
         w.units_mut().insert(unit, true)
     });
     fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle.raw_u64()), Some(id)));
@@ -1048,7 +1048,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         let (id, handle) = sim_world.units_mut().insert(Box::new(Unit::new(true)), true);
         let farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
         let field = sim_world.units_mut().get_mut(id).unwrap();
-        field.unit.mComplexUnit = Some(id);
+        field.unit.complex_unit = Some(id);
         field.physical_model.scale = area.tile_size;
         field.physical_model.built = Some(farm.model());
         let hits = |world: &ee_sim::World| {

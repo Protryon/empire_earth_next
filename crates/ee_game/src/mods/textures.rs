@@ -96,7 +96,7 @@ impl<'a> UnitTextures<'a> {
     fn name(world: &World, player: i32, class: i32) -> Option<String> {
         let player = world.player(PlayerId::from_index(usize::try_from(player).ok()?)?)?;
         let tree = ee_sim::tech::nodes::active_tree(world, player.handle())?;
-        let epoch = world.tech().tree_fields(tree).mCurrentEpoch;
+        let epoch = world.tech().tree_fields(tree).current_epoch;
         let traits = world.player_traits(player);
         let all = traits.into_iter().flat_map(|t| &t.retextures).chain(&super::active().retextures);
         chosen(all, class, epoch).map(str::to_string)

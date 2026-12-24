@@ -163,7 +163,7 @@ pub(crate) struct Screens {
 /// Calls `call` for the mods' screens, with the game when one is in play or edited. None without a mod that shows
 /// something.
 fn on_screens<R>(world: &World, call: impl FnOnce(&Handlers, Option<&dyn Game>) -> R) -> Option<R> {
-    let in_play = world.world_record.mGameScreenActive || is_edited(world);
+    let in_play = world.world_record.game_screen_active || is_edited(world);
     let p = presentation()?;
     Some(p.with(world, |handlers, seen| call(handlers, in_play.then_some(seen as &dyn Game))))
 }
@@ -273,7 +273,7 @@ pub(crate) fn gathers(world: &World, target: impl ee_sim::ids::UnitHandleKey) ->
     let player = ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player_handle());
     let player =
         player.and_then(ee_sim::ids::PlayerHandle::from_u64).map_or(ScriptValue::Nil, |p| world.script_player(p));
-    let resource = world.units().get_by_handle(target).map_or(0, |u| i64::from(u.unit.mResourceType));
+    let resource = world.units().get_by_handle(target).map_or(0, |u| i64::from(u.unit.resource_type));
     let args = [player, world.script_unit(target), ScriptValue::Whole(resource)];
     ask_yes(world, ViewEvent::CanGather, &args, true)
 }

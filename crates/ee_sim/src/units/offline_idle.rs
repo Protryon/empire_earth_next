@@ -267,114 +267,114 @@ impl Idle {
         let cx = &unit.complex;
         let worker = Worker::capture(world, unit)?;
         let flight = Flight::capture(world, unit)?;
-        if !cx.mOpenFraction.is_finite() {
+        if !cx.open_fraction.is_finite() {
             return Err("invalid gate fraction");
         }
-        let initial_angle = (worker.is_some() && cx.mExitingUnitID == -1 && cx.mF220.is_finite() && flight.is_none())
-            .then_some(cx.mF220);
+        let initial_angle = (worker.is_some() && cx.exiting_unit_id == -1 && cx.f220.is_finite() && flight.is_none())
+            .then_some(cx.f220);
         let idle = Self {
             status: Status {
                 ghost: false,
                 scalars: Scalars::capture(cx, growth_base(initial_angle, flight.as_ref()))?,
-                behavior: cx.mBehavior.map(|id| Behavior::capture(world, id)).transpose()?,
-                opening: cx.mOpenFraction.to_bits(),
-                direction: cx.mGateDirection,
-                disabled: cx.mIsDisabled,
-                reason: cx.mDisabledReason,
-                tinted: cx.mIsTinted,
-                experience: cx.mExperience,
-                morale: [cx.mPositiveMorale, cx.mNegativeMorale],
-                calamity: cx.mCalamityFlags,
+                behavior: cx.behavior.map(|id| Behavior::capture(world, id)).transpose()?,
+                opening: cx.open_fraction.to_bits(),
+                direction: cx.gate_direction,
+                disabled: cx.is_disabled,
+                reason: cx.disabled_reason,
+                tinted: cx.is_tinted,
+                experience: cx.experience,
+                morale: [cx.positive_morale, cx.negative_morale],
+                calamity: cx.calamity_flags,
                 concealment: Concealment {
-                    cloak: cx.mCloaked,
-                    camouflage: cx.mCamouflageTimer,
-                    end: cx.mU32C,
-                    can_hide: cx.mCanBeHidden,
-                    cloakable: cx.mIsCloakable,
-                    cloaked: cx.mIsCloaked,
+                    cloak: cx.cloaked,
+                    camouflage: cx.camouflage_timer,
+                    end: cx.u32c,
+                    can_hide: cx.can_be_hidden,
+                    cloakable: cx.is_cloakable,
+                    cloaked: cx.is_cloaked,
                 },
             },
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
 
-            paused: worker.is_none() && cx.mIsAnimationPaused,
-            ai_state: if worker.is_none() { cx.mAIState } else { 0 },
+            paused: worker.is_none() && cx.is_animation_paused,
+            ai_state: if worker.is_none() { cx.ai_state } else { 0 },
             initial_angle,
             flight,
             worker,
             last_attacker,
-            last_hp: cx.mLastHitPoints,
-            power: cx.mPower,
-            regeneration: cx.mRegenerationTimer,
-            power_regen: cx.mPowerRegenTimer,
-            reload: cx.mReloadTimer,
-            search: cx.mTargetSearchTimer,
-            heal_search: cx.mHealSearchTimer,
-            wake: cx.mWakeTimer,
-            work: cx.mWorkTimer,
-            next_trigger: cx.mNextTriggerTime,
-            updates: cx.mTimesUpdated,
-            built: cx.mIsBuilt,
-            commandable: cx.mIsCommandable,
-            detached: cx.mIsDetachedFromAI,
-            deletable: cx.mIsDeletable,
-            paid: cx.mIsPaidFor,
-            research_cleared: cx.mCurrentResearch == TECH_NONE,
-            roll_bits: cx.mRoll.to_bits(),
-            pending_icons: cx.mNumAreaEffects,
+            last_hp: cx.last_hit_points,
+            power: cx.power,
+            regeneration: cx.regeneration_timer,
+            power_regen: cx.power_regen_timer,
+            reload: cx.reload_timer,
+            search: cx.target_search_timer,
+            heal_search: cx.heal_search_timer,
+            wake: cx.wake_timer,
+            work: cx.work_timer,
+            next_trigger: cx.next_trigger_time,
+            updates: cx.times_updated,
+            built: cx.is_built,
+            commandable: cx.is_commandable,
+            detached: cx.is_detached_from_ai,
+            deletable: cx.is_deletable,
+            paid: cx.is_paid_for,
+            research_cleared: cx.current_research == TECH_NONE,
+            roll_bits: cx.roll.to_bits(),
+            pending_icons: cx.num_area_effects,
             jobs: super::production::Production::capture(world, unit)?,
-            production: cx.mProductionTime,
-            foundation: cx.mIsFoundation,
-            shift: cx.mHasShiftQueuedBuild,
+            production: cx.production_time,
+            foundation: cx.is_foundation,
+            shift: cx.has_shift_queued_build,
         };
         // Reconstruct before accepting. New fields, outstanding paths, goals,
         // and untracked links all have to be in their pristine state.
         // Validate the two aliases against their owned queues once all owners are known.
-        let mut restored = idle.fields(cx.mCommand);
+        let mut restored = idle.fields(cx.command);
         // Each counted attacker must match a retained target in the complete goal archive.
-        restored.mLastAttacker = cx.mLastAttacker;
-        restored.mNumAttackers = cx.mNumAttackers;
+        restored.last_attacker = cx.last_attacker;
+        restored.num_attackers = cx.num_attackers;
         // Counted construction goals restore this field once per participating worker.
-        restored.mNumBuilders = cx.mNumBuilders;
+        restored.num_builders = cx.num_builders;
         // Cargo validates both directions and all player-list holds separately.
-        restored.mCargo.clone_from(&cx.mCargo);
-        restored.mContainer = cx.mContainer;
-        restored.mCargoRoom = cx.mCargoRoom;
-        restored.mGarrisonCount = cx.mGarrisonCount;
-        restored.mGarrisonPopulation = cx.mGarrisonPopulation;
+        restored.cargo.clone_from(&cx.cargo);
+        restored.container = cx.container;
+        restored.cargo_room = cx.cargo_room;
+        restored.garrison_count = cx.garrison_count;
+        restored.garrison_population = cx.garrison_population;
         // Resource links and their capacity claims use saved IDs on the unit row.
-        restored.mGatheredResource = cx.mGatheredResource;
-        restored.mLastResource = cx.mLastResource;
-        restored.mGoalState = cx.mGoalState;
-        restored.mActiveGoal = cx.mActiveGoal;
-        restored.mActiveGroup = cx.mActiveGroup;
+        restored.gathered_resource = cx.gathered_resource;
+        restored.last_resource = cx.last_resource;
+        restored.goal_state = cx.goal_state;
+        restored.active_goal = cx.active_goal;
+        restored.active_group = cx.active_group;
         // The route catalog validates each point and rebinds its route after installation.
-        restored.mPatrolGroup = cx.mPatrolGroup;
+        restored.patrol_group = cx.patrol_group;
         // The herd archive checks membership in both directions and binds
         // fresh handles after unit installation. Never serialize the alias.
-        restored.mHerd = cx.mHerd;
+        restored.herd = cx.herd;
         // Launches binds the owner after allocating every projectile and launcher.
-        if cx.mLauncherClass.is_some() {
-            restored.mLauncherClass = cx.mLauncherClass;
-            restored.mOwner = cx.mOwner;
-            restored.mProjectileStart = cx.mProjectileStart;
-            restored.mFlightTime = cx.mFlightTime;
+        if cx.launcher_class.is_some() {
+            restored.launcher_class = cx.launcher_class;
+            restored.owner = cx.owner;
+            restored.projectile_start = cx.projectile_start;
+            restored.flight_time = cx.flight_time;
         }
         // Each occupied construction slot is validated and retained by Citizens.
-        restored.mCitizenBuildQueue.clone_from(&cx.mCitizenBuildQueue);
+        restored.citizen_build_queue.clone_from(&cx.citizen_build_queue);
         // Growth links and their separate references are checked by Held.
-        restored.mHolder = cx.mHolder;
-        restored.mHeldUnits.clone_from(&cx.mHeldUnits);
+        restored.holder = cx.holder;
+        restored.held_units.clone_from(&cx.held_units);
         // Parts checks reciprocal IDs and the independent holder on each side.
-        restored.mPreviousPart = cx.mPreviousPart;
-        restored.mNextPart = cx.mNextPart;
+        restored.previous_part = cx.previous_part;
+        restored.next_part = cx.next_part;
         // The matching AreaCheckpoint validates every list alias and restores
         // the new handles only after unit installation. No address is encoded.
         if complete_turn {
-            restored.mAreaEffects.clone_from(&cx.mAreaEffects);
-            restored.mAffectingAreaEffects.clone_from(&cx.mAffectingAreaEffects);
+            restored.area_effects.clone_from(&cx.area_effects);
+            restored.affecting_area_effects.clone_from(&cx.affecting_area_effects);
         }
-        if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
+        if !idle.heal_search.is_finite() || !cx.roll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
         Ok(idle)
@@ -382,57 +382,57 @@ impl Idle {
 
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
         let mut fields = EeUnitsComplexUnitFields {
-            mOpenFraction: f32::from_bits(self.status.opening),
-            mGateDirection: self.status.direction,
-            mIsDisabled: self.status.disabled,
-            mDisabledReason: self.status.reason,
-            mIsTinted: self.status.tinted,
-            mExperience: self.status.experience,
-            mPositiveMorale: self.status.morale[0],
-            mNegativeMorale: self.status.morale[1],
-            mCalamityFlags: self.status.calamity,
-            mCloaked: self.status.concealment.cloak,
-            mCamouflageTimer: self.status.concealment.camouflage,
-            mU32C: self.status.concealment.end,
-            mCanBeHidden: self.status.concealment.can_hide,
-            mIsCloakable: self.status.concealment.cloakable,
-            mIsCloaked: self.status.concealment.cloaked,
-            mBehavior: self.status.behavior.map(|behavior| behavior.id),
-            mCommand: command,
-            mAIState: self.ai_state,
-            mIsAnimationPaused: self.paused,
-            mRoll: f32::from_bits(self.roll_bits),
-            mNumAreaEffects: self.pending_icons,
-            mProductionTime: self.production,
-            mIsFoundation: self.foundation,
-            mHasShiftQueuedBuild: self.shift,
-            mRottingAwayTime: self.ambient.as_ref().map_or(0, |cmd| cmd.remaining),
-            mIsPathDone: self.orders.path_done,
-            mHasArrived: self.orders.arrived,
-            mLastHitPoints: self.last_hp,
-            mPower: self.power,
-            mRegenerationTimer: self.regeneration,
-            mPowerRegenTimer: self.power_regen,
-            mReloadTimer: self.reload,
-            mTargetSearchTimer: self.search,
-            mHealSearchTimer: self.heal_search,
-            mWakeTimer: self.wake,
-            mWorkTimer: self.work,
-            mNextTriggerTime: self.next_trigger,
-            mTimesUpdated: self.updates,
-            mIsBuilt: self.built,
-            mIsCommandable: self.commandable,
-            mIsDetachedFromAI: self.detached,
-            mIsDeletable: self.deletable,
-            mIsPaidFor: self.paid,
-            mCurrentResearch: if self.research_cleared { TECH_NONE } else { 0 },
+            open_fraction: f32::from_bits(self.status.opening),
+            gate_direction: self.status.direction,
+            is_disabled: self.status.disabled,
+            disabled_reason: self.status.reason,
+            is_tinted: self.status.tinted,
+            experience: self.status.experience,
+            positive_morale: self.status.morale[0],
+            negative_morale: self.status.morale[1],
+            calamity_flags: self.status.calamity,
+            cloaked: self.status.concealment.cloak,
+            camouflage_timer: self.status.concealment.camouflage,
+            u32c: self.status.concealment.end,
+            can_be_hidden: self.status.concealment.can_hide,
+            is_cloakable: self.status.concealment.cloakable,
+            is_cloaked: self.status.concealment.cloaked,
+            behavior: self.status.behavior.map(|behavior| behavior.id),
+            command,
+            ai_state: self.ai_state,
+            is_animation_paused: self.paused,
+            roll: f32::from_bits(self.roll_bits),
+            num_area_effects: self.pending_icons,
+            production_time: self.production,
+            is_foundation: self.foundation,
+            has_shift_queued_build: self.shift,
+            rotting_away_time: self.ambient.as_ref().map_or(0, |cmd| cmd.remaining),
+            is_path_done: self.orders.path_done,
+            has_arrived: self.orders.arrived,
+            last_hit_points: self.last_hp,
+            power: self.power,
+            regeneration_timer: self.regeneration,
+            power_regen_timer: self.power_regen,
+            reload_timer: self.reload,
+            target_search_timer: self.search,
+            heal_search_timer: self.heal_search,
+            wake_timer: self.wake,
+            work_timer: self.work,
+            next_trigger_time: self.next_trigger,
+            times_updated: self.updates,
+            is_built: self.built,
+            is_commandable: self.commandable,
+            is_detached_from_ai: self.detached,
+            is_deletable: self.deletable,
+            is_paid_for: self.paid,
+            current_research: if self.research_cleared { TECH_NONE } else { 0 },
             ..Default::default()
         };
         if let Some(angle) = self.initial_angle {
-            fields.mF220 = angle;
-            fields.mGrowth = 1.;
-            fields.mExitingUnitID = -1;
-            fields.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+            fields.f220 = angle;
+            fields.growth = 1.;
+            fields.exiting_unit_id = -1;
+            fields.color = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
         }
         if let Some(jobs) = &self.jobs {
             jobs.apply(&mut fields);

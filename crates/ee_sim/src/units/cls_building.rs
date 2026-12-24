@@ -20,7 +20,7 @@ pub trait BuildingHost {
     fn position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<UnitHandle>;
     /// The player's enemy flag and a complex unit's
-    /// `mNextPart` (`next`) or `mPreviousPart`
+    /// `next_part` (`next`) or `previous_part`
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, sim_world: &crate::World) -> bool;
     fn gate_pieces(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 3];
     /// The occupant and its membership in the gate set.
@@ -123,7 +123,7 @@ pub fn navy_yard_facing(world: &World, x: u32, y: u32) -> i32 {
 /// `EEGetFacingQuarter`: the map quarter (0..3) a tile faces from the middle of its continent (space maps) or of
 /// the map.
 pub fn facing_quarter(world: &World, x: i32, y: i32) -> i32 {
-    let size = world.map().map_or(0, |m| m.rts.mSize);
+    let size = world.map().map_or(0, |m| m.rts.size);
     let center = if MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map()) {
         continent_center(world, x, y)
     } else {
@@ -300,10 +300,10 @@ pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle
         }
         let (u, member) = h.gate_unit(Some(other), sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
-        if !member || u.unit.mHitPoints <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
+        if !member || u.unit.hit_points <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
             continue;
         }
-        found = near_gate(h, &pieces, &u, opening_range(class.mInnerCollisionSphere), sim_world);
+        found = near_gate(h, &pieces, &u, opening_range(class.inner_collision_sphere), sim_world);
     }
     found
 }
@@ -321,20 +321,20 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>
         let (u, member) = h.gate_unit(Some(other), sim_world);
         let friend = u.player == me.player || !h.enemy(me.player, u.player_id, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
-        if u.unit.mHitPoints > 0 {
+        if u.unit.hit_points > 0 {
             let passes = if friend {
                 if u.stats_max_velocity <= 0.0 {
                     found = false;
                     continue;
                 }
-                class.mDomains.has(Domains::LAND)
+                class.domains.has(Domains::LAND)
             } else {
                 member
             };
             if passes {
                 // the complex unit's location (`GetComplexUnit()`: the unit itself for a complex one)
                 let c = if u.complex.is_some() && u.complex != Some(other) { h.unit(u.complex, sim_world) } else { u };
-                if near_gate(h, &pieces, &c, opening_range(class.mInnerCollisionSphere), sim_world) {
+                if near_gate(h, &pieces, &c, opening_range(class.inner_collision_sphere), sim_world) {
                     found = true;
                     continue;
                 }

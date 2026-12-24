@@ -7,7 +7,7 @@
 //! afresh), the next attack and expansion times (saved relative to the game clock; `RestoreManagers` rebases them),
 //! the centres and the history. A retail file (to 0.250) holds the deleted C++ managers' blocks, stepped over
 //! ([`legacy_load`]); a port save of 0.251-0.280 holds them with the port's additions and does not load. The
-//! original's 0.229-0.231 block (its seventh) lacks the four fields `mLF14`.. (read from 0.232), the space dock pair
+//! original's 0.229-0.231 block (its seventh) lacks the four fields `lf14`.. (read from 0.232), the space dock pair
 //! is read from 0.236 and the favourite space type from 0.237.
 //!
 //! Kept quirks: a field read leaves what the file left when it fails (the host's read-into-the-old-value); the
@@ -18,7 +18,6 @@
 //! The record is read and written through its raw pointer field by field, never by a reference held across a host
 //! call.
 
-#![allow(non_snake_case)]
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the 32-bit file words are
 // needed there
 #![allow(clippy::unnecessary_cast)]
@@ -100,7 +99,7 @@ impl crate::units::player::PlayerMutation for LoadedPlayer {
         f.apply_load(snapshot);
         if live && loaded.favorites_ok {
             let saved = Favorites {
-                types: [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType],
+                types: [f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type, f.favorite_space_type],
                 history: f.lists().history.clone(),
             };
             world.fixups.queue(WorldFixup::Player(PlayerRestore::Favorites { slot, player, saved }));
@@ -121,16 +120,16 @@ impl PlayerRestore {
         match self {
             Self::Favorites { slot, player, saved } => {
                 let Some(f) = restored_fields(w, slot, player) else { return };
-                [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType] = saved.types;
+                [f.favorite_land_type, f.favorite_sea_type, f.favorite_air_type, f.favorite_space_type] = saved.types;
                 f.lists_mut().history = saved.history;
             }
             Self::Running { slot, player, loaded } => {
                 let Some(f) = restored_fields(w, slot, player) else { return };
-                f.mPopulationCap = loaded.population_cap as _;
-                f.mIsEnableTimeSet = loaded.enable_time_set;
-                f.mRegroupPending = loaded.regroup_pending;
-                f.mNextPopulationTime = loaded.next_population_time as _;
-                f.mLastDamagedTime = loaded.last_damaged_time as _;
+                f.population_cap = loaded.population_cap as _;
+                f.is_enable_time_set = loaded.enable_time_set;
+                f.regroup_pending = loaded.regroup_pending;
+                f.next_population_time = loaded.next_population_time as _;
+                f.last_damaged_time = loaded.last_damaged_time as _;
             }
         }
     }
@@ -227,102 +226,102 @@ macro_rules! save_fields {
 macro_rules! seg_a {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mLBD4, mFavoriteLandType, mNextEnableTime,
+            lbd4, favorite_land_type, next_enable_time,
         )
     };
 }
 macro_rules! seg_b {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mBuildingDamaged, mCitizenDamaged, mIsStarted,
+            building_damaged, citizen_damaged, is_started,
         )
     };
 }
 macro_rules! seg_c {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mActive,
+            active,
         )
     };
 }
 macro_rules! seg_d {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mUsesFishing, mUnitCostMedium, mCarrierMaxPerGroup, mCarrierPopPercentage, mCarrierChance,
-            mNumAirExplorers, mComputerAggression, mAttackEnemyChance, mAttackToClaimResourceChance,
-            mAttackForRevengeChance, mAttackGroupSizeMax, mAttackGroupSizeMin, mAttackFrequencyPerEpoch,
-            mAttackFrequencyCeiling, mAttackFrequencyFloor, mAttackFrequencyMax, mAttackFrequencyMin,
-            mInitialAttackDelayPerEpoch, mAttackDelayCeiling, mAttackDelayFloor, mInitialAttackDelayMax,
-            mInitialAttackDelayMin, mSpecializedUnitPercentage, mTownGuardPercentage, mLD78, mLD7C,
-            mCitizenPercentage, mDefenseGroupSizeMax, mDefenseGroupSizeMin, mEpochFrequencyMax,
-            mEpochFrequencyMin, mGuardContinentPercentage, mGuardChokepointAirPercentage,
-            mGuardChokepointPercentage, mGuardHighGroundPercentage, mFC38, mFC3C, mFC40, mFC44, mFC48, mFC4C,
-            mFC50, mFC54, mFC58, mGuardTownPercentage, mGuardTownLandPercentage, mGuardWaterwayPercentage,
-            mHeroMaxPerGroup, mHeroPopPercentage, mHeroChance, mNumImprovedUnitTypes, mNumImprovedAttributes,
-            mReplenishDelayMax, mReplenishDelayMin, mNumLandExplorers, mNumChokePointsToGuard, mAirportMax,
-            mArcheryRangeMax, mBarracksMax, mDockMax, mGranaryMax, mHospitalMax, mCyberFactoryMax, mCyberLabMax,
-            mNavalYardMax, mUniversityMax, mSiegeFactoryMax, mStableMax, mTempleMax, mDefensiveUnitCap,
-            mMaxAttackResponseRange, mMilitaryPopPercentage, mAidThreatThreshold, mPriestMaxPerGroup,
-            mPriestPopPercentage, mPriestChance, mProphetMaxPerGroup, mProphetPopPercentage, mProphetChance,
-            mResearchFrequency, mDropOffDistance, mNumSeaExplorers, mMaxEnabledManagers, mManagerAttackWait,
-            mManagerEpochAdvanceWait, mEnableStockProduction, mEnableStockResource, mEnableStockCivilization,
-            mEnableStockExploration, mEnableStockDefense, mEnableStockBuild, mLE80, mEnableStockResearch,
-            mEnableStockCombat, mEnableInterval, mMilitaryCountWeight, mWorkerCountWeight, mUnitsPerAirport,
-            mUnitsPerArcheryRange, mUnitsPerBarracks, mUnitsPerDock, mUnitsPerGranary, mUnitsPerHospital,
-            mUnitsPerCyberFactory, mUnitsPerCyberLab, mUnitsPerNavalYard, mUnitsPerUniversity,
-            mUnitsPerSiegeFactory, mUnitsPerStable, mUnitsPerTemple, mCanBuild, mIsCheating, mCanDefend, mBF4E,
-            mCanExplore, mCanGather, mIsCitizenPercentageSet, mCanAttack, mIgnoreOthers, mDifficulty,
-            mAttackFrequencyModifierEasy, mAttackFrequencyModifierHard, mAttackDelayModifierEasy,
-            mAttackDelayModifierHard, mAttackGroupModifierEasy, mAttackGroupModifierHard,
-            mUnitCostReductionEasy, mUnitCostReductionHard, mEpochFrequencyModifierEasy,
-            mEpochFrequencyModifierHard, mPopLimitAdjustmentEasy, mPopLimitAdjustmentHard,
-            mResearchFrequencyModifierEasy, mResearchFrequencyModifierHard,
+            uses_fishing, unit_cost_medium, carrier_max_per_group, carrier_pop_percentage, carrier_chance,
+            num_air_explorers, computer_aggression, attack_enemy_chance, attack_to_claim_resource_chance,
+            attack_for_revenge_chance, attack_group_size_max, attack_group_size_min, attack_frequency_per_epoch,
+            attack_frequency_ceiling, attack_frequency_floor, attack_frequency_max, attack_frequency_min,
+            initial_attack_delay_per_epoch, attack_delay_ceiling, attack_delay_floor, initial_attack_delay_max,
+            initial_attack_delay_min, specialized_unit_percentage, town_guard_percentage, ld78, ld7c,
+            citizen_percentage, defense_group_size_max, defense_group_size_min, epoch_frequency_max,
+            epoch_frequency_min, guard_continent_percentage, guard_chokepoint_air_percentage,
+            guard_chokepoint_percentage, guard_high_ground_percentage, fc38, fc3c, fc40, fc44, fc48, fc4c,
+            fc50, fc54, fc58, guard_town_percentage, guard_town_land_percentage, guard_waterway_percentage,
+            hero_max_per_group, hero_pop_percentage, hero_chance, num_improved_unit_types, num_improved_attributes,
+            replenish_delay_max, replenish_delay_min, num_land_explorers, num_choke_points_to_guard, airport_max,
+            archery_range_max, barracks_max, dock_max, granary_max, hospital_max, cyber_factory_max, cyber_lab_max,
+            naval_yard_max, university_max, siege_factory_max, stable_max, temple_max, defensive_unit_cap,
+            max_attack_response_range, military_pop_percentage, aid_threat_threshold, priest_max_per_group,
+            priest_pop_percentage, priest_chance, prophet_max_per_group, prophet_pop_percentage, prophet_chance,
+            research_frequency, drop_off_distance, num_sea_explorers, max_enabled_managers, manager_attack_wait,
+            manager_epoch_advance_wait, enable_stock_production, enable_stock_resource, enable_stock_civilization,
+            enable_stock_exploration, enable_stock_defense, enable_stock_build, le80, enable_stock_research,
+            enable_stock_combat, enable_interval, military_count_weight, worker_count_weight, units_per_airport,
+            units_per_archery_range, units_per_barracks, units_per_dock, units_per_granary, units_per_hospital,
+            units_per_cyber_factory, units_per_cyber_lab, units_per_naval_yard, units_per_university,
+            units_per_siege_factory, units_per_stable, units_per_temple, can_build, is_cheating, can_defend, bf4e,
+            can_explore, can_gather, is_citizen_percentage_set, can_attack, ignore_others, difficulty,
+            attack_frequency_modifier_easy, attack_frequency_modifier_hard, attack_delay_modifier_easy,
+            attack_delay_modifier_hard, attack_group_modifier_easy, attack_group_modifier_hard,
+            unit_cost_reduction_easy, unit_cost_reduction_hard, epoch_frequency_modifier_easy,
+            epoch_frequency_modifier_hard, pop_limit_adjustment_easy, pop_limit_adjustment_hard,
+            research_frequency_modifier_easy, research_frequency_modifier_hard,
         )
     };
 }
 macro_rules! seg_e {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mUnitsPerTankFactory, mTankFactoryMax, mMinMilitaryBuildingsEasy, mMinMilitaryBuildingsEasyDM,
-            mMinMilitaryBuildingsMedium, mMinMilitaryBuildingsMediumDM, mMinMilitaryBuildingsHard,
-            mMinMilitaryBuildingsHardDM, mRPSSelectionNonIslands, mRPSSelectionIslands, mSpecializedUnitChance,
-            mDMEarlyAttackTime, mDMEarlyAttackScale, mNavalUnitWeight, mAirUnitWeight,
+            units_per_tank_factory, tank_factory_max, min_military_buildings_easy, min_military_buildings_easy_dm,
+            min_military_buildings_medium, min_military_buildings_medium_dm, min_military_buildings_hard,
+            min_military_buildings_hard_dm, rps_selection_non_islands, rps_selection_islands, specialized_unit_chance,
+            dm_early_attack_time, dm_early_attack_scale, naval_unit_weight, air_unit_weight,
         )
     };
 }
 macro_rules! seg_f {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mMaxFlameThrowers, mAttackStarted, mDefensiveUnitUpdateEasy, mDefensiveUnitUpdateMedium,
-            mDefensiveUnitUpdateHard, mDMDefensiveUnitUpdateEasy, mDMDefensiveUnitUpdateMedium,
-            mDMDefensiveUnitUpdateHard, mTownGuardUpdateEasy, mTownGuardUpdateMedium, mTownGuardUpdateHard,
-            mDMTownGuardUpdateEasy, mDMTownGuardUpdateMedium, mDMTownGuardUpdateHard, mPopLimitAdjustmentMedium,
-            mAttackGroupModifierMedium, mAssistAlliesDelayEasy, mAssistAlliesDelayMedium,
-            mAssistAlliesDelayHard, mShipsToMaintainDMEasy, mShipsToMaintainDMMedium, mShipsToMaintainDMHard,
-            mShipsToMaintainEasy, mShipsToMaintainMedium, mShipsToMaintainHard, mShipMaintenanceTimer,
-            mSiegeWeaponPercentage, mBonzaiAttackLevel, mFavoriteSeaType, mFavoriteAirType,
-            mNextIslandExpansionTime, mExpansionTimerEasy, mExpansionTimerMedium, mExpansionTimerHard,
+            max_flame_throwers, attack_started, defensive_unit_update_easy, defensive_unit_update_medium,
+            defensive_unit_update_hard, dm_defensive_unit_update_easy, dm_defensive_unit_update_medium,
+            dm_defensive_unit_update_hard, town_guard_update_easy, town_guard_update_medium, town_guard_update_hard,
+            dm_town_guard_update_easy, dm_town_guard_update_medium, dm_town_guard_update_hard, pop_limit_adjustment_medium,
+            attack_group_modifier_medium, assist_allies_delay_easy, assist_allies_delay_medium,
+            assist_allies_delay_hard, ships_to_maintain_dm_easy, ships_to_maintain_dm_medium, ships_to_maintain_dm_hard,
+            ships_to_maintain_easy, ships_to_maintain_medium, ships_to_maintain_hard, ship_maintenance_timer,
+            siege_weapon_percentage, bonzai_attack_level, favorite_sea_type, favorite_air_type,
+            next_island_expansion_time, expansion_timer_easy, expansion_timer_medium, expansion_timer_hard,
         )
     };
 }
 macro_rules! seg_g {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mLF14, mLF1C, mLF18, mLF20,
+            lf14, lf1c, lf18, lf20,
         )
     };
 }
 macro_rules! seg_h {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mUnitsPerSpaceDock, mSpaceDockMax,
+            units_per_space_dock, space_dock_max,
         )
     };
 }
 macro_rules! seg_i {
     ($m:ident, $($a:tt)*) => {
         $m!($($a)*;
-            mFavoriteSpaceType,
+            favorite_space_type,
         )
     };
 }
@@ -337,12 +336,12 @@ pub(crate) fn overlay_current(snapshot: &mut EeCpFields, saved: &EeCpFields) {
         };
     }
     seg_a!(copy_fields, snapshot, saved);
-    snapshot.mIsEnableTimeSet = saved.mIsEnableTimeSet;
+    snapshot.is_enable_time_set = saved.is_enable_time_set;
     seg_b!(copy_fields, snapshot, saved);
-    snapshot.mNextAttackTime = saved.mNextAttackTime;
+    snapshot.next_attack_time = saved.next_attack_time;
     seg_c!(copy_fields, snapshot, saved);
     seg_d!(copy_fields, snapshot, saved);
-    snapshot.mNextExpansionTime = saved.mNextExpansionTime;
+    snapshot.next_expansion_time = saved.next_expansion_time;
     seg_e!(copy_fields, snapshot, saved);
     snapshot.lists_mut().history.clone_from(&saved.lists().history);
     seg_f!(copy_fields, snapshot, saved);
@@ -390,9 +389,9 @@ pub fn load(
         r = sections.load_placement(f, sim_world); // (stage 6: the managers' block is the town centre tile)
     }
     seg_a!(load_fields, f, r, p);
-    load_fields!(f, r, p; mIsEnableTimeSet);
+    load_fields!(f, r, p; is_enable_time_set);
     seg_b!(load_fields, f, r, p);
-    load_fields!(f, r, p; mNextAttackTime);
+    load_fields!(f, r, p; next_attack_time);
     seg_c!(load_fields, f, r, p);
     let mut count = 0u32;
     if r == OK {
@@ -407,7 +406,7 @@ pub fn load(
         }
     }
     seg_d!(load_fields, f, r, p);
-    load_fields!(f, r, p; mNextExpansionTime);
+    load_fields!(f, r, p; next_expansion_time);
     seg_e!(load_fields, f, r, p);
     if r == OK {
         (r, count) = f.read_ulong(count);
@@ -493,7 +492,7 @@ pub fn save(
     }
     seg_b!(save_fields, f, r, p);
     if r == OK {
-        r = f.write_ulong((p.mNextAttackTime as u32).wrapping_sub(game_time));
+        r = f.write_ulong((p.next_attack_time as u32).wrapping_sub(game_time));
     }
     seg_c!(save_fields, f, r, p);
     if r == OK {
@@ -508,7 +507,7 @@ pub fn save(
     }
     seg_d!(save_fields, f, r, p);
     if r == OK {
-        r = f.write_ulong((p.mNextExpansionTime as u32).wrapping_sub(game_time));
+        r = f.write_ulong((p.next_expansion_time as u32).wrapping_sub(game_time));
     }
     seg_e!(save_fields, f, r, p);
     if r == OK {
@@ -529,7 +528,7 @@ pub fn save(
     seg_i!(save_fields, f, r, p);
     // port (0.256): the running values, without changing the running game
     if r == OK && has_running_state(major, minor) {
-        save_fields!(f, r, p; mPopulationCap, mIsEnableTimeSet, mRegroupPending, mNextPopulationTime, mLastDamagedTime);
+        save_fields!(f, r, p; population_cap, is_enable_time_set, regroup_pending, next_population_time, last_damaged_time);
     }
     r
 }

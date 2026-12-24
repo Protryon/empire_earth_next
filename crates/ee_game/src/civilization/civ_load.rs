@@ -67,7 +67,7 @@ fn finish<C: Cpp + ?Sized>(
 /// cannot be read is not there.
 pub(crate) fn premades(files: &ee_sim::tech::capture_rec::CivilizationFiles) -> Vec<(String, Vec<u32>)> {
     let read = |entry: &ee_sim::tech::civ::EeTechCivEntry| {
-        let name = ee_sim::tech::civ::c_bytes(&entry.mFileName);
+        let name = ee_sim::tech::civ::c_bytes(&entry.file_name);
         let file = [name.as_slice(), CIV_KEY].concat();
         let bytes = match files.mods().file(&name) {
             Some(bytes) => bytes.to_vec(),

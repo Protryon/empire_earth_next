@@ -70,10 +70,10 @@ impl Catalog {
             use ee_sim::units::script;
             let citizen = world.class(ee_sim::ids::ClassId::new(32)).unwrap();
             assert_eq!(citizen.ai_script_name_str(), "Citizen");
-            assert!(citizen.links.mBehavior.is_some());
-            let model = world.graphics().fields(citizen.links.mModel).unwrap();
+            assert!(citizen.links.behavior.is_some());
+            let model = world.graphics().fields(citizen.links.model).unwrap();
             assert!(model.frame_counts.iter().any(|&frames| frames > 1));
-            assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.mIsHuman);
+            assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.is_human);
             assert!(script::class_action(&world, citizen, script::action_id(b"Idle")).is_some());
             assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);
         }
@@ -150,7 +150,7 @@ impl Catalog {
             let mut bad = sets.clone();
             let link = 4
                 + std::mem::size_of::<ee_sim::app::unit_sets::DbUnitSet>()
-                + std::mem::offset_of!(ee_sim::app::unit_sets::DbUnitSet, mIncludedSet);
+                + std::mem::offset_of!(ee_sim::app::unit_sets::DbUnitSet, included_set);
             bad[link..link + 4].copy_from_slice(&1i32.to_le_bytes());
             assert_eq!(
                 objects.build_world(&tech, data.clone(), &families, &bad, &scripts).err(),

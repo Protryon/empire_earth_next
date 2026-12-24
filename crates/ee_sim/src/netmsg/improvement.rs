@@ -17,11 +17,11 @@ impl AcceptedImprovement {
     pub(crate) fn resolve(self, world: &crate::World) -> Option<Improvement> {
         let handle = accepted::linked_unit(world, self.target)?;
         let unit = world.units().get_by_handle(handle)?;
-        if unit.unit.mHitPoints <= 0 {
+        if unit.unit.hit_points <= 0 {
             return None;
         }
-        let buyer = world.player_key(unit.rts.mPlayer?);
-        let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
+        let buyer = world.player_key(unit.rts.player?);
+        let ty = world.class(unit.unit.unit_class?)?.fields.unit_type;
         Some(Improvement {
             buyer,
             ty,

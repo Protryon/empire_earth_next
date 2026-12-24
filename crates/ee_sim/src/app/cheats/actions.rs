@@ -41,9 +41,9 @@ impl CheatAction {
                     if simple {
                         let u = world.units().get_by_handle(unit)?;
                         if u.unit
-                            .mUnitClass
+                            .unit_class
                             .and_then(|id| world.class(id))
-                            .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryResource)
+                            .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryResource)
                         {
                             player_units::queue_kill_in(world, player_units::Roster::OwnerOf(Some(unit)), unit, false);
                         }
@@ -104,12 +104,12 @@ impl CheatAction {
         };
         match self {
             Self::Kill { .. } | Self::Heal | Self::RestorePower | Self::Refuel => {
-                let first = world.player_by_handle(pl)?.objects.mFirstUnit?;
+                let first = world.player_by_handle(pl)?.objects.first_unit?;
                 walk_units(world, self, first, local)
             }
             Self::Explore => Some(Pending::Explore(pl)),
             Self::MakeVisible => {
-                let slot = world.player_by_handle(pl)?.rts.mSlot;
+                let slot = world.player_by_handle(pl)?.rts.slot;
                 (local == Some(pl)).then_some(Pending::Output(CheatOutput::MakeVisible { slot }))
             }
             Self::ResearchAll => {
@@ -121,27 +121,27 @@ impl CheatAction {
                 if epoch >= tech.epoch_count() || epoch <= 0 {
                     return None;
                 }
-                let id = world.player_by_handle(pl)?.objects.mTechnologies?;
-                if epoch <= tech.tree_fields(id).mCurrentEpoch {
+                let id = world.player_by_handle(pl)?.objects.technologies?;
+                if epoch <= tech.tree_fields(id).current_epoch {
                     return None;
                 }
                 Some(Pending::Epoch(crate::tech::nodes::BoundTree::resolve(world, id)?, epoch))
             }
             Self::ToggleInstantBuild => {
                 let fields = &mut world.player_by_handle_mut(pl)?.fields;
-                fields.mInstantBuild = !fields.mInstantBuild;
+                fields.instant_build = !fields.instant_build;
                 None
             }
             Self::EndGame { win } => {
                 Some(Pending::Output(CheatOutput::EndGame { victory: win == (local == Some(pl)) }))
             }
             Self::AddResource(resource, amount) => {
-                world.player_by_handle(pl)?.saved.mResourceCaps.get(resource as usize)?;
+                world.player_by_handle(pl)?.saved.resource_caps.get(resource as usize)?;
                 crate::units::player_kind::add_resource_in(world, pl, resource, amount);
                 None
             }
             Self::ClearResource(resource) => {
-                *world.player_by_handle_mut(pl)?.saved.mResourceCaps.get_mut(resource as usize)? = 0;
+                *world.player_by_handle_mut(pl)?.saved.resource_caps.get_mut(resource as usize)? = 0;
                 None
             }
         }
@@ -154,7 +154,7 @@ enum Pause {
     KillSimple,
 }
 
-/// Read mNext after the body, including after a kill changes the list.
+/// Read next after the body, including after a kill changes the list.
 /// Repairing an unselected unit and restoring power or fuel never reenter.
 fn walk_units(
     world: &mut World,
@@ -171,17 +171,17 @@ fn walk_units(
 }
 
 fn next(world: &World, unit: UnitHandle) -> Option<UnitHandle> {
-    world.units().key_of(world.units().get_by_handle(unit)?.rts.mNext?)
+    world.units().key_of(world.units().get_by_handle(unit)?.rts.next?)
 }
 
 fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Option<PlayerHandle>) -> Option<Pause> {
     let u = world.units().get_by_handle(unit)?;
-    let complex = u.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
+    let complex = u.unit.complex_unit.and_then(|id| world.units().key_of(id));
     if let CheatAction::Kill { all } = action {
         if !all {
             if let Some(p) = local.and_then(|h| world.player_by_handle(h)) {
-                let active = p.objects.mActiveGroup.and_then(|id| world.groups().get(id));
-                if p.objects.mViewedUnit == Some(unit)
+                let active = p.objects.active_group.and_then(|id| world.groups().get(id));
+                if p.objects.viewed_unit == Some(unit)
                     || complex.is_some_and(|cx| active.is_some_and(|g| g.units.contains(&cx)))
                 {
                     return None;
@@ -191,31 +191,31 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Op
         if let Some(target) = complex {
             return Some(Pause::KillComplex(target));
         }
-        world.units_mut().get_by_handle_mut(unit)?.unit.mResourceAmount = 0;
+        world.units_mut().get_by_handle_mut(unit)?.unit.resource_amount = 0;
         return Some(Pause::KillSimple);
     }
-    if u.unit.mHitPoints <= 0 {
+    if u.unit.hit_points <= 0 {
         return None;
     }
-    let stats = &world.upgrade(u.unit.mStats)?.fields;
+    let stats = &world.upgrade(u.unit.stats)?.fields;
     match action {
         CheatAction::Heal => {
-            let points = i64::from(stats.mMaxHitPoints);
+            let points = i64::from(stats.max_hit_points);
             crate::units::eu_body::set_points_in(world, Some(unit), points).map(Pause::Heal)
         }
         CheatAction::RestorePower => {
-            let power = stats.mPower;
+            let power = stats.power;
             let c = &mut world.units_mut().get_by_handle_mut(complex?)?.complex;
-            if c.mPowerRegenTimer > 0 && c.mPower != power {
-                c.mPower = power;
+            if c.power_regen_timer > 0 && c.power != power {
+                c.power = power;
             }
             None
         }
-        CheatAction::Refuel if stats.mFlightTime > 0 => {
-            let time = stats.mFlightTime;
+        CheatAction::Refuel if stats.flight_time > 0 => {
+            let time = stats.flight_time;
             // The legacy commandable-byte check only normalized values
             // other than 0 and 1. Both valid bool values stay unchanged.
-            world.units_mut().get_by_handle_mut(complex?)?.complex.mFlightTime = time;
+            world.units_mut().get_by_handle_mut(complex?)?.complex.flight_time = time;
             None
         }
         _ => None,
@@ -234,7 +234,7 @@ fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass
                     continue;
                 }
                 let Some(class) = world.unit_classes().by_handle(slot.class) else { continue };
-                let Some(table) = class.links.mImprovements.and_then(|table| table.fields(world.data())) else {
+                let Some(table) = class.links.improvements.and_then(|table| table.fields(world.data())) else {
                     continue;
                 };
                 let Some(upgrade) = world.upgrade(slot.upgrade) else { continue };
@@ -244,7 +244,7 @@ fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass
                 }
             }
         }
-        world.player_by_handle_mut(player)?.fields.mQueued.erase(unit_type);
+        world.player_by_handle_mut(player)?.fields.queued.erase(unit_type);
         slot = next_research_class(world, Some(player), slot.index + 1)?;
         start = 0;
     }

@@ -74,7 +74,7 @@ pub(super) fn stats<'a>(
     w: &'a crate::World,
     unit: Option<&crate::world::Unit>,
 ) -> Option<&'a crate::world::unit_class_upgrade::UnitClassUpgrade> {
-    w.upgrade(unit?.unit.mStats)
+    w.upgrade(unit?.unit.stats)
 }
 
 /// `EEGetTileLine(x1, y1, x2, y2, &tiles, ends, thin)`: the tiles (ee_combat's rasteriser); CBTL records them.
@@ -114,15 +114,15 @@ fn start_height<H: LfHost + ?Sized>(
     let (matrix, weapon) = h.read_line(
         |w| {
             let source = unit_in(w, unit);
-            let complex = source.and_then(|u| w.units().get(u.unit.mComplexUnit?));
+            let complex = source.and_then(|u| w.units().get(u.unit.complex_unit?));
             let weapon = (!bare).then(|| {
                 let model = h.model(w, source);
                 let (handle, slot, frame, index, scale) = complex.map_or((None, 0, 0, 0, 1.), |u| {
                     (
                         u.key(),
-                        u.complex.mAnimation as usize,
+                        u.complex.animation as usize,
                         u.physical_model.frame,
-                        u.complex.mWeaponTagPoint as usize,
+                        u.complex.weapon_tag_point as usize,
                         u.physical_model.scale,
                     )
                 });
@@ -143,7 +143,7 @@ fn start_height<H: LfHost + ?Sized>(
             if let Some(turret) = part.turret {
                 i.turret = 1;
                 i.yaw = h.read_line(
-                    |w| unit_in(w, complex).map_or(0., |u| u.complex.mTurretAngles[turret as usize]),
+                    |w| unit_in(w, complex).map_or(0., |u| u.complex.turret_angles[turret as usize]),
                     sim_world,
                 );
             }
@@ -195,17 +195,17 @@ fn target_top<H: LfHost + ?Sized>(
     let Some((model, slot, frame, mut top)) = h.read_line(
         |w| {
             let source = unit_in(w, target)?;
-            let u = w.units().get(source.unit.mComplexUnit?)?;
+            let u = w.units().get(source.unit.complex_unit?)?;
             Some((
                 h.model(w, Some(source)),
-                u.complex.mAnimation as usize,
+                u.complex.animation as usize,
                 u.physical_model.frame,
                 EeCombatTargetTop {
                     present: 1,
-                    scale: stats(w, Some(source)).map_or(0., |s| s.fields.mScale),
-                    built: i32::from(u.complex.mIsBuilt),
-                    hit_points: u.unit.mHitPoints,
-                    max_hit_points: stats(w, Some(u)).map_or(0, |s| s.fields.mMaxHitPoints),
+                    scale: stats(w, Some(source)).map_or(0., |s| s.fields.scale),
+                    built: i32::from(u.complex.is_built),
+                    hit_points: u.unit.hit_points,
+                    max_hit_points: stats(w, Some(u)).map_or(0, |s| s.fields.max_hit_points),
                     z: u.physical_model.location.m[2][3],
                     box_top: 0.,
                 },
@@ -273,15 +273,15 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
             }
             let from = unit_in(w, unit);
             let to = unit_in(w, target);
-            let class = from.and_then(|u| w.class(u.unit.mUnitClass?));
+            let class = from.and_then(|u| w.class(u.unit.unit_class?));
             let input = EeCombatLineIn {
-                from_x: from.map_or(0, |u| u.rts.mTileX),
-                from_y: from.map_or(0, |u| u.rts.mTileY),
-                to_x: to.map_or(0, |u| u.rts.mTileX),
-                to_y: to.map_or(0, |u| u.rts.mTileY),
-                skips_check: i32::from(class.is_some_and(|c| c.fields.mSkipsLineOfFireCheck)),
-                target_alive: i32::from(to.is_some_and(|u| u.unit.mHitPoints > 0)),
-                bare: i32::from(class.is_some_and(|c| c.fields.mIsMelee)),
+                from_x: from.map_or(0, |u| u.rts.tile_x),
+                from_y: from.map_or(0, |u| u.rts.tile_y),
+                to_x: to.map_or(0, |u| u.rts.tile_x),
+                to_y: to.map_or(0, |u| u.rts.tile_y),
+                skips_check: i32::from(class.is_some_and(|c| c.fields.skips_line_of_fire_check)),
+                target_alive: i32::from(to.is_some_and(|u| u.unit.hit_points > 0)),
+                bare: i32::from(class.is_some_and(|c| c.fields.is_melee)),
             };
             Some((input, h.active_capture(w)))
         },
@@ -300,7 +300,7 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
                     if handle.is_none() {
                         -1
                     } else {
-                        unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32)
+                        unit_in(w, handle).map_or(0, |u| u.rts.unit_id as i32)
                     }
                 };
                 ([id(unit), id(target)], blocker.map_or(-1, id))

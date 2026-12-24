@@ -11,7 +11,7 @@ use crate::world::restore::Restorable;
 
 impl EeUnitsComplexDopFields {
     pub(super) fn reset(&mut self) {
-        *self = Self { mTileX: -10000, mTileY: -10000, mTransformation: self.mTransformation, ..Default::default() };
+        *self = Self { tile_x: -10000, tile_y: -10000, transformation: self.transformation, ..Default::default() };
     }
 }
 
@@ -75,9 +75,9 @@ pub(super) fn install_native(
     let Some(record) = world.units().get_by_saved(source) else { return Ok(None) };
     let unit = record.key();
     if let Some(state) = &appearance {
-        let class = record.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("missing native image class")?;
-        if !(1..=map.size()).contains(&i64::from(class.fields.mTileSize))
-            || map.tile(i64::from(state.mTileX), i64::from(state.mTileY)).is_none()
+        let class = record.unit.unit_class.and_then(|id| world.class(id)).ok_or("missing native image class")?;
+        if !(1..=map.size()).contains(&i64::from(class.fields.tile_size))
+            || map.tile(i64::from(state.tile_x), i64::from(state.tile_y)).is_none()
         {
             return Err("invalid native image footprint");
         }
@@ -103,9 +103,9 @@ impl RecordUpdate<DoppelgangerId> for TakeImage {
             return SavedImage::default();
         };
         SavedImage {
-            unit: d.base.mUnit.saved(),
-            player: d.base.mPlayer.saved() as i32,
-            model: d.base.mIsComplex.then(|| std::mem::take(&mut d.complex.mModel).saved()),
+            unit: d.base.unit.saved(),
+            player: d.base.player.saved() as i32,
+            model: d.base.is_complex.then(|| std::mem::take(&mut d.complex.model).saved()),
         }
     }
 }
@@ -119,13 +119,13 @@ impl RecordUpdate<DoppelgangerId> for PlaceModel {
     type Output = Option<(bool, i32, i32)>;
     fn apply(self, world: &mut crate::World, id: DoppelgangerId) -> Self::Output {
         let d = world.doppelganger_mut(id)?;
-        d.complex.mModel = self.model;
-        d.complex.mFrame = d.complex.mFrame.min(self.last);
-        let (x, y) = (d.complex.mTileX, d.complex.mTileY);
-        let unit = d.base.mUnit.live();
+        d.complex.model = self.model;
+        d.complex.frame = d.complex.frame.min(self.last);
+        let (x, y) = (d.complex.tile_x, d.complex.tile_y);
+        let unit = d.base.unit.live();
         let airport = crate::units::rec::unit_in(world, unit)
-            .and_then(|u| world.class(u.unit.mUnitClass?))
-            .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32);
+            .and_then(|u| world.class(u.unit.unit_class?))
+            .is_some_and(|c| c.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32);
         super::dm_body::Footprint::placed(x, y, airport).apply(world, id);
         Some((airport, x, y))
     }
@@ -151,11 +151,11 @@ impl ModelRepair {
 }
 
 pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
-    unit.complex.mIsFoundation = land
+    unit.complex.is_foundation = land
         && kind != crate::unit_ids::EEUnitTypeID::kUnitTypeFarm as u32
-        && !unit.complex.mIsBuilt
-        && unit.unit.mHitPoints == 1;
-    unit.complex.mIsFoundation
+        && !unit.complex.is_built
+        && unit.unit.hit_points == 1;
+    unit.complex.is_foundation
 }
 
 /// Read one registration at a time. A model callback can change the live

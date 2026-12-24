@@ -12,14 +12,14 @@ fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
     world.set_player(pid, Box::new(crate::world::Player::new()));
     let (id, owner) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.rts.mUnitID = 27;
-    part.rts.mPlayer = Some(pid);
-    part.unit.mHitPoints = 1;
-    part.unit.mComplexUnit = Some(id);
+    part.rts.unit_id = 27;
+    part.rts.player = Some(pid);
+    part.unit.hit_points = 1;
+    part.unit.complex_unit = Some(id);
     let (part_id, unit) = world.units_mut().insert(part, false);
     let snapshot = unit_in(&world, Some(unit));
     assert_eq!(snapshot, ContagionUnit { alive: true, complex: Some(owner), id: 27, player: world.player_key(pid) });
-    world.units_mut().get_mut(part_id).unwrap().unit.mHitPoints = 0;
+    world.units_mut().get_mut(part_id).unwrap().unit.hit_points = 0;
     assert!(!unit_in(&world, Some(unit)).alive);
     world.units_mut().remove(part_id);
     assert_eq!(unit_in(&world, Some(unit)), ContagionUnit::default());
@@ -185,20 +185,20 @@ fn world() -> (WorldStore, [UnitHandle; 4]) {
     use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
     let mut w = crate::World::new();
     // The fixture's default functor uses slot zero, a set with no exclusions.
-    ReplaceSets(&[DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut w);
+    ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut w);
     for (id, other) in [(1, 2), (2, 1)] {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mPlayerID = id;
-        player.saved.mEnemies[other] = 1;
+        player.rts.player_id = id;
+        player.saved.enemies[other] = 1;
         w.set_player(crate::ids::PlayerId::new(id as u8).unwrap(), player);
     }
     let handles = [1, 2, 3, 4].map(|index| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = index * 0x11;
-        unit.rts.mPlayer = crate::ids::PlayerId::new(if index <= 2 { 1 } else { 2 });
-        unit.unit.mHitPoints = i32::from(index != 3);
+        unit.rts.unit_id = index * 0x11;
+        unit.rts.player = crate::ids::PlayerId::new(if index <= 2 { 1 } else { 2 });
+        unit.unit.hit_points = i32::from(index != 3);
         let (id, handle) = w.units_mut().insert(unit, false);
-        w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         handle
     });
     (WorldStore::new(w), handles)
@@ -208,7 +208,7 @@ fn held(owner: &WorldStore, unit: UnitHandle) -> (u32, u32) {
     owner.inspect(|world| {
         let arena = world.units();
         let id = arena.id_of_handle(unit).unwrap();
-        (arena.holders(id).unwrap(), arena.get(id).unwrap().complex.mCalamityFlags)
+        (arena.holders(id).unwrap(), arena.get(id).unwrap().complex.calamity_flags)
     })
 }
 
@@ -254,7 +254,7 @@ fn ids_go_on_from_the_last_and_a_loaded_game_keeps_its_helpers() {
     assert_eq!(m.helpers.len(), 2, "nothing is destroyed while the loaded game awaits its pointers");
     m.calamity_indexes.clear();
     arena.update(|sim_world| m.destroy(&mut w, 1, sim_world));
-    assert_eq!(m.helper(1).map(|h| h.fields.mHelperID), None);
+    assert_eq!(m.helper(1).map(|h| h.fields.helper_id), None);
     assert!(m.helper(2).is_some());
 }
 
@@ -264,11 +264,11 @@ fn swaps_transfer_holders_and_flags_after_camera_before_effects() {
     let mut active = crate::World::new();
     let mut insert = |alive| {
         let mut unit = Unit::new(true);
-        unit.unit.mHitPoints = i32::from(alive);
+        unit.unit.hit_points = i32::from(alive);
         let (id, handle) = active.units_mut().insert(Box::new(unit), false);
         let record = active.units_mut().get_mut(id).unwrap();
-        record.unit.mComplexUnit = Some(id);
-        record.complex.mCalamityFlags = 0x80;
+        record.unit.complex_unit = Some(id);
+        record.complex.calamity_flags = 0x80;
         (id, handle)
     };
     let (a, old) = insert(true);
@@ -289,8 +289,8 @@ fn swaps_transfer_holders_and_flags_after_camera_before_effects() {
     assert_eq!(active.contagions.helper(1).unwrap().units, [new]);
     assert_eq!(active.units().holders(a), Some(1));
     assert_eq!(active.units().holders(b), Some(2));
-    assert_eq!(active.units().get(a).unwrap().complex.mCalamityFlags, 0x80);
-    assert_eq!(active.units().get(b).unwrap().complex.mCalamityFlags, 0xa0);
+    assert_eq!(active.units().get(a).unwrap().complex.calamity_flags, 0x80);
+    assert_eq!(active.units().get(b).unwrap().complex.calamity_flags, 0xa0);
 
     let pair = active.begin_unit_swap(old, dead);
     active.finish_unit_swap(pair, None);
@@ -299,7 +299,7 @@ fn swaps_transfer_holders_and_flags_after_camera_before_effects() {
     active.finish_unit_swap(pair, None);
     assert!(active.contagions.helper(1).unwrap().units.is_empty());
     assert_eq!(active.units().holders(b), Some(1));
-    assert_eq!(active.units().get(b).unwrap().complex.mCalamityFlags, 0x80);
+    assert_eq!(active.units().get(b).unwrap().complex.calamity_flags, 0x80);
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
         world.contagions.archive(world.units())
     });
     arena.update(|world| {
-        world.units_mut().get_by_handle_mut(u[1]).unwrap().rts.mUnitID = 1;
+        world.units_mut().get_by_handle_mut(u[1]).unwrap().rts.unit_id = 1;
         world.contagions.helpers.clear();
     });
     let mut io = Log::default();
@@ -388,7 +388,7 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     let mut m = EeContagionManager::default();
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(2), Some(u[0]), sim_world));
     arena.update(|sim_world| m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false, sim_world));
-    m.helper_mut(1).unwrap().fields.mTimeSinceLastSpread = 1.5;
+    m.helper_mut(1).unwrap().fields.time_since_last_spread = 1.5;
     let expected = 1 + (1.5f32.to_bits() as i32 as i32) + 0x11 + 0x22 + 2000;
     let archive = arena.inspect(|world| m.archive(world.units()));
     assert_eq!(arena.inspect(|world| archive.helpers().next().unwrap().checksum(&mut w.io, world)), expected);
@@ -419,7 +419,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     let mut m = EeContagionManager::default();
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(40), Some(u[0]), sim_world));
     arena.update(|sim_world| m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false, sim_world));
-    m.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate = 2.5;
+    m.helper_mut(1).unwrap().fields.time_since_last_update = 2.5;
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(30), None, sim_world));
     assert_eq!(
         arena.inspect(|world| m.archive(world.units())).save(
@@ -448,7 +448,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     );
     assert_eq!((loaded.next_id, loaded.calamity_indexes.clone()), (2, vec![1, 0]));
     assert_eq!(loaded.helper_mut(1).unwrap().unit_ids, vec![0x11, 0x22]);
-    assert_eq!(loaded.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate, 2.5);
+    assert_eq!(loaded.helper_mut(1).unwrap().fields.time_since_last_update, 2.5);
     assert!(loaded.helper_mut(1).unwrap().units.is_empty());
 
     // unit 0x22 is gone; the second helper's calamity (index 0) too
@@ -456,8 +456,8 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     let mut player = Box::new(crate::world::Player::new());
     player.buckets[0x11].first = Some(u[0]);
     player.buckets[0x11].count = 1;
-    record.rts.mNumPlayers = 1;
-    record.rts.mPlayers[0] = Some(arena.update(|world| world.register_unplaced_player(player)));
+    record.rts.num_players = 1;
+    record.rts.players[0] = Some(arena.update(|world| world.register_unplaced_player(player)));
     let records = crate::world::WorldView::fixture(&record).fixture_records();
     arena.update(|world| crate::world::game_hooks::GameSession::publish(world, records));
     let source = HelperSource { calamity: cast(40), functor: functor(140), class_flags: 0x20 };
@@ -492,14 +492,14 @@ fn an_old_helper_has_no_update_timer() {
     let arena = WorldStore::default();
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(functor(50), cast(9));
-    h.fields = EeContagionHelperFields { mHelperID: 5, mTimeSinceLastSpread: 1.0, mTimeSinceLastUpdate: 2.0 };
+    h.fields = EeContagionHelperFields { helper_id: 5, time_since_last_spread: 1.0, time_since_last_update: 2.0 };
     arena.inspect(|world| h.archive(world.units())).save(&mut w.io, GameFile::of_temp(&mut TempSpec::new()));
     let mut old = EeContagionHelper::default();
     w.io.at = 0;
     assert_eq!(old.load(&mut w, GameFile::of_temp(&mut TempSpec::new()), 0, 0xe6,), 0);
     assert_eq!(
         old.fields,
-        EeContagionHelperFields { mHelperID: 5, mTimeSinceLastSpread: 1.0, mTimeSinceLastUpdate: 0.0 }
+        EeContagionHelperFields { helper_id: 5, time_since_last_spread: 1.0, time_since_last_update: 0.0 }
     );
 }
 
@@ -512,7 +512,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     arena.update(|sim_world| h.add_unit(&mut w, u[1], false, sim_world));
     arena.update(|world| {
         let id = world.units().id_of_handle(u[1]).unwrap();
-        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
     });
     w.io.log.clear();
     let skip = EeContagionParams { spread_time: 1000, skips_spread: true, ..Default::default() };
@@ -521,7 +521,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     assert_eq!(arena.inspect(|world| world.gameplay_seed()), 42);
     assert_eq!(w.io.log, ["event 10 0 0", "update 10", "event 5 17 0", "apply 1 10", "event 6 34 0", "cure 2"]);
     assert_eq!(h.units, vec![u[0]]);
-    assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (10.0, 10.0));
+    assert_eq!((h.fields.time_since_last_spread, h.fields.time_since_last_update), (10.0, 10.0));
 
     // A spread takes unit 4 from the other player, near unit 1.
     w.io.log.clear();
@@ -533,7 +533,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     assert_eq!(arena.inspect(|world| world.gameplay_seed()), expected.seed);
     assert_eq!(h.units, vec![u[0], u[3]]);
     assert!(w.io.log.contains(&"event 4 68 1".to_string()) && w.io.log.contains(&"infect 4".to_string()));
-    assert_eq!(h.fields.mTimeSinceLastUpdate, 0.0);
+    assert_eq!(h.fields.time_since_last_update, 0.0);
 }
 
 #[test]
@@ -544,12 +544,12 @@ fn dead_part_removal_records_the_part_and_clears_only_its_complex_owners_helper_
     helper.class_flags = 0x20;
     arena.update(|w| {
         let complex = w.units().id_of_handle(u[1]).unwrap();
-        w.units_mut().get_mut(complex).unwrap().complex.mCalamityFlags = 0x80;
-        w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.mComplexUnit = Some(complex);
+        w.units_mut().get_mut(complex).unwrap().complex.calamity_flags = 0x80;
+        w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.complex_unit = Some(complex);
     });
     assert!(arena.update(|sim_world| helper.add_unit(&mut session, u[0], false, sim_world)));
     assert_eq!(held(&arena, u[1]).1, 0xa0);
-    arena.update(|w| w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.mHitPoints = 0);
+    arena.update(|w| w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.hit_points = 0);
     session.io.log.clear();
     let skip = EeContagionParams { spread_time: 1000, skips_spread: true, ..Default::default() };
     arena.update(|sim_world| helper.update(&mut session, &skip, 10., sim_world));
@@ -567,7 +567,7 @@ fn held_distance_uses_the_complex_link_and_handles_missing_units() {
         u.physical_model.location.m[0][3] = x;
         world.units_mut().insert(u, true)
     });
-    world.units_mut().get_mut(source.0).unwrap().unit.mComplexUnit = Some(held.0);
+    world.units_mut().get_mut(source.0).unwrap().unit.complex_unit = Some(held.0);
     assert_eq!(held_distance_in(&world, Some(source.1), near.1), 16.);
     assert_eq!(held_distance_in(&world, Some(source.1), UnitHandle::fixture(usize::MAX)), 9.);
     world.units_mut().remove(held.0);
@@ -589,17 +589,17 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
         let records = &world.shared.areas;
         let template = records.template_from_parts(
             EeAreaEffectTemplateFields {
-                mKind: Some(EEAreaEffectKind::kAreaEffectCalamityImmunity),
+                kind: Some(EEAreaEffectKind::kAreaEffectCalamityImmunity),
                 ..Default::default()
             },
-            EeAreaEffectTemplateLinks { mGraphicEffect: GraphicEffectId::from_handle(77), ..Default::default() },
+            EeAreaEffectTemplateLinks { graphic_effect: GraphicEffectId::from_handle(77), ..Default::default() },
         );
         let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
             count: Default::default(),
             fields: EeAreaEffectFields::default(),
         });
-        world.units_mut().get_by_handle_mut(u[0]).unwrap().complex.mAffectingAreaEffects.items.push(effect);
+        world.units_mut().get_by_handle_mut(u[0]).unwrap().complex.affecting_area_effects.items.push(effect);
     });
     assert!(arena.update(|world| w.immune_in(world, record)));
     assert_eq!(w.io.log, ["event 4 17 2"]);
@@ -623,12 +623,12 @@ fn spread_waits_past_the_boundary_and_drops_dead_units_without_skipping_the_next
     for index in [0, 1, 3] {
         assert!(arena.update(|sim_world| h.add_unit(&mut w, u[index], false, sim_world)));
     }
-    arena.update(|world| world.units_mut().get_by_handle_mut(u[1]).unwrap().unit.mHitPoints = 0);
+    arena.update(|world| world.units_mut().get_by_handle_mut(u[1]).unwrap().unit.hit_points = 0);
     let mut p = EeContagionParams { spread_time: 1000, skips_spread: true, ..Default::default() };
-    h.fields.mTimeSinceLastSpread = 950.;
-    h.fields.mTimeSinceLastUpdate = 50.;
+    h.fields.time_since_last_spread = 950.;
+    h.fields.time_since_last_update = 50.;
     arena.update(|sim_world| h.update(&mut w, &p, 50., sim_world));
-    assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (1000., 100.));
+    assert_eq!((h.fields.time_since_last_spread, h.fields.time_since_last_update), (1000., 100.));
     assert_eq!(
         w.io.log,
         [
@@ -644,7 +644,7 @@ fn spread_waits_past_the_boundary_and_drops_dead_units_without_skipping_the_next
     );
     w.io.log.clear();
     arena.update(|sim_world| h.update(&mut w, &p, 1., sim_world));
-    assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (1., 0.));
+    assert_eq!((h.fields.time_since_last_spread, h.fields.time_since_last_update), (1., 0.));
     assert_eq!(w.io.log[0], "event 2 0 0");
     p.spread_time = 0;
     w.io.log.clear();
@@ -658,8 +658,8 @@ fn candidates_are_recorded_in_order_before_any_new_infection() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(functor(50), cast(9));
     assert!(arena.update(|sim_world| h.add_unit(&mut w, u[0], false, sim_world)));
-    h.fields.mTimeSinceLastSpread = 100.;
-    h.fields.mTimeSinceLastUpdate = 400.;
+    h.fields.time_since_last_spread = 100.;
+    h.fields.time_since_last_update = 400.;
     arena.update(|world| {
         world.units_mut().get_by_handle_mut(u[1]).unwrap().physical_model.location.m[0][3] = 3.;
     });
@@ -697,7 +697,7 @@ fn candidates_are_recorded_in_order_before_any_new_infection() {
             "apply 2 1",
         ]
     );
-    assert_eq!(h.fields.mTimeSinceLastUpdate, 0.);
+    assert_eq!(h.fields.time_since_last_update, 0.);
 }
 
 #[test]
@@ -721,7 +721,7 @@ fn a_spread_observer_can_move_the_target_before_the_distance_check() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut helper = EeContagionHelper::new(functor(50), cast(9));
     assert!(arena.update(|sim_world| helper.add_unit(&mut w, u[0], false, sim_world)));
-    helper.fields.mTimeSinceLastUpdate = 1000.;
+    helper.fields.time_since_last_update = 1000.;
     w.nearby = vec![u[1]];
     arena.update(|world| world.restore_gameplay_seed(42));
 
@@ -766,7 +766,7 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
     let seed = arena.inspect(|world| world.gameplay_seed());
     let before = held(&arena, u[3]);
     assert!(matches!(arena.update(|world| spread.advance(world)), Some(SpreadPause::Infect(unit)) if unit == u[1]));
-    arena.update(|world| world.units_mut().get_by_handle_mut(u[3]).unwrap().unit.mHitPoints = 0);
+    arena.update(|world| world.units_mut().get_by_handle_mut(u[3]).unwrap().unit.hit_points = 0);
     assert!(arena.update(|world| spread.advance(world)).is_none());
     assert_eq!(arena.inspect(|world| world.gameplay_seed()), seed);
     assert_eq!(held(&arena, u[3]), before);
@@ -812,7 +812,7 @@ fn a_live_spell_needs_only_the_runtime_for_its_entire_lifetime() {
         let params = EeContagionParams { spread_time: 50, ..Default::default() };
         owner.update(|sim_world| active.helper.update(&mut session, &params, 2., sim_world));
         assert_eq!(active.helper.units, targets);
-        assert_eq!(active.helper.fields.mTimeSinceLastUpdate, 2.);
+        assert_eq!(active.helper.fields.time_since_last_update, 2.);
         owner.update(|w| active.finish(&mut w.contagions));
         assert!(owner.update(|sim_world| destroy(&mut session, id, sim_world)));
     }

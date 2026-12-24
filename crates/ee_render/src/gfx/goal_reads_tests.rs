@@ -12,17 +12,17 @@ fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
     let mut world = World::new();
     let class_id = ee_sim::ids::ClassId::new(1);
     let mut class = ee_sim::world::UnitClass::new();
-    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
-    class.fields.mTileSize = 2;
+    class.fields.category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
+    class.fields.tile_size = 2;
     world.unit_classes_mut().insert(class_id, class);
     let [first, dead, last] = [6., 8., 10.].map(|x| {
         let mut site = Box::new(ee_sim::world::Unit::new(true));
-        site.rts.mIsValid = true;
-        site.unit.mUnitClass = Some(class_id);
+        site.rts.is_valid = true;
+        site.unit.unit_class = Some(class_id);
         set_position(&mut site.physical_model.location, x, 5., 0.);
         world.units_mut().insert(site, false).0
     });
-    world.units_mut().get_mut(dead).unwrap().rts.mIsValid = false;
+    world.units_mut().get_mut(dead).unwrap().rts.is_valid = false;
     let active = world.goals_mut().alloc(1, false, 0);
     world.goals_mut().set_kind_state(
         active,
@@ -32,7 +32,7 @@ fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
     set_position(&mut worker.physical_model.location, 1., 2., 0.);
     worker.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(active)], ..Default::default() }));
     worker.push_owned_goal_queue(Box::default());
-    worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
+    worker.complex.citizen_build_queue = vec![Some(first), None, Some(dead), Some(last)];
     let (key, handle) = world.units_mut().insert(worker, false);
     let group = world.groups_mut().alloc(ee_sim::world::Group { units: vec![handle], ..Default::default() });
     let segment = |world: &World, index: u32| {
@@ -56,9 +56,9 @@ fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
     assert_eq!(segment(&world, 1), [3., 4., 6.75, 4.25]);
     assert_eq!(segment(&world, 2), [6.75, 4.25, 10.75, 4.25]);
     let worker = world.units_mut().get_mut(key).unwrap();
-    assert_eq!(worker.complex.mCitizenBuildQueue.len(), 4);
+    assert_eq!(worker.complex.citizen_build_queue.len(), 4);
     worker.owned_goal_queue_mut(0).unwrap().goals.clear();
-    world.units_mut().get_mut(first).unwrap().rts.mIsQueuedForDelete = true;
+    world.units_mut().get_mut(first).unwrap().rts.is_queued_for_delete = true;
     assert_eq!(goal_count(group, 0, 0, &world), 1);
     assert_eq!(segment(&world, 0), [1., 2., 10.75, 4.25]);
 }
@@ -69,10 +69,10 @@ fn markers_resolve_the_current_selection_after_a_reorder() {
     let units = [1, 2].map(|index| {
         let key = ee_sim::ids::ClassId::new(index);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mUnitType = index as u32;
+        class.fields.unit_type = index as u32;
         world.unit_classes_mut().insert(key, class);
         let mut unit = Box::new(ee_sim::world::Unit::new(true));
-        unit.unit.mUnitClass = Some(key);
+        unit.unit.unit_class = Some(key);
         world.units_mut().insert(unit, false).1
     });
     let group = world.groups_mut().alloc(ee_sim::world::Group { units: units.to_vec(), ..Default::default() });

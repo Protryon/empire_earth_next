@@ -255,7 +255,7 @@ pub fn area(points: &[EeHullPoint]) -> f32 {
     let mut area = 0.0f32;
     for i in (2..points.len()).rev() {
         let j = i - 1;
-        // the C++'s `mArea = (...) * 0.5f + mArea`: the term first
+        // the C++'s `area = (...) * 0.5f + area`: the term first
         #[allow(clippy::assign_op_pattern)]
         {
             area = ((points[i].x as f32 - first_x) * (points[j].y as f32 - first_y)

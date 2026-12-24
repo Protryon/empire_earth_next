@@ -23,7 +23,7 @@ pub(super) fn stage_areas(
             town_split::stage_native(world, handle, rows)?;
         }
         for herd in &state.herds {
-            if herd.mPlayer != crate::units::obj_fields::ImageLink::Saved(id.raw().into()) {
+            if herd.player != crate::units::obj_fields::ImageLink::Saved(id.raw().into()) {
                 return Err("invalid native herd owner");
             }
             let area = herd_world::stage_native(world, herd)?;

@@ -5,7 +5,7 @@ use crate::world::unit_fields::EeUnitsIgnoredTarget;
 
 pub(super) fn citizen_id(w: &crate::World, id: Option<crate::ids::UnitId>) -> Option<u32> {
     let citizen = w.units().get(id?)?;
-    citizen.rts.mIsValid.then_some(citizen.rts.mUnitID)
+    citizen.rts.is_valid.then_some(citizen.rts.unit_id)
 }
 
 #[derive(Default)]
@@ -79,21 +79,21 @@ pub(super) fn ignored(file: &mut impl SaveIo, n: usize, mut target: impl FnMut(u
         if r != 0 {
             break;
         }
-        r = file.write_long(target(i).mTileX);
+        r = file.write_long(target(i).tile_x);
         if r == 0 {
-            r = file.write_long(target(i).mTileY)
+            r = file.write_long(target(i).tile_y)
         }
         if r == 0 {
-            r = file.write_long(target(i).mFromX)
+            r = file.write_long(target(i).from_x)
         }
         if r == 0 {
-            r = file.write_long(target(i).mFromY)
+            r = file.write_long(target(i).from_y)
         }
         if r == 0 {
-            r = file.write_ulong(target(i).mUnitID)
+            r = file.write_ulong(target(i).unit_id)
         }
         if r == 0 {
-            r = file.write_ulong(target(i).mTime)
+            r = file.write_ulong(target(i).time)
         }
     }
     r

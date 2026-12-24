@@ -184,12 +184,12 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     let mut world = FakeWorld::default();
     let mut player = Box::new(Player::new());
     let mut enemy = Box::new(Player::new());
-    player.rts.mPlayerID = 1;
-    player.saved.mEnemies[2] = 1;
-    enemy.rts.mPlayerID = 2;
+    player.rts.player_id = 1;
+    player.saved.enemies[2] = 1;
+    enemy.rts.player_id = 2;
     let mut arena = crate::World::new();
-    world.rts.mPlayers[1] = Some(arena.name_player(&mut player));
-    world.rts.mPlayers[2] = Some(arena.name_player(&mut enemy));
+    world.rts.players[1] = Some(arena.name_player(&mut player));
+    world.rts.players[2] = Some(arena.name_player(&mut enemy));
     arena.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     arena.set_player(crate::ids::PlayerId::new(2).unwrap(), enemy);
     let view = WorldView::fixture(&world).in_arena(&arena);
@@ -255,13 +255,13 @@ fn attack_search_retains_the_initial_weapon_range_across_callbacks() {
     let owner: &dyn GameWorld = &session();
     let (unit, modifier) = owner.update(|w| {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mRange = 3.;
+        stats.fields.range = 3.;
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.unit.mStats = Some(w.register_upgrade(stats));
+        actor.unit.stats = Some(w.register_upgrade(stats));
         let (id, unit) = w.units_mut().insert(actor, false);
         let modifier = AttackModifier::retain(w, unit, unit);
         assert_eq!(w.units().holders(id), Some(3));
-        w.units_mut().get_mut(id).unwrap().unit.mStats = None;
+        w.units_mut().get_mut(id).unwrap().unit.stats = None;
         (unit, modifier)
     });
     owner.update(|w| {

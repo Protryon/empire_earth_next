@@ -86,7 +86,7 @@ impl<'a> Document<'a> {
         if let Some(mut message) = message {
             message.truncate(2047);
             if let Some(mgr) = world.scenario_mut().manager_mut(manager) {
-                mgr.data.mImportErrors.push(&message);
+                mgr.data.import_errors.push(&message);
             }
         }
         Self { world, header, manager, file, eof: false }
@@ -95,10 +95,10 @@ impl<'a> Document<'a> {
     fn element_text(&mut self, slot: TextSlot, id: ScenarioElementId) -> Option<&mut WideText> {
         let elem = self.world.scenario_mut().element_mut(id)?;
         Some(match slot {
-            TextSlot::Chat => &mut elem.as_condition_mut()?.mChatText,
-            TextSlot::Description => &mut elem.as_effect_mut()?.mDescription,
-            TextSlot::Message => &mut elem.as_effect_mut()?.mMessage,
-            TextSlot::NewName => &mut elem.as_effect_mut()?.mNewName,
+            TextSlot::Chat => &mut elem.as_condition_mut()?.chat_text,
+            TextSlot::Description => &mut elem.as_effect_mut()?.description,
+            TextSlot::Message => &mut elem.as_effect_mut()?.message,
+            TextSlot::NewName => &mut elem.as_effect_mut()?.new_name,
         })
     }
     fn player_handle(&self, index: u32) -> Option<crate::ids::PlayerHandle> {
@@ -123,10 +123,10 @@ impl Text for Document<'_> {
         }
     }
     fn effect(&self, key: ScenarioElementId) -> Option<&EeScenarioEffectFields> {
-        Some(&self.world.scenario().element(key)?.as_effect()?.mFields)
+        Some(&self.world.scenario().element(key)?.as_effect()?.fields)
     }
     fn condition_type(&self, key: ScenarioElementId) -> Option<u32> {
-        Some(self.world.scenario().element(key)?.as_condition()?.mFields.mType)
+        Some(self.world.scenario().element(key)?.as_condition()?.fields.kind)
     }
     fn text(&mut self, slot: TextSlot, element: ScenarioElementId) -> Vec<u8> {
         self.element_text(slot, element).map_or_else(Vec::new, |s| s.bytes_vec())
@@ -142,14 +142,14 @@ impl Text for Document<'_> {
     fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
         let handle = self.player_handle(player)?;
         Some(
-            crate::units::player::with_player_in(self.world, handle, |pl| pl.names.mName.bytes_vec())
+            crate::units::player::with_player_in(self.world, handle, |pl| pl.names.name.bytes_vec())
                 .unwrap_or_default(),
         )
     }
     fn set_player_name(&mut self, player: u32, name: &[u8]) {
         if let Some(handle) = self.player_handle(player) {
             crate::units::player::with_player_mut_in(self.world, handle, |pl| {
-                pl.names.mName.assign_bytes(before_nul(name))
+                pl.names.name.assign_bytes(before_nul(name))
             });
         }
     }
@@ -183,7 +183,7 @@ impl Text for Document<'_> {
     }
     fn clear_errors(&mut self) {
         if let Some(mgr) = self.world.scenario_mut().manager_mut(self.manager) {
-            mgr.data.mImportErrors.clear();
+            mgr.data.import_errors.clear();
         }
     }
     fn media(&mut self, slot: u32) -> Vec<u8> {
@@ -248,13 +248,13 @@ mod tests {
             let id = store.new_manager();
             let effect = store.new_element(ScenarioElementKind::Effects);
             let e = store.element_mut(effect).unwrap().as_effect_mut().unwrap();
-            e.mFields.mID = 5;
-            e.mFields.mType = 4;
-            e.mFields.mMediaAction = 2;
-            e.mMessage.assign_bytes(b"original");
+            e.fields.id = 5;
+            e.fields.kind = 4;
+            e.fields.media_action = 2;
+            e.message.assign_bytes(b"original");
             let mgr = store.manager_mut(id).unwrap();
             mgr.lists.list_mut(ScenarioElementKind::Effects).push(effect);
-            mgr.data.mImportErrors.push(b"old error");
+            mgr.data.import_errors.push(b"old error");
             id
         };
         let (mut file, path) = temporary_file("validation");
@@ -269,12 +269,12 @@ mod tests {
         assert_eq!(first.details(), (10027, ErrorArgs::Name(b"first", b"")));
         let store = world.scenario_mut();
         let mgr = store.manager(id).unwrap();
-        assert!(mgr.data.mImportErrors.as_slice().is_empty());
+        assert!(mgr.data.import_errors.as_slice().is_empty());
         let effect = mgr.lists.list(ScenarioElementKind::Effects)[0];
         store.element_mut(effect).unwrap().name_mut().assign_bytes(b"renamed");
         let last = transfer.resume(&mut world, Some(b"first".to_vec())).unwrap_err();
         assert_eq!(last.details(), (10027, ErrorArgs::Name(b"last", b"")));
-        let errors = world.scenario().manager(id).unwrap().data.mImportErrors.as_slice();
+        let errors = world.scenario().manager(id).unwrap().data.import_errors.as_slice();
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].bytes(), b"first");
         assert_eq!(transfer.resume(&mut world, Some(vec![b'!'; 2048])).unwrap(), 9);
@@ -283,13 +283,13 @@ mod tests {
         {
             let store = world.scenario_mut();
             let mgr = store.manager(id).unwrap();
-            let errors = mgr.data.mImportErrors.as_slice();
+            let errors = mgr.data.import_errors.as_slice();
             assert_eq!(errors.len(), 2);
             assert_eq!(errors[1].bytes(), vec![b'!'; 2047]);
             let effect = mgr.lists.list(ScenarioElementKind::Effects)[0];
             let e = store.element(effect).unwrap().as_effect().unwrap();
-            assert_eq!(e.mName.bytes(), b"renamed");
-            assert_eq!(e.mMessage.bytes(), b"original");
+            assert_eq!(e.name.bytes(), b"renamed");
+            assert_eq!(e.message.bytes(), b"original");
             store.remove_manager(id);
         }
     }
@@ -300,7 +300,7 @@ mod tests {
         let mut file = ee_base::fs::spec::TempSpec::new();
         let manager = sim.scenario_mut().new_manager();
         let mut world = crate::world::view_tests::FakeWorld::default();
-        world.rts.mNumPlayers = 4;
+        world.rts.num_players = 4;
         let header = Some(world.publish_in(&mut sim));
         let mut doc = Document { world: &mut sim, header, file: &mut file.0, manager, eof: false };
         assert_eq!(doc.players(), 4);

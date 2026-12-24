@@ -255,7 +255,7 @@ pub(crate) mod game {
             record.human = i32::from(
                 w.units()
                     .get_by_handle(unit)
-                    .and_then(|u| u.rts.mPlayer)
+                    .and_then(|u| u.rts.player)
                     .and_then(|id| crate::world::PlayerView::from_slot_in(w, id))
                     .is_some_and(|p| p.player().is_human()),
             );
@@ -387,7 +387,7 @@ pub(crate) mod game {
                 let u = step.key.and_then(|id| w.units().get(id));
                 let set = match source {
                     goals::ShotSource::Unit => crate::units::uc_anim::UnitGraphic::attack_set(w, u) as i32,
-                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.mIsFiringHigh) => {
+                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.is_firing_high) => {
                         goals::HIGH_FIRING_ANIMATION
                     }
                     goals::ShotSource::Ground { .. } => 0,

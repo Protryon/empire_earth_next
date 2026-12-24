@@ -109,7 +109,7 @@ pub(crate) fn apply_player_civilization(
     if player.is_none() {
         return;
     }
-    let name = crate::gamecpp::records::with_player(player, |p| p.names.mCivilizationFile.bytes_vec(), sim_world);
+    let name = crate::gamecpp::records::with_player(player, |p| p.names.civilization_file.bytes_vec(), sim_world);
     apply_civilization_file(owner, &name, player, sim_world);
 }
 

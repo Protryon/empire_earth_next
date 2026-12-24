@@ -22,7 +22,7 @@ pub(crate) fn sender(world: &World, slot: u8) -> Option<&Player> {
             .find(|p| p.slot() == slot)
             .map(|p| p.player());
     }
-    world.players().find(|(id, p)| id.raw() != 0 && p.rts.mSlot == slot).map(|(_, p)| p)
+    world.players().find(|(id, p)| id.raw() != 0 && p.rts.slot == slot).map(|(_, p)| p)
 }
 
 /// The player of a number in a message, looked up as [`sender`] looks up a slot.
@@ -99,7 +99,7 @@ impl AcceptedCommand {
         match self.order {
             Order::ShiftMode(enabled) => {
                 let sender = sender(world, self.slot)?.handle();
-                world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
+                world.player_by_handle_mut(sender)?.fields.shift_mode = enabled;
                 return Some(PlayerNotice::ShiftMode { sender, enabled });
             }
             Order::Visibility => {
@@ -109,7 +109,7 @@ impl AcceptedCommand {
                 }
                 let sender = sender(world, self.slot)?.handle();
                 let player = world.player_by_handle_mut(sender)?;
-                player.rts.mSeesAll = !player.rts.mSeesAll;
+                player.rts.sees_all = !player.rts.sees_all;
                 return Some(PlayerNotice::Visibility { sender });
             }
             Order::Report { first, second } => {
@@ -137,7 +137,7 @@ impl AcceptedCommand {
                 } else {
                     world
                         .player_by_handle(player)
-                        .and_then(|p| p.saved.mResourceCaps.get(resource as usize))
+                        .and_then(|p| p.saved.resource_caps.get(resource as usize))
                         .copied()
                         .map_or(0, i64::from)
                 };
@@ -168,13 +168,13 @@ impl AcceptedCommand {
 
 /// What `player`'s tribute form holds of `resource`; None for a number that names no resource of the store.
 fn tribute_held(player: &mut Player, resource: i32) -> Option<&mut u32> {
-    player.fields.mTributeHeld.get_mut(usize::try_from(resource).ok()?.checked_sub(2)?)
+    player.fields.tribute_held.get_mut(usize::try_from(resource).ok()?.checked_sub(2)?)
 }
 
 /// The part of a tribute of `amount` that `from`'s form holds. It leaves the form with its fee.
 pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: i32, amount: u32) -> u32 {
     let Some(player) = world.player_by_handle_mut(from) else { return 0 };
-    let fee = player.fields.mTributeFee;
+    let fee = player.fields.tribute_fee;
     let Some(held) = tribute_held(player, resource) else { return 0 };
     let paid = amount.min(*held);
     *held -= paid.saturating_add((fee * paid as f32) as u32).min(*held);
@@ -211,7 +211,7 @@ impl Sender {
     }
 
     fn snapshot(source: Option<&Player>) -> Self {
-        Self { player: source.map(Player::handle), group: source.and_then(|p| p.objects.mActiveGroup) }
+        Self { player: source.map(Player::handle), group: source.and_then(|p| p.objects.active_group) }
     }
 }
 

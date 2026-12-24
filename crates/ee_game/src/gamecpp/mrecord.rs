@@ -337,48 +337,48 @@ pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) 
     let map_name = super::wstr::bytes(map_type);
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
-        i(o.mAllowCustomCivs as i64),
-        i(o.mB407 as i64),
-        i(o.mCheatCodes as i64),
-        i(o.mDifficulty as i32 as i64),
-        i(o.mEpochEnd as i64),
-        i(o.mGameSpeed as i32 as i64),
-        i(o.mLoadType as i32 as i64),
-        i(o.mVariant as i32 as i64),
-        i(o.mLockSpeed as i64),
-        i(o.mLockTeams as i64),
-        i(o.mMapSize as i32 as i64),
-        i(o.mRecordGames as i64),
-        i(o.mResources as i32 as i64),
-        i(o.mRevealMap as i64),
-        i(o.mEpochStart as i64),
-        i(o.mUnitLimit as i32 as i64),
-        i(o.mVictory as i64),
-        i(o.mWondersForVictory as i32 as i64),
+        i(o.allow_custom_civs as i64),
+        i(o.b407 as i64),
+        i(o.cheat_codes as i64),
+        i(o.difficulty as i32 as i64),
+        i(o.epoch_end as i64),
+        i(o.game_speed as i32 as i64),
+        i(o.load_type as i32 as i64),
+        i(o.variant as i32 as i64),
+        i(o.lock_speed as i64),
+        i(o.lock_teams as i64),
+        i(o.map_size as i32 as i64),
+        i(o.record_games as i64),
+        i(o.resources as i32 as i64),
+        i(o.reveal_map as i64),
+        i(o.epoch_start as i64),
+        i(o.unit_limit as i32 as i64),
+        i(o.victory as i64),
+        i(o.wonders_for_victory as i32 as i64),
         EeGamecppMrValue::string(&map_name),
-        i(o.mLockDifficulty as i64), // port
+        i(o.lock_difficulty as i64), // port
     ];
     new_record(EEMessageID::kMessageFullGameOptions as u8, &values)
 }
 
 /// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
-/// to the players), the members in wire order; `name` is the slot's mName.
+/// to the players), the members in wire order; `name` is the slot's name.
 pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> NetMessage {
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
-        i(p.mSlot as i64),
-        i(p.mType as i64),
-        i(p.mLoadedType as i64),
+        i(p.slot as i64),
+        i(p.kind as i64),
+        i(p.loaded_type as i64),
         EeGamecppMrValue::string(name),
-        EeGamecppMrValue::float(p.mPing),
-        i(p.mColor as i64),
-        i(p.mTeam as i64),
-        i(p.mStartingCitizens as i64),
-        i(p.mIsReady as i64),
-        i(p.mIsLocal as i64),
-        i(p.mB36 as i64),
-        i(p.mEngine as i32 as i64),
-        i(p.mComputerDifficulty.map_or(-1, i64::from)),
+        EeGamecppMrValue::float(p.ping),
+        i(p.color as i64),
+        i(p.team as i64),
+        i(p.starting_citizens as i64),
+        i(p.is_ready as i64),
+        i(p.is_local as i64),
+        i(p.b36 as i64),
+        i(p.engine as i32 as i64),
+        i(p.computer_difficulty.map_or(-1, i64::from)),
     ];
     new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values)
 }

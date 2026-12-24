@@ -91,13 +91,13 @@ impl TownHost for World {
     }
     fn find_patrol(&mut self, _: &mut EeTownFields) {}
     fn new_patrol(&mut self, f: &mut EeTownFields) {
-        f.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(0x1_0000_0001);
+        f.patrol_group = crate::ids::PatrolGroupId::from_raw(0x1_0000_0001);
     }
     fn set_patrol(&mut self, _: &EeTownFields, points: &[Point]) {
         self.patrol_points = points.len();
     }
     fn drop_patrol(&mut self, f: &mut EeTownFields) {
-        f.mPatrolGroup = None;
+        f.patrol_group = None;
     }
     fn flags(&self) -> (bool, bool) {
         (false, false)
@@ -105,7 +105,7 @@ impl TownHost for World {
 }
 
 fn fields() -> EeTownFields {
-    EeTownFields { mPlayer: Some(PLAYER), ..Default::default() }
+    EeTownFields { player: Some(PLAYER), ..Default::default() }
 }
 
 #[test]
@@ -131,10 +131,10 @@ fn buildings_count_and_walls_count_a_tenth() {
     assert!(t.add_unit(B));
     // too far from the hull for CanTake (the reach is 256 squared tiles; AddUnit itself takes any once there are tiles)
     assert!(!t.can_take(C));
-    assert_eq!((f.mNumUnits, f.mNumDocks, f.mNumWalls, f.mL80, f.mValue), (2, 1, 1, 1, 52));
-    assert_eq!((f.mContinent, f.mReach), (1, 0x100));
+    assert_eq!((f.num_units, f.num_docks, f.num_walls, f.l80, f.value), (2, 1, 1, 1, 52));
+    assert_eq!((f.continent, f.reach), (1, 0x100));
     // the second tile made a hull of two points: a patrol group with them
-    assert!(f.mPatrolGroup.is_some());
+    assert!(f.patrol_group.is_some());
     assert_eq!(w.patrol_points, 2);
 }
 
@@ -146,44 +146,44 @@ fn a_removal_counts_down_to_zero_at_least() {
     let mut t = Town::new(&mut w, &mut f);
     t.reset();
     t.add_unit(A);
-    assert_eq!(f.mNumAirports, 1);
+    assert_eq!(f.num_airports, 1);
     let mut t = Town::new(&mut w, &mut f);
     assert!(t.remove_unit(A));
     // an empty town takes any building: its tile is not there, the counters stay at 0
     assert!(!t.remove_unit(A));
-    assert_eq!((f.mNumAirports, f.mNumUnits, f.mL80, f.mValue), (0, 0, 0, 0));
+    assert_eq!((f.num_airports, f.num_units, f.l80, f.value), (0, 0, 0, 0));
     assert!(w.tiles.is_empty());
 }
 
 #[test]
 fn a_merge_adds_the_counters_and_tiles() {
     let mut w = World::default();
-    let mut f = EeTownFields { mNumUnits: 2, mValue: 10, ..Default::default() };
-    let o = EeTownFields { mNumUnits: 3, mValue: 5, mNumDocks: 1, ..Default::default() };
+    let mut f = EeTownFields { num_units: 2, value: 10, ..Default::default() };
+    let o = EeTownFields { num_units: 3, value: 5, num_docks: 1, ..Default::default() };
     w.tiles = vec![(1, 1), (2, 2)];
     Town::new(&mut w, &mut f).merge(TownHandle::fixture(0x900), &o);
-    assert_eq!((f.mNumUnits, f.mValue, f.mNumDocks), (5, 15, 1));
+    assert_eq!((f.num_units, f.value, f.num_docks), (5, 15, 1));
 }
 
 #[test]
 fn near_water_asks_the_water_and_space_continents_only() {
     // from the last: a cliff (3: not asked), a space continent 9 tiles off, a water continent 11 tiles off
     let mut w = World { tiles: vec![(1, 1)], continents: vec![(2, 2, 11), (3, 4, 9), (4, 3, 1)], ..Default::default() };
-    let mut f = EeTownFields { mContinent: 1, ..Default::default() };
+    let mut f = EeTownFields { continent: 1, ..Default::default() };
     assert!(!Town::new(&mut w, &mut f).update_near_water());
-    assert_eq!((f.mNearWater, f.mNearMapEdge, w.closest_asked), (false, true, 2));
+    assert_eq!((f.near_water, f.near_map_edge, w.closest_asked), (false, true, 2));
 }
 
 /// A town body's copy is merged back member by member: what the body changed lands, and a member written in place
 /// meanwhile by nested code (the patrol group's holders) is kept.
 #[test]
 fn a_bodys_changes_merge_over_a_nested_write() {
-    let before = EeTownFields { mNumUnits: 3, ..Default::default() };
+    let before = EeTownFields { num_units: 3, ..Default::default() };
     let mut after = before;
-    after.mNumUnits = 4;
+    after.num_units = 4;
     let mut stored = before;
-    stored.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(0x1_0000_0001);
-    let nested = stored.mPatrolGroup;
+    stored.patrol_group = crate::ids::PatrolGroupId::from_raw(0x1_0000_0001);
+    let nested = stored.patrol_group;
     stored.merge_changed(&before, after);
-    assert_eq!((stored.mNumUnits, stored.mPatrolGroup), (4, nested));
+    assert_eq!((stored.num_units, stored.patrol_group), (4, nested));
 }

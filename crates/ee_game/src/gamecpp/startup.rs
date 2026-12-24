@@ -507,7 +507,7 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
         super::world::clear_g_world(owner, sim_world);
         crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
         owner.physics().init(sim_world);
-        sim_world.world_record.mGameScreenActive = false;
+        sim_world.world_record.game_screen_active = false;
     });
 }
 
@@ -959,7 +959,7 @@ fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record
     let cell = crate::sim_world::WorldCell::isolated();
     let areas = &cell.shared().areas;
     let mut row = [0; size_of::<EeAreaEffectData>()];
-    let id = offset_of!(EeAreaEffectData, mID);
+    let id = offset_of!(EeAreaEffectData, id);
     row[id..id + 4].copy_from_slice(&5_i32.to_le_bytes());
     let mut bytes = 2_u32.to_le_bytes().to_vec();
     bytes.extend_from_slice(&row);
@@ -972,7 +972,7 @@ fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record
     };
     assert_eq!(slots.len(), 2);
     let template = slots[0].as_ref().unwrap();
-    assert_eq!(areas.capture_template(template).0.mID, 5);
+    assert_eq!(areas.capture_template(template).0.id, 5);
     assert!(slots[1].is_none());
     ee_sim::World::release_area_templates(sim_world);
 }

@@ -22,7 +22,7 @@ use crate::gfx::lighting::EeGfxLighting;
 /// `kEffect3DAdditivePass`.
 pub const EE_GFX_EFFECT_KIND_ADDITIVE_PASS: EffectKind = EffectKind(0x27);
 
-/// The unit's physical model's frame and its complex unit's animation (`mAnimation`).
+/// The unit's physical model's frame and its complex unit's animation (`animation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxUnitFrame {
     pub frame: u32,
@@ -34,11 +34,11 @@ pub struct EeGfxUnitFrame {
 pub struct EeGfxEffectPass {
     /// `mDrawTransformation`: `Queue` copies the effect's transformation
     pub draw_transformation: GeTransformation,
-    /// `mFrame`, `mModelIndex`: the unit's frame and animation (`Queue` takes them; the draw's model is the unit
+    /// `frame`, `mModelIndex`: the unit's frame and animation (`Queue` takes them; the draw's model is the unit
     /// model's model of that animation)
     pub frame: u32,
     pub model_index: u32,
-    /// `mScale`: the unit's stats' scale, and the draw's copy
+    /// `scale`: the unit's stats' scale, and the draw's copy
     pub scale: f32,
     pub draw_scale: f32,
 }

@@ -25,7 +25,7 @@ pub struct EeGfxSmokeUnit {
     pub has_unit: bool,
     /// the unit's physical model's position
     pub position: Ge3DPoint,
-    /// the damage smoke's: its command's `mType` (0 without one); the others': `GetCommandType()`
+    /// the damage smoke's: its command's `kind` (0 without one); the others': `GetCommandType()`
     pub command: i32,
     /// the damage smoke's: the unit's hit points and its stats' maximum, its tag points of kind 0
     pub hit_points: i32,

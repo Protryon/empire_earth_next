@@ -88,16 +88,16 @@ impl AnimationStage {
         match animation {
             ShotAnimation::Impact(_) => {
                 let Some(u) = w.units_mut().get_mut(key) else { return Break(Flight::default()) };
-                u.complex.mCollisionResolutionCount = 0.;
+                u.complex.collision_resolution_count = 0.;
                 if let Some(list) = u.waypoints.as_deref_mut() {
                     list.clear();
                 }
                 Break(Flight::from_unit(w, w.units().get(key).unwrap()))
             }
             ShotAnimation::Rotting => {
-                let time = w.unit_classes().by_handle(class).map_or(0, |c| c.fields.mRottingTime);
+                let time = w.unit_classes().by_handle(class).map_or(0, |c| c.fields.rotting_time);
                 if let Some(u) = w.units_mut().get_mut(key) {
-                    u.complex.mRottingAwayTime = time;
+                    u.complex.rotting_away_time = time;
                 }
                 Break(Flight::default())
             }
@@ -180,8 +180,8 @@ impl Shot<'_> {
         Impact {
             tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
             position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
-            splash: links.and_then(|l| l.mSplashEffect),
-            death: links.and_then(|l| l.mDeathEffect),
+            splash: links.and_then(|l| l.splash_effect),
+            death: links.and_then(|l| l.death_effect),
         }
     }
     /// Finish position and physics together unless the effect queues a
@@ -223,7 +223,7 @@ impl Shot<'_> {
             .key
             .and_then(|id| UnitView::from_world_id(world, id))
             .and_then(|view| stats_in(world, &view))
-            .and_then(|stats| stats.links().mDeathSound);
+            .and_then(|stats| stats.links().death_sound);
         if let Some(sound) = sound {
             let at = crate::units::uck_dispatch::SpatialSound::read(
                 world,
@@ -234,7 +234,7 @@ impl Shot<'_> {
             audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
         }
         if let Some(u) = step.combat_unit() {
-            u.complex.mCurrentPhysicsAction = 2;
+            u.complex.current_physics_action = 2;
         }
     }
     /// Firing can retarget or replace the projectile. Resolve its current attack
@@ -251,7 +251,7 @@ impl Shot<'_> {
             }
         }
         let Some(u) = UnitView::from_world_id(w, key) else { return 0. };
-        stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.mLineOfSight + u.sight())
+        stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.line_of_sight + u.sight())
     }
     fn can_ignite(w: &crate::World, unit: Option<UnitHandle>) -> bool {
         let set = w
@@ -277,18 +277,18 @@ impl Shot<'_> {
             return None;
         }
         let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-        let chance = w.tech().civ.power(power).map_or(0., |p| p.mChance as f32);
+        let chance = w.tech().civ.power(power).map_or(0., |p| p.chance as f32);
         if !roll.succeeds(chance) {
             return None;
         }
         let source = step.key.and_then(|id| w.units().get(id));
-        let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
+        let player = source.and_then(|s| s.rts.player).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
         let goal = source
-            .and_then(|u| u.unit.mComplexUnit)
+            .and_then(|u| u.unit.complex_unit)
             .and_then(|id| w.units().get(id))
-            .and_then(|cx| cx.complex.mGoalState);
+            .and_then(|cx| cx.complex.goal_state);
         let target = attack_target(w, goal);
-        let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
+        let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.unit_id);
         Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
     }
 
@@ -425,11 +425,11 @@ impl UnitStep<'_> {
     fn retire_missile(&mut self) {
         let w = &mut *self.world;
         let Some(u) = self.key.and_then(|id| w.units().get(id)) else { return };
-        let cost = u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mWeight);
+        let cost = u.unit.unit_class.and_then(|id| w.class(id)).map_or(0, |c| c.fields.weight);
         if cost > 0 {
-            let owner = u.rts.mPlayer;
+            let owner = u.rts.player;
             if let Some(pl) = owner.and_then(|player| w.player_mut(player)) {
-                pl.saved.mPopulationCount -= cost;
+                pl.saved.population_count -= cost;
             }
         }
     }
@@ -454,14 +454,14 @@ impl UnitStep<'_> {
             crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.handle);
         }
         let clock = w.unit_clock();
-        let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });
+        let elapsed = clock.map_or(1, |p| if p.tick_time_ms == 0 { 1 } else { p.tick_time_ms });
         let (time, cloak) = timer.changes(flight, elapsed);
         let unit = w.units_mut().get_mut(id)?;
         if let Some(time) = time {
-            unit.complex.mFlightTime = time;
+            unit.complex.flight_time = time;
         }
         if let Some(cloak) = cloak {
-            unit.complex.mCloaked = cloak as u32;
+            unit.complex.cloaked = cloak as u32;
         }
         if matches!(timer, FlightTimer::Torpedo) && flight.location[2] > 0. {
             let mut m = UnitView::from_world_id(w, id).map_or([[0.; 4]; 4], |u| u.transform_in(w));
@@ -607,25 +607,25 @@ mod tests {
             w.unit_classes_mut().set_slot(remains_id, Some(remains_handle));
             {
                 let mut cls = UnitClass::new();
-                cls.fields.mUnitType = 0x2d5;
-                cls.fields.mIsProjectile = true;
-                cls.fields.mRottingTime = 40 + seed_offset;
-                cls.fields.mWeight = 3 + seed_offset;
-                cls.links.mSplashEffect = GraphicEffectId::from_handle((100 + seed_offset) as usize);
-                cls.links.mDeathEffect = GraphicEffectId::from_handle((200 + seed_offset) as usize);
-                cls.links.mRemainsClass = Some(remains_id);
+                cls.fields.unit_type = 0x2d5;
+                cls.fields.is_projectile = true;
+                cls.fields.rotting_time = 40 + seed_offset;
+                cls.fields.weight = 3 + seed_offset;
+                cls.links.splash_effect = GraphicEffectId::from_handle((100 + seed_offset) as usize);
+                cls.links.death_effect = GraphicEffectId::from_handle((200 + seed_offset) as usize);
+                cls.links.remains_class = Some(remains_id);
                 let slot = w.unit_classes_mut().by_handle_mut(class_handle).unwrap();
                 slot.fields = cls.fields;
                 slot.links = cls.links;
             }
 
             let mut stats = UnitClassUpgrade::new(None);
-            stats.fields.mLineOfSight = 10.0 + seed_offset as f32;
+            stats.fields.line_of_sight = 10.0 + seed_offset as f32;
             let stats_handle = Some(w.register_upgrade(stats));
 
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = 1;
-            player.saved.mPopulationCount = 50 + seed_offset;
+            player.rts.player_id = 1;
+            player.saved.population_count = 50 + seed_offset;
             w.set_player(PlayerId::new(1).unwrap(), player);
 
             let (shot_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -642,39 +642,39 @@ mod tests {
 
             {
                 let target = w.units_mut().get_mut(target_id).unwrap();
-                target.rts.mObjectKind.mValue = 2;
-                target.rts.mUnitID = 0x0100_0002;
-                target.rts.mIsValid = true;
-                target.unit.mHitPoints = 25 + seed_offset;
-                target.unit.mComplexUnit = Some(target_id);
-                target.complex.mIsTinted = true;
-                target.complex.mContainer = Some(container_id);
+                target.rts.object_kind.value = 2;
+                target.rts.unit_id = 0x0100_0002;
+                target.rts.is_valid = true;
+                target.unit.hit_points = 25 + seed_offset;
+                target.unit.complex_unit = Some(target_id);
+                target.complex.is_tinted = true;
+                target.complex.container = Some(container_id);
             }
             {
                 let container = w.units_mut().get_mut(container_id).unwrap();
-                container.rts.mObjectKind.mValue = 2;
-                container.rts.mUnitID = 0x0100_0003;
-                container.rts.mIsValid = true;
-                container.unit.mComplexUnit = Some(container_id);
+                container.rts.object_kind.value = 2;
+                container.rts.unit_id = 0x0100_0003;
+                container.rts.is_valid = true;
+                container.unit.complex_unit = Some(container_id);
             }
             {
                 let shot = w.units_mut().get_mut(shot_id).unwrap();
-                shot.rts.mObjectKind.mValue = 2;
-                shot.rts.mUnitID = 0x0100_0001;
-                shot.rts.mIsValid = true;
-                shot.rts.mPlayer = PlayerId::new(1);
-                shot.rts.mTileX = 4 + seed_offset;
-                shot.rts.mTileY = 5;
-                shot.unit.mHitPoints = 10 + seed_offset;
-                shot.unit.mUnitClass = Some(class_id);
-                shot.unit.mStats = stats_handle;
-                shot.unit.mComplexUnit = Some(shot_id);
-                shot.complex.mGoalState = Some(goal_id);
-                shot.complex.mSight = 2.5;
-                shot.complex.mFlightTime = 15 + seed_offset;
-                shot.complex.mCloaked = 7;
+                shot.rts.object_kind.value = 2;
+                shot.rts.unit_id = 0x0100_0001;
+                shot.rts.is_valid = true;
+                shot.rts.player = PlayerId::new(1);
+                shot.rts.tile_x = 4 + seed_offset;
+                shot.rts.tile_y = 5;
+                shot.unit.hit_points = 10 + seed_offset;
+                shot.unit.unit_class = Some(class_id);
+                shot.unit.stats = stats_handle;
+                shot.unit.complex_unit = Some(shot_id);
+                shot.complex.goal_state = Some(goal_id);
+                shot.complex.sight = 2.5;
+                shot.complex.flight_time = 15 + seed_offset;
+                shot.complex.cloaked = 7;
                 if has_cargo {
-                    shot.complex.mCargo = vec![Some(cargo_id)];
+                    shot.complex.cargo = vec![Some(cargo_id)];
                 }
                 shot.physical_model.location.m[0][3] = 1.0 + seed_offset as f32;
                 shot.physical_model.location.m[1][3] = 2.0 + seed_offset as f32;
@@ -712,7 +712,7 @@ mod tests {
                 let u = world.units().get(self.id).unwrap();
                 assert_eq!(u.physical_model.location.m[2][3], 5.5);
                 let mut physics = self.physics.lock().unwrap();
-                physics.push(u.complex.mCurrentPhysicsAction);
+                physics.push(u.complex.current_physics_action);
                 if physics.len() == 1 {
                     let events = world.take_outputs().unwrap();
                     assert!(matches!(
@@ -720,12 +720,12 @@ mod tests {
                         [Output::Effect { request: EffectRequest { graphic_effect: Some(graphic), .. }, reserved: None }]
                             if Some(*graphic) == GraphicEffectId::from_handle(200)
                     ));
-                    world.units_mut().get_mut(self.id).unwrap().unit.mStats = None;
+                    world.units_mut().get_mut(self.id).unwrap().unit.stats = None;
                 }
             }
         }
         let (session, ids) = build_world(0, false);
-        session.0.lock().unwrap().units_mut().get_mut(ids.shot_id).unwrap().complex.mCurrentPhysicsAction = 1;
+        session.0.lock().unwrap().units_mut().get_mut(ids.shot_id).unwrap().complex.current_physics_action = 1;
         let owner = Observe { session, id: ids.shot_id, physics: Mutex::default() };
         let shot = Shot {
             owner: &owner,
@@ -757,13 +757,13 @@ mod tests {
         let ordinary = crate::units::uc_create::RemainsSource::Dying(ids.shot_handle);
         assert!(owner.inspect(|w| ordinary.placement(w)).is_none());
         owner.update(|w| {
-            w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;
+            w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.is_projectile = false;
             w.units_mut().get_mut(ids.shot_id).unwrap().physical_model.location.m[2][3] = 17.;
         });
         assert!(owner.inspect(|w| remains.placement(w)).is_none());
         let (request, transform) = owner.inspect(|w| ordinary.placement(w)).unwrap();
         assert_eq!((request.target, transform.m[2][3]), (ids.shot_handle, 17.));
-        owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
+        owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.is_projectile = true);
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 17.);
     }
 
@@ -773,9 +773,9 @@ mod tests {
         let owner: &dyn GameWorld = &world;
         let shot =
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
-        owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.mStats = None);
+        owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.stats = None);
         shot.owner.update(|sim_world| shot.animate(ShotAnimation::Impact(None), sim_world));
-        owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCurrentPhysicsAction, 2));
+        owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.current_physics_action, 2));
     }
 
     #[test]
@@ -914,11 +914,11 @@ mod tests {
             world.update(|w| {
                 // Slot zero is the fallback fire set. Empty sets match every target.
                 let mut row = [0; std::mem::size_of::<DbUnitSet>()];
-                row[std::mem::offset_of!(DbUnitSet, mID)] = 1;
+                row[std::mem::offset_of!(DbUnitSet, id)] = 1;
                 load_record_in(w, &row);
                 assert!(Shot::can_ignite(w, ids.shot_handle));
                 w.restore_gameplay_seed(27);
-                w.observe_draws(move |_, w| w.units_mut().get_mut(key).unwrap().complex.mGoalState = None);
+                w.observe_draws(move |_, w| w.units_mut().get_mut(key).unwrap().complex.goal_state = None);
             });
             let shot = Shot {
                 owner: world,
@@ -938,17 +938,17 @@ mod tests {
         let owner: &dyn GameWorld = &world;
         let shot =
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
-        owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().complex.mCollisionResolutionCount = 3.);
+        owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().complex.collision_resolution_count = 3.);
         assert_eq!(shot.owner.update(|sim_world| shot.animate(ShotAnimation::Impact(None), sim_world)).health, 10);
         owner.update(|w| {
-            assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCollisionResolutionCount, 0.);
+            assert_eq!(w.units().get(ids.shot_id).unwrap().complex.collision_resolution_count, 0.);
             // Sight removal has just returned. No UI or ignition work is pending.
             let end = PostFire::Clear.advance(&mut UnitStep::retained(w, ids.shot_id));
             assert!(matches!(end, Ok(Resume::Done(Some(EEUnitGoalKind::kGoalAttackUnit)))));
             let u = w.units_mut().get_mut(ids.shot_id).unwrap();
-            assert_eq!(u.unit.mHitPoints, 0);
+            assert_eq!(u.unit.hit_points, 0);
             // A traced draw can remove the goal even if no cast is admitted.
-            u.complex.mGoalState = None;
+            u.complex.goal_state = None;
             let end = PostFire::Roll(IgnitionRoll::from_draw(0.99)).advance(&mut UnitStep::retained(w, ids.shot_id));
             assert!(matches!(end, Ok(Resume::Done(None))));
         });
@@ -961,9 +961,9 @@ mod tests {
         let shot =
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| {
-            w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mUnitType =
+            w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.unit_type =
                 known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
-            w.units_mut().get_mut(ids.container_id).unwrap().complex.mIsTinted = true;
+            w.units_mut().get_mut(ids.container_id).unwrap().complex.is_tinted = true;
             w.goals_mut().get_mut(ids.goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: ids.container_handle, ..Default::default() });
         });
@@ -972,9 +972,9 @@ mod tests {
             Some(EEUnitGoalKind::kGoalAttackUnit)
         );
         owner.update(|w| {
-            assert_eq!(w.units().get(ids.shot_id).unwrap().unit.mHitPoints, 0);
-            assert!(w.units().get(ids.target_id).unwrap().complex.mIsTinted);
-            assert!(!w.units().get(ids.container_id).unwrap().complex.mIsTinted);
+            assert_eq!(w.units().get(ids.shot_id).unwrap().unit.hit_points, 0);
+            assert!(w.units().get(ids.target_id).unwrap().complex.is_tinted);
+            assert!(!w.units().get(ids.container_id).unwrap().complex.is_tinted);
             w.units_mut().remove(ids.shot_id);
         });
         assert_eq!(shot.owner.update(|sim_world| shot.settle_projectile(sim_world)), Flight::default().goal);
@@ -1025,8 +1025,8 @@ mod tests {
                 .splash,
             GraphicEffectId::from_handle(120)
         );
-        assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
-        assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
+        assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.cargo.len()), 1);
+        assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.cargo.len()), 0);
         assert_eq!(owner_a.update(|w| Shot::after_fire(&mut UnitStep::retained(w, a.shot_id))), 12.5);
         assert_eq!(owner_b.update(|w| Shot::after_fire(&mut UnitStep::retained(w, b.shot_id))), 32.5);
         let (p, _) = owner_a.inspect(|w| shot_a.remains().placement(w)).unwrap();
@@ -1079,8 +1079,8 @@ mod tests {
         });
         shot_a.owner.update(|sim_world| shot_a.animate(ShotAnimation::Rotting, sim_world));
         owner_a.update(|w| {
-            let class = w.units().get(a.shot_id).unwrap().unit.mUnitClass.unwrap();
-            w.unit_classes_mut().get_mut(class).unwrap().fields.mUnitType =
+            let class = w.units().get(a.shot_id).unwrap().unit.unit_class.unwrap();
+            w.unit_classes_mut().get_mut(class).unwrap().fields.unit_type =
                 known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
         });
         assert_eq!(
@@ -1098,17 +1098,17 @@ mod tests {
 
         owner_a.inspect(|w| {
             let u = w.units().get(a.shot_id).unwrap();
-            assert_eq!(u.complex.mCurrentPhysicsAction, 2);
-            assert_eq!(u.complex.mRottingAwayTime, 40);
-            assert!(!w.units().get(a.target_id).unwrap().complex.mIsTinted);
-            assert_eq!(w.player(PlayerId::new(1).unwrap()).unwrap().saved.mPopulationCount, 47);
+            assert_eq!(u.complex.current_physics_action, 2);
+            assert_eq!(u.complex.rotting_away_time, 40);
+            assert!(!w.units().get(a.target_id).unwrap().complex.is_tinted);
+            assert_eq!(w.player(PlayerId::new(1).unwrap()).unwrap().saved.population_count, 47);
         });
         owner_b.inspect(|w| {
             let u = w.units().get(b.shot_id).unwrap();
-            assert_eq!(u.complex.mCurrentPhysicsAction, 0);
-            assert_eq!(u.complex.mRottingAwayTime, 0);
-            assert!(w.units().get(b.target_id).unwrap().complex.mIsTinted);
-            assert_eq!(w.player(PlayerId::new(1).unwrap()).unwrap().saved.mPopulationCount, 70);
+            assert_eq!(u.complex.current_physics_action, 0);
+            assert_eq!(u.complex.rotting_away_time, 0);
+            assert!(w.units().get(b.target_id).unwrap().complex.is_tinted);
+            assert_eq!(w.player(PlayerId::new(1).unwrap()).unwrap().saved.population_count, 70);
         });
 
         // Region save/restore resolves unit IDs against the explicit World passed to `*_in`.

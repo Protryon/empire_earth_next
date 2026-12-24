@@ -101,7 +101,7 @@ pub trait QueryHost: QueryReads {
 /// A broken link ends the walk at the last live part.
 fn first_part_in(world: &crate::World, mut unit: Option<UnitHandle>) -> Option<UnitHandle> {
     while let Some(previous) =
-        world.units().get_by_handle(unit).and_then(|u| u.complex.mPreviousPart).and_then(|id| world.units().key_of(id))
+        world.units().get_by_handle(unit).and_then(|u| u.complex.previous_part).and_then(|id| world.units().key_of(id))
     {
         unit = Some(previous);
     }
@@ -170,7 +170,7 @@ pub(super) fn impact_region(world: &crate::World, unit: Option<UnitHandle>) -> O
     let table = world.map()?.unit_regions_ref()?;
     let u = world.units().get_by_handle(unit)?;
     let size = table.size();
-    table.region(u.rts.mTileX.wrapping_div(size) as u32, u.rts.mTileY.wrapping_div(size) as u32).cloned()
+    table.region(u.rts.tile_x.wrapping_div(size) as u32, u.rts.tile_y.wrapping_div(size) as u32).cloned()
 }
 
 impl ImpactWalk for crate::World {
@@ -193,7 +193,7 @@ impl ImpactWalk for crate::World {
             built: r.built != 0,
             hp: r.hit_points,
             max_hp: stats.as_ref().map_or(0, |s| s.max_hit_points),
-            high: super::query_views::class_value(self, object, true, |u, _| u.complex_fields().mIsFiringHigh)
+            high: super::query_views::class_value(self, object, true, |u, _| u.complex_fields().is_firing_high)
                 .unwrap_or(false),
             over_walls: stats.is_some_and(|s| s.can_fire_over_walls != 0),
         }
@@ -232,12 +232,12 @@ impl ImpactWalk for crate::World {
     fn fire_high_set(&self, unit: Option<UnitHandle>) -> bool {
         self.units()
             .get_by_handle(unit)
-            .and_then(|u| self.class(u.unit.mUnitClass?))
-            .is_some_and(|c| crate::app::unit_sets::contains_in(self, SET_FIRE_HIGH as usize, c.fields.mUnitType))
+            .and_then(|u| self.class(u.unit.unit_class?))
+            .is_some_and(|c| crate::app::unit_sets::contains_in(self, SET_FIRE_HIGH as usize, c.fields.unit_type))
     }
     fn raise_fire(&mut self, owner: Option<UnitHandle>) {
         if let Some(u) = self.units_mut().get_by_handle_mut(owner) {
-            u.complex.mIsFiringHigh = true;
+            u.complex.is_firing_high = true;
         }
     }
     fn collides(
@@ -430,7 +430,7 @@ impl WeaponReach {
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
         Self {
             sample: super::leaves::ReachSample::read(w, unit, target, super::leaves::ReachUse::Check),
-            before: Some(w.units().get_by_handle(unit).map_or(0, |u| u.complex.mWeaponTagPoint)),
+            before: Some(w.units().get_by_handle(unit).map_or(0, |u| u.complex.weapon_tag_point)),
             trace: super::captured::FormulaTrace::for_session(&w.shared),
         }
     }
@@ -460,7 +460,7 @@ impl WeaponReach {
                     read: super::cg_query::CapturedRead::Host(super::cg_query::HostRead::InReach),
                     target,
                     result: i32::from(reach),
-                    extra: [before, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
+                    extra: [before, view.map_or(0, |u| u.complex.weapon_tag_point), 0],
                 },
                 sim_world,
             );
@@ -556,11 +556,11 @@ impl WeaponCycle {
             let (count, first) = super::world::weapon_tags(world, unit);
             return Self::new(count, first);
         };
-        let current = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
+        let current = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().weapon_tag_point)
             .unwrap_or_default();
         if current != attempt.index {
             if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
-                u.complex.mWeaponTagPoint = attempt.index;
+                u.complex.weapon_tag_point = attempt.index;
             }
         }
         attempt
@@ -624,7 +624,7 @@ fn gate_closed_in(world: &crate::World, target: Option<UnitHandle>) -> bool {
 /// Simple units still use the transformation even though their combat record
 /// has no stored location.
 pub(crate) fn heal_in_range(world: &crate::World, healer: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
-    let range = super::query_views::class_value(world, healer, false, |_, class| class.unit_class().fields.mHealRange)
+    let range = super::query_views::class_value(world, healer, false, |_, class| class.unit_class().fields.heal_range)
         .unwrap_or_default();
     let position = |object| {
         let m = world.units().get_by_handle(object).map_or([[0.; 4]; 4], |u| u.physical_model.location.m);
@@ -757,7 +757,7 @@ pub struct EeCombatFacingIn {
     /// the point's x, y
     pub point: [f32; 2],
     pub use_tolerance: i32,
-    /// the class (`this`)'s `mFiringArc`, `mFacingOffset`, `mFiresBroadside`
+    /// the class (`this`)'s `firing_arc`, `facing_offset`, `fires_broadside`
     pub firing_arc: f32,
     pub facing_offset: f32,
     pub fires_broadside: i32,
@@ -769,7 +769,7 @@ pub struct EeCombatFacingIn {
     pub scale: f32,
 }
 
-/// One turret part: its `position`, the model's `GetTurretPartTransformation(i)`, the unit's `mTurretAngles[i]`.
+/// One turret part: its `position`, the model's `GetTurretPartTransformation(i)`, the unit's `turret_angles[i]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTurret {
     pub position: [f32; 3],

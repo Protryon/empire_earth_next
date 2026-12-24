@@ -30,7 +30,7 @@ const RESOURCE_IRON: u64 = 6;
 pub fn is_unit_movable(hit_points: i64, class: &EeUnitsUnitClassFields) -> bool {
     hit_points > 0
         && !class.has_role(Role::NotPushedAside)
-        && (class.mCategory != EEUnitCategory::kUnitCategoryResource || class.mMaxVelocity != 0.0)
+        && (class.category != EEUnitCategory::kUnitCategoryResource || class.max_velocity != 0.0)
 }
 
 /// `EEIsSameResearch`: the same technology, or the two citizens.
@@ -65,17 +65,17 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
     let Some(viewer) = world.player_by_handle(viewer) else {
         return false;
     };
-    let Some(owner) = unit.rts.mPlayer.and_then(|id| crate::world::PlayerView::from_slot_in(world, id)) else {
+    let Some(owner) = unit.rts.player.and_then(|id| crate::world::PlayerView::from_slot_in(world, id)) else {
         return false;
     };
     let same = Some(owner.key()) == viewer.key();
     let (cloakable, cloaked) = unit
         .unit
-        .mComplexUnit
+        .complex_unit
         .and_then(|id| world.units().get(id))
-        .map_or((false, false), |cx| (cx.complex.mIsCloakable, cx.complex.mIsCloaked));
+        .map_or((false, false), |cx| (cx.complex.is_cloakable, cx.complex.is_cloaked));
     is_cloaked_enemy(
-        unit.rts.mTileNode.is_some(),
+        unit.rts.tile_node.is_some(),
         cloakable,
         cloaked,
         same,
@@ -96,9 +96,9 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
     let Some(view) = crate::world::WorldView::from_world(world) else { return -1 };
     let Some(player) = view.current_player_key() else { return -1 };
     let Some(p) = world.player_by_handle(player) else { return 0 };
-    let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
-    let first = world.groups().get(p.objects.mSelectedGroup).and_then(|g| g.units.first()).map(|&u| unit_id(u));
-    let viewed = p.objects.mSelectedViewedUnit;
+    let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.unit_id);
+    let first = world.groups().get(p.objects.selected_group).and_then(|g| g.units.first()).map(|&u| unit_id(u));
+    let viewed = p.objects.selected_viewed_unit;
     lead_unit_id(first, viewed.map(unit_id)).map_or(-1, i64::from)
 }
 
@@ -228,17 +228,17 @@ mod tests {
     #[test]
     fn targetable_class_uses_the_supplied_record() {
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 43;
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
+        class.fields.unit_type = 43;
+        class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
         assert!(targetable_class(&class));
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
+        class.fields.category = EEUnitCategory::kUnitCategoryProjectile;
         assert!(!targetable_class(&class));
     }
 
     #[test]
     fn movable_units_are_alive_and_not_fixed() {
         let movable = |hit_points, category: EEUnitCategory, velocity| {
-            let class = EeUnitsUnitClassFields { mCategory: category, mMaxVelocity: velocity, ..Default::default() };
+            let class = EeUnitsUnitClassFields { category, max_velocity: velocity, ..Default::default() };
             is_unit_movable(hit_points, &class)
         };
         assert!(movable(5, EEUnitCategory::kUnitCategoryLand, 0.0));
@@ -267,21 +267,21 @@ mod tests {
         let mut w = crate::World::new();
         let id = crate::ids::PlayerId::new(2).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
-        owner.rts.mPlayerID = 2;
-        owner.saved.mEnemies[1] = 1;
+        owner.rts.player_id = 2;
+        owner.saved.enemies[1] = 1;
         let owner = w.register_unplaced_player(owner);
         w.stage_player(id, owner);
         let mut other = Box::new(crate::world::Player::new());
-        other.rts.mPlayerID = 1;
+        other.rts.player_id = 1;
         let other = w.register_unplaced_player(other);
         let mut linked = Box::new(crate::world::Unit::new(true));
-        linked.complex.mIsCloakable = true;
-        linked.complex.mIsCloaked = true;
+        linked.complex.is_cloakable = true;
+        linked.complex.is_cloaked = true;
         let (key, _) = w.units_mut().insert(linked, true);
         let mut unit = crate::world::Unit::new(false);
-        unit.unit.mComplexUnit = Some(key);
-        unit.rts.mPlayer = Some(id);
-        unit.rts.mTileNode = Some(key);
+        unit.unit.complex_unit = Some(key);
+        unit.rts.player = Some(id);
+        unit.rts.tile_node = Some(key);
         assert!(cloaked_enemy_in(&w, &unit, Some(other)));
         assert!(!cloaked_enemy_in(&w, &unit, Some(owner)));
         assert!(!cloaked_enemy_in(&w, &unit, None));

@@ -47,7 +47,7 @@ pub(crate) fn nf(node: TechNodeId, sim_world: &ee_sim::World) -> EeTechNodeField
 
 /// Whether the node has data.
 pub(crate) fn has_data(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
-    nf(node, sim_world).mData.is_some()
+    nf(node, sim_world).data.is_some()
 }
 
 /// The node's data's record (a copy; the node has data: the load made it).
@@ -59,7 +59,7 @@ pub(crate) fn nd(node: TechNodeId, sim_world: &ee_sim::World) -> EeTechNodeDataF
 /// The research command's icon.
 #[cfg(not(test))]
 pub(crate) fn button(node: TechNodeId, sim_world: &ee_sim::World) -> P {
-    ee_sim::ids::ButtonHandle::opt_raw(nf(node, sim_world).mButton)
+    ee_sim::ids::ButtonHandle::opt_raw(nf(node, sim_world).button)
 }
 
 /// `Get(id)`.
@@ -74,13 +74,13 @@ pub(crate) fn tree_data(tree: P, id: i32, sim_world: &ee_sim::World) -> EeTechNo
     nd(get(tree, id, sim_world).expect("the tree's tech node"), sim_world)
 }
 
-/// The player's tree (`mTechnologies`; 0 without one).
+/// The player's tree (`technologies`; 0 without one).
 pub(crate) fn player_tree(player: impl PlayerKey, sim_world: &ee_sim::World) -> P {
     player
         .key()
         .and_then(|player| sim_world.player_id_of_addr(player.raw()))
         .and_then(|id| sim_world.player(id))
-        .map_or(0, |p| to::tree_raw(p.objects.mTechnologies))
+        .map_or(0, |p| to::tree_raw(p.objects.technologies))
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
@@ -136,14 +136,14 @@ pub(crate) fn published_player(i: i64, sim_world: &ee_sim::World) -> Option<Play
     crate::gamecpp::records::PublishedWorld::from_world(sim_world).at(i)
 }
 
-/// The tree's `mCurrentEpoch`.
+/// The tree's `current_epoch`.
 pub(crate) fn current_epoch(tree: P, sim_world: &ee_sim::World) -> i64 {
-    with_tree(tree, |t| t.mCurrentEpoch as i64, sim_world)
+    with_tree(tree, |t| t.current_epoch as i64, sim_world)
 }
 
-/// The node's `mIsAllowed`.
+/// The node's `is_allowed`.
 pub(crate) fn allowed(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
-    nf(node, sim_world).mIsAllowed
+    nf(node, sim_world).is_allowed
 }
 
 #[cfg(not(test))]

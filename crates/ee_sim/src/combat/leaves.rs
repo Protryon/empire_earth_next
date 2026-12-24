@@ -29,7 +29,7 @@ const TYPE_X11_PROPHET: u32 = ee_data::known::unit::X11_HAUPTMANN_DURER_PROPHET 
 const TYPE_FLARE2: u32 = ee_data::known::unit::X_FLARE_2 as u32;
 const TYPE_BALLOON_HOT_AIR: u32 = ee_data::known::unit::A_BALLOON09_HOT_AIR_BALLOON as u32;
 const TYPE_ANTI_MATTER_STORM: u32 = ee_data::known::unit::ANTI_MATTER_STORM as u32;
-/// the anti-air ammunition (`mAmmoType` 0x3c): its targets by the damage table
+/// the anti-air ammunition (`ammo_type` 0x3c): its targets by the damage table
 pub(crate) const AMMO_ANTI_AIR: i32 = 0x3c;
 
 #[cfg(test)]
@@ -38,7 +38,7 @@ fn hit_distance<H: WorldHost>(h: &mut H, target: Option<UnitHandle>, sim_world: 
 }
 
 fn sphere(w: &crate::World, object: Option<UnitHandle>) -> f32 {
-    super::query_views::class_value(w, object, false, |_, c| c.unit_class().fields.mInnerCollisionSphere)
+    super::query_views::class_value(w, object, false, |_, c| c.unit_class().fields.inner_collision_sphere)
         .unwrap_or_default()
 }
 
@@ -55,7 +55,7 @@ fn range_input(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHa
         ..Default::default()
     };
     if input.crusader != 0 {
-        input.heal_range = super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mHealRange)
+        input.heal_range = super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.heal_range)
             .unwrap_or_default();
     }
     range_target(w, target, &mut input);
@@ -63,7 +63,7 @@ fn range_input(w: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHa
 }
 
 pub(crate) fn through_walls(w: &crate::World, unit: Option<UnitHandle>) -> bool {
-    super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mShootsHigh).unwrap_or_default()
+    super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.shoots_high).unwrap_or_default()
         || super::store::unit_of_in(w, unit)
             .and_then(|r| super::store::stats_of_in(w, r.stats))
             .is_some_and(|s| s.can_fire_over_walls != 0)
@@ -189,7 +189,7 @@ fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
 /// `EEIsAttackedBy(unit, target)`: the target's complex unit attacks the unit (never for a tower).
 pub fn is_attacked_by(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
     use super::query_views::class_value;
-    if class_value(world, unit, false, |_, c| c.unit_class().fields.mIsTower).unwrap_or(false) {
+    if class_value(world, unit, false, |_, c| c.unit_class().fields.is_tower).unwrap_or(false) {
         return false;
     }
     let Some(record) = super::store::unit_of_in(world, target) else { return false };
@@ -284,9 +284,9 @@ impl ReachKind {
         use super::query_views::class_value;
         let source = super::store::unit_of_in(w, unit).unwrap_or_default();
         let special = source.has_role(ee_data::unit_roles::Role::ActsAtHealRange)
-            && class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack).unwrap_or_default();
+            && class_value(w, unit, true, |u, _| u.complex_fields().is_special_attack).unwrap_or_default();
         let reach = if special {
-            class_value(w, unit, false, |_, c| c.unit_class().fields.mHealRange).unwrap_or_default()
+            class_value(w, unit, false, |_, c| c.unit_class().fields.heal_range).unwrap_or_default()
         } else {
             super::store::stats_of_in(w, source.stats).map_or(0., |s| f32::from_bits(s.range))
         };
@@ -299,15 +299,15 @@ impl ReachKind {
             return Self::Melee;
         }
         let category = crate::world::UnitView::from_world_handle(w, unit)
-            .and_then(|u| u.class_in(w)?.links().mProjectileClass)
+            .and_then(|u| u.class_in(w)?.links().projectile_class)
             .and_then(|id| w.class(id))
-            .map(|c| c.fields.mCategory);
+            .map(|c| c.fields.category);
         if !matches!(category, Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)) {
             return Self::Direct;
         }
         let radius = match purpose {
             ReachUse::Check => {
-                class_value(w, unit, true, |u, _| u.complex_fields().mCollisionRadius).unwrap_or_default()
+                class_value(w, unit, true, |u, _| u.complex_fields().collision_radius).unwrap_or_default()
             }
             ReachUse::FiringPosition => sphere(w, unit),
         };
@@ -564,7 +564,7 @@ pub(super) fn sight_in(
             Some(player) => player?,
             None => crate::world::WorldView::from_world(world)?.current_player()?.key(),
         };
-        world.player(world.player_id_of_addr(viewer)?)?.rts.mSaveVisMap.then_some(viewer)
+        world.player(world.player_id_of_addr(viewer)?)?.rts.save_vis_map.then_some(viewer)
     };
     let Some(player) = tracked() else { return Sight::Visible(true) };
     let record = unit_of_in(world, unit).unwrap_or_default();
@@ -801,7 +801,7 @@ impl DropPlan {
                 let target = match request {
                     DropRequest::Target(target) => target,
                     DropRequest::StoredMissile => {
-                        if w.units().get_by_handle(unit)?.complex.mCargo.is_empty() {
+                        if w.units().get_by_handle(unit)?.complex.cargo.is_empty() {
                             return None;
                         }
                         None
@@ -960,12 +960,12 @@ pub fn host_hit_distance_squared(
 /// Class and attacker facts resolved from a single world snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTargetableIn {
-    /// an attacker is given; its class's `mAmmoType`, `IsLandBuilding()`, its player's `mComputerPlayer != NULL`
+    /// an attacker is given; its class's `ammo_type`, `IsLandBuilding()`, its player's `computer_player != NULL`
     pub attacker: i32,
     pub ammo_type: i32,
     pub land_building: i32,
     pub computer: i32,
-    /// the class's `mCategory`, `mUnitType`, `mFamily`, `CanBeAttacked()`
+    /// the class's `category`, `unit_type`, `family`, `CanBeAttacked()`
     pub category: EEUnitCategory,
     pub unit_type: u32,
     pub anti_air_damage: f32,

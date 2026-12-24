@@ -657,7 +657,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
 /// TEST ONLY: the reference scenes' halt (fixture `halt`, [`crate::fixture::scene`]): no tick while it holds.
 #[cfg(not(test))]
 fn test_halted(physics: &EePhysicsObject) -> bool {
-    let ticks = physics.owner.inspect(std::panic::Location::caller(), |world| physics.saved(world).mNumTicksDone);
+    let ticks = physics.owner.inspect(std::panic::Location::caller(), |world| physics.saved(world).num_ticks_done);
     crate::fixture::scene::holds(u64::from(ticks))
 }
 #[cfg(test)]

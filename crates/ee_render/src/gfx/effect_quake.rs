@@ -34,17 +34,17 @@ const HEIGHT_EPSILON: f32 = 0.01;
 /// The crack's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectQuake {
-    /// `mModel` ("earthquake model"), referenced; none until the crack is first queued
+    /// `model` ("earthquake model"), referenced; none until the crack is first queued
     pub model: EeGfxModel,
     /// `mDistance`: the front's distance from the start (saved)
     pub distance: f32,
-    /// `mSpeed`: the length over the duration
+    /// `speed`: the length over the duration
     pub speed: f32,
     /// `mLength` (saved)
     pub length: f32,
     /// `mSegmentCount`: the length rounded up (saved)
     pub segment_count: u32,
-    /// `mHoldTime` (saved; 15000 once fully grown)
+    /// `hold_time` (saved; 15000 once fully grown)
     pub hold_time: f32,
     /// `mGrowing`, `mClosing` (saved)
     pub growing: bool,

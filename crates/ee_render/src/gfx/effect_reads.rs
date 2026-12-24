@@ -133,7 +133,7 @@ impl Gobj {
     pub fn shared_texture(&self) -> Option<AnimatedTextureId> {
         self.read(|r| r.texture)
     }
-    /// `mModel`
+    /// `model`
     pub fn shared_model(&self) -> Option<ModelHandle> {
         self.read(|r| r.model)
     }
@@ -254,13 +254,13 @@ pub fn physical(c: &UnitView<'_>) -> Physical {
     Physical { location: GeTransformation { m: c.transform() }, scale: c.model_scale(), frame: c.model_frame() as u32 }
 }
 
-/// `mTurretAngles[i]` of the complex unit `c`.
+/// `turret_angles[i]` of the complex unit `c`.
 pub fn turret_angle(c: &UnitView<'_>, i: usize) -> f32 {
-    c.complex_fields().mTurretAngles[i]
+    c.complex_fields().turret_angles[i]
 }
 
 pub(crate) fn animation(c: &UnitView<'_>) -> usize {
-    c.complex_fields().mAnimation as usize
+    c.complex_fields().animation as usize
 }
 
 /// `EEUnit::GetPosition` / `EEComplexUnit::GetPosition`
@@ -324,8 +324,8 @@ impl<'a> EffectScope<'a> {
 
 /// One answer's view of the effect: its members and its unit.
 pub struct Ask<'a> {
-    /// the effect's head as the operation lent it (`mGraphicEffect`, `mGraphicObject`, `mUnitModel`, `mTarget`,
-    /// `mFromUnit`, `mToUnit`, `mModel`, `mVolcanoModel`), read as the call left it
+    /// the effect's head as the operation lent it (`graphic_effect`, `mGraphicObject`, `mUnitModel`, `target`,
+    /// `mFromUnit`, `mToUnit`, `model`, `mVolcanoModel`), read as the call left it
     pub head: &'a std::cell::RefCell<crate::gfx::effect_obj::EeGfxEffectHead>,
     pub unit: EffectUnit<'a>,
 }
@@ -406,7 +406,7 @@ impl Ask<'_> {
         self.unit.read(sim_world, |w, u| f(w, u.complex_unit_in(w).expect("a live complex unit")))
     }
     // ---- the members, the graphic effect, the world
-    /// `mModel`, `mVolcanoModel`
+    /// `model`, `mVolcanoModel`
     pub fn plane_model(&self) -> EeGfxModel {
         self.head(|h| h.model)
     }
@@ -506,7 +506,7 @@ impl Ask<'_> {
                 if c.class_in(w).expect("the unit's class").category() != EEUnitCategory::kUnitCategoryGate {
                     return None;
                 }
-                Some(c.complex_fields().mOpenFraction)
+                Some(c.complex_fields().open_fraction)
             },
             sim_world,
         )
@@ -521,7 +521,7 @@ impl Ask<'_> {
                 let (x, y) = u.tile_xy();
                 facts.tree = true;
                 facts.id = u.id() as i32;
-                facts.tile_size = class.unit_class().fields.mTileSize as i32;
+                facts.tile_size = class.unit_class().fields.tile_size as i32;
                 facts.tile_x = x as i32;
                 facts.tile_y = y as i32;
             }
@@ -605,7 +605,7 @@ impl Ask<'_> {
             sim_world,
         )
     }
-    /// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(mUnit)`)
+    /// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(unit)`)
     pub fn beam_unit(&self, sim_world: &ee_sim::World) -> EeGfxBeamUnit {
         if self.unit.handle.is_none() {
             return EeGfxBeamUnit::default();
@@ -766,7 +766,7 @@ impl Ask<'_> {
             }
             tags::scale(&mut to, target_scale);
         } else {
-            let graphic = self.unit.read(sim_world, |_, u| u.stats().expect("the shooter's stats").links().mModel);
+            let graphic = self.unit.read(sim_world, |_, u| u.stats().expect("the shooter's stats").links().model);
             let default_point =
                 Gobj::of(self.unit.token.session.graphics.active(), graphic).expect("the stats' model").default_point();
             start = from.apply_point(default_point);
@@ -931,7 +931,7 @@ impl Ask<'_> {
             let mut facts = EeGfxIconUnit {
                 has_unit: true,
                 land_building: class.land_building(),
-                tile_size: class.unit_class().fields.mTileSize as i32,
+                tile_size: class.unit_class().fields.tile_size as i32,
                 ..Default::default()
             };
             if let Some(owner) = u.player_in(w) {
@@ -961,7 +961,7 @@ impl Ask<'_> {
             } else {
                 let class = u.class_in(world).expect("the unit's class");
                 let (x, y) = u.tile_xy();
-                let half = class.unit_class().fields.mTileSize as f32 * 0.5;
+                let half = class.unit_class().fields.tile_size as f32 * 0.5;
                 (0, Ge3DPoint { x: half + x as f32, y: half + y as f32, z: 0.0 }, None)
             }
         });

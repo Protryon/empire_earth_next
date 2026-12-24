@@ -297,20 +297,20 @@ impl Evaluation {
             Some(ConditionKind::TriggerAttribute) => Self::Ready(
                 (!c.has_trigger_fired && !c.is_trigger_on)
                     || lists.trigger(c.trigger as usize).is_some_and(|trigger| {
-                        let state = &trigger.mFields;
-                        (!c.has_trigger_fired || state.mHasFired) && (!c.is_trigger_on || state.mIsOn)
+                        let state = &trigger.fields;
+                        (!c.has_trigger_fired || state.has_fired) && (!c.is_trigger_on || state.is_on)
                     }),
             ),
             Some(ConditionKind::GameAttribute) => {
-                let time = lists.manager().map_or(0., |manager| manager.fields.mTime);
+                let time = lists.manager().map_or(0., |manager| manager.fields.time);
                 Self::Ready(game_matches(&c, time, day, difficulty))
             }
             Some(ConditionKind::ChatContains) => Self::Chat {
                 needle: lists
                     .by_id(id)
                     .and_then(|element| element.as_condition())
-                    .map_or_else(Vec::new, |condition| condition.mChatText.bytes_vec()),
-                message: lists.manager().map_or_else(Vec::new, |manager| manager.data.mLastChatText.bytes_vec()),
+                    .map_or_else(Vec::new, |condition| condition.chat_text.bytes_vec()),
+                message: lists.manager().map_or_else(Vec::new, |manager| manager.data.last_chat_text.bytes_vec()),
             },
             None => Self::Ready(false),
         }
@@ -740,8 +740,8 @@ mod tests {
         let mgr = store.manager_mut(manager).unwrap();
         mgr.lists.list_mut(Conditions).push(id);
         mgr.lists.list_mut(Triggers).push(trigger);
-        mgr.data.mLastChatText.assign_bytes(b"new MESSAGE");
-        store.element_mut(id).unwrap().as_condition_mut().unwrap().mChatText.assign_bytes(b"message");
+        mgr.data.last_chat_text.assign_bytes(b"new MESSAGE");
+        store.element_mut(id).unwrap().as_condition_mut().unwrap().chat_text.assign_bytes(b"message");
         let prepare =
             |store: &ScenarioStore, c| Evaluation::prepare(&ScenarioLists::new(store, Some(manager)), id, c, 0., 0);
         let mut w = world();
@@ -751,13 +751,13 @@ mod tests {
         c.has_trigger_fired = true;
         assert!(!prepare(&store, c).resolve(&mut w, sim_world));
         c.trigger = 0;
-        let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
-        fields.mHasFired = true;
-        fields.mIsOn = false;
+        let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields;
+        fields.has_fired = true;
+        fields.is_on = false;
         assert!(prepare(&store, c).resolve(&mut w, sim_world));
         c.is_trigger_on = true;
         assert!(!prepare(&store, c).resolve(&mut w, sim_world));
-        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mIsOn = true;
+        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields.is_on = true;
         let ready = prepare(&store, c);
         let chat = prepare(&store, condition(ConditionKind::ChatContains));
         store.remove_manager(manager);

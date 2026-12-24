@@ -20,7 +20,7 @@ pub fn attribute_text(base: f32, bonus: f32) -> (i32, i32) {
 }
 
 /// The armor kind each of the six armor attributes shows (`attributes[4..9]`): shock, arrow, pierce, gun, laser,
-/// missile as the original's blocks read `mArmor`.
+/// missile as the original's blocks read `armor`.
 pub const ARMOR_KINDS: [u32; 6] = [0, 2, 1, 3, 5, 4];
 
 /// One armor attribute's `GetAttributeText` arguments: the unit class's base armor (a `long`, through a `double`

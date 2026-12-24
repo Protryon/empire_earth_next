@@ -17,7 +17,7 @@ pub(super) fn start(
     fx::travel(step, from, sim_world);
     step.commit(sim_world);
     OrderMedia::StartSound { handle: step.handle }.emit(step.owner, sim_world);
-    step.fields.mBoolPlaceHolder1 = false;
+    step.fields.bool_place_holder1 = false;
     true
 }
 
@@ -39,8 +39,8 @@ struct Wave {
 impl Wave {
     fn advance(class: &ClassSnapshot, fields: &EeCalamityFields, elapsed: f32) -> Self {
         let seconds = elapsed * 0.001;
-        let delay = fields.mFloatPlaceHolder2;
-        let time = fields.mTimeAlive * 0.001;
+        let delay = fields.float_place_holder2;
+        let time = fields.time_alive * 0.001;
         // The radius uses the previous age. Crossing tests add two rounded
         // second values, independently of the saved millisecond age.
         let new_time = time + seconds;
@@ -50,7 +50,7 @@ impl Wave {
         Self {
             seconds,
             radius: if 0. > radius { 0. } else { radius },
-            open_cracks: new_time >= delay && !fields.mBoolPlaceHolder1,
+            open_cracks: new_time >= delay && !fields.bool_place_holder1,
             finished: delay + class.quake_duration < new_time,
         }
     }
@@ -59,10 +59,10 @@ impl Wave {
 /// Count the whole tick that opens the cracks. At exact equality the
 /// accumulated time waits until the next update.
 fn damage(class: &ClassSnapshot, fields: &mut EeCalamityFields, elapsed: f32, factor: f32) -> Option<i32> {
-    if !fields.mBoolPlaceHolder1 {
+    if !fields.bool_place_holder1 {
         return None;
     }
-    let counter = &mut fields.mIntPlaceHolder1;
+    let counter = &mut fields.int_place_holder1;
     *counter = counter.wrapping_add(lrintf(elapsed));
     let interval = class.quake_tick_time;
     if *counter <= interval {
@@ -98,7 +98,7 @@ impl Pulse {
         let (elapsed, factor, continent) = match *self {
             Self::Begin { elapsed, open_cracks } => {
                 let factor = damage_factor(world);
-                let continent = crate::astar::cm_inline::unit_non_space_region(world, step.links.mCasterUnit);
+                let continent = crate::astar::cm_inline::unit_non_space_region(world, step.links.caster_unit);
                 if open_cracks {
                     *self = Self::AfterCracks { elapsed, factor, continent };
                     return PulseResult::OpenCracks;
@@ -106,7 +106,7 @@ impl Pulse {
                 (elapsed, factor, continent)
             }
             Self::AfterCracks { elapsed, factor, continent } => {
-                step.fields.mBoolPlaceHolder1 = true;
+                step.fields.bool_place_holder1 = true;
                 (elapsed, factor, continent)
             }
         };
@@ -121,15 +121,15 @@ impl Pulse {
 
 #[cfg(not(test))]
 pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) -> i32 {
-    let time_alive = step.fields.mTimeAlive + elapsed;
+    let time_alive = step.fields.time_alive + elapsed;
     let wave = Wave::advance(step.class, &step.fields, elapsed);
     let pulse = Pulse::Begin { elapsed, open_cracks: wave.open_cracks };
     super::calamity_damage::earthquake(step, pulse, wave.radius, sim_world);
     fx::camera(step, wave.seconds, sim_world);
     step.commit(sim_world);
-    let volume = volume(step.class, step.fields.mBoolPlaceHolder1);
+    let volume = volume(step.class, step.fields.bool_place_holder1);
     OrderMedia::QuakeSound { handle: step.handle, volume }.emit(step.owner, sim_world);
-    step.fields.mTimeAlive = time_alive;
+    step.fields.time_alive = time_alive;
     if wave.finished {
         7
     } else {
@@ -169,10 +169,10 @@ mod tests {
         world.install_data(std::sync::Arc::new(data));
         let class = quake();
         let mut fields = EeCalamityFields {
-            mTimeAlive: 2000.,
-            mFloatPlaceHolder2: 1.,
-            mIntPlaceHolder1: 150,
-            mBoolPlaceHolder1: true,
+            time_alive: 2000.,
+            float_place_holder2: 1.,
+            int_place_holder1: 150,
+            bool_place_holder1: true,
             ..Default::default()
         };
         let wave = Wave::advance(&class, &fields, 1000.);
@@ -181,9 +181,9 @@ mod tests {
         assert!(!wave.open_cracks);
         assert!(!wave.finished);
         assert_eq!(damage(&class, &mut fields, 1000., damage_factor(&world)), Some(165));
-        assert_eq!(fields.mIntPlaceHolder1, 50);
+        assert_eq!(fields.int_place_holder1, 50);
         assert_eq!(volume(&class, true), 1.);
-        fields.mTimeAlive = 5999.;
+        fields.time_alive = 5999.;
         assert!(Wave::advance(&class, &fields, 2.).finished);
     }
 
@@ -197,8 +197,8 @@ mod tests {
         let mut pulse = Pulse::Begin { elapsed: 201., open_cracks: true };
         owner.update(|world| {
             assert!(matches!(pulse.advance(world, &mut step), PulseResult::OpenCracks));
-            assert!(!step.fields.mBoolPlaceHolder1);
-            assert_eq!(step.fields.mIntPlaceHolder1, 0);
+            assert!(!step.fields.bool_place_holder1);
+            assert_eq!(step.fields.int_place_holder1, 0);
         });
         fx::cracks(&mut step, sim_world);
         owner.update(|world| {
@@ -206,8 +206,8 @@ mod tests {
             data.variants.push(EeDataGameVariantFields { earthquake_damage_factor: 3., ..Default::default() });
             world.install_data(std::sync::Arc::new(data));
             assert!(matches!(pulse.advance(world, &mut step), PulseResult::Damage { continent: 0, amount: 20 }));
-            assert_eq!(step.fields.mIntPlaceHolder1, 1);
-            assert!(step.fields.mBoolPlaceHolder1);
+            assert_eq!(step.fields.int_place_holder1, 1);
+            assert!(step.fields.bool_place_holder1);
             let mut next = Pulse::Begin { elapsed: 99., open_cracks: false };
             assert!(matches!(next.advance(world, &mut step), PulseResult::Quiet));
             let mut next = Pulse::Begin { elapsed: 1., open_cracks: false };
@@ -217,20 +217,20 @@ mod tests {
 
     #[test]
     fn crack_crossing_counts_the_full_tick_but_damage_waits_past_equality() {
-        let mut fields = EeCalamityFields { mTimeAlive: 450., mFloatPlaceHolder2: 0.5, ..Default::default() };
+        let mut fields = EeCalamityFields { time_alive: 450., float_place_holder2: 0.5, ..Default::default() };
         let class = quake();
         assert!(!Wave::advance(&class, &fields, 40.).open_cracks);
         assert_eq!(volume(&class, false), 0.5);
         assert_eq!(damage(&class, &mut fields, 40., 1.), None);
-        fields.mTimeAlive += 40.;
+        fields.time_alive += 40.;
         let wave = Wave::advance(&class, &fields, 40.);
         assert!(wave.open_cracks);
         assert_eq!(wave.radius, 0.);
-        fields.mBoolPlaceHolder1 = true;
+        fields.bool_place_holder1 = true;
         assert_eq!(damage(&class, &mut fields, 40., 1.), None);
-        assert_eq!(fields.mIntPlaceHolder1, 40);
+        assert_eq!(fields.int_place_holder1, 40);
         assert_eq!(damage(&class, &mut fields, 60., 1.), None);
         assert_eq!(damage(&class, &mut fields, 1., 1.), Some(10));
-        assert_eq!(fields.mIntPlaceHolder1, 1);
+        assert_eq!(fields.int_place_holder1, 1);
     }
 }

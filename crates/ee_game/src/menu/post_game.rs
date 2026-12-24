@@ -118,7 +118,7 @@ pub struct EeScreensPgsHistory {
     pub victory_enabled: bool,
     pub is_scenario: bool,
     pub is_campaign: bool,
-    /// The current record's slot (`GetCurrentRecord().mSlot`).
+    /// The current record's slot (`GetCurrentRecord().slot`).
     pub current_slot: u8,
     /// The starting resources' level amounts (`EEGetResourceLevel(gGameResources)->mAmounts[0..5]`).
     pub levels: [u32; 5],

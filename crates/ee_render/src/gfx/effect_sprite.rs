@@ -39,32 +39,32 @@ const FIRE_TRAIL_RISE: f32 = 0.000_200_000_01;
 /// The 2D sprites' own state (the members of the deleted classes; which kinds use which field in brackets).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxEffectSprite {
-    /// `mStart`: the point made at or the tag point (impacts; saved)
+    /// `start`: the point made at or the tag point (impacts; saved)
     pub start: Ge3DPoint,
     /// `mDrawPosition`: the queue's copy of the start (impacts) or of the position (plasma pulse, fire trail)
     pub draw_position: Ge3DPoint,
     /// `mLifeFraction` (impacts; saved)
     pub life: f32,
-    /// `mTime`: ms into the frame (impacts, lightning, plasma pulse; saved)
+    /// `time`: ms into the frame (impacts, lightning, plasma pulse; saved)
     pub time: f32,
     /// `mAge` 0..1 (pulse wave, fire trail; saved) and the queue's copy
     pub age: f32,
     pub draw_age: f32,
-    /// `mRadius` (pulse wave; saved) and the queue's copy
+    /// `radius` (pulse wave; saved) and the queue's copy
     pub radius: f32,
     pub draw_radius: f32,
     /// `mRotation` (fire trail; random; saved)
     pub rotation: f32,
-    /// `mFrame` (saved) and the queue's copy
+    /// `frame` (saved) and the queue's copy
     pub frame: u32,
     pub draw_frame: u32,
     /// `mTagIndex`: the impact's tag point (saved from 0.245)
     pub tag_index: u32,
-    /// `mHitPoints`: the pulse wave's unit's hit points at the last tick (saved)
+    /// `hit_points`: the pulse wave's unit's hit points at the last tick (saved)
     pub hit_points: i32,
     /// `mShrinking` (pulse wave; saved)
     pub shrinking: bool,
-    /// `mVelocity`: the muzzle blast's direction (saved); the velocity particle's line direction while it is made
+    /// `velocity`: the muzzle blast's direction (saved); the velocity particle's line direction while it is made
     pub velocity: Ge3DPoint,
     /// `mAngle` (exhaust trail; saved) and the queue's copy
     pub angle: f32,
@@ -73,7 +73,7 @@ pub struct EeGfxEffectSprite {
     pub flag: bool,
     /// `mLastPart`: the fire's last burning part (saved)
     pub last_part: i32,
-    /// the winter breath's `mDuration` (ms), `mSpeed`, `mSlowDownTime` and `mFade` (saved); the projectile's speed
+    /// the winter breath's `duration` (ms), `speed`, `mSlowDownTime` and `mFade` (saved); the projectile's speed
     pub duration: u32,
     pub speed: f32,
     pub slow_down: f32,

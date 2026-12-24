@@ -2,7 +2,7 @@
 //! 0x227621..0x227de8): an `EEUGRust` of kind `kGoalLocation` (1), its state one record by goal object. The location
 //! goal is every move order, the group paths' slots, forced moves, facing on arrival and the automatic waypoints.
 //!
-//! The original's members are the record's fields (`mLocation`, `mYaw`, `mIsForcedMove`, `mShouldFace`,
+//! The original's members are the record's fields (`location`, `mYaw`, `mIsForcedMove`, `mShouldFace`,
 //! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through C++ accessors
 //! over [`ee_units_location_goal_get`] / [`ee_units_location_goal_set`] (no host call: the record is copied out and
 //! back). The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal location, the start, the
@@ -39,7 +39,7 @@ const ONE_DEGREE: f32 = 0.017_453_292;
 /// A location goal's state (`EEUGLocation`'s members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsLocationGoal {
-    /// `mLocation`
+    /// `location`
     pub location: [f32; 3],
     /// `mYaw`: the heading to face on arrival
     pub yaw: f32,
@@ -338,7 +338,7 @@ impl EeUnitsLocationGoal {
         });
         let (action, reset) = self.movement(position);
         if reset {
-            world.units_mut().get_by_handle_mut(unit).expect("a unit handle").complex.mTargetSearchTimer = 0;
+            world.units_mut().get_by_handle_mut(unit).expect("a unit handle").complex.target_search_timer = 0;
         }
         action
     }

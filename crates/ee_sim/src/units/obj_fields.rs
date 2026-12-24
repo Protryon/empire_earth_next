@@ -5,28 +5,26 @@
 //! reader changed; the transformations stay C++ members. The pointers are typed `class X*` in C++ (rust/cbindgen.toml's
 //! renames, as for the unit records: ee_sim world unit_fields.rs).
 
-#![allow(non_snake_case)]
-
 use crate::ids::{ClassId, DoppelgangerId, GhostId, GraphicObjectHandle, PlayerHandle, TileHandle, UnitHandle};
 
 /// `EEGhostUnit`'s plain members (first field of [`GhostObj`], followed by `transformation`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsGhostFields {
     /// the footprint's ground heights (Reset zeroes them)
-    pub mHeights: [f32; 144],
-    pub mTileX: i32,
-    pub mTileY: i32,
-    pub mFrame: i32,
+    pub heights: [f32; 144],
+    pub tile_x: i32,
+    pub tile_y: i32,
+    pub frame: i32,
     /// 7 after Reset
-    pub mAnimation: i32,
-    pub mPlayer: Option<PlayerHandle>,
+    pub animation: i32,
+    pub player: Option<PlayerHandle>,
     /// `gUnitClassTable[inUnitClass]`
-    pub mUnitClass: Option<ClassId>,
-    pub mUnitSet: i32,
-    /// per footprint tile: placeable (UpdateFootprint fills it with mCanPlace; Reset clears it)
-    pub mFootprint: [[bool; 12]; 12],
-    pub mCanPlace: bool,
-    pub mU332: i16,
+    pub unit_class: Option<ClassId>,
+    pub unit_set: i32,
+    /// per footprint tile: placeable (UpdateFootprint fills it with can_place; Reset clears it)
+    pub footprint: [[bool; 12]; 12],
+    pub can_place: bool,
+    pub u332: i16,
 }
 
 /// Whom an image shows, with what model, or who sees it; the player of a herd; a unit off the map. A loaded record has the number of its
@@ -65,14 +63,14 @@ impl<H: Copy> ImageLink<H> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsDopFields {
     /// the tile it stands on (dense index in `Map::tiles`)
-    pub mTile: Option<u32>,
+    pub tile: Option<u32>,
     /// referenced
-    pub mUnit: ImageLink<UnitHandle>,
+    pub unit: ImageLink<UnitHandle>,
     /// the player who sees it
-    pub mPlayer: ImageLink<PlayerHandle>,
+    pub player: ImageLink<PlayerHandle>,
     /// the kind tag (units round 19: was the vtable): an `EEComplexDoppelganger` (its constructor sets it, its
     /// destructor clears it before `~EEDoppelganger`); dop_calls.rs matches it
-    pub mIsComplex: bool,
+    pub is_complex: bool,
 }
 
 /// How far the parts of a unit were turned when it was remembered, each list in the order of its graphic's parts.
@@ -88,9 +86,9 @@ impl PartAngles {
     pub fn of(unit: &crate::world::Unit) -> Self {
         let unit = &unit.complex;
         Self {
-            orbitals: unit.mOrbitals.iter().map(|part| part.angle).collect(),
-            wheels: unit.mWheels.iter().map(|part| part.angle).collect(),
-            turrets: unit.mTurretAngles.clone(),
+            orbitals: unit.orbitals.iter().map(|part| part.angle).collect(),
+            wheels: unit.wheels.iter().map(|part| part.angle).collect(),
+            turrets: unit.turret_angles.clone(),
         }
     }
 
@@ -99,41 +97,41 @@ impl PartAngles {
     }
 }
 
-/// `EEComplexDoppelganger`'s plain members and its `mTransformation`, the unit's location.
+/// `EEComplexDoppelganger`'s plain members and its `transformation`, the unit's location.
 #[repr(C)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsComplexDopFields {
-    pub mModel: ImageLink<GraphicObjectHandle>,
+    pub model: ImageLink<GraphicObjectHandle>,
     /// the unit's animation
-    pub mAnimation: u32,
+    pub animation: u32,
     /// the unit's model scale
-    pub mScale: f32,
+    pub scale: f32,
     /// the hit points, bit 31 the built flag
-    pub mPackedHitPoints: i32,
-    pub mTileX: i32,
-    pub mTileY: i32,
+    pub packed_hit_points: i32,
+    pub tile_x: i32,
+    pub tile_y: i32,
     /// the unit's model frame
-    pub mFrame: u32,
-    pub mIsFoundation: bool,
+    pub frame: u32,
+    pub is_foundation: bool,
     /// the unit's location (units round 18: was the class's C++ member; Initialize, GetTransformation)
-    pub mTransformation: ee_base::math::types::GeTransformation,
+    pub transformation: ee_base::math::types::GeTransformation,
     pub parts: PartAngles,
 }
 
 impl Default for EeUnitsGhostFields {
     fn default() -> Self {
         Self {
-            mHeights: [0.0; 144],
-            mTileX: 0,
-            mTileY: 0,
-            mFrame: 0,
-            mAnimation: 0,
-            mPlayer: None,
-            mUnitClass: None,
-            mUnitSet: 0,
-            mFootprint: [[false; 12]; 12],
-            mCanPlace: false,
-            mU332: 0,
+            heights: [0.0; 144],
+            tile_x: 0,
+            tile_y: 0,
+            frame: 0,
+            animation: 0,
+            player: None,
+            unit_class: None,
+            unit_set: 0,
+            footprint: [[false; 12]; 12],
+            can_place: false,
+            u332: 0,
         }
     }
 }
@@ -141,15 +139,15 @@ impl Default for EeUnitsGhostFields {
 impl Default for EeUnitsComplexDopFields {
     fn default() -> Self {
         Self {
-            mModel: ImageLink::None,
-            mAnimation: 0,
-            mScale: 0.0,
-            mPackedHitPoints: 0,
-            mTileX: 0,
-            mTileY: 0,
-            mFrame: 0,
-            mIsFoundation: false,
-            mTransformation: ee_base::math::types::GeTransformation { m: [[0.0; 4]; 4] },
+            model: ImageLink::None,
+            animation: 0,
+            scale: 0.0,
+            packed_hit_points: 0,
+            tile_x: 0,
+            tile_y: 0,
+            frame: 0,
+            is_foundation: false,
+            transformation: ee_base::math::types::GeTransformation { m: [[0.0; 4]; 4] },
             parts: PartAngles::default(),
         }
     }
@@ -157,7 +155,7 @@ impl Default for EeUnitsComplexDopFields {
 
 impl Default for EeUnitsDopFields {
     fn default() -> Self {
-        Self { mTile: None, mUnit: ImageLink::None, mPlayer: ImageLink::None, mIsComplex: false }
+        Self { tile: None, unit: ImageLink::None, player: ImageLink::None, is_complex: false }
     }
 }
 
@@ -181,39 +179,39 @@ impl<'a> DoppelgangerView<'a> {
     }
 
     fn tile(&self) -> Option<TileHandle> {
-        let index = self.object.base.mTile?;
+        let index = self.object.base.tile?;
         self.world.map()?.tile_by_array_index(index as usize)?.key()
     }
 
     pub fn unit(&self) -> Option<&'a crate::world::Unit> {
-        self.world.units().get_by_handle(self.object.base.mUnit.live())
+        self.world.units().get_by_handle(self.object.base.unit.live())
     }
 
     /// Saves retain valid images assigned to this tile or no tile.
     pub fn saved_on(&self, tile: TileHandle) -> bool {
-        self.unit().is_some_and(|u| u.rts.mIsValid) && self.tile().is_none_or(|t| t == tile)
+        self.unit().is_some_and(|u| u.rts.is_valid) && self.tile().is_none_or(|t| t == tile)
     }
 
     /// Simple images may span tiles. A complex image draws at its anchor only.
     pub fn minimap_unit(&self, tile: TileHandle, viewer: PlayerHandle) -> Option<UnitHandle> {
         let fields = &self.object.base;
-        let shown = fields.mPlayer.live() == Some(viewer) && (!fields.mIsComplex || self.tile() == Some(tile));
-        fields.mUnit.live().filter(|_| shown)
+        let shown = fields.player.live() == Some(viewer) && (!fields.is_complex || self.tile() == Some(tile));
+        fields.unit.live().filter(|_| shown)
     }
 }
 
 impl DoppelgangerObj {
     pub fn complex_fields(&self) -> Option<&EeUnitsComplexDopFields> {
-        self.base.mIsComplex.then_some(&self.complex)
+        self.base.is_complex.then_some(&self.complex)
     }
 
     pub fn hit_points(&self) -> i32 {
-        self.complex_fields().map_or(-1, |c| c.mPackedHitPoints & i32::MAX)
+        self.complex_fields().map_or(-1, |c| c.packed_hit_points & i32::MAX)
     }
 
     /// Simple images are always built. Complex images store the flag in bit 31.
     pub fn is_built(&self) -> bool {
-        self.complex_fields().is_none_or(|c| c.mPackedHitPoints < 0)
+        self.complex_fields().is_none_or(|c| c.packed_hit_points < 0)
     }
 }
 
@@ -265,7 +263,7 @@ pub(super) struct GhostView<'w> {
 impl GhostView<'_> {
     pub(super) fn snapshot(self) -> GhostSnapshot {
         let class = self.class.unwrap_or_default();
-        let upgrade = super::player_upgrades::at(self.world, self.ghost.fields.mPlayer, class.kind as u32 as usize);
+        let upgrade = super::player_upgrades::at(self.world, self.ghost.fields.player, class.kind as u32 as usize);
         GhostSnapshot { upgrade, fields: self.ghost.fields, transformation: self.ghost.transformation, class }
     }
 }
@@ -279,7 +277,7 @@ impl GhostKey {
         let ghost = world.ghost(id)?;
         let class = ghost
             .fields
-            .mUnitClass
+            .unit_class
             .and_then(|id| world.class(id))
             .map(|c| super::ghost_body::Class::from_fields(c.as_handle(), &c.fields));
         Some(GhostView { world, ghost, class })
@@ -328,15 +326,15 @@ mod tests {
 
     #[test]
     fn the_records_have_the_c_layout_of_their_members() {
-        assert_eq!(offset_of!(EeUnitsComplexDopFields, mAnimation), size_of::<ImageLink<GraphicObjectHandle>>());
-        assert!(offset_of!(EeUnitsComplexDopFields, mIsFoundation) > offset_of!(EeUnitsComplexDopFields, mFrame));
+        assert_eq!(offset_of!(EeUnitsComplexDopFields, animation), size_of::<ImageLink<GraphicObjectHandle>>());
+        assert!(offset_of!(EeUnitsComplexDopFields, is_foundation) > offset_of!(EeUnitsComplexDopFields, frame));
     }
 
     #[test]
     fn the_defaults_are_zero_and_null() {
         let (g, d) = (EeUnitsGhostFields::default(), EeUnitsComplexDopFields::default());
-        assert!(g.mPlayer.is_none() && g.mUnitClass.is_none() && d.mModel == ImageLink::None);
-        assert!(g.mHeights.iter().all(|h| *h == 0.0) && !g.mFootprint[11][11] && d.mPackedHitPoints == 0);
+        assert!(g.player.is_none() && g.unit_class.is_none() && d.model == ImageLink::None);
+        assert!(g.heights.iter().all(|h| *h == 0.0) && !g.footprint[11][11] && d.packed_hit_points == 0);
     }
 
     #[test]
@@ -344,12 +342,12 @@ mod tests {
         let mut world = crate::World::new();
         let id = world.register_doppelganger(DoppelgangerObj::default());
         let saved = world.doppelganger_mut(id).unwrap();
-        saved.complex.mPackedHitPoints = 18;
+        saved.complex.packed_hit_points = 18;
         assert!(saved.is_built());
         assert_eq!(saved.hit_points(), -1);
-        saved.base.mIsComplex = true;
+        saved.base.is_complex = true;
         let initial = DoppelgangerView::new(&world, id).unwrap().object.clone();
-        world.doppelganger_mut(id).unwrap().complex.mPackedHitPoints |= i32::MIN;
+        world.doppelganger_mut(id).unwrap().complex.packed_hit_points |= i32::MIN;
         let refreshed = DoppelgangerView::new(&world, id).unwrap();
         assert!(!initial.is_built());
         assert_eq!(initial.hit_points(), 18);
@@ -368,12 +366,12 @@ mod tests {
         world.install_map(map);
         let id = world.register_doppelganger(DoppelgangerObj::default());
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mIsValid = true;
+        unit.rts.is_valid = true;
         let (unit_id, handle) = world.units_mut().insert(unit, false);
         let [viewer, stranger] = [9, 8].map(PlayerHandle::fixture);
         let base = &mut world.doppelganger_mut(id).unwrap().base;
-        base.mUnit = ImageLink::Live(handle);
-        base.mPlayer = ImageLink::Live(viewer);
+        base.unit = ImageLink::Live(handle);
+        base.player = ImageLink::Live(viewer);
         let view = DoppelgangerView::new(&world, id).unwrap();
         assert_eq!(view.tile(), None);
         assert!(view.saved_on(tile));
@@ -382,22 +380,22 @@ mod tests {
         // Until the repair a loaded image has the numbers of the save. They name nobody, whatever handles exist.
         let saved = (ImageLink::Saved(handle.raw_u64() as u32), ImageLink::Saved(viewer.raw_u64() as u32));
         let base = &mut world.doppelganger_mut(id).unwrap().base;
-        (base.mUnit, base.mPlayer) = saved;
+        (base.unit, base.player) = saved;
         let view = DoppelgangerView::new(&world, id).unwrap();
         assert_eq!(view.minimap_unit(tile, viewer), None);
         assert!(!view.saved_on(tile));
         let base = &mut world.doppelganger_mut(id).unwrap().base;
-        (base.mUnit, base.mPlayer) = (ImageLink::Live(handle), ImageLink::Live(viewer));
+        (base.unit, base.player) = (ImageLink::Live(handle), ImageLink::Live(viewer));
         let base = &mut world.doppelganger_mut(id).unwrap().base;
-        base.mTile = Some(index);
-        base.mIsComplex = true;
+        base.tile = Some(index);
+        base.is_complex = true;
         let view = DoppelgangerView::new(&world, id).unwrap();
         assert_eq!(view.tile(), Some(tile));
         assert!(view.saved_on(tile));
         assert!(!view.saved_on(other));
         assert_eq!(view.minimap_unit(other, viewer), None);
         assert_eq!(view.minimap_unit(tile, viewer), Some(handle));
-        world.doppelganger_mut(id).unwrap().base.mTile = Some(index + 1);
+        world.doppelganger_mut(id).unwrap().base.tile = Some(index + 1);
         assert_eq!(DoppelgangerView::new(&world, id).unwrap().tile(), None);
         world.units_mut().remove(unit_id);
         assert!(!DoppelgangerView::new(&world, id).unwrap().saved_on(tile));
@@ -410,14 +408,14 @@ mod tests {
         let mut w = crate::World::new();
         let slot = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 1;
+        class.fields.unit_type = 1;
         w.unit_classes_mut().insert(slot, class);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.upgrades = vec![None, crate::ids::StatsHandle::from_raw(41)];
         let owner = w.register_unplaced_player(player);
         let mut ghost = GhostObj::default();
-        ghost.fields.mPlayer = Some(owner);
-        ghost.fields.mUnitClass = Some(slot);
+        ghost.fields.player = Some(owner);
+        ghost.fields.unit_class = Some(slot);
         let id = w.register_ghost(ghost);
         let first = GhostKey::Id(id).snapshot_in(&w).unwrap();
         w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = crate::ids::StatsHandle::from_raw(42);
@@ -429,17 +427,17 @@ mod tests {
     fn world_owns_doppelgangers_and_ghosts() {
         let mut w = crate::world::World::new();
         let mut dop = DoppelgangerObj::default();
-        dop.base.mIsComplex = true;
+        dop.base.is_complex = true;
         let dh = w.register_doppelganger(dop);
-        assert_eq!(w.doppelganger(dh).map(|d| d.base.mIsComplex), Some(true));
-        w.doppelganger_mut(dh).unwrap().complex.mTileX = 12;
-        assert_eq!(w.doppelganger(dh).map(|d| d.complex.mTileX), Some(12));
+        assert_eq!(w.doppelganger(dh).map(|d| d.base.is_complex), Some(true));
+        w.doppelganger_mut(dh).unwrap().complex.tile_x = 12;
+        assert_eq!(w.doppelganger(dh).map(|d| d.complex.tile_x), Some(12));
         assert!(w.remove_doppelganger(dh).is_some());
         assert!(w.doppelganger(dh).is_none());
 
         let gh = w.register_ghost(GhostObj::default());
-        w.ghost_mut(gh).unwrap().fields.mCanPlace = true;
-        assert_eq!(w.ghost(gh).map(|g| g.fields.mCanPlace), Some(true));
+        w.ghost_mut(gh).unwrap().fields.can_place = true;
+        assert_eq!(w.ghost(gh).map(|g| g.fields.can_place), Some(true));
         assert!(w.remove_ghost(gh).is_some());
         assert!(w.ghost(gh).is_none());
     }

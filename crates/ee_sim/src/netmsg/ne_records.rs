@@ -197,7 +197,7 @@ pub fn ee_netmsg_ne_field(message_type: u8, index: u32) -> EeNetMsgNeField {
     field(message_type, index)
 }
 
-/// `NEMessage::GetHeaderSlots`: the header's four one-byte members (`mType` at +0x08; then `mForSpecificSlot`,
+/// `NEMessage::GetHeaderSlots`: the header's four one-byte members (`kind` at +0x08; then `mForSpecificSlot`,
 /// `mOriginatingSlot`, `mReserved`) in wire order: reserved, type, target slot, originating slot.
 pub fn wire_header(members: &[u8; 4]) -> [u8; 4] {
     [members[3], members[0], members[1], members[2]]

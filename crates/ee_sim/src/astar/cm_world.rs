@@ -30,10 +30,10 @@ impl Regrowth {
             return None;
         }
 
-        let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| TilePoint { x: u.rts.mTileX, y: u.rts.mTileY });
+        let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| TilePoint { x: u.rts.tile_x, y: u.rts.tile_y });
         let citizen = rec::unit_and_class_in(world, by).and_then(|(_, c)| c).is_some_and(|c| {
             matches!(
-                c.fields.mCategory,
+                c.fields.category,
                 EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
             )
         });
@@ -46,9 +46,9 @@ impl Regrowth {
 
     /// Commit the created complex unit before drawing another tile.
     pub(crate) fn created(self, world: &mut World, unit: Option<UnitHandle>) -> Option<Self> {
-        if let Some(link) = world.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) {
+        if let Some(link) = world.units().get_by_handle(unit).and_then(|u| u.unit.complex_unit) {
             if let Some(complex) = world.units_mut().get_mut(link) {
-                complex.complex.mIsRegrowing = true;
+                complex.complex.is_regrowing = true;
             }
         }
         self.next(world)
@@ -105,8 +105,8 @@ mod tests {
             tables[Table::Forests as usize] = vec![None, Some(forest)];
         }
         let mut tree = Box::new(Unit::new(false));
-        tree.rts.mTileX = 3;
-        tree.rts.mTileY = 3;
+        tree.rts.tile_x = 3;
+        tree.rts.tile_y = 3;
         let (_, unit) = world.units_mut().insert(tree, false);
         world.restore_gameplay_seed(1);
         (world, forest, Some(unit))
@@ -123,13 +123,13 @@ mod tests {
         assert_eq!(world.gameplay_seed(), expected.seed);
 
         let (id, created) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         // The first creation removed the forest tiles. Both subsequent
         // placements must exhaust all eleven attempts and use the origin.
         cm_host::area_create_in(&mut world, forest, &[]);
         for _ in 0..2 {
             tree = tree.created(&mut world, Some(created)).unwrap();
-            assert!(world.units().get(id).unwrap().complex.mIsRegrowing);
+            assert!(world.units().get(id).unwrap().complex.is_regrowing);
             assert_eq!(tree.tile, [3, 3]);
             for _ in 0..22 {
                 expected.next_in_series();
@@ -138,7 +138,7 @@ mod tests {
             assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, 0);
         }
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: i32::MAX,
+            game_time: i32::MAX,
             ..world.saved_physics()
         });
         world.publish_clock();
@@ -152,7 +152,7 @@ mod tests {
     fn staged_time_is_hidden_and_standalone_renewal_resamples_after_spawn() {
         let (mut world, forest, unit) = fixture();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: 50,
+            game_time: 50,
             ..world.saved_physics()
         });
         cm_io::set_forest_next_renewal_in(&mut world, forest, 50);
@@ -165,7 +165,7 @@ mod tests {
         // Creation can consume a draw and advance the simulation before returning.
         world.draw();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mGameTime: 17_123,
+            game_time: 17_123,
             ..world.saved_physics()
         });
         let mut expected = URandom::new(world.gameplay_seed());
@@ -180,10 +180,10 @@ mod tests {
         let (mut world, forest, unit) = fixture();
         let class = crate::ids::ClassId::new(1);
         let mut citizen = UnitClass::new();
-        citizen.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
+        citizen.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
         world.unit_classes_mut().insert(class, citizen);
         let mut worker = Box::new(Unit::new(true));
-        worker.unit.mUnitClass = Some(class);
+        worker.unit.unit_class = Some(class);
         let (_, worker) = world.units_mut().insert(worker, true);
         cm_io::set_forest_next_renewal_in(&mut world, forest, 1);
         assert!(Regrowth::begin(&mut world, unit, Some(worker)).is_none());
@@ -204,10 +204,10 @@ mod tests {
         let mut world = World::new();
         let class = crate::ids::ClassId::new(1);
         let mut rock = UnitClass::new();
-        rock.fields.mUnitType = 0x2fb;
+        rock.fields.unit_type = 0x2fb;
         world.unit_classes_mut().insert(class, rock);
         let mut mine = Box::new(Unit::new(false));
-        mine.unit.mUnitClass = Some(class);
+        mine.unit.unit_class = Some(class);
         let (_, unit) = world.units_mut().insert(mine, false);
         let seed = world.gameplay_seed();
         assert!(Regrowth::begin(&mut world, Some(unit), None).is_none());

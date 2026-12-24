@@ -25,9 +25,9 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
         MANAGERS.take(slot).free(world, sim_world);
     }
 }
-/// The game's manager (`gWorld.mEffectManager`'s; none between games).
+/// The game's manager (`gWorld.effect_manager`'s; none between games).
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    manager_in(sim_world.world_record.mEffectManager as P)
+    manager_in(sim_world.world_record.effect_manager as P)
 }
 
 /// No effects yet, in the game that is played.

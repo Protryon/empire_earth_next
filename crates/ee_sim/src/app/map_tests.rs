@@ -261,8 +261,8 @@ fn remove_flat_cliffs_repaints_the_base_terrain() {
 fn checksum_sums_a_window_and_advances_the_cursor() {
     let mut world = crate::World::new();
     let mut m = Box::new(crate::world::Map::new(1.));
-    m.rts.mSize = 100;
-    m.rts.mU19561C = 3;
+    m.rts.size = 100;
+    m.rts.u19561c = 3;
     m.reserve_tiles(1);
     m.reset_grid(10000);
     let (i, _) = m.take_next_tile(0.).unwrap();
@@ -288,9 +288,9 @@ fn checksum_sums_a_window_and_advances_the_cursor() {
     });
     let payload = [0u32, 4025, 64].map(u32::to_le_bytes).concat();
     assert_eq!(bytes, capture::record_bytes(u32::from_le_bytes(*b"MAPK"), &payload));
-    assert_eq!(world.map().unwrap().fields.mChecksumCursor, 64);
+    assert_eq!(world.map().unwrap().fields.checksum_cursor, 64);
     let mut published = crate::world::view_tests::FakeWorld::default();
-    published.rts.mMap = Some(live);
+    published.rts.map = Some(live);
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&published).fixture_records(),
@@ -298,10 +298,10 @@ fn checksum_sums_a_window_and_advances_the_cursor() {
     world.install_map(Box::new(crate::world::Map::new(1.)));
     for cursor in [6400, 6464, 0] {
         assert_eq!(map::compute_checksum(&mut world), 0);
-        assert_eq!(world.map_by_handle(live).unwrap().fields.mChecksumCursor, cursor);
+        assert_eq!(world.map_by_handle(live).unwrap().fields.checksum_cursor, cursor);
     }
     assert_eq!(map::compute_checksum(&mut world), 4025);
-    assert_eq!(world.map().unwrap().fields.mChecksumCursor, 0);
+    assert_eq!(world.map().unwrap().fields.checksum_cursor, 0);
 }
 
 #[test]

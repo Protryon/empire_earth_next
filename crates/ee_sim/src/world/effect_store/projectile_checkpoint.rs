@@ -21,8 +21,8 @@ impl UnitKeys {
         // Retained dying units need not appear in the active player buckets.
         let mut ids = BTreeMap::new();
         for (key, u) in units.iter() {
-            if u.rts.mUnitID != NONE {
-                ids.entry(SavedUnitId::new(u.rts.mUnitID)).and_modify(|slot| *slot = None).or_insert(Some(key));
+            if u.rts.unit_id != NONE {
+                ids.entry(SavedUnitId::new(u.rts.unit_id)).and_modify(|slot| *slot = None).or_insert(Some(key));
             }
         }
         Self(ids)
@@ -37,7 +37,7 @@ impl UnitKeys {
         Ok(id)
     }
     fn save(&self, units: &Units, id: UnitId) -> Result<u32> {
-        let raw = units.get(id).ok_or(Error::Failed)?.rts.mUnitID;
+        let raw = units.get(id).ok_or(Error::Failed)?.rts.unit_id;
         if self.resolve(units, raw)? != id {
             return Err(Error::Failed);
         }

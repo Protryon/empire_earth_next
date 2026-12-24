@@ -53,17 +53,17 @@ impl ScenarioRecords for Scenario {
     }
     fn trigger_conditions(&self, index: usize) -> Vec<EeScenarioTConditionWrapper> {
         let entry = |&[not, value, operator]: &[i32; 3]| EeScenarioTConditionWrapper {
-            mIsNot: not != 0,
-            mValue: value as u32,
-            mOperator: ee_sim::scenario::kinds::Join::from_code(operator),
+            is_not: not != 0,
+            value: value as u32,
+            operator: ee_sim::scenario::kinds::Join::from_code(operator),
         };
         self.triggers[index].3.iter().map(entry).collect()
     }
     fn trigger_effects(&self, index: usize) -> Vec<EeScenarioTEffectWrapper> {
         let entry = |&[delay, effect, operator]: &[i32; 3]| EeScenarioTEffectWrapper {
-            mDelay: delay as u32,
-            mEffectIndex: effect as u32,
-            mOperator: ee_sim::scenario::kinds::Join::from_code(operator),
+            delay: delay as u32,
+            effect_index: effect as u32,
+            operator: ee_sim::scenario::kinds::Join::from_code(operator),
         };
         self.triggers[index].4.iter().map(entry).collect()
     }
@@ -73,19 +73,19 @@ impl ScenarioRecords for Scenario {
 }
 
 fn trigger(on: bool, duration: u32, looping: bool) -> EeScenarioTriggerFields {
-    EeScenarioTriggerFields { mIsOn: on, mConditionDuration: duration, mIsLooping: looping, ..Default::default() }
+    EeScenarioTriggerFields { is_on: on, condition_duration: duration, is_looping: looping, ..Default::default() }
 }
 
 fn condition(ty: u32, object: u32) -> EeScenarioConditionFields {
-    EeScenarioConditionFields { mType: ty, mObjectIndex: object, ..Default::default() }
+    EeScenarioConditionFields { kind: ty, object_index: object, ..Default::default() }
 }
 
 fn effect(ty: u32, object_action: u32) -> EeScenarioEffectFields {
-    EeScenarioEffectFields { mType: ty, mObjectAction: object_action, ..Default::default() }
+    EeScenarioEffectFields { kind: ty, object_action, ..Default::default() }
 }
 
 fn object(parent: u32, area: u32) -> EeScenarioObjectFields {
-    EeScenarioObjectFields { mParent: parent, mArea: area, ..Default::default() }
+    EeScenarioObjectFields { parent, area, ..Default::default() }
 }
 
 /// The original's report over a scenario with a described, off, timed and looping trigger (a NOT, an OR, a delay, an
@@ -94,7 +94,7 @@ fn object(parent: u32, area: u32) -> EeScenarioObjectFields {
 #[test]
 fn trigger_report_matches_the_original() {
     let mut e3 = effect(2, 0);
-    e3.mTaskArea = 3;
+    e3.task_area = 3;
     let s = Scenario {
         triggers: vec![
             (trigger(false, 7, true), "Alpha", "Desc", vec![[1, 1, 2], [0, 9, 0]], vec![[4, 1, 1], [0, 9, 0]]),

@@ -66,7 +66,7 @@ fn create(
 ) -> i64 {
     let player_id = {
         let world = &*sim_world;
-        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.rts.mPlayerID as i32)
+        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.rts.player_id as i32)
     };
     let Some(unit) = h.create_unit(class, player_id, (x, y), sim_world) else { return 0 };
     h.add_pending(player, sim_world);
@@ -82,7 +82,7 @@ fn create(
     }
     owner.update_in(sim_world, |world| {
         h.place_on_ground(world, unit);
-        world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID))
+        world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.unit_id))
     })
 }
 
@@ -109,11 +109,11 @@ pub(crate) fn create_partly_built(
     let id = create(&mut UnitSweepHost(owner), owner, class, player, tile, false, sim_world);
     let key = u32::try_from(id).ok().and_then(|id| sim_world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(id)));
     let Some(key) = key.filter(|_| percent > 0) else { return id };
-    let stats = sim_world.units().get(key).and_then(|unit| unit.unit.mStats);
-    let whole = sim_world.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i32);
+    let stats = sim_world.units().get(key).and_then(|unit| unit.unit.stats);
+    let whole = sim_world.upgrade(stats).map_or(0, |stats| stats.fields.max_hit_points as i32);
     if let Some(unit) = sim_world.units_mut().get_mut(key) {
-        unit.unit.mHitPoints = whole * percent / 100;
-        unit.complex.mIsFoundation = false;
+        unit.unit.hit_points = whole * percent / 100;
+        unit.complex.is_foundation = false;
     }
     id
 }
@@ -128,7 +128,7 @@ fn produce(
     let done = h.produce(request.producer, request.class, sim_world);
     let player = {
         let world = &*sim_world;
-        let id = world.units().get_by_handle(request.producer.unit).and_then(|u| u.rts.mPlayer);
+        let id = world.units().get_by_handle(request.producer.unit).and_then(|u| u.rts.player);
         id.and_then(|pid| world.player_key(pid))
     };
     if let Some(player) = player {
@@ -297,7 +297,7 @@ fn completion_runs_after_placement_and_before_grounding() {
             {
                 let w = &mut *sim_world;
                 let u = w.units_mut().get_by_handle_mut(self.unit).unwrap();
-                u.rts.mTileNode = self.placed.then(|| ee_sim::ids::UnitId::from_parts(1, u32::MAX));
+                u.rts.tile_node = self.placed.then(|| ee_sim::ids::UnitId::from_parts(1, u32::MAX));
             }
         }
         fn finish(&mut self, complex: Option<UnitHandle>, sim_world: &mut ee_sim::World) {
@@ -305,26 +305,26 @@ fn completion_runs_after_placement_and_before_grounding() {
             {
                 let w = &mut *sim_world;
                 let u = w.units_mut().get_by_handle_mut(complex).unwrap();
-                assert!(u.rts.mTileNode.is_some());
-                u.rts.mUnitID += 1;
+                assert!(u.rts.tile_node.is_some());
+                u.rts.unit_id += 1;
             }
         }
         fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: UnitHandle) {
             assert_eq!(unit, self.unit);
-            assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, if self.placed { 8 } else { 7 });
+            assert_eq!(world.units().get_by_handle(unit).unwrap().rts.unit_id, if self.placed { 8 } else { 7 });
         }
     }
     let mut world = ee_sim::World::new();
     let mut p = Box::new(ee_sim::world::Player::new());
-    p.rts.mPlayerID = 2;
+    p.rts.player_id = 2;
     let slot = ee_sim::ids::PlayerId::new(2).unwrap();
     world.set_player(slot, p);
     let player = world.player_key(slot).unwrap();
     let mut u = Box::new(ee_sim::world::unit::Unit::new(true));
-    u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.mUnitID = 7;
+    u.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.unit_id = 7;
     let (id, unit) = world.units_mut().insert(u, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let owner = WorldStore::new(world);
     let mut host = Placement { unit, player, placed: false };
     let class = UnitClassHandle::from_raw(1).unwrap();

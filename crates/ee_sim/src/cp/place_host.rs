@@ -55,27 +55,27 @@ pub struct OwnedPlacement {
 /// One unit's members the searches read (`UNIT_INFO`; a null unit reads as `Default`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCpUnitInfo {
-    /// `mTileX`, `mTileY`
+    /// `tile_x`, `tile_y`
     pub tile: [i32; 2],
-    /// `mUnitID`
+    /// `unit_id`
     pub id: u32,
-    /// `mUnitClass->mUnitType`, `GetTileSize()`, `mCategory`, `mFamily`, `mTechnology`
+    /// `mUnitClass->mUnitType`, `GetTileSize()`, `category`, `family`, `technology`
     pub unit_type: i32,
     pub tile_size: i32,
     pub category: EEUnitCategory,
     pub family: i32,
     pub technology: i32,
-    /// `mHitPoints`, `mResourceAmount`, `mResourceType`
+    /// `hit_points`, `resource_amount`, `resource_type`
     pub hit_points: i32,
     pub resource_amount: i32,
     pub resource_type: i32,
-    /// `mComplexUnit` and, when there is one, its `mTileX`, `mTileY`, `mHitPoints`, `mIsBuilt`, `mFacing`,
-    /// `mPreviousPart`, `mNextPart`
+    /// `complex_unit` and, when there is one, its `tile_x`, `tile_y`, `hit_points`, `is_built`, `facing`,
+    /// `previous_part`, `next_part`
     pub complex: Option<UnitHandle>,
     pub complex_tile: [i32; 2],
     pub complex_hit_points: i32,
     pub complex_built: u8,
-    /// `mIsValid`, `mTile != NULL`, `GetTileNode() != NULL`, `mUnitClass->IsLandBuilding()`, `mIsWall`, `IsDropSite()`
+    /// `is_valid`, `tile != NULL`, `GetTileNode() != NULL`, `mUnitClass->IsLandBuilding()`, `is_wall`, `IsDropSite()`
     pub valid: u8,
     pub has_tile: u8,
     pub has_tile_node: u8,
@@ -86,7 +86,7 @@ pub struct EeCpUnitInfo {
     pub facing: u32,
     pub previous_part: Option<UnitHandle>,
     pub next_part: Option<UnitHandle>,
-    /// `mPlayer` (the owner's `EEPlayer*`)
+    /// `player` (the owner's `EEPlayer*`)
     pub player: Option<PlayerHandle>,
 }
 
@@ -382,7 +382,7 @@ fn placement_skips_closed_areas_and_resumes_at_the_first_unexamined_one() {
 /// handles (0: none).
 pub trait PlaceHost {
     // ---- the computer player
-    /// `mPlayerID`
+    /// `player_id`
     fn player_id(&mut self) -> u32;
     /// the player's `EEPlayer*`
     fn player_handle(&mut self) -> PlayerHandle;
@@ -410,11 +410,11 @@ pub trait PlaceHost {
     fn centers(&mut self) -> Vec<CenterHandle>;
 
     // ---- a resource centre (`EECPResourceCenter*`)
-    /// `mUnits`' saved ids, `mUnit`'s, `mIsActive`
+    /// `units`' saved ids, `unit`'s, `is_active`
     fn center_units(&mut self, center: CenterHandle) -> Vec<u32>;
     fn center_unit(&mut self, center: CenterHandle) -> u32;
     fn center_active(&mut self, center: CenterHandle) -> bool;
-    /// `mUnits` reordered (the same ids)
+    /// `units` reordered (the same ids)
     fn center_set_order(&mut self, center: CenterHandle, ids: &[u32]);
     /// Borrows the live resource centre identified by `center` from the host's owned lists.
     fn with_center_mut(&mut self, _center: CenterHandle, _f: &mut dyn FnMut(&mut crate::cp::lists::CpCenter)) {
@@ -473,7 +473,7 @@ pub trait PlaceHost {
     fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool;
     /// Recount morale. With a resource anchor, also collect the house search inputs.
     fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing;
-    /// the class upgrade's `mAreaEffectTemplates[0..4]`, a template's `mRadius`
+    /// the class upgrade's `area_effect_templates[0..4]`, a template's `radius`
     fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4];
 
     // ---- the tile lists (`units::uu_tiles`)

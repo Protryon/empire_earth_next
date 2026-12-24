@@ -3,7 +3,7 @@
 //! draws from the slot state directly. Network staging belongs to the lobby.
 //!
 //! The state the original kept in its event objects and statics is a [`LobbyForm`] record: each slot's type menu
-//! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `mSlot`: the left and right click events
+//! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `slot`: the left and right click events
 //! of one button always held the same) and the load screen's previous load type (`EEUIELECancelLoad::mLoadType`). It is
 //! locked only around its own reads and writes, never across a host call. (The multiplayer lobby's chat is gone: no
 //! game opens this form in multiplayer; PORT_LEARNINGS, p3-2c.)
@@ -101,7 +101,7 @@ pub const EE_SCREENS_OP_LE_HAS_TRIGGER: u32 = 0x1c9; // (control, trigger) -> Ge
 #[cfg(test)]
 pub const EE_SCREENS_OP_LE_FORM_VISIBLE: u32 = 0x1d0; // (form) -> the manager's IsFormVisible
 #[cfg(test)]
-pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's mNumPlayers
+pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's num_players
 
 // Historical values used only by the reference traces.
 #[cfg(test)]

@@ -109,7 +109,7 @@ fn radius(bounds: StormRect) -> f32 {
 }
 
 fn fallback(handle: u32, state: &StormState) -> ArchivedStorm {
-    let rain = st::is_rain(state.fields.mType);
+    let rain = st::is_rain(state.fields.kind);
     ArchivedStorm {
         handle,
         rain,
@@ -117,7 +117,7 @@ fn fallback(handle: u32, state: &StormState) -> ArchivedStorm {
         tiles: state.tiles.clone(),
         center: state.center,
         radius: radius(state.area.bounds()),
-        intensity: state.fields.mIntensity,
+        intensity: state.fields.intensity,
     }
 }
 
@@ -163,7 +163,7 @@ pub fn ee_gamecpp_capture_storm_sweep(
     sim_world: &mut ee_sim::World,
 ) {
     let recording = &shared.recording;
-    let Some(m) = sim_world.world_record.mEnvironmentManager.filter(|_| recording.active()) else { return };
+    let Some(m) = sim_world.world_record.environment_manager.filter(|_| recording.active()) else { return };
     set_weather(world, m, true, sim_world);
     let env = owner(m, sim_world).expect("live weather manager");
     for kind in [StormKind::Rain, StormKind::Snow, StormKind::Hurricane, StormKind::Blizzard] {
@@ -185,19 +185,19 @@ pub(super) fn new_manager(environment: Arc<Environment>, sim_world: &mut ee_sim:
     let schedule = StormSchedule::default();
     let fields = EeEnvironmentFields {
         environment,
-        mState: schedule.state,
-        mNextStep: schedule.next_step,
-        mIsEnabled: false,
-        mL50: 0,
-        mC18: Default::default(),
-        mC24: Default::default(),
-        mWind: schedule.wind,
-        mWindTarget: schedule.target,
-        mWindRate: schedule.rate,
-        mInterval: schedule.interval,
-        mMaxStorms: schedule.max_storms,
-        mF40: 0.25,
-        mF44: 0.75,
+        state: schedule.state,
+        next_step: schedule.next_step,
+        is_enabled: false,
+        l50: 0,
+        c18: Default::default(),
+        c24: Default::default(),
+        wind: schedule.wind,
+        wind_target: schedule.target,
+        wind_rate: schedule.rate,
+        interval: schedule.interval,
+        max_storms: schedule.max_storms,
+        f40: 0.25,
+        f44: 0.75,
     };
     sim_world.environments.insert(fields)
 }
@@ -214,7 +214,7 @@ fn record(m: EnvironmentHandle, sim_world: &mut ee_sim::World) -> &mut EeEnviron
 
 /// A staged manager contributes no snow until installed.
 pub(super) fn install_manager(_world: &dyn GameWorld, manager: EnvironmentHandle, sim_world: &mut ee_sim::World) {
-    let enabled = record(manager, sim_world).mIsEnabled;
+    let enabled = record(manager, sim_world).is_enabled;
     sim_world.storms.install_manager_with_weather(manager, enabled);
 }
 
@@ -241,7 +241,7 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate, si
             }
         }
         if output.reset_color {
-            record(m, sim_world).mC18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+            record(m, sim_world).c18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
         }
         if let (Some(effect), Some(intensity)) = (effect, output.intensity) {
             effect.set_intensity(intensity);
@@ -315,7 +315,7 @@ pub(super) fn set_weather(
 }
 
 pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProjection, sim_world: &mut ee_sim::World) {
-    record(change.manager, sim_world).mIsEnabled = change.enabled;
+    record(change.manager, sim_world).is_enabled = change.enabled;
     for visual in change.visuals {
         visual.release(sim_world);
     }
@@ -346,8 +346,8 @@ mod tests {
     #[test]
     fn a_storm_without_a_visual_keeps_its_geometry_and_saved_id() {
         let mut state = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
-        state.fields.mState = 2;
-        state.fields.mIntensity = 0.7;
+        state.fields.state = 2;
+        state.fields.intensity = 0.7;
         state.path = vec![[1, 4], [2, 3]];
         state.tiles = vec![[2, 2], [3, 3]];
         state.center = [2, 2];
@@ -366,7 +366,7 @@ mod tests {
         assert!(loaded.visual.is_none());
         assert_eq!(loaded.path, [[1, 4], [2, 3]]);
         assert_eq!(loaded.area.bounds(), state.area.bounds());
-        assert_eq!(loaded.fields.mState, 8);
+        assert_eq!(loaded.fields.state, 8);
         let saved = fallback(27, &loaded);
         assert_eq!(saved.tiles, archive.tiles);
         assert_eq!(saved.center, archive.center);
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn weather_stays_with_its_owner_during_replacement() {
-        assert_eq!(core::mem::offset_of!(EeEnvironmentFields, mState), 0);
+        assert_eq!(core::mem::offset_of!(EeEnvironmentFields, state), 0);
         let first_cell = crate::sim_world::WorldCell::isolated();
         let second_cell = crate::sim_world::WorldCell::isolated();
         let world: &dyn GameWorld = &first_cell;
@@ -442,7 +442,7 @@ mod tests {
         let independent = other.update(|sim_world| new_manager(b.clone(), sim_world));
         assert!(world.inspect(|w| Arc::ptr_eq(&owner(first, w).unwrap(), &a)));
         assert!(other.inspect(|w| Arc::ptr_eq(&owner(independent, w).unwrap(), &b)));
-        world.update(|w| assert_eq!((record(first, w).mInterval, record(first, w).mIsEnabled), (5000, false)));
+        world.update(|w| assert_eq!((record(first, w).interval, record(first, w).is_enabled), (5000, false)));
         world.update(|sim_world| install_manager(world, first, sim_world));
         other.update(|sim_world| install_manager(other, independent, sim_world));
         world.update(|sim_world| install_manager(world, replacement, sim_world));

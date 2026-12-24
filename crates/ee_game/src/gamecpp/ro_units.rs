@@ -56,7 +56,7 @@ pub(super) fn unit_opacity(
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
     let viewport = super::rast::game_viewport();
-    let cinematic = sim_world.world_record.mInCinematic;
+    let cinematic = sim_world.world_record.in_cinematic;
     let orthographic = super::global_objects::with_settings(|p| p.b5d6);
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),

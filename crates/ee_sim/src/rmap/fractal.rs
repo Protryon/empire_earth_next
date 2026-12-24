@@ -65,7 +65,7 @@ fn fractal_value(
 }
 
 /// `CMUCreateHeightMap`: `U2DFractal::ComputeFractal` from the script's initial elevation, chaos and seed. The
-/// fractal's own stream is seeded raw (`theRandom.mSeed = inSeed`, no 0 -> 1 fix-up).
+/// fractal's own stream is seeded raw (`theRandom.seed = inSeed`, no 0 -> 1 fix-up).
 pub fn create_height_map(map: &mut Map) {
     let dimension = map.s.grid_size;
     let corner = map.s.initial_elevation;

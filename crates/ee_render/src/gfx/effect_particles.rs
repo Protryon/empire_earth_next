@@ -51,7 +51,7 @@ pub struct EeGfxEffectMarch {
     /// `mDrawFrom`, `mDrawTo`: the ends `Queue` took for the draw (the units' positions, else the points)
     pub draw_from: Ge3DPoint,
     pub draw_to: Ge3DPoint,
-    /// `mCC` (saved; nothing else reads it) and `mTime` (ms; saved)
+    /// `mCC` (saved; nothing else reads it) and `time` (ms; saved)
     pub cc: f32,
     pub time: f32,
 }

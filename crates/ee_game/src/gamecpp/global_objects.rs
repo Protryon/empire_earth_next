@@ -174,7 +174,7 @@ impl GameOptionsM {
     /// previously changed only when a simulation world was published.
     pub(crate) fn select_default_scenario(&mut self, published: bool, name: &[u8]) {
         if published {
-            self.base.mLoadType = 1;
+            self.base.load_type = 1;
         }
         self.map_type.assign_bytes(name);
     }
@@ -289,7 +289,7 @@ macro_rules! ee_refs {
 // them as globals); the original's offsets are in the C++ headers' comments
 #[cfg(test)]
 ee_refs! {
-    gDifficultyLevel2 = gGamePreferences + pref!(game_options.base.mDifficulty), "mSettings.mGameOptions.mDifficulty";
+    gDifficultyLevel2 = gGamePreferences + pref!(game_options.base.difficulty), "mSettings.mGameOptions.mDifficulty";
     gPlayerName = gGamePreferences + pref!(player_name), "mSettings.mPlayerName";
     gHostedGameName = gGamePreferences + pref!(sierra_game_name), "mSettings.mSierraGameName";
     gLoadSavedGameName = gGamePreferences + pref!(last_game_file), "mSettings.mLastGameFile";
@@ -308,7 +308,7 @@ ee_refs! {
     gOrthographicView = gGamePreferences + pref!(base.b5d6), "mSettings.mB5D6";
     gUnitLighting = gGamePreferences + pref!(base.unit_lighting), "mSettings.mUnitLighting";
     gEEAIRegionSize = gPathManager + offset_of!(PathManagerM, lc8), "mLC8";
-    gGameStateLoadType = gGameState + offset_of!(GameStateM, game_options.base.mLoadType), "mGameOptions.mLoadType";
+    gGameStateLoadType = gGameState + offset_of!(GameStateM, game_options.base.load_type), "mGameOptions.mLoadType";
 }
 
 // ---- the members' addresses, for Rust's direct use (the settings' and options' plain members, strings, lock)
@@ -750,12 +750,12 @@ mod tests {
     #[test]
     fn editor_scenario_defaults_keep_the_load_flag_until_world_publication() {
         let mut options = GameOptionsM::default();
-        options.base.mLoadType = 3;
+        options.base.load_type = 3;
         options.select_default_scenario(false, b"ScenDefault.scn");
-        assert_eq!(options.base.mLoadType, 3);
+        assert_eq!(options.base.load_type, 3);
         assert_eq!(options.map_type.bytes(), b"ScenDefault.scn");
         options.select_default_scenario(true, b"ScenDefault.scx\0ignored");
-        assert_eq!(options.base.mLoadType, 1);
+        assert_eq!(options.base.load_type, 1);
         assert_eq!(options.map_type.bytes(), b"ScenDefault.scx");
     }
 
@@ -765,10 +765,10 @@ mod tests {
         for id in [i32::MIN, -1, 0, 17, i32::MAX] {
             assert!(options.player_mut(id).is_none());
         }
-        options.player_mut(1).unwrap().mColor = 7;
-        options.player_mut(16).unwrap().mEngine = 3;
-        assert_eq!(options.players[0].base.mColor, 7);
-        assert_eq!(options.players[15].base.mEngine, 3);
+        options.player_mut(1).unwrap().color = 7;
+        options.player_mut(16).unwrap().engine = 3;
+        assert_eq!(options.players[0].base.color, 7);
+        assert_eq!(options.players[15].base.engine, 3);
     }
 
     use super::*;
@@ -846,15 +846,15 @@ mod tests {
     fn options_records_are_borrowed_one_writer_at_a_time() {
         let o = new_options();
         let slot = opt_slot(o, 3);
-        edit_options(o, |r| r.mUnitLimit = 75);
-        edit_options_player(slot, |r| r.mTeam = 2);
-        assert_eq!(options(o).mUnitLimit, 75);
-        assert_eq!(options_player(slot).mTeam, 2);
-        assert!(with_options(o, |a| with_options(o, |b| a.mUnitLimit == b.mUnitLimit)));
+        edit_options(o, |r| r.unit_limit = 75);
+        edit_options_player(slot, |r| r.team = 2);
+        assert_eq!(options(o).unit_limit, 75);
+        assert_eq!(options_player(slot).team, 2);
+        assert!(with_options(o, |a| with_options(o, |b| a.unit_limit == b.unit_limit)));
         // one lock for every options record: any access nested in a writer panics
         assert!(std::panic::catch_unwind(|| edit_options(o, |_| options_player(slot))).is_err());
-        with_options(o, |_| edit_options_player(slot, |r| r.mTeam = 3));
-        assert_eq!(options_player(slot).mTeam, 3);
+        with_options(o, |_| edit_options_player(slot, |r| r.team = 3));
+        assert_eq!(options_player(slot).team, 3);
         assert!(std::panic::catch_unwind(|| options(0)).is_err());
         delete_game_options(o);
         assert!(panics(|| {
@@ -868,14 +868,14 @@ mod tests {
         let second = ee_sim::world::game_hooks::SharedWorld::default();
         let a = super::super::records::lobby_options_ptr(&first);
         let b = super::super::records::lobby_options_ptr(&second);
-        edit_options(a, |r| r.mUnitLimit = 75);
-        edit_options(b, |r| r.mUnitLimit = 100);
+        edit_options(a, |r| r.unit_limit = 75);
+        edit_options(b, |r| r.unit_limit = 100);
         let old_name = opt_slot_name(a, 1);
         edit_wide(old_name, |s| s.assign_bytes(b"old"));
         drop(first);
         assert!(panics(|| edit_options(a, |_| ())));
         assert!(panics(|| edit_wide(old_name, |_| ())));
-        assert_eq!(options(b).mUnitLimit, 100);
+        assert_eq!(options(b).unit_limit, 100);
         assert!(edit_wide(opt_slot_name(b, 1), |s| s.bytes().is_empty()));
     }
 

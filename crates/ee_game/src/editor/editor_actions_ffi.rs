@@ -34,16 +34,16 @@ impl Host<'_> {
 
 /// The map a session edits.
 fn map(world: &World) -> ee_sim::ids::MapHandle {
-    world.rts_record.mMap.expect("installed map")
+    world.rts_record.map.expect("installed map")
 }
 
 /// Remove a unit as the bulldozer and the deletion do: a resource emptied first, killed, taken from its player.
 fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     let unit = world.units().key_of(id);
-    let class = world.units().get(id).and_then(|unit| world.class(unit.unit.mUnitClass?));
-    let category = class.expect("live editor class").fields.mCategory;
+    let class = world.units().get(id).and_then(|unit| world.class(unit.unit.unit_class?));
+    let category = class.expect("live editor class").fields.category;
     if category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource {
-        world.units_mut().get_mut(id).expect("live editor unit").unit.mResourceAmount = 0;
+        world.units_mut().get_mut(id).expect("live editor unit").unit.resource_amount = 0;
     }
     kill(owner, unit, world);
     let player = crate::gamecpp::records::owner_of(unit, world);
@@ -58,7 +58,7 @@ fn kill(owner: &WorldCell, unit: Option<UnitHandle>, world: &mut World) {
 
 impl SeaHost for Host<'_> {
     fn has_tile(&self, [x, y]: [i32; 2], world: &World) -> bool {
-        crate::gamecpp::map::map_tile(world.rts_record.mMap, x as i64, y as i64, world).is_some()
+        crate::gamecpp::map::map_tile(world.rts_record.map, x as i64, y as i64, world).is_some()
     }
     fn point_height(&self, [x, y]: [i32; 2], world: &World) -> Option<f32> {
         let (x, y) = (x as u32, y as u32);
@@ -227,15 +227,15 @@ impl SelectionHost for Selection<'_> {
         remove(self.0, unit, world);
     }
     fn leave_air_traffic(&mut self, id: UnitId, world: &mut World) {
-        let class = world.units().get(id).and_then(|unit| world.class(unit.unit.mUnitClass?));
+        let class = world.units().get(id).and_then(|unit| world.class(unit.unit.unit_class?));
         let class = class.expect("live editor class");
-        let air_traffic = class.fields.mAirTrafficType as usize;
+        let air_traffic = class.fields.air_traffic_type as usize;
         if !ee_sim::units::cls_dispatch::class_is_land_building(Some(class.as_handle()), world) {
             return;
         }
         let control = crate::hud::hud_views::unit_owner(
             crate::gamecpp::records::UnitKey::Id(id),
-            |_, _, player| player.objects().get().mAirTraffic.get(air_traffic.checked_sub(1)?).copied().flatten(),
+            |_, _, player| player.objects().get().air_traffic.get(air_traffic.checked_sub(1)?).copied().flatten(),
             world,
         );
         if let Some(control) = control {

@@ -40,11 +40,11 @@ impl ScenarioUnitCatalog {
         for (id, class) in table.iter() {
             let f = &class.fields;
             slots[id.index()] = Some(ScenarioClass {
-                name: f.mNameStringID,
-                category: f.mCategory,
+                name: f.name_string_id,
+                category: f.category,
                 selectable: f
-                    .mIsScenarioSelectable
-                    .then_some(ScenarioUnitType { unit_type: f.mUnitType as i32, domains: f.mDomains }),
+                    .is_scenario_selectable
+                    .then_some(ScenarioUnitType { unit_type: f.unit_type as i32, domains: f.domains }),
             });
         }
         ScenarioUnitCatalog { slots, registered: table.sorted_types().to_vec() }
@@ -133,16 +133,16 @@ impl ElevationSite {
     ) -> Self {
         let own = crate::units::rec::unit_in(world, unit);
         let other = crate::units::rec::unit_in(world, target);
-        let category = |id| world.class(id).map(|c| c.fields.mCategory);
+        let category = |id| world.class(id).map(|c| c.fields.category);
         Self {
-            category: class.resolve(world).map(|c| c.fields.mCategory),
-            target_category: other.and_then(|u| u.unit.mUnitClass).and_then(category),
-            launcher: own.map_or((None, 0.), |u| (u.complex.mLauncherClass.and_then(category), u.complex.mHeight)),
+            category: class.resolve(world).map(|c| c.fields.category),
+            target_category: other.and_then(|u| u.unit.unit_class).and_then(category),
+            launcher: own.map_or((None, 0.), |u| (u.complex.launcher_class.and_then(category), u.complex.height)),
             own_z: own.map_or(0., |u| u.physical_model.location.m[2][3]),
             target_z: other.map_or(0., |u| u.physical_model.location.m[2][3]),
             high_bonus: crate::world::UnitView::from_world_handle(world, unit)
                 .and_then(|u| u.player_in(world))
-                .map_or(0., |p| p.player().saved.mHighGroundBonus),
+                .map_or(0., |p| p.player().saved.high_ground_bonus),
         }
     }
 }
@@ -242,7 +242,7 @@ pub(super) fn explore_altitude<H: UcHost + ?Sized>(
 pub(super) fn flight_origin(world: &crate::World, unit: Option<UnitHandle>) -> ([f32; 3], Option<GoalId>, u8) {
     let Some(u) = super::rec::unit_in(world, unit) else { return Default::default() };
     let m = &u.physical_model.location.m;
-    let goal = super::goal_obj::GoalLink::read(world, u.complex.mGoalState);
+    let goal = super::goal_obj::GoalLink::read(world, u.complex.goal_state);
     ([m[0][3], m[1][3], m[2][3]], goal.id, goal.record.map_or(0, |g| g.kind))
 }
 
@@ -352,7 +352,7 @@ pub fn helicopter_priest_path<H: PriestPath + ?Sized>(
 
 fn sight_range(world: &crate::World, unit: Option<UnitHandle>) -> f32 {
     crate::world::UnitView::from_world_handle(world, unit)
-        .and_then(|u| Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight()))
+        .and_then(|u| Some(u.stats()?.upgrade().fields.line_of_sight + u.sight()))
         .unwrap_or_default()
 }
 
@@ -367,12 +367,12 @@ pub(super) struct ResourceOrigin {
 
 impl ResourceOrigin {
     pub fn read(world: &crate::World, record: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
-        let goal = super::goal_obj::GoalLink::read(world, record.complex.mGoalState);
+        let goal = super::goal_obj::GoalLink::read(world, record.complex.goal_state);
         let storage =
             if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { None };
         Self {
             class: class.map(crate::world::UnitClass::as_handle),
-            category: class.map(|c| c.fields.mCategory),
+            category: class.map(|c| c.fields.category),
             storage,
             range: lrintf(sight_range(world, record.key()) * 5.),
         }
@@ -413,11 +413,11 @@ fn release_classes(table: &mut crate::world::UnitClassTable) {
 /// Resolve the current class from the unit in this lifecycle transaction.
 /// A missing unit or empty class slot leaves the counters unchanged.
 pub(crate) fn unit_removed(world: &mut crate::World, unit: Option<UnitHandle>, now: impl FnOnce() -> i32) {
-    let Some(id) = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass) else { return };
+    let Some(id) = world.units().get_by_handle(unit).and_then(|u| u.unit.unit_class) else { return };
     let Some(class) = world.class_mut(id) else { return };
-    class.fields.mNumUnits -= 1;
-    if class.fields.mNumUnits == 0 {
-        class.fields.mLastUnitGoneTime = now();
+    class.fields.num_units -= 1;
+    if class.fields.num_units == 0 {
+        class.fields.last_unit_gone_time = now();
     }
 }
 
@@ -425,10 +425,10 @@ pub(crate) fn unit_removed(world: &mut crate::World, unit: Option<UnitHandle>, n
 pub(super) fn inverse_max_velocity(world: &crate::World, unit: &crate::world::Unit) -> f32 {
     use crate::units::cu_records::{FloatField, RecordQuery};
     unit.complex
-        .mActiveGroup
+        .active_group
         .and_then(|id| world.groups().get(id))
-        .filter(|g| g.fields.mMovesTogether)
-        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.key()), |g| g.fields.mInverseSpeed)
+        .filter(|g| g.fields.moves_together)
+        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.key()), |g| g.fields.inverse_speed)
 }
 
 /// Toggle the high bit under the same borrow as the timer read.
@@ -487,7 +487,7 @@ pub fn gate_parts(world: &crate::World, gate: Option<UnitHandle>) -> [Option<Uni
     let units = world.units();
     let Some(head) = units.get_by_handle(gate) else { return [None, None, gate, None, gate] };
     let tail = crate::units::uu_cases::linked_tail_in(world, head);
-    let previous = |u: &crate::world::Unit| u.complex.mPreviousPart.and_then(|id| units.get(id));
+    let previous = |u: &crate::world::Unit| u.complex.previous_part.and_then(|id| units.get(id));
     let carrier = previous(tail);
     let fourth = carrier.and_then(previous);
     let second = fourth.and_then(previous);
@@ -499,7 +499,7 @@ pub fn set_gate_lock(world: &mut crate::World, gate: Option<UnitHandle>, locked:
     let [_, second, _, fourth, _] = gate_parts(world, gate);
     for part in [gate, second, fourth] {
         if part.is_some() {
-            world.units_mut().get_by_handle_mut(part).expect("live gate part").complex.mIsLocked = locked;
+            world.units_mut().get_by_handle_mut(part).expect("live gate part").complex.is_locked = locked;
         }
     }
 }
@@ -512,10 +512,10 @@ pub(super) fn linked_parts(
 ) -> impl Iterator<Item = &crate::world::Unit> {
     let units = world.units();
     let mut head = super::rec::UnitKey::ComplexOf(unit).resolve(world).map(|(_, part)| part);
-    while let Some(previous) = head.and_then(|p| p.complex.mPreviousPart).and_then(|id| units.get(id)) {
+    while let Some(previous) = head.and_then(|p| p.complex.previous_part).and_then(|id| units.get(id)) {
         head = Some(previous);
     }
-    std::iter::successors(head, move |p| p.complex.mNextPart.and_then(|id| units.get(id)))
+    std::iter::successors(head, move |p| p.complex.next_part.and_then(|id| units.get(id)))
 }
 
 #[cfg(test)]
@@ -706,12 +706,12 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
 /// The class's button, model and sounds, before any upgrade.
 fn reset_media(u: &mut crate::world::UnitClassUpgrade, base: &crate::world::UnitClass) {
     let (links, base) = (&mut u.links, &base.links);
-    links.mButton = base.mButton;
-    links.mModel = base.mModel;
-    links.mCreationSound = base.mCreationSound;
-    links.mDeathSound = base.mDeathSound;
-    links.mAcknowledgeSounds = base.mAcknowledgeSounds;
-    links.mSelectionSounds = base.mSelectionSounds;
+    links.button = base.button;
+    links.model = base.model;
+    links.creation_sound = base.creation_sound;
+    links.death_sound = base.death_sound;
+    links.acknowledge_sounds = base.acknowledge_sounds;
+    links.selection_sounds = base.selection_sounds;
 }
 
 fn reset_stats(
@@ -721,12 +721,7 @@ fn reset_stats(
     projectile: Option<&crate::world::UnitClass>,
 ) {
     let class = &base.fields;
-    crate::units::improve::ee_units_upgrade_set_range(
-        &mut u.fields,
-        class,
-        projectile.map(|p| &p.fields),
-        class.mRange,
-    );
+    crate::units::improve::ee_units_upgrade_set_range(&mut u.fields, class, projectile.map(|p| &p.fields), class.range);
     crate::units::stats::init(&mut u.fields, class);
     crate::units::improvement::reapply(&mut crate::units::improvement::Record {
         data,
@@ -741,7 +736,7 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> Option<cr
     let base = world.class(id)?;
     let mut upgrade = crate::world::UnitClassUpgrade::new(Some(id));
     reset_media(&mut upgrade, base);
-    let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
+    let projectile = base.links.projectile_class.and_then(|id| world.class(id));
     reset_stats(&world.data, &mut upgrade, base, projectile);
     Some(world.register_upgrade(upgrade))
 }
@@ -750,8 +745,8 @@ use super::selection::{UpgradeCursor, UpgradeValues};
 
 fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
     let f = &upgrade.fields;
-    let unit_type = base.map_or(0, |c| c.fields.mUnitType as i32 as i64);
-    UpgradeValues { flight: f.mFlightTime, hit_points: f.mMaxHitPoints, kind: f.mAreaEffectTemplates[0], unit_type }
+    let unit_type = base.map_or(0, |c| c.fields.unit_type as i32 as i64);
+    UpgradeValues { flight: f.flight_time, hit_points: f.max_hit_points, kind: f.area_effect_templates[0], unit_type }
 }
 
 /// Reset the next live upgrade of the player to its class, and return its values before and after.
@@ -780,8 +775,8 @@ pub mod game {
     use crate::units::uc_body::game::Game;
 
     fn square_footprint(world: &crate::World, objects: (Option<UnitClassHandle>, Option<UnitHandle>)) -> [i32; 4] {
-        let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
-        let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.mTileSize);
+        let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.tile_size);
         [x, y, size, size]
     }
 

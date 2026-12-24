@@ -20,9 +20,9 @@ pub const fn words_per_tile(players: u32) -> usize {
 /// A single map tile owned by [`Map`].
 #[derive(Clone, Debug, Default)]
 pub struct Tile {
-    /// Terrain kind (`mTerrainType`).
+    /// Terrain kind (`terrain_type`).
     pub terrain_type: i32,
-    /// Tile elevation (`mHeight`).
+    /// Tile elevation (`height`).
     pub height: f32,
     /// AI tile value (`mAIValue`).
     pub ai_value: i8,
@@ -66,25 +66,25 @@ impl Tile {
         self.handle
     }
 
-    /// Terrain kind (`mTerrainType`).
+    /// Terrain kind (`terrain_type`).
     #[inline]
     pub fn terrain_type(&self) -> i32 {
         self.terrain_type
     }
 
-    /// Sets terrain kind (`mTerrainType`).
+    /// Sets terrain kind (`terrain_type`).
     #[inline]
     pub fn set_terrain_type(&mut self, terrain: i32) {
         self.terrain_type = terrain;
     }
 
-    /// Tile elevation (`mHeight`).
+    /// Tile elevation (`height`).
     #[inline]
     pub fn height(&self) -> f32 {
         self.height
     }
 
-    /// Sets tile elevation (`mHeight`).
+    /// Sets tile elevation (`height`).
     #[inline]
     pub fn set_height(&mut self, height: f32) {
         self.height = height;
@@ -242,7 +242,7 @@ pub struct Map {
     /// The session that installed the map records its edits, even while
     /// another map is being staged.
     pub(crate) recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
-    /// Engine map scalars (dimensions, tile size, `mSize`, player count, tiles-created flag).
+    /// Engine map scalars (dimensions, tile size, `size`, player count, tiles-created flag).
     pub rts: EeUnitsRtsMapFields,
     /// Game map scalars (characteristics, base/cliff terrain, checksum cursor, tile counters).
     pub fields: EeUnitsMapFields,
@@ -291,9 +291,9 @@ impl Map {
         self.recording.as_ref()
     }
 
-    /// Creates an empty map with the given tile scale (`mF1955F4`).
+    /// Creates an empty map with the given tile scale (`f1955f4`).
     pub fn new(scale: f32) -> Self {
-        let rts = EeUnitsRtsMapFields { mF1955F4: scale, ..Default::default() };
+        let rts = EeUnitsRtsMapFields { f1955f4: scale, ..Default::default() };
         Self {
             recording: None,
             rts,
@@ -337,31 +337,31 @@ impl Map {
     /// Width and height are the mesh dimensions. Their sum determines the
     /// side of the tile grid. Reserve tiles after changing these fields.
     pub fn configure_dimensions(&mut self, width: i32, height: i32, players: u32) {
-        self.rts.mL195608 = height - 1;
-        self.rts.mL195614 = width;
-        self.rts.mSize = width + height;
-        self.rts.mL195610 = height;
-        self.rts.mU19561C = players;
-        self.rts.mL19560C = self.rts.mSize + width - 1;
+        self.rts.l195608 = height - 1;
+        self.rts.l195614 = width;
+        self.rts.size = width + height;
+        self.rts.l195610 = height;
+        self.rts.u19561c = players;
+        self.rts.l19560c = self.rts.size + width - 1;
     }
 
-    /// Map side length in tiles (`mSize`).
+    /// Map side length in tiles (`size`).
     #[inline]
     pub fn size(&self) -> i64 {
-        self.rts.mSize as i64
+        self.rts.size as i64
     }
 
-    /// Player count the tiles' visibility words are sized for (`mU19561C`).
+    /// Player count the tiles' visibility words are sized for (`u19561c`).
     #[inline]
     pub fn player_count(&self) -> u64 {
-        self.rts.mU19561C as u64
+        self.rts.u19561c as u64
     }
 
     /// Visibility words per tile.
     #[inline]
     #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
     pub fn words_per_tile(&self) -> usize {
-        words_per_tile(self.rts.mU19561C as u32)
+        words_per_tile(self.rts.u19561c as u32)
     }
 
     /// Total reserved tile count (`tiles.len()`).
@@ -461,8 +461,8 @@ impl Map {
         self.restored_images.clear();
         self.tiles.clear();
         self.grid.clear();
-        self.fields.mNextTile = 0;
-        self.fields.mTileArrayCount = 0;
+        self.fields.next_tile = 0;
+        self.fields.tile_array_count = 0;
     }
 
     /// Reserves `count` zeroed tiles (and cleared visibility words), clearing any existing tiles first.
@@ -471,8 +471,8 @@ impl Map {
         let wpt = self.words_per_tile();
         self.words_per_tile = wpt;
         self.tiles = (0..count).map(|_| Tile::with_visibility_words(wpt)).collect();
-        self.fields.mNextTile = 0;
-        self.fields.mTileArrayCount = count as _;
+        self.fields.next_tile = 0;
+        self.fields.tile_array_count = count as _;
         self.name_tiles();
     }
 
@@ -485,17 +485,17 @@ impl Map {
     /// Takes the next reserved tile, sets its height, and returns its dense index and handle (none before
     /// the map is installed).
     pub fn take_next_tile(&mut self, height: f32) -> Option<(u32, Option<TileHandle>)> {
-        let next = self.fields.mNextTile as usize;
+        let next = self.fields.next_tile as usize;
         let tile = self.tiles.get_mut(next)?;
         tile.height = height;
         let handle = tile.handle;
-        self.fields.mNextTile = (next + 1) as _;
+        self.fields.next_tile = (next + 1) as _;
         Some((next as u32, handle))
     }
 
     /// Places dense tile `tile_idx` at grid slot `(x, y)` (row-major `y * size + x`).
     pub fn set_grid_slot(&mut self, x: usize, y: usize, tile_idx: Option<u32>) {
-        let size = self.rts.mSize as usize;
+        let size = self.rts.size as usize;
         if let Some(slot) = self.grid.get_mut(y * size + x) {
             *slot = tile_idx;
         }
@@ -515,7 +515,7 @@ impl Map {
             tile.resize_visibility(new_words);
         }
         self.words_per_tile = new_words;
-        self.rts.mU19561C = players as _;
+        self.rts.u19561c = players as _;
     }
 
     // ---- Opaque external handles stored as `usize` for `Send + Sync` ----
@@ -567,7 +567,7 @@ impl Map {
 
     /// The live highlights in drawing order, without the expired ones.
     pub fn colored_rectangle_snapshot(&self) -> Vec<EeMapColoredRectangle> {
-        self.colored_rectangles.iter().rev().filter(|rectangle| rectangle.mOpacity != 0.0).copied().collect()
+        self.colored_rectangles.iter().rev().filter(|rectangle| rectangle.opacity != 0.0).copied().collect()
     }
 }
 
@@ -583,8 +583,8 @@ mod tests {
         map.terrain.create_flat_mesh(7, 5);
         assert_eq!(map.size(), 12);
         assert_eq!(map.player_count(), 3);
-        assert_eq!(map.rts.mL195614, 7);
-        assert_eq!(map.terrain.edges(), [map.rts.mL195608, map.rts.mL195610, map.rts.mL19560C, map.rts.mL195610]);
+        assert_eq!(map.rts.l195614, 7);
+        assert_eq!(map.terrain.edges(), [map.rts.l195608, map.rts.l195610, map.rts.l19560c, map.rts.l195610]);
         for (x, y) in [(2, 2), (9, 9), (1, 6), (6, 1)] {
             assert!(is_edge_tile(&map.rts, x, y));
         }
@@ -596,14 +596,14 @@ mod tests {
     fn map_dimensions_preserve_native_arithmetic_for_degenerate_inputs() {
         let mut map = Map::new(1.);
         map.configure_dimensions(-1, 0, 0);
-        assert_eq!((map.rts.mSize, map.rts.mL195608, map.rts.mL19560C), (-1, -1, -3));
-        assert_eq!((map.rts.mL195614, map.rts.mL195610), (-1, 0));
+        assert_eq!((map.rts.size, map.rts.l195608, map.rts.l19560c), (-1, -1, -3));
+        assert_eq!((map.rts.l195614, map.rts.l195610), (-1, 0));
     }
 
     #[test]
     fn snapshots_draw_the_latest_highlight_first_and_skip_expired_ones() {
         let mut map = Map::default();
-        let rect = |opacity| EeMapColoredRectangle { mOpacity: opacity, ..Default::default() };
+        let rect = |opacity| EeMapColoredRectangle { opacity, ..Default::default() };
         map.colored_rectangles.extend([rect(0.5), rect(0.0), rect(1.0)]);
         let expected = [rect(1.0), rect(0.5)];
         assert_eq!(map.colored_rectangle_snapshot(), expected);
@@ -686,8 +686,8 @@ mod tests {
     fn map_reserve_grid_and_handle_lookup() {
         let mut m = Map::new(1.0);
         crate::World::new().name_map(&mut m);
-        m.rts.mSize = 4;
-        m.rts.mU19561C = 4;
+        m.rts.size = 4;
+        m.rts.u19561c = 4;
         m.reserve_tiles(16);
         m.reset_grid(16);
 

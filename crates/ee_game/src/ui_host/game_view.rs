@@ -162,7 +162,7 @@ pub(crate) fn chat_observer(world: &World) -> bool {
 }
 /// The recipients the current player's chat goes to.
 pub(crate) fn chat_type(world: &World) -> u32 {
-    value("chat_type", 0, || of_current_player(world, |player| player.player().saved.mChatType).unwrap_or(0))
+    value("chat_type", 0, || of_current_player(world, |player| player.player().saved.chat_type).unwrap_or(0))
 }
 /// An observer or a scenario's player has no Resign.
 pub(crate) fn resign_hidden<C: Cpp + ?Sized>(c: &mut C, world: &World) -> bool {

@@ -153,20 +153,20 @@ mod tests {
             let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
             world.install_graphics(table);
             let mut map = Box::new(ee_sim::world::Map::new(1.0));
-            map.rts.mSize = 4;
+            map.rts.size = 4;
             map.terrain.create_flat_mesh(2, 2); // the ground that the rain falls on
             let map = world.install_map(map);
             let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
             world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
-            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), mNumPlayers: 2, ..Default::default() };
-            rts.mPlayers[1] = Some(player);
-            let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
+            let mut rts = ee_sim::records::EeRtsWorldFields { map: Some(map), num_players: 2, ..Default::default() };
+            rts.players[1] = Some(player);
+            let fields = ee_sim::records::EeWorldFields { current_player: 1, ..Default::default() };
             GameSession::publish(
                 world,
                 PublishedWorld::standalone(rts, fields, Default::default(), Default::default()),
             );
             let slot = super::super::persistent::new_effect_manager(cell, &session);
-            world.world_record.mEffectManager = slot as _;
+            world.world_record.effect_manager = slot as _;
             let fields = EeDataGraphicEffectFields { kind, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);

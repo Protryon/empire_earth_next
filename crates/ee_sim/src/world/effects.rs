@@ -297,7 +297,7 @@ mod tests {
     fn area_icon_admission_freezes_the_generation_before_delivery_and_reserves_only_retained_handles() {
         let mut world = crate::World::new();
         let mut source = Box::new(crate::world::Unit::new(true));
-        source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, unit) = world.units_mut().insert(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(world.create_effect(request).result, EFFECT_NOT_MADE);
         world.emit_effect(request);
         assert_eq!(world.take_outputs(), None);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         MediaRequest::effect(request).queue(&mut world);
         let retained = world.create_effect(request).handle;
         assert_eq!(retained, EffectHandle(1));

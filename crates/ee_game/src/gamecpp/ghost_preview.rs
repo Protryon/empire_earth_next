@@ -88,7 +88,7 @@ impl GhostHost for Preview<'_> {
     }
 
     fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
-        let pick = super::utilities::point_unit_or_tile_on(sim_world.rts_record.mMap, self.screen, true, sim_world);
+        let pick = super::utilities::point_unit_or_tile_on(sim_world.rts_record.map, self.screen, true, sim_world);
         let point = pick.position;
         (pick.hit, [point.x, point.y, point.z])
     }
@@ -98,7 +98,7 @@ impl GhostHost for Preview<'_> {
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
-        super::utilities::point_tile_xy_on(sim_world.rts_record.mMap, self.screen, true, sim_world).position
+        super::utilities::point_tile_xy_on(sim_world.rts_record.map, self.screen, true, sim_world).position
     }
 
     #[cfg(not(test))]

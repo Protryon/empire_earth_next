@@ -56,13 +56,13 @@ pub(super) struct DisplayPlacement {
 pub struct EffectBase {
     /// The originating map's region table. Rebound on load, never serialized.
     pub(crate) region_table: Option<ee_sim::world::map::EffectRegionsId>,
-    /// `mKind`
+    /// `kind`
     pub kind: EffectKind,
     /// `mHandle` (saved)
     pub handle: u32,
-    /// `mPlayer` (the local-only test; not saved)
+    /// `player` (the local-only test; not saved)
     pub player: i32,
-    /// `mTileX` / `mTileY`: the effect region it is in (-1: none; saved)
+    /// `tile_x` / `tile_y`: the effect region it is in (-1: none; saved)
     pub tile_x: i32,
     pub tile_y: i32,
     /// `mKeepsUnit` (saved)

@@ -11,7 +11,7 @@ pub(super) const MANAGER: EnvironmentHandle = EnvironmentHandle::from_raw(1).unw
 
 pub(super) fn install_map(world: &mut World) {
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 12;
+    map.rts.size = 12;
     map.reserve_tiles(144);
     map.reset_grid(144);
     for y in 0..12 {
@@ -73,7 +73,7 @@ impl Climate {
                     StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain, sim_world)
                 });
             }
-            let next_step = (store.inspect(|world| world.saved_physics()).mGameClock as u32).wrapping_add(1000);
+            let next_step = (store.inspect(|world| world.saved_physics()).game_clock as u32).wrapping_add(1000);
             store.update(|world| world.storms.install_manager(MANAGER));
             StormSchedule { next_step, interval: 1000, ..Default::default() }
         };

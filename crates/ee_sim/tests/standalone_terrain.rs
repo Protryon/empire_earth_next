@@ -31,7 +31,7 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     source.update(|world| world.restore_gameplay_seed(27));
     source.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mTicksToProcess: 10,
+            ticks_to_process: 10,
             ..world.saved_physics()
         })
     });
@@ -67,8 +67,8 @@ fn generated() -> WorldStore {
 fn generated_in(mut world: World) -> WorldStore {
     climate::install_map(&mut world);
     let map = world.map_mut().unwrap();
-    map.fields.mMapCharacteristics = 33;
-    map.fields.mChecksumCursor = 8;
+    map.fields.map_characteristics = 33;
+    map.fields.checksum_cursor = 8;
     map.set_player_count(3);
     for y in 0..12 {
         for x in 0..12 {
@@ -98,7 +98,7 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
     world.skip_handles(9);
     let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut world).unwrap();
     let map = world.map().unwrap();
-    assert_eq!((map.fields.mMapCharacteristics, map.fields.mChecksumCursor), (33, 8));
+    assert_eq!((map.fields.map_characteristics, map.fields.checksum_cursor), (33, 8));
     assert_eq!(map.terrain.z(6, 6), 2.75);
     assert_eq!(map.terrain.tile(6, 6).texture_set_id, 123);
     assert_eq!(map.terrain.tile(6, 6).water_info, 3);
@@ -146,7 +146,7 @@ fn incomplete_or_occupied_terrain_never_replaces_a_destination() {
 fn add_seat(world: &mut World) -> PlayerId {
     let slot = PlayerId::new(2).unwrap();
     let mut seat = Box::new(ee_sim::world::Player::new());
-    seat.rts.mPlayerID = 2;
+    seat.rts.player_id = 2;
     world.set_player(slot, seat);
     slot
 }
@@ -159,23 +159,23 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     };
     let slot = add_seat(world);
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-    unit.rts.mUnitID = SavedUnitId::from_parts(slot, 1).raw();
-    unit.rts.mPlayer = Some(slot);
-    unit.rts.mIsValid = true;
-    unit.rts.mTile = Some(TilePos::new(11, 2));
-    unit.rts.mTileX = 11;
-    unit.rts.mTileY = 2;
+    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.unit_id = SavedUnitId::from_parts(slot, 1).raw();
+    unit.rts.player = Some(slot);
+    unit.rts.is_valid = true;
+    unit.rts.tile = Some(TilePos::new(11, 2));
+    unit.rts.tile_x = 11;
+    unit.rts.tile_y = 2;
     let (key, handle) = world.units_mut().insert(unit, false);
     let u = world.units_mut().get_mut(key).unwrap();
-    u.rts.mTileNode = Some(key);
+    u.rts.tile_node = Some(key);
     u.tile_node = Some(Default::default());
     link_in(world, handle, ee_sim::world::unit::Before::Head);
     world.units_mut().add_holder(key);
     let seat = world.player_mut(slot).unwrap();
-    seat.objects.mFirstUnit = Some(handle);
-    seat.objects.mLastUnit = seat.objects.mFirstUnit;
-    seat.rts.mUnitCount = 1;
+    seat.objects.first_unit = Some(handle);
+    seat.objects.last_unit = seat.objects.first_unit;
+    seat.rts.unit_count = 1;
     seat.buckets[1].first = Some(handle);
     seat.buckets[1].count = 1;
     let map = world.map_mut().unwrap();
@@ -204,7 +204,7 @@ fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first
             assert!(TerrainArchive::decode_with_units(&bytes, &seat).is_err());
             bytes
         });
-        source.update(|world| world.units_mut().get_mut(key).unwrap().unit.mHitPoints += 1);
+        source.update(|world| world.units_mut().get_mut(key).unwrap().unit.hit_points += 1);
         assert!(source.inspect(|world| TerrainArchive::save_with_units(world, &units)).is_err());
 
         let saved = UnitArchive::decode(&units.encode().unwrap()).unwrap();
@@ -323,7 +323,7 @@ fn diamond() -> WorldStore {
     let mut map = Box::new(ee_sim::world::Map::new(1.));
     // Non-square mesh, so transposing the tile grid changes its corners.
     map.configure_dimensions(7, 5, 3);
-    map.rts.mB195620 = true;
+    map.rts.b195620 = true;
     map.terrain.create_flat_mesh(7, 5);
     map.reserve_tiles(144);
     map.reset_grid(144);
@@ -339,7 +339,7 @@ fn diamond() -> WorldStore {
             }
         }
     }
-    map.fields.mChecksumCursor = 97;
+    map.fields.checksum_cursor = 97;
     map.tile_by_array_index_mut(143).unwrap().set_visibility_word(0, 19);
     world.install_map(map);
     let source = WorldStore::new(world);
@@ -368,7 +368,7 @@ fn native_diamond_restores_reserved_array_grid_positions_and_column_major_ai() {
             assert_eq!(map.fields, old.fields);
             assert_eq!(map.grid_len(), 144);
             assert_eq!(map.tile_array_len(), 144);
-            assert_eq!(map.fields.mNextTile, 82);
+            assert_eq!(map.fields.next_tile, 82);
             for i in 0..144 {
                 match (old.tile_by_grid_index(i), map.tile_by_grid_index(i)) {
                     (None, None) => continue,
@@ -416,21 +416,21 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
         let unit = world.units().key_of(key);
         let viewer = world.player(PlayerId::new(2).unwrap()).unwrap().handle();
         let base = EeUnitsDopFields {
-            mUnit: ImageLink::to(unit),
-            mPlayer: ImageLink::Live(viewer),
-            mTile: Some(9),
-            mIsComplex: true,
+            unit: ImageLink::to(unit),
+            player: ImageLink::Live(viewer),
+            tile: Some(9),
+            is_complex: true,
         };
         let mut complex = DoppelgangerObj { base, ..Default::default() };
-        complex.complex.mFrame = 42;
-        complex.complex.mIsFoundation = true;
-        complex.complex.mTileX = 9;
-        complex.complex.mPackedHitPoints = i32::MIN | 37;
-        complex.complex.mScale = 1.25;
-        complex.complex.mTransformation = ee_base::math::types::GeTransformation::IDENTITY;
+        complex.complex.frame = 42;
+        complex.complex.is_foundation = true;
+        complex.complex.tile_x = 9;
+        complex.complex.packed_hit_points = i32::MIN | 37;
+        complex.complex.scale = 1.25;
+        complex.complex.transformation = ee_base::math::types::GeTransformation::IDENTITY;
         let first = world.register_doppelganger(complex);
         let second = world.register_doppelganger(DoppelgangerObj {
-            base: EeUnitsDopFields { mTile: None, mIsComplex: false, ..base },
+            base: EeUnitsDopFields { tile: None, is_complex: false, ..base },
             ..Default::default()
         });
         for (index, images) in [(2, vec![first, second]), (9, vec![second, first]), (143, vec![first])] {
@@ -466,13 +466,13 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     assert_eq!(list(143), &[*first]);
     let restored = target.doppelganger(*first).unwrap();
     let unit = target.units().first_placed().unwrap();
-    assert_eq!(restored.base.mUnit.live().unwrap().raw_u64(), unit.as_handle());
-    assert_eq!(restored.base.mPlayer, ImageLink::Live(target.player(slot).unwrap().handle()));
-    assert_eq!(restored.base.mTile, Some(9));
-    assert_eq!(restored.complex.mFrame, 42);
-    assert!(restored.complex.mIsFoundation);
+    assert_eq!(restored.base.unit.live().unwrap().raw_u64(), unit.as_handle());
+    assert_eq!(restored.base.player, ImageLink::Live(target.player(slot).unwrap().handle()));
+    assert_eq!(restored.base.tile, Some(9));
+    assert_eq!(restored.complex.frame, 42);
+    assert!(restored.complex.is_foundation);
     assert_eq!(restored.hit_points(), 37);
-    assert_eq!(target.doppelganger(*second).unwrap().base.mTile, None);
+    assert_eq!(target.doppelganger(*second).unwrap().base.tile, None);
     assert_eq!(unit.reference_count, 4);
     assert_eq!(TerrainArchive::save_with_units(&target, &units).unwrap(), bytes);
     let mut invalid = bytes.clone();
@@ -527,20 +527,20 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
         let key = place_unit(world, 4);
         let mut image = DoppelgangerObj {
             base: EeUnitsDopFields {
-                mUnit: ImageLink::to(world.units().key_of(key)),
-                mPlayer: ImageLink::Live(world.player(PlayerId::new(2).unwrap()).unwrap().handle()),
-                mTile: Some(9),
-                mIsComplex: true,
+                unit: ImageLink::to(world.units().key_of(key)),
+                player: ImageLink::Live(world.player(PlayerId::new(2).unwrap()).unwrap().handle()),
+                tile: Some(9),
+                is_complex: true,
             },
             ..Default::default()
         };
-        image.complex.mModel = ImageLink::to(GraphicObjectHandle::from_raw(77));
-        image.complex.mFrame = 21;
+        image.complex.model = ImageLink::to(GraphicObjectHandle::from_raw(77));
+        image.complex.frame = 21;
         let id = world.register_doppelganger(image);
         world.map_mut().unwrap().tile_by_array_index_mut(9).unwrap().add_doppelganger(id);
         world.units_mut().add_holder(key);
         assert!(TerrainArchive::capture_with_units(world).is_err());
-        world.doppelganger_mut(id).unwrap().complex.mModel = ImageLink::Live(observed);
+        world.doppelganger_mut(id).unwrap().complex.model = ImageLink::Live(observed);
         let (bytes, units) = TerrainArchive::capture_with_units(world).unwrap();
         (observed, bytes, units)
     });
@@ -558,8 +558,8 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     decode().install_with_units(&mut target, &units).unwrap();
     let id = target.map().unwrap().tile_by_array_index(9).unwrap().doppelgangers()[0];
     let appearance = &target.doppelganger(id).unwrap().complex;
-    assert_eq!(appearance.mModel, ImageLink::Live(local));
-    assert_eq!(appearance.mFrame, 21);
+    assert_eq!(appearance.model, ImageLink::Live(local));
+    assert_eq!(appearance.frame, 21);
     assert_eq!(TerrainArchive::save_with_units(&target, &units).unwrap(), bytes);
     assert!(TerrainArchive::decode_with_units(&bytes[..bytes.len() - 1], &units).is_err());
     let mut legacy = bytes;

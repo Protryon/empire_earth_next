@@ -80,21 +80,21 @@ impl WallFacing {
         let units = step.world.units_mut();
         let (tinted, direction) = match self {
             Self::Turned(direction) => {
-                units.get_mut(step.key?)?.complex.mGateDirection = direction;
+                units.get_mut(step.key?)?.complex.gate_direction = direction;
                 return Some(());
             }
             Self::Clear => (false, 0),
             Self::Highlight(direction) => (true, direction),
         };
-        let linked = units.get(step.key?)?.unit.mComplexUnit?;
+        let linked = units.get(step.key?)?.unit.complex_unit?;
         let c = &mut units.get_mut(linked)?.complex;
-        if tinted && c.mIsTinted {
+        if tinted && c.is_tinted {
             return Some(());
         }
         let component = if tinted { 0. } else { 1. };
-        c.mColor = ee_base::math::types::GeColor { red: component, green: 1., blue: component };
-        c.mIsTinted = tinted;
-        c.mGateDirection = direction;
+        c.color = ee_base::math::types::GeColor { red: component, green: 1., blue: component };
+        c.is_tinted = tinted;
+        c.gate_direction = direction;
         Some(())
     }
 }
@@ -382,7 +382,7 @@ pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2], sim_world
 /// tile.
 pub(super) fn nearest_target_building(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
     use super::rec;
-    let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+    let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
     let map = rec::MapSource::Active(None).select(world);
     search_rings(|radius| {
         #[cfg(test)]
@@ -543,7 +543,7 @@ pub mod game {
                         let node = phase.read(world, player)?;
                         Some(
                             tech_cases::space_gates(world, node, class)
-                                .then(|| world.units().key_of_opt(unit.and_then(|u| u.unit.mComplexUnit))),
+                                .then(|| world.units().key_of_opt(unit.and_then(|u| u.unit.complex_unit))),
                         )
                     },
                     sim_world,
@@ -738,7 +738,7 @@ pub mod game {
             let (piece, previous) = UnitQueries { unit: a, class: None }.inspect_link_for(
                 self.0,
                 |world, first| {
-                    let piece = world.units().key_of_opt(first.and_then(|u| u.unit.mComplexUnit));
+                    let piece = world.units().key_of_opt(first.and_then(|u| u.unit.complex_unit));
                     let previous = rec::complex_of(world, b);
                     (piece, previous)
                 },
@@ -761,7 +761,7 @@ pub mod game {
                 |w, u| {
                     (
                         u.class_in(w).map(|c| c.handle()),
-                        u.complex_unit_in(w).map_or(0, |c| c.complex_fields().mGateDirection as i32),
+                        u.complex_unit_in(w).map_or(0, |c| c.complex_fields().gate_direction as i32),
                     )
                 },
                 sim_world,
@@ -778,7 +778,7 @@ pub mod game {
             gate.inspect_link_for(
                 self.0,
                 |world, head| {
-                    let complex = world.units().key_of_opt(head.and_then(|u| u.unit.mComplexUnit));
+                    let complex = world.units().key_of_opt(head.and_then(|u| u.unit.complex_unit));
                     let old = ucn_noted::gate_part(world, UnitQueries { class: gate.class, unit: complex }, part);
                     if old.is_none() || old == complex {
                         return None;
@@ -835,7 +835,7 @@ pub mod game {
                             return None;
                         }
                         let c = u.complex_unit_in(world)?;
-                        c.complex_fields().mIsTinted.then_some(c.complex_fields().mGateDirection)
+                        c.complex_fields().is_tinted.then_some(c.complex_fields().gate_direction)
                     })
                 },
                 sim_world,

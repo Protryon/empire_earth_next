@@ -46,7 +46,7 @@ impl SeHost for Editor {
     fn toggle_debug_ids(&mut self, sim_world: &mut ee_sim::World) {
         let Some(manager) = crate::editor::editor_world::current_manager(sim_world) else { return };
         if let Some(manager) = sim_world.scenario_mut().manager_mut(manager) {
-            manager.fields.mShowDebugIDs = !manager.fields.mShowDebugIDs;
+            manager.fields.show_debug_ids = !manager.fields.show_debug_ids;
         }
     }
 

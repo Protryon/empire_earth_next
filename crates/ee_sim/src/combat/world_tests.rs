@@ -151,7 +151,7 @@ const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x100);
 const TARGET: Option<UnitHandle> = UnitHandle::from_raw(0x200);
 
 fn entry(tile: (i32, i32), from: (i32, i32), unit_id: u32, time: u32) -> Ignored {
-    Ignored { mTileX: tile.0, mTileY: tile.1, mFromX: from.0, mFromY: from.1, mUnitID: unit_id, mTime: time }
+    Ignored { tile_x: tile.0, tile_y: tile.1, from_x: from.0, from_y: from.1, unit_id, time }
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     use crate::world::{Map, Unit};
     let mut w = crate::World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 4;
+    map.rts.size = 4;
     w.install_map(map);
     let mut cm = EeAStarCmRecord::new();
     cm.width = 4;
@@ -222,9 +222,9 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     crate::astar::pm::install_standalone(&mut w, cm);
     let mut place = |x| {
         let mut u = Box::new(Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.rts.mTileX = x;
-        u.rts.mTileY = 1;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.tile_x = x;
+        u.rts.tile_y = 1;
         w.units_mut().insert(u, false).1
     };
     let source = place(1);
@@ -315,26 +315,26 @@ fn attack_destination_defers_only_an_on_map_flight() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mDomains = Domains::AIR;
+    class.fields.domains = Domains::AIR;
     world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.unit.mUnitClass = Some(id);
-    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.unit.unit_class = Some(id);
+    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (_, unit) = world.units_mut().insert(actor, false);
     let mut other = Box::new(crate::world::Unit::new(true));
-    other.rts.mTileX = OFF_MAP;
-    other.rts.mTileY = 14;
-    other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    other.rts.tile_x = OFF_MAP;
+    other.rts.tile_y = 14;
+    other.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (key, target) = world.units_mut().insert(other, false);
     assert!(matches!(Destination::read(&world, Some(unit), Some(target)), Destination::Unavailable));
-    world.units_mut().get_mut(key).unwrap().rts.mTileX = 9;
+    world.units_mut().get_mut(key).unwrap().rts.tile_x = 9;
     assert!(matches!(Destination::read(&world, Some(unit), Some(target)), Destination::Flight((9, 14))));
     assert!(!high_shot(&world, Some(unit)));
     let mut grounded = crate::world::UnitClass::new();
-    grounded.fields.mMaxVelocity = 0.;
+    grounded.fields.max_velocity = 0.;
     let second = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(second, grounded);
-    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(second);
+    world.units_mut().get_mut(key).unwrap().unit.unit_class = Some(second);
     assert!(matches!(Destination::read(&world, Some(target), Some(unit)), Destination::Ready(Approach::InRange)));
 }
 
@@ -343,27 +343,27 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mTileSize = 3;
-    class.fields.mUnitType = W_TYPE_ROMAN_LEGIONNAIRE;
-    class.fields.mDomains = Domains::LAND;
-    class.fields.mMaxVelocity = 1.;
-    class.fields.mHealRange = 5.;
+    class.fields.tile_size = 3;
+    class.fields.unit_type = W_TYPE_ROMAN_LEGIONNAIRE;
+    class.fields.domains = Domains::LAND;
+    class.fields.max_velocity = 1.;
+    class.fields.heal_range = 5.;
     world.unit_classes_mut().insert(id, class);
     let make = |tile: i32, x: f32| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileX = tile;
-        unit.rts.mTileY = tile;
+        unit.unit.unit_class = Some(id);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.tile_x = tile;
+        unit.rts.tile_y = tile;
         unit.physical_model.location.m[0][3] = x;
         unit
     };
     let mut unit = make(20, 5.);
-    unit.complex.mIsSpecialAttack = true;
+    unit.complex.is_special_attack = true;
     let (key, source) = world.units_mut().insert(unit, false);
     let (_, target) = world.units_mut().insert(make(10, 0.), false);
     assert!(matches!(Approach::read(&world, Some(source), Some(target)), Approach::InRange));
-    world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = false;
+    world.units_mut().get_mut(key).unwrap().complex.is_special_attack = false;
     let Approach::Search(path, range) = Approach::read(&world, Some(source), Some(target)) else {
         panic!("expected a path search")
     };
@@ -668,7 +668,7 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     let id = crate::ids::ClassId::new(1);
     let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
     let mut shooter = Box::new(crate::world::Unit::new(true));
-    shooter.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    shooter.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     shooter.physical_model.frame = 4;
     let (key, _) = world.units_mut().insert(shooter, false);
     let animation = |world: &mut crate::World, sound| {
@@ -678,14 +678,14 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     let (frame, ShotStart::Reload(draw)) = animation(&mut world, 3) else { panic!("expected a deferred reload") };
     assert_eq!(frame, 4);
     let _ = draw.sampled(0.5);
-    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(id);
+    world.units_mut().get_mut(key).unwrap().unit.unit_class = Some(id);
     let (frame, ShotStart::Fire { class: current, tags, draw }) = animation(&mut world, 4) else {
         panic!("expected an ordinary shot");
     };
     assert_eq!((frame, current, tags), (4, Some(class), 0));
     assert!(draw.is_some());
     assert_eq!(world.gameplay_seed(), seed);
-    world.unit_classes_mut().get_mut(id).unwrap().fields.mUnitType = W_TYPE_CP_MISSILE_BASE;
+    world.unit_classes_mut().get_mut(id).unwrap().fields.unit_type = W_TYPE_CP_MISSILE_BASE;
     let (_, ShotStart::Stored { class: current }) =
         (ShotTrigger::Direct { class: Some(class) }).prepare(&mut UnitStep::retained(&mut world, key))
     else {
@@ -703,20 +703,20 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     let id = crate::ids::ClassId::new(1);
     let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.mCanFireOverWalls = true;
-    stats.fields.mReloadTime = 1001;
+    stats.fields.can_fire_over_walls = true;
+    stats.fields.reload_time = 1001;
     let mut shooter = Box::new(crate::world::Unit::new(true));
-    shooter.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    shooter.unit.mUnitClass = Some(id);
-    shooter.unit.mStats = Some(world.register_upgrade(stats));
+    shooter.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    shooter.unit.unit_class = Some(id);
+    shooter.unit.stats = Some(world.register_upgrade(stats));
     let (key, unit) = world.units_mut().insert(shooter, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     world.restore_gameplay_seed(1);
     world.observe_draws(move |_, w| {
         w.ignore_draws();
         let shooter = w.units_mut().get_mut(key).unwrap();
-        assert_eq!(shooter.complex.mReloadTimer, 0);
-        shooter.complex.mIsFiringHigh = true;
+        assert_eq!(shooter.complex.reload_timer, 0);
+        shooter.complex.is_firing_high = true;
     });
     let session = Arc::new(TestOwner(Mutex::new(world)));
     let owner: &dyn GameWorld = session.as_ref();
@@ -725,13 +725,13 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     assert_eq!(shot(), (0, Some(ShotLaunch { class: Some(class), tags: Some(0) })));
     let seed = || owner.inspect(|w| w.gameplay_seed());
     assert_eq!(seed(), 1_210_316_419);
-    let timer = || owner.inspect(|w| w.units().get(key).unwrap().complex.mReloadTimer);
+    let timer = || owner.inspect(|w| w.units().get(key).unwrap().complex.reload_timer);
     assert_eq!(timer(), 1502);
     // A running timer skips the ordinary draw but still receives the high-shot multiplier.
     let _ = shot();
     assert_eq!(timer(), 2253);
     let before = seed();
-    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mIsFiringHigh = false);
+    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.is_firing_high = false);
     let _ = shot();
     assert_eq!(timer(), 2253);
     assert_eq!(seed(), before);
@@ -739,11 +739,11 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     // A new arena can reuse the exact key sampled by the shooter. Its
     // timer and launch must be independent of the retired stream.
     owner.update(|w| {
-        w.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0;
+        w.units_mut().get_mut(key).unwrap().complex.reload_timer = 0;
         w.observe_draws(move |_, w| {
             *w = crate::World::new();
             let mut replacement = Box::new(crate::world::Unit::new(true));
-            replacement.complex.mReloadTimer = 47;
+            replacement.complex.reload_timer = 47;
             let (next, _) = w.units_mut().insert(replacement, false);
             assert_eq!(next, key);
         });
@@ -774,12 +774,12 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut stats = UnitClassUpgrade::new(Some(class));
-    stats.links.mModel = handle;
+    stats.links.model = handle;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mUnitClass = Some(class);
-    unit.unit.mStats = Some(world.register_upgrade(stats));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.complex.mAnimation = 1;
+    unit.unit.unit_class = Some(class);
+    unit.unit.stats = Some(world.register_upgrade(stats));
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.animation = 1;
     let (id, unit) = world.units_mut().insert(unit, false);
     assert_eq!(world.graphics().part(handle, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
     let (tags, index) = weapon_tags(&world, Some(unit));
@@ -787,7 +787,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     let end = ShotEnd { tags, uses_ammunition: false };
     end.commit(&mut world, id);
     assert_eq!(weapon_tags(&world, Some(unit)), (2, 1));
-    world.units_mut().get_mut(id).unwrap().complex.mAnimation = 3;
+    world.units_mut().get_mut(id).unwrap().complex.animation = 3;
     assert_eq!(weapon_tags(&world, Some(unit)), (0, 1));
     assert_eq!(world.graphics().weapon_count(handle, 3), None);
 }
@@ -799,9 +799,9 @@ fn filtered_impacts_run_through_to_the_next_output_and_trails_precede_ammo() {
     let class = crate::ids::ClassId::new(1);
     let class_handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mUnitClass = Some(class);
-    unit.complex.mAmmunition = 4;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.unit_class = Some(class);
+    unit.complex.ammunition = 4;
     let (key, _) = world.units_mut().insert(unit, false);
     let mut events = [
         ShotEvent::Impact(Obstruction::Unit(UnitHandle::fixture(99))), // no such unit
@@ -814,12 +814,12 @@ fn filtered_impacts_run_through_to_the_next_output_and_trails_precede_ammo() {
         assert!(!ShotEvent::advance(&mut UnitStep::retained(&mut world, key), Some(class_handle), &mut events));
         assert_eq!(world.take_outputs().unwrap().len(), 1);
         let unit = world.units_mut().get_mut(key).unwrap();
-        assert_eq!(unit.complex.mAmmunition, 4);
-        unit.complex.mWeaponTagPoint = tag;
+        assert_eq!(unit.complex.ammunition, 4);
+        unit.complex.weapon_tag_point = tag;
     }
     assert!(ShotEvent::advance(&mut UnitStep::retained(&mut world, key), Some(class_handle), &mut events));
     let unit = &world.units().get(key).unwrap().complex;
-    assert_eq!((unit.mAmmunition, unit.mWeaponTagPoint), (3, 3));
+    assert_eq!((unit.ammunition, unit.weapon_tag_point), (3, 3));
 }
 
 #[test]
@@ -827,27 +827,27 @@ fn after_effects_the_last_round_ends_flight_and_skips_the_special_tag() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut ship = crate::world::UnitClass::new();
-    ship.fields.mUnitType = W_TYPE_SP15_CAPITAL_SHIP;
+    ship.fields.unit_type = W_TYPE_SP15_CAPITAL_SHIP;
     world.unit_classes_mut().insert(class, ship);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mUnitClass = Some(class);
-    unit.complex.mWeaponTagPoint = 1;
-    unit.complex.mFlightTime = 200;
-    unit.complex.mIsSpecialAttack = true;
-    unit.complex.mAmmunition = 1;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.unit_class = Some(class);
+    unit.complex.weapon_tag_point = 1;
+    unit.complex.flight_time = 200;
+    unit.complex.is_special_attack = true;
+    unit.complex.ammunition = 1;
     let (key, _) = world.units_mut().insert(unit, false);
     let end = ShotEnd { tags: 3, uses_ammunition: true };
     end.commit(&mut world, key);
     let u = &world.units().get(key).unwrap().complex;
-    assert_eq!((u.mAmmunition, u.mFlightTime, u.mWeaponTagPoint), (0, 0, 0));
-    assert!(!u.mIsSpecialAttack);
+    assert_eq!((u.ammunition, u.flight_time, u.weapon_tag_point), (0, 0, 0));
+    assert!(!u.is_special_attack);
     world.units_mut().remove(key);
     let mut replacement = Box::new(crate::world::Unit::new(true));
-    replacement.complex.mAmmunition = 4;
+    replacement.complex.ammunition = 4;
     let (new_key, _) = world.units_mut().insert(replacement, false);
     end.commit(&mut world, key);
-    assert_eq!(world.units().get(new_key).unwrap().complex.mAmmunition, 4);
+    assert_eq!(world.units().get(new_key).unwrap().complex.ammunition, 4);
 }
 
 fn shot_world(shot: ShotClass) -> World {
@@ -1056,12 +1056,12 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     use crate::combat::query_views::QueryReads;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mTileX = 3;
-    unit.rts.mTileY = 1;
+    unit.rts.tile_x = 3;
+    unit.rts.tile_y = 1;
     let (_, handle) = world.units_mut().insert(unit, false);
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 4;
-    map.rts.mU19561C = 4;
+    map.rts.size = 4;
+    map.rts.u19561c = 4;
     map.reserve_tiles(16);
     map.reset_grid(16);
     let (index, _) = map.take_next_tile(0.).unwrap();

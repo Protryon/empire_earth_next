@@ -1,7 +1,5 @@
 //! Computer-player runtime object references (`EeCpObjects`), owned inside [`crate::world::ComputerPlayer`].
 
-#![allow(non_snake_case)]
-
 use std::sync::Arc;
 
 use super::placement::EeCpPlacementObj;
@@ -15,9 +13,9 @@ pub struct EeCpObjects {
     pub(crate) strategy: Option<crate::ai::next_state::LiveNext>,
     /// the per-unit Lua interface's state in [`World::ai_units_states`](crate::world::World::ai_units_states) (none
     /// until used)
-    pub mUnitsState: Option<crate::ai::units_state::UnitsStateId>,
+    pub units_state: Option<crate::ai::units_state::UnitsStateId>,
     /// port: its own difficulty (an index into gameoptions.yaml `difficulties`; None the game's): [`super::difficulty`]
-    pub mOwnDifficulty: Option<u8>,
+    pub own_difficulty: Option<u8>,
 }
 
 impl EeCpObjects {
@@ -35,6 +33,6 @@ mod tests {
         let o = EeCpObjects::default();
         assert!(o.placement.is_none());
         assert!(!o.has_strategy());
-        assert!(o.mUnitsState.is_none());
+        assert!(o.units_state.is_none());
     }
 }

@@ -40,8 +40,8 @@ impl Repair {
     // Repair uses the stats graphic, even while the linked model is a foundation.
     fn stats_model(world: &crate::World, handle: UnitHandle) -> host_fwd::UnitModel {
         let record = rec::unit_in(world, handle);
-        let model = record.and_then(|u| world.upgrade(u.unit.mStats));
-        host_fwd::UnitModel::from_record(world, record, model.and_then(|stats| stats.links.mModel))
+        let model = record.and_then(|u| world.upgrade(u.unit.stats));
+        host_fwd::UnitModel::from_record(world, record, model.and_then(|stats| stats.links.model))
     }
     fn repair_model(world: &mut crate::World, unit: UnitHandle) -> Option<i64> {
         let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
@@ -63,7 +63,7 @@ impl Repair {
             return;
         };
         let restored = restored_behavior(world, u, class, (self.walk.version.major, self.walk.version.minor));
-        let player = rec::player_key_in(world, u.rts.mPlayer);
+        let player = rec::player_key_in(world, u.rts.player);
         let Some(u) = rec::unit_mut_in(world, unit) else {
             return;
         };

@@ -31,21 +31,21 @@ impl Pass {
 
     fn next(&mut self, world: &World) -> Option<UnitHandle> {
         let units = world.units();
-        let mut link = self.current.take().and_then(|id| units.get(id)?.rts.mNext);
+        let mut link = self.current.take().and_then(|id| units.get(id)?.rts.next);
         loop {
             while let Some(unit) = link.and_then(|id| units.get(id)) {
-                if let Some(handle) = unit.unit.mComplexUnit.and_then(|id| units.key_of(id)) {
+                if let Some(handle) = unit.unit.complex_unit.and_then(|id| units.key_of(id)) {
                     self.current = link;
                     return Some(handle);
                 }
-                link = unit.rts.mNext;
+                link = unit.rts.next;
             }
             if self.slot >= self.end {
                 return None;
             }
             let player = player_at(world, self.slot);
             self.slot += 1;
-            link = player.and_then(|p| units.id_of_handle(p.player().objects.mFirstUnit));
+            link = player.and_then(|p| units.id_of_handle(p.player().objects.first_unit));
         }
     }
 }
@@ -68,12 +68,12 @@ impl Healing {
         use super::area_effect;
         let target = crate::units::rec::unit_in(world, handle)?;
         let records = &world.area_effects;
-        for &effect in target.complex.mAffectingAreaEffects.items.get(self.index..)? {
+        for &effect in target.complex.affecting_area_effects.items.get(self.index..)? {
             self.index += 1;
             let Some(level) = records.healing_level(effect) else { continue };
-            let max = target.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0, |stats| stats.fields.mMaxHitPoints);
+            let max = target.unit.stats.and_then(|id| world.upgrade(id)).map_or(0, |stats| stats.fields.max_hit_points);
             let cinematic = WorldView::from_world(world).map_or(self.cinematic, |view| view.in_cinematic());
-            return area_effect::healed_points((target.unit.mHitPoints, max), cinematic, level, elapsed);
+            return area_effect::healed_points((target.unit.hit_points, max), cinematic, level, elapsed);
         }
         None
     }
@@ -112,9 +112,9 @@ mod live {
             let Some(unit) = rec::unit_in(world, handle) else { continue };
             let m = &unit.physical_model.location.m;
             let position = Ge2DPoint { x: m[0][3], y: m[1][3] };
-            for index in 0..unit.complex.mAreaEffects.items.len() {
-                let effect = rec::unit_in(world, handle).unwrap().complex.mAreaEffects.items[index];
-                world.area_effects.effects.update(effect, |e| e.fields.mLocation = position);
+            for index in 0..unit.complex.area_effects.items.len() {
+                let effect = rec::unit_in(world, handle).unwrap().complex.area_effects.items[index];
+                world.area_effects.effects.update(effect, |e| e.fields.location = position);
                 crate::tech::area_records::AreaEffects::recount_in(world, effect);
             }
         }
@@ -126,8 +126,8 @@ mod live {
         while let Some(handle) = pass.next(world) {
             let (areas, units) = world.effects_and_units();
             let Some(unit) = units.get_by_handle(handle) else { continue };
-            if unit.complex.mIsBuilt {
-                for &effect in &unit.complex.mAreaEffects.items {
+            if unit.complex.is_built {
+                for &effect in &unit.complex.area_effects.items {
                     areas.effects.retain(effect);
                     active.items.push(effect);
                 }
@@ -228,7 +228,7 @@ mod live {
             // Re-resolve after the final destructor, before advancing the roster.
             if let Some((unit, kept)) = self.replacement.take() {
                 if let Some(target) = world.units_mut().get_by_handle_mut(unit) {
-                    target.complex.mAffectingAreaEffects = kept;
+                    target.complex.affecting_area_effects = kept;
                 }
             }
             self.tick.get_or_insert_with(|| Tick::Clear(Pass::start(world), None)).advance(world, elapsed, cinematic)
@@ -267,31 +267,31 @@ mod tests {
 
         let mut world = World::new();
         let mut header = FakeWorld::default();
-        header.rts.mNumPlayers = 2;
-        header.fields.mCurrentPlayer = 1;
+        header.rts.num_players = 2;
+        header.fields.current_player = 1;
         let slot = PlayerId::new(1).unwrap();
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mMaxHitPoints = 100;
+        stats.fields.max_hit_points = 100;
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mStats = Some(world.register_upgrade(stats));
-        unit.unit.mHitPoints = 10;
-        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-        unit.rts.mPlayer = Some(slot);
+        unit.unit.stats = Some(world.register_upgrade(stats));
+        unit.unit.hit_points = 10;
+        unit.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+        unit.rts.player = Some(slot);
         let (id, handle) = world.units_mut().insert(unit, false);
         let group = world.groups_mut().alloc(Default::default());
         world.groups_mut().get_mut(group).unwrap().units.push(handle);
         let mut player = Box::new(Player::new());
-        player.objects.mSelectedGroup = Some(group);
-        player.objects.mFirstUnit = Some(handle);
-        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+        player.objects.selected_group = Some(group);
+        player.objects.first_unit = Some(handle);
+        header.rts.players[1] = Some(world.name_player(&mut player));
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
         let mut make = |level| {
             let template = world.shared.areas.template_from_parts(
                 EeAreaEffectTemplateFields {
-                    mLevel: level,
-                    mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                    level,
+                    kind: Some(EEAreaEffectKind::kAreaEffectHealing),
                     ..Default::default()
                 },
                 Default::default(),
@@ -299,40 +299,40 @@ mod tests {
             world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
                 count: Default::default(),
-                fields: EeAreaEffectFields { mKind: Some(EEAreaEffectKind::kAreaEffectHealing), ..Default::default() },
+                fields: EeAreaEffectFields { kind: Some(EEAreaEffectKind::kAreaEffectHealing), ..Default::default() },
             })
         };
         let (first, second, changed) = (make(4), make(10), make(20));
         let unit = world.units_mut().get_mut(id).unwrap();
-        unit.unit.mComplexUnit = Some(id);
-        unit.complex.mAffectingAreaEffects.items = vec![first, second];
+        unit.unit.complex_unit = Some(id);
+        unit.complex.affecting_area_effects.items = vec![first, second];
 
         let mut healing = Healing::start(&world, false);
         assert!(healing.advance(&mut world, 1000.).is_some());
         let unit = world.units_mut().get_mut(id).unwrap();
-        assert_eq!(unit.unit.mHitPoints, 14);
-        unit.unit.mHitPoints = 75;
-        unit.complex.mAffectingAreaEffects.items[1] = changed;
+        assert_eq!(unit.unit.hit_points, 14);
+        unit.unit.hit_points = 75;
+        unit.complex.affecting_area_effects.items[1] = changed;
         world.groups_mut().get_mut(group).unwrap().units.clear();
         assert!(healing.advance(&mut world, 1000.).is_none());
-        assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 95);
+        assert_eq!(world.units().get(id).unwrap().unit.hit_points, 95);
     }
 
     #[test]
     fn pass_skips_zero_and_rechecks_links_after_each_unit() {
         let mut world = World::new();
         let mut header = FakeWorld::default();
-        header.rts.mNumPlayers = 4;
+        header.rts.num_players = 4;
         let mut units = Vec::new();
         for slot in 0..4 {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = slot as u32;
-            player.objects.mFirstUnit = Some(handle);
+            player.rts.player_id = slot as u32;
+            player.objects.first_unit = Some(handle);
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {
-                header.rts.mPlayers[slot] = Some(world.name_player(&mut player));
+                header.rts.players[slot] = Some(world.name_player(&mut player));
             }
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
             units.push((id, handle));
@@ -342,12 +342,12 @@ mod tests {
         let (first, h) = units[1];
         assert_eq!(pass.next(&world), Some(h));
         let (extra, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        world.units_mut().get_mut(extra).unwrap().unit.mComplexUnit = Some(extra);
-        world.units_mut().get_mut(first).unwrap().rts.mNext = Some(extra);
+        world.units_mut().get_mut(extra).unwrap().unit.complex_unit = Some(extra);
+        world.units_mut().get_mut(first).unwrap().rts.next = Some(extra);
         assert_eq!(pass.next(&world), Some(next));
         world.units_mut().remove(extra).unwrap();
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        world.units_mut().get_mut(replacement).unwrap().rts.mNext = Some(first);
+        world.units_mut().get_mut(replacement).unwrap().rts.next = Some(first);
         assert_eq!(pass.next(&world), Some(units[3].1));
         assert_eq!(pass.next(&world), None);
     }

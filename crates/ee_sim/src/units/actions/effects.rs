@@ -38,8 +38,8 @@ impl UnitStep<'_> {
         let Some(unit) = self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)) else {
             return (None, 0);
         };
-        let model = unit.stats().and_then(|s| s.links().mModel);
-        (model, unit.complex_fields().mAnimation as usize)
+        let model = unit.stats().and_then(|s| s.links().model);
+        (model, unit.complex_fields().animation as usize)
     }
 
     fn begin_space_fade(mut self) {
@@ -54,7 +54,7 @@ impl UnitStep<'_> {
     pub(super) fn finish_path(&mut self, hold: Option<u32>) {
         if let Some(time) = hold {
             if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
-                u.complex.mAnimationTime = time;
+                u.complex.animation_time = time;
             }
         }
         self.note_action(ActionNote::DropPath);
@@ -266,7 +266,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let player =
-                self.host.inspect_link(|w, u| u.and_then(|u| u.rts.mPlayer).and_then(|id| w.player_key(id)), sim_world);
+                self.host.inspect_link(|w, u| u.and_then(|u| u.rts.player).and_then(|id| w.player_key(id)), sim_world);
             let Some(player) = player else { return };
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
@@ -297,13 +297,13 @@ impl ActionReads<'_> {
                 |step| {
                     let world = step.world;
                     let u = world.units().get(step.key?)?;
-                    let c = world.class(u.unit.mUnitClass?)?;
+                    let c = world.class(u.unit.unit_class?)?;
                     let t = &u.physical_model.location;
                     let request = EffectRequest {
-                        graphic_effect: c.links.mBloodStainEffect,
+                        graphic_effect: c.links.blood_stain_effect,
                         place: EffectPlace::TrackDecal {
                             at: ee_base::math::types::Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
-                            unit_type: c.fields.mUnitType,
+                            unit_type: c.fields.unit_type,
                             heading: [t.m[0][0], t.m[1][0]],
                         },
                     };
@@ -541,14 +541,14 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     let goal = goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
     goal_obj::goal_set_start_time_in(&mut world, goal, 55);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.complex.mGoalState = Some(goal);
-    unit.complex.mAnimation = 3;
-    unit.complex.mCollisionResolutionCount = 3.;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.goal_state = Some(goal);
+    unit.complex.animation = 3;
+    unit.complex.collision_resolution_count = 3.;
     let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
     path.add([3.; 3], [0.; 3]);
     unit.waypoints = Some(Box::new(path));
-    unit.complex.mInitialContactLocation.x = 123.;
+    unit.complex.initial_contact_location.x = 123.;
     let (key, handle) = world.units_mut().insert(unit, true);
     let mut expected = crate::units::notes::Notes::default();
     expected.action_begin(42);
@@ -558,28 +558,28 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     UnitStep::new(&mut world, handle, true).start_action_goal();
     assert_eq!(goal_obj::goal_start_time_in(&world, goal), 0);
     assert_eq!(UnitStep::new(&mut world, handle, true).animation_source(), (None, 3));
-    assert!(world.units().get(key).unwrap().complex.mIsAnimationPaused);
+    assert!(world.units().get(key).unwrap().complex.is_animation_paused);
     UnitStep::new(&mut world, handle, true).finish_path(Some(19));
     UnitStep::new(&mut world, handle, false).finish_path(None);
     let u = world.units().get(key).unwrap();
-    assert_eq!(u.complex.mAnimationTime, 19);
-    assert_eq!(u.complex.mCollisionResolutionCount, 0.);
+    assert_eq!(u.complex.animation_time, 19);
+    assert_eq!(u.complex.collision_resolution_count, 0.);
     assert!(u.waypoints.as_ref().unwrap().is_empty());
     UnitStep::new(&mut world, handle, true).capture_contact(ActionNote::ContactFollow);
     let u = world.units().get(key).unwrap();
-    assert_eq!(u.complex.mInitialContactLocation.x, u.physical_model.location.x());
+    assert_eq!(u.complex.initial_contact_location.x, u.physical_model.location.x());
     let (part, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let head = &mut world.units_mut().get_mut(key).unwrap().complex;
-    head.mNextPart = Some(part);
-    head.mIsCloaked = true;
-    head.mOpacity = 0.5;
+    head.next_part = Some(part);
+    head.is_cloaked = true;
+    head.opacity = 0.5;
     let tail = &mut world.units_mut().get_mut(part).unwrap().complex;
-    tail.mIsCloaked = false;
-    tail.mOpacity = 0.0;
+    tail.is_cloaked = false;
+    tail.opacity = 0.0;
     UnitStep::new(&mut world, handle, true).begin_space_fade();
     let tail = &world.units().get(part).unwrap().complex;
-    assert!(!tail.mIsCloaked);
-    assert_eq!(tail.mOpacity, 1.0);
+    assert!(!tail.is_cloaked);
+    assert_eq!(tail.opacity, 1.0);
     world.units_mut().remove(key);
     UnitStep::new(&mut world, handle, true)
         .prepare_goal_action(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw);
@@ -620,14 +620,14 @@ fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
     let mut phase = IdleTail::Path(Some(41));
     let mut notes = Vec::new();
     assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag, _| notes.push(tag)));
-    assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 41);
+    assert_eq!(world.units().get(key).unwrap().complex.animation_time, 41);
     assert!(notes.is_empty());
     assert_eq!(world.take_outputs().unwrap().len(), 1);
-    world.units_mut().get_mut(key).unwrap().complex.mAnimationTime = 9;
+    world.units_mut().get_mut(key).unwrap().complex.animation_time = 9;
     stage(&mut world, EeUnitRecord { domains: Domains::SEA, ..record });
     for _ in 0..2 {
         assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag, _| notes.push(tag)));
     }
-    assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 9);
+    assert_eq!(world.units().get(key).unwrap().complex.animation_time, 9);
     assert_eq!(notes, [ActionNote::UpdateWaterState, ActionNote::UnitGoalDone]);
 }

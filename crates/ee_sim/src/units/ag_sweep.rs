@@ -5,7 +5,7 @@
 //! group commands: an `EEActiveGroup` of its first mobile units (and its airports and navy yards) for each case
 //! (moves far and near, alone and together, queued; attacks on a unit and on the ground; gather and drop off; heal;
 //! explore; patrol; unload; disband; the four spreads; the reserved destination tests), each planned as the
-//! commands plan it (`SetGoal`, `mAction`, the player's pending groups, `Plan`). After each case one record (the
+//! commands plan it (`SetGoal`, `action`, the player's pending groups, `Plan`). After each case one record (the
 //! host's: the group as left, every selected unit's goal, queues, command, place in the formation and active group,
 //! the player's pending groups, and one random draw). The game is over: nothing simulates after it. Seed 6 faults in
 //! its sweep (a group path found at once hands a unit `SetGoal(goal, true)`, whose keep-current branch reads
@@ -121,7 +121,7 @@ mod live {
                     let group = created.as_ref()?.0;
                     for unit in members.by_ref() {
                         if crate::units::rec::unit_in(world, unit)
-                            .is_some_and(|v| v.unit.mHitPoints > 0 && v.rts.mIsValid)
+                            .is_some_and(|v| v.unit.hit_points > 0 && v.rts.is_valid)
                         {
                             let check = go::Admission::Check { remove_old: true };
                             if let Some(departure) = check.apply(world, group, unit) {
@@ -143,7 +143,7 @@ mod live {
             }
         }
         /// `Run(group, goal, action, queued)`; `action` < 0: the goal set alone (the spreads'); `special` the group's
-        /// `mIsSpecialAttack` first
+        /// `is_special_attack` first
         fn run(
             &mut self,
             g: crate::ids::GroupId,
@@ -252,7 +252,7 @@ mod live {
         let (mut mobile, mut buildings) = (Vec::new(), Vec::new());
         for u in player.units_in(world) {
             let Some((c, stats, class)) = usable(world, &u) else { continue };
-            let velocity: f32 = stats.upgrade().fields.mMaxVelocity;
+            let velocity: f32 = stats.upgrade().fields.max_velocity;
             let ty = class.unit_type();
             if velocity > 0.0 && mobile.len() < 10 {
                 mobile.push(c.key());
@@ -507,7 +507,7 @@ fn record_group(
     for v in fields.values() {
         r.f32(v);
     }
-    r.u32(u32::from(fields.mMovesTogether));
+    r.u32(u32::from(fields.moves_together));
     let lists = w.player_by_handle(player).and_then(|p| p.group_lists.as_ref()).expect("live player for group lists");
     r.u32(lists.pending.len() as u32);
 }
@@ -589,9 +589,9 @@ impl<'a> CapturePass<'a> {
                 } else {
                     let c = v.complex_fields();
                     r.u32(v.command_type());
-                    r.u32(c.mFormationSlot);
-                    r.i32(c.mFormationRank);
-                    r.u32(u32::from(c.mIsSpecialAttack));
+                    r.u32(c.formation_slot);
+                    r.i32(c.formation_rank);
+                    r.u32(u32::from(c.is_special_attack));
                     r.u32(u32::from(v.active_group_id() == Some(self.group)));
                     r.u32(u32::from(v.active_group_id().is_some()));
                     self.current = None;

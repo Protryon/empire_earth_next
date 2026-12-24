@@ -18,24 +18,20 @@ impl NativeSetup {
         let manager = manager_load_version(world.scenario_mut(), bytes, self.version, LoadSource::SavedGame)
             .map_err(|_| "invalid native scenario manager")?;
         let fields = &world.scenario().manager(manager).unwrap().fields;
-        if !fields.mTime.is_finite() || !fields.mTriggerTimer.is_finite() {
+        if !fields.time.is_finite() || !fields.trigger_timer.is_finite() {
             return Err("invalid native scenario time");
         }
         let victory = OfflineVictory {
             manager,
-            enabled: options.mVictory,
+            enabled: options.victory,
             cinematic: false,
-            scenario: options.mIsScenarioGame,
+            scenario: options.is_scenario_game,
             local: Some(self.pending.seats.local),
-            wonders: options.mWondersForVictory,
+            wonders: options.wonders_for_victory,
         };
         world.bind_offline_round(Some(victory));
-        self.round = Some(OfflineRound {
-            victory,
-            difficulty: options.mDifficulty as i32,
-            time_of_day: self.time_of_day,
-            speed,
-        });
+        self.round =
+            Some(OfflineRound { victory, difficulty: options.difficulty as i32, time_of_day: self.time_of_day, speed });
         Ok(self)
     }
 

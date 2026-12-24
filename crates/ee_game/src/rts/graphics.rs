@@ -536,7 +536,7 @@ pub fn render<C: GraphicsCpp>(
     let pointer = draw_mouse.then(super::frame::pointer).flatten();
     #[cfg(not(test))]
     let paced_tick = worker.session.as_ref().filter(|_| crate::fixture::scene::paced()).map(|(owner, _)| {
-        owner.inspect(std::panic::Location::caller(), |world| u64::from(world.saved_physics().mNumTicksDone))
+        owner.inspect(std::panic::Location::caller(), |world| u64::from(world.saved_physics().num_ticks_done))
     });
     #[cfg(not(test))]
     if paced_tick.is_some_and(crate::fixture::scene::frame_waits) {

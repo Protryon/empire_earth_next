@@ -26,7 +26,7 @@ pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: EffectKind = EffectKind(0x33);
 pub struct EeGfxBeamUnit {
     /// the unit is a complex unit
     pub complex: bool,
-    /// `mAnimation`, `GetFrame()`
+    /// `animation`, `GetFrame()`
     pub animation: i32,
     pub frame: i32,
 }

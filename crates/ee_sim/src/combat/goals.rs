@@ -69,7 +69,7 @@ pub struct EeCombatConditionIn {
     pub unit_id: u32,
     /// the target's id (0 without one)
     pub target_id: u32,
-    /// the unit's goal's `mKind` (-1 without one)
+    /// the unit's goal's `kind` (-1 without one)
     pub goal_kind: i32,
     /// the unit's player `IsHuman`
     pub human: i32,
@@ -80,17 +80,17 @@ pub struct EeCombatConditionIn {
     pub reload_time: i32,
     /// `mStats->mCanFireOverWalls`
     pub fire_over_walls: i32,
-    /// `mHerd != NULL`
+    /// `herd != NULL`
     pub herd: i32,
     /// the unit's class `IsCrusader`
     pub crusader: i32,
     /// the attack goal's `mIsConvert`
     pub convert: i32,
-    /// the class's `mIsParatrooperBomber`
+    /// the class's `is_paratrooper_bomber`
     pub paratrooper_bomber: i32,
-    /// the unit's `mCloaked` (a missile's lifetime flag)
+    /// the unit's `cloaked` (a missile's lifetime flag)
     pub cloaked: u32,
-    /// `mFlightTime` and `mStats->mFlightTime`
+    /// `flight_time` and `mStats->mFlightTime`
     pub flight_time: i32,
     pub flight_time_max: i32,
     /// the class's `GetHealThreshold()`
@@ -107,16 +107,16 @@ pub struct EeCombatConditionIn {
     pub target_cloakable: i32,
     /// `GetIsCloaked()`
     pub target_cloaked: i32,
-    /// the target class's `mCloakRadius`
+    /// the target class's `cloak_radius`
     pub target_cloak_radius: i32,
     pub target_container: i32,
     /// the target's player is the unit's
     pub target_same_player: i32,
-    /// the unit's player is at war with the target's (`mEnemies[target player] != 0`)
+    /// the unit's player is at war with the target's (`enemies[target player] != 0`)
     pub target_enemy: i32,
     /// the target's player is at war with the unit's
     pub target_enemy_of: i32,
-    /// the target class's `mFamily`, `mCategory`, `IsLandBuilding()`
+    /// the target class's `family`, `category`, `IsLandBuilding()`
     pub target_family: u32,
     pub target_category: Option<EEUnitCategory>,
     pub target_land_building: i32,
@@ -169,7 +169,7 @@ pub struct EeCombatStepOp {
 pub struct EeCombatStepIn {
     /// CombatGoal capture tag
     pub kind: i32,
-    /// the unit's command's `mType` (0 without one)
+    /// the unit's command's `kind` (0 without one)
     pub command: u32,
     pub unit_id: u32,
     /// the target's id (0 without one; attack ground: 0)
@@ -589,8 +589,8 @@ impl PathEnd {
         if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             match self {
                 Self::Turn => {}
-                Self::FaceGround => unit.complex.mCurrentPhysicsAction = 1,
-                Self::Attack => unit.complex.mTargetSearchTimer = 0,
+                Self::FaceGround => unit.complex.current_physics_action = 1,
+                Self::Attack => unit.complex.target_search_timer = 0,
             }
         }
         step.drop_path();
@@ -704,8 +704,8 @@ impl StepAction {
             return 0;
         }
         step.key.and_then(|id| step.world.units_mut().get_mut(id)).map_or(0, |u| {
-            u.complex.mCurrentPhysicsAction = 1;
-            u.complex.mAnimation as i32
+            u.complex.current_physics_action = 1;
+            u.complex.animation as i32
         })
     }
 }

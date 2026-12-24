@@ -94,7 +94,7 @@ impl<'a> Host<'a> {
         let player = player_in(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
         let technology =
-            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.mTechnology);
+            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.technology);
         Choice {
             player: player
                 .map(|player| crate::gamecpp::player_id(player, world))
@@ -225,7 +225,7 @@ impl UnitHost for Host<'_> {
             let player_id = player.map_or(-1, |player| player.index() as i32);
             let class = class.map(UnitClass::as_handle);
             let node = node.expect("a live tech node");
-            let technology = crate::tech_tree::objects::nd(node, world).mID as i32;
+            let technology = crate::tech_tree::objects::nd(node, world).id as i32;
             match tool {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
@@ -277,7 +277,7 @@ impl UnitHost for Host<'_> {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
-            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.mTechnology, world) {
+            if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.technology, world) {
                 gate.set(|tool| tool.technology = Some(technology));
                 let player = owner_of(unit, world);
                 if player.is_some() {
@@ -355,7 +355,7 @@ impl UnitHost for Host<'_> {
         traced_at(sim_world, EditorOp::Pick, ([0; 4], [at.x, at.y, 0.0, 0.0]), |world| {
             // The pick references the unit.
             let unit = crate::gamecpp::picker::pick_default_at(self.owner, [at.x, at.y], 0, true, world)?;
-            let id = try_with_unit_in(unit, |u| u.rts.mUnitID, world).filter(|&id| id != u32::MAX);
+            let id = try_with_unit_in(unit, |u| u.rts.unit_id, world).filter(|&id| id != u32::MAX);
             let gate = try_with_unit_class_in(unit, build::is_gate, world).unwrap_or(false);
             crate::gamecpp::unit_dereference(self.owner, unit, world);
             id.map(|id| Picked { id: SavedUnitId::new(id), gate })
@@ -389,8 +389,8 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::CargoCount, [carrier, 0, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             ee_sim::units::ffi::resolve_unit_in(world, id)
-                .and_then(|u| world.units().get(u.unit.mComplexUnit?))
-                .map_or(0, |u| u.complex.mCargo.len() as i32)
+                .and_then(|u| world.units().get(u.unit.complex_unit?))
+                .map_or(0, |u| u.complex.cargo.len() as i32)
         })
     }
 
@@ -475,12 +475,12 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::CargoAdd, [carrier, index, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             let selected = ee_sim::units::ffi::resolve_unit_in(world, id)?;
-            let complex = world.units().get(selected.unit.mComplexUnit?)?;
-            let cargo = complex.complex.mCargo.get(index as usize).copied().flatten()?;
+            let complex = world.units().get(selected.unit.complex_unit?)?;
+            let cargo = complex.complex.cargo.get(index as usize).copied().flatten()?;
             let unit = world.units().get(cargo)?;
-            let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
-            let name = class.map_or(0, |class| i64::from(class.fields.mNameStringID));
-            Some((unit.rts.mUnitID, crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec()))
+            let class = unit.unit.unit_class.and_then(|key| world.class(key));
+            let name = class.map_or(0, |class| i64::from(class.fields.name_string_id));
+            Some((unit.rts.unit_id, crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec()))
         })
     }
 
@@ -489,10 +489,10 @@ impl UnitHost for Host<'_> {
             let record = world.class(class);
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
-                UnitSort::Epoch => class.fields.mEpoch as i32,
-                UnitSort::Family => class.fields.mFamily as i32,
+                UnitSort::Epoch => class.fields.epoch as i32,
+                UnitSort::Family => class.fields.family as i32,
             });
-            let name = record.map_or(0, |class| i64::from(class.fields.mNameStringID));
+            let name = record.map_or(0, |class| i64::from(class.fields.name_string_id));
             let name = crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec();
             classes::ClassRow { class, rank, name }
         })

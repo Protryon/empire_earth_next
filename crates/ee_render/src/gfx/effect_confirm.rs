@@ -41,9 +41,9 @@ const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 /// The command confirmation's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxEffectConfirm {
-    /// `mColor`
+    /// `color`
     pub color: EeGfxColor,
-    /// `mState`: 0 the unit's goal, 1..4 fixed colours; `mDrawState` the queue's copy
+    /// `state`: 0 the unit's goal, 1..4 fixed colours; `mDrawState` the queue's copy
     pub state: i32,
     pub draw_state: i32,
     /// `mAge` (ms) and the queue's copy
@@ -51,7 +51,7 @@ pub struct EeGfxEffectConfirm {
     pub draw_age: f32,
     pub start_size: f32,
     pub end_size: f32,
-    /// `mTime`: ms into the frame
+    /// `time`: ms into the frame
     pub time: f32,
     pub frame: u32,
     pub draw_frame: u32,

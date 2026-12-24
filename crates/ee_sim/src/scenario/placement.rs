@@ -28,8 +28,8 @@ pub(crate) struct Search {
 
 impl Search {
     pub(super) fn read(lists: &super::store::ScenarioLists<'_>, object: crate::ids::ScenarioElementId) -> Self {
-        let fields = lists.object_by_id(object).expect("live object").mFields;
-        let area = lists.area(fields.mArea as usize).map(|a| a.mFields.record());
+        let fields = lists.object_by_id(object).expect("live object").fields;
+        let area = lists.area(fields.area as usize).map(|a| a.fields.record());
         Self { object, fields, area }
     }
 }
@@ -107,7 +107,7 @@ pub(super) trait Proximity {
 impl Proximity for super::world_views::ScenarioRecords<'_> {
     fn members(&self, object: i32) -> &[u32] {
         use crate::world::unit_arrays::VecMember;
-        self.current_lists().object(object as usize).expect("live object").mUnits.as_slice()
+        self.current_lists().object(object as usize).expect("live object").units.as_slice()
     }
     fn exists(&self, id: i32) -> bool {
         self.saved(id as u32).object_unit().is_some()
@@ -252,7 +252,7 @@ fn set_of(tiles: &[(i32, i32)]) -> HashSet<(i32, i32)> {
 }
 
 /// `EESMObject::FindPlacement(unit_type, location, try_random)`'s body for object `f` with its area (`area`: the
-/// record of `GetArea(f.mArea)`, `None` for no area): a free spot for a unit of the type, written into `location` as
+/// record of `GetArea(f.area)`, `None` for no area): a free spot for a unit of the type, written into `location` as
 /// the original wrote it (also where it then answers false). Random tries (25 tiles) for a 'not in the area'
 /// (with `try_random`) or 'not near' filter, else every tile of the area and near the object's units; the
 /// candidates shuffled; the first the type's footprint fits on (a larger unit also needs its far corner among the
@@ -267,12 +267,12 @@ pub fn find_placement<H: Host>(
     location: &mut [f32; 2],
     sim_world: &mut crate::World,
 ) -> Placement {
-    let object = f.mNearObject as i32;
+    let object = f.near_object as i32;
     let has_object = h.read(ScenarioRead::ObjectExists(object), sim_world) != 0;
-    let area_id = f.mArea as i32;
+    let area_id = f.area as i32;
     let (height, width) = h.map_size(sim_world);
     let (height, width) = (height as u32, width as u32);
-    let (in_area, near) = (f.mInAreaCheck, f.mNearCheck);
+    let (in_area, near) = (f.in_area_check, f.near_check);
     let mut candidates: Vec<(i32, i32)> = Vec::new();
     let mut found = false;
     let mut tried_random = false;
@@ -293,7 +293,7 @@ pub fn find_placement<H: Host>(
             {
                 allowed = false;
             }
-            if near == 2 && has_object && near_tile(h, object, x, y, f.mNearMode as i32, sim_world) {
+            if near == 2 && has_object && near_tile(h, object, x, y, f.near_mode as i32, sim_world) {
                 allowed = false;
             }
             if allowed {
@@ -345,7 +345,7 @@ pub fn find_placement<H: Host>(
                 && h.read(ScenarioRead::ObjectUnitCount(object), sim_world) > 0)
                 || h.read(ScenarioRead::EvaluateObject(object, 0), sim_world) != 0)
         {
-            for source in h.placement_sources(object, f.mNearMode, sim_world) {
+            for source in h.placement_sources(object, f.near_mode, sim_world) {
                 if source != PlacementSource::Reuse {
                     tiles.clear();
                     other.clear();
@@ -578,11 +578,11 @@ mod tests {
 
     fn object(in_area: u64, near: u64, mode: u64) -> EeScenarioObjectFields {
         EeScenarioObjectFields {
-            mArea: 3,
-            mNearObject: 1,
-            mInAreaCheck: in_area as _,
-            mNearCheck: near as _,
-            mNearMode: mode as _,
+            area: 3,
+            near_object: 1,
+            in_area_check: in_area as _,
+            near_check: near as _,
+            near_mode: mode as _,
             ..Default::default()
         }
     }

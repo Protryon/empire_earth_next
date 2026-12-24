@@ -125,21 +125,21 @@ pub(crate) trait MouseHost: FormHost {
 
     /// `gUnitPicker.PickUnit(at, 0)`, held: whether a unit was picked.
     fn pick(&mut self, at: [f32; 2], world: &mut World) -> bool;
-    /// `mUnitID`.
+    /// `unit_id`.
     fn picked_id(&mut self, world: &mut World) -> i32;
     /// Another player's unit, the current player's enemy, seen (`EEIsSeenBy(unit, player, true)`).
     fn picked_hostile_seen(&mut self, world: &mut World) -> bool;
-    /// Its class's `mFamily`.
+    /// Its class's `family`.
     fn picked_family(&mut self, world: &mut World) -> i64;
     fn picked_can_be_attacked(&mut self, world: &mut World) -> bool;
     fn picked_is_wall(&mut self, world: &mut World) -> bool;
     fn picked_position(&mut self, world: &mut World) -> [i64; 2];
     fn picked_has_complex(&mut self, world: &mut World) -> bool;
-    /// Its complex unit's `mIsBuilt`.
+    /// Its complex unit's `is_built`.
     fn picked_built(&mut self, world: &mut World) -> bool;
     /// Its complex unit has a garrison capacity.
     fn picked_garrisons(&mut self, world: &mut World) -> bool;
-    /// Its complex unit's capacity is not its `mGarrisonCount`.
+    /// Its complex unit's capacity is not its `garrison_count`.
     fn picked_has_room(&mut self, world: &mut World) -> bool;
     /// The first unit's wonder set holds its complex unit's type.
     fn picked_in_wonder_set(&mut self, world: &mut World) -> bool;
@@ -154,12 +154,12 @@ pub(crate) trait MouseHost: FormHost {
     fn hold_first(&mut self, world: &mut World) -> FirstSelected;
     /// The selected group's `GetFirstUnit()`, held: it exists.
     fn hold_first_of_group(&mut self, world: &mut World) -> bool;
-    /// `mHitPoints > 0`.
+    /// `hit_points > 0`.
     fn first_alive(&mut self, world: &mut World) -> bool;
     fn first_has_complex(&mut self, world: &mut World) -> bool;
-    /// The point is not nearer than its class's `mMinRange`.
+    /// The point is not nearer than its class's `min_range`.
     fn first_in_range(&mut self, point: [f32; 3], world: &mut World) -> bool;
-    /// Its class's `mCanSetRallyPoint`.
+    /// Its class's `can_set_rally_point`.
     fn first_can_rally(&mut self, world: &mut World) -> bool;
     /// `mUnitID == mCalamity->mCasterID`.
     fn first_is_caster(&mut self, world: &mut World) -> bool;
@@ -288,7 +288,7 @@ pub enum MouseMode {
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
 /// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-/// cbindgen:field-names=[mState, mStart, mEnd, mTechnology, mPlayer, editor]
+/// cbindgen:field-names=[state, start, end, technology, player, editor]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBuildWallFields {
     pub state: u32,
@@ -303,7 +303,7 @@ pub struct EeScreensBuildWallFields {
 /// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
 /// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
 /// (`EESEUIBuildGate`).
-/// cbindgen:field-names=[mUnitClass, mTileX, mTileY, mTechnology, mWallType, mDirection, mPlayer, editor]
+/// cbindgen:field-names=[unit_class, tile_x, tile_y, technology, mWallType, mDirection, player, editor]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensBuildGateFields {
     /// None until the gate to build is chosen.

@@ -173,11 +173,11 @@ pub fn choose(
 pub struct EeGfxPickUnit {
     /// `GetComplexUnit() != NULL`
     pub complex: bool,
-    /// `mPlayer == gWorld.mPlayers[0]`
+    /// `player == gWorld.players[0]`
     pub gaia: bool,
     /// its stats' attack is positive (a wild animal that fights)
     pub armed: bool,
-    /// the class's `mIsWall`
+    /// the class's `is_wall`
     pub wall: bool,
     pub hit_points: i32,
     pub family: u32,

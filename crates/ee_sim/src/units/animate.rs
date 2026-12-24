@@ -13,7 +13,7 @@ use ee_base::math::um::lrintf;
 /// The unit's and its model's numbers for its current animation state (`state`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsAnimateIn {
-    /// `mIsAnimationPaused`
+    /// `is_animation_paused`
     pub paused: bool,
     /// the model's `loops[state]`
     pub loops: bool,
@@ -21,7 +21,7 @@ pub struct EeUnitsAnimateIn {
     pub speed_scaled: bool,
     /// `shares_frames[state]`
     pub shares_frames: bool,
-    /// the unit's stats' `mCanFireOverWalls`
+    /// the unit's stats' `can_fire_over_walls`
     pub can_fire_over_walls: bool,
     /// `IsFoundation()`
     pub foundation: bool,
@@ -29,7 +29,7 @@ pub struct EeUnitsAnimateIn {
     pub state: u32,
     /// `gPhysics->mTickTimeMs`
     pub tick_ms: u32,
-    /// `mAnimationTime`
+    /// `animation_time`
     pub time: u32,
     /// `mPhysicalModel.GetFrame()`
     pub frame: u32,
@@ -43,7 +43,7 @@ pub struct EeUnitsAnimateIn {
     /// `GetVelocity()`, the class's `GetMaxVelocity()`
     pub velocity: f32,
     pub max_velocity: f32,
-    /// `mAngularVelocity.GetYaw()`, the class's `mMaxAngularVelocity`
+    /// `angular_velocity.GetYaw()`, the class's `max_angular_velocity`
     pub yaw_velocity: f32,
     pub max_angular_velocity: f32,
 }
@@ -66,7 +66,7 @@ pub struct EeUnitsAnimateOut {
     pub idle_pick: bool,
     /// the sound to play: 0 none, 1 the state's first, 2 its second
     pub sound: u32,
-    /// a running animation only: `mAnimationFraction = fraction` when it differs (the C++ compares, after the
+    /// a running animation only: `animation_fraction = fraction` when it differs (the C++ compares, after the
     /// setters), `SetNextFrame(next_frame)`
     pub fraction: f32,
     pub next_frame: u32,

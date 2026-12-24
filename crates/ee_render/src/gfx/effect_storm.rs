@@ -35,16 +35,16 @@ const MAX_DROPS: usize = 0x578;
 pub struct EeGfxEffectStorm {
     /// the tiles and the drops (owned: made on first use, freed with the record)
     pub lists: Option<Box<EeGfxStormLists>>,
-    /// `mCenter`: the tiles' mean (saved)
+    /// `center`: the tiles' mean (saved)
     pub center_x: i32,
     pub center_y: i32,
     /// `mFallSpeed`, `mSpawnHeight`, `mDensity`: the graphic effect's params 1-3
     pub fall_speed: f32,
     pub spawn_height: f32,
     pub density: f32,
-    /// `mIntensity` (1; saved; the weather event sets it)
+    /// `intensity` (1; saved; the weather event sets it)
     pub intensity: f32,
-    /// `mDuration` (ms; 5000 until the graphic effect's is read)
+    /// `duration` (ms; 5000 until the graphic effect's is read)
     pub duration: u32,
     /// `mElapsedTime` (ms; saved)
     pub elapsed: f32,
@@ -58,9 +58,9 @@ pub struct EeGfxEffectStorm {
     pub loaded: u32,
     /// the rain's `mRumbleDelay`: ms to the next thunder (saved)
     pub rumble_delay: f32,
-    /// `mModel`: the drop or flake model the set-up builds (built in Rust; dereferenced with the effect)
+    /// `model`: the drop or flake model the set-up builds (built in Rust; dereferenced with the effect)
     pub model: crate::gfx::raster::EeGfxModel,
-    /// the rain's `mSoundID`, `mRumbleID1`, `mRumbleID2`: the graphic effect's int params 1-3 (sound object ids)
+    /// the rain's `sound_id`, `mRumbleID1`, `mRumbleID2`: the graphic effect's int params 1-3 (sound object ids)
     pub sounds: [u32; 3],
     /// the drops `Queue` copied for this frame's draw (owned: made by the first queue, freed with the record)
     pub draws: Option<Box<EeGfxStormDraws>>,
@@ -104,7 +104,7 @@ pub struct EeGfxStormDrop {
     pub drift: Ge3DPoint,
 }
 
-/// A storm's tiles (`mTiles`) and its drops or flakes (`mDrops`, `mFlakes`).
+/// A storm's tiles (`tiles`) and its drops or flakes (`mDrops`, `mFlakes`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxStormLists {
     pub tiles: Vec<[i32; 2]>,

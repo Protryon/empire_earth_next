@@ -301,12 +301,12 @@ impl<'w> ActionInput<'w> {
         self.live().map_or(Domains::NONE, |(_, c)| c.domains())
     }
     fn resource_amount(&self) -> i32 {
-        self.live().map_or(0, |(u, _)| u.unit_fields().mResourceAmount)
+        self.live().map_or(0, |(u, _)| u.unit_fields().resource_amount)
     }
     fn carrying(&self) -> bool {
         self.category() == Some(EEUnitCategory::kUnitCategoryLandCitizen)
             && self.resource_amount() > 0
-            && self.live().is_none_or(|(_, c)| c.unit_class().fields.mResourceAmount == 0)
+            && self.live().is_none_or(|(_, c)| c.unit_class().fields.resource_amount == 0)
     }
     fn keep_orders(&self) -> bool {
         if !matches!(
@@ -315,7 +315,7 @@ impl<'w> ActionInput<'w> {
         ) {
             return false;
         }
-        let loaded = self.live().is_some_and(|(u, _)| u.complex_fields().mContainer.is_some());
+        let loaded = self.live().is_some_and(|(u, _)| u.complex_fields().container.is_some());
         loaded && self.host.unit().and_then(|u| u.owned_goal_queue(0)).is_some_and(|q| q.len() > 1)
     }
     fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
@@ -323,16 +323,16 @@ impl<'w> ActionInput<'w> {
         Some(&unit.stats()?.upgrade().fields)
     }
     fn read_fire_over_walls(&self) -> bool {
-        self.stats().is_some_and(|s| s.mCanFireOverWalls)
+        self.stats().is_some_and(|s| s.can_fire_over_walls)
     }
     fn mining_timer(&self) -> Option<i32> {
-        (self.command() == ACTION_GATHER_RESOURCE).then(|| self.stats().map_or(0, |s| s.mGatherTimes[2]))
+        (self.command() == ACTION_GATHER_RESOURCE).then(|| self.stats().map_or(0, |s| s.gather_times[2]))
     }
     fn read_goal(&self) -> i32 {
         self.live().map_or(0, |(u, _)| u.goal_in(self.host.world).map_or(-1, |g| i32::from(g.0)))
     }
     fn herd(&self) -> bool {
-        self.live().is_some_and(|(u, _)| u.complex_fields().mHerd.is_some())
+        self.live().is_some_and(|(u, _)| u.complex_fields().herd.is_some())
     }
     fn read_unit_type(&self) -> u32 {
         self.live().map_or(0, |(_, c)| c.unit_type() as u32)
@@ -1718,26 +1718,26 @@ mod tests {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 77;
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
-        class.fields.mDomains = Domains::LAND;
-        class.fields.mResourceAmount = 0;
+        class.fields.unit_type = 77;
+        class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+        class.fields.domains = Domains::LAND;
+        class.fields.resource_amount = 0;
         w.unit_classes_mut().insert(cid, class);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mGatherTimes[2] = 123;
-        stats.fields.mCanFireOverWalls = true;
+        stats.fields.gather_times[2] = 123;
+        stats.fields.can_fire_over_walls = true;
         let stats = w.register_upgrade(stats);
         let mut citizen = Box::new(crate::world::Unit::new(true));
-        citizen.unit.mUnitClass = Some(cid);
-        citizen.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        citizen.unit.unit_class = Some(cid);
+        citizen.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         w.units_mut().name(&mut citizen);
-        citizen.unit.mStats = Some(stats);
-        citizen.unit.mResourceAmount = 12;
-        citizen.complex.mContainer = Some(crate::ids::UnitId::from_parts(9, 1));
-        citizen.complex.mHerd = crate::ids::HerdHandle::from_raw(1);
-        citizen.complex.mCommand = Some(crate::units::script::fixture_command(&mut w, ACTION_GATHER_RESOURCE));
+        citizen.unit.stats = Some(stats);
+        citizen.unit.resource_amount = 12;
+        citizen.complex.container = Some(crate::ids::UnitId::from_parts(9, 1));
+        citizen.complex.herd = crate::ids::HerdHandle::from_raw(1);
+        citizen.complex.command = Some(crate::units::script::fixture_command(&mut w, ACTION_GATHER_RESOURCE));
         let goal = crate::units::goal_obj::goal_new_in(&mut w, GOAL_LOCATION as u8, false, 12);
-        citizen.complex.mGoalState = Some(goal);
+        citizen.complex.goal_state = Some(goal);
         goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2].map(crate::ids::GoalId::tagged));
         let (key, unit) = w.units_mut().insert(citizen, false);
@@ -1749,7 +1749,7 @@ mod tests {
         assert_eq!(actor.mining_timer(), Some(123));
         w.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
         assert!(!ActionInput { host: queries.resolve(&w) }.keep_orders());
-        w.units_mut().get_mut(key).unwrap().unit.mStats = None;
+        w.units_mut().get_mut(key).unwrap().unit.stats = None;
         let actor = ActionInput { host: queries.resolve(&w) };
         assert!(!actor.read_fire_over_walls());
         assert_eq!(actor.mining_timer(), Some(0));

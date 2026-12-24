@@ -7,7 +7,7 @@ fn reach_world() -> crate::World {
     use crate::astar::cm::EeAStarCmTable as Table;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(2);
     map.reset_grid(4);
     for y in 0..2 {
@@ -141,7 +141,7 @@ fn borrowed_region_checks_use_the_footprint_and_persist_a_planet_even_on_mismatc
     assert!(!footprint_matches(&world, &tiles, (1, 0), PathRegion::Space));
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert!(!assign_and_check(&mut world, Some(unit), (0, 1)));
-    assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 1);
+    assert_eq!(world.units().get(id).unwrap().complex.planet_id, 1);
 }
 
 #[test]
@@ -176,26 +176,26 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     use crate::world::{Unit, UnitClass};
     let mut w = crate::World::new();
     let mut part_class = UnitClass::new();
-    part_class.fields.mDomains = Domains::AIR;
-    part_class.fields.mTerrainTypes[TERRAIN_SPACE as usize] = true;
+    part_class.fields.domains = Domains::AIR;
+    part_class.fields.terrain_types[TERRAIN_SPACE as usize] = true;
     let mut owner_class = UnitClass::new();
-    owner_class.fields.mDomains = Domains::SEA;
-    owner_class.fields.mCategory = EEUnitCategory::kUnitCategoryHelicopter;
-    owner_class.fields.mUnitType = 43;
+    owner_class.fields.domains = Domains::SEA;
+    owner_class.fields.category = EEUnitCategory::kUnitCategoryHelicopter;
+    owner_class.fields.unit_type = 43;
     w.unit_classes_mut().insert(ClassId::new(0), part_class);
     w.unit_classes_mut().insert(ClassId::new(1), owner_class);
     let mut owner = Box::new(Unit::new(true));
-    owner.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    owner.rts.mTileX = 9;
-    owner.complex.mPlanetID = 37;
-    owner.unit.mUnitClass = Some(ClassId::new(1));
+    owner.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    owner.rts.tile_x = 9;
+    owner.complex.planet_id = 37;
+    owner.unit.unit_class = Some(ClassId::new(1));
     let (owner_id, owner_handle) = w.units_mut().insert(owner, false);
     let mut part = Box::new(Unit::new(false));
-    part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    part.rts.mUnitID = 41;
-    part.rts.mTileY = 7;
-    part.unit.mUnitClass = Some(ClassId::new(0));
-    part.unit.mComplexUnit = Some(owner_id);
+    part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    part.rts.unit_id = 41;
+    part.rts.tile_y = 7;
+    part.unit.unit_class = Some(ClassId::new(0));
+    part.unit.complex_unit = Some(owner_id);
     let handle = Some(w.units_mut().insert(part, false).1);
     let input = ReachInput::read(&w, handle).unwrap();
     assert_eq!(input.id, 41);

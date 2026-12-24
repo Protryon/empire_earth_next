@@ -32,7 +32,7 @@ pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'
         }
         let mut fields = ee_base::fs::field_io::BufferIo::reader(bytes.to_vec());
         let mut state = EeUnitsComplexDopFields {
-            mTransformation: ee_data::value_codecs::transform_read(&mut fields)
+            transformation: ee_data::value_codecs::transform_read(&mut fields)
                 .map_err(|_| "invalid native image transform")?,
             ..Default::default()
         };
@@ -43,7 +43,7 @@ pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'
                 angles.push(f32::from_bits(file.number()?));
             }
         }
-        let model = std::mem::take(&mut state.mModel).saved();
+        let model = std::mem::take(&mut state.model).saved();
         Some((model, state))
     } else {
         None
@@ -84,7 +84,7 @@ pub(super) fn load(
         return;
     };
     if let Ok(t) = ee_data::value_codecs::transform_read(file) {
-        fields.mTransformation = t;
+        fields.transformation = t;
     }
     let _ = read_tail(file, &mut fields, major, minor);
     ImageEdit::Model(fields).apply(world, image);
@@ -122,18 +122,18 @@ fn read_fixed_tail(
     minor: u32,
 ) -> ee_base::fs::Result<()> {
     let model = file.read_i32();
-    r.mModel = ImageLink::Saved(*model.as_ref().unwrap_or(&0) as u32);
+    r.model = ImageLink::Saved(*model.as_ref().unwrap_or(&0) as u32);
     model?;
-    r.mPackedHitPoints = file.read_i32()?;
-    r.mFrame = file.read_u32()?;
-    r.mAnimation = file.read_u32()?;
-    r.mScale = file.read_f32()?;
-    r.mTileX = file.read_i32()?;
-    r.mTileY = file.read_i32()?;
+    r.packed_hit_points = file.read_i32()?;
+    r.frame = file.read_u32()?;
+    r.animation = file.read_u32()?;
+    r.scale = file.read_f32()?;
+    r.tile_x = file.read_i32()?;
+    r.tile_y = file.read_i32()?;
     if major == 0 && minor < 0xe6 {
         return Ok(());
     }
-    r.mIsFoundation = file.read_u8()? != 0;
+    r.is_foundation = file.read_u8()? != 0;
     Ok(())
 }
 
@@ -143,13 +143,13 @@ pub(super) fn write_tail(
     media_id: i32,
 ) -> ee_base::fs::Result<()> {
     file.write_i32(media_id)?;
-    file.write_i32(r.mPackedHitPoints)?;
-    file.write_u32(r.mFrame)?;
-    file.write_u32(r.mAnimation)?;
-    file.write_f32(r.mScale)?;
-    file.write_i32(r.mTileX)?;
-    file.write_i32(r.mTileY)?;
-    file.write_u8(u8::from(r.mIsFoundation))?;
+    file.write_i32(r.packed_hit_points)?;
+    file.write_u32(r.frame)?;
+    file.write_u32(r.animation)?;
+    file.write_f32(r.scale)?;
+    file.write_i32(r.tile_x)?;
+    file.write_i32(r.tile_y)?;
+    file.write_u8(u8::from(r.is_foundation))?;
     for angles in r.parts.lists() {
         file.write_u32(angles.len() as u32)?;
         for &angle in angles {
@@ -160,13 +160,13 @@ pub(super) fn write_tail(
 }
 
 pub(super) fn place_simple(r: &mut EeUnitsComplexDopFields, scale: f32) {
-    r.mFrame = 0;
-    r.mAnimation = 0;
-    r.mScale = scale;
-    r.mPackedHitPoints |= i32::MIN;
-    r.mIsFoundation = false;
+    r.frame = 0;
+    r.animation = 0;
+    r.scale = scale;
+    r.packed_hit_points |= i32::MIN;
+    r.is_foundation = false;
     r.parts = Default::default();
-    r.mTransformation = ee_base::math::types::GeTransformation::IDENTITY;
+    r.transformation = ee_base::math::types::GeTransformation::IDENTITY;
 }
 
 fn tile_center(tile: [i32; 2], half: f32, height: impl FnOnce(f32, f32) -> f32) -> [f32; 3] {
@@ -202,20 +202,20 @@ impl RecordUpdate<DoppelgangerId> for ObserveUnit {
         let Self { unit, complex } = self;
         ImageEdit::PackAmount(unit).apply(world, dop);
         let source = rec::unit_in(world, unit);
-        let class = source.and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+        let class = source.and_then(|u| u.unit.unit_class).and_then(|id| world.class(id));
         // A linked foundation uses its own player and the source's class.
         let foundation = rec::unit_in(world, complex).filter(|u| {
-            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
+            u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.is_foundation
         });
         let model = match foundation {
-            Some(u) => crate::units::uu_body::foundation_graphic(world, u.rts.mPlayer, class),
+            Some(u) => crate::units::uu_body::foundation_graphic(world, u.rts.player, class),
             None => source.and_then(|u| crate::units::uu_body::linked_graphic(world, u, class)),
         };
         let appearance = if complex.is_some() {
             Appearance::Complex(complex)
         } else {
-            let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
-            let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
+            let (scale, half) = class.map(|c| (c.fields.scale, c.fields.tile_size as f32 * 0.5)).unwrap_or_default();
+            let tile = source.map(|u| [u.rts.tile_x, u.rts.tile_y]).unwrap_or_default();
             let map = rec::MapSource::Order.select(world).expect("terrain map");
             let position = tile_center(tile, half, |x, y| map.terrain.mesh_z(x, y));
             Appearance::Simple { scale, position }
@@ -261,8 +261,8 @@ pub(crate) mod game {
             let Some((fields, graphics)) = dm_dop::save(self.0, &mut file)? else {
                 return Ok(());
             };
-            let _ = ee_data::value_codecs::transform_write(&fields.mTransformation, &mut file);
-            let media = graphics.fields(fields.mModel.live()).map_or(0, |g| g.media_index);
+            let _ = ee_data::value_codecs::transform_write(&fields.transformation, &mut file);
+            let media = graphics.fields(fields.model.live()).map_or(0, |g| g.media_index);
             write_tail(&mut file, &fields, media)
         }
     }

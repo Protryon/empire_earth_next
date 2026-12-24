@@ -32,7 +32,7 @@ pub(super) fn selection(world: &World) -> (u32, Option<GroupId>, EeGfxGoalPlayer
     let epoch = player.tech_tree_in(world).map_or(0, |t| t.current_epoch());
     let facts = EeGfxGoalPlayer {
         late_epoch: world.tech().era(epoch as i32) >= Some(ee_data::era::Era::AtomicWw2),
-        shift_mode: player.player().fields.mShiftMode,
+        shift_mode: player.player().fields.shift_mode,
         unit_count: group.and_then(|id| world.group_len(id)).unwrap_or(0) as u32,
     };
     (index, group, facts)
@@ -40,15 +40,15 @@ pub(super) fn selection(world: &World) -> (u32, Option<GroupId>, EeGfxGoalPlayer
 
 pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {
     let unit = selected_unit(world, group, index);
-    let class = &world.class(unit.unit.mUnitClass.expect("marker class id")).expect("live marker class").fields;
-    let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
+    let class = &world.class(unit.unit.unit_class.expect("marker class id")).expect("live marker class").fields;
+    let on_tile = unit.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
     EeGfxGoalUnit {
-        category: class.mCategory,
-        unit_type: class.mUnitType as u32,
-        air_traffic_type: class.mAirTrafficType as i32,
+        category: class.category,
+        unit_type: class.unit_type as u32,
+        air_traffic_type: class.air_traffic_type as i32,
         on_tile,
-        held: unit.complex.mContainer.is_some(),
-        queue_count: if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        held: unit.complex.container.is_some(),
+        queue_count: if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             unit.goal_queue_count() as u32
         } else {
             0
@@ -72,9 +72,9 @@ pub(super) fn goal(group: GroupId, segment: GoalSegment, world: &World) -> EeGfx
 /// the remaining sites after the primary queue, in the same order as PopBuildTarget.
 /// The renderer already gates a citizen's waypoints on Shift.
 fn queued_build_sites<'a>(world: &'a World, unit: &'a Unit) -> impl Iterator<Item = Ge3DPoint> + 'a {
-    unit.complex.mCitizenBuildQueue.iter().flatten().filter_map(|&id| {
+    unit.complex.citizen_build_queue.iter().flatten().filter_map(|&id| {
         let site = world.units().get(id)?;
-        if !site.rts.mIsValid || site.rts.mIsQueuedForDelete {
+        if !site.rts.is_valid || site.rts.is_queued_for_delete {
             return None;
         }
         let mut at = position(&site.physical_model.location);
@@ -110,7 +110,7 @@ fn goal_step(world: &World, unit: &Unit, segment: GoalSegment) -> Option<EeGfxGo
     step.from = match segment.previous {
         Some(index) if queue.goal(index as usize) != Some(None) => location(index)?,
         _ => {
-            let at = if segment.on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
+            let at = if segment.on_tile { unit } else { world.units().get(unit.complex.container?)? };
             position(&at.physical_model.location)
         }
     };
@@ -124,20 +124,20 @@ fn goal_step(world: &World, unit: &Unit, segment: GoalSegment) -> Option<EeGfxGo
 fn goal_target(world: &World, target: UnitId, to: &mut Ge3DPoint) -> Option<UnitId> {
     let units = world.units();
     let unit = units.get(target)?;
-    let outer = if unit.rts.mTileNode.is_some() { outer_part(units, target) } else { target };
+    let outer = if unit.rts.tile_node.is_some() { outer_part(units, target) } else { target };
     let part = units.get(outer)?;
     if let Some(class) = part
         .unit
-        .mUnitClass
+        .unit_class
         .and_then(|id| world.class(id))
-        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory))
+        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.category))
     {
-        if part.rts.mTileNode.is_some() {
-            let at = &units.get(part.unit.mComplexUnit?)?.physical_model.location;
+        if part.rts.tile_node.is_some() {
+            let at = &units.get(part.unit.complex_unit?)?.physical_model.location;
             to.x = at.x();
             to.y = at.y();
         }
-        let size = class.fields.mTileSize as f32;
+        let size = class.fields.tile_size as f32;
         to.x = to.x + size * 0.5 - 0.25;
         to.y = to.y - size * 0.5 + 0.25;
     }
