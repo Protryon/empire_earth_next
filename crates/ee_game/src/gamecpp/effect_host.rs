@@ -736,6 +736,7 @@ pub(super) fn doppelganger(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_render::gfx::effect_kinds::EffectKind;
 
     #[test]
     fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
@@ -855,20 +856,20 @@ mod tests {
     /// An emitter's sound once read the head while an earlier read still held it, and the game stopped.
     #[test]
     fn an_emitters_sound_steps_through_the_games_answers() {
-        step_through_the_games_answers(0x3a);
+        step_through_the_games_answers(EffectKind(0x3a));
     }
 
     #[test]
     fn an_impact_steps_through_the_games_answers() {
-        step_through_the_games_answers(6);
+        step_through_the_games_answers(EffectKind(6));
     }
 
     #[test]
     fn rains_sounds_step_through_the_games_answers() {
-        step_through_the_games_answers(0x2a);
+        step_through_the_games_answers(EffectKind(0x2a));
     }
 
-    fn step_through_the_games_answers(kind: i32) {
+    fn step_through_the_games_answers(kind: EffectKind) {
         use crate::gamecpp::fx_world;
         with_an_effect(kind, |cell, made, world| {
             let manager = fx_world::current(cell, world).unwrap();
@@ -885,7 +886,7 @@ mod tests {
     #[test]
     fn a_loaded_games_manager_takes_the_place_of_the_played_ones() {
         use crate::gamecpp::fx_world;
-        with_an_effect(6, |cell, made, world| {
+        with_an_effect(EffectKind(6), |cell, made, world| {
             let session = cell.shared();
             let played = world.world_record.effect_manager.unwrap();
             let staged = fx_world::new_manager(cell, &session);
@@ -907,7 +908,10 @@ mod tests {
     }
 
     /// `test` of a game with the game's own answers and one effect, of a kind that needs no unit.
-    fn with_an_effect(kind: i32, test: impl FnOnce(&'static crate::sim_world::WorldCell, u32, &mut ee_sim::World)) {
+    fn with_an_effect(
+        kind: EffectKind,
+        test: impl FnOnce(&'static crate::sim_world::WorldCell, u32, &mut ee_sim::World),
+    ) {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
         use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
@@ -947,10 +951,10 @@ mod tests {
             );
             let manager = fx_world::new_manager(cell, &session);
             world.world_record.effect_manager = Some(manager);
-            let fields = EeDataGraphicEffectFields { kind, duration: 5000, ..Default::default() };
+            let fields = EeDataGraphicEffectFields { kind: kind.0, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
-            let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
+            let site = if kind == EffectKind(0x2a) { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
             let made = fx_world::create(cell, graphic, site, world).expect("an effect");
             test(cell, made, world);
         });
