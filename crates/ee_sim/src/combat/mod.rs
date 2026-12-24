@@ -56,12 +56,8 @@ mod walks_tests;
 pub mod world;
 pub mod world_views;
 
+use crate::game_ids::EEDamageForm;
 use ee_base::math::um::{lrintf, sqrt, um_arccos, um_arctan, um_cos, HALF_PI};
-
-/// `kDamageDirect`, `kDamageSplash`, `kDamageTrample` (`ee/EERules.h`).
-pub const DAMAGE_DIRECT: i32 = 0;
-pub const DAMAGE_SPLASH: i32 = 1;
-pub const DAMAGE_TRAMPLE: i32 = 2;
 
 /// The columns of a damage table row (the attack kinds).
 pub const DAMAGE_COLUMNS: usize = 68;
@@ -96,8 +92,7 @@ pub struct EeCombatAttackFactorIn {
 /// `EEUnitClass::ComputeDamage`'s inputs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDamageIn {
-    /// `DAMAGE_DIRECT`, `DAMAGE_SPLASH` or `DAMAGE_TRAMPLE`
-    pub form: i32,
+    pub form: EEDamageForm,
     pub attack: f32,
     /// `EEToHitTable::GetAttackFactor` (0, unread, for a direct hit without attack)
     pub attack_factor: f32,
@@ -432,7 +427,7 @@ pub fn attack_factor(input: &EeCombatAttackFactorIn) -> f32 {
 
 /// The to-hit factor of a hit: the attack factor x the weapon factor, 0 for a direct hit without attack.
 pub fn hit_factor(input: &EeCombatDamageIn) -> f32 {
-    if input.form == DAMAGE_DIRECT && !(input.attack > 0.0) {
+    if input.form == EEDamageForm::kDamageDirect && !(input.attack > 0.0) {
         return 0.0;
     }
     input.attack_factor * input.weapon_factor
@@ -446,7 +441,7 @@ pub fn hit_factor(input: &EeCombatDamageIn) -> f32 {
 pub fn damage(input: &EeCombatDamageIn) -> EeCombatDamageOut {
     let none = EeCombatDamageOut { hit: 0, amount: 0 };
     let hit = hit_factor(input);
-    if input.form == DAMAGE_TRAMPLE {
+    if input.form == EEDamageForm::kDamageTrample {
         let mut amount = input.attack;
         if hit > 0.0 {
             amount -= lrintf(input.armor) as f32;
@@ -460,7 +455,7 @@ pub fn damage(input: &EeCombatDamageIn) -> EeCombatDamageOut {
         return none;
     }
     let mut amount = hit * input.attack;
-    if input.form == DAMAGE_DIRECT && input.fanatic != 0 {
+    if input.form == EEDamageForm::kDamageDirect && input.fanatic != 0 {
         amount *= input.fanatic_factor;
     }
     amount -= input.armor;
@@ -475,14 +470,14 @@ pub fn damage(input: &EeCombatDamageIn) -> EeCombatDamageOut {
             amount = if scaled <= amount - step { scaled } else { amount - step };
         }
     }
-    if input.form == DAMAGE_SPLASH && input.same_player != 0 {
+    if input.form == EEDamageForm::kDamageSplash && input.same_player != 0 {
         amount *= input.friendly_factor;
     }
     let mut rounded = lrintf(amount);
     if rounded < input.minimum_damage {
         rounded = input.minimum_damage;
     }
-    if input.form == DAMAGE_DIRECT && (input.same_player != 0 || input.allied != 0) {
+    if input.form == EEDamageForm::kDamageDirect && (input.same_player != 0 || input.allied != 0) {
         let factor = if input.herd != 0 { input.herd_ally_factor } else { input.ally_factor };
         rounded = ceil(rounded as f32 * factor);
     }

@@ -3,22 +3,14 @@
 
 use crate::gamecpp::persist_parts::Header;
 use crate::hud::main_game::QuickSave;
-use crate::lobby::lobby_calls::{lobby_load, options_of, LobbyLoad};
+use crate::lobby::lobby_calls::options_of;
+use crate::lobby::lobby_form::LobbySource;
 use crate::ui_host::game_calls::{new_local_server, with_lobby_options};
 use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimLongOut as OutL, EeScreensShimOut as Out,
     EeScreensShimText as Text,
 };
 use ee_base::fs::FileHandle;
-
-/// A put's texts joined by 0 bytes (`Parts`: at least three, the missing ones empty).
-fn parts(text: &[u8]) -> Vec<&[u8]> {
-    let mut p: Vec<&[u8]> = text.split(|b| *b == 0).collect();
-    while p.len() < 3 {
-        p.push(b"");
-    }
-    p
-}
 
 /// A shim's out text.
 fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
@@ -55,7 +47,7 @@ pub(crate) fn rasterizer_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8>
 }
 
 /// The name shown for the map type of the lobby options `source` names.
-pub(crate) fn map_display<C: Cpp + ?Sized>(c: &mut C, source: u32, sim_world: &ee_sim::World) -> Vec<u8> {
+pub(crate) fn map_display<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &ee_sim::World) -> Vec<u8> {
     let options = options_of(c, source, sim_world);
     out_text(|o| c.le_map_display(options, o))
 }
@@ -86,24 +78,6 @@ pub(crate) fn start_local_server<C: Cpp + ?Sized>(
 ) {
     new_local_server(c, world_cell);
     c.send_connection_request(Text::of(human));
-}
-
-/// The lobby's chosen file (its name, a 0 byte, its directory) opened: the header kept for the transfers, the options
-/// and the slots read from it.
-pub(crate) fn open_lobby_header<C: Cpp + ?Sized>(
-    c: &mut C,
-    load_type: u32,
-    file: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> u32 {
-    let p = parts(file);
-    lobby_load(c, p[0], p[1], LobbyLoad::Lobby(load_type), sim_world)
-}
-
-/// The start's check of the chosen file (its name, a 0 byte, its directory) with a header of its own.
-pub(crate) fn check_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-    let p = parts(file);
-    lobby_load(c, p[0], p[1], LobbyLoad::Start, sim_world)
 }
 
 /// The cheat `line` spells, if it does, sent.

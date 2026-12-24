@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 101
+- **Total reachable iced views**: 102
 - **Covered by live parity milestone**: 91
-- **Explicitly excluded (with reason)**: 10
-- **Backed by snapshot golden**: 100/101
+- **Explicitly excluded (with reason)**: 11
+- **Backed by snapshot golden**: 100/102
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -20,6 +20,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `settings_audio` | `settings` | 5 | Game Settings — Audio Tab | `iced:settings-audio` (+ `tour:settings-audio`) | `settings_audio` | `settings_tests::pixels_all_three_tabs` |  |
 | `settings_interface` | `settings` | 5 | Game Settings — Interface Tab | `iced:settings-interface` (+ `tour:settings-interface`) | `settings_interface` | `settings_tests::pixels_all_three_tabs` |  |
 | `settings_mods` | `settings` | 5 | Game Settings — Mods Tab | — | `settings_mods` | `mods_page_tests::pixels_of_the_page` | The original has no such tab. It shows only with a mod in the Mods folder, and then the settings have four narrower tabs in a wider panel: a stage with a mod would no longer match the frozen reference pictures of the Video, Audio and Interface tabs. |
+| `mod_form` | `mod_form` | — | A mod's own screen (ee.ui) | — | — | `mod_form_tests::a_click_tells_the_control_what_happened` | The original has no such screen, and it exists only while a mod that makes one is on: the runs that capture the views have no mod. |
 | `settings_in_game` | `settings` | 5 | Game Settings — Opened In Game (Pause Menu) | `iced:settings-in-game` | `settings_video` | `settings_tests::pixels_all_three_tabs` |  |
 | `random_map_default` | `random_map` | 26 | Random Map Setup | `iced:random-map-setup` (+ `tour:random-map-setup`) | `random_map_plain` | `random_map_tests::pixels_plain_and_combo_open` |  |
 | `random_map_combo_open` | `random_map` | 26 | Random Map Setup — Dropdown Open | `iced:random-map-combo-open` | `random_map_combo_open` | `random_map_tests::pixels_plain_and_combo_open` |  |

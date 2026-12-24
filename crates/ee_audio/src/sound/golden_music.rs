@@ -8,14 +8,14 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::sound::conductor::{ConductorError, Embellishment};
+use crate::sound::conductor::{ConductorError, Embellishment, ScoreId};
 use crate::sound::music::{self, Host, Song, State, Wake};
 
 struct Fake<'g> {
     golden: Vec<&'g str>,
     out: Vec<String>,
     music: Option<Song>,
-    score_id: i32,
+    score_id: Option<ScoreId>,
     state: State,
     intensity_delay: u32,
     intensity: u32,
@@ -31,6 +31,11 @@ struct Fake<'g> {
 
 /// A score, by its id.
 struct Score(i32);
+
+/// The golden's score id (-1: none).
+fn raw(id: Option<ScoreId>) -> i32 {
+    id.map_or(-1, ScoreId::raw)
+}
 
 fn song_label(s: Option<Song>) -> usize {
     s.map_or(0, |s| s.0)
@@ -65,10 +70,10 @@ impl Host for Fake<'_> {
     fn set_music(&mut self, s: Option<Song>) {
         self.music = s;
     }
-    fn score_id(&self) -> i32 {
+    fn score_id(&self) -> Option<ScoreId> {
         self.score_id
     }
-    fn set_score_id(&mut self, id: i32) {
+    fn set_score_id(&mut self, id: Option<ScoreId>) {
         self.score_id = id;
     }
     fn state(&self) -> State {
@@ -126,8 +131,8 @@ impl Host for Fake<'_> {
         let id: i32 = self.answer(&format!("load M{k}")).parse().unwrap();
         self.song_ids.insert(k, id);
     }
-    fn song_score_id(&self, s: Song) -> i32 {
-        self.song_ids[&song_label(Some(s))]
+    fn song_score_id(&self, s: Song) -> Option<ScoreId> {
+        ScoreId::from_raw(self.song_ids[&song_label(Some(s))])
     }
     fn song_unload(&mut self, s: Song) -> Result<(), ConductorError> {
         match self.answer(&format!("unload M{}", song_label(Some(s)))).as_str() {
@@ -150,7 +155,8 @@ impl Host for Fake<'_> {
     fn stop(&mut self) {
         self.print("stop".into());
     }
-    fn score(&mut self, id: i32) -> Option<Score> {
+    fn score(&mut self, id: Option<ScoreId>) -> Option<Score> {
+        let id = raw(id);
         match self.answer(&format!("get_score {id}")).as_str() {
             "S" => Some(Score(id)),
             "none" => None,
@@ -172,13 +178,13 @@ impl Host for Fake<'_> {
             r[3].to_bits()
         ));
     }
-    fn play(&mut self, id: i32) {
-        self.print(format!("play {id}"));
+    fn play(&mut self, id: Option<ScoreId>) {
+        self.print(format!("play {}", raw(id)));
     }
-    fn transition_to(&mut self, id: i32, pattern: Embellishment) {
+    fn transition_to(&mut self, id: Option<ScoreId>, pattern: Embellishment) {
         // (the C++ gave the groove's command, 0, and no composer flags)
         assert_eq!(pattern, Embellishment::Groove);
-        self.print(format!("transition {id} 0 0"));
+        self.print(format!("transition {} 0 0", raw(id)));
     }
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool) {
         self.conductor_set_intensity(intensity, immediate);
@@ -237,7 +243,7 @@ fn music_manager_equals_the_cpp() {
         golden: golden.clone(),
         out: Vec::new(),
         music: None,
-        score_id: 0,
+        score_id: ScoreId::from_raw(0),
         state: State::Stopped,
         intensity_delay: 0,
         intensity: 0,
@@ -255,7 +261,7 @@ fn music_manager_equals_the_cpp() {
         let t: Vec<&str> = line.strip_prefix("> scenario ").expect(line).split(' ').collect();
         f.print(line.to_string());
         f.music = None;
-        f.score_id = 0;
+        f.score_id = ScoreId::from_raw(0);
         f.state = State::Stopped;
         f.intensity_delay = 0;
         f.intensity = 0;
@@ -274,7 +280,7 @@ fn music_manager_equals_the_cpp() {
             "= state {} music M{} score {} delay {} int {} next {} req {}",
             f.state as i32,
             song_label(f.music),
-            f.score_id,
+            raw(f.score_id),
             f.intensity_delay,
             f.intensity,
             f.time_to_next_song,
@@ -300,7 +306,7 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         golden: Vec::new(),
         out: Vec::new(),
         music: None,
-        score_id: 0,
+        score_id: ScoreId::from_raw(0),
         state: State::Stopped,
         intensity_delay: 0,
         intensity: 0,
@@ -322,10 +328,10 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         fn set_music(&mut self, s: Option<Song>) {
             self.0.set_music(s)
         }
-        fn score_id(&self) -> i32 {
+        fn score_id(&self) -> Option<ScoreId> {
             self.0.score_id()
         }
-        fn set_score_id(&mut self, id: i32) {
+        fn set_score_id(&mut self, id: Option<ScoreId>) {
             self.0.set_score_id(id)
         }
         fn state(&self) -> State {
@@ -377,7 +383,7 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         fn song_load(&mut self, _: Song) {
             unreachable!()
         }
-        fn song_score_id(&self, _: Song) -> i32 {
+        fn song_score_id(&self, _: Song) -> Option<ScoreId> {
             unreachable!()
         }
         fn song_unload(&mut self, _: Song) -> Result<(), ConductorError> {
@@ -395,14 +401,14 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         fn stop(&mut self) {
             self.0.stop()
         }
-        fn score(&mut self, _: i32) -> Option<Score> {
+        fn score(&mut self, _: Option<ScoreId>) -> Option<Score> {
             unreachable!()
         }
         fn set_repeat_count(&mut self, _: Score, _: u32) {}
         fn conductor_set_intensity(&mut self, _: u32, _: bool) {}
         fn set_reverb_style(&mut self, _: [f32; 4]) {}
-        fn play(&mut self, _: i32) {}
-        fn transition_to(&mut self, _: i32, _: Embellishment) {}
+        fn play(&mut self, _: Option<ScoreId>) {}
+        fn transition_to(&mut self, _: Option<ScoreId>, _: Embellishment) {}
         fn global_set_intensity(&mut self, _: u32, _: bool) {}
     }
     f.out.clear();

@@ -160,7 +160,9 @@ impl MenuHost for Form {
     fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _: &mut ee_sim::World) {
         match event {
             MenuEvent::Settings(event) => crate::menu::settings_form_ffi::set_open_event(event),
-            event => crate::iced_ui::set_open_event(screen, event.number()),
+            MenuEvent::Lobby(event) => crate::iced_ui::set_open_event(screen, Some(event)),
+            // the other screens open as they are (`iced_ui::nav`)
+            _ => {}
         }
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
@@ -258,7 +260,7 @@ impl MenuHost for Form {
 /// Dispatch a screen event on the retained world form or a model-backed menu.
 pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
     let mut host = Form(form);
-    let event = match event {
+    match event {
         MenuEvent::Menu(command) => {
             MENUS.with(|state| execute(&mut host, state, command, sim_world));
             return 0;
@@ -306,10 +308,9 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         MenuEvent::CampaignEditor(event) => return crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
         MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
         MenuEvent::Editor(event) => return crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world),
-        MenuEvent::Numbered(number) => number,
-    };
-    if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
-        return 0;
+        MenuEvent::Lobby(event) => crate::lobby::lobby_form_ffi::dispatch(event, sim_world),
+        // no screen's
+        MenuEvent::Numbered(_) => {}
     }
     0
 }

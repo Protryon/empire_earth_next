@@ -51,9 +51,10 @@ impl World {
             .enumerate()
             .map(|(index, row)| {
                 let data = cc::EeCalamityData::from_db_bytes(row.try_into().expect("fixed calamity record size"));
-                if data.mID < 0 || cc::target_kind(data.mClassEnum) == cc::EE_CALAMITY_TARGET_NONE {
+                if data.mID < 0 {
                     return None;
                 }
+                let kind = data.kind()?;
                 let mut fields = cc::EeCalamityClassFields::default();
                 cc::initialize_base(&mut fields, &data);
                 let mut media = cc::EeCalamityClassMedia::default();
@@ -61,13 +62,13 @@ impl World {
                 let ids =
                     [data.mGraphicEffectID1, data.mGraphicEffectID2, data.mGraphicEffectID3, data.mGraphicEffectID4];
                 for (slot, id) in ids.into_iter().enumerate() {
-                    if !cc::get_mode(data.mClassEnum, slot).accepts(id) {
+                    if !cc::get_mode(kind, slot).accepts(id) {
                         continue;
                     }
                     let Some(effect) = table.fields(id as u32) else {
                         continue;
                     };
-                    media.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << slot;
+                    media.present[slot] = true;
                     media.duration[slot] = effect.mDuration;
                     media.size[slot] = effect.mSize;
                     media.time1[slot] = effect.mTime1;
@@ -158,17 +159,15 @@ impl NativeCatalog {
 
 #[test]
 fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
-    use crate::tech::{
-        calamity_class::{ClassKey, EeCalamityData},
-        calamity_update::kind,
-    };
+    use crate::game_ids::EECalamityEnum as Calamity;
+    use crate::tech::calamity_class::{ClassKey, EeCalamityData};
     use ee_data::tables::DbGraphicEffect;
     let mut world = World::new();
     let mut row = [0; std::mem::size_of::<EeCalamityData>()];
     let mut bytes = 2u32.to_le_bytes().to_vec();
     bytes.extend(row);
     for (at, value) in [
-        (std::mem::offset_of!(EeCalamityData, mClassEnum), kind::AREA_EFFECT),
+        (std::mem::offset_of!(EeCalamityData, mClassEnum), Calamity::kCalamityAreaEffect as i32),
         (std::mem::offset_of!(EeCalamityData, mID), 1),
         (std::mem::offset_of!(EeCalamityData, mGraphicEffectID1), 1),
     ] {

@@ -256,12 +256,13 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tech_consts::EEAreaEffectKind;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
     #[test]
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
         use crate::ids::{PlayerId, UnitId};
-        use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_HEALING};
+        use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
         use crate::world::heads::AreaEffectHead;
 
         let mut world = World::new();
@@ -288,13 +289,17 @@ mod tests {
 
         let mut make = |level| {
             let template = world.shared.areas.template_from_parts(
-                EeAreaEffectTemplateFields { mLevel: level, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+                EeAreaEffectTemplateFields {
+                    mLevel: level,
+                    mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                    ..Default::default()
+                },
                 Default::default(),
             );
             world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
                 count: Default::default(),
-                fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+                fields: EeAreaEffectFields { mKind: Some(EEAreaEffectKind::kAreaEffectHealing), ..Default::default() },
             })
         };
         let (first, second, changed) = (make(4), make(10), make(20));

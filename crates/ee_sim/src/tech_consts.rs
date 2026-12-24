@@ -4,6 +4,8 @@
 //! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, non_upper_case_globals, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
+use crate::numbered::with_from_id;
+
 /// Civilization power ids (`EECivPower::mID`, dbcivpowers.dat record +0x68; `EECivPowersManager::GetPower` 0x6831d0 /
 /// GetPowerRecord index the records by id - 0x26; HasPower tests the civilization attribute index); names from the
 /// record names (+0x00).
@@ -105,6 +107,7 @@ pub enum EEContagionCaptureOp {
     kContagionFunctorUpdate = 10,
 }
 
+with_from_id! {
 /// `EEAreaEffectTemplate::mKind`: EEAEManager::CreateAreaEffect creates the area-effect class by kind; names from the
 /// RTTI class (EEAE prefix dropped).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +128,7 @@ pub enum EEAreaEffectKind {
     kAreaEffectEconomyFromUnits = 7,
     /// RTTI EEAECloaking: case 8
     kAreaEffectCloaking = 8,
+}
 }
 
 /// A civilization builder upgrade id, a category and a level: (category << 16) | level. The original packed them in
@@ -155,21 +159,21 @@ mod tests {
         assert_eq!(EEContagionCaptureOp::kContagionFunctorUpdate as i32, 10);
     }
 
+    /// The area-effect table and the saved games hold them.
     #[test]
-    fn the_area_effect_kinds_are_the_tech_constants() {
-        use crate::tech::area_effect::*;
+    fn the_area_effect_kinds_keep_their_numbers() {
+        use EEAreaEffectKind::*;
         let kinds = [
-            (EEAreaEffectKind::kAreaEffectHealing, EE_AREA_EFFECT_HEALING),
-            (EEAreaEffectKind::kAreaEffectMorale, EE_AREA_EFFECT_MORALE),
-            (EEAreaEffectKind::kAreaEffectCalamityImmunity, EE_AREA_EFFECT_CALAMITY_IMMUNITY),
-            (EEAreaEffectKind::kAreaEffectConversionImmunity, EE_AREA_EFFECT_CONVERSION_IMMUNITY),
-            (EEAreaEffectKind::kAreaEffectMoraleFromBuildings, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS),
-            (EEAreaEffectKind::kAreaEffectMoraleFromMilitaryHeroes, EE_AREA_EFFECT_MORALE_FROM_MILITARY_HEROES),
-            (EEAreaEffectKind::kAreaEffectEconomyFromUnits, EE_AREA_EFFECT_ECONOMY_FROM_UNITS),
-            (EEAreaEffectKind::kAreaEffectCloaking, EE_AREA_EFFECT_CLOAKING),
+            kAreaEffectHealing,
+            kAreaEffectMorale,
+            kAreaEffectCalamityImmunity,
+            kAreaEffectConversionImmunity,
+            kAreaEffectMoraleFromBuildings,
+            kAreaEffectMoraleFromMilitaryHeroes,
+            kAreaEffectEconomyFromUnits,
+            kAreaEffectCloaking,
         ];
-        for (kind, value) in kinds {
-            assert_eq!(kind as i32, value);
-        }
+        assert_eq!(kinds.map(|kind| kind as i32), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!([0, 9, u32::MAX].map(EEAreaEffectKind::from_id), [None; 3]);
     }
 }

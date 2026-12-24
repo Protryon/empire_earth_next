@@ -10,6 +10,7 @@ use crate::rts::physics::TickBatch;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::UiSignal;
 
+use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::session::*;
 
@@ -54,11 +55,11 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
 pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
-    if player.mSlot == 0 && player.mType == 3 {
+    if player.mSlot == 0 && player.kind() == PlayerKind::Open {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
     } else {
-        super::msg_direct::ui_lobby_update_player(slot as i64, 8);
+        super::msg_direct::ui_lobby_update_player(slot.into(), None);
     }
 }
 
@@ -536,7 +537,7 @@ impl SessHost for session_objs::Frame {
     }
 
     fn lobby_player(&mut self, slot: i64) {
-        super::msg_direct::ui_lobby_update_player(slot, 8);
+        super::msg_direct::ui_lobby_update_player(slot as i32, None);
     }
     fn post_remove(&mut self, slot: u8, exiting: bool, _: &mut ee_sim::World) {
         super::post_action(super::app_direct::remove_player_action(slot, exiting));

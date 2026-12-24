@@ -16,7 +16,7 @@ use parking_lot::Mutex;
 
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, Sample, SampleState};
 use crate::sound::engine::engine;
-pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, SampleId, SoundError};
+pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, PlayTime, SampleId, SoundError};
 use crate::sound::manager::{FileSpec, Host, NodeFields, PlayCounts, SoundManager};
 use crate::sound::mixerobj::{self, MixerId};
 use crate::sound::objects;
@@ -195,8 +195,8 @@ impl Host for Objects<'_> {
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
         self.mixer.set_sample_pitch(s, v)
     }
-    fn sample_is_on_a_channel(&self, s: Sample) -> bool {
-        self.sample(s, false, |s| s.channel.is_some_and(|c| c != 0))
+    fn sample_channel(&self, s: Sample) -> Option<u32> {
+        self.sample(s, None, |s| s.channel)
     }
     fn sample_forget_channel(&mut self, s: Sample) {
         self.mixer.forget_sample_channel(s)
@@ -298,12 +298,12 @@ impl Manager {
     }
 }
 
-/// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: the channel count (from the mixer when 0), the
+/// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: the channel count (None: the mixer's), the
 /// manager's lock, its two events and the scavenger thread.
-fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u32) -> Option<SoundManagerId> {
+fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: Option<u32>) -> Option<SoundManagerId> {
     sys::verify(category_count > 0, "inCategoryCount > 0", 205);
     let mixer = mixer.plugin()?;
-    let channels = if channel_count != 0 { channel_count } else { mixer.channel_count() };
+    let channels = channel_count.unwrap_or_else(|| mixer.channel_count());
     let state = sys::Lock::new(SoundManager::new(category_count, channels));
     let finished = sys::event_new(true);
     let exit = sys::event_new(true);
@@ -414,9 +414,9 @@ pub fn advance_game_clock(game_ms: i64) {
 
 impl SoundManagerId {
     /// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: a new manager on `mixer` with
-    /// `category_count` categories and `channel_count` channels (the mixer's count when 0), and its scavenger thread.
+    /// `category_count` categories and `channel_count` channels (None: the mixer's), and its scavenger thread.
     /// None: no such mixer.
-    pub fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u32) -> Option<Self> {
+    pub fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: Option<u32>) -> Option<Self> {
         create(path, mixer, category_count, channel_count)
     }
 
@@ -429,6 +429,14 @@ impl SoundManagerId {
     /// The decisions under the manager's lock (`None`: no such manager).
     fn locked<R>(self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> Option<R> {
         self.get().map(|me| me.locked(f))
+    }
+
+    /// The instance's node, for a replay's own look: without a trace of the lock.
+    #[cfg(test)]
+    pub(super) fn find_untraced(self, id: InstanceId) -> Option<Node> {
+        let me = self.get()?;
+        let state = me.state.untraced();
+        state.find_instance(&Objects { mixer: &*me.mixer, path: &me.path }, id)
     }
 
     /// The manager's mixer (`None`: no such manager).
@@ -501,11 +509,11 @@ impl SoundManagerId {
         self.locked(|s, h| s.sample_rate(h, id))
     }
     /// `GetTimeLeftInMilli(id)`.
-    pub fn time_left(self, id: InstanceId) -> Option<i32> {
+    pub fn time_left(self, id: InstanceId) -> Option<PlayTime> {
         self.locked(|s, h| s.time_left_of(h, id))
     }
     /// `GetTotalPlayTimeInMilli(sampleId)`.
-    pub fn total_play_time(self, sample_id: SampleId) -> Option<i32> {
+    pub fn total_play_time(self, sample_id: SampleId) -> Option<PlayTime> {
         self.locked(|s, h| s.total_play_time_of(h, sample_id))
     }
 

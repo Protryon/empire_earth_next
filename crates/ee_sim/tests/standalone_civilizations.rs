@@ -18,7 +18,7 @@ fn definitions(world: &mut World) {
     world.install_data(data.into());
     let mut bytes = 1u32.to_le_bytes().to_vec();
     EeTechCivCategory { mIndex: 1, ..Default::default() }.write_le_bytes(&mut bytes);
-    assert_eq!(categories.install(world.tech_mut(), &bytes), 0);
+    assert_eq!(categories.install(world.tech_mut(), &bytes), Ok(()));
 }
 
 fn source(ids: &[PlayerId]) -> WorldStore {

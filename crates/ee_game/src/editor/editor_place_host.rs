@@ -17,7 +17,7 @@ use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_whole_ffi::Host;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::records::{
-    complex_unit, edit_unit_in, player_in, try_with_unit_in, with_class_at_in, with_unit_in, with_unit_mut_in,
+    complex_unit, edit_unit_in, player_in, try_with_unit_in, with_class_at_in, with_unit_in,
 };
 use crate::sim_world::WorldCell;
 
@@ -210,26 +210,8 @@ impl PlacementHost for Host<'_> {
             .expect("live editor unit");
     }
 
-    fn align_airport(&mut self, unit: SavedUnitId, mut z: f32, world: &mut World) -> f32 {
-        let turn = |unit: Option<UnitHandle>, facing: u32, world: &mut World| {
-            with_unit_mut_in(unit, |unit| unit.complex.mFacing = facing, world);
-        };
-        let airport = complex_handle(unit, world);
-        let (tile, mut next) =
-            with_unit_in(airport, |unit| ([unit.rts.mTileX, unit.rts.mTileY], unit.complex.mNextPart), world);
-        let facing = ee_sim::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]) as u32;
-        turn(airport, facing, world);
-        let mesh = world.rts_record.mMap;
-        while let Some(part) = next {
-            let part = world.units().key_of(part);
-            if part.is_none() {
-                break;
-            }
-            turn(part, facing, world);
-            LevelSite::Placed(part).level(world, mesh, &mut z);
-            next = with_unit_in(part, |unit| unit.complex.mNextPart, world);
-        }
-        z
+    fn align_airport(&mut self, unit: SavedUnitId, z: f32, world: &mut World) -> f32 {
+        super::editor_airport::align_airport(complex_handle(unit, world), z, world)
     }
 
     fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], mut z: f32, world: &mut World) -> f32 {

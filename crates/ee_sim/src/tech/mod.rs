@@ -13,7 +13,6 @@
 //! - [`calamity_class`]: the calamity classes' data as one record and their per-class virtuals as tables.
 //! - [`calamity_record`]: an active calamity's numbers as one record, its `Reset`, checksum, `Load` and `Save`.
 //! - [`calamity_cast`]: `CanCastAt` and the classes' target and location tests.
-//! - [`calamity_update`]: the class identifiers used by the simulation.
 //! - [`contagion_save`]: the contagion helpers' and their manager's `Load`, `Save` and checksum.
 //! - [`contagion`]: the contagion helpers' update and spread over a host, the functors' damage arithmetic.
 //! - [`contagion_store`]: the contagion manager and its helpers whole (their lists, units, update, saves, dumps).
@@ -62,7 +61,6 @@ pub mod calamity_record;
 mod calamity_spread;
 mod calamity_storm;
 mod calamity_teleport;
-pub mod calamity_update;
 mod calamity_volcano;
 mod calamity_warp;
 mod calamity_warp_fx;

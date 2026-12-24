@@ -12,14 +12,9 @@ use crate::ids::{GraphicObjectHandle, TechNodeId, TechTreeId};
 use crate::mods::Given;
 use crate::tech::civ::LEVEL_MASK;
 use crate::tech::store::{TechNodeData, TechStore};
+use crate::tech_tree_ids::EETechEffectKind;
 use crate::world::{Player, UnitClass};
 use ee_data::traits::{CivilizationMods, Look, LookModel, Replacement, Trait};
-
-/// The kind of effect that gives a technology another button.
-#[cfg(not(test))]
-const SET_BUTTON: i32 = 1;
-/// The kind of effect that turns units into others.
-const CONVERT_UNITS: i32 = 19;
 
 /// A unit type that a player has in the place of another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,7 +210,10 @@ impl TechStore {
             let event = self.node_data(*node).map_or(0, |data| data.fields.mResearchedEvent);
             let Some(row) = self.events.event_by_id(event).filter(|_| event > 0) else { return false };
             let effects = row.effects.iter().filter_map(|&i| self.events.effect_by_index(i as u32));
-            let mut into = effects.filter(|e| e.mKind == CONVERT_UNITS).map(|e| e.mNewUnitClass).peekable();
+            let mut into = effects
+                .filter(|e| e.kind() == Some(EETechEffectKind::kTechEffectConvertUnits))
+                .map(|e| e.mNewUnitClass)
+                .peekable();
             into.peek().is_some() && into.all(|new| new == unit_type)
         };
         self.node_keys(tree, None).filter_map(|id| self.tree_get(tree, id)).filter(is_upgrade).collect()
@@ -224,10 +222,11 @@ impl TechStore {
 
 #[cfg(not(test))]
 mod live {
-    use super::{class_at, traits_of, wanted, ReplacedUnit, CONVERT_UNITS, SET_BUTTON};
+    use super::{class_at, traits_of, wanted, ReplacedUnit};
     use crate::ids::{ButtonHandle, PlayerHandle};
     use crate::scenario::event::{run_trait_effect, set_model, EeScenarioEvEffect};
     use crate::tech::nodes::active_tree;
+    use crate::tech_tree_ids::EETechEffectKind;
     use crate::world::game_hooks::GameWorld;
     use crate::World;
 
@@ -257,7 +256,12 @@ mod live {
             .and_then(|tree| world.tech().tree_get(tree, technology))
             .and_then(|node| world.tech().fields(node).mButton);
         if shown.is_some() && shown != ButtonHandle::from_index(&world.data, button) {
-            let e = EeScenarioEvEffect { mTechnology: technology, mButton: button, mKind: SET_BUTTON, ..effect() };
+            let e = EeScenarioEvEffect {
+                mTechnology: technology,
+                mButton: button,
+                mKind: EETechEffectKind::kTechEffectButton as i32,
+                ..effect()
+            };
             run_trait_effect(owner, player, e, epoch, world);
         }
     }
@@ -280,8 +284,12 @@ mod live {
 
     /// The player's units of the old type become units of the new one.
     pub(crate) fn convert_units(owner: &dyn GameWorld, player: PlayerHandle, units: ReplacedUnit, world: &mut World) {
-        let e =
-            EeScenarioEvEffect { mUnitClass: units.old, mNewUnitClass: units.new, mKind: CONVERT_UNITS, ..effect() };
+        let e = EeScenarioEvEffect {
+            mUnitClass: units.old,
+            mNewUnitClass: units.new,
+            mKind: EETechEffectKind::kTechEffectConvertUnits as i32,
+            ..effect()
+        };
         run_trait_effect(owner, player, e, 0, world);
     }
 
