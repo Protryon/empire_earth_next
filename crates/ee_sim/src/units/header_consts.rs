@@ -282,7 +282,10 @@ mod tests {
     #[test]
     fn the_checker_catches_the_known_slips() {
         let defs = header_definitions();
-        let action = "crate::unit_ids::EEUnitActionID::kActionIdle";
+        let action = "crate::unit_ids::EEUnitActionID::kActionIdle as i64";
+        assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
+        assert_eq!(rust_value(&defs, "kActionAttack", action), None);
+        let action = "crate::unit_ids::EEUnitActionID::kActionIdle as u32";
         assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
         assert_eq!(rust_value(&defs, "kActionAttack", action), None);
         let typed = "crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8";
