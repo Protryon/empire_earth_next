@@ -186,8 +186,9 @@ pub(crate) use round13::*;
 mod round13 {
     /// Whether the frame's view rectangle contains the point (false while the display is closed).
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
-        let graphics = crate::rts::graphics::current_graphics();
-        let Some(r) = graphics.and_then(|g| g.settings().with_screen(|screen| screen.view)) else { return false };
+        let ui = crate::ui_runtime::ui_objects::ui();
+        let view = ui.and_then(|ui| ui.owner.graphics().settings().with_screen(|screen| screen.view));
+        let Some(r) = view else { return false };
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.

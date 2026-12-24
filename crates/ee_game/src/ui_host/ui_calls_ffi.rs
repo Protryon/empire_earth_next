@@ -12,11 +12,6 @@ pub fn ui_resize_game_screen(width: u32, height: u32, force: bool, flag: bool, s
     ui_calls::resize_game_screen(&mut Ffi, width, height, force, flag, sim_world);
 }
 
-/// `EEUserInterface::PauseGraphics`.
-pub fn ui_pause_graphics() {
-    ui_calls::pause_graphics(&mut Ffi);
-}
-
 /// `EEUserInterface::UpdateInterface`.
 pub fn ui_update_interface(
     owner: &'static crate::sim_world::WorldCell,

@@ -6,7 +6,7 @@ use crate::ui_host::game_cpp::Fake;
 #[test]
 fn pause_graphics_waits() {
     let mut f = Fake::default();
-    pause_graphics(&mut f);
+    pause_graphics(&mut f, crate::sim_world::cell());
     assert_eq!(f.calls(), "gfx_post_pause()\ngfx_wait_paused(true)");
 }
 

@@ -222,10 +222,8 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
     if scene_initialised(owner) {
         return;
     }
-    {
-        use crate::rts::graphics::{post, Request};
-        post(Request::Scene(ee_render::frame::game_scene::SceneChange::Reset));
-    }
+    let reset = ee_render::frame::game_scene::SceneChange::Reset;
+    owner.graphics_thread.post(crate::rts::graphics::Request::Scene(reset));
     owner.graphics().media().effects.reset_queues();
     camera.set_scene_current(false);
     camera.set_following(false);
@@ -464,11 +462,11 @@ pub(crate) fn sky_lights(scene: &GameScene) -> (f32, EeGfxColor) {
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
 /// user interface's last (left out of the reset).
-pub fn post_render_objects(all: bool) {
-    crate::rts::render_objects::post_clear();
+pub(crate) fn post_render_objects(thread: &crate::rts::graphics::GraphicsLink, all: bool) {
+    crate::rts::render_objects::post_clear(thread);
     let objects = crate::rts::render_objects::RenderObject::ALL;
     for kind in if all { &objects[..] } else { &objects[..5] } {
-        crate::rts::render_objects::post_push(*kind);
+        crate::rts::render_objects::post_push(thread, *kind);
     }
 }
 

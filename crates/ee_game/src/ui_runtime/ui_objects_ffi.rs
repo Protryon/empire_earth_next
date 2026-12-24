@@ -23,13 +23,6 @@ pub fn ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::Wo
     ui_objects::forget_ui(rec);
 }
 
-/// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for until it is not
-/// paused.
-pub fn resume_ui_graphics() {
-    crate::ui_host::gfx_direct::post_resume();
-    crate::rts::graphics::wait_paused(false);
-}
-
 /// Editor tools post the form's key. Its civilization is resolved only at
 /// dispatch, once the UI has checked that the same form is still open.
 pub(crate) fn post_editor_civ_builder(form: FormKey) {

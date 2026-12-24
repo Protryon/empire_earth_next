@@ -512,7 +512,8 @@ mod game {
     }
 
     fn back_buffer_size() -> Option<[i32; 2]> {
-        let (width, height) = crate::rts::graphics::current_graphics()?.settings().with_screen(|s| s.frame)??;
+        let (width, height) =
+            crate::ui_runtime::ui_objects::ui()?.owner.graphics().settings().with_screen(|s| s.frame)??;
         Some([width as i32, height as i32])
     }
 

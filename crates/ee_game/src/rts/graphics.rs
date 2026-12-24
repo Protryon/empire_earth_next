@@ -16,10 +16,11 @@
 use core::sync::atomic::{AtomicU8, Ordering};
 use ee_base::ts::Event;
 use ee_render::frame::game_scene::SceneChange;
+#[cfg(not(test))]
 use ee_render::renderer::system::Graphics;
 use std::convert::Infallible;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::gamecpp::{ambient_io, render_object::FillState, render_to::ScreenCapture};
 use crate::rts::render_objects::{RenderObject, RenderPass};
@@ -164,47 +165,102 @@ impl Default for GraphicsState {
     }
 }
 
-/// The graphics thread as the others reach it. It is made once, with the game's threads, and its end leaves this in
-/// place: what is asked of it then is dropped, with the answer.
+/// The graphics thread's queue and state.
 struct GraphicsThread {
     requests: Sender<Request>,
     state: Arc<GraphicsState>,
-    graphics: Weak<Graphics>,
 }
 
-static THREAD: OnceLock<GraphicsThread> = OnceLock::new();
+/// The graphics thread as the others reach it. It is made once, with the game's threads, and its end leaves this in
+/// place: what is asked of it then is dropped, with the answer. Without a graphics thread nothing is asked and nobody
+/// waits.
+#[derive(Default)]
+pub(crate) struct GraphicsLink(OnceLock<GraphicsThread>);
 
-/// Whether the graphics thread was made.
-pub(crate) fn exists() -> bool {
-    THREAD.get().is_some()
-}
-
-/// The graphics system the graphics thread draws with.
-pub(crate) fn current_graphics() -> Option<Arc<Graphics>> {
-    THREAD.get()?.graphics.upgrade()
-}
-
-#[cfg(not(test))]
-pub(crate) fn signal_render_now() {
-    if let Some(thread) = THREAD.get() {
-        thread.state.render_now.set();
+impl GraphicsLink {
+    /// Whether the graphics thread was made.
+    pub(crate) fn exists(&self) -> bool {
+        self.0.get().is_some()
     }
-}
 
-pub(crate) fn wait_render_now() {
-    if let Some(thread) = THREAD.get() {
-        thread.state.render_now.wait();
+    #[cfg(not(test))]
+    pub(crate) fn signal_render_now(&self) {
+        if let Some(thread) = self.0.get() {
+            thread.state.render_now.set();
+        }
     }
-}
 
-pub(crate) fn is_paused() -> bool {
-    THREAD.get().is_some_and(|thread| thread.state.pause.paused())
-}
+    pub(crate) fn wait_render_now(&self) {
+        if let Some(thread) = self.0.get() {
+            thread.state.render_now.wait();
+        }
+    }
 
-/// Waits until the graphics thread is paused, or runs again. Without a graphics thread there is nothing to wait for.
-pub(crate) fn wait_paused(paused: bool) {
-    if let Some(thread) = THREAD.get() {
-        thread.state.pause.wait_while(|flags| flags.paused != paused);
+    pub(crate) fn is_paused(&self) -> bool {
+        self.0.get().is_some_and(|thread| thread.state.pause.paused())
+    }
+
+    /// Waits until the graphics thread is paused, or runs again.
+    pub(crate) fn wait_paused(&self, paused: bool) {
+        if let Some(thread) = self.0.get() {
+            thread.state.pause.wait_while(|flags| flags.paused != paused);
+        }
+    }
+
+    /// Asks the graphics thread for something nobody waits for.
+    pub(crate) fn post(&self, request: Request) {
+        if let Some(thread) = self.0.get() {
+            thread.post(request);
+        }
+    }
+
+    /// Asks the graphics thread for something and waits until it is done.
+    fn ask(&self, request: impl FnOnce(Answer) -> Request) {
+        if let Some(thread) = self.0.get() {
+            thread.ask(request);
+        }
+    }
+
+    /// Waits until the graphics thread has handled every request made so far.
+    pub(crate) fn wait_for_queue(&self) {
+        self.ask(Request::Reached);
+    }
+
+    /// Asks for a screenshot and waits until it is saved. The graphics thread puts it off, behind later requests, while
+    /// another thread has the World.
+    #[cfg(not(test))]
+    pub(crate) fn capture_and_wait(&self, capture: ScreenCapture) {
+        self.ask(|saved| Request::Screenshot { capture, saved });
+    }
+
+    /// Waits until the graphics thread has released the scene between two frames. Call it with no World held: the
+    /// release takes it.
+    #[cfg(not(test))]
+    pub(crate) fn release_scene_and_wait(&self) {
+        self.ask(Request::ReleaseScene);
+    }
+
+    /// Asks for a pause or a resume -> whether there is a graphics thread to ask.
+    pub(crate) fn request_pause(&self, pause: bool) -> bool {
+        self.0.get().is_some_and(|thread| thread.request_pause(pause))
+    }
+
+    /// Asks for a resume and waits until the graphics thread runs.
+    pub(crate) fn resume(&self) {
+        self.request_pause(false);
+        self.wait_paused(false);
+    }
+
+    /// Asks for a pause and waits until the graphics thread is paused.
+    pub(crate) fn pause(&self) {
+        self.request_pause(true);
+        self.wait_paused(true);
+    }
+
+    /// `RTSGraphics::Shutdown`: the graphics thread asked to end, and waited for.
+    #[cfg(not(test))]
+    pub(crate) fn shut_down(&self) {
+        self.ask(Request::Quit);
     }
 }
 
@@ -226,44 +282,6 @@ impl GraphicsThread {
         let request = if pause { Request::Pause } else { Request::Resume };
         self.state.pause.request(pause, || self.requests.send(request).is_ok())
     }
-}
-
-/// Asks the graphics thread for something nobody waits for. Without a graphics thread it is dropped.
-pub(crate) fn post(request: Request) {
-    if let Some(thread) = THREAD.get() {
-        thread.post(request);
-    }
-}
-
-/// Asks the graphics thread for something and waits until it is done; at once without a thread to do it.
-fn ask(request: impl FnOnce(Answer) -> Request) {
-    if let Some(thread) = THREAD.get() {
-        thread.ask(request);
-    }
-}
-
-/// Waits until the graphics thread has handled every request made so far.
-pub(crate) fn wait_for_queue() {
-    ask(Request::Reached);
-}
-
-/// Asks for a screenshot and waits until it is saved. The graphics thread puts it off, behind later requests, while
-/// another thread has the World.
-#[cfg(not(test))]
-pub(crate) fn capture_and_wait(capture: ScreenCapture) {
-    ask(|saved| Request::Screenshot { capture, saved });
-}
-
-/// Waits until the graphics thread has released the scene between two frames. Call it with no World held: the release
-/// takes it.
-#[cfg(not(test))]
-pub(crate) fn release_scene_and_wait() {
-    ask(Request::ReleaseScene);
-}
-
-/// Asks for a pause or a resume -> whether there is a graphics thread to ask.
-pub(crate) fn request_pause(pause: bool) -> bool {
-    THREAD.get().is_some_and(|thread| thread.request_pause(pause))
 }
 
 /// What the graphics thread draws with, owned by that thread. The others change it by requests.
@@ -705,7 +723,7 @@ pub fn construct_direct(
     let state = Arc::new(GraphicsState::default());
     let (requests, queue) = channel();
     let graphics = owner.graphics();
-    let made = GraphicsThread { requests: requests.clone(), state: state.clone(), graphics: Arc::downgrade(&graphics) };
+    let made = GraphicsThread { requests: requests.clone(), state: state.clone() };
     let ambient = crate::gamecpp::database::ambient();
     // (the worker stays on its thread: the screens it draws are no other thread's)
     let run = move || {
@@ -716,13 +734,13 @@ pub fn construct_direct(
     };
     let thread = ee_base::ts::MessageThread::spawn("graphics", 0, run).expect("a started graphics thread");
     thread.set_priority(priority);
-    assert!(THREAD.set(made).is_ok(), "the graphics thread is made once");
+    assert!(owner.graphics_thread.0.set(made).is_ok(), "the graphics thread is made once");
 }
 
-/// `EEGraphics::~EEGraphics`: the game's teardown. The thread ended in [`shutdown_direct`].
+/// `EEGraphics::~EEGraphics`: the game's teardown. The thread ended in [`GraphicsLink::shut_down`].
 #[cfg(not(test))]
 pub fn destruct_direct(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    if exists() {
+    if owner.graphics_thread.exists() {
         crate::gamecpp::render_object::release_scene(owner, sim_world);
     }
 }
@@ -741,12 +759,6 @@ pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker
     objects_pass(system, objects, frame.map.is_some(), which, |g, kind, pass| {
         crate::rts::render_objects::pass(g, frame, fill, owner, session, kind, pass)
     })
-}
-
-/// `RTSGraphics::Shutdown`: the graphics thread asked to end, and waited for.
-#[cfg(not(test))]
-pub fn shutdown_direct() {
-    ask(Request::Quit);
 }
 
 #[cfg(test)]
@@ -770,7 +782,7 @@ mod tests {
     /// The same without the worker, which another thread makes for itself with [`worker_of`].
     fn started() -> (Queue, GraphicsThread) {
         let (requests, queue) = channel();
-        (Queue(queue), GraphicsThread { requests, state: Arc::default(), graphics: Weak::new() })
+        (Queue(queue), GraphicsThread { requests, state: Arc::default() })
     }
 
     fn worker_of(thread: &GraphicsThread) -> GraphicsWorker {
@@ -862,11 +874,12 @@ mod tests {
 
     #[test]
     fn without_a_graphics_thread_nothing_waits() {
-        post(Request::ClearObjects);
-        wait_for_queue();
-        wait_paused(true);
-        wait_paused(false);
-        assert!(!request_pause(true) && !is_paused() && !exists());
+        let link = GraphicsLink::default();
+        link.post(Request::ClearObjects);
+        link.wait_for_queue();
+        link.pause();
+        link.resume();
+        assert!(!link.request_pause(true) && !link.is_paused() && !link.exists());
     }
 
     #[test]

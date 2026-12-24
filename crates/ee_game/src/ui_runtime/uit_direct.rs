@@ -77,13 +77,11 @@ pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
 // ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are their owners')
 
-use crate::rts::graphics::is_paused as graphics_paused;
-
-pub(crate) fn ug_graphics_paused() -> bool {
-    graphics_paused()
+pub(crate) fn ug_graphics_paused(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.graphics_thread.is_paused()
 }
-pub(crate) fn gfx_paused() -> bool {
-    graphics_paused()
+pub(crate) fn gfx_paused(owner: &crate::sim_world::WorldCell) -> bool {
+    owner.graphics_thread.is_paused()
 }
 pub(crate) fn mouse_shift_off() {
     crate::rts::mouse::with(|m| m.set_shift_mode(false));

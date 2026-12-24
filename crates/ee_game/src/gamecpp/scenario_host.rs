@@ -135,7 +135,7 @@ pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: V
 
 use ee_sim::world::outputs::CinematicCue;
 
-pub(crate) fn present_cinematic(cue: CinematicCue) {
+pub(crate) fn present_cinematic(owner: &crate::sim_world::WorldCell, cue: CinematicCue) {
     match cue {
         CinematicCue::AudioLatency(ms) => {
             if let Some(m) = ee_audio::sound::managerobj::current() {
@@ -151,9 +151,9 @@ pub(crate) fn present_cinematic(cue: CinematicCue) {
             crate::ui_runtime::ui_objects::UiSignal::HideMessages.post();
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
-            use crate::rts::graphics::{post, Request};
             use ee_render::frame::game_scene::SceneChange;
-            post(Request::Scene(SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 }))
+            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 };
+            owner.graphics_thread.post(crate::rts::graphics::Request::Scene(bars));
         }
         CinematicCue::CloseMainForm => {
             crate::ui_runtime::ui_objects::UiSignal::CloseForm(crate::ui_runtime::ui_objects::main_game_form()).post();
@@ -228,7 +228,7 @@ fn present_dialog(
             action
         };
         match action {
-            Stop => present_cinematic(CinematicCue::StopOneShots),
+            Stop => present_cinematic(owner, CinematicCue::StopOneShots),
             Post(message) => key = crate::ui_runtime::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(owner) {
@@ -237,8 +237,8 @@ fn present_dialog(
             }
             Move { unit, speed, facing } => message_move(owner, unit, speed, facing, sim_world),
             Hide => {
-                present_cinematic(CinematicCue::HideMessages);
-                present_cinematic(CinematicCue::StopOneShots);
+                present_cinematic(owner, CinematicCue::HideMessages);
+                present_cinematic(owner, CinematicCue::StopOneShots);
                 break;
             }
             Finish(_) => break,

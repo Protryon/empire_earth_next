@@ -855,7 +855,7 @@ impl EditorHost for CommandContext<'_> {
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
         let mut spec = scenario_file(file);
         let loaded = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner());
-        crate::gamecpp::gfx_resume_pause(true);
+        self.action_owner().graphics_thread.request_pause(false);
         if let Err(failure) = loaded {
             msg_direct::ui_show_load_save_error(&failure.message);
         }
@@ -1017,7 +1017,7 @@ impl Preparation {
             Self::QuickLoad(load) => {
                 load.run(&mut CommandContext { owner: Some(owner), queued_session: None, given: None }, world)
             }
-            Self::PauseGraphics => crate::gamecpp::startup::pause_graphics(),
+            Self::PauseGraphics => owner.graphics_thread.pause(),
         }
     }
 }

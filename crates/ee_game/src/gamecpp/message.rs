@@ -216,11 +216,9 @@ fn load_main_screen(
     sim_world: &mut ee_sim::World,
 ) {
     if get_byte(m, 1) != 0 {
-        super::gfx_resume_pause(true);
-        crate::rts::graphics::wait_paused(false);
+        owner.graphics_thread.resume();
     } else {
-        super::gfx_resume_pause(false);
-        crate::rts::graphics::wait_paused(true);
+        owner.graphics_thread.pause();
         UiSignal::ShowMainScreen { game: sim_world.world_record.game_screen_active }.post();
         super::camera_host::update(owner, session, 1.0, sim_world);
         // gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {the local

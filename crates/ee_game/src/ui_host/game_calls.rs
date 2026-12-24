@@ -487,8 +487,8 @@ pub(crate) fn texture_resolution<C: Cpp + ?Sized>(c: &mut C, resolution: i32) {
     c.rc_texture_resolution(resolution);
 }
 
-pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {
-    c.rc_ambient(enabled);
+pub(crate) fn ambient<C: Cpp + ?Sized>(c: &mut C, enabled: bool, owner: &crate::sim_world::WorldCell) {
+    c.rc_ambient(enabled, owner);
 }
 
 pub(crate) fn save_preferences<C: Cpp + ?Sized>(c: &mut C) -> u32 {

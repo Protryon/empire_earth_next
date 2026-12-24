@@ -282,7 +282,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_AMBIENT => {
-            ambient(c, a != 0);
+            ambient(c, a != 0, crate::sim_world::cell());
             0
         }
         EE_SCREENS_GAME_SAVE => save_preferences(c),

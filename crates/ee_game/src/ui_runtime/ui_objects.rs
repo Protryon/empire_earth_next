@@ -245,11 +245,6 @@ pub(crate) fn ui_post_start_loading() {
     }
 }
 
-pub(crate) fn ui_resume_graphics() {
-    #[cfg(not(test))]
-    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics();
-}
-
 /// The world form registry owns the forms referenced by these keys.
 pub(crate) fn main_game_form() -> Option<FormKey> {
     FormKey::from_word(manager()?.main_game_form.load(Ordering::Acquire))

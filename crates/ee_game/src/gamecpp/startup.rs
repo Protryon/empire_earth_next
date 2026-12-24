@@ -198,12 +198,6 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
     graphics.access(|g| g.renderer().scene_view_mut().ripple = ripple);
 }
 
-/// Waits for the graphics thread to pause after asking it to.
-pub(crate) fn pause_graphics() {
-    super::gfx_resume_pause(false);
-    crate::rts::graphics::wait_paused(true);
-}
-
 /// Stops the physics' timer and waits for it.
 fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     let physics = owner.physics();
@@ -486,8 +480,8 @@ fn video_mode_changed_text(mode: &VideoMode) -> String {
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
 pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
     owner.music.stop();
-    super::ambient_io::stop_sounds();
-    super::ambient_io::set_enabled(false);
+    super::ambient_io::stop_sounds(owner);
+    super::ambient_io::set_enabled(false, owner);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
@@ -496,11 +490,11 @@ pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
 /// game state cleared. The graphics, the last tick, the loader and the network may each need the World to finish.
 pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
-    pause_graphics();
+    owner.graphics_thread.pause();
     stop_physics_timer(owner);
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
-    crate::rts::graphics::wait_for_queue();
+    owner.graphics_thread.wait_for_queue();
     crate::preload::wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
@@ -579,7 +573,7 @@ pub(crate) fn shut_down_workers(
 ) {
     stop_physics_timer(owner);
     super::comm_delete(false);
-    pause_graphics();
+    owner.graphics_thread.pause();
     let worker = physics.clone();
     let retiring = physics.clone();
     shut_down_physics(
@@ -604,7 +598,7 @@ fn stop_workers(
     super::preload_shutdown(preload);
     world.command(|sim_world| super::app_direct_ops::preload_delete(preload, sim_world));
     #[cfg(not(test))]
-    crate::rts::graphics::shutdown_direct();
+    owner.graphics_thread.shut_down();
     world.command(|sim_world| super::gfx_delete(owner, sim_world));
     drop(music); // its thread ends
     world.command(super::app_direct_ops::user_interface_delete);

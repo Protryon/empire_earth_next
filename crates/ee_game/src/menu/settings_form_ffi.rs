@@ -355,7 +355,9 @@ impl SettingsActions for SettingsSession {
         game_calls::test_sound(&mut Ffi, sound)
     }
     fn ambient(&mut self, enabled: bool) {
-        game_calls::ambient(&mut Ffi, enabled)
+        if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
+            game_calls::ambient(&mut Ffi, enabled, ui.owner);
+        }
     }
     fn set_reverb(&mut self, enabled: bool, _: &mut ee_sim::World) {
         game_view::set_reverb(&mut Ffi, enabled);

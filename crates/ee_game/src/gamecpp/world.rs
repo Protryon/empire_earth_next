@@ -806,8 +806,8 @@ pub(crate) fn start_game(
     owner.music.intensity(1);
     #[cfg(not(test))]
     owner.music.start();
-    super::ambient_io::set_enabled_by_preference();
-    super::ambient_io::restart();
+    super::ambient_io::set_enabled_by_preference(owner);
+    super::ambient_io::restart(owner);
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.

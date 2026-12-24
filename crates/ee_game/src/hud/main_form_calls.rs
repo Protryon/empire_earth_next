@@ -640,14 +640,16 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_mouse_position(x, y);
     }
     fn post_ui_render_object(&mut self) {
-        if self.c.has_graphics() {
-            self.c.gfx_clear_render_objects();
-            self.c.gfx_push_ui_render_object();
+        if let Some(owner) = self.rec.owner.filter(|owner| self.c.has_graphics(owner)) {
+            self.c.gfx_clear_render_objects(owner);
+            self.c.gfx_push_ui_render_object(owner);
         }
     }
     fn fade_in(&mut self) {
-        self.c.post_graphics_all();
-        self.c.gfx_fade_in(0);
+        if let Some(owner) = self.rec.owner {
+            self.c.post_graphics_all(owner);
+            self.c.gfx_fade_in(0, owner);
+        }
     }
     fn blink_civ_builder_button(&mut self, blinking: bool, world: &mut World) {
         self.c.civ_builder_button_blinking(blinking, world);

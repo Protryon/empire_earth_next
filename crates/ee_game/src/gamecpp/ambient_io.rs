@@ -344,30 +344,30 @@ impl AmbientSounds {
 // ---- the other threads' side
 
 /// The change asked of the graphics worker. It handles it before its next frame; nothing waits for that.
-fn ask(switch: Switch) {
-    crate::rts::graphics::post(crate::rts::graphics::Request::AmbientSounds(switch));
+fn ask(owner: &crate::sim_world::WorldCell, switch: Switch) {
+    owner.graphics_thread.post(crate::rts::graphics::Request::AmbientSounds(switch));
 }
 
-pub(crate) fn set_enabled(enabled: bool) {
-    ask(if enabled { Switch::On } else { Switch::Off });
+pub(crate) fn set_enabled(enabled: bool, owner: &crate::sim_world::WorldCell) {
+    ask(owner, if enabled { Switch::On } else { Switch::Off });
 }
 
 /// On or off as the settings say.
-pub(crate) fn set_enabled_by_preference() {
-    set_enabled(super::global_objects::with_settings(|p| p.ambient_sounds));
+pub(crate) fn set_enabled_by_preference(owner: &crate::sim_world::WorldCell) {
+    set_enabled(super::global_objects::with_settings(|p| p.ambient_sounds), owner);
 }
 
-pub(crate) fn stop_sounds() {
-    ask(Switch::Stop);
+pub(crate) fn stop_sounds(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Stop);
 }
 
-pub(crate) fn pause() {
-    ask(Switch::Pause);
+pub(crate) fn pause(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Pause);
 }
 
 /// Unpaused, the next update straight away.
-pub(crate) fn restart() {
-    ask(Switch::Restart);
+pub(crate) fn restart(owner: &crate::sim_world::WorldCell) {
+    ask(owner, Switch::Restart);
 }
 
 #[cfg(test)]

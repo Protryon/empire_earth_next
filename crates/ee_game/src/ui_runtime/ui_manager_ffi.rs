@@ -24,8 +24,8 @@ pub(crate) fn start_editor(sim_world: &mut ee_sim::World) {
 // ---- the UI thread's calls of other modules' functions
 
 /// `EEResetGraphicsValues()` (EERenderObject.cpp): the game's render objects posted, not all.
-pub fn reset_graphics_values() {
-    crate::gamecpp::render_object::post_render_objects(false);
+pub(crate) fn reset_graphics_values(owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::render_object::post_render_objects(&owner.graphics_thread, false);
 }
 
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).

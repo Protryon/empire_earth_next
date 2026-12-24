@@ -232,12 +232,6 @@ pub(crate) fn unit_dereference(
 pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32, _: &mut ee_sim::World) {
     ee_base::plat_core::message::show_message(title, text, flags);
 }
-pub(crate) fn gfx_resume_pause(resume: bool) {
-    #[cfg(not(test))]
-    crate::rts::graphics::request_pause(!resume);
-    #[cfg(test)]
-    let _ = resume;
-}
 /// Whether the campaign file loads.
 pub(crate) fn campaign_loads(file: &[u8], sim_world: &mut ee_sim::World) -> bool {
     let mut campaign = crate::campaign::Campaign::new();

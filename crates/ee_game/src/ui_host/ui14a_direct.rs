@@ -682,14 +682,14 @@ pub(crate) fn pl_gate_unhighlight(
 
 use crate::ui_host::ui_calls_ffi as uic;
 
-pub(crate) fn uim_pause() {
-    uic::ui_pause_graphics()
+pub(crate) fn uim_pause(owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.pause()
 }
-pub(crate) fn uim_resume() {
-    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics()
+pub(crate) fn uim_resume(owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.resume()
 }
-pub(crate) fn ui_resume_graphics() {
-    crate::ui_runtime::ui_objects_ffi::resume_ui_graphics()
+pub(crate) fn ui_resume_graphics(owner: &crate::sim_world::WorldCell) {
+    owner.graphics_thread.resume()
 }
 /// `gUserInterface->OpenForm(form)`.
 pub(crate) fn ev_open_form(form: Option<FormKey>) -> i32 {

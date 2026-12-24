@@ -75,8 +75,8 @@ impl TabHost for Host {
     fn set_full_view(&mut self, full: bool) {
         if full {
             Stage.base_render_list();
-        } else {
-            crate::gamecpp::render_object::post_render_objects(true);
+        } else if let Some(owner) = owner_or_ui() {
+            crate::gamecpp::render_object::post_render_objects(&owner.graphics_thread, true);
         }
     }
     fn set_game_view(&mut self, [left, top, right, bottom]: [f32; 4]) {
@@ -176,7 +176,9 @@ impl EditorFormHost for Host {
         }
     }
     fn step_grid(&mut self, back: bool) {
-        render_objects::step_grid_mode(back);
+        if let Some(owner) = owner_or_ui() {
+            render_objects::step_grid_mode(&owner.graphics_thread, back);
+        }
     }
     fn mouse(&mut self) -> [f32; 2] {
         let at = crate::gamecpp::msg_direct::mouse_position();
@@ -297,7 +299,9 @@ pub(super) struct Stage;
 
 impl EditorStage for Stage {
     fn fade_in(&mut self) {
-        render_objects::post_fade_in(0);
+        if let Some(owner) = owner_or_ui() {
+            render_objects::post_fade_in(&owner.graphics_thread, 0);
+        }
     }
     fn refresh_players(&mut self, players: TabKey, sim_world: &mut ee_sim::World) {
         crate::editor::editor_calls::with_players(Some(players), |tab, h| tab.refresh(h, sim_world));
@@ -305,9 +309,9 @@ impl EditorStage for Stage {
     fn pause_sounds(&mut self) {
         if let Some(owner) = owner_or_ui() {
             owner.music.pause();
+            crate::gamecpp::ambient_io::stop_sounds(owner);
+            crate::gamecpp::ambient_io::pause(owner);
         }
-        crate::gamecpp::ambient_io::stop_sounds();
-        crate::gamecpp::ambient_io::pause();
     }
     fn scroll_at_window_edges(&mut self, scroll: &mut GameAction) {
         let right = crate::ui_host::obj_direct::gb_window_width() - 1.0;
@@ -342,8 +346,10 @@ impl EditorStage for Stage {
         }
     }
     fn base_render_list(&mut self) {
-        render_objects::post_clear();
-        render_objects::post_push(render_objects::RenderObject::UserInterface);
+        if let Some(owner) = owner_or_ui() {
+            render_objects::post_clear(&owner.graphics_thread);
+            render_objects::post_push(&owner.graphics_thread, render_objects::RenderObject::UserInterface);
+        }
     }
     fn free_mouse(&mut self) {
         let (right, bottom) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);

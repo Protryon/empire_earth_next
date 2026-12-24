@@ -172,13 +172,13 @@ What `OnceLock` and `LazyLock` hold in `ee_game` and `ee_render`:
 | `DATABASE`, `SETTINGS` | `database.rs`, `global_objects.rs` | not values made once: a table and the settings behind their locks, see above |
 | `GATE` | `sim_world.rs` | stays as long as other threads than the physics thread enter the World |
 | `PLAYED` | `game_log.rs` | stays: what every exit of the program waits for, also one from a failed check |
-| `THREAD` | `rts/graphics.rs` | the window's: it can go to the `WorldCell`, which has the graphics system already |
 | `MOUSE` | `rts/ge_direct.rs` | the window's: the same |
 | `DRIVER` | `sim_driver/driver.rs` | stays: EE-SIM's own, which its program makes once |
 | `LOG`, `SINK`, `LEVEL`, `DIRECTORY`, `START` | `window_pump.rs`, `sgvw.rs`, `texture_pack_log.rs`, `fixture/poll.rs` | stay: read once from the environment, for diagnostics and the test driver |
 
 Gone: the fixture's `MESSAGE_HOOK` (a field of the `WorldCell`, beside the tick's), the minimap's `LIGHT` (computed when the
-terrain is drawn), and the mods' `ANY` (asked of the mods at each frame).
+terrain is drawn), the mods' `ANY` (asked of the mods at each frame), and the graphics thread's `THREAD`
+(`WorldCell::graphics_thread`, beside the graphics system it draws with; `rts/graphics.rs` `GraphicsLink`).
 
 ## Waiting for the main thread
 

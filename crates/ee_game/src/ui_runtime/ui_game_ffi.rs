@@ -58,11 +58,11 @@ impl LoopHost for GameHost<'_, Ffi> {
         self.c.set_locale_all(crate::ui_host::game_cpp::EeScreensShimText::of(&locale));
     }
     fn create_render_object(&mut self) -> bool {
-        self.c.gfx_push_ui_render_object();
+        self.c.gfx_push_ui_render_object(self.ui.owner);
         true
     }
     fn start_graphics(&mut self) {
-        crate::ui_host::ui_calls::start_graphics(self.c);
+        crate::ui_host::ui_calls::start_graphics(self.c, self.ui.owner);
     }
     fn round_to_nearest(&mut self) {
         ee_base::util::fp::round_to_nearest();
@@ -105,7 +105,7 @@ impl LoopHost for GameHost<'_, Ffi> {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
     fn take_capture(&mut self, width: i32, plain: bool, _: &mut ReleasedWorld<'_>) {
-        crate::ui_runtime::ui_message_calls::take_capture(self.c, width, plain);
+        crate::ui_runtime::ui_message_calls::take_capture(self.c, width, plain, self.ui.owner);
     }
     fn dispatch(&mut self, signal: UiSignal, world: &mut World) {
         crate::ui_runtime::ui_thread_ffi::handle(self.ui, signal, world);

@@ -44,13 +44,13 @@ impl<'a, C: Cpp> Messages<'a, C> {
 /// A screenshot, drawn and saved by the graphics thread and waited for: `width` pixels for the whole map, -1 for the
 /// view as it is. `plain`: the screen as it is shown; otherwise the user interface is left out of the picture. Call it
 /// with no World held: the graphics thread enters the World for the capture's frames.
-pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, width: i32, plain: bool) {
+pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, width: i32, plain: bool, owner: &crate::sim_world::WorldCell) {
     if !plain {
-        c.uim_reset_gfx_values();
+        c.uim_reset_gfx_values(owner);
     }
-    c.uim_save_screenshot(width, plain);
+    c.uim_save_screenshot(width, plain, owner);
     if !plain {
-        c.uim_post_gfx_all();
+        c.uim_post_gfx_all(owner);
     }
 }
 
@@ -60,19 +60,19 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         crate::lobby::shell::defer_join_loading()
     }
     fn pause_graphics(&mut self) {
-        self.0.c.uim_pause();
+        self.0.c.uim_pause(self.0.ui.owner);
     }
     fn resume_graphics(&mut self) {
-        self.0.c.uim_resume();
+        self.0.c.uim_resume(self.0.ui.owner);
     }
     fn post_graphics_pause(&mut self) -> bool {
-        self.0.c.uim_gfx_post_pause()
+        self.0.c.uim_gfx_post_pause(self.0.ui.owner)
     }
     fn post_graphics_resume(&mut self) {
-        self.0.c.uim_gfx_post_resume();
+        self.0.c.uim_gfx_post_resume(self.0.ui.owner);
     }
     fn wait_graphics_paused(&mut self, paused: bool) {
-        self.0.c.gfx_wait_paused(paused);
+        self.0.c.gfx_wait_paused(paused, self.0.ui.owner);
     }
     fn change_rasterizer(&mut self, world: &mut World) {
         ui_calls::change_rasterizer(self.0.c, world);
@@ -289,10 +289,10 @@ mod tests {
     #[test]
     fn a_capture_without_the_interface_takes_it_off_and_posts_it_again() {
         let mut fake = Fake::default();
-        take_capture(&mut fake, 1024, true);
+        take_capture(&mut fake, 1024, true, crate::sim_world::cell());
         assert_eq!(fake.calls(), "uim_save_screenshot(1024, true)");
         let mut fake = Fake::default();
-        take_capture(&mut fake, -1, false);
+        take_capture(&mut fake, -1, false, crate::sim_world::cell());
         assert_eq!(fake.calls(), "uim_reset_gfx_values()\nuim_save_screenshot(-1, false)\nuim_post_gfx_all()");
     }
 
