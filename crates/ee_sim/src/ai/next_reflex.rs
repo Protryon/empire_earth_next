@@ -63,15 +63,13 @@ pub(crate) fn enemy(
         }
         Roster::Installed(_) => {
             // A micro-only installation may omit the computer's danger lists.
-            if owner.computer()?.fields.mLists.is_none()
-                || roster.player(owner.raw_id() as usize)?.handle() != me.0.raw_u64()
-            {
+            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.key() != me.0 {
                 return None;
             }
         }
     }
     let other = roster.player(attacker as usize)?;
-    if other.handle() == me.0.raw_u64() || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+    if other.key() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
         return None;
     }
     Some((publication, other.player().is_human()))

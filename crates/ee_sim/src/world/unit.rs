@@ -697,7 +697,7 @@ pub struct Units {
     resource_users: BTreeMap<u32, u32>,
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
-    by_handle: HandleMap<UnitId>,
+    by_handle: HandleMap<UnitHandle, UnitId>,
     /// Lives as long as the arena, so no unit gets the handle of an earlier one.
     pub(super) keys: KeyIssuer<UnitHandle>,
     /// Multi-chunk `mInitialContactLocation` slot pool mirroring `UMemoryPool<EEComplexUnit>`
@@ -768,7 +768,7 @@ impl Units {
 
     /// Give `unit` the handle it will have in this arena, for a record that links to it before it is inserted.
     pub fn name(&mut self, unit: &mut Unit) -> u64 {
-        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains(key.raw() as u64)));
+        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains(key)));
         unit.as_handle()
     }
 
@@ -788,7 +788,7 @@ impl Units {
         let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None, pool_slot };
         let id = self.arena.insert(entry);
         if let Some(key) = key {
-            self.by_handle.insert(key.raw() as u64, id);
+            self.by_handle.insert(key, id);
         }
         (id, handle)
     }
@@ -910,7 +910,7 @@ impl Units {
             self.contact_loc_pool.free(slot, entry.unit.complex.mInitialContactLocation);
         }
         if let Some(key) = entry.unit.key {
-            self.by_handle.remove(key.raw() as u64);
+            self.by_handle.remove(key);
         }
         if let Some(saved) = entry.saved_id {
             if self.by_saved_id.get(&saved) == Some(&id) {
@@ -929,7 +929,7 @@ impl Units {
     /// Looks up the [`UnitId`] of a unit handle.
     #[inline]
     pub fn id_of_handle(&self, handle: impl UnitHandleKey) -> Option<UnitId> {
-        self.by_handle.get(handle.key()?.raw_u64()).copied()
+        self.by_handle.get(handle.key()?).copied()
     }
 
     /// The handle of `id`'s unit, while the arena holds it.
@@ -1039,9 +1039,9 @@ impl Units {
         self.arena.iter()
     }
 
-    /// Returns transitional handles of all currently allocated pooled complex units.
-    pub fn pooled_handles(&self) -> Vec<u64> {
-        self.arena.values().filter(|e| e.pooled).map(UnitEntry::handle).collect()
+    /// The handles of all currently allocated pooled complex units.
+    pub fn pooled_handles(&self) -> Vec<UnitHandle> {
+        self.arena.values().filter(|e| e.pooled).filter_map(|e| e.unit.key()).collect()
     }
 
     /// Clear references only for pool allocations, last used slot first.
@@ -1332,9 +1332,9 @@ mod tests {
     #[test]
     fn leak_reporting_keeps_heap_units_and_clears_both_reference_counts() {
         let mut units = Units::new();
-        let (first, first_handle) = units.insert(Box::new(Unit::new(true)), true);
+        let (first, first_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
         let (heap, _) = units.insert(Box::new(Unit::new(true)), false);
-        let (last, last_handle) = units.insert(Box::new(Unit::new(true)), true);
+        let (last, last_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
         units.add_holder(last);
         assert_eq!(units.pooled_handles(), [first_handle, last_handle]);
         units.clear_pooled_holders();

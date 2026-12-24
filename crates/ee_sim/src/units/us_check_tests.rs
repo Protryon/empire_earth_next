@@ -125,7 +125,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     u.rts.mTileX = 5;
     u.rts.mTileY = 1;
     u.unit.mHitPoints = -7;
-    u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
+    u.rts.mTileNode = Some(parent);
     u.tile_node = Some(crate::world::unit::RtsUnitLink {
         prev: Some(crate::world::unit::Before::Head),
         next: UnitHandle::from_u64(8),
@@ -135,7 +135,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     w.units_mut().chain_first = Some(parent);
     w.units_mut().get_mut(parent).unwrap().rts.mTileNode = None;
     assert_eq!(chain_hash(&w), (1, 0x8000_0004));
-    w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
+    w.units_mut().get_mut(parent).unwrap().rts.mTileNode = Some(parent);
     w.units_mut().get_mut(parent).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], UnitHandle::from_u64(8)));
 }

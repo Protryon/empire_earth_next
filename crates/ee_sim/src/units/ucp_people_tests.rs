@@ -84,7 +84,7 @@ impl CitizenHost for Citizen {
                     removal_thunder_every: 2,
                     ..Default::default()
                 },
-                sound: crate::units::audio::Cue::mock(5),
+                sound: Some(crate::units::audio::Cue::mock(5)),
                 effects: Default::default(),
             },
         ))
@@ -104,7 +104,7 @@ impl CitizenHost for Citizen {
         [0.5, 0., 1.]
     }
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3], _sim_world: &mut crate::World) {
-        self.sounds.push((sound.handle, params));
+        self.sounds.push((sound.handle.raw_u64(), params));
     }
     fn citizen_stage(
         &mut self,
@@ -225,7 +225,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let mut rows: Vec<Option<EffectRow>> = (0..=index).map(|_| None).collect();
         rows[index] = Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mIntParam1: 500, mParam1: 1., ..Default::default() },
-            object: 0,
+            object: None,
             linked: [0; 3],
         });
         world.shared.graphic_effects.replace(rows);
@@ -406,7 +406,7 @@ impl ConversionHost for Priest {
         Some(crate::ids::PlayerHandle::from_raw(3))
     }
     fn play_full(&mut self, sound: crate::units::audio::Cue, _sim_world: &mut crate::World) {
-        self.events.push(Play(sound.handle))
+        self.events.push(Play(sound.handle.raw_u64()))
     }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds, _sim_world: &mut crate::World) {
         unreachable!()
@@ -677,7 +677,7 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     for index in [indicator, 0xd9, 0xda] {
         rows[index as usize] = Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() },
-            object: 0,
+            object: None,
             linked: [0; 3],
         });
     }
@@ -839,7 +839,7 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let victim = world.units_mut().get_mut(id).unwrap();
     victim.rts.mPlayer = Some(slot);
-    victim.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    victim.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     victim.unit.mComplexUnit = Some(id);
     victim.complex.mIsDisabled = true;
     victim.complex.mDisabledReason = 1;

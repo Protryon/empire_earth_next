@@ -1473,10 +1473,8 @@ impl Pending {
             let key = world.units().id_of_handle(handle)?;
             let unit = world.units().get(key)?;
             let node = unit.tile_node?;
-            (unit.rts.mIsValid
-                && unit.rts.mTileNode == crate::ids::TileNodeHandle::from_u64(key.to_raw())
-                && node == Default::default())
-            .then_some((handle, unit.rts.mTileX))
+            (unit.rts.mIsValid && unit.rts.mTileNode == Some(key) && node == Default::default())
+                .then_some((handle, unit.rts.mTileX))
         })
         .ok_or("invalid native unit chain")?;
         if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {

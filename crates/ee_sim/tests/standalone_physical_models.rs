@@ -8,7 +8,7 @@ use ee_sim::{
         model_store::{CemFrame, CemModel, Counts},
         model_tree::ModelTree,
     },
-    ids::{PlayerId, SavedUnitId, UnitId},
+    ids::{GraphicObjectHandle, PlayerId, SavedUnitId, UnitId},
     units::{kinds::EE_OBJECT_UNIT, tick_driver::offline::UnitArchive},
     world::{Player, Unit},
     World,
@@ -42,9 +42,9 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
     let handle = table.push(graphic);
     table.install_models(models.finish().into());
     world.install_graphics(table);
-    let root = world.graphics().model(handle as u64, 3).unwrap();
+    let root = world.graphics().model(handle, 3).unwrap();
     let mut data = (**world.data()).clone();
-    data.media = vec![handle];
+    data.media = vec![GraphicObjectHandle::opt_raw(handle)];
     world.install_data(data.into());
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;

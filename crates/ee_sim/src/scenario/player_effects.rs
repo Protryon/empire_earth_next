@@ -454,15 +454,15 @@ mod tests {
             );
             drop(world);
             if available {
-                sounds.replace(
-                    (0..=crate::game_ids::EESoundID::kSoundTrumpets as usize)
-                        .map(|i| (i + 1, Arc::downgrade(&row), b"horn.wav".as_slice())),
-                );
+                sounds.replace((0..=crate::game_ids::EESoundID::kSoundTrumpets as usize).map(|i| {
+                    (crate::ids::SoundObjectHandle::fixture(i + 1), Arc::downgrade(&row), b"horn.wav".as_slice())
+                }));
             }
             (&owner as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| super::super::media_effects::trumpets(&owner, &sounds, sim_world));
             let outputs = owner.0.lock().unwrap().take_outputs();
-            let handle = crate::game_ids::EESoundID::kSoundTrumpets as usize + 1;
+            let handle =
+                crate::ids::SoundObjectHandle::fixture(crate::game_ids::EESoundID::kSoundTrumpets as usize + 1);
             assert_eq!(
                 outputs,
                 available.then(|| vec![Output::Audio(Audio::OneShot { handle, params: [1., 0., 1.] })])

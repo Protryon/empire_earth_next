@@ -410,7 +410,6 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
 
 #[test]
 fn owner_range_resolves_the_attached_computer_and_missing_brain() {
-    use crate::units::player_objects::ComputerPlayerHandle;
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(3).unwrap();
     let mut item = Box::new(crate::world::Unit::new(true));
@@ -419,7 +418,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     assert_eq!(OwnerState::read(&world, world.units().get_by_handle(unit)).flags, Owner::default());
     let mut cp = Box::new(crate::world::Player::new_computer());
     cp.rts.mPlayerID = 3;
-    cp.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
+    cp.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(1);
     cp.computer_mut().unwrap().fields.mMaxAttackResponseRange = 27.5;
     world.set_player(id, cp);
     let state = OwnerState::read(&world, world.units().get_by_handle(unit));
@@ -427,7 +426,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     assert_eq!(state.range, 27.5);
     let mut pending = Box::new(crate::world::Player::new());
     pending.rts.mPlayerID = 3;
-    pending.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
+    pending.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(1);
     world.set_player(id, pending);
     let state = OwnerState::read(&world, world.units().get_by_handle(unit));
     assert!(state.flags.computer);

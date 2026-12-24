@@ -3,7 +3,7 @@
 use crate::iced_ui::{with_nav_model, ScreenId};
 use crate::menu::debug_sound::{DebugSoundHost, Slider};
 use crate::ui_host::{game_cpp::Cpp, sgvw};
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 
 pub(super) struct Host<C>(pub(super) C);
 
@@ -13,7 +13,7 @@ impl<C: Cpp> DebugSoundHost for Host<C> {
         let c = &mut self.0;
         let unit = c.first_selected_unit(sim_world);
         let selected = unit.is_some() && c.debug_sound_has_complex(unit, sim_world);
-        let sound = selected.then(|| c.debug_sound_of(unit, slider, sim_world)).filter(|sound| !sound.is_null());
+        let sound = selected.then(|| c.debug_sound_of(unit, slider, sim_world)).flatten();
         if let Some(g) = begun {
             let answer = u32::from(selected) + u32::from(sound.is_some());
             sgvw::record(g, &format!("C debug_sound {slider:?} -> {answer}"));

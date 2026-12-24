@@ -143,7 +143,7 @@ impl Airfield {
 
     fn read(world: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
         let traffic_type = class.map_or(0, |c| c.fields.mAirTrafficType);
-        let control = crate::world::UnitView::from_world_handle(world, u.as_handle())
+        let control = crate::world::UnitView::from_world_handle(world, u.key())
             .and_then(|view| view.player_in(world))
             .and_then(|player| {
                 let index = usize::try_from(i64::from(traffic_type) - 1).ok()?;

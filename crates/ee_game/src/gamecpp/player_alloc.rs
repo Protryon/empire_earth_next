@@ -135,7 +135,7 @@ fn create_and_destroy_publish_the_same_allocation() {
         let p = world.player_by_handle(player).unwrap();
         assert!(p.is_human());
         let tree = p.objects.mTechnologies.unwrap();
-        assert_eq!(world.tech().tree_fields(tree).mPlayer.raw(), player.raw());
+        assert_eq!(world.tech().tree_fields(tree).mPlayer, Some(player));
     });
     let released = retire(&owner, PlayerRetirement::destroy(player), sim_world).unwrap();
     assert_eq!(released.handle(), player);

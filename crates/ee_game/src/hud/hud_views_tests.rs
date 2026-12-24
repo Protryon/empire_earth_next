@@ -81,7 +81,7 @@ fn hud_reads_over_the_views() {
     base_class.fields.mAttack = 9;
     base_class.fields.mRange = 1.5;
     let mut stats = FakeStats::new(Some(base_cid));
-    stats.links.mButton = ee_sim::world::unit_class_fields::ButtonHandle::from_raw(0xb00);
+    stats.links.mButton = ee_sim::ids::ButtonHandle::from_raw(0xb00);
     stats.fields.mMaxHitPoints = 40;
     stats.fields.mBuildTimeScale = 0.0;
     stats.fields.mAttack = 3.25;
@@ -122,7 +122,7 @@ fn hud_reads_over_the_views() {
             {
                 let mut u = Box::new(Unit::new(true));
                 u.rts.mObjectKind.mValue = 2;
-                u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(1);
+                u.rts.mTileNode = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
                 u.rts.mPlayer = Some(me_id);
                 u.unit.mUnitClass = Some(citizen_cid);
                 u.unit.mStats = Some(stats_handle);
@@ -174,7 +174,7 @@ fn hud_reads_over_the_views() {
     let group = ee_sim::world::game_hooks::with_world_mut(|w| {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
-        me.objects.upgrades = vec![stats_handle.raw_u64()];
+        me.objects.upgrades = vec![Some(stats_handle)];
         me.objects.mSelectedGroup = Some(group);
         me.objects.mSelectedViewedUnit = ee_sim::ids::UnitHandle::from_u64(airport_h);
         group

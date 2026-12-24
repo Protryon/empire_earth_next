@@ -48,17 +48,18 @@ mod upgrade_level_tests {
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
         let sim_world = &mut ee_sim::World::new();
-        use ee_sim::units::upgrade_media::MediaSlot;
+        use ee_sim::units::upgrade_media::{MediaLink, SoundSlot};
+        let sound = ee_sim::ids::SoundObjectHandle::from_raw(123).unwrap();
         let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
-        upgrade.links.set_media_slot(MediaSlot::SelectionFirst, 123);
+        upgrade.links.set_media(MediaLink::Sound(SoundSlot::SelectionFirst, sound));
         let handle = sim_world.register_upgrade(upgrade);
-        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle.raw_u64(), true, 0);
-        assert_eq!(read(sim_world), 123);
+        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle, true, 0);
+        assert_eq!(read(sim_world), Some(sound));
         sim_world.remove_upgrade(handle);
         assert!(!sim_world.is_live_upgrade(handle));
-        assert_eq!(read(sim_world), 0);
+        assert_eq!(read(sim_world), None);
         sim_world.remove_upgrade(handle);
-        assert_eq!(sim_world.upgrade_sound(0, true, 0), 0);
+        assert_eq!(sim_world.upgrade_sound(None, true, 0), None);
     }
 
     #[test]
@@ -84,8 +85,8 @@ mod upgrade_level_tests {
         assert!(world.class(ClassId::new(0)).is_none());
         batch.resume(pending, Box::default());
         assert!(batch.apply_in(&mut world).is_none());
-        let script = |i| world.class(ClassId::new(i)).unwrap().links.mAIScript.raw();
-        assert_ne!(script(0), 0);
+        let script = |i| world.class(ClassId::new(i)).unwrap().links.mAIScript;
+        assert!(script(0).is_some());
         assert_eq!(script(0), script(1));
     }
 
@@ -101,7 +102,7 @@ mod upgrade_level_tests {
         assert_ne!(table, 0);
         let mut shooter = UnitClass::new();
         shooter.links.mProjectileClass = Some(ClassId::new(1));
-        shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_raw(table);
+        shooter.links.mImprovements = ee_sim::ids::UpgradeDataHandle::from_raw(table);
         let id = ClassId::new(0);
         let cls = world.unit_classes_mut().insert(id, shooter);
         let proj = world.unit_classes_mut().insert(ClassId::new(1), UnitClass::new());

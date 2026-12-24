@@ -53,7 +53,7 @@ impl<F: FileIo> CalamityIo for FileFieldIo<F> {
 impl AreaRecords {
     fn saved_reference(&self, world: &crate::World, effect: AreaEffectHandle) -> EeAreaEffectSavedRef {
         let Some(handle) = world.area_effects.fields(effect).mUnit else { return Default::default() };
-        let Some(owner) = world.units().get_by_handle(handle.raw() as u64) else {
+        let Some(owner) = world.units().get_by_handle(handle) else {
             return EeAreaEffectSavedRef { mOwner: 0, mIndex: -1 };
         };
         // The original scan kept the last occurrence when a list contained duplicates.

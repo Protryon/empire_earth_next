@@ -1,7 +1,7 @@
 //! Debug sound controls for the first selected unit. Form 22 adjusts ten
 //! sound levels and shows each changed level beside its slider.
 
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 
 /// Slider order matches the ten controls of form 22.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

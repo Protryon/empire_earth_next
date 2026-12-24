@@ -532,7 +532,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                 StanceAction::Unchanged => break,
                 StanceAction::Share { count, me, target } => {
                     for _ in 0..count {
-                        self.h.request_sharing(owner, other.raw_u64(), !joining, sim_world);
+                        self.h.request_sharing(owner, other, !joining, sim_world);
                     }
                     self.h.relations(
                         |r| {

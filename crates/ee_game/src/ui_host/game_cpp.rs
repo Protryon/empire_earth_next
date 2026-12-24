@@ -24,8 +24,7 @@ use crate::menu::file_archive::ArchiveKey;
 use crate::physics::PhysicsTimer;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, UnitClassHandle, UnitHandle};
 
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
@@ -571,9 +570,9 @@ impl ShimRet for Option<ee_audio::sound::managerobj::SoundManagerId> {
 
 /// The fake's answer is the key's number (0: none).
 #[cfg(test)]
-impl ShimRet for SoundObjectHandle {
+impl ShimRet for Option<SoundObjectHandle> {
     fn from_fake(v: i64) -> Self {
-        Self::from_raw(v as usize)
+        SoundObjectHandle::from_raw(v as usize)
     }
 }
 impl ShimRet for Option<GameWindow> {
@@ -927,10 +926,10 @@ shims! {
     Cpp for Ffi;
     // EEScreens.cpp's (game_calls.rs)
     fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
-    fn sound_object(id: u32) -> SoundObjectHandle = ui15a_direct::sound_object;
+    fn sound_object(id: u32) -> Option<SoundObjectHandle> = ui15a_direct::sound_object;
     fn sound_load_media(sound: SoundObjectHandle) = ui15a_direct::sound_load_media;
     fn sound_play(sound: SoundObjectHandle) = ui15a_direct::sound_play;
-    fn sound_hot_key_alarm() -> SoundObjectHandle = ui15a_direct::sound_hot_key_alarm;
+    fn sound_hot_key_alarm() -> Option<SoundObjectHandle> = ui15a_direct::sound_hot_key_alarm;
     fn game_window() -> Option<GameWindow> = obj_direct::game_window;
     fn settings_window_mode() -> u32 = es_direct::settings_window_mode;
     fn window_set_fixed_size(window: GameWindow, fixed: i32) = es_direct::window_set_fixed_size;
@@ -1575,7 +1574,7 @@ shims! {
     fn world_pause(pause: bool) -> i32 = crate::gamecpp::world::pause;
     @sim_world: &ee_sim::World; fn first_selected_unit() -> Option<UnitHandle> = debug_sound_ffi::first_selected_unit;
     @sim_world: &ee_sim::World; fn debug_sound_has_complex(unit: Option<UnitHandle>) -> bool = debug_sound_ffi::has_complex;
-    @sim_world: &ee_sim::World; fn debug_sound_of(unit: Option<UnitHandle>, slider: Slider) -> SoundObjectHandle = debug_sound_ffi::sound_of;
+    @sim_world: &ee_sim::World; fn debug_sound_of(unit: Option<UnitHandle>, slider: Slider) -> Option<SoundObjectHandle> = debug_sound_ffi::sound_of;
     fn sound_set_volume(sound: SoundObjectHandle, volume: f32) = debug_sound_ffi::set_volume;
     fn sc_send_player_information(info: PlayerInformation) = es_direct::sc_send_player_information;
     fn sc_send_game_option(option: i32, value: i32) = es_direct::sc_send_game_option;

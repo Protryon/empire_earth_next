@@ -365,8 +365,9 @@ impl IconUnit {
     /// Read the button and health in one visit to the unit and its stats.
     pub(crate) fn icon(self, world: &ee_sim::World) -> (i64, f32) {
         let Some(unit) = self.view(world) else { return UNKNOWN_ICON };
-        let (button, max) =
-            unit.stats().map_or((0, 0), |stats| (stats.button_handle() as i64, stats.max_hit_points() as i32));
+        let (button, max) = unit.stats().map_or((0, 0), |stats| {
+            (stats.links().mButton.map_or(0, |button| button.raw() as i64), stats.max_hit_points() as i32)
+        });
         (button, unit.hit_points() as i32 as f32 / max as f32)
     }
 }

@@ -275,7 +275,7 @@ impl Pause {
             }
             Callback::Sight(other) => {
                 let mut refs = crate::units::player::refs_of(owner, Some(active.player)).expect("wonder owner");
-                refs.request_sharing(owner, other.raw_u64(), active.add, sim_world);
+                refs.request_sharing(owner, other, active.add, sim_world);
             }
         }
         active
@@ -344,8 +344,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 let mut p = 1;
                 while p < self.h.player_count() {
                     if p != me && self.saved_ref(|s| s.mEnemies.get(p as usize).copied()) == Some(1) {
-                        let other = self.h.player_at(p);
-                        if other != 0 {
+                        if let Some(other) = self.h.player_at(p) {
                             self.h.request_sharing(owner, other, power.add, sim_world);
                         }
                     }

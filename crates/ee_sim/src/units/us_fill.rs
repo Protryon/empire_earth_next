@@ -27,8 +27,7 @@ impl Roster {
 
 /// The previous link distinguishes a member of the map chain from a detached node.
 pub(super) fn tile_link(units: &crate::world::unit::Units, u: &Unit) -> Option<crate::world::unit::RtsUnitLink> {
-    let node = crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode);
-    units.get(crate::ids::UnitId::from_raw(node)?)?.tile_node
+    units.get(u.rts.mTileNode?)?.tile_node
 }
 
 /// The entry of a unit and the next unit of its list. A listed unit uses its list's owner, even when its own

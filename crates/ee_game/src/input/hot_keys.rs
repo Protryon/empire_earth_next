@@ -323,8 +323,7 @@ fn select_aircraft<H: HotKeyHost + ?Sized>(h: &mut H, kind: Aircraft, sim_world:
 }
 
 pub(super) fn play_alarm(host: &mut impl crate::ui_host::game_cpp::Cpp) {
-    if !host.sound_hot_key_alarm().is_null() {
-        let sound = host.sound_hot_key_alarm();
+    if let Some(sound) = host.sound_hot_key_alarm() {
         host.sound_play(sound);
     }
 }
@@ -342,9 +341,9 @@ mod tests {
         play_alarm(&mut host);
         assert_eq!(host.calls(), "sound_hot_key_alarm()");
         let mut host = crate::ui_host::game_cpp::Fake::default();
-        host.answer("sound_hot_key_alarm", &[41, 41]);
+        host.answer("sound_hot_key_alarm", &[41]);
         play_alarm(&mut host);
-        assert_eq!(host.calls(), "sound_hot_key_alarm()\nsound_hot_key_alarm()\nsound_play(SoundObjectHandle(41))");
+        assert_eq!(host.calls(), "sound_hot_key_alarm()\nsound_play(SoundObjectHandle(41))");
     }
 
     #[test]

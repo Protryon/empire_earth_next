@@ -277,7 +277,7 @@ impl Garrison for &crate::World {
     fn computer(&self, unit: Option<UnitHandle>) -> bool {
         crate::world::UnitView::from_world_handle(self, unit)
             .and_then(|u| u.player_in(self))
-            .is_some_and(|p| p.computer_player_handle() != 0)
+            .is_some_and(|p| p.has_computer_player())
     }
     fn rally_ready(&mut self, unit: Option<UnitHandle>, queue: usize) -> bool {
         super::goals::with_queue_in(self, unit, queue, |q| {
@@ -326,13 +326,7 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
 ) {
     let Departure { cargo, refresh, rally, .. } = choice;
     #[cfg(not(test))]
-    let rally = super::goals::QueuePass::clear_passenger(
-        h.action_owner(),
-        (UnitHandle::opt_u64(cargo), UnitHandle::opt_u64(unit)),
-        refresh,
-        rally,
-        sim_world,
-    );
+    let rally = super::goals::QueuePass::clear_passenger(h.action_owner(), (cargo, unit), refresh, rally, sim_world);
     #[cfg(test)]
     let rally = if refresh {
         h.clear_orders(cargo, true);

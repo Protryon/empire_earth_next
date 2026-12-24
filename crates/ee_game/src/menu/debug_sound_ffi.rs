@@ -5,8 +5,8 @@ use crate::menu::debug_sound::{self, Slider};
 use crate::menu::debug_sound_calls::Host;
 use crate::preload_media;
 use crate::ui_host::game_cpp::Ffi;
-use ee_sim::ids::UnitHandle;
-use ee_sim::world::unit_class_fields::{EeUnitsUnitClassLinks, SoundObjectHandle};
+use ee_sim::ids::{SoundObjectHandle, UnitHandle};
+use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
 
 pub(crate) fn run(message: Message, sim_world: &mut ee_sim::World) {
     let Some(command) = message.command() else { return };
@@ -25,14 +25,18 @@ pub(crate) fn has_complex(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -
     records::with_unit_in(unit, |u| u.unit.mComplexUnit.is_some(), sim_world)
 }
 
-/// The sound of the unit's class or of its class's model; the null handle when it has none.
-pub(crate) fn sound_of(unit: Option<UnitHandle>, slider: Slider, sim_world: &ee_sim::World) -> SoundObjectHandle {
+/// The sound of the unit's class or of its class's model, if it has one.
+pub(crate) fn sound_of(
+    unit: Option<UnitHandle>,
+    slider: Slider,
+    sim_world: &ee_sim::World,
+) -> Option<SoundObjectHandle> {
     let class = records::complex_unit(unit, sim_world);
-    let of_class = |sound: fn(EeUnitsUnitClassLinks) -> SoundObjectHandle| {
+    let of_class = |sound: fn(EeUnitsUnitClassLinks) -> Option<SoundObjectHandle>| {
         sound(records::try_with_unit_class_in(class, |class| class.links, sim_world).expect("live unit class"))
     };
     let of_model = |second, index| {
-        let model = records::try_with_unit_class(class, |class| class.links.mModel.raw(), sim_world).unwrap_or(0);
+        let model = records::try_with_unit_class(class, |class| class.links.mModel, sim_world).flatten();
         preload_media::graphic_sound(model, second, index, sim_world)
     };
     match slider {

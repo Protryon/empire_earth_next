@@ -1,6 +1,6 @@
 use super::*;
 use crate::menu::debug_sound::{self, DebugSoundHost, Values};
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -74,7 +74,7 @@ struct Host {
 
 impl DebugSoundHost for Host {
     fn selected_sound(&mut self, _: Slider, _sim_world: &mut ee_sim::World) -> Option<SoundObjectHandle> {
-        self.selected.then(|| SoundObjectHandle::from_raw(1))
+        SoundObjectHandle::from_raw(usize::from(self.selected))
     }
     fn set_volume(&mut self, _: SoundObjectHandle, volume: f32, _sim_world: &mut ee_sim::World) {
         self.volume = Some(volume);

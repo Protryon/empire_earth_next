@@ -1,8 +1,13 @@
 //! A few orders carry the number of a player or of a unit they are for. The interface only fills in its own player
 //! and that player's units, and the order runs only when both still belong to the sender.
+//!
+//! One is not only the interface's: a finished granary asks for its fields itself, and every machine sends that for
+//! every player's granary. The host's message counts for all of them, the computer players' too, which have no
+//! machine of their own. Another machine's counts for its player's granaries.
 use super::accepted::{linked_unit, seat, sender};
 use super::{t, Record};
 use crate::ids::PlayerHandle;
+use crate::netmsg::session::SLOT_SERVER;
 use crate::world::Player;
 use crate::World;
 
@@ -24,7 +29,10 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         t::SET_RALLY_GOAL => own_unit(record.u32(3)),
         t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),
         // (all ones: the sender's selection)
-        t::REPLANT_FARMS => record.u32(1) == u32::MAX || own_unit(record.u32(1)),
+        t::REPLANT_FARMS => {
+            let granary = record.u32(1);
+            granary == u32::MAX || slot == SLOT_SERVER || own_unit(granary)
+        }
         t::CAST_CALAMITY => own_unit(record.u32(1)),
         // A friend's transport shows its passengers too.
         t::IMMEDIATE_CARGO_UNLOAD => own_unit(record.u32(1)) || own_unit(record.u32(2)),
@@ -51,6 +59,7 @@ mod tests {
     use super::*;
     use crate::ids::{PlayerId, UnitHandle};
     use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+    use crate::units::game_over::Migration;
     use crate::world::Unit;
 
     /// Player 2 sends as slot 3. Player 1 is its friend, player 4 its enemy, and nobody has seat 3.
@@ -160,6 +169,59 @@ mod tests {
         let mut record = Record::new(t::REPLANT_FARMS, &mut fields);
         record.set_u32(1, u32::MAX);
         assert!(is_for_its_sender(&table(), SLOT, &record));
+    }
+
+    /// Whether the message that a finished granary makes on the machine in `slot` counts.
+    fn plants(world: &World, slot: u8, granary: u32) -> bool {
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(t::REPLANT_FARMS, &mut fields);
+        record.set_u32(1, granary);
+        is_for_its_sender(world, slot, &record)
+    }
+
+    /// Player 4 without a machine: it has a computer player, and no message carries its slot.
+    #[test]
+    fn a_computer_players_granary_is_planted_by_the_hosts_message() {
+        let world = table();
+        assert!(plants(&world, SLOT_SERVER, ENEMYS));
+        assert!(!plants(&world, SLOT, ENEMYS));
+    }
+
+    #[test]
+    fn a_joiners_granary_is_planted_by_the_hosts_message_and_its_own() {
+        let world = table();
+        assert!(plants(&world, SLOT_SERVER, OWN));
+        assert!(plants(&world, SLOT, OWN));
+    }
+
+    #[test]
+    fn the_hosts_granary_is_planted_by_its_own_message_alone() {
+        let world = table();
+        assert!(plants(&world, SLOT_SERVER, FRIENDS));
+        assert!(!plants(&world, SLOT, FRIENDS));
+    }
+
+    /// The host without a player of its own: a game of computer players.
+    #[test]
+    fn a_granary_is_planted_when_the_host_does_not_play() {
+        let mut world = table();
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        assert!(plants(&world, SLOT_SERVER, ENEMYS));
+    }
+
+    /// The host left and player 2's machine runs the game: its messages carry the host's slot from then on.
+    #[test]
+    fn the_machine_that_took_the_game_over_plants_for_every_player() {
+        let mut world = table();
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        assert!(Migration { seat: 2, slot: SLOT_SERVER }.begin(&mut world).is_none());
+        for granary in [OWN, FRIENDS, ENEMYS] {
+            assert!(plants(&world, SLOT_SERVER, granary), "{granary:#x}");
+            assert!(!plants(&world, SLOT, granary), "{granary:#x}: nobody has that slot now");
+        }
+        // the player who stayed a guest
+        assert!(plants(&world, 5, ENEMYS));
+        assert!(!plants(&world, 5, OWN));
     }
 
     #[test]

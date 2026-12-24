@@ -509,7 +509,7 @@ mod tests {
         with_world_mut(|w| {
             assert_eq!(ready_placed_unit(w, Some(handle)), None);
             assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
-            w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            w.units_mut().get_mut(parent).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             ready_placed_unit(w, Some(handle)).unwrap();
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);

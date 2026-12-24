@@ -56,7 +56,7 @@ fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: UnitHandle, other: O
         f.mTileX,
         f.mTileY,
         f.mIsValid as i32,
-        crate::ids::TileNodeHandle::opt_raw(f.mTileNode),
+        f.mTileNode.map_or(0, |node| node.to_raw()),
         links(unit)
     );
     match other {

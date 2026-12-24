@@ -1,10 +1,9 @@
 //! Read database epochs, node data and unit-class costs. Player tree ownership
 //! and save streams are handled by ee_sim::tech.
 
-use ee_sim::ids::TechTreeId;
+use ee_sim::ids::{ButtonHandle, TechTreeId};
 use ee_sim::tech::nodes::EeTechTreeRecord;
 use ee_sim::tech::tech_ids::DatabaseEntry;
-use ee_sim::world::unit_class_fields::ButtonHandle;
 
 use crate::gamecpp::persistent::Pf;
 
