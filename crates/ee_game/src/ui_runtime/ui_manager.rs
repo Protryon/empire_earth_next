@@ -60,26 +60,26 @@ pub(crate) struct AddedControl {
     pub strings: [i32; 2],
 }
 
-const fn added(template: u32, form_index: u32, first: i32, last: i32) -> AddedControl {
-    AddedControl { form_index, template, strings: [first, last] }
+const fn added(template: u32, form_index: u32, strings: [i32; 2]) -> AddedControl {
+    AddedControl { form_index, template, strings }
 }
 
 /// The settings controls the port adds, in the form's order. Combo boxes are copies of the video card's (151). The
 /// first is the texture resolution box.
 pub(crate) const ADDED_CONTROLS: [AddedControl; 13] = [
-    added(151, 111, 33100, 33102),
-    added(151, 112, 33110, 33111),
-    added(151, 113, 33112, 33119),
-    added(151, 114, 33120, 33123),
-    added(151, 115, 33124, 33127),
-    added(151, 116, 33128, 33130),
-    added(151, 117, 33131, 33137),
-    added(151, 118, 33138, 33146),
-    added(182, 119, 33147, 0),
-    added(183, 120, 0, 0),
-    added(151, 121, 33148, 33148),
-    added(804, 122, 33149, 0),
-    added(151, 123, 33160, 33165),
+    added(151, 111, [33100, 33102]),
+    added(151, 112, [33110, 33111]),
+    added(151, 113, [33112, 33119]),
+    added(151, 114, [33120, 33123]),
+    added(151, 115, [33124, 33127]),
+    added(151, 116, [33128, 33130]),
+    added(151, 117, [33131, 33137]),
+    added(151, 118, [33138, 33146]),
+    added(182, 119, [33147, 0]),
+    added(183, 120, [0, 0]),
+    added(151, 121, [33148, 33148]),
+    added(804, 122, [33149, 0]),
+    added(151, 123, [33160, 33165]),
 ];
 
 /// The template of a settings control the port adds past the database; `None` for the database's own.
