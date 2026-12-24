@@ -37,7 +37,7 @@ Both research policies encountered the same failure
 on 1645. Count this as one failure repeated twice.
 The [probe](../../tools/classic_ai/pilots/recovery/stock-query.patch)
 adds a read of the active player's own five resources
-to a separate simulator build. A [one-step test](../../tools/classic_ai/pilots/recovery/stock.lua)
+to a separate simulator build. A [one-step test](../../tests/ai_units/stock.lua)
 queries them before and after training a citizen, checks
 the exact price and makes sure editing the result changes
 neither the view nor the game. Existing callback numbers
@@ -158,7 +158,7 @@ old=$exe
     cargo build --release --locked -p ee_game --bin ee-sim)
 new=$work/target-payment/release/ee-sim
 mkdir "$work/probes"
-cp "$p/stock.lua" "$work/probes/"
+cp tests/ai_units/stock.lua "$work/probes/"
 EE_AI_NEXT_SCRIPT=stock python3 -I tools/sim.py --data build/data-root --exe "$new" \
     --ai-scripts "$work/probes" --slot test-classic-stock -- \
     --seed 54 --engine next,classic --difficulty Hard --cheats none \

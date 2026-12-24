@@ -1,5 +1,27 @@
 # Classic AI campaign
 
+## Earlier gold and iron research in Classic
+
+From Bronze, Classic can request mining upgrades even when
+low gold has stopped ordinary research. This applies to
+personalities using job-based hiring outside Deathmatch,
+island and planet games. It needs at least eight assigned
+miners of one metal. Classic prefers the larger crew and
+requires a producer and room in the existing epoch budget.
+It checks again after 30 seconds if nothing qualifies and
+waits five minutes after a request. Other research and
+the Prehistoric and Stone openings keep their old rules.
+
+The [two-seat trial](CLASSIC_MINING_BOTH_SEATS.md) gained
+14.2% in metal delivered. The version for play checks the
+[current balance](CLASSIC_RESEARCH_PAYMENT.md) just before
+payment so earlier orders still leave at least 150 food and
+100 wood after buying the upgrade. It [guards the queue](CLASSIC_MINING_QUEUE.md)
+at request time to avoid paying twice across an age change.
+The strategy log records `mining.request` with the technology
+and crew size. Use the accepted research order for the
+actual payment time.
+
 ## Retesting close decisions
 
 [Rebuilding the technology list](CLASSIC_MINING_QUEUE.md)
