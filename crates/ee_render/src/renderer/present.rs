@@ -14,6 +14,7 @@ use ee_base::plat_ui::window::NativeKind;
 use ee_base::plat_winit::{GameWindow, SurfaceWindow};
 use wgpu::{PresentMode, TextureFormat};
 
+use crate::renderer::commands::FrameCommands;
 use crate::renderer::gpu::{poll_until, Gpu, GPU_WAIT_MS};
 use crate::renderer::settings::FrameLimit;
 
@@ -128,6 +129,8 @@ pub struct Present<'a> {
     /// the frame and its texture's size
     pub frame: &'a wgpu::TextureView,
     pub frame_size: (u32, u32),
+    /// the frame's commands not submitted yet: the copy goes behind them, in one submit
+    pub commands: &'a FrameCommands,
     /// wait for v-sync (a flip without `NOVSYNC`)
     pub wait: bool,
     /// the brightness gamma (0 or 1: none)
@@ -450,20 +453,17 @@ impl Presenter {
             p.stats.acquire += p.lap();
         }
         let view = image.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.copy.get_or_insert_with(|| CopyPass::new(&gpu.device)).draw(
-            gpu,
-            &mut encoder,
-            &Copy {
-                from: present.frame,
-                from_size: present.frame_size,
-                to: &view,
-                to_format: image.texture.format(),
-                to_size: (image.texture.width(), image.texture.height()),
-                gamma: present.gamma,
-            },
-        );
-        gpu.queue.submit(Some(encoder.finish()));
+        let copy = Copy {
+            from: present.frame,
+            from_size: present.frame_size,
+            to: &view,
+            to_format: image.texture.format(),
+            to_size: (image.texture.width(), image.texture.height()),
+            gamma: present.gamma,
+        };
+        let copies = self.copy.get_or_insert_with(|| CopyPass::new(&gpu.device));
+        present.commands.encode(&gpu.device, |encoder| copies.draw(gpu, encoder, &copy));
+        present.commands.submit(&gpu.queue);
         let done = submitted_work(gpu);
         drop(view);
         if let Some(p) = &mut self.profile {

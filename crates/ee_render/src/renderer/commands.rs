@@ -95,7 +95,7 @@ impl FrameCommands {
         self.submits.get()
     }
 
-    pub(crate) fn count(&self, passes: u64, submits: u64) {
+    fn count(&self, passes: u64, submits: u64) {
         let counts = self.counts.get();
         self.counts.set(GpuCounts { passes: counts.passes + passes, submits: counts.submits + submits });
     }
@@ -112,6 +112,14 @@ impl FrameCommands {
         if self.immediate {
             self.submit(queue);
         }
+    }
+
+    /// One render pass that `record` begins on a target of its own (the window's image), after all the frame's.
+    pub(crate) fn encode(&self, device: &wgpu::Device, record: impl FnOnce(&mut wgpu::CommandEncoder)) {
+        let mut recording = self.recording.borrow_mut();
+        recording.open = None;
+        record(recording.encoder.get_or_insert_with(|| encoder(device)));
+        self.count(1, 0);
     }
 
     /// Ends the open pass and submits what was recorded.

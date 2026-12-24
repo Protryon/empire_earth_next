@@ -230,7 +230,7 @@ impl System {
         if let Some(p) = &mut presenter.profile {
             p.stats.prepare += p.lap();
         }
-        targets.submit();
+        targets.settle();
         let settings = &display.settings;
         let shown = presenter.present(
             gpu,
@@ -239,14 +239,14 @@ impl System {
                 client: (width, height),
                 frame: targets.color,
                 frame_size: targets.physical,
+                commands: targets.commands,
                 wait: settings.with_screen(|s| s.full_screen) != Some(true) || settings.wait_for_vsync(),
                 gamma: settings.brightness(),
                 frame_limit: settings.frame_limit(),
             },
         );
-        if shown {
-            targets.commands.count(1, 1);
-        } else {
+        if !shown {
+            targets.submit();
             presenter.skipped(gpu);
         }
     }
