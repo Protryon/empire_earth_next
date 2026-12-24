@@ -1853,3 +1853,25 @@ in the next ten minutes, restart of field work, food, army,
 citizen survival, completed farm losses and balance. These
 are deliberately difficult games. A result here says little
 about how often the rule matters on other maps.
+
+## Separate map, opening and initial resources on High
+
+The [historical screen](CLASSIC_PLOT_RISK.md) found no
+consecutive dispatches meeting all conditions on Low.
+The four selected maps still meet the advance condition
+from the initial High test. Keep them. For a second check
+use 1323416794 at Low and High with identical
+player settings and fixed civilizations from that playtest.
+Use the ordinary strategy and the wider pause at 0, 1, 5,
+10 draws in P2. Reuse the eight High games. Compare the
+actual pause notices, the next ten minutes and the
+remaining results. The two starting budgets can change
+the time of Copper and the decisions before it. Match
+only within a starting budget.
+
+To see if that map is unusual, try the same two policies
+with the same civilizations and High opening at 1323416795
+through 1323416798 with the same offsets. All five maps
+are development evidence. Require activated examples on
+additional maps with better first-window survival before
+considering this for a fresh check.

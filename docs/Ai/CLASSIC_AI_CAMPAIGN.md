@@ -19,6 +19,12 @@ The [farm assignment pause](CLASSIC_FARM_PAUSE.md) reduced
 opening. The later toll rose on that draw. Repeat the local
 check on other towns before drawing conclusions.
 
+The [older logs](CLASSIC_PLOT_RISK.md) linked 12 worker
+deaths to farms later destroyed unfinished in 128 Low
+games. The check missed 29 of 135 recent assignments in
+four detailed High replays. Check the actual behavior
+on the four Low maps with a match.
+
 The [Temple limit](CLASSIC_GOLD_FREQUENCY.md) changed
 four games in 128 independent-screen pairs. It saved
 2,150 gold over the first ten minutes in those cases.
