@@ -487,6 +487,13 @@ pictures, and each commit says what a mod could do or no longer do after it.
 21. Done. The scene's own textures and models have names (`SceneMedia` in `gfx/ro_media.rs`) where a table had numbers.
     Two textures that were loaded at every start and never drawn are not loaded any more. A built mesh's vertex holds
     its values as `Option`s instead of a number whose bits said which of them count.
+22. Done. The last numbers and bits of a frame's values are types: the bars over units (`Bar`), the outline of a building
+    being placed, whom a label goes to (`LabelTargets`), how buildings that hide units are drawn (`HiddenUnits`, whose
+    setting is called `hidden_units` in the frame's environment as well), which way the light fades and the film's bars
+    move. A model that is not there is `None` everywhere. The render states' enums have no numbers of the old driver any
+    more, and seven blend factors that no draw asks for are gone. The comments of the scene and the effects say what the
+    code does; the addresses and class names of the original are gone where they explained nothing.
+    - For a mod later: nothing changes. No table names any of these values.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
