@@ -1316,7 +1316,10 @@ mod tests {
             body(
                 GoalAction::Evaluate,
                 goal,
-                GoalArgs::Event(Some(UnitHandle::fixture(0x900)), 9014),
+                GoalArgs::Event(
+                    Some(UnitHandle::fixture(0x900)),
+                    crate::unit_ids::EEUnitTriggerID::kTriggerUnitFacingNotRequired
+                ),
                 &mut io,
                 &mut w,
                 sim_world
@@ -1327,7 +1330,10 @@ mod tests {
             body(
                 GoalAction::Evaluate,
                 goal,
-                GoalArgs::Event(Some(UnitHandle::fixture(0x900)), 2003),
+                GoalArgs::Event(
+                    Some(UnitHandle::fixture(0x900)),
+                    crate::unit_ids::EEUnitTriggerID::kTriggerEnemyUnitDestroyed
+                ),
                 &mut io,
                 &mut w,
                 sim_world

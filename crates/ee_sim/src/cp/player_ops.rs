@@ -566,7 +566,6 @@ pub(crate) const TECH_NONE: i32 = 100000;
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
 pub(crate) const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 pub(crate) const ACTION_IDLE: i64 = 5000;
-pub(crate) const TRIGGER_AT_RENDEZVOUS: i64 = 12011;
 pub(crate) const RESOURCE_FOOD: i32 = 2;
 pub(crate) const RESOURCE_GOLD: usize = 5;
 pub(crate) const RESOURCE_IRON: usize = 6;

@@ -151,7 +151,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         let id = script::action_id(from);
         let mut action = script::Action::new(id as u32);
         action.push_trigger(script::Trigger {
-            conditions: vec![i64::from(script::trigger_id(event))],
+            conditions: vec![script::trigger_id(event)],
             any_of: true,
             true_id: script::action_id(to),
             ..Default::default()

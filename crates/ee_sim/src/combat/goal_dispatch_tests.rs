@@ -2,13 +2,15 @@ use super::*;
 use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
 use crate::ids::GoalId;
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 /// What a goal's step was called with: the kind, the unit, its goal and the target.
 pub(in crate::combat) type StepCall = (CombatGoal, Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>);
 /// What a goal's condition was called with: the kind, the unit, the event, the target and the goal.
-pub(in crate::combat) type ConditionCall = (CombatGoal, Option<UnitHandle>, u32, Option<UnitHandle>, Option<GoalId>);
+pub(in crate::combat) type ConditionCall =
+    (CombatGoal, Option<UnitHandle>, EEUnitTriggerID, Option<UnitHandle>, Option<GoalId>);
 
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
@@ -41,7 +43,7 @@ impl GoalHost for Log {
         &mut self,
         kind: CombatGoal,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -248,7 +250,7 @@ fn the_attack_goal_through_the_dispatch() {
                 GoalAction::Evaluate,
                 GOAL_ATTACK_UNIT,
                 goal,
-                GoalArgs::Event(Some(UnitHandle::fixture(0x66)), 2013),
+                GoalArgs::Event(Some(UnitHandle::fixture(0x66)), EEUnitTriggerID::kTriggerUnitInWeaponRange),
                 &mut h,
                 &mut p,
                 sim_world
@@ -258,7 +260,13 @@ fn the_attack_goal_through_the_dispatch() {
     );
     assert_eq!(
         h.condition,
-        Some((CombatGoal::AttackUnit, UnitHandle::from_raw(0x66), 2013, UnitHandle::from_raw(0x77), goal))
+        Some((
+            CombatGoal::AttackUnit,
+            UnitHandle::from_raw(0x66),
+            EEUnitTriggerID::kTriggerUnitInWeaponRange,
+            UnitHandle::from_raw(0x77),
+            goal
+        ))
     );
     // the debug line
     h.id = 0x0300_0042;

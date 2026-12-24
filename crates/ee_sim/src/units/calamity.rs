@@ -9,10 +9,11 @@
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalUpdate;
-use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::world::goal::GoalKind;
 
@@ -21,12 +22,6 @@ const ACTION_REACQUIRE_GOAL: i64 = 5001;
 const ACTION_CALAMITY_PRE_CAST: i64 = 2030;
 const ACTION_CAST_CALAMITY: i64 = 2017;
 const ACTION_FACE_ENEMY_UNIT: i64 = 2012;
-/// the triggers the goal answers
-const TRIGGER_CALAMITY_TARGET_STILL_VALID: i64 = 15007;
-const TRIGGER_FACING_ENEMY_UNIT: i64 = 2027;
-const TRIGGER_UNIT_IN_WEAPON_RANGE: i64 = 2013;
-const TRIGGER_ENEMY_UNIT_DESTROYED: i64 = 2003;
-const TRIGGER_ENEMY_UNIT_UNDETECTABLE: i64 = 2059;
 /// the unit set whose classes add their weapon range to the calamity's (0x91); the calamity that uses the weapon
 /// range alone (0x17); the two calamities cast at the caster (0x77c, 0x1b6c)
 const SET_RANGE_PLUS_WEAPON: i64 = 0x91;
@@ -371,7 +366,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn CalamityHost, sim_wor
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn CalamityHost,
     sim_world: &crate::World,
 ) -> bool {
@@ -386,16 +381,16 @@ pub enum CastTrigger {
     Known(bool),
 }
 
-impl From<i64> for CastTrigger {
-    fn from(event: i64) -> Self {
+impl From<EEUnitTriggerID> for CastTrigger {
+    fn from(event: EEUnitTriggerID) -> Self {
         match event {
-            TRIGGER_UNIT_IN_WEAPON_RANGE => Self::Range,
-            TRIGGER_CALAMITY_TARGET_STILL_VALID => Self::ValidTarget,
-            TRIGGER_FACING_ENEMY_UNIT => Self::Facing,
-            TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
-                Self::EnemyGone { check_death: event == TRIGGER_ENEMY_UNIT_DESTROYED }
+            EEUnitTriggerID::kTriggerUnitInWeaponRange => Self::Range,
+            EEUnitTriggerID::kTriggerCalamityTargetStillValid => Self::ValidTarget,
+            EEUnitTriggerID::kTriggerFacingEnemyUnit => Self::Facing,
+            EEUnitTriggerID::kTriggerEnemyUnitDestroyed | EEUnitTriggerID::kTriggerEnemyUnitUndetectable => {
+                Self::EnemyGone { check_death: event == EEUnitTriggerID::kTriggerEnemyUnitDestroyed }
             }
-            TRIGGER_UNIT_FACING_NOT_REQUIRED => Self::Known(true),
+            EEUnitTriggerID::kTriggerUnitFacingNotRequired => Self::Known(true),
             _ => Self::Known(base_condition(event)),
         }
     }
@@ -683,8 +678,8 @@ mod tests {
         let cast = Cast::new(Some(caster), Some(target), [2, 3], 5);
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
         world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(goal);
-        let event = TRIGGER_ENEMY_UNIT_DESTROYED;
-        let active = ActiveGoal::read(&world, world.units().get(key), event as u32).unwrap();
+        let event = EEUnitTriggerID::kTriggerEnemyUnitDestroyed;
+        let active = ActiveGoal::read(&world, world.units().get(key), event).unwrap();
         let GoalTrigger::Call(call) = active.trigger else { panic!("a cast samples its target") };
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(EMPTY);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -1118,39 +1113,39 @@ mod tests {
         let mut w = world();
         create(goal, Some(SOURCE), Some(TARGET), 3, 4, 0x43d, &mut w, sim_world);
         // still valid: the class's test at the tile
-        assert!(evaluate(goal, SOURCE, TRIGGER_CALAMITY_TARGET_STILL_VALID, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerCalamityTargetStillValid, &mut w, sim_world));
         // facing: the target unit
         w.log.clear();
-        assert!(evaluate(goal, SOURCE, TRIGGER_FACING_ENEMY_UNIT, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerFacingEnemyUnit, &mut w, sim_world));
         assert_eq!(w.log, ["faces 2200"]);
         // in range: the class's range 12 squared against the unit distance
         w.distance = 144.0;
-        assert!(evaluate(goal, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
         w.distance = 144.5;
-        assert!(!evaluate(goal, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));
+        assert!(!evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
         // the set adds the weapon range (lrintf: 2.5 -> 2): 14 squared
         w.in_set = true;
         w.stats_range = 2.5;
         w.distance = 196.0;
-        assert!(evaluate(goal, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
         // calamity 0x17: the weapon range alone; range 0 (lrintf 0.4): the contact test
         w.in_set = false;
         w.class.1 = 0x17;
         w.stats_range = 0.4;
         w.log.clear();
-        assert!(evaluate(goal, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
         assert_eq!(w.log, ["class 1085", "contact"]);
         // destroyed: hit points 0 or off the map; else the cloak test
         w.hp = 0;
-        assert!(evaluate(goal, SOURCE, TRIGGER_ENEMY_UNIT_DESTROYED, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerEnemyUnitDestroyed, &mut w, sim_world));
         w.hp = 5;
         w.log.clear();
-        assert!(!evaluate(goal, SOURCE, TRIGGER_ENEMY_UNIT_DESTROYED, &mut w, sim_world));
+        assert!(!evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerEnemyUnitDestroyed, &mut w, sim_world));
         assert_eq!(w.log, ["undetectable"]);
         w.positions.insert(TARGET, [-10000.0, 0.0, 0.0]);
-        assert!(evaluate(goal, SOURCE, TRIGGER_ENEMY_UNIT_DESTROYED, &mut w, sim_world));
-        assert!(evaluate(goal, SOURCE, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w, sim_world));
-        assert!(!evaluate(goal, SOURCE, 1234, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerEnemyUnitDestroyed, &mut w, sim_world));
+        assert!(evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerUnitFacingNotRequired, &mut w, sim_world));
+        assert!(!evaluate(goal, SOURCE, EEUnitTriggerID::kTriggerInvalid, &mut w, sim_world));
         destroy(goal, &mut w, sim_world);
 
         // no target: the point tests; the source's height raises the target location
@@ -1160,16 +1155,16 @@ mod tests {
         w.info = (Some(TargetKind::Location), 75, 3);
         w.height = 0.0;
         // from (10, 10, 0) to the tile's (13.5, 10.5, 2): 12.25 + 0.25 + 4 = 16.5 > 9
-        assert!(!evaluate(tile, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));
+        assert!(!evaluate(tile, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
         w.info.2 = 5;
-        assert!(evaluate(tile, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));
+        assert!(evaluate(tile, SOURCE, EEUnitTriggerID::kTriggerUnitInWeaponRange, &mut w, sim_world));
         w.height = 7.0;
         assert_eq!(target_location(tile, &mut w, sim_world), [13.5, 10.5, 7.0]);
         assert_eq!(goal_location(tile, &mut w, sim_world), [13.5, 10.5, 2.0]);
         w.log.clear();
-        assert!(!evaluate(tile, SOURCE, TRIGGER_FACING_ENEMY_UNIT, &mut w, sim_world));
+        assert!(!evaluate(tile, SOURCE, EEUnitTriggerID::kTriggerFacingEnemyUnit, &mut w, sim_world));
         assert_eq!(w.log, ["faces [13.5, 10.5, 2.0]"]);
-        assert!(!evaluate(tile, SOURCE, TRIGGER_ENEMY_UNIT_DESTROYED, &mut w, sim_world));
+        assert!(!evaluate(tile, SOURCE, EEUnitTriggerID::kTriggerEnemyUnitDestroyed, &mut w, sim_world));
         // technology 0x77c: at the source
         let at_source = GoalId::fixture(0xca57_0004);
         create(at_source, Some(SOURCE), None, 13, 10, 0x77c, &mut w, sim_world);

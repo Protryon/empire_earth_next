@@ -2998,7 +2998,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             let id = script::action_id(name);
             let mut action = script::Action::new(id as u32);
             action.push_trigger(script::Trigger {
-                conditions: vec![i64::from(script::trigger_id(event))],
+                conditions: vec![script::trigger_id(event)],
                 any_of: true,
                 true_id: script::action_id(next),
                 false_id: script::action_id(otherwise),
