@@ -237,8 +237,7 @@ pub trait SessionHost {
     fn has_session(&mut self) -> bool;
     fn close_session(&mut self);
     fn start_client(&mut self);
-    /// A server whose game the local network finds.
-    fn start_server(&mut self, name: &[u8]);
+    fn start_server(&mut self);
     fn is_published(&mut self) -> bool;
     /// Both names of a game this machine hosts kept in the settings.
     fn remember_host(&mut self, player: &[u8], game: &[u8]);

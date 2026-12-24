@@ -9,7 +9,6 @@ use crate::host::*;
 use crate::plugin::*;
 
 const OK: Status = Ok(());
-const TAKEN: Status = Err(ProtocolError::Taken);
 /// What a call told to fail answers when the test names no error.
 const FAILED: Status = Err(ProtocolError::Socket(SocketError::ConnectionReset));
 const BAD_INDEX: Status = Err(ProtocolError::BadIndex);
@@ -26,7 +25,6 @@ struct State {
     bind_ok: Option<bool>,
     connect_ok: Option<bool>,
     non_blocking_ok: Option<bool>,
-    broadcast_ok: Option<bool>,
     startup_ok: Option<bool>,
     cleanup_ok: Option<bool>,
     last_error: Option<SocketError>,
@@ -42,7 +40,6 @@ struct State {
     host_name_ok: Option<bool>,
     adapters: Vec<Adapter>,
     time: u32,
-    sleeps: u32,
     get_name_port: u16,
     port_offset: i32,
 }
@@ -116,9 +113,6 @@ impl Host for Mock {
     fn set_non_blocking(&self, _socket: Sock, _non_blocking: bool) -> SocketResult {
         self.0.lock().unwrap().answer(|s| s.non_blocking_ok)
     }
-    fn set_broadcast(&self, _socket: Sock, _broadcast: bool) -> SocketResult {
-        self.0.lock().unwrap().answer(|s| s.broadcast_ok)
-    }
     fn send_to(&self, _socket: Sock, data: &[u8], to: SocketAddrV4) -> SocketResult<usize> {
         let mut s = self.0.lock().unwrap();
         s.sent_to.push((data.to_vec(), to));
@@ -157,9 +151,6 @@ impl Host for Mock {
         let s = self.0.lock().unwrap();
         s.adapters.iter().take(max as usize).cloned().collect()
     }
-    fn sleep_ms(&self, _milliseconds: u32) {
-        self.0.lock().unwrap().sleeps += 1;
-    }
     fn time_ms(&self) -> u32 {
         let mut s = self.0.lock().unwrap();
         s.time += 10;
@@ -192,19 +183,9 @@ fn connection(socket: Sock, address: SocketAddrV4) -> Connection {
     Connection { socket, address }
 }
 
-fn empty_server() -> Server {
-    Server::new(b"game", b"addr", false, true)
-}
-
-/// A game to publish, its event one no one waits for.
-fn publish(
-    tcp: &Tcp<Mock>,
-    (name, address): (&[u8], &[u8]),
-    allow_duplicates: bool,
-    announce: bool,
-) -> Result<Server, ProtocolError> {
-    let event = null_event();
-    tcp.publish(&Publication { name, address, data_event: &event, allow_duplicates, announce, adapter: 0 })
+/// A game published, its event one no one waits for.
+fn publish(tcp: &Tcp<Mock>) -> Result<Server, ProtocolError> {
+    tcp.publish(&null_event(), 0)
 }
 
 fn pack_datagram(tcp: &Tcp<Mock>, key: u8, plain: &[u8]) -> Vec<u8> {
@@ -276,7 +257,7 @@ fn deactivate_failure_is_recorded() {
 fn connect_datagram_by_dns() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().resolve = vec![0x0a00_0001];
-    let c = tcp.connect(b"srv", b"h", b"a", &null_event(), 0).unwrap();
+    let c = tcp.connect(b"srv", &null_event(), 0).unwrap();
     assert_eq!(*c.address.ip(), ip(0x0a00_0001));
     assert_eq!(c.address.port(), 33334);
     let s = tcp.host.0.lock().unwrap();
@@ -293,7 +274,7 @@ fn connect_falls_back_to_a_dotted_address_and_reverse_lookup() {
         s.parse = Some(0x0200_0002);
         s.reverse_ok = true;
     }
-    let c = tcp.connect(b"1.2.3.4", b"h", b"a", &null_event(), 0).unwrap();
+    let c = tcp.connect(b"1.2.3.4", &null_event(), 0).unwrap();
     assert_eq!(*c.address.ip(), ip(0x0200_0002));
 }
 
@@ -302,23 +283,8 @@ fn connect_unknown_name_is_unavailable_and_closes_the_socket() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().parse = None;
     let before = tcp.host.0.lock().unwrap().closed.len();
-    assert_eq!(tcp.connect(b"nowhere", b"h", b"a", &null_event(), 0).map(drop), UNAVAILABLE);
+    assert_eq!(tcp.connect(b"nowhere", &null_event(), 0).map(drop), UNAVAILABLE);
     assert_eq!(tcp.host.0.lock().unwrap().closed.len(), before + 1);
-}
-
-#[test]
-fn connect_uses_a_detected_game_when_the_list_is_not_empty() {
-    let tcp = activated();
-    tcp.set_detected(vec![DetectedGame {
-        name: b"n".to_vec(),
-        host: b"h".to_vec(),
-        address: b"a".to_vec(),
-        socket_address: sa(1, 0x07),
-    }]);
-    let c = tcp.connect(b"n", b"h", b"a", &null_event(), 0).unwrap();
-    assert_eq!(*c.address.ip(), ip(0x07));
-    assert_eq!(c.address.port(), 33334, "the port is overwritten with the game's");
-    assert_eq!(tcp.connect(b"x", b"h", b"a", &null_event(), 0).map(drop), BAD_INDEX);
 }
 
 #[test]
@@ -330,7 +296,7 @@ fn connect_bind_failure_closes() {
         s.bind_ok = Some(false);
         s.last_error = Some(SocketError::AddressInUse);
     }
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", &null_event(), 0).map(drop), native(SocketError::AddressInUse));
+    assert_eq!(tcp.connect(b"srv", &null_event(), 0).map(drop), native(SocketError::AddressInUse));
 }
 
 // ---- send/receive and the cipher
@@ -357,21 +323,15 @@ fn a_datagram_round_trips_through_the_cipher() {
 }
 
 #[test]
-fn receive_skips_other_senders_and_drops_discovery_packets() {
+fn receive_skips_other_senders() {
     let tcp = activated();
     let peer = sa(1, 2);
     let other = sa(9, 9);
     let c = connection(5, peer);
-    let discovery = pack_datagram(&tcp, 3, &{
-        let mut p = vec![0u8; 0x88];
-        p[1] = 0x16;
-        p
-    });
     let wrong = pack_datagram(&tcp, 3, &[0u8; 40]);
     let good = pack_datagram(&tcp, 4, &[0u8; 30]);
     {
         let mut s = tcp.host.0.lock().unwrap();
-        s.recv_from.push_back((0x88, discovery, peer));
         s.recv_from.push_back((40, wrong, other));
         s.recv_from.push_back((30, good, peer));
     }
@@ -411,14 +371,13 @@ fn datagram_send_short_and_failed() {
 #[test]
 fn publish_opens_the_game_s_one_socket() {
     let tcp = activated();
-    let server = publish(&tcp, (b"name", b"address"), true, true).unwrap();
+    let server = publish(&tcp).unwrap();
     let socket = server.datagram.expect("a socket");
-    assert_eq!(server.name, b"name");
-    assert_eq!(server.address, b"address");
     assert!(server.allows_new_connections());
     let s = tcp.host.0.lock().unwrap();
     assert_eq!(s.binds, [SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33334)], "no second port");
     assert_eq!(s.events, [socket]);
+    assert!(s.sent_to.is_empty(), "nothing goes to the LAN");
 }
 
 #[test]
@@ -426,32 +385,10 @@ fn publish_with_any_port_binds_port_0_and_an_offset_moves_the_port() {
     for (offset, port) in [(ANY_PORT, 0), (2000, 35334)] {
         let tcp = activated();
         tcp.host.0.lock().unwrap().port_offset = offset;
-        let result = publish(&tcp, (b"name", b"address"), true, true);
-        assert_eq!(result.map(drop), OK);
+        assert_eq!(publish(&tcp).map(drop), OK);
         let s = tcp.host.0.lock().unwrap();
         assert_eq!(s.binds[0].port(), port, "offset {offset}");
     }
-}
-
-#[test]
-fn publish_refuses_a_game_already_announced_at_that_address() {
-    let tcp = activated();
-    let ann = {
-        let mut p = vec![0u8; 0x88];
-        p[1] = 0x16;
-        p[0x43..0x43 + 4].copy_from_slice(b"addr");
-        pack_datagram(&tcp, 9, &p)
-    };
-    tcp.host.0.lock().unwrap().recv_from.push_back((0x88, ann, sa(33334, 0x11)));
-    let result = publish(&tcp, (b"name", b"addr"), false, true);
-    assert_eq!(result.map(drop), TAKEN);
-}
-
-#[test]
-fn publish_allowing_duplicates_skips_the_search() {
-    let tcp = activated();
-    assert_eq!(publish(&tcp, (b"name", b"addr"), true, false).map(drop), OK);
-    assert!(tcp.host.0.lock().unwrap().sent_to.is_empty());
 }
 
 #[test]
@@ -460,7 +397,7 @@ fn publish_socket_failure_cleans_up() {
     tcp.host.0.lock().unwrap().non_blocking_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = Some(SocketError::AddressInUse);
     let closed = tcp.host.0.lock().unwrap().closed.len();
-    assert_eq!(publish(&tcp, (b"n", b"a"), true, false).map(drop), native(SocketError::AddressInUse));
+    assert_eq!(publish(&tcp).map(drop), native(SocketError::AddressInUse));
     // (the restart's probe, then the socket)
     assert_eq!(tcp.host.0.lock().unwrap().closed.len(), closed + 2);
 }
@@ -470,7 +407,7 @@ fn publish_socket_failure_cleans_up() {
 #[test]
 fn receive_from_registers_a_joining_client() {
     let tcp = activated();
-    let mut server = empty_server();
+    let mut server = Server::default();
     server.datagram = Some(3);
     let from = sa(4444, 0x0102_0304);
     let packet = {
@@ -494,7 +431,7 @@ fn receive_from_registers_a_joining_client() {
 #[test]
 fn receive_from_refused_join_zeroes_its_outputs() {
     let tcp = activated();
-    let mut server = empty_server();
+    let mut server = Server::default();
     server.datagram = Some(3);
     server.allow_new_connections(false);
     let packet = {
@@ -514,7 +451,7 @@ fn receive_from_refused_join_zeroes_its_outputs() {
 #[test]
 fn receive_from_never_numbers_a_client_as_the_server() {
     let tcp = activated();
-    let mut server = empty_server();
+    let mut server = Server::default();
     server.datagram = Some(3);
     let mut join = vec![0u8; 20];
     join[1] = 0x22;
@@ -535,36 +472,12 @@ fn receive_from_never_numbers_a_client_as_the_server() {
     assert_eq!(server.client_count(), MAX_CLIENTS);
 }
 
+/// The query that the original's search for games sent: older versions of the game still do.
 #[test]
-fn receive_from_answers_a_query_with_an_announcement() {
+fn receive_from_does_not_answer_a_search() {
     let tcp = activated();
-    let mut server = empty_server();
+    let mut server = Server::default();
     server.datagram = Some(3);
-    let mut query = vec![0u8; 0x43];
-    query[1] = 0x15;
-    query[2..6].copy_from_slice(b"game");
-    let from = sa(2222, 0x0505_0505);
-    tcp.host.0.lock().unwrap().recv_from.push_back((0x43, pack_datagram(&tcp, 6, &query), from));
-    let mut buffer = vec![0u8; 200];
-    assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::WouldBlock));
-    let (packet, to) = tcp.host.0.lock().unwrap().sent_to[0].clone();
-    assert_eq!(packet.len(), 0x88);
-    assert_eq!(to.ip(), from.ip());
-    assert_eq!(to.port(), 33334);
-    let key = packet[0];
-    let mut body = packet[1..].to_vec();
-    tcp_cipher_apply(&tcp, &mut body, key);
-    assert_eq!(body[0], 0x16);
-    assert_eq!(&body[1..5], b"game");
-    assert_eq!(&body[0x42..0x46], b"addr");
-}
-
-#[test]
-fn receive_from_query_of_another_name_or_flags_is_not_answered() {
-    let tcp = activated();
-    let mut server = empty_server();
-    server.datagram = Some(3);
-    server.announce = false;
     let mut query = vec![0u8; 0x43];
     query[1] = 0x15;
     query[2..6].copy_from_slice(b"game");
@@ -578,7 +491,7 @@ fn receive_from_query_of_another_name_or_flags_is_not_answered() {
 #[test]
 fn receive_from_unknown_sender_without_a_join_is_ignored() {
     let tcp = activated();
-    let mut server = empty_server();
+    let mut server = Server::default();
     server.datagram = Some(3);
     let from = sa(1, 2);
     tcp.host.0.lock().unwrap().recv_from.push_back((3, pack_datagram(&tcp, 1, &[0u8, 0x22, 9]), from));
@@ -591,7 +504,7 @@ fn receive_from_unknown_sender_without_a_join_is_ignored() {
 #[test]
 fn receive_from_codes() {
     let tcp = activated();
-    let mut server = empty_server();
+    let mut server = Server::default();
     let mut buffer = vec![0u8; 8];
     assert_eq!(tcp.receive_from(&server, &mut buffer), Err(ProtocolError::Unavailable));
     server.datagram = Some(3);
@@ -603,7 +516,7 @@ fn receive_from_codes() {
 #[test]
 fn send_to_codes() {
     let tcp = activated();
-    let mut server = empty_server();
+    let mut server = Server::default();
     assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), UNAVAILABLE);
     server.datagram = Some(3);
     assert_eq!(tcp.send_to(&server, 0, &mut [0u8; 4]), INDEX_RANGE);
@@ -618,8 +531,8 @@ fn send_to_codes() {
 #[test]
 fn a_close_that_fails_says_so() {
     let tcp = activated();
-    assert_eq!(tcp.close_server(&empty_server()), OK, "a local game's server has no socket");
-    let mut server = empty_server();
+    assert_eq!(tcp.close_server(&Server::default()), OK, "a local game's server has no socket");
+    let mut server = Server::default();
     server.datagram = Some(22);
     assert_eq!(tcp.close_server(&server), OK);
     assert_eq!(tcp.close_connection(connection(31, ANY)), OK);
@@ -633,84 +546,12 @@ fn a_close_that_fails_says_so() {
     assert_eq!(tcp.close_connection(connection(31, ANY)), native(SocketError::NetworkDown));
 }
 
-// ---- search
-
-#[test]
-fn query_games_collects_the_announcements() {
-    let tcp = activated();
-    let announcement = |ip: u32, host: &[u8]| {
-        let mut p = vec![0u8; 0x88];
-        p[1] = 0x16;
-        p[2..2 + host.len()].copy_from_slice(host);
-        p[0x43..0x47].copy_from_slice(b"addr");
-        (0x88, pack_datagram(&tcp, 2, &p), sa(33334, ip))
-    };
-    {
-        let mut s = tcp.host.0.lock().unwrap();
-        s.recv_from.push_back(announcement(0x11, b"h1"));
-        s.recv_from.push_back(announcement(0x11, b"dup"));
-        s.recv_from.push_back(announcement(0x22, b"h2"));
-    }
-    assert_eq!(tcp.query_games(b"name"), OK);
-    assert_eq!(tcp.detected_game_count(), 2);
-    let g = tcp.detected_game(0).unwrap();
-    assert_eq!(g.name, b"0.0.0.17");
-    assert_eq!(g.host, b"h1");
-    assert_eq!(g.address, b"addr");
-    assert_eq!(*g.socket_address.ip(), ip(0x11));
-    assert!(tcp.detected_game(5).is_none());
-    // the query packet went out enciphered with its name
-    let (packet, to) = tcp.host.0.lock().unwrap().sent_to[0].clone();
-    assert_eq!(packet.len(), 0x43);
-    assert_eq!(*to.ip(), Ipv4Addr::BROADCAST);
-    let mut body = packet[1..].to_vec();
-    tcp_cipher_apply(&tcp, &mut body, packet[0]);
-    assert_eq!(body[0], 0x15);
-    assert_eq!(&body[1..5], b"name");
-    assert!(tcp.host.0.lock().unwrap().sleeps > 10);
-}
-
-#[test]
-fn query_games_with_an_empty_name_does_nothing() {
-    let tcp = activated();
-    assert_eq!(tcp.query_games(b""), OK);
-    assert!(tcp.host.0.lock().unwrap().sent_to.is_empty());
-}
-
-#[test]
-fn query_games_failures_record_and_clean_up() {
-    let tcp = activated();
-    tcp.host.0.lock().unwrap().open_fails = 1;
-    assert_eq!(tcp.query_games(b"name"), FAILED);
-
-    let tcp = activated();
-    tcp.host.0.lock().unwrap().broadcast_ok = Some(false);
-    assert_eq!(tcp.query_games(b"name"), FAILED);
-    assert!(tcp.host.0.lock().unwrap().closed.len() >= 2, "the send socket is closed too");
-
-    let tcp = activated();
-    tcp.host.0.lock().unwrap().send_to_result = Some(-1);
-    assert_eq!(tcp.query_games(b"name"), native(SocketError::ConnectionReset));
-}
-
-#[test]
-fn search_thread_starts_and_stops() {
-    let tcp = activated();
-    assert_eq!(tcp.search_for_game(b"", true), OK, "an empty name is a no-op");
-    assert_eq!(tcp.search_for_game(b"name", true), OK);
-    // starting twice keeps the one thread
-    assert_eq!(tcp.search_for_game(b"name", true), OK);
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    assert_eq!(tcp.search_for_game(b"name", false), OK);
-    assert_eq!(tcp.detected_game_count(), 0);
-}
-
 // ---- misc
 
 #[test]
-fn client_address_and_detected_games_bounds() {
+fn client_address_bounds() {
     let tcp = activated();
-    let server = empty_server();
+    let server = Server::default();
     server.add_client(sa(1, 0x77)).unwrap();
     assert_eq!(tcp.get_client_address(&server, 0), Ok(b"0.0.0.119".to_vec()));
     assert_eq!(tcp.get_client_address(&server, 1), Err(ProtocolError::BadIndex));
@@ -718,7 +559,7 @@ fn client_address_and_detected_games_bounds() {
 
 #[test]
 fn reset_client_clears_only_that_port() {
-    let server = empty_server();
+    let server = Server::default();
     server.add_client(sa(1, 1)).unwrap();
     server.add_client(sa(2, 2)).unwrap();
     server.reset_client_connection(1);
@@ -799,7 +640,7 @@ fn adapter_index_of_connect_comes_from_the_adapter_list() {
         s.adapters = vec![adapter(b"a", 0x0a)];
         s.resolve = vec![0x0b, 0x0a];
     }
-    tcp.connect(b"x", b"h", b"a", &null_event(), 1).unwrap();
+    tcp.connect(b"x", &null_event(), 1).unwrap();
     // the adapter index was 1 (the host's second address)
     tcp.host.0.lock().unwrap().resolve = vec![0x31, 0x32];
     assert_eq!(tcp.send_single(b"remote", 1, b"p"), OK);
@@ -809,6 +650,6 @@ fn adapter_index_of_connect_comes_from_the_adapter_list() {
 /// The numbers the engine passes on, logs and records.
 #[test]
 fn the_results_keep_the_engine_numbers() {
-    let codes = [OK, TAKEN, BAD_INDEX, WOULD_BLOCK, UNAVAILABLE, INDEX_RANGE].map(status_code);
+    let codes = [OK, FAILED, BAD_INDEX, WOULD_BLOCK, UNAVAILABLE, INDEX_RANGE].map(status_code);
     assert_eq!(codes, [0, 1, 3, 7, 9, 10]);
 }

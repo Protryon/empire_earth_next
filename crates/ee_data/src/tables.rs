@@ -577,7 +577,7 @@ pub struct DbGameVariant {
     pub mCostSetFactor: f32,
     pub mCostSet: i32,
     pub mEarthquakeDamageFactor: f32,
-    /// Zero in every record; not copied (`mUnused1` .. `mUnused10`).
+    /// Zero in every record; not copied.
     pub mUnused1: i32,
     pub mUnused2: i32,
     pub mUnused3: i32,
@@ -685,7 +685,7 @@ pub struct DbTerrain {
     pub mNameID: i32,
     pub mTextureTileCoverage: i32,
     pub mTerrainType: i32,
-    /// The texture grid: `mColumns` x `mRows` textures, the file name numbered `_1` .. `_n`.
+    /// The texture grid: columns x rows textures, the file name numbered `_1` .. `_n`.
     pub mColumns: i32,
     pub mRows: i32,
     pub mIsWater: u8,
@@ -1744,7 +1744,7 @@ pub struct DbUnitClass {
     pub mIsEnabled: u8,
     /// +0x0e8
     pub mScale: f32,
-    /// +0x0ec a name (UString::Copy into mAIScriptName)
+    /// +0x0ec the name of its script (the ctor copies it)
     pub mAIScriptName: [u8; 52],
     /// +0x120
     pub mCategory: i32,
@@ -2162,7 +2162,7 @@ pub struct DbUnitClass {
     pub mPackedType: i32,
     /// +0x480
     pub mRemainsType: i32,
-    /// +0x484 mNumAttributes technology ids (the ctor copies them into mResearchTechnologies)
+    /// +0x484 technology ids, as many as the class has attributes (the ctor copies them)
     pub mAttributes: [u32; 200],
     /// +0x7a4
     pub mHasSpecialAttack: u8,

@@ -35,7 +35,7 @@ pub(crate) fn unit_status(
     let mut call = crate::hud::hud_direct::BoxCallHead {
         o: crate::hud::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: Default::default(),
-            mUnit: unit.and_then(|unit| sim_world.units().id_of_handle(unit.raw_u64())),
+            mUnit: sim_world.units().id_of_handle(unit),
             mComplex: None,
         },
         text: Default::default(),
