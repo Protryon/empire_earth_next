@@ -2,6 +2,7 @@
 //! rasterizer, and their Load and Save.
 
 use super::*;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut, seen};
 use crate::gfx::effect_rising::effect3d;
@@ -9,7 +10,7 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 
 #[derive(Default)]
@@ -32,24 +33,14 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, index: u32) -> EeGfxModel {
-        self.calls.push(format!("model {index}"));
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -60,9 +51,6 @@ impl Effect3DHost for Host {
         false
     }
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -79,8 +67,14 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
-    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (result, x)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    drawn_effect(&mut x, r, g, pictures);
+    x
 }
 
 /// A shot made from (1, 2, 3) to `end`.
@@ -152,7 +146,7 @@ fn set_up_and_queue() {
     own_mut!(b, Shot).position = 0.75;
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut b, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!(own!(b, Shot).draw_position, 0.25);
-    assert_eq!(h.calls[1..], ["media", "queue 4"]);
+    assert_eq!(h.calls[1..], ["media", "queue Water"]);
 }
 
 #[test]
@@ -162,8 +156,8 @@ fn the_ball_draws_itself_and_its_glow_additively() {
     own_mut!(b, Shot).location = Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 };
     own_mut!(b, Shot).draw_scale = 1.25;
     own_mut!(b, Shot).draw_glow_scale = 0.5;
-    let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut b, &facts(), &mut h);
-    assert_eq!(result, Ok(()));
+    let pictures = TestPictures::default();
+    let x = draw(&b, &facts(), &pictures);
     assert_eq!(
         x.calls,
         [
@@ -181,14 +175,10 @@ fn the_ball_draws_itself_and_its_glow_additively() {
             "transform 4 5 6",
             "scale 1",
             "texture",
-            "draw 1",
-            "fog 1"
+            "draw 1"
         ]
     );
-    assert_eq!(h.calls.last().map(String::as_str), Some("model 1"));
-    for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5] {
-        assert_eq!(run(op, &mut b, &facts(), &mut h).1.calls.len(), 0);
-    }
+    assert_eq!(pictures.take_asked(), ["model", "model 1", "texture 0", "texture 0"]);
 }
 
 #[test]
@@ -198,44 +188,28 @@ fn a_tracer_draws_in_colour_or_textured_dimming_past_half_way() {
     own_mut!(r, Shot).color = EeGfxColor { red: 1.0, green: 0.25, blue: 0.0 };
     own_mut!(r, Shot).draw_position = 0.75;
     let g = EeGfxGraphicFacts { flag1: true, has_object: false, ..facts() };
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h);
+    let x = draw(&r, &g, &TestPictures::default());
     assert_eq!(x.calls[0], "alpharef 0");
     assert_eq!(x.calls[5], "color 1 0.25 0");
     // (1 - 0.75) * 0.5 * 2
-    assert_eq!(x.calls[8..], ["scale 2", "ambient 0.25 0.25 0.25", "draw 1", "fog 1"]);
+    assert_eq!(x.calls[8..], ["scale 2", "ambient 0.25 0.25 0.25", "draw 1"]);
     own_mut!(r, Shot).draw_position = 0.25;
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
+    let x = draw(&r, &facts(), &TestPictures::default());
     assert_eq!((x.calls[5].as_str(), x.calls[9].as_str()), ("texture", "ambient 0.5 0.5 0.5"));
-    // only the shells draw in pass 5
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h).1.calls.len(), 0);
 }
 
 #[test]
-fn a_shell_fades_over_the_second_half_in_pass_5() {
+fn a_shell_draws_as_a_tracer() {
     let mut h = Host::default();
-    let mut r = made(EE_GFX_EFFECT_KIND_SHELLS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
-    own_mut!(r, Shot).location = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
-    own_mut!(r, Shot).draw_position = 0.75;
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h);
-    assert_eq!(
-        x.calls,
-        [
-            "alpharef 0.5",
-            "zbuffer 2",
-            "blend 4 5",
-            "shading 0",
-            "lighting Unit",
-            "texture",
-            "transform 7 8 9",
-            "scale 2",
-            "opacity 0.5",
-            "draw 1"
-        ]
-    );
-    own_mut!(r, Shot).draw_position = 0.25;
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h).1.calls[8], "opacity 1");
-    // and in pass 6 as a tracer
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.calls.len(), 12);
+    let place = Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 };
+    let [shell, tracer] = [EE_GFX_EFFECT_KIND_SHELLS, EE_GFX_EFFECT_KIND_TRACERS].map(|kind| {
+        let mut r = made(kind, place, &mut h);
+        own_mut!(r, Shot).location = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
+        own_mut!(r, Shot).draw_position = 0.25;
+        draw(&r, &facts(), &TestPictures::default()).calls
+    });
+    assert_eq!(shell.len(), 11);
+    assert_eq!(shell, tracer);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! A build order retains its site. Only workers that have actually begun
 //! work contribute to that site's builder count and second-tick adjustment.
 use super::UnitArchive;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, UnitClassHandle};
 use crate::{
     ids::{ClassId, SavedUnitId},
@@ -20,7 +21,7 @@ pub(super) struct Construction {
     center: [f32; 3],
     target_type: i32,
     scale: i32,
-    technology: i32,
+    technology: Option<TechnologyId>,
     build_time: i32,
     first_tick_amount: i32,
     pub counted: bool,
@@ -47,9 +48,12 @@ impl Construction {
         {
             return Err("mismatched building class");
         }
-        let node = building_node_in(w, Some(player), self.technology).ok_or("missing building technology")?;
+        let node = self
+            .technology
+            .and_then(|id| building_node_in(w, Some(player), id))
+            .ok_or("missing building technology")?;
         let data = &w.tech().node_data(node).ok_or("missing building data")?.fields;
-        if data.id != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
+        if Some(data.id) != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
             return Err("invalid building technology");
         }
         Ok(Site { player, class: class.as_handle(), node, time: data.build_time })
@@ -130,7 +134,13 @@ impl Construction {
         for n in self.location.into_iter().chain(self.center) {
             f.write_f32(n)?;
         }
-        for n in [self.target_type, self.scale, self.technology, self.build_time, self.first_tick_amount] {
+        for n in [
+            self.target_type,
+            self.scale,
+            TechnologyId::to_record(self.technology),
+            self.build_time,
+            self.first_tick_amount,
+        ] {
             f.write_i32(n)?;
         }
         Ok(u8::from(self.counted) << 3 | u8::from(self.adjusted) << 4 | u8::from(self.repair) << 5)
@@ -141,7 +151,7 @@ impl Construction {
         let center = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
         let target_type = f.read_i32()?;
         let scale = f.read_i32()?;
-        let technology = f.read_i32()?;
+        let technology = TechnologyId::from_record(f.read_i32()?);
         let build_time = f.read_i32()?;
         let first_tick_amount = f.read_i32()?;
         let flags = f.read_u8()?;

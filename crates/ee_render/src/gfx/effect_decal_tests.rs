@@ -3,11 +3,12 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::Host;
+use crate::gfx::effect_draw::{drawn_effect, TestPictures};
 use crate::gfx::effect_file_mock::TypedFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EeGfxParticleTick;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_state::{Stop, EE_GFX_EFFECT_KIND_PARTICLE_2D};
 use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 
@@ -33,39 +34,24 @@ fn the_decal_sets_up_grows_fades_and_ages() {
     };
     // SAFETY (each call): the record is live and only reached through this pointer during the call
     {
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l)),
-            Ok(())
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
         assert_eq!((r.base.position, r.base.bounding_radius), (Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 }, 3.0));
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
-            Ok(())
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
         assert_eq!((own!(r, Decal).draw_age, own!(r, Decal).draw_size), (0.05, (0.05f32 * 10.0) * 2.0));
-        let _ = x
-            .drawn(EeGfxEffect3DOp::DrawPass2.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass2, &mut r, &g, &mut h, l));
+        drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert_eq!(x.calls[0], format!("sprite 1 4 5 6 color 1 1 1 rotation 0.5 size {} 0.5 0.75 0", 1.0f32));
         own_mut!(r, Decal).age = 0.9;
-        let _ = x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l));
+        let _ = effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h);
         assert_eq!(own!(r, Decal).draw_size, 2.0);
-        let _ = x
-            .drawn(EeGfxEffect3DOp::DrawPass2.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass2, &mut r, &g, &mut h, l));
+        drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert!(x.calls[1].ends_with(&format!(" {} 0.75 0", 0.5f32 * ((1.0f32 - 0.9) * 5.0))));
         own_mut!(r, Decal).hidden = 1.0;
-        let _ = x
-            .drawn(EeGfxEffect3DOp::DrawPass2.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass2, &mut r, &g, &mut h, l));
+        drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert_eq!(x.calls.len(), 2);
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            Ok(())
-        );
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            Err(Stop::Ended)
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
-    assert!(h.calls.contains(&"queue 0".to_string()));
+    assert!(h.calls.contains(&"queue Ground".to_string()));
     let mut f = TypedFile::default();
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DECAL);
@@ -99,10 +85,7 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
     };
     // SAFETY (each call): as above
     {
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l)),
-            Ok(())
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
         // Fixed orientation consumes only the brightness draw.
         let mut expected = ee_base::random::URandom::new(1);
         expected.generate();
@@ -111,15 +94,11 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             (r.base.bounding_radius, own!(r, Particle2d).particle.yaw, own!(r, Particle2d).particle.brightness),
             (3.0, 0.0, 0.5)
         );
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
-            Ok(())
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
         assert!(own!(r, Particle2d).display().moved);
         assert_eq!(own!(r, Particle2d).display().draw_position.x, 0.1);
         assert_eq!((own!(r, Particle2d).particle.age, own!(r, Particle2d).particle.last_time), (0.0, 0.0));
-        let _ = x
-            .drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, l));
+        drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert_eq!(
             x.calls[0],
             format!(
@@ -129,22 +108,14 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             )
         );
         let g1 = EeGfxGraphicFacts { flag1: true, ..g };
-        let _ = x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| {
-            effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g1, &mut h, l)
-        });
+        drawn_effect(&mut x, &r, &g1, &TestPictures::default());
         assert!(x.calls[1].starts_with("sprite 0 "));
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            Ok(())
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
         assert_eq!(r.base.display_position(r.base.position).x, 0.1);
         assert_eq!(r.base.position.x, 0.0);
         assert!(!own!(r, Particle2d).display().moved);
         h.tick.now = 2000.0;
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            Err(Stop::Ended)
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
     assert_eq!(h.calls.iter().filter(|c| *c == "move").count(), 1);
     let mut f = TypedFile::default();
@@ -168,34 +139,10 @@ fn the_damage_controller_draws_and_sets_up_nothing() {
     let g = EeGfxGraphicFacts::default();
     // SAFETY (each call): the record is live and only reached through this pointer during the call
     {
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Create(None).draws(), |l| effect2d(
-                EeGfxEffect3DOp::Create(None),
-                &mut r,
-                &g,
-                &mut h,
-                l
-            )),
-            Ok(())
-        );
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l)),
-            Ok(())
-        );
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
-            Err(Stop::Unseen)
-        );
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::DrawPass2.draws(), |l| effect2d(
-                EeGfxEffect3DOp::DrawPass2,
-                &mut r,
-                &g,
-                &mut h,
-                l
-            )),
-            Ok(())
-        );
+        assert_eq!(effect2d(EeGfxEffect3DOp::Create(None), &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
+        drawn_effect(&mut x, &r, &g, &TestPictures::default());
     }
     assert!(h.calls.is_empty() && x.calls.is_empty());
 }

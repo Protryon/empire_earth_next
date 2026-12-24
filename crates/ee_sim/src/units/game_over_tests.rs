@@ -2,6 +2,7 @@ use super::*;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{Player, Unit};
+use ee_data::known;
 
 fn input() -> VictoryInput {
     VictoryInput {
@@ -227,7 +228,7 @@ fn recovery_uses_the_citizen_price_without_spending_the_players_resources() {
     tech.fields_mut(node).tree = Some(tree);
     tech.fields_mut(node).data = Some(data);
     let row = tech.data_mut(data).unwrap();
-    row.fields.id = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    row.fields.id = known::tech::CITIZEN;
     row.fields.costs = [0, 0, 0, 15, 0, 0, 0];
     tech.index_database_node(epoch, 0, node);
     let p = seat(&mut world, 1);

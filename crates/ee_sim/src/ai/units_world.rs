@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::ai::CpHandle;
+use crate::game_ids::ResourceType;
 use crate::world::UnitView;
 
 /// Lua reads and affordability checks are complete before the first debit.
@@ -23,11 +24,10 @@ pub(super) struct GiveTribute {
 impl crate::units::player::PlayerMutation for GiveTribute {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
-        for (k, amount) in self.amounts.into_iter().enumerate() {
+        for (resource, amount) in ResourceType::STOCKED.into_iter().zip(self.amounts) {
             if amount <= 0 {
                 continue;
             }
-            let resource = RESOURCE_FOOD as i32 + k as i32;
             let transfer = crate::units::player_stats::Tribute { resource, amount };
             crate::units::player_kind::take_resource_in(world, self.from.0, resource, amount);
             transfer.transfer_in(world, Some(self.from.0), Some(self.to));

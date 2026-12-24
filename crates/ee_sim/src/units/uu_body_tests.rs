@@ -1,8 +1,11 @@
 use super::*;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
+
+type MaybeUnit = Option<UnitHandle>;
 
 #[derive(Debug, PartialEq)]
 enum Event {
@@ -18,13 +21,13 @@ struct Mock {
     site_reads: std::cell::Cell<usize>,
     actions: Vec<(Option<UnitHandle>, EEUnitActionID)>,
     changed: Vec<(Option<UnitClassHandle>, Option<UnitHandle>)>,
-    assigned: Vec<(Option<UnitHandle>, Option<UnitHandle>, Option<Option<PlayerHandle>>)>,
+    assigned: Vec<(MaybeUnit, MaybeUnit, Option<Option<PlayerHandle>>)>,
     attack_goal: Option<GoalId>,
     target: Option<UnitHandle>,
     replacements: Vec<(Option<GoalId>, [Option<UnitHandle>; 2])>,
     reset: Vec<Option<UnitHandle>>,
     ignored: Vec<(Option<UnitHandle>, Option<UnitHandle>)>,
-    searches: Vec<(Option<UnitHandle>, Option<UnitHandle>, [i32; 2], u8)>,
+    searches: Vec<(MaybeUnit, MaybeUnit, [i32; 2], u8)>,
     excluded: Vec<Option<UnitHandle>>,
     relink_on_rejection: Option<Option<UnitHandle>>,
     ends: [Option<UnitHandle>; 2],
@@ -172,7 +175,7 @@ impl SiteData for Mock {
             TargetSite::Linked(site.next)
         }
     }
-    fn tech_available(&self, _player: Option<PlayerHandle>, _technology: i64) -> bool {
+    fn tech_available(&self, _player: Option<PlayerHandle>, _technology: TechnologyId) -> bool {
         false
     }
     fn attack_goal(&self, _unit: Option<UnitHandle>) -> Option<GoalId> {
@@ -232,7 +235,6 @@ impl SiteData for Mock {
 impl SiteEdit for Mock {
     type Refresh = (Option<UnitHandle>, Option<UnitHandle>);
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, value: i32) -> Option<Self::Refresh> {
-        let unit = unit;
         self.hits.push((unit, value));
         self.vitals.entry(unit).or_default().current = value;
         self.notifications.remove(&unit).map(|next| (unit, next))
@@ -355,8 +357,8 @@ impl UbHost for Mock {
         _player: Option<PlayerHandle>,
         class: Option<UnitClassHandle>,
         _sim_world: &crate::World,
-    ) -> (i32, Vec<u32>) {
-        (self.class_summary(class).technology, self.producers.clone())
+    ) -> Option<(TechnologyId, Vec<u32>)> {
+        Some((self.class_summary(class).technology?, self.producers.clone()))
     }
     fn append_units(
         &mut self,
@@ -371,8 +373,14 @@ impl UbHost for Mock {
         units.push(UnitHandle::fixture(unit_type as usize));
         true
     }
-    fn replace_research(&mut self, unit: Option<UnitHandle>, change: [i32; 2], _sim_world: &mut crate::World) {
-        self.replaced.push((unit, change));
+    fn replace_research(
+        &mut self,
+        unit: Option<UnitHandle>,
+        old: TechnologyId,
+        new: Option<TechnologyId>,
+        _sim_world: &mut crate::World,
+    ) {
+        self.replaced.push((unit, [old.raw(), TechnologyId::to_record(new)]));
     }
     fn unload_last(
         &mut self,
@@ -407,7 +415,6 @@ impl UbHost for Mock {
         _sim_world: &mut crate::World,
     ) {
         if let Some(group) = self.groups.get_mut(&slot) {
-            let unit = unit;
             if group.contains(&unit) {
                 if let Some(new) = replacement {
                     group.push(new)
@@ -908,10 +915,10 @@ fn production_revisits_accumulated_units_only_after_a_successful_search() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { producers: vec![1, 0, 2], ..Default::default() }.with_class(ClassSummary {
         handle: Some(CLASS),
-        technology: 66,
+        technology: Some(TechnologyId::new(66)),
         ..Default::default()
     });
-    replace_queued_technology(&mut h, Some(PLAYER), Some(CLASS), 84, sim_world);
+    replace_queued_technology(&mut h, Some(PLAYER), Some(CLASS), Some(TechnologyId::new(84)), sim_world);
     assert_eq!(h.replaced, [(u(1), [66, 84]), (u(1), [66, 84]), (u(2), [66, 84])]);
 }
 
@@ -1297,7 +1304,7 @@ fn conversion_preserves_a_staged_recipient_and_the_original_unit_class() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(2);
     let mut class = UnitClass::new();
-    class.fields.technology = 73;
+    class.fields.technology = Some(TechnologyId::new(73));
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(Unit::new(false));
     unit.unit.unit_class = Some(id);
@@ -1308,9 +1315,9 @@ fn conversion_preserves_a_staged_recipient_and_the_original_unit_class() {
     let (player, purchases, source) = ConversionSource(Some(unit)).read(&world, Some(staged));
     assert_eq!(player, Some(staged));
     assert_eq!(purchases.unwrap().points, 17);
-    assert_eq!(source.technology, 73);
-    assert_eq!(Producers(source.handle).read(&world, Some(staged)), (73, Vec::new()));
-    assert_eq!(Producers(None).read(&world, None), (0, Vec::new()));
+    assert_eq!(source.technology, Some(TechnologyId::new(73)));
+    assert_eq!(Producers(source.handle).read(&world, Some(staged)), Some((TechnologyId::new(73), Vec::new())));
+    assert_eq!(Producers(None).read(&world, None), Some((TechnologyId::new(0), Vec::new())));
 }
 
 #[test]
@@ -1391,7 +1398,7 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
     let (attacker, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (piece, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (root, complex) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world
         .goals_mut()
         .set_kind_state(id, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));

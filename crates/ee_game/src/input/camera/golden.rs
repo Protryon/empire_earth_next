@@ -343,8 +343,12 @@ fn wheel_uses_signed_normalized_motion_and_its_own_enable_flag() {
 #[test]
 fn leaving_the_free_camera_resets_before_applying_another_step() {
     let world = &mut ee_sim::World::new();
-    let mut h =
-        World { mode: ee_render::gfx::camera::MODE_FREE, zoom_on: true, zoom: 0.5f32.to_bits(), ..Default::default() };
+    let mut h = World {
+        mode: ee_render::view::camera_math::MODE_FREE,
+        zoom_on: true,
+        zoom: 0.5f32.to_bits(),
+        ..Default::default()
+    };
     hot_key_zoom(&mut h, false, world);
     assert_eq!(h.out, ["  setmode 0", "  resetzoom", "  camchanged"]);
     assert_eq!(h.mode, 0);

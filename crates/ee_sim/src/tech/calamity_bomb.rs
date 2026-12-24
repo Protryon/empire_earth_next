@@ -176,6 +176,7 @@ mod tests {
     use super::*;
     use crate::game_ids::EECalamityEnum as Calamity;
     use crate::ids::CalamityClassHandle;
+    use crate::ids::TechnologyId;
     use crate::tech_tree_ids::EETechKind;
     use crate::world::{game_hooks::TestOwner, Unit, UnitClass};
 
@@ -235,7 +236,7 @@ mod tests {
         let epoch = world.tech_mut().new_node(true);
         let data = world.tech_mut().new_data();
         let fields = &mut world.tech_mut().data_mut(data).unwrap().fields;
-        fields.id = 0;
+        fields.id = TechnologyId::new(0);
         fields.kind = EETechKind::kTechKindWonder as i32;
         world.tech_mut().fields_mut(epoch).data = Some(data);
         world.tech_mut().tree_fields_mut(tree).epochs_mut().push(epoch);
@@ -247,7 +248,7 @@ mod tests {
         world.set_player(seat, player);
         let class = crate::ids::ClassId::new(7);
         let mut definition = UnitClass::new();
-        definition.fields.technology = 0;
+        definition.fields.technology = Some(TechnologyId::new(0));
         definition.fields.unit_type = 77;
         definition.fields.wonder_bonus = 1;
         world.unit_classes_mut().insert(class, definition);

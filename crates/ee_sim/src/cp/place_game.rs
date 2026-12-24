@@ -204,7 +204,7 @@ impl PlaceHost for Game<'_> {
                     .get(class as usize)
                     .and_then(|&id| world.upgrade(id))
                     .map_or(0.0, |u| u.fields.range);
-                let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.technology));
+                let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.technology?));
                 Building { size: record.map(|c| c.fields.tile_size), range, kind }
             })
             .expect("registered player")

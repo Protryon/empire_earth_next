@@ -19,7 +19,7 @@ pub(crate) fn scroll(lists: &mut Lists, side: Side, call: &ListScrollCall) {
 fn both_lists_scroll_independently_and_preserve_selection() {
     use ListScrollCall::*;
     let mut lists = Lists::default();
-    lists[0].ids = (0..60).collect();
+    lists[0].ids = (0..60).map(ee_sim::ids::TechnologyId::new).collect();
     lists[0].select(0);
     scroll(&mut lists, Side::Enabled, &Wheel { by: 1 });
     assert_eq!(lists[0].top, 1);

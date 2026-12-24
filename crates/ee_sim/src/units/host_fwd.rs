@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 
@@ -106,11 +106,11 @@ pub(super) fn pay_class(
         player,
         |edit| {
             let world = &mut *edit.world;
-            let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.technology);
+            let technology = super::rec::ClassRef::Handle(class).resolve(world).and_then(|c| c.fields.technology);
             let node = world
                 .player_by_handle(player)
                 .and_then(|p| p.objects.technologies)
-                .and_then(|tree| world.tech().tree_get(tree, technology));
+                .and_then(|tree| world.tech().tree_get(tree, technology?));
             if let Some(player) = Some(player) {
                 crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
             }
@@ -340,11 +340,11 @@ pub(super) enum Placement {
     Finish(crate::units::uh_body::Creation),
 }
 
-pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placement) -> PlacementUpgrade {
+pub(super) fn placement_upgrade(world: &crate::World, player: PlayerId, phase: Placement) -> PlacementUpgrade {
     use crate::units::uh_body::Creation;
     let view = crate::world::WorldView::from_world(world);
     let local = matches!(phase, Placement::Finish(_))
-        && player == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().player_id));
+        && player == view.as_ref().and_then(|w| w.current_player_id()).unwrap_or(PlayerId::GAIA);
     let (unit_type, center) = match phase {
         Placement::Origin(kind, center) => (kind, Some(center)),
         Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
@@ -355,7 +355,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
             return PlacementUpgrade { origin: None, creation_sound: sound.map(|sound| audio::Cue::new(world, sound)) };
         }
     };
-    let player = super::rec::order_player(world, player as usize);
+    let player = super::rec::order_player(world, player.index());
     let class = world.unit_classes().at(unit_type as usize);
     let slot = class.map_or(0, |k| k.fields.unit_type as usize);
     let upgrade = player
@@ -372,10 +372,10 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
     PlacementUpgrade { origin, creation_sound: creation_sound.map(|sound| audio::Cue::new(world, sound)) }
 }
 
-impl RecordUpdate<i64> for crate::units::uh_body::Creation {
+impl RecordUpdate<PlayerId> for crate::units::uh_body::Creation {
     type Output = ();
 
-    fn apply(self, world: &mut crate::World, player: i64) {
+    fn apply(self, world: &mut crate::World, player: PlayerId) {
         if let Self::Unit { unit, .. } = self {
             crate::units::uc_body::ready_placed_unit(world, unit);
         }
@@ -386,7 +386,12 @@ impl RecordUpdate<i64> for crate::units::uh_body::Creation {
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame<'_> {
-    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64, sim_world: &mut crate::World) {
+    fn finish_placement(
+        &mut self,
+        source: crate::units::uh_body::Creation,
+        player: PlayerId,
+        sim_world: &mut crate::World,
+    ) {
         source.commit_in(self.0, player, sim_world);
     }
 }

@@ -21,8 +21,6 @@ const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
 const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
-#[cfg(test)]
-const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `kSeaAnimalBottomClearance`
 const SEA_ANIMAL_BOTTOM_CLEARANCE: f32 = 0.09;
 /// `kSeaAnimalMaximumStep`
@@ -277,7 +275,7 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
         && (count > 1
             || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
                 let goal = h.current_goal(unit, sim_world);
-                goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
+                goal.is_some() && h.goal_type(goal, sim_world) == Some(crate::unit_ids::EEUnitGoalKind::kGoalLocation)
             }))
     {
         return !(hull.radius < value);

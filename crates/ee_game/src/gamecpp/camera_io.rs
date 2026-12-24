@@ -9,7 +9,7 @@
 use ee_render::camera::GameCamera;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_render::gfx::camera::EeGfxEdgePlanes;
+use ee_render::view::camera_math::EeGfxEdgePlanes;
 
 use crate::app::camera::{
     self, CameraHost, EeAppCameraFields, EeAppCameraKey, EeAppCameraMove, EE_APP_CAMERA_ALIVE, EE_APP_CAMERA_CINEMATIC,
@@ -522,7 +522,7 @@ impl CameraHost for CameraIoHost<'_> {
         crate::mods::presentation::pitch(sim_world, zoom, mode, pitch)
     }
     fn view_distance(&mut self) -> f32 {
-        crate::mods::active().camera.view_distance.unwrap_or(ee_render::gfx::camera::REAR_NORMAL)
+        crate::mods::active().camera.view_distance.unwrap_or(ee_render::view::camera_math::REAR_NORMAL)
     }
     fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32 {
         let id = self.targets.unit(slot);
@@ -786,8 +786,7 @@ mod reading_tests {
                     let tree = tech.new_tree();
                     let epoch = tech.prepare_epoch(tree, 0);
                     let citizen = tech.prepare_node(epoch);
-                    tech.node_data_mut(citizen).unwrap().fields.id =
-                        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+                    tech.node_data_mut(citizen).unwrap().fields.id = ee_data::known::tech::CITIZEN;
                     tech.index_database_node(epoch, 0, citizen);
                     tree
                 };

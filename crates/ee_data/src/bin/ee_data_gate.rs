@@ -10,8 +10,5 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match ee_data::gate::run(&args) {
-        0 => ExitCode::SUCCESS,
-        n => ExitCode::from(n as u8),
-    }
+    ExitCode::from(ee_data::gate::run(&args))
 }

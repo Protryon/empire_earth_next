@@ -5,6 +5,7 @@ use crate::menu::single_player::StartSlot;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
+use ee_sim::ids::LobbySeat;
 
 pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
     crate::ui_host::game_calls::post_event(c, super::lobby_form::LobbyEvent::OpenForm);
@@ -24,7 +25,11 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
         FindGenerator(source) => return Some(game::le_find_generator(c, source, world)),
         SetOption { option, value } => game::le_set_option(c, option, value as i32, world),
         ApplySaved => game::le_apply_saved(c, world),
-        FullPlayer(slot) => game::le_full_player(c, slot, world),
+        FullPlayer(slot) => {
+            if let Some(seat) = LobbySeat::from_index(slot as usize) {
+                c.send_full_player(seat, world);
+            }
+        }
         DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
         SendOption { option, value } => game::le_send_option(c, option, value as i32),
         StartServer => game::le_start_server(c),
@@ -83,20 +88,21 @@ pub(crate) fn fill<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) {
     c.world_lobby_single(sim_world);
-    for (i, &slot) in (0..).zip(slots) {
-        c.lobby_player_reset(i, sim_world);
+    for (seat, &slot) in LobbySeat::all().zip(slots) {
+        let number = u32::from(seat.raw());
+        c.lobby_player_reset(seat, sim_world);
         // (a closed slot has place 4, as in the original)
-        let place = if slot == StartSlot::Closed { 4 } else { i };
+        let place = if slot == StartSlot::Closed { 4 } else { number };
         if slot != StartSlot::Closed {
             let local = slot == StartSlot::Human;
             let kind = if local { PlayerKind::Human } else { PlayerKind::Computer };
-            c.lobby_player_set_type(i, kind, sim_world);
-            c.lobby_player_set_color(i, i, sim_world);
-            c.lobby_player_set_local(i, local, sim_world);
-            c.lobby_player_set_ready(i, true, sim_world);
-            c.lobby_player_set_name(i, Text::of(if local { human } else { computer }), sim_world);
+            c.lobby_player_set_type(seat, kind, sim_world);
+            c.lobby_player_set_color(seat, number, sim_world);
+            c.lobby_player_set_local(seat, local, sim_world);
+            c.lobby_player_set_ready(seat, true, sim_world);
+            c.lobby_player_set_name(seat, Text::of(if local { human } else { computer }), sim_world);
         }
-        c.lobby_player_set_slot(i, place, sim_world);
+        c.lobby_player_set_slot(seat, place, sim_world);
     }
 }
 
@@ -260,9 +266,12 @@ mod tests {
         let mut f = Fake::default();
         fill(&mut f, &slots, b"Me", b"CPU", sim_world);
         let calls = f.calls();
-        assert!(calls.starts_with("world_lobby_single()\nlobby_player_reset(0)\nlobby_player_set_type(0, Human)"));
-        assert!(calls.contains("lobby_player_set_name(0, \"Me\")\nlobby_player_set_slot(0, 0)\nlobby_player_reset(1)"));
-        assert!(calls.contains("lobby_player_reset(15)\nlobby_player_set_slot(15, 4)"));
+        assert!(calls.starts_with(
+            "world_lobby_single()\nlobby_player_reset(LobbySeat(0))\nlobby_player_set_type(LobbySeat(0), Human)"
+        ));
+        let next = "lobby_player_set_name(LobbySeat(0), \"Me\")\nlobby_player_set_slot(LobbySeat(0), 0)\nlobby_player_reset(LobbySeat(1))";
+        assert!(calls.contains(next));
+        assert!(calls.contains("lobby_player_reset(LobbySeat(15))\nlobby_player_set_slot(LobbySeat(15), 4)"));
     }
 
     #[test]

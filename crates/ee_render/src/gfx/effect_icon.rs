@@ -1,32 +1,28 @@
-//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon with a countdown label) whole in Rust on `EEE3DRust`
-//! (`EEE3DIcon` and `EEE3DGoal`, deleted): the age and its end, the scale pulsing between the graphic effect's start
-//! size and size, the texture's scroll, the animation frame, the orbitals (`effect_orbit.rs`'s list), the place at the
-//! unit or the point, the queue, pass 6's tweened model, the goal's pass 3 label, Load and Save. The host keeps the
-//! graphic object and answers for the world.
+//! The animated 3D icon (kind 2) and the goal (kind 0x3c, an icon that saves the time left) whole in Rust on
+//! `EEE3DRust` (`EEE3DIcon` and `EEE3DGoal`, deleted): the age and its end, the scale pulsing between the graphic
+//! effect's start size and size, the texture's scroll, the animation frame, the orbitals (`effect_orbit.rs`'s list),
+//! the place at the unit or the point, the queue, the draw's tweened model, Load and Save. The host keeps the graphic
+//! object and answers for the world.
 //!
 //! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, `lrintf` for `UMFloatToLong`.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::IconState;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DIcon`, `kEffect3DGoal`.
 pub const EE_GFX_EFFECT_KIND_ICON: EffectKind = EffectKind(2);
 pub const EE_GFX_EFFECT_KIND_GOAL: EffectKind = EffectKind(0x3c);
-/// The goal's label stands this high over its location.
-const GOAL_LABEL_HEIGHT: f32 = 1.2;
 
 /// `EEE3DIcon`'s state (and `EEE3DGoal`'s time left).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -244,7 +240,6 @@ pub(crate) fn icon<H: Effect3DHost>(
     r: &mut EffectOf<'_, IconState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // on a unit: it follows the unit
@@ -324,64 +319,31 @@ pub(crate) fn icon<H: Effect3DHost>(
                 i.draw_scroll = i.scroll;
                 icon_queue(r, g.param8, g.param9, g.param10);
             }
-            h.queue_screen(4);
+            h.queue_screen(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass3 if r.base.kind == EE_GFX_EFFECT_KIND_GOAL => {
-            let (left, location) = (r.own.icon.time_left, r.own.icon.location);
-            if left > 0 {
-                draw_label(x, left, &location);
-            }
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
         _ => Ok(()),
     }
 }
 
-/// The goal's countdown: `left` ms as m:ss over `location`, black, then white one pixel up and left
-/// (`GetMinutesAndSeconds`, `"%ld:%.2ld"`).
-fn draw_label(x: &mut DrawList, left: u32, location: &Ge3DPoint) {
-    let minutes = left / 1000 / 60;
-    let seconds = (left - minutes.wrapping_mul(60000)) / 1000;
-    let text = format!("{minutes}:{seconds:02}");
-    let at = Ge3DPoint { x: location.x, y: location.y, z: location.z + GOAL_LABEL_HEIGHT };
-    let (sx, sy) = x.screen_point(&at);
-    x.draw_text(sx, sy, &text, EeGfxColor { red: 0.0, green: 0.0, blue: 0.0 });
-    x.draw_text(sx - 1.0, sy - 1.0, &text, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
-}
-
-/// Pass 6: the graphic's model `int_param1` tweened between the kept frame and the next, alpha blended with z
+/// The graphic's model `int_param1` tweened between the kept frame and the next, alpha blended with z
 /// writes and prelit (flag 1), else one-one blended over the z buffer, white lit and dimmed by the fog at its place,
 /// facing the camera; its orbitals turned and textured, the texture's u scrolled for the draw when `int_param2` is
-/// positive; the fog restored.
-fn draw<H: Effect3DHost>(
-    r: &mut EffectOf<'_, IconState>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut DrawList,
-) -> OpResult {
+/// positive.
+pub(crate) fn draw(r: Shown<'_, IconState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
     let i = r.own.icon;
     let mut t = i.draw_transformation;
-    let model = h.model_at(g.int_param1 as u32);
-    let fog = x.get_fog();
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_shading_source(ShadingSource::Material);
+    let model = pictures.model_at(g.int_param1 as u32);
     if g.flag1 {
-        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        x.lighting(EeGfxLighting::Prelit);
-        x.set_zbuffer(ZBufferMode::TestAndWrite);
+        x.look(Look { lighting: EeGfxLighting::Prelit, ..Look::SOLID }, g);
     } else {
-        x.set_blending(BlendFactor::One, BlendFactor::One);
-        x.lighting(EeGfxLighting::White);
-        let at = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-        let value = x.fog_factor(&at, fog);
-        x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
+        x.look(Look::ADDED, g);
+        let value = x.fog_factor(&t.position());
+        x.light(value);
         let yaw = x.camera_yaw();
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        x.set_zbuffer(ZBufferMode::TestOnly);
     }
-    let texture = h.texture_at(0);
+    let texture = pictures.texture(0);
     x.model_texture(model, texture);
     x.model_frame(model, i.draw_frame);
     // the original divides by the frame count (no animation: it would fault; frame 0)
@@ -396,7 +358,7 @@ fn draw<H: Effect3DHost>(
         let mut turn = identity();
         for k in 0..count as usize {
             turn.set_orientation(RotationOrder::Ypr, o.angles[k], 0.0, 0.0);
-            let part = h.orbital_model(k as u32);
+            let part = pictures.orbital_model(k as u32);
             x.model_texture(part, texture);
             x.model_pre_transform(part, &turn);
         }
@@ -405,8 +367,6 @@ fn draw<H: Effect3DHost>(
         x.model_scroll_u(model, i.draw_scroll);
     }
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
-    Ok(())
 }
 
 #[cfg(test)]

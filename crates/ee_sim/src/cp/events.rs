@@ -12,6 +12,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ai::switches::AiCheats;
+use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -22,12 +24,10 @@ use ee_data::era::Era;
 
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON};
+use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::player_ops::Domain;
 
 pub(crate) mod names {
-    pub(crate) const CP_RESOURCE_STONE: i32 = 4;
-    pub(crate) const CP_TECH_NONE: i32 = 100000;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
@@ -177,7 +177,7 @@ pub(super) fn resources_near_town(
         if i.resource_amount <= 0 {
             continue;
         }
-        if matches!(i.resource_type, CP_RESOURCE_STONE | CP_RESOURCE_GOLD | CP_RESOURCE_IRON)
+        if matches!(i.resource_type, ResourceType::STONE | ResourceType::GOLD | ResourceType::IRON)
             || i.unit_type == known::unit::RES_FORAGE_BUSH
         {
             if any || reachable(town, u, i.tile) {
@@ -490,7 +490,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         let owner = complex.player_in(world)?.player();
         let tree = owner.objects.technologies?;
         let class = complex.class_in(world)?;
-        let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class()))?;
+        let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class())?)?;
         (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type() as i32))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
@@ -517,7 +517,7 @@ pub(super) fn unseen_retirements(
 
 /// Walk the owner's roster in order. The outer unit supplies health, while
 /// its complex link owns the research slot and production queue.
-pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32 {
+pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> Option<TechnologyId> {
     for unit in crate::world::PlayerView::from_player(player).units_in(world) {
         if unit.hit_points() <= 0 {
             continue;
@@ -527,15 +527,14 @@ pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32
             continue;
         }
         let fields = complex.complex_fields();
-        let current = fields.current_research;
-        if current != CP_TECH_NONE && world.tech().is_epoch_id(current) {
-            return current;
+        if let Some(current) = fields.current_research.filter(|&id| world.tech().is_epoch_id(id)) {
+            return Some(current);
         }
         if let Some(entry) = fields.build_queue.iter().find(|entry| world.tech().is_epoch_id(entry.technology)) {
-            return entry.technology;
+            return Some(entry.technology);
         }
     }
-    CP_TECH_NONE
+    None
 }
 
 /// A citizen, or a loaded transport carrying only citizens. A stale or

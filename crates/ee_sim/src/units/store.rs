@@ -11,6 +11,7 @@
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::world::unit::{Unit, Units};
@@ -38,7 +39,7 @@ pub struct EeUnitRecord {
     /// `EEComplexUnit::mIsBuilt`
     pub built: bool,
     /// `EEComplexUnit::mGoalState->mKind`, -1 for none
-    pub goal_kind: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
     /// `EEUnit::mHitPoints`
     pub hit_points: i64,
     /// `RTSUnit::mTileX`, `tile_y`
@@ -83,7 +84,7 @@ impl EeUnitRecord {
             tile_x: unit.rts.tile_x.into(),
             tile_y: unit.rts.tile_y.into(),
             unit_type: -1,
-            goal_kind: -1,
+            goal_kind: None,
             ..Self::default()
         };
         if kind >= EE_OBJECT_UNIT {
@@ -108,9 +109,9 @@ impl EeUnitRecord {
             r.commandable = p.is_commandable;
             r.formation_slot = p.formation_slot.into();
             if let Some(goal) = p.goal_state {
-                r.goal_kind = world.goals().kind_id(goal).0.into();
+                r.goal_kind = world.goals().kind(goal);
             }
-            r.command = crate::units::script::command_kind(world, p.command).into();
+            r.command = crate::units::script::command_kind(world, p.command);
         }
         r
     }
@@ -367,7 +368,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     world.unit_classes_mut().insert(id, class);
     let command =
         (r.command != EEUnitActionID::kActionInvalid).then(|| crate::units::script::fixture_command(world, r.command));
-    let goal = (r.goal_kind > 0).then(|| crate::units::goal_obj::goal_new_in(world, r.goal_kind as u8, false, 0));
+    let goal = r.goal_kind.map(|kind| crate::units::goal_obj::goal_new_in(world, kind, false, 0));
     let u = world.units_mut().get_mut(unit).unwrap();
     u.rts.unit_id = r.id;
     u.rts.object_kind.value = r.object_kind;
@@ -463,7 +464,7 @@ mod tests {
             built: true,
             commandable: true,
             complex: true,
-            goal_kind: 6,
+            goal_kind: Some(EEUnitGoalKind::kGoalGather),
             hit_points: 40,
             tile_x: 3,
             tile_y: 4,
@@ -488,7 +489,7 @@ mod tests {
         let plain = w.unit_record(7).unwrap();
         assert_eq!(
             (plain.built, plain.goal_kind, plain.command, plain.unit_type),
-            (false, -1, EEUnitActionID::kActionInvalid, 42)
+            (false, None, EEUnitActionID::kActionInvalid, 42)
         );
         w.units_mut().get_mut(unit).unwrap().rts.object_kind.value = EE_OBJECT_UNIT - 1;
         let object = w.unit_record(7).unwrap();

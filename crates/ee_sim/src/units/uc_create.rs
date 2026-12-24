@@ -6,6 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -18,6 +19,7 @@ use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
+use ee_data::known;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Construction inputs read together. Re-read after callbacks such as UnitCreated.
@@ -603,7 +605,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
 
 /// Resolve the robotic farm upgrade in the session that owns the placement.
 pub(super) fn farm_type_in(world: &crate::World, player: Option<PlayerHandle>) -> u32 {
-    let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
+    let robotic = known::tech::ROBOTIC_FARM_UPGRADE;
     // (without the upgrade in the tables a farm stays a farm)
     let researched = || {
         let tree = world.player_by_handle(player)?.objects.technologies?;
@@ -624,7 +626,7 @@ pub(crate) struct FarmPlot {
     center: [i32; 2],
     size: i32,
     owner: u32,
-    technology: i32,
+    technology: Option<TechnologyId>,
 }
 
 impl FarmPlot {
@@ -693,7 +695,7 @@ impl FarmPlot {
         matches!(plot.kind, 42 | 0x33a)
             && (1..=5).contains(&plot.size)
             && map.terrain.is_valid_tile(plot.center[0] as u32, plot.center[1] as u32)
-            && owner.objects.technologies.and_then(|tree| world.tech().tree_get(tree, plot.technology)).is_some()
+            && owner.objects.technologies.and_then(|tree| world.tech().tree_get(tree, plot.technology?)).is_some()
             && installed_class(world, owner, class)
             && (installed_roster(world, seat, owner, 8)
                 || installed_roster(world, seat, owner, plot.registration_bound(map)))
@@ -788,7 +790,12 @@ fn replant_farm<H: FarmHost + ?Sized>(
     let (class, farm) = h.class_by_type(kind, sim_world);
     let center = h.tile_coords(unit, sim_world);
     let Some(owner) = h.farm_owner(player, class) else { return };
-    plant_grid(h, player, FarmPlot { kind, class, center, size: farm.tile_size, owner, technology: 0 }, sim_world);
+    plant_grid(
+        h,
+        player,
+        FarmPlot { kind, class, center, size: farm.tile_size, owner, technology: Some(TechnologyId::new(0)) },
+        sim_world,
+    );
 }
 
 fn plant_grid<H: FarmHost + ?Sized>(

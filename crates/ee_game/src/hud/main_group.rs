@@ -138,7 +138,7 @@ pub trait GroupHost {
     fn behavior(&mut self, unit: PanelUnit, world: &World) -> Option<Behavior>;
     /// The unit's class's `commands[index]`.
     fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> Command;
-    /// The unit's player has not reached `kTechEpochAtomicWW2`.
+    /// The unit's player has not reached the epoch of the atomic bombers.
     fn before_ww2(&mut self, unit: PanelUnit, world: &World) -> bool;
     /// The time left in the unit's goal queue.
     fn goal_time_left(&mut self, unit: PanelUnit, queue: u32, world: &World) -> u32;

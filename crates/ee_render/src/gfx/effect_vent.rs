@@ -5,20 +5,20 @@
 //! - Each step the jets grow or shrink towards the damage scale times their speed (by param 5 a second), animate
 //!   through the graphic's animation 0, follow the unit (re-aimed each step under flag 1) and, with a linked effect 1,
 //!   place it near their vent every param 6..7 ms (spread by param 8). 7 once the unit is dead, healed or gone.
-//! - Queue 4 with the jets' draw copies; pass 6: each jet's model scaled by its length at its frame, additive under
-//!   flag 2 (fog factor read at the effect, which turns the fog off) else alpha blended, white lit; the fog restored.
+//! - The water's queue with the jets' draw copies; drawn as each jet's model scaled by its length at its frame,
+//!   additive under flag 2 (fog factor read at the effect, which turns the fog off) else alpha blended, white lit; the
+//!   fog restored.
 //! - Load: the base's result ignored, the media's; Save: the base's.
 //!
 //! The jets are a list the record owns (`vent.parts`, made on first use, freed with the record). The host answers the
 //! tag points (`vent_lists`, `vent_count`, `vent_offsets`, `vent_points`) and places the sub-effects.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
@@ -278,7 +278,6 @@ pub fn damage_vent<H: Effect3DHost>(
     r: &mut EffectOf<'_, EeGfxEffectVent>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         EeGfxEffect3DOp::SetUp => {
@@ -298,39 +297,7 @@ pub fn damage_vent<H: Effect3DHost>(
             }
             let n = list.len() as u32;
             r.own.draw_count = n;
-            h.queue(4);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass6 => {
-            let model = h.model();
-            let texture = h.texture();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_shading_source(ShadingSource::Material);
-            if g.flag2 {
-                x.set_blending(BlendFactor::One, BlendFactor::One);
-            } else {
-                x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            }
-            x.lighting(EeGfxLighting::White);
-            if g.flag2 {
-                let t = r.base.transformation;
-                x.fog_factor(&Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] }, fog);
-            }
-            let count = r.own.draw_count as usize;
-            let mut i = 0;
-            while i < count && i < parts(r).len() {
-                let p = parts(r)[i];
-                x.model_pre_transform(model, &p.draw_orientation);
-                let mut scale = GeTransformation::default();
-                scale.set_scale(p.draw_length, p.draw_length, p.draw_length);
-                x.model_transform(model, &p.draw_transformation.compose(&scale));
-                x.model_own_texture(model, texture.at(p.draw_frame));
-                x.model_draw(model, 1.0);
-                i += 1;
-            }
-            x.set_fog(fog);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         EeGfxEffect3DOp::Step => {
@@ -348,6 +315,31 @@ pub fn damage_vent<H: Effect3DHost>(
             }
         }
         _ => Ok(()),
+    }
+}
+
+/// Each jet: the model turned along it, as long as it is now.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectVent>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let model = pictures.model();
+    let texture = pictures.texture(0);
+    x.look(if g.flag2 { Look::ADDED } else { Look { lighting: EeGfxLighting::White, ..Look::BLENDED } }, g);
+    if g.flag2 {
+        let t = r.base.transformation;
+        x.fog_factor(&t.position());
+    }
+    let jets = r.own.parts.iter().flat_map(|parts| &parts.list);
+    for p in jets.take(r.own.draw_count as usize) {
+        x.model_pre_transform(model, &p.draw_orientation);
+        let mut scale = GeTransformation::default();
+        scale.set_scale(p.draw_length, p.draw_length, p.draw_length);
+        x.model_transform(model, &p.draw_transformation.compose(&scale));
+        x.model_own_texture(model, texture.at(p.draw_frame));
+        x.model_draw(model, 1.0);
     }
 }
 

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{of, own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -71,8 +72,8 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         Ok(())
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
@@ -81,16 +82,7 @@ impl Effect3DHost for Host {
     fn media_loaded(&mut self) -> bool {
         !self.loading
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -141,9 +133,6 @@ impl Effect3DHost for Host {
             self.installed.as_mut().into_iter().for_each(|built| built.mesh = None);
         }
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 impl Host {
@@ -167,7 +156,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
-    x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
+    x.drawn(false, |l| effect3d(op, r, &facts(), h, l))
 }
 
 /// The farm shown in a frame: its two models as the display has them.
@@ -216,7 +205,7 @@ fn a_field_is_shown_once_its_textures_can_be_read() {
     h.loading = false;
     shown(&mut r, &mut h, &mut x);
     assert_eq!(x.made, [own!(r, Farm).ground, own!(r, Farm).crops]);
-    assert!(["texture 0", "texture 13", "queue 0"].iter().all(|call| h.calls.iter().any(|c| c == call)));
+    assert!(["texture 0", "texture 13", "queue Ground"].iter().all(|call| h.calls.iter().any(|c| c == call)));
     // Nothing changes until the crops sway again.
     x.calls.clear();
     shown(&mut r, &mut h, &mut x);
@@ -285,10 +274,7 @@ fn a_dead_farm_ends_without_a_doppelganger() {
     let (mut r, mut h, mut x) = made();
     let g = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
     // SAFETY: a live record
-    assert_eq!(
-        x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect3d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-        Err(Stop::Ended)
-    );
+    assert_eq!(x.drawn(false, |l| effect3d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)), Err(Stop::Ended));
 }
 
 #[test]
@@ -303,14 +289,14 @@ fn the_queue_stores_the_field_and_the_draw_follows_it() {
     assert_eq!(own!(r, Farm).draw_opacity, 0.5);
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("store")).count(), 2);
     x.calls.clear();
-    let _ = call(EeGfxEffect3DOp::DrawPass2, &mut r, &mut h, &mut x);
+    drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
     assert!(x.calls.contains(&"lighting DimUnit".to_string()));
-    assert_eq!(x.calls.last().unwrap(), "shading 1");
+    assert_eq!(x.calls.last().unwrap(), "draw 1");
     h.doppelganger = None;
     let _ = call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     x.calls.clear();
-    let _ = call(EeGfxEffect3DOp::DrawPass2, &mut r, &mut h, &mut x);
+    drawn_effect(&mut x, &r, &facts(), &TestPictures::default());
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 2);
 }
 
@@ -353,7 +339,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
     fn step(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) {
         let g = EeGfxGraphicFacts { tick_time: 62.5, ..facts() };
         let op = EeGfxEffect3DOp::Step;
-        assert_eq!(x.drawn(op.draws(), |l| effect3d(op, r, &g, h, l)), Ok(()));
+        assert_eq!(x.drawn(false, |l| effect3d(op, r, &g, h, l)), Ok(()));
     }
     fn points(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> Vec<Ge3DPoint> {
         let collision = h.field().crops().vertex_arrays[0].clone();
@@ -518,13 +504,13 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
         for _ in 0..frames {
             let op = EeGfxEffect3DOp::Queue;
-            assert_eq!(x.drawn(op.draws(), |l| effect3d(op, &mut r, &g, &mut h, l)), Ok(()));
+            assert_eq!(x.drawn(false, |l| effect3d(op, &mut r, &g, &mut h, l)), Ok(()));
             assert_eq!(own!(r, Farm).preview, Some((14, 20, true)));
             assert_eq!(saved(&mut r, &mut h), before);
             assert_eq!(r.base.transformation, original);
             assert_eq!(h.unit.cloaked, 0);
         }
-        assert!(h.calls.iter().all(|call| call == "queue 0"));
+        assert!(h.calls.iter().all(|call| call == "queue Ground"));
         h.calls.clear();
         let _ = call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
         assert_ne!(r.base.transformation, original);
@@ -547,7 +533,7 @@ fn a_field_moved_back_is_shown_as_before_the_preview() {
     let mut frame = |h: &mut Host| {
         let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
         let op = EeGfxEffect3DOp::Queue;
-        assert_eq!(x.drawn(op.draws(), |l| effect3d(op, &mut r, &g, h, l)), Ok(()));
+        assert_eq!(x.drawn(false, |l| effect3d(op, &mut r, &g, h, l)), Ok(()));
         [own!(r, Farm).ground, own!(r, Farm).crops].map(|model| x.model(model).points)
     };
     let field = frame(&mut h);

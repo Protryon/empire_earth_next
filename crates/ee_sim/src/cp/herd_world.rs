@@ -13,6 +13,7 @@ mod k {
 use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use k::*;
 
@@ -678,7 +679,7 @@ fn exit_state_in(world: &crate::World, unit: Option<UnitHandle>) -> super::herd:
     let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
         q.goals.iter().rev().any(|&goal| {
             if goal.is_none()
-                || crate::units::goal_obj::goal_kind_at_in(world, goal) != crate::units::location::GOAL_LOCATION
+                || crate::units::goal_obj::goal_kind_at_in(world, goal) != Some(EEUnitGoalKind::kGoalLocation)
             {
                 return false;
             }
@@ -1512,6 +1513,7 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::TerrainType;
 
     #[test]
     fn herd_draws_observe_reseeds_and_never_charge_a_replacement_session() {
@@ -1887,7 +1889,7 @@ mod tests {
     #[test]
     fn leaving_checks_the_live_queue_and_floors_negative_coordinates() {
         use crate::cp::herd::ExitState;
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         let mut w = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.size = 1;
@@ -1899,8 +1901,8 @@ mod tests {
         animal.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         animal.physical_model.location.m[0][3] = 0.5;
         animal.physical_model.location.m[1][3] = 0.5;
-        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
-        let other = w.goals_mut().alloc(2, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        let other = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         animal.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![Some(goal), None, Some(other)],
             ..Default::default()
@@ -2150,7 +2152,7 @@ mod tests {
         map.reset_grid(1);
         map.set_grid_slot(0, 0, Some(0));
         let tile = map.tile_mut(0, 0).unwrap();
-        tile.set_terrain_type(3);
+        tile.set_terrain_type(TerrainType::new(3));
         tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         tile.add_unit_raw(member);
         w.install_map(map);
@@ -2165,7 +2167,7 @@ mod tests {
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             Some(vec![(Some(member), false), (None, false)])
         );
-        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
+        w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::ROCK);
         assert_eq!(
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             None

@@ -1,0 +1,91 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -820,7 +820,7 @@
+
+ -- AllocateCounterUnits for one domain: the classes whose family counters the target's types (weights 3/2/1), up to
+ -- `maximum` classes, each in the choices its weight's times; ceil(n x the RPS factor) picks. -> the slots, n left
+-local function counter_slots(memory, byKind, weights, list, n, maximum, siege_limit)
++local function counter_slots(memory, byKind, weights, list, n, maximum, siege_limit, reserved)
+     local b = memory.t.behavior
+     local pool = {}
+     for _, ak in ipairs(ai.keys(byKind)) do
+@@ -857,6 +857,21 @@
+     if #choices > 0 then
+         local factor = memory.t.island and b.rps_selection_islands_k or b.rps_selection_non_islands_k
+         local picks = (n * factor + 999) // 1000
++        -- One available gun can fill one slot. The remaining counter
++        -- picks draw from the weighted list, just as with no spare gun.
++        local free, existing, ordered, changed
++        if reserved and TAC.SIEGE[choices[1]] then
++            local held = {}
++            for _, u in ipairs(reserved) do held[u.id] = true end
++            free, existing = 0, 0
++            for _, u in ipairs(list) do
++                if u.type == choices[1] then
++                    existing = existing + 1
++                    if not held[u.id] then free = free + 1 end
++                end
++            end
++        end
++        ordered = 0
+         for _ = 1, picks do
+             local name
+             if #specials > 0 and T.random_k() < b.specialized_unit_chance_k then
+@@ -864,18 +879,42 @@
+             else
+                 -- TakeUnitClass(the first choice): a free unit of it when there is one
+                 local first = choices[1]
+-                for _, u in ipairs(list) do
+-                    if u.type == first then
++                if free then
++                    if free > 0 then
+                         name = first
+-                        break
++                    elseif existing > 0 and not changed then
++                        changed = "allocated"
++                    end
++                else
++                    for _, u in ipairs(list) do
++                        if u.type == first then
++                            name = first
++                            break
++                        end
+                     end
+                 end
+                 if name == nil then
+                     name = choices[ai.random(1, #choices)]
+                 end
+             end
+-            slots[#slots + 1] = name
+-            n = math.max(n - 1, 0)
++            if reserved and TAC.SIEGE[name] then
++                if ordered < siege_limit then
++                    ordered = ordered + 1
++                    if free and name == choices[1] then free = free - 1 end
++                else
++                    -- Leave this count for the regular land favourite.
++                    changed = changed or "limit"
++                    name = nil
++                end
++            end
++            if name then
++                slots[#slots + 1] = name
++                n = math.max(n - 1, 0)
++            end
++        end
++        if changed then
++            print(string.format("classic_lua fort.mix why=%s first=%s ready=%d picks=%d guns=%d limit=%d",
++                changed, choices[1], existing or 0, picks, ordered, siege_limit))
+         end
+     end
+     return slots, n
+@@ -1281,7 +1320,8 @@
+             if numLand > 0 then
+                 local got
+                 got, numLand = counter_slots(memory, byKind, weights, list, numLand, ai.random(2, 6),
+-                    (b.siege_weapon_percentage_k * numLand + 999) // 1000)
++                    (b.siege_weapon_percentage_k * numLand + 999) // 1000,
++                    view.era >= ERA.bronze and kind == 0 and U.hire_for_jobs(memory) and held or nil)
+                 for _, name in ipairs(got) do
+                     slots[#slots + 1] = name
+                 end

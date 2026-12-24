@@ -8,10 +8,8 @@
 //! sorts come out sorted (`U2DPoint<long>::operator<`: the lower y first, then the larger x), made unique where the
 //! C++ makes them unique.
 
-use crate::astar::goals::{
-    CATEGORY_LAND, CATEGORY_MAP_EDGE, CATEGORY_SPACE, CATEGORY_WATER, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE,
-};
-use crate::astar::modifiers::TERRAIN_SHALLOW_WATER;
+use crate::astar::goals::{CATEGORY_LAND, CATEGORY_MAP_EDGE, CATEGORY_SPACE, CATEGORY_WATER};
+use crate::game_ids::TerrainType;
 use std::cmp::Ordering;
 
 /// A tile (`U2DPoint<long>`; ee_base::sparse's, the sparse point set's).
@@ -82,29 +80,25 @@ pub struct ContinentGrid {
     pub continent_shore: Vec<EeContinentShore>,
 }
 
-/// A terrain grid's entry where the map has no tile (`RTSMap::GetTile` gives NULL).
-pub const NO_TILE: i32 = -1;
-
 /// The land test of `AddTileValue`: a neighbour that is not deep water, shallow water, cliff or space.
-pub(crate) fn is_land(terrain: i32) -> bool {
-    terrain != TERRAIN_DEEP_WATER
-        && terrain != TERRAIN_SHALLOW_WATER
-        && terrain != TERRAIN_CLIFF
-        && terrain != TERRAIN_SPACE
+pub(crate) fn is_land(terrain: TerrainType) -> bool {
+    terrain != TerrainType::DEEP_WATER
+        && terrain != TerrainType::SHALLOW_WATER
+        && terrain != TerrainType::CLIFF
+        && terrain != TerrainType::SPACE
 }
 
 struct Map<'a> {
     size: i32,
-    terrain: &'a [i32],
+    terrain: &'a [Option<TerrainType>],
 }
 
 impl Map<'_> {
     /// `RTSMap::GetTile`: the terrain of a tile on the map; none off the map or where the map has no tile (the
-    /// tiles outside the playable rhombus are NULL: `NO_TILE` in the grid)
-    fn terrain(&self, x: i32, y: i32) -> Option<i32> {
+    /// tiles outside the playable rhombus are none in the grid)
+    fn terrain(&self, x: i32, y: i32) -> Option<TerrainType> {
         if (x as u32) < self.size as u32 && (y as u32) < self.size as u32 {
-            let t = self.terrain[(x * self.size + y) as usize];
-            (t != NO_TILE).then_some(t)
+            self.terrain[(x * self.size + y) as usize]
         } else {
             None
         }
@@ -118,14 +112,14 @@ fn add_tile_value(map: &Map, x: i32, y: i32, shore: &mut Vec<TilePoint>, ice_sho
     let Some(terrain) = map.terrain(x, y) else {
         return;
     };
-    if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER && terrain != TERRAIN_SPACE {
+    if terrain != TerrainType::DEEP_WATER && terrain != TerrainType::SHALLOW_WATER && terrain != TerrainType::SPACE {
         return;
     }
     let mut ice = false;
     for (dx, dy) in [(-1, 0), (-1, 1), (-1, -1), (1, 0), (1, 1), (1, -1), (0, -1), (0, 1)] {
         if let Some(other) = map.terrain(x + dx, y + dy) {
             let land = is_land(other);
-            ice = ice || (!land && other == TERRAIN_CLIFF);
+            ice = ice || (!land && other == TerrainType::CLIFF);
             if land {
                 shore.push(TilePoint { x, y });
                 return;
@@ -153,7 +147,7 @@ fn add_shore_tile(
         let id = ids[(tile.x * map.size + tile.y) as usize];
         result = true;
         if id != 0 && categories[id as usize] == CATEGORY_LAND {
-            result = map.terrain(tile.x, tile.y) == Some(TERRAIN_SHALLOW_WATER);
+            result = map.terrain(tile.x, tile.y) == Some(TerrainType::SHALLOW_WATER);
             if !result {
                 shore.push(tile);
                 continent_shore.push(EeContinentShore { id, tile });
@@ -165,13 +159,13 @@ fn add_shore_tile(
 }
 
 /// 0x41fa5c `CreateContinentGrid` over a `size` x `size` map: `fill` the continent fill's tiles (`x * size + y`),
-/// `terrain` every tile's terrain type (`NO_TILE` where the map has none), `categories` the continents' categories by id (`next_id` of them, 0 unused).
+/// `terrain` every tile's terrain type (none where the map has none), `categories` the continents' categories by id (`next_id` of them, 0 unused).
 /// The neighbour lists are built in the C++'s order (x, then y; the tile at x - 1, then at y - 1); a tile of a map
 /// edge continent (kind 5) makes no neighbours and no shore.
 pub fn create_continent_grid(
     size: i32,
     fill: &[FillTile],
-    terrain: &[i32],
+    terrain: &[Option<TerrainType>],
     categories: &[u8],
     next_id: i32,
 ) -> ContinentGrid {
@@ -268,24 +262,27 @@ mod tests {
     /// A map from rows of characters: 'L' land, 'W' deep water, 'S' shallow water, 'C' cliff, 'X' space, 'E' an edge
     /// (land terrain in a map edge continent), '.' no tile. Continents by letter runs: each distinct character gets its own id
     /// in reading order, so a test map must keep each continent's tiles under one character per continent id.
-    fn world(rows: &[&str], continents: &[(char, u16)]) -> (i32, Vec<FillTile>, Vec<i32>, Vec<u8>, i32) {
+    fn world(
+        rows: &[&str],
+        continents: &[(char, u16)],
+    ) -> (i32, Vec<FillTile>, Vec<Option<TerrainType>>, Vec<u8>, i32) {
         let size = rows.len() as i32;
         let next_id = continents.iter().map(|c| c.1).max().unwrap_or(0) as i32 + 1;
         let mut fill = vec![FillTile::default(); (size * size) as usize];
-        let mut terrain = vec![0; (size * size) as usize];
+        let mut terrain = vec![None; (size * size) as usize];
         let mut categories = vec![0u8; next_id as usize];
         // rows are y, columns x (`x * size + y`)
         for (y, row) in rows.iter().enumerate() {
             for (x, ch) in row.chars().enumerate() {
                 let at = x * size as usize + y;
                 let (t, cat) = match ch {
-                    'L' => (0, CATEGORY_LAND),
-                    'W' => (TERRAIN_DEEP_WATER, CATEGORY_WATER),
-                    'S' => (TERRAIN_SHALLOW_WATER, CATEGORY_LAND),
-                    'C' => (TERRAIN_CLIFF, 3),
-                    'X' => (TERRAIN_SPACE, CATEGORY_SPACE),
-                    'E' => (0, CATEGORY_MAP_EDGE),
-                    '.' => (NO_TILE, 0),
+                    'L' => (Some(TerrainType::LAND), CATEGORY_LAND),
+                    'W' => (Some(TerrainType::DEEP_WATER), CATEGORY_WATER),
+                    'S' => (Some(TerrainType::SHALLOW_WATER), CATEGORY_LAND),
+                    'C' => (Some(TerrainType::CLIFF), 3),
+                    'X' => (Some(TerrainType::SPACE), CATEGORY_SPACE),
+                    'E' => (Some(TerrainType::LAND), CATEGORY_MAP_EDGE),
+                    '.' => (None, 0),
                     _ => panic!(),
                 };
                 let id = continents.iter().find(|c| c.0 == ch).map(|c| c.1).unwrap_or(0);

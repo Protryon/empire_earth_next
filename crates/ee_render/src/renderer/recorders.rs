@@ -328,12 +328,6 @@ impl System {
         }
     }
 
-    /// A text over the scene (the 3D goal's): Tahoma 10, clipped to the scene's view.
-    pub fn record_scene_text(&mut self, text: &[u8], at: (f32, f32), color: EeGfxColor) {
-        let view = self.renderer().scene_view().rectangle;
-        self.record_label(text, at, color, LabelFont::Tahoma10, &[view]);
-    }
-
     /// A unit's label, in the clips `label_targets` gives for its height: the main game form's view and strip, or the
     /// scenario editor's view (none under the free camera).
     pub fn record_unit_label(&mut self, l: &EeGfxLabel<'_>) {

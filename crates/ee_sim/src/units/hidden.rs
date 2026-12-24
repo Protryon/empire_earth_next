@@ -6,6 +6,7 @@
 //! The walk is over [`HiddenHost`] (the views in the game, a mock in the tests): the same tiles in the same order,
 //! each flag written as the original wrote it (a later read of the same unit sees it).
 
+use crate::game_ids::ResourceType;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::world::view::{MapView, UnitView, WorldView};
@@ -65,8 +66,6 @@ impl HiddenCell {
 }
 
 const OFF_MAP: i64 = -10000;
-/// `kResourceFood`
-const RESOURCE_FOOD: u64 = 2;
 
 /// What the walk reads of a unit on a tile (an `EEUnit*` of a tile node).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -78,7 +77,7 @@ pub struct HiddenFacts {
     pub projectile: bool,
     pub max_velocity: f32,
     pub category: EEUnitCategory,
-    pub resource_type: u64,
+    pub resource_type: ResourceType,
     pub resource_amount: i64,
     pub hit_points: i64,
     /// its player's id (0 for none)
@@ -165,7 +164,7 @@ fn blocks(host: &dyn HiddenHost, node_unit: UnitHandle) -> bool {
     let f = host.facts(node_unit);
     if let Some(complex) = f.complex {
         let c = host.facts(complex);
-        let resource = c.resource_type == RESOURCE_FOOD
+        let resource = c.resource_type == ResourceType::FOOD
             && c.resource_amount > 0
             && c.complex.is_some()
             && c.category != EEUnitCategory::kUnitCategoryLandCitizen

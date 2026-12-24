@@ -21,8 +21,6 @@ mod k {
     pub(super) const TILE_FOREST: usize = 4;
 }
 
-pub(super) const GOAL_GATHER: u8 = 6;
-
 pub(super) fn land_building(class: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(class.category())
 }
@@ -94,7 +92,7 @@ pub(super) fn facts(
             let u = UnitView::from_world_handle(w, handle)?;
             let goal = crate::units::goal_calls::WorkerTarget::read(w, g);
             if let Some(waiting) = goal.gather_waiting {
-                let r = u.resource_type() as i32 - 2;
+                let r = u.resource_type().stock_index();
                 if (0..5).contains(&r) {
                     f.gathers = r;
                 }

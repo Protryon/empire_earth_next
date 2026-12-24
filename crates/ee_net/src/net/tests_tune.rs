@@ -152,7 +152,7 @@ fn replay(lines: Vec<String>) {
         let Some(line) = t.host.lines.borrow_mut().pop_front() else { break };
         if let Some(state) = line.strip_prefix("state ") {
             let s = t.tuning();
-            let have = format!("{} {} {}", s.net_tune_state, s.send_interval_decrement, s.laggers.len());
+            let have = format!("{} {} {}", s.net_state as u32, s.send_interval_decrement, s.laggers.len());
             assert_eq!(have, state, "the tuning's state");
             continue;
         }

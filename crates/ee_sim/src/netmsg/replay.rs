@@ -463,12 +463,12 @@ impl OrderRoute {
             Self::Independent => return Some((None, None)),
             Self::Sender => return Some((Some(command_sender(world, slot)?.handle()), None)),
             Self::SenderGroup => command_sender(world, slot)?,
-            Self::NamedGroup(index) => {
-                let index = usize::try_from(index).ok()?;
+            Self::NamedGroup(player) => {
+                let player = player?;
                 if let Some(view) = crate::world::WorldView::from_world(world) {
-                    view.player(index)?.player()
+                    view.player(player.index())?.player()
                 } else {
-                    world.player(crate::ids::PlayerId::from_index(index)?)?
+                    world.player(player)?
                 }
             }
         };
@@ -527,7 +527,8 @@ fn apply_player(
     let order = match record.message_type {
         t::PAY_TRIBUTE => {
             let amounts = super::tribute_amounts(record);
-            let Some((to, _)) = OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot) else {
+            let Some((to, _)) = OrderRoute::NamedGroup(crate::ids::PlayerId::new(record.u8(6))).resolve(world, slot)
+            else {
                 return Ok(None);
             };
             let order = crate::netmsg::execute::tribute_order(&amounts, false);

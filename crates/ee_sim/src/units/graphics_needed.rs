@@ -1,6 +1,7 @@
 //! The graphics that players are about to see: the preloader loads them, so that few graphics load at their first
 //! drawing. This only reads the World, and nothing in the simulation depends on the result.
 
+use crate::ids::TechnologyId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -80,7 +81,7 @@ impl<'w> GraphicsNeeded<'w> {
     }
 
     /// What a technology shows once it is researched; for an epoch, everything it offers.
-    pub fn technology(&mut self, owner: PlayerId, technology: i32) {
+    pub fn technology(&mut self, owner: PlayerId, technology: TechnologyId) {
         let world = self.world;
         let Some(tree) = world.player(owner).and_then(|player| player.objects.technologies) else { return };
         let Some(node) = world.tech().tree_get(tree, technology) else { return };
@@ -241,7 +242,7 @@ mod tests {
         for (id, class) in (1000..).zip(1..=3) {
             let node = store.prepare_node(epoch);
             let (fields, data) = store.node_and_data_mut(node).unwrap();
-            (data.fields.id, data.fields.makes_unit, data.fields.unit_class) = (id, true, class);
+            (data.fields.id, data.fields.makes_unit, data.fields.unit_class) = (TechnologyId::new(id), true, class);
             // Hidden by the scenario editor, and obsolete.
             (fields.scen_editor_obsoleted, fields.is_obsolete) = (class == 2, class == 3);
             store.index_database_node(epoch, 0, node);

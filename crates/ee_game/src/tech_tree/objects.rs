@@ -4,7 +4,8 @@
 //! GetIsObsolete, GetCost, GetBuildTime, LoadMedia and UnloadMedia, its destructor) dispatch here on whether the node
 //! has an epoch's lists.
 
-use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, TechTreeId, UnitClassHandle};
+use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, TechTreeId, TechnologyId, UnitClassHandle};
 use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
 /// The tree of a caller that needs one: a player without a tree has no place there.
@@ -59,7 +60,11 @@ pub(crate) fn button(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ee_s
 }
 
 /// `Get(id)`.
-pub(crate) fn get(tree: impl Into<Option<TechTreeId>>, id: i32, sim_world: &ee_sim::World) -> Option<TechNodeId> {
+pub(crate) fn get(
+    tree: impl Into<Option<TechTreeId>>,
+    id: TechnologyId,
+    sim_world: &ee_sim::World,
+) -> Option<TechNodeId> {
     sim_world.tech().tree_get(tree.into()?, id)
 }
 
@@ -67,7 +72,7 @@ pub(crate) fn get(tree: impl Into<Option<TechTreeId>>, id: i32, sim_world: &ee_s
 #[cfg_attr(test, allow(dead_code))] // the screens' (not built for the tests)
 pub(crate) fn tree_data(
     tree: impl Into<Option<TechTreeId>>,
-    id: i32,
+    id: TechnologyId,
     sim_world: &ee_sim::World,
 ) -> EeTechNodeDataFields {
     nd(get(tree, id, sim_world).expect("the tree's tech node"), sim_world)
@@ -89,7 +94,13 @@ pub(crate) fn is_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool 
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
-pub fn tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32, sim_world: &ee_sim::World) -> i32 {
+pub fn tech_obj_cost(
+    node: TechNodeId,
+    resource: ResourceType,
+    unit_class: i32,
+    scale: f32,
+    sim_world: &ee_sim::World,
+) -> i32 {
     ee_sim::tech::pricing::PreparedCost::in_world(sim_world, node, unit_class).resource(sim_world, resource, scale)
 }
 
@@ -138,7 +149,7 @@ pub(crate) fn allowed(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn tree_depends(tree: TechTreeId, pair: (i32, i32), sim_world: &ee_sim::World) -> bool {
+pub(crate) fn tree_depends(tree: TechTreeId, pair: (TechnologyId, TechnologyId), sim_world: &ee_sim::World) -> bool {
     {
         let s = sim_world.tech();
         let node = s.tree_get(tree, pair.0).expect("the tree's tech node");

@@ -3,6 +3,7 @@
 
 // the record keeps the C++ member names
 
+use crate::ids::TechnologyId;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::ids::{GoalId, GroupId, ScenarioElementId, UnitHandle};
@@ -43,8 +44,8 @@ pub struct EeScenarioRunLists {
     pub created: Vec<u32>,
     pub load: Vec<Option<UnitHandle>>,
     pub rejected: Vec<Option<UnitHandle>>,
-    pub node_ids: Vec<i32>,
-    pub calamities: Vec<i32>,
+    pub node_ids: Vec<TechnologyId>,
+    pub calamities: Vec<TechnologyId>,
 }
 
 impl EeScenarioRunState {

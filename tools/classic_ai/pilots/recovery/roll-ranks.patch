@@ -1,0 +1,30 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1603,6 +1603,27 @@
+             g.phase, g.phase_t = "wait", view.time
+             g.deadline = view.time + REQUEST_MS
+             g.slots = part.slots
++            if d == "land" then
++                local have, need, types = 0, 0, {}
++                for _, id in ipairs(part.ids) do
++                    local u = ai.unit(id)
++                    if u and TAC.SIEGE[u.type] then have = have + 1 end
++                end
++                for _, r in ipairs(g.slots) do
++                    local name = r.c
++                    if TAC.SIEGE[name] then need = need + 1 end
++                    types[name] = (types[name] or 0) + 1
++                end
++                if need + have > 0 then
++                    local marks = {}
++                    for _, name in ipairs(ai.keys(types)) do
++                        marks[#marks+1] = name .. "/" .. types[name]
++                    end
++                    print(string.format("classic_lua fort.ranks group=%d age=%d slots=%d held=%d guns=%d have=%d share=%d kinds=%s",
++                        g.id, view.era, #g.slots, #part.ids, need, have, memory.t.behavior.siege_weapon_percentage_k,
++                        table.concat(marks, ",")))
++                end
++            end
+             if #part.ids > 0 then
+                 G.add(mem, g, part.ids)
+             end
