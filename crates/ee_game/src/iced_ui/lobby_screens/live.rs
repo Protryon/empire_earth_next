@@ -9,7 +9,7 @@ use iced_core::Event;
 use super::super::{lobby_dialogs, lobby_internet, ScreenId};
 use super::{lobby_covered, LobbyState};
 use crate::lobby::shell::{self, Dialog};
-use crate::lobby::types::LanTab;
+use crate::lobby::types::{LanTab, LobbyOptionFlag};
 
 // The game pump offers platform events to the current screen. An open prompt
 // shields the underlying screen until the graphics thread has installed its layer.
@@ -143,8 +143,7 @@ pub(in super::super) fn read_lobby_internet_snapshot() -> lobby_internet::Snapsh
 /// The service's controller takes the screen's actions; the lobby's own navigation comes back.
 pub(in super::super) fn dispatch_lobby_internet_action(action: lobby_internet::Action) {
     if matches!(action, lobby_internet::Action::Logout) {
-        // logging out leaves the game this player is in
-        super::lobby_launch::give_up();
+        return request_log_out();
     }
     let Some(action) = super::protocol_live::with(|l| l.internet_action(action)) else { return };
     match action {
@@ -157,6 +156,33 @@ pub(in super::super) fn dispatch_lobby_internet_action(action: lobby_internet::A
         lobby_internet::Action::OpenOptions => shell::show_lan(LanTab::Options),
         lobby_internet::Action::ReturnToGame => shell::return_to_room(),
         _ => {}
+    }
+}
+
+/// The page's Logout button, the same one under every tab. In a game it asks first whether to leave the game, unless
+/// the player turned warnings and confirmations off (`StagingLogic`'s `Logout(true)` in the original).
+pub(super) fn request_log_out() {
+    let confirm = crate::lobby::prefs::flag(LobbyOptionFlag::ShowConfirmations);
+    let asked = confirm
+        && if super::protocol_live::active() {
+            super::protocol_live::with(|l| l.ask_log_out())
+        } else {
+            super::lan_protocol_live::ask_log_out()
+        };
+    if !asked {
+        log_out();
+    }
+}
+
+/// Logs out, which leaves the game this player is in and gives up its launch: the Internet page goes to its login,
+/// the LAN page, which has none, to the main menu.
+pub(super) fn log_out() {
+    super::lobby_launch::give_up();
+    if super::protocol_live::active() {
+        super::protocol_live::with(|l| l.log_out());
+    } else {
+        super::lan_protocol_live::log_out();
+        shell::exit();
     }
 }
 

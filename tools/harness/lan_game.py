@@ -19,8 +19,8 @@ With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --j
 host only: the run passes when the join is refused with a message. --host-only-mods is the same for cosmetic mods, with
 which the game must be joined and stay in step.
 With --leave-launch back|dissolve|tab|close: the joiner stops answering before the launch, so the host waits for it, and
-the host leaves: its game by Dissolve Game, then also the lobby by Back, the lobby at once by Back from the LAN tab over
-its game, or the program by its window's close. The launch must be given up and must not go on past its 90 s; after Back
+the host leaves: its game by Dissolve Game, then also the lobby by Logout, the lobby at once by Logout (and OK) from the LAN tab over
+its game, or the program by its window's close. The launch must be given up and must not go on past its 90 s; after Logout
 the lobby is opened again and a random map is played.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
@@ -764,6 +764,17 @@ def net_refused_join(g, timeout):
     g.wait_net(lambda s: s.get('dialog') == 0 and s['ingame'] == 0, 'the join ended', 60)
 
 
+def cancel_logout(g, name):
+    """Logout in a game's room asks whether to leave the game; Cancel stays in it. `name`: the picture's."""
+    g.iclick('ws_logout', 'Logout in the game room')
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'yes_no', 'the question whether to leave the game', 30)
+    g.iced_widget('lobby_confirm_cancel', 'the question')
+    time.sleep(1)
+    g.capture(name)
+    g.iclick('lobby_confirm_cancel', 'Cancel')
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None, 'the question answered', 30)
+
+
 def net_staging_tabs(g, host):
     """The page's other tabs over the game's room: the game goes on behind them, and the Game tab leads back."""
     def same_game(st):
@@ -777,6 +788,9 @@ def net_staging_tabs(g, host):
         g.iclick('lan_tab_game', 'back to the Game tab')
         g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room')
         g.wait_net(same_game, 'still in the game', 30)
+    cancel_logout(g, 'lan-room-logout')
+    g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room')
+    g.wait_net(same_game, 'still in the game', 30)
     g.note('LOBBY the tabs over the game room')
 
 
@@ -1018,7 +1032,11 @@ def leave_launch(a, host, joiner, summary):
             host.iclick('ws_leave', 'Dissolve Game')
             host.wait_net(lambda s: s['ingame'] == 0, 'the host out of its game', 30)
         if a.leave_launch != 'dissolve':
-            host.iclick('lan_back', 'Back')
+            host.iclick('lan_back', 'Logout')
+            if a.leave_launch == 'tab':
+                # still in the game
+                host.wait_lobby(lambda s: lobby_dialog(host.raw()) == 'yes_no', 'the question before Logout', 30)
+                host.iclick('lobby_confirm_ok', 'OK (leave the game)')
             host.wait(lambda s: s['form'] == MAIN, 'the main menu', 60)
             host.wait_lobby(lambda s: not s['open'], 'the lobby closed', 30)
         wait_log(host, GIVEN_UP, 'the launch given up')
@@ -1031,7 +1049,7 @@ def leave_launch(a, host, joiner, summary):
             # the pump that would go on with the launch runs only in the lobby
             open_lan_screen(host)
             time.sleep(5)
-            host.iclick('lan_back', 'Back again')
+            host.iclick('lan_back', 'Logout again')
             host.wait(lambda s: s['form'] == MAIN, 'the main menu again', 60)
             fg.press(host, None, MAIN, 'single_player', (fg.SINGLE,), 'single player')
             fg.press(host, None, fg.SINGLE, 'random_map', (fg.LOBBY,), 'random map setup')

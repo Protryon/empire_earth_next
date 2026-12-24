@@ -645,6 +645,15 @@ moved to the lobby protocol (aa68617710): the tabs were drawn, and a click did n
 - A second game cannot be hosted or joined from another tab.
 - A game that ends while another tab is open leaves that tab open, as in the original.
 
+Logout is one button in the original, the same under every tab (`RootScreen.cfg`). In a game it asks "Are you sure you want
+to leave the game?" (the host: "dissolve"), with OK and Cancel, unless the option "Show Warnings and Confirmations" is off.
+Then it leaves the game and logs out (`StagingLogic`, WON 0x007f0110). The port's Logout in a room only left the game, and
+from another tab it logged out without the question. It does the original's now, with one difference that was there before:
+the LAN page has no login screen, so its Logout goes to the main menu.
+
+- Cancel changes nothing. The question goes away when its game ends.
+- In the original, Leave Game and Dissolve Game ask the same question. The port's do not.
+
 ## The players and the gate of the main form
 
 The winner of a wonder countdown and the colour of its label are a `PlayerHandle`, the lagging player is a `PlayerId`, and

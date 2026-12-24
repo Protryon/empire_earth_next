@@ -1145,7 +1145,11 @@ pub enum Message {
     ToggleCustomCivs,
     ToggleVictory,
     // File transfer progress update
-    UpdateTransferProgress { player_id: u16, percent: u8, status: TransferStatus },
+    UpdateTransferProgress {
+        player_id: u16,
+        percent: u8,
+        status: TransferStatus,
+    },
     // Chat & bottom tabs
     ChatInputChanged(String),
     RecallChat(Recall),
@@ -1155,45 +1159,90 @@ pub enum Message {
     SendTeamChat,
     SelectTab(StagingTab),
     Browse(StagingBrowser),
-    AnswerJoin { key: u64, accept: bool },
+    AnswerJoin {
+        key: u64,
+        accept: bool,
+    },
     // Ready & launch
     ToggleReady,
     LaunchGame,
     LeaveGame,
+    /// The page's Logout: out of the game and the lobby.
+    Logout,
 }
 
 /// Actions dispatched from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    SetSlotKind { slot: usize, kind: SlotKind },
-    SetSlotTeam { slot: usize, team: TeamChoice },
-    SetSlotColor { slot: usize, color_idx: u8 },
-    SetSlotCitizens { slot: usize, citizens: u8 },
-    SetObserving { slot: usize, observing: bool },
-    KickPlayer { player_id: u16, ban: bool },
-    SetObserverKind { slot: usize, kind: ObserverKind },
+    SetSlotKind {
+        slot: usize,
+        kind: SlotKind,
+    },
+    SetSlotTeam {
+        slot: usize,
+        team: TeamChoice,
+    },
+    SetSlotColor {
+        slot: usize,
+        color_idx: u8,
+    },
+    SetSlotCitizens {
+        slot: usize,
+        citizens: u8,
+    },
+    SetObserving {
+        slot: usize,
+        observing: bool,
+    },
+    KickPlayer {
+        player_id: u16,
+        ban: bool,
+    },
+    SetObserverKind {
+        slot: usize,
+        kind: ObserverKind,
+    },
     SetGameMode(GameMode),
     SetMapType(usize),
     SetMapSize(usize),
-    SetEpochRange { start: usize, end: usize },
+    SetEpochRange {
+        start: usize,
+        end: usize,
+    },
     SetResources(usize),
     SetVariant(usize),
     SetDifficulty(usize),
     SetGameSpeed(usize),
     SetUnitLimit(u32),
     SetWonders(usize),
-    SetFlag { name: &'static str, value: bool },
+    SetFlag {
+        name: &'static str,
+        value: bool,
+    },
     SendChat(String),
     SendTeamChat(String),
-    ClearChat { team: bool },
-    ChatCommand { line: String, team: bool },
-    SendWhisper { target: WhisperTarget, text: String },
+    ClearChat {
+        team: bool,
+    },
+    ChatCommand {
+        line: String,
+        team: bool,
+    },
+    SendWhisper {
+        target: WhisperTarget,
+        text: String,
+    },
     SelectTab(StagingTab),
     Browse(StagingBrowser),
-    AnswerJoin { key: u64, accept: bool },
+    AnswerJoin {
+        key: u64,
+        accept: bool,
+    },
     SetReady(bool),
     LaunchGame,
     LeaveGame,
+    /// The page's Logout: out of the game and the lobby.
+    Logout,
 }
 
 /// Graphics assets for the Multiplayer Staging Room screen.
@@ -1739,6 +1788,7 @@ impl LobbyStagingScreen {
                 vec![Action::LaunchGame]
             }
             Message::LeaveGame => vec![Action::LeaveGame],
+            Message::Logout => vec![Action::Logout],
         }
     }
 
@@ -2073,7 +2123,7 @@ impl LobbyStagingScreen {
                 None,
                 &t.logout,
                 "ws_logout",
-                Some(Message::LeaveGame),
+                Some(Message::Logout),
                 layers,
             );
         }
@@ -2088,7 +2138,7 @@ impl LobbyStagingScreen {
             true,
             &t.logout,
             "ws_logout",
-            Some(Message::LeaveGame),
+            Some(Message::Logout),
             layers,
         )
     }
