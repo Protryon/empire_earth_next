@@ -282,6 +282,28 @@ SETS = {
             dict(shot='remembered-far', at=(29, 2), zoom=FAR),
         ]),
     ],
+    # buildings of several parts, a gate in its wall, an airport with its runway, and some units
+    'buildings': [
+        dict(name='walls', paced=True, lobby={183: 'Atomic Age - WW1'}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(units=[(471, 0, 7), (471, 1, 7), (442, 3, 7), (471, 5, 7), (471, 6, 7), (465, 8, 7), (766, 2, 11),
+                        (767, 5, 11), (766, 8, 11), (29, -6, -3), (29, -7, -3), (90, 9, 4)]),
+            dict(halt=80),
+            dict(shot='walls-near', at=(3, 7), zoom=NEAR),
+            dict(shot='walls-mid', at=(3, 7), zoom=MID),
+            dict(halt=200),
+            dict(shot='walls-later', at=(3, 7), zoom=MID),
+        ]),
+        dict(name='airport', paced=True, lobby={183: 'Atomic Age - WW1'}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(units=[(66, 0, 9)]),
+            dict(halt=80),
+            dict(shot='airport-near', at=(0, 9), zoom=NEAR),
+            dict(shot='airport-mid', at=(0, 9), zoom=MID),
+            dict(halt=200),
+            dict(shot='airport-later', at=(0, 9), zoom=MID),
+        ]),
+    ],
     # a first look: where things are (the home, the zooms) for a new seed or map type
     'survey': [
         dict(name='survey', lobby={}, ai_players=1, steps=[
